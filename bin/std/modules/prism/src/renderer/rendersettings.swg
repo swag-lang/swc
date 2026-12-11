@@ -68,5 +68,6 @@ struct RenderSettings
         environmentRotation:  Angle                       // Counter-clockwise turn of the environment about +Y, seen from above.
         headlight:            f32                         // Irradiance of the headlight on a surface facing it; zero for none.
         shadows:              ShadowSettings              // Shadows of the scene's punctual lights.
+        globalIllumination:   GlobalIlluminationSettings  // Diffuse indirect light from ray-traced probe volumes.
     }
 }

@@ -1,0 +1,97 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "bindless.glsl"
+#include "probecommon.glsl"
+#include "probes.glsl"
+
+// Relocates and classifies the probes this frame updates, one invocation per probe, from what
+// their fixed rays found (Majercik et al. 2021, and RTXGI): a probe inside geometry crosses its
+// nearest back face, one too near a front face moves away from it, and the offset never leaves the
+// probe's half cell; a probe still inside geometry, or with no surface in its cell, is inactive.
+// Prism.ProbeSurroundings is the CPU statement of the same rule.
+//
+// It also stamps each probe with its current grid coordinate: a probe stamped at another one
+// entered the volume since its last update, and starts again from zero offset and zero updates,
+// so that the blending passes replace its maps rather than blend them.
+
+layout(local_size_x = 32) in;
+
+const float BackfaceFraction = 0.25;
+const float MinFrontDistance = 0.3;
+
+void main()
+{
+    uvec4 rays = probeRays();
+    uint  slot = gl_GlobalInvocationID.x;
+    if (slot >= rays.w)
+        return;
+
+    uint  probe   = probeOfSlot(slot);
+    ivec3 grid    = probeGridOf(probe);
+    float spacing = probeCascadeSpacing(probe / probesPerCascade()).x;
+    bool  current = all(equal(probeStoredGrid(probe), grid));
+    vec3  offset  = current ? probeOffset(probe) : vec3(0.0);
+    uint  updates = current ? probeUpdates(probe) : 0u;
+
+    uint  backfaces    = 0u;
+    float nearestFront = 1e30;
+    float nearestBack  = 1e30;
+    float farthestFront = 0.0;
+    vec3  nearestFrontRay  = vec3(0.0);
+    vec3  nearestBackRay   = vec3(0.0);
+    vec3  farthestFrontRay = vec3(0.0);
+    bool  nearCell = false;
+    for (uint ray = 0u; ray < rays.y; ray++)
+    {
+        float distance  = probeRayResult(slot, ray).w;
+        vec3  direction = probeRayDirection(ray);
+        if (distance < 0.0)
+        {
+            // Back faces were stored at a fifth of their distance.
+            float back = -distance * 5.0;
+            backfaces += 1u;
+            if (back < nearestBack)
+            {
+                nearestBack    = back;
+                nearestBackRay = direction;
+            }
+
+            continue;
+        }
+
+        if (distance >= ProbeMissDistance)
+            continue;
+        if (all(lessThanEqual(abs(direction * distance), vec3(spacing))))
+            nearCell = true;
+        if (distance < nearestFront)
+        {
+            nearestFront    = distance;
+            nearestFrontRay = direction;
+        }
+
+        if (distance > farthestFront)
+        {
+            farthestFront    = distance;
+            farthestFrontRay = direction;
+        }
+    }
+
+    bool inside = float(backfaces) > BackfaceFraction * float(rays.y);
+    if (inside && nearestBack < 1e30)
+    {
+        offset += nearestBackRay * (nearestBack + 0.1 * spacing);
+    }
+    else if (nearestFront < MinFrontDistance * spacing && farthestFront > nearestFront)
+    {
+        float step = min(MinFrontDistance * spacing - nearestFront, MinFrontDistance * spacing);
+        vec3  away = farthestFrontRay - nearestFrontRay;
+        if (dot(away, away) > 0.0)
+            offset += normalize(away) * step;
+    }
+
+    offset = clamp(offset, vec3(-0.45 * spacing), vec3(0.45 * spacing));
+    uint state = !inside && nearCell ? ProbeStateActive : ProbeStateInactive;
+
+    prismTexels[nonuniformEXT(push.data)].texels[probe * 2u]      = uvec4(floatBitsToUint(offset), state);
+    prismTexels[nonuniformEXT(push.data)].texels[probe * 2u + 1u] = uvec4(uvec3(grid), updates + 1u);
+}

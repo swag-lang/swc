@@ -1,0 +1,81 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define PRISM_RAY_QUERY
+#include "bindless.glsl"
+#include "probecommon.glsl"
+#include "probes.glsl"
+#include "raytracing.glsl"
+
+// Traces the rays of the probes this frame updates, one invocation per ray, and stores what each
+// brings back: the light the hit surface sends toward the probe, from its emission, the direct
+// light of the scene's lights, and the irradiance the probes give it, which is every further
+// bounce; the environment on a miss. A probe found inactive traces its fixed rays only, so that it
+// wakes up when the scene changes around it.
+
+layout(local_size_x = 32, local_size_y = 1) in;
+
+// Returns the scene of the volume constants.
+RtScene probeScene()
+{
+    uvec4 refs     = probeVolumeTexel(16u);
+    uvec4 lighting = probeVolumeTexel(17u);
+    vec4  params   = uintBitsToFloat(probeVolumeTexel(18u));
+    RtScene scene;
+    scene.structure            = refs.x;
+    scene.instances            = refs.y;
+    scene.materials            = refs.z;
+    scene.lights               = refs.w;
+    scene.lightCount           = lighting.x;
+    scene.environment          = lighting.y;
+    scene.environmentSampler   = lighting.z;
+    scene.environmentIntensity = params.x;
+    scene.environmentLod       = params.y;
+    scene.textureLod           = params.z;
+    scene.environmentDiffuseLod = params.w;
+    scene.environmentRotation  = transpose(mat3(uintBitsToFloat(probeVolumeTexel(19u).xyz),
+                                                uintBitsToFloat(probeVolumeTexel(20u).xyz),
+                                                uintBitsToFloat(probeVolumeTexel(21u).xyz)));
+    return scene;
+}
+
+void main()
+{
+    uvec4 rays = probeRays();
+    uint  ray  = gl_GlobalInvocationID.x;
+    uint  slot = gl_GlobalInvocationID.y;
+    if (ray >= rays.x || slot >= rays.w)
+        return;
+
+    uint  probe = probeOfSlot(slot);
+    ivec3 grid  = probeGridOf(probe);
+    bool  awake = !probeIsCurrent(probe, grid) || probeState(probe) != ProbeStateInactive;
+    if (!awake && ray >= rays.y)
+        return;
+
+    RtScene   scene     = probeScene();
+    vec3      origin    = probePosition(probe, grid);
+    vec3      direction = probeRayDirection(ray);
+    RtSurface surface;
+    vec4      result;
+    if (!rtTraceSurface(scene, origin, direction, 0.0, ProbeMissDistance, surface))
+    {
+        result = vec4(rtEnvironment(scene, direction), ProbeMissDistance);
+    }
+    else if (surface.backface)
+    {
+        // Shortened, as RTXGI does, so that the distance maps keep the probe off the wall.
+        result = vec4(0.0, 0.0, 0.0, -surface.distance * 0.2);
+    }
+    else
+    {
+        vec3 irradiance = rtDirectIrradiance(scene, surface.position, surface.normal);
+        vec3 toEye      = -direction;
+        vec4 probes = sampleProbeIrradiance(surface.position, surface.normal, toEye);
+
+        // Past the volumes, the environment seen through its blurriest level lights the hit.
+        irradiance += probes.rgb * probes.a + rtEnvironmentDiffuse(scene, surface.normal) * (1.0 - probes.a);
+        result = vec4(rtOutgoingRadiance(surface, irradiance), surface.distance);
+    }
+
+    prismTexels[nonuniformEXT(push.rays)].texels[slot * rays.x + ray] = floatBitsToUint(result);
+}

@@ -9,8 +9,8 @@ using Core, Gui, Pixel
 {
     var journey: ScopeJourney
     journey.setup()
-    let first  = journey.copyData("comprehensive.txt", "A-first.txt")
-    let second = journey.copyData("comprehensive.txt", "B-second.txt")
+    let first  = journey.copyData("txt/comprehensive.txt", "A-first.txt")
+    let second = journey.copyData("txt/comprehensive.txt", "B-second.txt")
     let window = journey.window
 
     window.openFile(first)

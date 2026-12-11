@@ -25,9 +25,13 @@ func testSourceRoot(loc: Swag.SourceCodeLocation = #callerlocation)->String
 }
 
 // Returns the path of the fixture `fileName` under the test data directory.
-func testDataPath(fileName: string, loc = #callerlocation)->String
+func testFixturePath(fileName: string, loc = #callerlocation)->String
 {
-    let path = Path.combine(testSourceRoot(loc), "datas", fileName)
+    let extension = Path.extension(fileName) orelse ""
+    Swag.require(extension.count > 1)
+    let fixtureRoot = Path.combine(testSourceRoot(loc), "fixtures")
+    let extensionRoot = Path.combine(fixtureRoot, String.toLower(extension[1 to]))
+    let path = Path.combine(extensionRoot, fileName)
     Swag.require(File.exists(path))
     return path
 }

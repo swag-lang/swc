@@ -6,7 +6,7 @@ using Core, Viewers
 // Body-placeholder bullets inherit the master list style when the slide omits paragraph properties.
 #test
 {
-    let deck       = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
+    let deck       = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/chap2-data.pptx"))
     let dataMatrix = ref deck.slides[12]
     Swag.require(Utf8.contains(dataMatrix.title, "Data Matrix"))
 
@@ -24,7 +24,7 @@ using Core, Viewers
 
     Swag.require(bodyPlaceholders == 1 and not dataMatrix.simplified)
 
-    let clusterDeck     = expect Pptx.Presentation.load(scopeTestDataPath("viewer.cluster-analysis.pptx"))
+    let clusterDeck     = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/cluster-analysis.pptx"))
     let clusterSlide    = ref clusterDeck.slides[3]
     var emptyParagraphs = 0_u32
     for shape in clusterSlide.shapes where Utf8.contains(shape.html, "<p>&nbsp;</p>")
@@ -35,7 +35,7 @@ using Core, Viewers
 
     Swag.require(emptyParagraphs > 0)
 
-    let lectureDeck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
+    let lectureDeck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/chap2-data.pptx"))
     let noise       = ref lectureDeck.slides[23]
     var noiseBodyPlaceholders = 0_u32
     for shape in noise.shapes where shape.placeholderKind == "obj" and

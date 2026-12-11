@@ -179,7 +179,7 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
 // A document resolves relationship-based style/theme paths and inherited headings and character styles.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.styles.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/styles.docx"))
     Swag.require(document.usePaperColors and
                  not document.stylesSimplified and
                  not document.sectionLayoutSimplified)
@@ -198,7 +198,7 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
 // The final section's authored paper and margin box drive the reading body<s> width and padding.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.styles.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/styles.docx"))
     Swag.require(document.pageWidth == 11906 and document.pageHeight == 16838)
     Swag.require(document.marginTop == 1440 and
                  document.marginRight == 1440 and
@@ -211,7 +211,7 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
 // Real producer defaults retain their sizes, typefaces, and default line grid.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.poi-sample.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/poi-sample.docx"))
     Swag.require(document.usePaperColors and
                  not document.stylesSimplified and
                  not document.sectionLayoutSimplified)
@@ -226,7 +226,7 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.styles.docx"), false)
+    let window  = framedViewerWindow(ref host, scopeTestFixturePath("docx/styles.docx"), false)
     let view    = assume cast(*Docx.Panel, window.currentView)
     let outline = unwrap view.outline
     Swag.require(outline.headings.count == 3)
@@ -241,7 +241,7 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
 
 func wordStyleVariant(part, before, after: string)->String
 {
-    let source  = scopeTestDataPath("viewer.styles.docx")
+    let source  = scopeTestFixturePath("docx/styles.docx")
     let archive = expect Archive.Zip.load(source)
     var entries: Array!{ZipFixtureEntry}
     for item in archive.entries

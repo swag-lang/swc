@@ -10,7 +10,7 @@ using Core, Gui, Pixel
     defer host.shutdown()
     Swag.require(workspace.activeDocument().sendComputeCommandStateEvent(ViewerCommands.Print).hidden)
 
-    workspace.openScene([scopeTestDataPath("viewer.pdf"), scopeTestDataPath("viewer.srt")], .SideBySide)
+    workspace.openScene([scopeTestFixturePath("pdf/sample.pdf"), scopeTestFixturePath("srt/sample.srt")], .SideBySide)
     openViews(ref host, workspace)
 
     for index in 2_u64
@@ -163,7 +163,7 @@ func requirePrintPreviewRange(host: *Testing.HeadlessHost)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/monthly-budget.xlsx"), false)
     defer host.shutdown()
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView is Viewers.Xlsx.Panel)
@@ -217,10 +217,10 @@ func requirePrintPreviewRange(host: *Testing.HeadlessHost)
 // Print the complete deck or drawing from its authored page model, regardless of the visible slide.
 #test
 {
-    for fixture in ["viewer.geometry.pptx", "viewer.shapes.odg"]
+    for fixture in ["pptx/geometry.pptx", "odg/shapes.odg"]
     {
         var host: Testing.HeadlessHost
-        let window = framedViewerWindow(ref host, scopeTestDataPath(fixture), false)
+        let window = framedViewerWindow(ref host, scopeTestFixturePath(fixture), false)
         defer host.shutdown()
         completeQueuedViewerFile(ref host, window)
         let panel = expect cast(*Viewers.Pptx.Panel, window.currentView)
@@ -397,7 +397,7 @@ func requirePrintPreviewRange(host: *Testing.HeadlessHost)
         source.add(Format.toString(#raw "{\b\fs38\cf1 Styled paragraph %.}\par", index + 1))
     }
 
-    let picture = expect File.readAllBytes(scopeTestDataPath("viewer.png"))
+    let picture = expect File.readAllBytes(scopeTestFixturePath("png/sample.png"))
     source.add(Format.toString(#raw "{\pict\pngblip\picwgoal720\pichgoal720\bin% ", picture.count))
     source.add(picture.toSlice())
     source.add(#raw "}\par}")

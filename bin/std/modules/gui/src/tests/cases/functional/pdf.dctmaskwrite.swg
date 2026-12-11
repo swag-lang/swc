@@ -17,7 +17,7 @@ using Core, Pixel, Pdf
 
     let photo = Image.create(Width, Height, .RGB8, colors)
     let jpeg  = (expect photo.encode(".jpg")).toArray()
-    let alpha = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let alpha = expect File.readAllBytes(guiTestFixturePath("pdf-device-gray.jpg"))
     const Mask = "/Type /XObject /Subtype /Image /Width 48 /Height 32 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode /Intent /RelativeColorimetric"
     var objects: Array!{u8}
     let forward = Format.toString("% /Decode [0 1] /Interpolate false", Mask)
@@ -80,7 +80,7 @@ using Core, Pixel, Pdf
 
     let photo = Image.create(Width, Height, .RGB8, colors)
     let jpeg  = (expect photo.encode(".jpg")).toArray()
-    let alpha = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let alpha = expect File.readAllBytes(guiTestFixturePath("pdf-device-gray.jpg"))
     var objects: Array!{u8}
     const Mask = "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode"
     let maskProperties = Format.toString("% /Width % /Height % /Matte [0.2 0.5 0.8]", Mask, Width, Height)

@@ -112,7 +112,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 // The Budget authoring lives partly in literals and caches, even without the source sheet.
 #test
 {
-    let path        = scopeTestDataPath("viewer.monthly-budget.xlsx")
+    let path        = scopeTestFixturePath("xlsx/monthly-budget.xlsx")
     let archive     = expect Archive.Zip.load(path)
     let parts       = Package.PartReader{path, ref archive, "", ""}
     let source      = expect parts.text("xl/charts/chart1.xml")
@@ -184,7 +184,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(chart.series[0].color == 0xFF195A82 and chart.series[1].color == 0xFFFFF78C)
 
     var host: HeadlessHost
-    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let window  = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/monthly-budget.xlsx"), true, width: 1200, height: 900)
     let panel   = assume cast(*Xlsx.Panel, window.currentView)
     let grid    = unwrap panel.grid
     let sheet   = unwrap grid.sheet
@@ -359,7 +359,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(chart.series[1].curveMarker.kind == .Diamond)
 
     var host: HeadlessHost
-    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let window  = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/monthly-budget.xlsx"), true, width: 1200, height: 900)
     let panel   = assume cast(*Xlsx.Panel, window.currentView)
     let grid    = unwrap panel.grid
     let picture = ref grid.sheet!.pictures[0]
@@ -462,7 +462,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(positive.start == 0 and negative.start == 0 and negative.end < 0)
 
     var host: HeadlessHost
-    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let window  = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/monthly-budget.xlsx"), true, width: 1200, height: 900)
     let panel   = assume cast(*Xlsx.Panel, window.currentView)
     let grid    = unwrap panel.grid
     let picture = ref grid.sheet!.pictures[0]
@@ -539,7 +539,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(Math.abs(override.series[0].pieLabels.radius(0, 100, override.pieLabels.position) - 64) < 0.001)
 
     var host: HeadlessHost
-    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let window  = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/monthly-budget.xlsx"), true, width: 1200, height: 900)
     let panel   = assume cast(*Xlsx.Panel, window.currentView)
     let grid    = unwrap panel.grid
     let picture = ref grid.sheet!.pictures[0]
@@ -595,7 +595,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(chart.series[0].name == "Front" and not Math.isFinite(chart.series[0].values[2]))
 
     var host: HeadlessHost
-    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let window  = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/monthly-budget.xlsx"), true, width: 1200, height: 900)
     let panel   = assume cast(*Xlsx.Panel, window.currentView)
     let grid    = unwrap panel.grid
     let picture = ref grid.sheet!.pictures[0]
@@ -699,7 +699,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(gradient.stops[0].color.argb != gradient.stops[1].color.argb and gradient.stops[1].color.argb == 0xFFA02020)
 
     var host: HeadlessHost
-    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let window  = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/monthly-budget.xlsx"), true, width: 1200, height: 900)
     let panel   = assume cast(*Xlsx.Panel, window.currentView)
     let grid    = unwrap panel.grid
     let picture = ref grid.sheet!.pictures[0]
@@ -751,7 +751,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(chart.series[0].color == 0xFFA63142 and chart.series[0].outline == 0)
 
     var host: HeadlessHost
-    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let window  = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/monthly-budget.xlsx"), true, width: 1200, height: 900)
     let panel   = assume cast(*Xlsx.Panel, window.currentView)
     let grid    = unwrap panel.grid
     let picture = ref grid.sheet!.pictures[0]

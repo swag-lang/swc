@@ -5,7 +5,7 @@ using Swag, Core
 // Without a view box, absolute root lengths also establish the user-space viewport.
 #test
 {
-    let source  = expect File.readAllText(getTestDataPath("svg.root.absolute.svg"))
+    let source  = expect File.readAllText(getTestFixturePath("svg.root.absolute.svg"))
     let drawing = expect Svg.Drawing.parse(source.toString())
     let size    = Math.Vector2{96, 48}
     Swag.require((expect Svg.parseImageSize(source.toString())) == size)

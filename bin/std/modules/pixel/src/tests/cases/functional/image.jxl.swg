@@ -5,7 +5,7 @@ using Swag, Core, Core.Errors
 
 func checkIntegerFixture(name: string, width, height, depth, channels: u32, format: PixelFormat)
 {
-    let image = expect Image.load(getTestDataPath(name))
+    let image = expect Image.load(getTestFixturePath(name))
     Swag.require(image.width == width and image.height == height and image.pixelFormat == format)
     let raster  = cast([*] const u16, image.pixels.storage())
     let maximum = (1_u32 << depth) - 1
@@ -33,7 +33,7 @@ func checkIntegerFixture(name: string, width, height, depth, channels: u32, form
 
 #test
 {
-    let image = expect Image.load(getTestDataPath("libjxl-tiled-palette.jxl"))
+    let image = expect Image.load(getTestFixturePath("libjxl-tiled-palette.jxl"))
     Swag.require(image.width == 521 and image.height == 13 and image.pixelFormat == .RGB8)
     for y in 13_u32
     {
@@ -213,7 +213,7 @@ func createMetadataContainer(packet: [..] const u8)->{bytes: Array!{u8}, secondP
 
 #test
 {
-    let path   = getTestDataPath("libjxl-rgba12-orientation6.jxl")
+    let path   = getTestFixturePath("libjxl-rgba12-orientation6.jxl")
     let header = expect Image.load(path, {decodeMetadata: false, decodePixels: false})
     Swag.require(header.width == 5 and header.height == 7 and not header.pixels.count)
     let picture = expect Image.load(path)
@@ -261,8 +261,8 @@ func createMetadataContainer(packet: [..] const u8)->{bytes: Array!{u8}, secondP
 
 #test
 {
-    let path    = getTestDataPath("libjxl-rgb8-icc.jxl")
-    let profile = expect File.readAllBytes(getTestDataPath("libjxl-rgb8-icc.icc"))
+    let path    = getTestFixturePath("libjxl-rgb8-icc.jxl")
+    let profile = expect File.readAllBytes(getTestFixturePath("libjxl-rgb8-icc.icc"))
     let image   = expect Image.load(path)
     Swag.require(image.width == 37 and image.height == 23 and image.pixelFormat == .RGB8)
     Swag.require(image.metadata.count == 1 and image.metadata[0].isTag("ICC"))
@@ -295,7 +295,7 @@ func createMetadataContainer(packet: [..] const u8)->{bytes: Array!{u8}, secondP
 
 #test
 {
-    let image = expect Image.load(getTestDataPath("libjxl-indexed-rct.jxl"))
+    let image = expect Image.load(getTestFixturePath("libjxl-indexed-rct.jxl"))
     Swag.require(image.width == 513 and image.height == 87 and image.pixelFormat == .RGB8)
     Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == 0x2B358607_u32)
 }
@@ -304,7 +304,7 @@ func createMetadataContainer(packet: [..] const u8)->{bytes: Array!{u8}, secondP
 {
     const Width  = 263_u32
     const Height = 97_u32
-    let image = expect Image.load(getTestDataPath("libjxl-rgb8-literal-runs.jxl"))
+    let image = expect Image.load(getTestFixturePath("libjxl-rgb8-literal-runs.jxl"))
     Swag.require(image.width == Width and image.height == Height and image.pixelFormat == .RGB8)
     for y in Height
     {
@@ -321,10 +321,10 @@ func createMetadataContainer(packet: [..] const u8)->{bytes: Array!{u8}, secondP
 
 #test
 {
-    let rgb8 = expect Image.load(getTestDataPath("libjxl-squeeze-rgb23.jxl"))
+    let rgb8 = expect Image.load(getTestFixturePath("libjxl-squeeze-rgb23.jxl"))
     Swag.require(rgb8.width == 23 and rgb8.height == 13 and rgb8.pixelFormat == .RGB8)
     Swag.require(Hash.Crc32.compute(rgb8.pixels.toSlice()) == 0x3325A8FD_u32)
-    let grayalpha8 = expect Image.load(getTestDataPath("libjxl-squeeze-gray-alpha.jxl"))
+    let grayalpha8 = expect Image.load(getTestFixturePath("libjxl-squeeze-gray-alpha.jxl"))
     Swag.require(grayalpha8.width == 37 and grayalpha8.height == 71 and grayalpha8.pixelFormat == .GrayAlpha8)
     Swag.require(Hash.Crc32.compute(grayalpha8.pixels.toSlice()) == 0xF26A6F5C_u32)
 }
@@ -333,7 +333,7 @@ func createMetadataContainer(packet: [..] const u8)->{bytes: Array!{u8}, secondP
 {
     for name in ["libjxl-spatial-e2.jxl", "libjxl-spatial-e3.jxl"]
     {
-        let image = expect Image.load(getTestDataPath(name))
+        let image = expect Image.load(getTestFixturePath(name))
         Swag.require(image.width == 71 and image.height == 67 and image.pixelFormat == .RGB8)
         Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == 0x94958E95_u32)
     }
@@ -341,7 +341,7 @@ func createMetadataContainer(packet: [..] const u8)->{bytes: Array!{u8}, secondP
 
 #test
 {
-    let image = expect Image.load(getTestDataPath("libjxl-predicted-palette.jxl"))
+    let image = expect Image.load(getTestFixturePath("libjxl-predicted-palette.jxl"))
     Swag.require(image.width == 23 and image.height == 13 and image.pixelFormat == .RGB8)
     Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == 0xC0029433_u32)
 }

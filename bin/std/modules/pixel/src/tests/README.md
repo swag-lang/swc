@@ -1,0 +1,214 @@
+# Pixel test fixtures
+
+Test fixtures live under `fixtures/<extension>/`; file names use lowercase kebab case. Real-world fixtures retain their upstream source and license notes here or in the adjacent `*-license.txt` files.
+
+
+# SVG Web Platform Test fixture sources and licence
+
+These files are unmodified snapshots from public
+[web-platform-tests revision 54f8f933629e7c010ae98a246729af01f8abcda5](https://github.com/web-platform-tests/wpt/tree/54f8f933629e7c010ae98a246729af01f8abcda5)
+and remain under its BSD 3-Clause license:
+
+- `line-dasharray.svg` from `svg/shapes/line-dasharray.svg`
+- `radialgradient-basic-002.svg` from `svg/pservers/reftests/radialgradient-basic-002.svg`
+- `circle-01.svg` from `svg/shapes/circle-01.svg`
+- `render-until-error.svg` from `svg/path/error-handling/render-until-error.svg`
+
+The Pixel tests use them as a small real-world parsing corpus. They intentionally
+retain WPT metadata and unsupported elements so the parser also exercises safe
+subtree skipping.
+
+## BSD 3-Clause licence
+
+Copyright © web-platform-tests contributors
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+### JPEG XL independent modular stills
+
+Libjxl 0.11.1 produced these files from procedural inputs. The three wide
+sample inputs use `(737*x*x + 9979*y + 11*x*y + 1717*c + 3921*c*c) &
+((1 << depth) - 1)` in top-down coordinate order. The C encoder receives
+packed `JXL_TYPE_UINT16` samples with `JXL_BIT_DEPTH_FROM_CODESTREAM`, the
+same declared color and alpha depths, the sRGB color encoding, and lossless
+mode. The RGB12 file uses effort 3 and the others use effort 1.
+
+The 521×13 palette input uses `t = ((x//3) ^ (9*y + x//37)) & 15` and
+`(17*t, (47*t + 18) & 255, (59*t + 3) & 255)`. Libjxl encodes packed
+`JXL_TYPE_UINT8` RGB with the sRGB color encoding and lossless effort 1.
+
+| Fixture | Layout and dimensions | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| `libjxl-gray-alpha10.jxl` | GrayAlpha10 41×13 | 1728 | `f5d4f0093c891fe15cf95863aaf685389dadcf7bac9cc75a13fc5f7bcb8a0ac9` |
+| `libjxl-rgb12.jxl` | RGB12 19×7 | 632 | `7f7097679fedefd29fcdb33eaa718db701b5e544cf47522c9b677fae2d5b8a46` |
+| `libjxl-rgba16.jxl` | RGBA16 17×9 | 1362 | `7435765953d201b345ec79d278acd0576b1d9e714ae3e695bdae5e22a27c5420` |
+| `libjxl-tiled-palette.jxl` | RGB8 521×13 | 2524 | `cace6b7ff809ea3382209e647de7930bf5d3ec53aeca28bb8ad05a155db5248a` |
+
+These synthetic fixtures use the same license as this repository.
+
+`libjxl-rgba12-orientation6.jxl` uses the same procedural wide pattern,
+RGBA12 at 7×5 with `JxlBasicInfo.orientation = JXL_ORIENT_ROTATE_90_CW` and
+lossless effort 1. Its upright size is 5×7. The file is 434 bytes with
+SHA-256 `d8f526a76fd21e76be0125326660639197eb370f83c2beb65a8655ace4ada4e3`.
+
+`libjxl-rgb8-icc.jxl` was encoded with libjxl 0.11.1 at lossless effort 1 from
+procedural 37 × 23 RGB8 samples. `libjxl-rgb8-icc.icc` is the input profile
+created with Little CMS 2 using sRGB primaries, D65 and per-channel gamma curves.
+The encoded samples and complete profile bytes are verified independently.
+The ICC fixture has no external image source.
+
+`libjxl-indexed-rct.jxl` was encoded with libjxl 0.11.1 at lossless effort 9
+from procedural 513 × 87 RGB8 samples. It applies a shared single-channel
+palette followed by a reversible color transform across three groups.
+
+- `libjxl-rgb8-icc.jxl` SHA-256 `f73db675bcda20835f4d3087565186e5014bd4ea0a7b884650784ce734af0920`
+- `libjxl-rgb8-icc.icc` SHA-256 `a48f3d9d83cc3bfc93b9fe2db78c95aa746f13fa486e915bbd90a93c62014cbb`
+- `libjxl-indexed-rct.jxl` SHA-256 `43ef07485053dc722a0bb91eb04331ba4d89eacecd1898e770f144afc35166a8`
+
+`libjxl-rgb8-literal-runs.jxl` was encoded with libjxl 0.11.1 at lossless effort 1 from
+procedural 263 × 97 RGB8 samples. It uses gradient prediction and a prefix
+alphabet with a copy token at 224 and two modular groups.
+SHA-256 `762f15ece4eeece8e0c2073246f79df393627ed7adc1f56bb17422857d6e36e8`.
+
+The following libjxl 0.11.1 modular files use default squeeze transforms on
+procedural integer rasters. They were encoded at effort 4 and distance 1,
+with the restoration filter and Gaborish disabled. The checksums cover the
+bottom-up raster rendered independently by FFmpeg and libjxl.
+
+- `libjxl-squeeze-rgb23.jxl` SHA-256 `333eefa0029047f05aefcd819633564e9e51100defdeba97728594c86a639154`
+- `libjxl-squeeze-gray-alpha.jxl` SHA-256 `3dd161eceacfb4a2d0b95c315661e09ef8f652034d373144325019171d460198`
+
+The procedural 71 × 67 RGB8 controls below were encoded with libjxl 0.11.1
+using lossless efforts 2 and 3. Their prediction trees depend on the
+unbounded gradient and weighted error respectively. Both use rANS coding
+and match the known source raster.
+
+- libjxl-spatial-e2.jxl SHA-256 ce711dbef022023195acce56dfd82688d8afe60677a81c1ae684c039dcf6f1ab
+- libjxl-spatial-e3.jxl SHA-256 9f36de1571eb3f780fe97ab06bc6f7a5b2a47c98417cfb1afc788413550c3e3b
+
+libjxl-predicted-palette.jxl was generated with libjxl 0.11.1 at effort 7
+with the modular lossy palette option on 23 × 13 procedural RGB8 samples.
+Its group has a local prediction tree, 31 stored colors, 128 delta entries
+and the Average4 predictor. FFmpeg and libjxl agree on the decoded raster.
+SHA-256 d9056186e1f821cc5fccf9ffe0c5894de09f35397d2d8b51d18d4d9b73362845.
+
+### JPEG vertical-only chroma sampling
+
+`jpeg-440-odd.jpg` is a synthetic 37×29 RGB8 image encoded with libjpeg-turbo
+3.2.1 at quality 89. The Y component uses sampling factor 1×2 while Cb and Cr
+use 1×1, exercising JPEG 4:4:0 decoding on odd image edges. Source channels
+are generated in top-down order with `v = (x*(31 + 7*c) + y*(17 + 13*c) +
+x*y*(3 + 2*c) + 71*c) & 255`, then XORed with `(x/5 + y/4 + c)*29`.
+`jpeg-440-odd.ppm` is the libjpeg-turbo RGB decode with fancy upsampling
+disabled. Both fixtures are synthetic and use this repository's license.
+
+| Fixture | Layout and dimensions | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| `jpeg-440-odd.jpg` | RGB, Y 1×2 / CbCr 1×1, 37×29 | 1608 | `3cc568755f32c2b6675f9a6763252ba16555b053190514ab7acfaab8c97121c0` |
+| `jpeg-440-odd.ppm` | RGB reference, 37×29 | 3232 | `811f4983516f3b3e69f8d81f25623f0bbf4f75a4458fe49c2c14ee63254c9544` |
+
+### JPEG progressive refinement restart
+
+`progressive-refinement-restart-run.jpg` is a synthetic 129×49 RGB8 image encoded with Pillow
+12.3.0 at quality 86. Textured columns 4, 11, and 16 use `(47*x + 23*y + x*y) % 256`; every
+other source sample is 96. A restart marker follows every seven MCUs, crossing the 17-MCU rows.
+The fixture uses this repository's license. SHA-256 `55de23636fa6b725e6ffe667c051d27682e19d51b6962a3ffeecf3a32c8b4f14`.
+
+### JPEG progressive asymmetric sampling
+
+`sampling-thirds-progressive.jpg` was encoded with ImageMagick at quality 86 using
+progressive scans from the repository's synthetic `sampling-thirds.jpg`. The 43×35
+image uses Y 1×1, Cb 3×1, and Cr 1×3 sampling, exercising asymmetric component
+layouts and padded MCU blocks. It uses this repository's license. SHA-256
+`5dfabebdb6edd837291c67e5d4c2fa3296ba51234ff18147b25f20491625c460`.
+
+### XWD Filesamples fixture
+
+`filesamples-sample.xwd` is `files/sample.xwd` from the
+[image-extension-dataset](https://github.com/Shin-Aska/image-extension-dataset)
+at revision `501d37367cceafbeaa0aff739ec29cc1d8c1dd2f`. The dataset is licensed
+under the MIT License, copyright © 2025 Richard Orilla. The image is a 640 × 426
+X11 XWD TrueColor ZPixmap with a 24-bit RGB raster. SHA-256:
+`65acebfb931c524f06573bb2a49ee3cee8e43335970910fd466a7da279b5feda`.
+
+The upstream MIT license is available at
+https://github.com/Shin-Aska/image-extension-dataset/blob/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/LICENSE.
+
+```text
+MIT License
+
+Copyright (c) 2025 Richard Orilla
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### ORF FileSamples fixture and reference raster
+
+`filesamples-sample.orf` is `files/sample.orf` from the
+[image-extension-dataset](https://github.com/Shin-Aska/image-extension-dataset)
+at revision `501d37367cceafbeaa0aff739ec29cc1d8c1dd2f`. The dataset is licensed
+under the MIT License, copyright © 2025 Richard Orilla (see the license above).
+The 14,127,616-byte fixture has SHA-256
+`38ce618311387cd081be3ea74e338043f86a3327082b7b802e239aec8e40c6bf`.
+
+The decoder selects the 160 × 120 JPEG preview at offset 12,896, which is 10,689
+bytes through its JPEG EOI marker. That JPEG was extracted from the fixture and
+decoded with ImageMagick 7.1.1-43 to an independent 57,600-byte RGB8 raster. The
+rows were flipped to match Pixel's bottom-up storage. `filesamples-sample.orf.rgb`
+has SHA-256 `c0271f9ee9d53b62247509a933fc6208bbf5fb0c4865ee634f6b99c56f025ea9`.
+The test allows a per-channel error up to 32 for JPEG IDCT rounding and caps mean
+absolute error at 2. ImageMagick is used only to generate the committed oracle,
+not as a runtime dependency.
+
+### TIFF FileSamples-derived multi-strip LZW fixture
+
+`filesamples-sample-multistrip-lzw.tif` is a 320 × 300 crop of
+`files/sample.tiff` from the [image-extension-dataset](https://github.com/Shin-Aska/image-extension-dataset)
+at revision `501d37367cceafbeaa0aff739ec29cc1d8c1dd2f`. The dataset is licensed
+under the MIT License, copyright © 2025 Richard Orilla (see the license above).
+The 207,216-byte derivative uses LZW, horizontal Predictor=2 and four strips of
+75 rows. The source TIFF SHA-256 is `099732f6173b5e0e3466067d2c914e8e27ffb3f6a349aea2ac5233172ee3b8f4`;
+the fixture SHA-256 is `869cd7e9159f8e4526195fa5508b3f563a72b79f6e502ba6b1f51a788f48d10d`.
+Its independent ImageMagick/LibTIFF raster is bottom-up RGB8 and has CRC64
+`12727689610835356241`. ImageMagick and LibTIFF are used only for fixture and
+oracle generation, not as runtime dependencies.
+
+### KTX2 UASTC FlightHelmet crop
+
+`ktx2/uastc-leather-normal.ktx2` and `png/uastc-leather-normal-reference.png` are derived from
+the Khronos glTF-Sample-Assets `FlightHelmet` model by Gary Hsu (CC0 1.0), at commit
+`e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea`. The KTX2 file holds the 16x16 UASTC blocks at block
+column 19, block row 0 of level 0 of
+`Models/FlightHelmet/glTF-KTX-BasisU/FlightHelmet_Materials_LeatherPartsMat_Normal.ktx2`: the
+64x64 tile with the most distinct UASTC modes. The blocks were Zstandard-decompressed and
+compressed again with `Core.Compress.Zstd`, then wrapped by a Python 3 script kept outside the
+repository in a one-level KTX2 file with a UASTC data format descriptor. The PNG holds the same
+64x64 texels, as 8-bit RGB, of `Models/FlightHelmet/glTF/FlightHelmet_Materials_LeatherPartsMat_Normal.png`,
+the source the UASTC texture was encoded from.
+
+| File | SHA-256 |
+| --- | --- |
+| `ktx2/uastc-leather-normal.ktx2` | `de1b0c28ee08d0e0ef6de3662f297d5b335ce4af394c926dfbd7fcb83108e3f2` |
+| `png/uastc-leather-normal-reference.png` | `1b4f5c7fb508f057c4335a1086410153fd7f25b6643338c177a81e6d323af7af` |

@@ -20,7 +20,7 @@ func presentationAction(window: *ViewerWindow, id: string)->maybe *const Lens.En
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.pptx"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/geometry.pptx"), false)
     let deck   = expect cast(*Pptx.Panel, window.currentView)
     Swag.require(deck.slide == 0 and not deck.previousButton.isEnabled() and deck.nextButton.isEnabled())
 
@@ -47,7 +47,7 @@ func presentationAction(window: *ViewerWindow, id: string)->maybe *const Lens.En
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.shapes.odg"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("odg/shapes.odg"), true)
     registerAppStrings(ref host.app.resources)
     defer expect host.app.setLanguage(ReferenceLanguage)
     expect host.app.setLanguage("fr")

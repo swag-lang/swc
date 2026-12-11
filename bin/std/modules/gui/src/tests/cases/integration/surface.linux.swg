@@ -244,7 +244,7 @@ struct NativeInputProbe
     defer surface.wnd.view.hookOnEvent = null
     expect app.registerHotKey(.Control, .PrintScreen, "native.screenshot", surface.wnd.view)
     defer discard app.unregisterHotKey(.Control, .PrintScreen)
-    let script = Path.combine(testSourceRoot(), "datas/input.x11.peer.py")
+    let script = Path.combine(testSourceRoot(), "fixtures/py/input.x11.peer.py")
     let id     = Format.toString("%", surface.windowId)
     var peer   = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [script.toString(), id.toString()],
                                                        standardOutput: .Pipe, standardError: .Pipe})

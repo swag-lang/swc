@@ -892,7 +892,7 @@ private func imageDocument(dictionary: string, samples: [..] const u8)->Document
 // cost the whole page it appeared on.
 #test
 {
-    var reader = expect Reader.open(guiTestDataPath("synthetic-ccitt-cmyk.pdf"))
+    var reader = expect Reader.open(guiTestFixturePath("synthetic-ccitt-cmyk.pdf"))
     Swag.require(reader.pageCount() == 1)
     var page = expect reader.loadPage(0)
 
@@ -1188,7 +1188,7 @@ private func imageDocument(dictionary: string, samples: [..] const u8)->Document
 // An unmasked DeviceRGB JPEG survives load and save with its compressed samples intact.
 #test
 {
-    let file    = guiTestDataPath("pdfbox-jpeg-rgb.pdf")
+    let file    = guiTestFixturePath("pdfbox-jpeg-rgb.pdf")
     let loaded  = expect Document.load(file)
     let encoded = expect loaded.encode()
     let saved   = expect Document.decode(encoded.toSlice())
@@ -1235,7 +1235,7 @@ private func imageDocument(dictionary: string, samples: [..] const u8)->Document
 // A one-component progressive JPEG retains both its samples and its PDF color space.
 #test
 {
-    let bytes = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let bytes = expect File.readAllBytes(guiTestFixturePath("pdf-device-gray.jpg"))
     const Dictionary = "/Type /XObject /Subtype /Image /Width 48 /Height 32 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode"
     let source  = imageDocument(Dictionary, bytes.toSlice())
     let encoded = expect source.encode()
@@ -1248,7 +1248,7 @@ private func imageDocument(dictionary: string, samples: [..] const u8)->Document
 // DeviceCMYK DCT images apply the PDF ranges to the encoded samples before composing the inks.
 #test
 {
-    let jpeg = expect File.readAllBytes(guiTestDataPath("cmyk-subsampled-11x13.jpg"))
+    let jpeg = expect File.readAllBytes(guiTestFixturePath("cmyk-subsampled-11x13.jpg"))
     const Dictionary = "/Type /XObject /Subtype /Image /Width 11 /Height 13 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /DCTDecode"
     let direct = imageDocument(Dictionary, jpeg.toSlice())
     let first  = direct.pages[0].items[0].image
@@ -1557,7 +1557,7 @@ private func imageDocument(dictionary: string, samples: [..] const u8)->Document
 // A fax image retains its bit polarity, row parameter and end-of-block flag through save.
 #test
 {
-    let bytes = expect File.readAllBytes(guiTestDataPath("pdf.ccitt-g4.bin"))
+    let bytes = expect File.readAllBytes(guiTestFixturePath("pdf.ccitt-g4.bin"))
     for height in [48, 60]
     {
         let rows       = height == 48 ? " /Rows 48" : ""

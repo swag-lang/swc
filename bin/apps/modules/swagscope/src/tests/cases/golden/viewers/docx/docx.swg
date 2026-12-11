@@ -7,28 +7,28 @@ using Core, Gui, Pixel, Viewers
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.docx"), true, "viewer.docx.page")
+    picturedViewer(scopeTestFixturePath("docx/sample.docx"), true, "sample.docx.page")
 }
 
 // Word headings and styled runs in Encre.
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.formatted.docx"), false, "viewer.docx.formatted")
+    picturedViewer(scopeTestFixturePath("docx/formatted.docx"), false, "sample.docx.formatted")
 }
 
 // An authored Word page break in Papier.
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.pagebreak.docx"), true, "viewer.docx.pagebreak")
+    picturedViewer(scopeTestFixturePath("docx/pagebreak.docx"), true, "sample.docx.pagebreak")
 }
 
 // A Word document with an embedded photo in Papier.
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.image.docx"), true, "viewer.docx.image")
+    picturedViewer(scopeTestFixturePath("docx/image.docx"), true, "sample.docx.image")
 }
 
 // Authored Word typography stays readable on paper beside a dark, filterable heading list.
@@ -36,26 +36,26 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.styles.docx"), false, 1040, 720)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("docx/styles.docx"), false, 1040, 720)
     let view   = assume cast(*Docx.Panel, window.currentView)
     Swag.require(view.outline!.headings.count == 3)
     window.sendCommandEvent(ViewerCommands.Outline)
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.docx.styles.encre")
+    assertScopeImageGolden(ref image, "sample.docx.styles.encre")
 }
 
 // Real Word-produced defaults, theme-tinted type and a page separator are visible in Papier.
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.poi-sample.docx"), true, "viewer.docx.producer.paper", 960, 660)
+    picturedViewer(scopeTestFixturePath("docx/poi-sample.docx"), true, "sample.docx.producer.paper", 960, 660)
 }
 
 // The published report's title page retains its deliberately spaced lines and bottom rule.
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.internet-governance.docx"), true, "viewer.docx.internet-governance.paper", 960, 760)
+    picturedViewer(scopeTestFixturePath("docx/internet-governance.docx"), true, "sample.docx.internet-governance.paper", 960, 760)
 }

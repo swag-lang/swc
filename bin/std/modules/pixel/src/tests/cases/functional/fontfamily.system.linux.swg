@@ -8,7 +8,7 @@ using Core
 #test
 {
     var catalog: FontCatalog
-    discard expect catalog.addFile(getTestDataPath("segoeui.ttf"))
+    discard expect catalog.addFile(getTestFixturePath("segoe-ui.ttf"))
     let source = catalog.toSlice()[0]
     var family = SystemFontFamilyInfo{name: source.metadata.typographicFamilyName}
     family.faces[cast(u64, FontFamilyStyle.Regular)] = SystemFontFaceInfo{source.metadata.typographicStyleName, source}

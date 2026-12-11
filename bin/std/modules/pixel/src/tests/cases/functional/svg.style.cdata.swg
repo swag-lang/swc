@@ -5,8 +5,8 @@ using Swag, Core
 // Closing tag spellings inside a CSS selector and property stay within the stylesheet's CDATA.
 #test
 {
-    let source   = expect File.readAllText(getTestDataPath("svg.style.cdata.svg"))
-    let control  = expect File.readAllText(getTestDataPath("svg.style.cdata.control.svg"))
+    let source   = expect File.readAllText(getTestFixturePath("svg.style.cdata.svg"))
+    let control  = expect File.readAllText(getTestFixturePath("svg.style.cdata.control.svg"))
     let drawing  = expect Svg.Drawing.parse(source)
     let expected = expect Svg.Drawing.parse(control)
     let image    = drawing.rasterize(64, 16, 1)

@@ -3,7 +3,7 @@
 
 // Computes a SHA-1 digest incrementally.
 //
-// SHA-1 is suitable for compatibility and non-adversarial checksums only. Do not
+// SHA-1 is suitable for compatibility and non-adversarial-regular checksums only. Do not
 // use it for signatures or other collision-resistant security decisions.
 public struct Sha1
 {

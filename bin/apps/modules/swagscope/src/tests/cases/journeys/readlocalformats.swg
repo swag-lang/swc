@@ -16,14 +16,14 @@ struct LocalDocument
     var journey: ScopeJourney
     journey.setup()
     let window    = journey.window
-    let documents = [LocalDocument{"markdown.images.md", "markdown"},
-                     LocalDocument{"viewer.pdf", "pdf"},
-                     LocalDocument{"viewer.csv", "table"},
-                     LocalDocument{"sample.cpp", "code"},
-                     LocalDocument{"viewer.srt", "subtitle"},
-                     LocalDocument{"viewer.arabic.ttf", "font"},
-                     LocalDocument{"viewer.html", "html"},
-                     LocalDocument{"sample.svg", "image"}]
+    let documents = [LocalDocument{"md/markdown-images.md", "markdown"},
+                     LocalDocument{"pdf/sample.pdf", "pdf"},
+                     LocalDocument{"csv/sample.csv", "table"},
+                     LocalDocument{"cpp/sample.cpp", "code"},
+                     LocalDocument{"srt/sample.srt", "subtitle"},
+                     LocalDocument{"ttf/arabic.ttf", "font"},
+                     LocalDocument{"html/sample.html", "html"},
+                     LocalDocument{"svg/sample.svg", "image"}]
 
     for document in documents
     {

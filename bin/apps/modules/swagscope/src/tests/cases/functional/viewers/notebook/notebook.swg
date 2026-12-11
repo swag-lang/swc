@@ -5,7 +5,7 @@ using Core, Gui, Pixel, Viewers
 
 #test
 {
-    let source   = expect File.readAllText(scopeTestDataPath("viewer.field-notes.ipynb"))
+    let source   = expect File.readAllText(scopeTestFixturePath("ipynb/field-notes.ipynb"))
     let document = expect Notebook.parseNotebook(source)
     Swag.require(document.nbformat == 4 and document.cells.count == 3)
     Swag.require(document.cells[0].cellType == "markdown" and
@@ -20,7 +20,7 @@ using Core, Gui, Pixel, Viewers
 
 #test
 {
-    let source   = expect File.readAllText(scopeTestDataPath("viewer.field-notes.ipynb"))
+    let source   = expect File.readAllText(scopeTestFixturePath("ipynb/field-notes.ipynb"))
     let document = expect Notebook.parseNotebook(source)
     let reading  = Notebook.renderMarkdown(ref document)
     let rendered = reading.toString()
@@ -104,7 +104,7 @@ using Core, Gui, Pixel, Viewers
 // Standard display_data text/plain remains readable while sibling HTML/SVG MIME payloads stay inert.
 #test
 {
-    let source   = expect File.readAllText(scopeTestDataPath("viewer.field-display.ipynb"))
+    let source   = expect File.readAllText(scopeTestFixturePath("ipynb/field-display.ipynb"))
     let document = expect Notebook.parseNotebook(source)
     let output   = document.cells[1].outputs[0]
     Swag.require(output.data.textPlain.count == 3 and
@@ -236,7 +236,7 @@ using Core, Gui, Pixel, Viewers
 {
     var host: Testing.HeadlessHost
     host.setup(960, 640)
-    let fileName = scopeTestDataPath("viewer.field-notes.ipynb")
+    let fileName = scopeTestFixturePath("ipynb/field-notes.ipynb")
     let result   = openTestViewer(Notebook.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     Swag.require(result.view != null and result.view is Notebook.Panel)
     Swag.require(result.details == "3 cells")
@@ -247,7 +247,7 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.field-notes.ipynb"), false)
+    let window  = framedViewerWindow(ref host, scopeTestFixturePath("ipynb/field-notes.ipynb"), false)
     let panel   = assume cast(*Notebook.Panel, window.currentView)
     let view    = panel.markdown
     let outline = assume cast(*DocumentOutline, window.currentSidePanelHost!.children[0].children[0])

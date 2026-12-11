@@ -8,11 +8,11 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.default-styles.xlsx"), true, 900, 620)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/default-styles.xlsx"), true, 900, 620)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.xlsx.defaults.fr.paper")
+    assertScopeImageGolden(ref image, "sample.xlsx.defaults.fr.paper")
 }

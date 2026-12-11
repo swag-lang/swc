@@ -7,5 +7,5 @@ using Core, Gui, Pixel, Viewers
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.area-chart.pptx"), false, "viewer.pptx.area-chart")
+    picturedViewer(scopeTestFixturePath("pptx/area-chart.pptx"), false, "sample.pptx.area-chart")
 }

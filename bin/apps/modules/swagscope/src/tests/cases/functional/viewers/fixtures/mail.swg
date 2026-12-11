@@ -8,9 +8,9 @@ using Core, Gui, Viewers
 {
     var host: Testing.HeadlessHost
     let window = createFramedViewerWindow(ref host, false)
-    for fileName in ["viewer.eml", "viewer.truncated.eml"]
+    for fileName in ["eml/sample.eml", "eml/truncated.eml"]
     {
-        let path = scopeTestDataPath(fileName)
+        let path = scopeTestFixturePath(fileName)
         window.openFile(path, remember: false)
         completeQueuedViewerFile(ref host, window)
         Swag.require(window.choices.count != 0, fileName)
@@ -26,7 +26,7 @@ using Core, Gui, Viewers
         Swag.require(Utf8.contains(source, "<img src=\"https://example.invalid/north-basin.png\""), fileName)
         Swag.require(Utf8.contains(source, "c2l0ZSxyZWFkaW5nD"), fileName)
         Swag.require(not Utf8.contains(source, "North Basin,12.5"), fileName)
-        Swag.require(Utf8.contains(source, "--scope-mixed--") == (fileName == "viewer.eml"), fileName)
+        Swag.require(Utf8.contains(source, "--scope-mixed--") == (fileName == "eml/sample.eml"), fileName)
 
         let attachmentName = "filename*=UTF-8''relev%C3%A9.csv"
         let message        = expect File.readAllText(path)
@@ -43,7 +43,7 @@ using Core, Gui, Viewers
     var host: Testing.HeadlessHost
     let window = createFramedViewerWindow(ref host, false)
     defer host.shutdown()
-    let path = scopeTestDataPath("viewer.eml")
+    let path = scopeTestFixturePath("eml/sample.eml")
     window.openFile(path, remember: false)
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView is PlainText.Panel)
@@ -77,7 +77,7 @@ using Core, Gui, Viewers
 #test
 {
     var doc: Binary.Document
-    Swag.require(doc.open(scopeTestDataPath("viewer.truncated.eml")) and doc.report.formatName == "EML")
+    Swag.require(doc.open(scopeTestFixturePath("eml/truncated.eml")) and doc.report.formatName == "EML")
     let report = doc.report.toText()
     Swag.require(Utf8.contains(report, "North Basin Réception"))
     Swag.require(Utf8.contains(report, "Relevé du matin au bassin nord."))

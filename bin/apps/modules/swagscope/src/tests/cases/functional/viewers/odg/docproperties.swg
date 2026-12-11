@@ -6,7 +6,7 @@ using Core, Gui, Gui.Testing, Viewers
 // A flat Draw file supplies its document metadata to the shared information sheet.
 #test
 {
-    let fileName = scopeTestDataPath("viewer.fodg")
+    let fileName = scopeTestFixturePath("fodg/sample.fodg")
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, fileName, false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "odg")
@@ -20,7 +20,7 @@ using Core, Gui, Gui.Testing, Viewers
 // A drawing's own title remains with the drawing when the document metadata omits a title.
 #test
 {
-    var source = expect File.readAllText(scopeTestDataPath("viewer.fodg"))
+    var source = expect File.readAllText(scopeTestFixturePath("fodg/sample.fodg"))
     source.replace("<draw:image draw:mime-type=\"image/png\">",
                    "<draw:image draw:mime-type=\"image/png\"><svg:title>Artwork title</svg:title>")
     let fileName = tempFilePath("scope-drawing-properties-", ".fodg")

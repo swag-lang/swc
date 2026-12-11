@@ -106,7 +106,7 @@ The Linux mount acceptance test is explicitly selected with `--tag vault.fuse.in
 --test-tag integration.filesystem.fuse`. It uses generated scratch containers and verifies real
 kernel mounts, open-but-unlinked files, synchronization, read-only remounts and cleanup. Ordinary
 callback tests do not require FUSE access. The session protocol test uses the private login1 peer
-in `src/tests/datas/login1.peer.py`, selected with `--tag vault.session.integration --test-tag
+in `src/tests/fixtures/py/first-login.peer.py`, selected with `--tag vault.session.integration --test-tag
 integration.session`; it never locks or suspends the host session.
 
 ## Privileged integration

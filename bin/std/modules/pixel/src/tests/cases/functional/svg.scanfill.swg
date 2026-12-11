@@ -428,7 +428,7 @@ using Core
           <path fill-rule="evenodd" d="M-4 15H32V26H-4Z M16 15.875L22 21H10Z"/>
         </svg>
         """
-    let source    = expect File.readAllText(getTestDataPath("svg.scanfill.axis-aligned.svg"))
+    let source    = expect File.readAllText(getTestFixturePath("svg.scanfill.axis-aligned.svg"))
     let options   = Svg.ParseOptions{preferScanFills: true}
     let drawing   = expect Svg.Drawing.parse(source.toString(), options)
     let reference = expect Svg.Drawing.parse(Preprojected, options)

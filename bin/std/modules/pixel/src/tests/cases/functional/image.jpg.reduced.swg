@@ -7,7 +7,7 @@ using Swag, Core
 {
     for name in ["h1v1.jpg", "h2v1.jpg", "h2v2.jpg", "gray.jpg", "sampling-thirds.jpg", "restart-sequential.jpg"]
     {
-        let bytes = expect File.readAllBytes(getTestDataPath(name))
+        let bytes = expect File.readAllBytes(getTestFixturePath(name))
         let full  = expect Image.decode(name, bytes.toSlice())
         for factor in [4_u32, 8]
         {
@@ -33,7 +33,7 @@ using Swag, Core
         }
     }
 
-    let bytes = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     var gray: Image
     Swag.require(expect Jpg.decodeReduced(ref gray, bytes.toSlice(), 8, {keepJpegGrayscale: true}))
     Swag.require(gray.width == 1 and gray.height == 1 and gray.pixelFormat == .Gray8)
@@ -47,12 +47,12 @@ using Swag, Core
     let storage  = existing.pixels.buffer
     for name in ["progh1v1.jpg", "cmyk.jpg"]
     {
-        let bytes     = expect File.readAllBytes(getTestDataPath(name))
+        let bytes     = expect File.readAllBytes(getTestFixturePath(name))
         let supported = expect Jpg.decodeReduced(ref existing, bytes.toSlice(), 4, {})
         Swag.require(not supported and existing.pixels.buffer == storage)
     }
 
-    let bytes = expect File.readAllBytes(getTestDataPath("h2v1.jpg"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("h2v1.jpg"))
     Swag.require(not (expect Jpg.decodeReduced(ref existing, bytes.toSlice(), 2, {})))
     Swag.require(existing.pixels.buffer == storage)
 
@@ -74,7 +74,7 @@ using Swag, Core
 // A reduced preview also preserves the samples of a subsampled JPEG when requested.
 #test
 {
-    let input = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    let input = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
     for factor, index in [4_u32, 8]
     {
         var image: Image

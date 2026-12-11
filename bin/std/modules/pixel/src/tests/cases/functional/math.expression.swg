@@ -4,7 +4,7 @@ using Swag, Core
 
 private func makeMathTestFont(cache: *FontCache)->*Font
 {
-    let face = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    let face = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
     return cache.createFont(face, 36, .Bitmap)
 }
 

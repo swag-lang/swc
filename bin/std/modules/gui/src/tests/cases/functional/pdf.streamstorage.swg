@@ -60,7 +60,7 @@ private func imageStreamFixture(jpeg: [..] const u8)->Array!{u8}
 // A reader's persistent and inline streams still come from the snapshot after replacement.
 #test
 {
-    let jpeg  = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let jpeg  = expect File.readAllBytes(guiTestFixturePath("pdf-device-gray.jpg"))
     let input = imageStreamFixture(jpeg.toSlice())
     let name  = Format.toString("pdf-streams-%{X016}.pdf", Guid64.random())
     let path  = Path.combine(Env.getSpecialDirectory(.Temp), name.toString())
@@ -100,7 +100,7 @@ private func imageStreamFixture(jpeg: [..] const u8)->Array!{u8}
 // The editable document owns every retained image stream after the caller reuses its buffer.
 #test
 {
-    let jpeg     = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let jpeg     = expect File.readAllBytes(guiTestFixturePath("pdf-device-gray.jpg"))
     var input    = imageStreamFixture(jpeg.toSlice())
     let document = expect Document.decode(input.toSlice())
     input.fill(0)

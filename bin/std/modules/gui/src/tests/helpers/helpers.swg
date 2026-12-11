@@ -109,7 +109,14 @@ func pdfPageRectOnScreen(view: *Gui.PdfView, index: u64)->Math.Rectangle
 //
 // Resolving it from the source location keeps a focused run working from every worktree and
 // current directory.
-func guiTestDataPath(name: string)->String => Path.combine(testSourceRoot(#curlocation), "datas", name)
+func guiTestFixturePath(name: string)->String
+{
+    let extension = Path.extension(name) orelse ""
+    Swag.require(extension.count > 1)
+    let fixtureRoot = Path.combine(testSourceRoot(#curlocation), "fixtures")
+    let extensionRoot = Path.combine(fixtureRoot, String.toLower(extension[1 to]))
+    return Path.combine(extensionRoot, name)
+}
 
 // Returns the module's test root for test cases stored under cases/<type>.
 

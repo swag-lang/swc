@@ -10,7 +10,7 @@ using Core, Gui, Video, Audio, Viewers
     defer Sound.releaseEngine()
     let renamed = Testing.tempFilePath("scope-mp4-signature-", ".dat")
     defer discard catch File.delete(renamed)
-    let encoded = expect File.readAllBytes(scopeTestDataPath("viewer.synthetic-field.mp4"))
+    let encoded = expect File.readAllBytes(scopeTestFixturePath("mp4/synthetic-field.mp4"))
     discard expect File.writeAllBytes(renamed, encoded.toSlice())
     Swag.require(encoded.count > 4096 and not Reader.canOpen(renamed))
 

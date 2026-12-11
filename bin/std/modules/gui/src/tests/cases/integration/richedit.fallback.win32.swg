@@ -22,7 +22,7 @@ using Core, Pixel
         source += "\u2192"
     }
 
-    let primary = expect TypeFace.load(guiTestDataPath("fonts/html-cjk.otf"))
+    let primary = expect TypeFace.load(guiTestFixturePath("html-cjk.otf"))
     for wrap in [false, true]
     {
         var host: Testing.HeadlessHost

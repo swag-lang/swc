@@ -107,7 +107,7 @@ func initAntinodeGrid(width, height: u32)->AntinodeGrid
     result.width  = width
     result.height = height
     let size = cast(u64, width) * cast(u64, height)
-    result.cells = cast(maybe [*] u8, testAlloc(size))
+    result.cells = cast(maybe [*] u8, test-alloc(size))
     Swag.assert(result.cells != null)
     let cells = result.cells
     for index in width * height

@@ -14,7 +14,7 @@ using Swag, Core
     for mode in ["meet", "slice", "none"]
     {
         let fileName = Format.toString("svg.root.aspect.%.svg", mode)
-        let source   = expect File.readAllText(getTestDataPath(fileName.toString()))
+        let source   = expect File.readAllText(getTestFixturePath(fileName.toString()))
         for preferScanFills in [false, true]
         {
             let drawing = expect Svg.Drawing.parse(source.toString(), {preferScanFills: preferScanFills})

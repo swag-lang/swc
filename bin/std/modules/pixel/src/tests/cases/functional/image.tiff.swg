@@ -983,7 +983,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
 // Load a FileSamples-derived multi-strip LZW image through the public extension path.
 #test
 {
-    let path = getTestDataPath("filesamples-sample-multistrip-lzw.tif")
+    let path = getTestFixturePath("filesamples-sample-multistrip-lzw.tif")
     Swag.require(Image.canLoad(path))
     let image = expect Image.load(path)
     Swag.require(image.width == 320 and image.height == 300 and image.pixelFormat == .RGB8)

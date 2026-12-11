@@ -212,7 +212,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(shape.equation.retainedBytes() > 0)
 
     var host: HeadlessHost
-    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let window  = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/monthly-budget.xlsx"), true, width: 1200, height: 900)
     let view    = assume cast(*Xlsx.Panel, window.currentView)
     let grid    = unwrap view.grid
     let drawing = ref grid.sheet!.pictures[0]

@@ -271,12 +271,16 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   a repeat count of zero for continuous looping.
   [Published StudioRack WAV](https://raw.githubusercontent.com/studiorack/basic-harmonica/bf42d5bab7470cc201e3c4b6dee7925b19db6bff/samples/harmonica_1.wav)
   · [libsndfile API](https://github.com/libsndfile/libsndfile/blob/1.2.2/include/sndfile.h)
+  In Takahiro Horikawa's published GarageBand take `Big Brute Blues#13.aif`, libsndfile reads
+  two named `MARK` records at source frame zero. Their IDs and labels are distinct
+  (`Tempo: 166.0` and `Timestamp: 9310578`). Scope opens the recording without exposing either.
+  [Published AIFF](https://raw.githubusercontent.com/thorikawa/futatsuno_sekai-music/34db78cc43e494329c4d21c99e6ba89df3f32e87/2worlds.band/Media/Audio%20Files/Big%20Brute%20Blues%2313.aif)
 - Next: expose bounded WAVE sample-frame loops with source mode and repeat count. Convert
   the stored inclusive endpoint once at the public boundary. Extend the contract to WAVE cues
-  and labels and to AIFF markers.
+  and labels and to AIFF markers, preserving the source ID and label when positions coincide.
 - Done when: the published harmonica loop ends exactly at the sound's frame count, independent
-  cues and loop modes agree with reference readers, invalid metadata is handled explicitly,
-  and metadata inspection skips the audio payload.
+  cues and loop modes agree with reference readers, co-located markers remain addressable by
+  their IDs, invalid metadata is handled explicitly, and inspection skips the audio payload.
 - Related: std.audio.019, std.audio.021, app.scope.audio.004, app.scope.audio.008
 
 ### std.audio.027 — Read fixed-width PCM in Apple Core Audio Format

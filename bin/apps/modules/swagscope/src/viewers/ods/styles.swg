@@ -383,14 +383,6 @@ impl Styles
         }
 
         result.font.resolveFamily(run.family)
-        if not result.font.face
-        {
-            let family = run.family.toLower()
-            result.font.mono = result.font.mono or
-                               Utf8.contains(family, "mono") or
-                               Utf8.contains(family, "courier") or
-                               Utf8.contains(family, "consolas")
-        }
 
         if properties.paragraph.left > 0
         {

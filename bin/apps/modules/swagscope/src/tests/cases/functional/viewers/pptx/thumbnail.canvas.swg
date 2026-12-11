@@ -75,7 +75,7 @@ func storePreviewCanvas(content: string, inheritBackground = false, hiddenSlides
 {
     let plugin    = Pptx.viewerPlugin()
     let thumbnail = unwrap plugin.thumbnail
-    let image     = expect thumbnail(scopeTestDataPath("viewer.table.pptx"), 128)
+    let image     = expect thumbnail(scopeTestFixturePath("pptx/table.pptx"), 128)
     Swag.require(image.isValid() and image.width == 128 and image.height == 72)
     Swag.require(image.pixelColor(32, 16) == Color.fromRgb(221, 235, 247))
     Swag.require(image.pixelColor(4, 16) == Color.fromRgb(255, 255, 255))

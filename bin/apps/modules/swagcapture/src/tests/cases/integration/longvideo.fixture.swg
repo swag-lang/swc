@@ -151,6 +151,6 @@ impl LongVideoFixture
 {
     Swag.require(Env.hasArgument("capture.fixture.generate=true"),
                  "fixture regeneration requires capture.fixture.generate=true")
-    let path = Path.combine(testSourceRoot(), "datas", "video.twohours.scc")
+    let path = Path.combine(testSourceRoot(), "fixtures", "scc/video-twohours.scc")
     expect LongVideoFixture.generate(path)
 }

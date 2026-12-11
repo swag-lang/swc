@@ -13,11 +13,11 @@ using Swag, Core
     for name in ["alaw", "mulaw"]
     {
         let encoding = name == "alaw" ? SoundFileEncoding.ALaw : SoundFileEncoding.MuLaw
-        let wanted   = expect File.readAllBytes(audioGetTestDataPath(Format.toString("wav-g711-%.pcm", name)))
+        let wanted   = expect File.readAllBytes(audioGetTestFixturePath(Format.toString("wav-g711-%.pcm", name)))
         for extensible in [false, true]
         {
             let pattern = extensible ? "wav-g711-%-extensible.wav" : "wav-g711-%.wav"
-            let path    = audioGetTestDataPath(Format.toString(pattern, name))
+            let path    = audioGetTestFixturePath(Format.toString(pattern, name))
             for preload in [false, true]
             {
                 let sound = expect SoundFile.load(path, preloadData: preload)
@@ -49,10 +49,10 @@ using Swag, Core
     const Repeats = 520
     const First   = 211_u64
     const Frames  = 132_000_u64
-    let fixture   = audioGetTestDataPath("wav-g711-alaw.wav")
+    let fixture   = audioGetTestFixturePath("wav-g711-alaw.wav")
     let metadata  = expect SoundFile.load(fixture, preloadData: false)
     let original  = expect File.readAllBytes(fixture)
-    let reference = expect File.readAllBytes(audioGetTestDataPath("wav-g711-alaw.pcm"))
+    let reference = expect File.readAllBytes(audioGetTestFixturePath("wav-g711-alaw.pcm"))
     let path      = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("g711-range-%.wav", Guid128.random()))
     defer discard catch File.delete(path)
 
@@ -96,7 +96,7 @@ using Swag, Core
 // A companded byte is one source sample, so its WAVE block alignment must match the channels.
 #test
 {
-    let bytes = expect File.readAllBytes(audioGetTestDataPath("wav-g711-mulaw.wav"))
+    let bytes = expect File.readAllBytes(audioGetTestFixturePath("wav-g711-mulaw.wav"))
     let path  = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("g711-alignment-%.wav", Guid128.random()))
     defer discard catch File.delete(path)
 

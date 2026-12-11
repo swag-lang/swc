@@ -467,7 +467,7 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     Swag.require(expect Gui.Testing.verifyNativePresentation(surface))
 
     // The next selection uses XTEST motion and button events through the Linux input backend.
-    let script = Path.combine(testSourceRoot(), "datas/capture-area.x11.peer.py")
+    let script = Path.combine(testSourceRoot(), "fixtures/py/capture-area-x11.peer.py")
     var peer   = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [script.toString()],
                                                        standardError: .Pipe})
     defer { discard catch peer.kill(); discard catch peer.waitForExit(); }

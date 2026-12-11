@@ -705,7 +705,7 @@ func viewerPlugin()->Viewer.Plugin
         .thumbnail    = ref loadThumbnail
         .probe        = ref pluginProbe
         .textual      = true
-        .smokeFixture = "viewer.field-notes.ipynb"
+        .smokeFixture = "ipynb/field-notes.ipynb"
         .addSelectors(".ipynb")
     }
 

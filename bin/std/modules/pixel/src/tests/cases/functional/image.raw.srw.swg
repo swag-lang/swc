@@ -66,8 +66,8 @@ func srwFixture(large, medium: [..] const u8, invalidPreview = false)->Array!{u8
 
 #test
 {
-    let large  = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
-    let medium = expect File.readAllBytes(getTestDataPath("cmyk-subsampled-11x13.jpg"))
+    let large  = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
+    let medium = expect File.readAllBytes(getTestFixturePath("cmyk-subsampled-11x13.jpg"))
     let name   = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-samsung-%.SrW", Guid128.random()))
     defer discard catch File.delete(name)
 

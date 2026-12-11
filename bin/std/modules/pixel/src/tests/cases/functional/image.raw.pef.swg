@@ -70,9 +70,9 @@ func pefFixture(large, medium, small: [..] const u8, shortenNote = false)->Array
 
 #test
 {
-    let large   = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
-    let medium  = expect File.readAllBytes(getTestDataPath("cmyk-subsampled-11x13.jpg"))
-    let small   = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let large   = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
+    let medium  = expect File.readAllBytes(getTestFixturePath("cmyk-subsampled-11x13.jpg"))
+    let small   = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let fixture = pefFixture(large.toSlice(), medium.toSlice(), small.toSlice())
     let name    = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-pentax-%.PeF", Guid128.random()))
     defer discard catch File.delete(name)

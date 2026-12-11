@@ -8,11 +8,11 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.polygons.fodg"), false, 1040, 720)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("fodg/polygons.fodg"), false, 1040, 720)
     host.theme.setLight()
     host.notify(.ThemeChanged)
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.odg.libreoffice-freepolygons.papier")
+    assertScopeImageGolden(ref image, "sample.odg.libreoffice-freepolygons.papier")
 }

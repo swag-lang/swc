@@ -3,12 +3,12 @@
 
 using Core, Pixel, Gui, Viewers
 
-func textViewerFixturePath()->String => Path.combine(scopeTestDataDirectory(), "comprehensive.txt")
+func textViewerFixturePath()->String => Path.combine(scopeTestFixtureDirectory(), "txt/comprehensive.txt")
 
 // A generated UTF-8 field report retains realistic line structure and searchable prose.
 #test
 {
-    let fileName = scopeTestDataPath("viewer.field-notes.txt")
+    let fileName = scopeTestFixturePath("txt/field-notes.txt")
     let source   = expect File.readAllText(fileName)
     let phrase   = "sample labels were replaced after calibration"
     let offset   = source.indexOf(phrase)

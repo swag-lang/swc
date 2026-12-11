@@ -6,7 +6,7 @@ using Core, Gui, Gui.Testing, Viewers
 // The package spine, not ZIP order or manifest order, determines the chapters.
 #test
 {
-    let book = expect Epub.Book.load(scopeTestDataPath("viewer.epub"))
+    let book = expect Epub.Book.load(scopeTestFixturePath("epub/sample.epub"))
     Swag.require(book.chapters.count == 2)
     Swag.require(book.chapters[0].path == "OEBPS/one.xhtml")
     Swag.require(book.chapters[1].path == "OEBPS/two.xhtml")
@@ -17,7 +17,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true)
+    let window  = framedViewerWindow(ref host, scopeTestFixturePath("epub/navigation.epub"), true)
     let view    = assume cast(*Epub.Panel, window.instances[window.activeChoiceIndex].view)
     let session = ref window.instances[window.activeChoiceIndex]
     Swag.require(session.collectMatches != null and session.revealMatch != null and session.searchBounds != null)
@@ -56,7 +56,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.epub"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("epub/sample.epub"), true)
     let view   = assume cast(*Epub.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.book.chapters.count == 2 and view.chapter == 0)
     Swag.require(view.view != null and view.contents.count == 2)
@@ -67,7 +67,7 @@ using Core, Gui, Gui.Testing, Viewers
 // A nested package root and chapter path remain inside the extracted book.
 #test
 {
-    let book = expect Epub.Book.load(scopeTestDataPath("viewer.nested.epub"))
+    let book = expect Epub.Book.load(scopeTestFixturePath("epub/nested.epub"))
     Swag.require(book.chapters.count == 1 and book.chapters[0].path == "OPS/chapters/part.xhtml")
     Swag.require(File.exists(Path.combine(book.root, book.chapters[0].path)))
 }
@@ -75,7 +75,7 @@ using Core, Gui, Gui.Testing, Viewers
 // A published, public-domain book uses a larger, illustrated EPUB 3 package.
 #test
 {
-    let book = expect Epub.Book.load(scopeTestDataPath("viewer.christmas-carol.epub"))
+    let book = expect Epub.Book.load(scopeTestFixturePath("epub/christmas-carol.epub"))
     Swag.require(book.chapters.count == 4)
     Swag.require(Utf8.contains(book.chapters[0].path, "wrap0000.xhtml"))
     Swag.require(Utf8.contains(book.chapters[1].path, "46-h-0.htm.xhtml"))
@@ -87,7 +87,7 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(book.metadata.creators == "Charles Dickens" and book.metadata.language == "en", book.metadata.creators)
 
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.christmas-carol.epub"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("epub/christmas-carol.epub"), false)
     let view   = assume cast(*Epub.Panel, window.instances[window.activeChoiceIndex].view)
     let sheet  = InfoSheet.create(ref host.root)
     view.describeInformation(sheet)
@@ -141,14 +141,14 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var loadError: Swag.Error
-    discard catch Epub.Book.load(scopeTestDataPath("viewer.damaged.epub")) into loadError
+    discard catch Epub.Book.load(scopeTestFixturePath("epub/damaged.epub")) into loadError
     Swag.require(loadError.value() is Errors.InvalidFormatError)
 }
 
 // The cover takes precedence over the first spine page and fits the requested side.
 #test
 {
-    let path  = scopeTestDataPath("viewer.christmas-carol.epub")
+    let path  = scopeTestFixturePath("epub/christmas-carol.epub")
     let cover = expect Epub.loadThumbnailSource(path)
     Swag.require(Utf8.endsWith(cover.coverPath.toString(), "_cover.jpg") and cover.bytes.count > 0)
 
@@ -161,7 +161,7 @@ using Core, Gui, Gui.Testing, Viewers
 // manifest order. The plugin also honors smaller thumbnail sizes on this path.
 #test
 {
-    let path = scopeTestDataPath("viewer.epub")
+    let path = scopeTestFixturePath("epub/sample.epub")
     var service: ThumbnailService
     let image = expect service.render(path)
     Swag.require(image.width == 256 and image.height == 320 and service.renderer.bodyFont == null)
@@ -181,7 +181,7 @@ using Core, Gui, Gui.Testing, Viewers
 // A damaged EPUB declines the plugin image and keeps the shared neutral card.
 #test
 {
-    let path   = scopeTestDataPath("viewer.damaged.epub")
+    let path   = scopeTestFixturePath("epub/damaged.epub")
     let plugin = Epub.viewerPlugin()
     Swag.require(not (expect plugin.thumbnail!(path, 320)).isValid())
 
@@ -193,7 +193,7 @@ using Core, Gui, Gui.Testing, Viewers
 // A retired preview does not decode a valid book after cancellation.
 #test
 {
-    let fixture = scopeTestDataPath("viewer.epub")
+    let fixture = scopeTestFixturePath("epub/sample.epub")
     let path: string = fixture
     var task: Swag.Task!{bool}
     let self = ref task

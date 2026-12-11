@@ -28,8 +28,8 @@ using Core, Gui, Pixel, Audio
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
 
-    let firstPath  = scopeTestDataPath("comprehensive.txt")
-    let secondPath = scopeTestDataPath("sample.cpp")
+    let firstPath  = scopeTestFixturePath("txt/comprehensive.txt")
+    let secondPath = scopeTestFixturePath("cpp/sample.cpp")
     workspace.openDocument(firstPath)
     openViews(ref host, workspace)
     let first = workspace.activeDocument()
@@ -56,7 +56,7 @@ using Core, Gui, Pixel, Audio
     Swag.require(workspace.moveView(.Right, swap: true))
     Swag.require(workspace.activeDocument() == first and workspace.scene()!.active == 1)
 
-    workspace.openDocument(scopeTestDataPath("viewer.srt"))
+    workspace.openDocument(scopeTestFixturePath("srt/sample.srt"))
     openViews(ref host, workspace)
     Swag.require(workspace.scenes.count == 2 and workspace.tabs.isLocallyVisible())
     Swag.require(workspace.scenes[0]!.views[1].document == null)
@@ -86,7 +86,7 @@ using Core, Gui, Pixel, Audio
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
 
-    let paths = [scopeTestDataPath("comprehensive.txt"), scopeTestDataPath("sample.cpp")]
+    let paths = [scopeTestFixturePath("txt/comprehensive.txt"), scopeTestFixturePath("cpp/sample.cpp")]
     workspace.openScene(paths, .SideBySide, compare: true)
     openViews(ref host, workspace)
     Swag.require(workspace.comparisonVisible())
@@ -128,8 +128,8 @@ using Core, Gui, Pixel, Audio
 
 #test
 {
-    let left  = scopeTestDataPath("comprehensive.txt")
-    let right = scopeTestDataPath("sample.cpp")
+    let left  = scopeTestFixturePath("txt/comprehensive.txt")
+    let right = scopeTestFixturePath("cpp/sample.cpp")
     var saved: String
     scope
     {
@@ -141,7 +141,7 @@ using Core, Gui, Pixel, Audio
         openViews(ref host, workspace)
         workspace.setSceneLink(MediaCommands.Linked, true)
         workspace.setSceneLink(MediaCommands.Scroll, true)
-        workspace.openDocument(scopeTestDataPath("viewer.srt"))
+        workspace.openDocument(scopeTestFixturePath("srt/sample.srt"))
         openViews(ref host, workspace)
         saved = saveViewerState(workspace.primary)
     }
@@ -171,8 +171,8 @@ using Core, Gui, Pixel, Audio
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
 
-    let first  = expect Path.absolute(scopeTestDataPath("comprehensive.txt"))
-    let second = expect Path.absolute(scopeTestDataPath("sample.cpp"))
+    let first  = expect Path.absolute(scopeTestFixturePath("txt/comprehensive.txt"))
+    let second = expect Path.absolute(scopeTestFixturePath("cpp/sample.cpp"))
     workspace.openScene([first, second], .Stacked)
     openViews(ref host, workspace)
     let original = workspace.activeDocument()
@@ -187,7 +187,7 @@ using Core, Gui, Pixel, Audio
 // A single scene keeps the standalone reader's document layout between the title and reading line.
 #test
 {
-    let path = scopeTestDataPath("sample.cpp")
+    let path = scopeTestFixturePath("cpp/sample.cpp")
     var expected: Image
     scope
     {
@@ -450,11 +450,11 @@ using Core, Gui, Pixel, Audio
     let outline = primary.outlineCaptionButton
     let info    = primary.informationCaptionButton
     let viewer  = primary.viewerCaptionButton
-    workspace.openDocument(scopeTestDataPath("viewer.md"))
+    workspace.openDocument(scopeTestFixturePath("md/sample.md"))
     openViews(ref host, workspace)
     Swag.require(outline.isLocallyVisible())
 
-    workspace.openDocument(scopeTestDataPath("comprehensive.txt"))
+    workspace.openDocument(scopeTestFixturePath("txt/comprehensive.txt"))
     openViews(ref host, workspace)
     Swag.require(not outline.isLocallyVisible())
     let infoBounds   = info.surfaceRect()
@@ -501,7 +501,7 @@ using Core, Gui, Pixel, Audio
     defer host.shutdown()
     let file = expect videoPreviewFileAt(Testing.tempFilePath("scope-mixed-chrome-", ".y4m"), 32)
     defer catch File.delete(file)
-    let text = scopeTestDataPath("comprehensive.txt")
+    let text = scopeTestFixturePath("txt/comprehensive.txt")
     workspace.openScene([file, text], .SideBySide)
     openViews(ref host, workspace)
 
@@ -554,7 +554,7 @@ using Core, Gui, Pixel, Audio
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    let files = [scopeTestDataPath("viewer.animation.gif"), scopeTestDataPath("viewer.png"), scopeTestDataPath("viewer.wav")]
+    let files = [scopeTestFixturePath("gif/animation.gif"), scopeTestFixturePath("png/sample.png"), scopeTestFixturePath("wav/sample.wav")]
     workspace.openScene(files, .Grid2)
     openViews(ref host, workspace)
     let scene     = unwrap workspace.scene()
@@ -592,7 +592,7 @@ using Core, Gui, Pixel, Audio
         let workspace = testWorkspace(ref host)
         defer host.shutdown()
 
-        let folder = Path.directoryName(scopeTestDataPath("sample.cpp")) orelse ""
+        let folder = Path.directoryName(scopeTestFixturePath("cpp/sample.cpp")) orelse ""
         workspace.primary.openExplorer(folder)
         let explorer = unwrap workspace.primary.explorer
         completeExplorer(ref host, explorer)
@@ -603,8 +603,8 @@ using Core, Gui, Pixel, Audio
             let name: string = explorer.entries[entry].name
             switch name
             {
-            case "comprehensive.txt": first = row
-            case "sample.cpp":        second = row
+            case "txt/comprehensive.txt": first = row
+            case "cpp/sample.cpp":        second = row
             }
         }
 
@@ -637,7 +637,7 @@ using Core, Gui, Pixel, Audio
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    let files = [scopeTestDataPath("sample.svg"), scopeTestDataPath("viewer.png")]
+    let files = [scopeTestFixturePath("svg/sample.svg"), scopeTestFixturePath("png/sample.png")]
     workspace.openScene(files, .SideBySide, compare: true)
     openViews(ref host, workspace)
     let comparison = unwrap workspace.comparison
@@ -646,7 +646,7 @@ using Core, Gui, Pixel, Audio
     Swag.require(comparison.vectors[0].image.isValid())
     Swag.require(comparison.vectors[0].texture.isValid())
     comparison.separator = 0.25
-    workspace.openDocument(scopeTestDataPath("viewer.md"))
+    workspace.openDocument(scopeTestFixturePath("md/sample.md"))
     openViews(ref host, workspace)
     workspace.selectScene(0)
     openViews(ref host, workspace)
@@ -660,7 +660,7 @@ using Core, Gui, Pixel, Audio
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    let files = [scopeTestDataPath("viewer.wav"), scopeTestDataPath("pacman_beginning.wav")]
+    let files = [scopeTestFixturePath("wav/sample.wav"), scopeTestFixturePath("wav/pacman-beginning.wav")]
     workspace.openScene(files, .Stacked)
     openViews(ref host, workspace)
     let scene  = unwrap workspace.scene()
@@ -683,12 +683,12 @@ using Core, Gui, Pixel, Audio
 // A narrow picture keeps its frame or item and its local commands through resizing and closing its peer.
 #test
 {
-    for name in ["viewer.animation.gif", "imageset-icons.ico"]
+    for name in ["gif/animation.gif", "ico/imageset-icons.ico"]
     {
         var host: Testing.HeadlessHost
         let workspace = testWorkspace(ref host, width: ViewerWindow.MinWidth)
         defer host.shutdown()
-        workspace.openScene([scopeTestDataPath(name), scopeTestDataPath("viewer.png")], .SideBySide)
+        workspace.openScene([scopeTestFixturePath(name), scopeTestFixturePath("png/sample.png")], .SideBySide)
         openViews(ref host, workspace)
         let scene    = unwrap workspace.scene()
         let document = workspace.activeDocument()
@@ -723,8 +723,8 @@ using Core, Gui, Pixel, Audio
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    workspace.openScene([scopeTestDataPath("viewer.wav"), scopeTestDataPath("pacman_beginning.wav"),
-                         scopeTestDataPath("viewer.png")],
+    workspace.openScene([scopeTestFixturePath("wav/sample.wav"), scopeTestFixturePath("wav/pacman-beginning.wav"),
+                         scopeTestFixturePath("png/sample.png")],
                         .Grid2)
     openViews(ref host, workspace)
     let scene  = unwrap workspace.scene()
@@ -748,7 +748,7 @@ using Core, Gui, Pixel, Audio
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    workspace.openScene([scopeTestDataPath("viewer.png"), scopeTestDataPath("title.png")], .SideBySide)
+    workspace.openScene([scopeTestFixturePath("png/sample.png"), scopeTestFixturePath("png/title.png")], .SideBySide)
     openViews(ref host, workspace)
     let document = workspace.activeDocument()
     Swag.require(workspace.hasViewLinks() and workspace.canLinkFraming())
@@ -766,13 +766,13 @@ using Core, Gui, Pixel, Audio
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    let file = scopeTestDataPath("viewer.y4m")
-    workspace.openScene([file, scopeTestDataPath("viewer.avi"), scopeTestDataPath("viewer.mp4")], .Grid2)
+    let file = scopeTestFixturePath("y4m/sample.y4m")
+    workspace.openScene([file, scopeTestFixturePath("avi/sample.avi"), scopeTestFixturePath("mp4/sample.mp4")], .Grid2)
     openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     let title = Format.toString(appStrings().scene_Videos, 3)
     Swag.require(workspace.sceneName(scene) == title and host.surfaceWnd.name == title)
-    workspace.openDocument(scopeTestDataPath("sample.cpp"))
+    workspace.openDocument(scopeTestFixturePath("cpp/sample.cpp"))
     openViews(ref host, workspace)
     Swag.require(not scene.views[0].document and workspace.sceneName(scene) == title)
 }
@@ -783,7 +783,7 @@ using Core, Gui, Pixel, Audio
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, width: ViewerWindow.MinWidth)
     defer host.shutdown()
-    workspace.openScene([scopeTestDataPath("viewer.field-guide.html"), scopeTestDataPath("viewer.png")], .SideBySide)
+    workspace.openScene([scopeTestFixturePath("html/field-guide.html"), scopeTestFixturePath("png/sample.png")], .SideBySide)
     openViews(ref host, workspace)
     let document = workspace.activeDocument()
     let scene    = unwrap workspace.scene()

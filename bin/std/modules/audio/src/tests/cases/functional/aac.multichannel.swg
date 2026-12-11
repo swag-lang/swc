@@ -5,8 +5,8 @@ using Core
 // The six-channel ADTS fixture keeps a small PCM error against the FFmpeg 9.1 reference.
 #test
 {
-    let sound     = expect SoundFile.load(audioGetTestDataPath("aac-lc-5.1-48000.aac"), preloadData: false)
-    let reference = expect File.readAllBytes(audioGetTestDataPath("aac-lc-5.1-48000.pcm"))
+    let sound     = expect SoundFile.load(audioGetTestFixturePath("aac-lc-5.1-48000.aac"), preloadData: false)
+    let reference = expect File.readAllBytes(audioGetTestFixturePath("aac-lc-5.1-48000.pcm"))
     Swag.require(sound.sampleEncoding() == .AacLc)
     Swag.require(sound.sampleRateHz() == 48_000 and sound.numChannels() == 6)
     Swag.require(sound.sampleFrameCount() == 25_600)

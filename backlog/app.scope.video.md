@@ -96,8 +96,14 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
   1080 × 1920. The viewer still lacks aspect, rotation, clean-aperture, crop, mirror and
   stretch overrides.
   [Original camera clip](https://raw.githubusercontent.com/drewnoakes/metadata-extractor-images/7b56b649039c57903bcd5cbe9846ab81eb518ec4/mp4/Nokia%206.1.mp4)
-- Next: expose the source clean aperture and display transform when available. Add reversible
-  viewer overrides and Fit, Fill, Actual Pixels and declared-aspect modes.
+  On the published p5.js MOV, Scope displays the authored 4:3 aspect and offers no aspect
+  override. mpv changes the displayed shape from 4:3 to 16:9 and resets to the authored aspect
+  while staying on presentation frame 61 at 1.993422 s. The reset restores the same picture.
+  [Published p5.js video](https://raw.githubusercontent.com/processing/p5.js-website/1648d3ddc25e2b34adb971d766ac1fa22833166e/public/assets/fingers.mov)
+  [mpv aspect override](https://github.com/mpv-player/mpv/blob/v0.40.0/DOCS/man/options.rst#L1595-L1614)
+- Next: add a display-aspect override with a reset to the authored ratio. Keep the current frame
+  and clock position when changing it. Expose the source clean aperture and display transform
+  when available, then add other reversible overrides and Fit, Fill and Actual Pixels modes.
 - Done when: source and effective geometry are visible, overrides are reversible, existing
   pan/zoom remains bounded, and subtitles and screenshots follow the chosen display transform.
 
@@ -180,13 +186,20 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
 - Evidence: the paused picture's context menu copies the frame, saves it as PNG, or copies the
   position on the playback clock. Copy and save also appear in the lens. They decode the chosen
   picture again on a worker at its display dimensions, with bilinear scaling when they differ
-  from the coded dimensions. PNG names default to the video stem and one-based frame number.
-  Both picture outputs exclude subtitles. Neither carries a source timestamp in the image.
-- Next: make the coded/display transform and color policy explicit, then add a bounded contact
-  sheet for a selected range and a comparison of two frames.
-- Done when: output names source timestamp/frame, decoded pixel format, transform, color
-  conversion, and subtitle inclusion; contact-sheet sampling is configurable and cancellable; and
-  two frames can open in the image comparison surface.
+  from the coded dimensions. Both picture outputs exclude subtitles.
+  At presentation frame 61 of the published Processing clip, Scope saves `launch2-frame-61.png`.
+  mpv configured with `%F-frame-%P` saves `launch2-frame-00:00:02.002.png` at the same playback
+  PTS of 2.002 s. Scope also reports a raw media PTS of 2.068733 s in its frame inspector.
+  The exported PNGs carry no embedded source timestamp.
+  [Published Processing clip](https://raw.githubusercontent.com/processing/processing-video/988f21f232c6213a7eb3b9d8e8da723a5d7e4fc7/examples/Movie/Frames/data/launch2.mp4)
+  [mpv screenshot naming](https://github.com/mpv-player/mpv/blob/v0.40.0/DOCS/man/options.rst#L4820-L4870)
+- Next: let frame exports carry the playback timestamp and one-based rank in a portable
+  filename or accompanying metadata. Label raw media time separately when available. Make the
+  coded/display transform and color policy explicit, then add a bounded contact sheet for a
+  selected range and a comparison of two frames.
+- Done when: frame exports identify the timestamp, frame rank, decoded pixel format, transform,
+  color conversion, and subtitle inclusion. Contact-sheet sampling is configurable and
+  cancellable. Two frames open in the image comparison surface.
 - Related: app.scope.image.006, app.scope.image.009
 
 ### app.scope.video.012 — Media identity and track choices are not resumed safely

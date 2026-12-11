@@ -94,17 +94,21 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Done when: a gradient crossing a line of text darkens the letters it crosses rather than the
   whole run equally, or the entry is rewritten around a decision that says it may not.
 
-### std.gui.pdf.008 — Optional content is always drawn
+### std.gui.pdf.008 — Apply PDF layer visibility to rendering and copied text
 
-- Evidence: `BDC`, `BMC` and `EMC` fall through the content switch and `/OC` on an XObject is not
-  read, so every optional content group is painted whatever its default configuration says. A
-  drawing exported with construction layers off shows them on, and a multi-language artwork shows
-  every language at once. [PDF.js optional-content viewer](https://github.com/mozilla/pdf.js/blob/master/web/pdf_layer_viewer.js).
-- Next: read the default optional-content configuration and apply visibility to marked content and
-  `XObjects`.
-- Done when: the catalog's `/OCProperties` default configuration decides which groups are
-  visible, marked-content sections and XObjects belonging to a hidden group are skipped, and the
-  group list is exposed so a caller can override the configuration.
+- Evidence: rendering and text extraction skip the catalog's optional-content configuration.
+  On physical page 1 of Alexander Grahn's *The animate Package*, the catalog disables `OCPrint`
+  through `/D /OFF` and enables `OCView`, which contains the screen copy of the same text.
+  Scope duplicates the URL character by character and copies `Introduction 22`. Poppler extracts
+  the URL once and `Introduction 2`, while PDF.js keeps `OCPrint` out of the display raster.
+  The author's PDF has SHA-256 `1ce07ae728a6ea0f39f4691a1785e89cc082b4731361effa2d672df38b3de4bd`.
+  [Author's original PDF](https://raw.githubusercontent.com/agrahn/animate/0b553a67a44dedc0e8870599b57774461cdf74d3/animate.pdf)
+  · [PDF.js optional-content viewer](https://github.com/mozilla/pdf.js/blob/master/web/pdf_layer_viewer.js)
+- Next: read `/BaseState`, `/ON` and `/OFF` and apply the same resolved display visibility to
+  painting and extraction for marked content and `/OC` on XObjects. Then cover usage-specific
+  rules and membership dictionaries.
+- Done when: visible groups are consistent across display, copy and search, print follows its
+  authored visibility, and callers can inspect and override the group list.
 - Related: app.scope.pdf.006
 
 ### std.gui.pdf.010 — Apply PDF text clipping and extend outline rendering
@@ -328,10 +332,16 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.041 — PDF copy has no choice between logical and visual text order
 
-- Evidence: `PdfView.selectedText` joins each selected page's indexed text with line feeds.
-  There is one extraction order and no caller-selected copy mode.
+- Evidence: `PdfView.selectedText` joins each selected page's indexed text with line feeds in
+  one extraction order. On physical page 2 of Adobe's PDF Library SDK datasheet, Scope copies
+  `Adobe PDF Library SDK benefits Functionality` on one line and interleaves the sidebar with
+  the body. The authored structure and Okular's selection copy finish the sidebar's platform
+  list before the `Functionality` heading. The original PDF has
+  SHA-256 `d9c432767e3f75e09c93f652e7904271cfdcf565b05fb471e3ee3683e46507f8`.
+  [Adobe PDF Library SDK datasheet](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/5dfd7142be9b37fdfcd3e6d223ff1aca4c1af170/docs/pdflsdk/pdfldatasheet.pdf)
 - Next: define logical and visual copy orders against the retained glyph/source coordinates,
-  including columns, bidirectional runs, and page boundaries, then expose the selected policy.
+  including columns, bidirectional runs, and page boundaries. Prefer authored text order when
+  available and let callers select the policy.
 - Done when: both forms preserve their documented order on independent text fixtures and
   copying a selection retains its exact range across pages.
 - Related: std.gui.pdf.040, std.gui.pdf.042, std.gui.pdf.049

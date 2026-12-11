@@ -77,7 +77,7 @@ func completeImageViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWindo
 
 #test
 {
-    let fileName = scopeTestDataPath("sample.svg")
+    let fileName = scopeTestFixturePath("svg/sample.svg")
 
     let image = expect Picture.loadViewerImage(fileName)
     Swag.require(image.width == 128 and image.height == 64)
@@ -213,8 +213,8 @@ func completeImageViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWindo
 // SVGZ opens as vectors and yields the same pixels as the equivalent uncompressed document.
 #test
 {
-    let svg  = scopeTestDataPath("sample.svg")
-    let svgz = scopeTestDataPath("sample.svgz")
+    let svg  = scopeTestFixturePath("svg/sample.svg")
+    let svgz = scopeTestFixturePath("svgz/sample.svgz")
 
     let plain = expect Picture.loadViewerImage(svg)
     let image = expect Picture.loadViewerImage(svgz)
@@ -246,7 +246,7 @@ func completeImageViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWindo
 // A gzip stream with valid SVG data but an invalid trailer must fail before parsing.
 #test
 {
-    var bytes = expect File.readAllBytes(scopeTestDataPath("sample.svgz"))
+    var bytes = expect File.readAllBytes(scopeTestFixturePath("svgz/sample.svgz"))
     bytes[bytes.count - 8] ^= 1_u8
     let fileName = Testing.tempFilePath("scope-image-damaged-svg-", ".svgz")
     defer discard catch File.delete(fileName)
@@ -260,7 +260,7 @@ func completeImageViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWindo
 // A generated watershed map renders its gradient paper, blue river and orange sampling sites.
 #test
 {
-    let image = expect Picture.loadViewerImage(scopeTestDataPath("viewer.watershed-map.svg"))
+    let image = expect Picture.loadViewerImage(scopeTestFixturePath("svg/watershed-map.svg"))
     Swag.require(image.width == 480 and image.height == 320)
 
     let paper = image.pixelColor(230, 20)
@@ -366,13 +366,13 @@ func orientedExifFixture(orientation: u32)->Image
 // Changing language refreshes image facts and commands without changing the displayed frame.
 #test
 {
-    for name in ["sample.svg", "imageset-animation.gif"]
+    for name in ["svg/sample.svg", "gif/imageset-animation.gif"]
     {
         var host: Testing.HeadlessHost
         host.setup(720, 440)
         defer discard catch host.app.setLanguage(ReferenceLanguage)
 
-        let fileName = scopeTestDataPath(name)
+        let fileName = scopeTestFixturePath(name)
         var session  = openTestViewer(Picture.viewerPlugin(), ref host.root, fileName)
         Swag.require(session.view != null)
         let view = assume cast(*Picture.Panel, session.view)
@@ -414,7 +414,7 @@ func orientedExifFixture(orientation: u32)->Image
 // read as one icon family while the numeric zoom remains a value rather than an action.
 #test
 {
-    let fileName = scopeTestDataPath("sample.svg")
+    let fileName = scopeTestFixturePath("svg/sample.svg")
 
     var host: Gui.Testing.HeadlessHost
     host.setup(720, 440)
@@ -570,7 +570,7 @@ private func captureImageFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
     var index  = createViewerPluginRegistry()
     let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.resize(960, 680)
-    let fileName = scopeTestDataPath("sample.svg")
+    let fileName = scopeTestFixturePath("svg/sample.svg")
     window.openFile(fileName)
     completeImageViewerWindow(ref host, window)
 
@@ -608,7 +608,7 @@ private func captureImageFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("sample.svg"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("svg/sample.svg"), false)
     defer host.shutdown()
     completeImageViewerWindow(ref host, window)
 
@@ -631,7 +631,7 @@ private func captureImageFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
     var host: Testing.HeadlessHost
     host.setup(720, 440)
 
-    let fileName = scopeTestDataPath("sample.svg")
+    let fileName = scopeTestFixturePath("svg/sample.svg")
     var session  = openTestViewer(Picture.viewerPlugin(), ref host.root, fileName, services: {reportFinished: ref answerImageCycle, reportShown: ref countImageShown})
     Swag.require(session.view != null)
     let view = assume cast(*Picture.Panel, session.view)
@@ -647,12 +647,12 @@ private func captureImageFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
 {
     for answer in [Viewer.Continuation.Stop, .Replay, .Next]
     {
-        for name in ["imageset-animation.gif", "imageset-animation.apng", "imageset-animation.webp"]
+        for name in ["gif/imageset-animation.gif", "apng/imageset-animation.apng", "webp/imageset-animation.webp"]
         {
             var host: Testing.HeadlessHost
             host.setup(720, 440)
 
-            let fileName = scopeTestDataPath(name)
+            let fileName = scopeTestFixturePath(name)
             var session  = openTestViewer(Picture.viewerPlugin(), ref host.root, fileName, services: {reportFinished: ref answerImageCycle, reportShown: ref countImageShown})
             Swag.require(session.view != null)
             let view    = assume cast(*Picture.Panel, session.view)
@@ -703,7 +703,7 @@ private func captureImageFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.png"), false, 400, 600)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("png/sample.png"), false, 400, 600)
     let view   = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
     let center = view.imageView.surfaceRect().center()
     Swag.require(view.imageView.pixelAt(view.imageView.surfaceToLocal(center)).inside)
@@ -731,7 +731,7 @@ var g_ImageDescriptions: u32
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.png"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("png/sample.png"), true)
     let view   = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
     let center = view.imageView.surfaceRect().center()
     let pixel  = view.imageView.pixelAt(view.imageView.surfaceToLocal(center))
@@ -825,7 +825,7 @@ var g_ImageDescriptions: u32
     Swag.require(Picture.transparencyText(ref rgb).isEmpty())
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("title.png"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("png/title.png"), true)
     let view   = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
     let sheet  = InfoSheet.create(ref host.root)
     view.describeInformation(sheet)
@@ -838,7 +838,7 @@ var g_ImageDescriptions: u32
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("title.png"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("png/title.png"), false)
     let view   = assume cast(*Picture.Panel, window.currentView)
     let zoom   = view.zoomLabel
     Swag.require(zoom.isVisible() and zoom.arrowPosition == .RightUpward)
@@ -887,7 +887,7 @@ var g_ImageDescriptions: u32
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    workspace.openDocument(scopeTestDataPath("viewer.png"))
+    workspace.openDocument(scopeTestFixturePath("png/sample.png"))
     openViews(ref host, workspace)
     let document = workspace.activeDocument()
     host.finishAnimations()

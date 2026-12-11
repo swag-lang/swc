@@ -17,14 +17,14 @@ func imageAction(nodes: [..] const Accessibility.Node, name: string)->maybe *con
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.png"), false, 720, 520)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("png/sample.png"), false, 720, 520)
     defer host.shutdown()
     let view    = assume cast(*Picture.Panel, window.currentView)
     let source  = unwrap Accessibility.source(view)
     let initial = source.snapshot()
     Swag.require(initial.count > 1)
     let root = ref initial[0]
-    Swag.require(root.id.role == .Graphic and root.parent == root.id and root.name == "viewer.png")
+    Swag.require(root.id.role == .Graphic and root.parent == root.id and root.name == "png/sample.png")
     Swag.require(root.value == view.details and not root.bounds.isEmpty())
     Swag.require(source.perform(root.id, .Focus) and view.hasFocus())
     Swag.require(source.snapshot()[0].state.has(.Focused))
@@ -56,7 +56,7 @@ func imageAction(nodes: [..] const Accessibility.Node, name: string)->maybe *con
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("imageset-icons.ico"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("ico/imageset-icons.ico"), false)
     defer host.shutdown()
     let view   = assume cast(*Picture.Panel, window.currentView)
     let source = unwrap Accessibility.source(view)

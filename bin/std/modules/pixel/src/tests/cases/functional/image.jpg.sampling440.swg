@@ -23,8 +23,8 @@ using Swag, Core
         return true
     }
 
-    let encoded  = expect File.readAllBytes(getTestDataPath("jpeg-440-odd.jpg"))
-    let expected = expect Image.load(getTestDataPath("jpeg-440-odd.ppm"))
+    let encoded  = expect File.readAllBytes(getTestFixturePath("jpeg-440-odd.jpg"))
+    let expected = expect Image.load(getTestFixturePath("jpeg-440-odd.ppm"))
     let image    = expect Image.decode("jpeg-440-odd.jpg", encoded.toSlice())
 
     var frameMarker: u64

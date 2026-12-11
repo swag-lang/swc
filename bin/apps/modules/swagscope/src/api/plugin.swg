@@ -146,7 +146,7 @@ struct Plugin
         textual:         bool                      // Whether this format's bytes are text a reader may also want raw.
         edgeToEdge:      bool                      // Whether the document takes the whole window, beneath the lens strip.
         showReadingLine: bool = true               // Whether the host keeps a line of file and viewer readings at the document's foot.
-        smokeFixture:    String                    // Immutable basename used by application smoke review.
+        smokeFixture:    String                    // Extension-qualified path in the test fixtures tree for application smoke review.
         selectors:       Array!{String}            // Lowercase extensions, exact basenames, or `*` for fallback.
     }
 }

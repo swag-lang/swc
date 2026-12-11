@@ -418,7 +418,7 @@
     <span class="SKwd">let</span> render = wnd.<span class="SFct">app</span>().renderer
 
     <span class="SKwd">var</span> dataPath: <span class="SCst">String</span> = <span class="SCst">Path</span>.<span class="SFct">directoryName</span>(<span class="SCmp">#curlocation</span>.fileName)
-    dataPath = <span class="SCst">Path</span>.<span class="SFct">combine</span>(dataPath, <span class="SStr">"datas"</span>)
+    dataPath = <span class="SCst">Path</span>.<span class="SFct">combine</span>(dataPath, <span class="SStr">"assets"</span>)
     dataPath = <span class="SCst">Path</span>.<span class="SFct">combine</span>(dataPath, <span class="SStr">"flappy"</span>)
 
     <span class="SCmt">// Load all sounds.</span>
@@ -441,7 +441,7 @@
     img.<span class="SFct">flip</span>()
     g_PipeTextureU = render.<span class="SFct">addImage</span>(img)
 
-    g_Font = render.<span class="SFct">fontCache</span>().<span class="SFct">createFont</span>(<span class="SCst">Path</span>.<span class="SFct">combine</span>(dataPath, <span class="SStr">"FlappyBirdy.ttf"</span>), <span class="SNum">50</span>)
+    g_Font = wnd.<span class="SFct">theme</span>().<span class="SFct">createDefaultFont</span>(<span class="SNum">50</span>)
 }</span></div>
 </article>
 <footer class="site-footer">

@@ -94,7 +94,7 @@ def main():
     if sys.platform != 'win32':
         parser.error('this integration scenario requires Windows WASAPI loopback')
     repo = Path(__file__).resolve().parent.parent
-    media = args.media.resolve(strict=True) if args.media else repo / 'bin/apps/modules/swagcapture/src/tests/datas/webcapture.webm'
+    media = args.media.resolve(strict=True) if args.media else repo / 'bin/apps/modules/swagcapture/src/tests/fixtures/webm/webcapture.webm'
     if media.suffix.lower() not in ('.mp4', '.webm'):
         parser.error('--media must be an MP4 or WebM file')
     output = args.output.resolve() if args.output else Path(tempfile.mkdtemp(prefix='capture-web-'))

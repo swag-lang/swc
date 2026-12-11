@@ -7,9 +7,9 @@ using Core, Gui, Viewers
 #test
 {
     let thumbnail = unwrap Odg.viewerPlugin().thumbnail
-    for fixture in ["viewer.shapes.odg", "viewer.shapes.fodg"]
+    for fixture in ["odg/shapes.odg", "fodg/shapes.fodg"]
     {
-        let path    = scopeTestDataPath(fixture)
+        let path    = scopeTestFixturePath(fixture)
         let drawing = expect Odg.loadPreviewDrawing(path)
         Swag.require(drawing.slides.count == 1)
         let labels = drawing.slides[0].readingHtml()
@@ -24,9 +24,9 @@ using Core, Gui, Viewers
 #test
 {
     let thumbnail = unwrap Odg.viewerPlugin().thumbnail
-    for fixture in ["viewer.odg", "viewer.fodg"]
+    for fixture in ["odg/sample.odg", "fodg/sample.fodg"]
     {
-        let path    = scopeTestDataPath(fixture)
+        let path    = scopeTestFixturePath(fixture)
         let drawing = expect Odg.loadPreviewDrawing(path)
         Swag.require(drawing.slides.count == 1)
         for shape in drawing.slides[0].shapes
@@ -44,7 +44,7 @@ using Core, Gui, Viewers
 {
     let path = Testing.tempFilePath("scope-flat-draw-preview-", ".fodg")
     defer discard catch File.delete(path)
-    var content = expect File.readAllText(scopeTestDataPath("viewer.shapes.fodg"))
+    var content = expect File.readAllText(scopeTestFixturePath("fodg/shapes.fodg"))
     content += "<extra>"
     discard expect File.writeAllText(path, content)
     let thumbnail = unwrap Odg.viewerPlugin().thumbnail

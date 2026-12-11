@@ -60,7 +60,7 @@ var g_PainterCards:   [CardsPerPage] TextureCard
 
 func loadFonts() fail
 {
-    let typeface = try TypeFace.create("segoeui.ttf", #include("../../../assets/segoeui.ttf"))
+    let typeface = try TypeFace.create("Inter Regular", #include("../../../../std/modules/gui/src/theme/inter-regular.ttf"))
     g_TitleFont    = g_Renderer.fonts.createFont(typeface, 34)
     g_SubTitleFont = g_Renderer.fonts.createFont(typeface, 18)
     g_LabelFont    = g_Renderer.fonts.createFont(typeface, 15)

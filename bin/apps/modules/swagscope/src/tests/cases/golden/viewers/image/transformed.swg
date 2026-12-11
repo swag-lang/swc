@@ -5,7 +5,7 @@ using Core, Pixel, Gui, Viewers
 
 private func assertTransformedImageReading(light: bool, golden: string)
 {
-    let file = isolatedScopeFixture("sample.svg")
+    let file = isolatedScopeFixture("svg/sample.svg")
     defer discardIsolatedScopeFixture(file)
 
     var host: Testing.HeadlessHost

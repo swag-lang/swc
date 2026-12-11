@@ -4,7 +4,7 @@
 using Core, Core.Math
 
 // Returns the directory of the test fixtures.
-func dataDirectory()->String => unwrap Path.directoryName(testDataPath("nodes.bin"))
+func fixtureDirectory()->String => unwrap Path.directoryName(testFixturePath("nodes.gltf"))
 
 // Returns a glTF document of version 2.0 with the top-level properties `properties`.
 func document(properties: string)->String => Format.toString(#raw """{"asset": {"version": "2.0"}, %}""", properties)
@@ -38,11 +38,11 @@ func document(properties: string)->String => Format.toString(#raw """{"asset": {
     for uri in outside
     {
         let json = document(Format.toString(#raw """"buffers": [{"uri": "%", "byteLength": 4}]""", uri))
-        Swag.require(decodeFailure(json, baseDirectory: dataDirectory()) ==
+        Swag.require(decodeFailure(json, baseDirectory: fixtureDirectory()) ==
                      Format.toString("glTF buffer 0 refers to \"%\", which is not a file next to the document", uri))
     }
 
-    let missing = decodeFailure(document(#raw """"buffers": [{"uri": "missing.bin", "byteLength": 4}]"""), baseDirectory: dataDirectory())
+    let missing = decodeFailure(document(#raw """"buffers": [{"uri": "missing.bin", "byteLength": 4}]"""), baseDirectory: fixtureDirectory())
     Swag.require(Utf8.startsWith(missing, "glTF buffer 0 cannot read \"missing.bin\": "))
 }
 
@@ -73,7 +73,7 @@ const ExternalDocument = #raw """{"asset": {"version": "2.0"},
 {
     var json: String = ExternalDocument
     json.replace("URI", "nod%65s%2Ebin")
-    let directory = dataDirectory()
+    let directory = fixtureDirectory()
     let scene     = expect Scene.decode(json, "", directory)
     Swag.require(scene.meshes[0].primitives[0].positions.count == 24)
     Swag.require(scene.triangleCount() == 8)
@@ -103,7 +103,7 @@ const ExternalDocument = #raw """{"asset": {"version": "2.0"},
 
     // An image beyond the pixel limit is refused while it decodes.
     var error: Swag.Error
-    discard catch Scene.load(testDataPath("cube.glb"), {maxImagePixels: 3}) into error
+    discard catch Scene.load(testFixturePath("cube.glb"), {maxImagePixels: 3}) into error
     Swag.require(Utf8.startsWith(Errors.message(error.value()), "glTF image 0 cannot be decoded: "))
 }
 

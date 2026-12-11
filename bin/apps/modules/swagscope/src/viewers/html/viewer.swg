@@ -41,7 +41,7 @@ func viewerPlugin()->Viewer.Plugin
         .probe        = ref pluginProbe
         .thumbnail    = ref loadThumbnail
         .textual      = true
-        .smokeFixture = "viewer.html"
+        .smokeFixture = "html/sample.html"
         .addSelectors(".htm;.html;.shtml;.xht;.xhtml")
     }
 

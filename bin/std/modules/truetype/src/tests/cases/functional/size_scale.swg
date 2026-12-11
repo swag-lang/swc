@@ -5,7 +5,7 @@ using Swag, Core
 
 #test
 {
-    let bytes = loadFontBytes("arial.ttf")
+    let bytes = loadFontBytes("arial-regular.ttf")
     let face  = expect Face.load(bytes.toSlice())
     defer face.destroy()
 
@@ -18,7 +18,7 @@ using Swag, Core
 
 #test
 {
-    let bytes = loadFontBytes("arial.ttf")
+    let bytes = loadFontBytes("arial-regular.ttf")
     let face  = expect Face.load(bytes.toSlice())
     defer face.destroy()
 

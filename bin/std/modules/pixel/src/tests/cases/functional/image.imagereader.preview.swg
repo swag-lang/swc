@@ -5,7 +5,7 @@ using Swag, Core, Core.Errors
 // JPEG previews expose quarter/eighth reduced decoding directly and through ImageReader.
 #test
 {
-    let bytes = expect File.readAllBytes(getTestDataPath("h2v1.jpg"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("h2v1.jpg"))
     let full  = expect Image.decode("h2v1.jpg", bytes.toSlice())
     for factor in [4_u32, 8]
     {
@@ -20,7 +20,7 @@ using Swag, Core, Core.Errors
     discard catch Jpg.decodePreview(bytes.toSlice(), 2) into error
     Swag.require(error.value() is InvalidFormatError)
 
-    let progressiveBytes = expect File.readAllBytes(getTestDataPath("restart-progressive.jpg"))
+    let progressiveBytes = expect File.readAllBytes(getTestFixturePath("restart-progressive.jpg"))
     error = {}
     discard catch Jpg.decodePreview(progressiveBytes.toSlice(), 4) into error
     Swag.require(error.value() is UnsupportedFormatError)
@@ -31,7 +31,7 @@ using Swag, Core, Core.Errors
     Swag.require(native.image.width == 165 and native.image.height == 111)
     Swag.require(native.image.metadata.count == full.metadata.count)
 
-    var progressive = expect ImageReader.load(getTestDataPath("restart-progressive.jpg"))
+    var progressive = expect ImageReader.load(getTestFixturePath("restart-progressive.jpg"))
     let fallback    = expect progressive.readPreview(0, 1)
     var expected    = expect progressive.read(0)
     expected.fitInside(1, 1)
@@ -43,7 +43,7 @@ using Swag, Core, Core.Errors
 // Uncompressed BMP previews sample their rows directly through the native region path.
 #test
 {
-    var reader = expect ImageReader.load(getTestDataPath("rgb.bmp"))
+    var reader = expect ImageReader.load(getTestFixturePath("rgb.bmp"))
     Swag.require(reader.canReadRegion(0))
     let preview = expect reader.readPreview(0, 165)
     let region  = expect reader.readRegion(0, 0, 0, 660, 441, 4)
@@ -85,12 +85,12 @@ using Swag, Core, Core.Errors
 // Static lossy VP8 WebP has a native reduced preview; lossless and animated inputs fall back.
 #test
 {
-    var lossy  = expect ImageReader.load(getTestDataPath("blue-purple-pink.lossy.webp"))
+    var lossy  = expect ImageReader.load(getTestFixturePath("blue-purple-pink.lossy.webp"))
     let native = expect lossy.readPreview(0, 38)
     Swag.require(native.decodeKind == .NativeReduced)
     Swag.require(native.image.width == 38 and native.image.height == 25)
 
-    var lossless = expect ImageReader.load(getTestDataPath("color-cache.lossless.webp"))
+    var lossless = expect ImageReader.load(getTestFixturePath("color-cache.lossless.webp"))
     let fallback = expect lossless.readPreview(0, 1)
     var expected = expect lossless.read(0)
     expected.fitInside(1, 1)
@@ -98,7 +98,7 @@ using Swag, Core, Core.Errors
     Swag.require(fallback.image.width == expected.width and fallback.image.height == expected.height)
     Swag.require(Slice.equals(fallback.image.pixels.toSlice(), expected.pixels.toSlice()))
 
-    var animation = expect ImageReader.load(getTestDataPath("imageset-animation.webp"))
+    var animation = expect ImageReader.load(getTestFixturePath("imageset-animation.webp"))
     var frame     = expect animation.read(1)
     let reduced   = expect animation.readPreview(1, 2)
     frame.fitInside(2, 2)
@@ -150,14 +150,14 @@ using Swag, Core, Core.Errors
 // Unsupported PNG layouts fall back to a full decode followed by the requested resize.
 #test
 {
-    var reader  = expect ImageReader.load(getTestDataPath("paletted.png"))
+    var reader  = expect ImageReader.load(getTestFixturePath("paletted.png"))
     let preview = expect reader.readPreview(0, 1)
     var full    = expect reader.read(0)
     full.fitInside(1, 1)
     Swag.require(preview.decodeKind == .FullDecodeFallback)
     Swag.require(Slice.equals(preview.image.pixels.toSlice(), full.pixels.toSlice()))
 
-    var noPixels = expect ImageReader.load(getTestDataPath("h2v1.jpg"), {decodePixels: false})
+    var noPixels = expect ImageReader.load(getTestFixturePath("h2v1.jpg"), {decodePixels: false})
     var error: Swag.Error
     discard catch noPixels.readPreview(0, 16) into error
     Swag.require(error.value() is UnsupportedFormatError)

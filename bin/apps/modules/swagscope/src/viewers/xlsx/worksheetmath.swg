@@ -39,9 +39,7 @@ private struct WorksheetMathSize
 
 private struct WorksheetMathFonts
 {
-    face:  maybe *TypeFace
     theme: *Theme
-    cache: *FontCache
     scale: f32
 }
 
@@ -50,11 +48,6 @@ impl WorksheetMathFonts
     mtd const resolve(size: f32)->*Font
     {
         let pixels = cast(u32, Math.max(Math.round(size), 1))
-        if let face = .face
-        {
-            return .cache.createFont(face, pixels)
-        }
-
         return .theme.createDefaultFont(pixels)
     }
 }
@@ -378,19 +371,7 @@ impl WorksheetMath
             return
         }
 
-        let cache = painter.renderer().fontCache()
-        var face: maybe *TypeFace
-        for family in ["Cambria Math", "Latin Modern Math", "DejaVu Math TeX Gyre"]
-        {
-            let candidate = catch FontFamily.createTypeFace(family, .Regular) orelse null
-            if candidate and cache.createFont(candidate, 13).glyphIndex(0x1D465)
-            {
-                face = candidate
-                break
-            }
-        }
-
-        let fonts = WorksheetMathFonts{face, theme, cache, painter.textTransformScale()}
+        let fonts = WorksheetMathFonts{theme, painter.textTransformScale()}
         var layout: Array!{WorksheetMathSize}
         layout.resize(.nodes.count)
         let metrics  = .measure(.root, size, ref fonts, layout.toSlice())

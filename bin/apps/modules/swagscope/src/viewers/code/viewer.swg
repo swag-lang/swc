@@ -185,7 +185,7 @@ func viewerPlugin()->Viewer.Plugin
         .create       = ref createViewer
         .probe        = ref pluginProbe
         .textual      = true
-        .smokeFixture = "sample.cpp"
+        .smokeFixture = "cpp/sample.cpp"
         .addSelectors([
             ".swg", ".swgs", ".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx", ".inl",
             ".ipp", ".cs", ".java", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts",

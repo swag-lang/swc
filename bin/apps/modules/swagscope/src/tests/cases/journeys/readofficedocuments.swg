@@ -11,7 +11,7 @@ using Core, Gui, Viewers
     journey.setup()
     let window = journey.window
 
-    let wordFile = journey.copyData("viewer.poi-sample.docx", "sample.docx")
+    let wordFile = journey.copyData("docx/poi-sample.docx", "sample.docx")
     window.openFile(wordFile)
     journey.waitForFile(wordFile)
     Swag.require(window.choices[window.activeChoiceIndex].key == "docx")
@@ -19,7 +19,7 @@ using Core, Gui, Viewers
     let wordFound = word.view!.findText("This is page two")
     Swag.require(wordFound)
 
-    let budgetFile = journey.copyData("viewer.monthly-budget.xlsx", "budget.xlsx")
+    let budgetFile = journey.copyData("xlsx/monthly-budget.xlsx", "budget.xlsx")
     window.openFile(budgetFile)
     journey.waitForFile(budgetFile)
     Swag.require(window.choices[window.activeChoiceIndex].key == "xlsx")
@@ -31,7 +31,7 @@ using Core, Gui, Viewers
                     budget.grid!.selected.label() == "B15" and
                     budget.grid!.selectedText() == "Groceries")
 
-    let slidesFile = journey.copyData("viewer.poi-sample.pptx", "slides.pptx")
+    let slidesFile = journey.copyData("pptx/poi-sample.pptx", "slides.pptx")
     window.openFile(slidesFile)
     journey.waitForFile(slidesFile)
     Swag.require(window.choices[window.activeChoiceIndex].key == "pptx")
@@ -42,7 +42,7 @@ using Core, Gui, Viewers
     let slideFound = slides.view!.findText("This is the second slide")
     Swag.require(slides.slide == 1 and slideFound)
 
-    let drawingFile = journey.copyData("viewer.shapes.odg", "drawing.odg")
+    let drawingFile = journey.copyData("odg/shapes.odg", "drawing.odg")
     window.openFile(drawingFile)
     journey.waitForFile(drawingFile)
     Swag.require(window.choices[window.activeChoiceIndex].key == "odg")
@@ -52,7 +52,7 @@ using Core, Gui, Viewers
     Swag.require(drawing.slide == 1)
     Swag.require(Utf8.contains(window.readingLine.details.text(), Pptx.texts().ui_Simplified))
 
-    let reportFile = journey.copyData("viewer.openmp-reference.pdf", "reference.pdf")
+    let reportFile = journey.copyData("pdf/openmp-reference.pdf", "reference.pdf")
     window.openFile(reportFile)
     journey.waitForFile(reportFile)
     Swag.require(window.choices[window.activeChoiceIndex].key == "pdf")

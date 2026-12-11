@@ -1,0 +1,820 @@
+# Swag Scope test fixtures
+
+All immutable test inputs live under `src/tests/fixtures/<extension>/`. Keep each fixture in the folder named for its file extension, use a lowercase kebab-case name that describes its contents or test case, and retain the real extension. Tests refer to each fixture by its extension-qualified relative path below `fixtures`, through `scopeTestFixturePath`.
+
+Fixtures generated for the repository use the repository licence. Any special real-world fixture, its source, licence, changes and checksum are documented below.
+
+# Swag Scope fixture sources and licences
+
+## Repository-generated fixtures
+
+`glb/scene.glb` is a binary glTF 2.0 scene authored for Swag Scope's 3D model viewer. It places
+two nodes: a unit cube with a copper metallic material, turned 45 degrees around Y, and an
+octahedron of radius 0.6 with a blue dielectric material. Positions, flat normals and 16-bit
+indices are written by a repository script; the scene has 20 triangles and no texture. The
+fixture is covered by this repository's licence.
+
+- SHA-256: `b96cb0fe3f731b4497d4a9b75a2d1855606c7855ea2551371c6e099d78566a8e`
+
+`zip/project.zip` is a deterministic ZIP bundle authored for Swag Scope's archive reader. Its
+fictional field-survey project has seven UTF-8 files: a root README and fixture licence, nested
+site configuration, observation data, handling notes, and source/catalog files. The archive uses
+Deflate compression at level 6, fixed timestamps (`2020-01-02 03:04:06`), and Unix regular-file
+permissions (`0644`) so it is reproducible. The UTF-8 source text is authored in this document's
+listed file order and written with Python's `zipfile.ZipFile`/`ZipInfo`. All content is generated
+for this repository, including the embedded MIT License; the fixture is covered by this
+repository's licence.
+
+- SHA-256: `76b4133ee454c0ae2f2a8c6a8f941ea4b2504c3a46d2a0c78ade98fdf2d979c1`
+
+`eml/sample.eml` is an original fictional North Basin message with CRLF line endings and fixed
+`example.invalid` addresses and date. It combines a mixed multipart envelope with plain-text and
+HTML alternatives. The folded RFC 2047 subject decodes to `North Basin Réception`, and the
+quoted-printable ISO-8859-1 text starts with `Relevé du matin au bassin nord.`. The attachment's
+RFC 2231 filename decodes to `relevé.csv`. Its Base64 payload is the original ASCII text
+`site,reading\r\nNorth Basin,12.5\r\n`, where `\r\n` denotes CRLF bytes.
+`eml/truncated.eml` is a byte-for-byte prefix ending after the first 17 Base64 characters, without
+an attachment line ending or a final mixed boundary. Both fixtures are covered by this
+repository's licence and carry no third-party content or private correspondence.
+
+| Fixture | SHA-256 |
+| --- | --- |
+| `eml/sample.eml` | `537273cfd2f5b2a3dd9806ed69ff79195b308b3a1c49d0730ce048a04d5c7a26` |
+| `eml/truncated.eml` | `c700fdf23f963d15b4b14de67076019dba067822c323f3a0cfedbebc151c2789` |
+
+`dicom/dcm/grayscale.dcm` and `dicom/dcm/deflated.dcm` are original generated DICOM Part 10
+fixtures with fictional UIDs and no patient data. Both contain a 32 x 48 unsigned 12-bit grayscale
+frame in 16-bit little-endian words. The upper half is a linear ramp, and the lower half reverses it.
+The deflated example wraps the same data set in raw DEFLATE. These fixtures are covered by this
+repository's licence. The fixed-package tests also generate original two-page XPS and OpenXPS files
+with basic vector paths and a declared page order that differs from the ZIP order.
+
+| Fixture | SHA-256 |
+| --- | --- |
+| `dicom/dcm/grayscale.dcm` | `a90be2af41cd7684454ed58dfaf54444142d52ab631ec02952b45d3c519600aa` |
+| `dicom/dcm/deflated.dcm` | `4567fc8e068be0d0ac70e561de67da20204bde09841286aa1cca44f92daa512f` |
+
+The `qualification/` fixtures are original synthetic data covered by this repository's licence.
+`djvu/survey-outline.djvu` uses DjVuLibre's `cjb2` at 150 dpi to encode a 96 x 64 bitonal frame
+and ruled lines. `djvu/survey-bundle.djvu` adds a 64 x 96 RGB gradient encoded at the same
+resolution with `c44`, bundled by `djvm`. The input images are generated Netpbm rasters. DjVuLibre
+3.5.27 `djvudump` and `ddjvu` confirm the page order, dimensions and JB2/IW44 image chunks. The
+decoded first page matches its original bitonal pixels.
+
+`vsdx/north-basin.vsdx` contains two pages with original rectangular annotations and a named
+layer. The second page precedes the first in ZIP order. The package uses deterministic ZIP
+timestamps and Deflate level 6. LibreOffice imports both labels in authored order. The MSPDI XML
+fixture `xml/north-basin-project.xml` has a summary task, two dependent tasks and a milestone.
+MPXJ 16.12.0 confirms their saved dates, outline levels and predecessor links. The ASCII R12
+`dxf/north-basin.dxf` uses CRLF and group codes for two layers, line, arc, circle, text and solid.
+The GDAL DXF reader confirms five entities and the 120 x 80 model-space bounds.
+
+| Fixture | SHA-256 |
+| --- | --- |
+| `qualification/djvu/survey-outline.djvu` | `58075ba6c148f5d0f566e7113d24caca5f531e487e4242fcac806dbc8c601edd` |
+| `qualification/djvu/survey-bundle.djvu` | `6a7f05de6ea3f81746d7d4c06a5e6719a38d8393f16c726baabba132c8967f23` |
+| `qualification/vsdx/north-basin.vsdx` | `1a4aeb5a6d4f543e8f30893f42b846740d095a37947aa6a62c1b51451c88bfdf` |
+| `qualification/xml/north-basin-project.xml` | `4b43fe43c902a0d4595a27a58f0ed04525b77eadb583d38e281f3b213786ddf5` |
+| `qualification/dxf/north-basin.dxf` | `2992d25e077ce86d72ae6f151c9fe2073c5eb5e4d3f77324d9fef9be0c5469cd` |
+
+`mid/ensemble.mid` is a generated Standard MIDI File format 1 score with four tracks: a
+conductor carrying tempo, meter and key metadata, plus piano, bass and percussion. Its notes and
+track labels are original test data; no musical composition is copied. The file is emitted from
+absolute-tick events, sorted per track and encoded with MIDI variable-length deltas.
+
+- SHA-256: `8925cde1fbcebb5a3a7b7c973d317c57d1dd32ce4f0c3c212a7f53b2caf63b85`
+
+The original table, text, code, caption and MIDI fixtures are committed here. The
+field notes and timed captions describe fictional North Basin observations. The Markdown, HTML and
+MIDI examples retain their format and visual-regression cases while using repository-authored
+content. All are covered by this repository's licence. Aliases are copied byte-for-byte from their
+canonical source.
+
+| Fixture | SHA-256 |
+| --- | --- |
+| `csv/sample.csv` | `24722bb5a9db1c8a06c197826ce09ad2c307a1e4aac676cd9229321804c08035` |
+| `cpp/code-example.cpp` | `e133a8b6e37f6c3522ad21c27b14324a6000062e58006dca04aa29fe6f12b0b8` |
+| `svg/logo.svg` | `2e5bc368f6ba73a8040fe72a20f6c8aec069cf29a57c95d6d1307da05bbf84a8` |
+| `tsv/sample.tsv`, `tab/sample.tab` | `991a55334925c2915c4ba87c769a15260e2dc9bb7364b9aa4c85caa0db68b6bb` |
+| `txt/sample.txt` | `a04b9fbc1391d2c6fa0aa99e19d4267b13b6dcd5c9d51140513ffd726980997b` |
+| `md/sample.md`, `markdown/sample.markdown` | `ff9ebfd100c4a6e4175c310087e9414b70ef3df3e236b6aa2440f6c880f3319b` |
+| `html/sample.html`, `htm/sample.htm` | `66116fcd25c258950d17807ff06aad6c58139c6343ff17b8032f4bbfd4d448a6` |
+| `xhtml/sample.xhtml` | `cc8af806e5e4372a8b6f0a53c19c8cb1b7af7ec20763e955c2320e0d0f6edddf` |
+| `xml/sample.xml` | `a5776c4fdda29984424ea3049e6a8fe4f0586e6b41add0cfab700c03151ebbcb` |
+| `json/document.json` | `d5094c581af24caea570a83945a26cfb02c18bac578e0d4b0644d59b9302623a` |
+| `py/sample.py` | `5bf9aea87f54b7c5abed730fff2f85d5342152ee1c3298f90085a1acd6e92384` |
+| `swg/sample.swg` | `6cb82fa24f014806c00359cb4b9a42669ed24b9c3d1405188c89177f888b6b9c` |
+| `rst/sample.rst` | `ca37eeb35ad2b8c804ad707736a341a6744c424a5820d739331eda5b37c4b0cf` |
+| `hex/sample.hex` | `f2e0d8bb355d3fecbbab042598f968b4cebe019cd0b5204f5a3dcdfeb0bf3d8d` |
+| `html/page.html` | `281c80ede04529183d6aefbab9fdd6400ec88b96c417d714c99eacf77f1e61e6` |
+| `srt/sample.srt` | `918a46f17e90ebebae98c23647c2719c9f05286e87da47f9a41cb1794da6cc95` |
+| `vtt/sample.vtt` | `f678e40149785285239d9c13e7657816c0e1c123fe05d1d640e415c36f1b7e90` |
+| `ass/sample.ass` | `87f5d6a5ba8b08975596d75237da8e5589a8aa00efa8bae0e27a935d22d346e4` |
+| `ssa/sample.ssa` | `cbd0165daad9dd704da9e93b8c9adea7c265b9522705cc0db727911f6c6a952d` |
+| `lrc/sample.lrc` | `b839798de0198c4b8f0c1dad6478037c1e9fd2ebf6ea2fc96d9a9229167a0e31` |
+| `sub/sample.sub` | `90a4c464a23766e375e5c6bab35528445a8545b79849019d8f47d84183ef55fc` |
+| `srt/reading.srt` | `23aeeb959500d708475ab260ca7fd71c73d61d3180a9863b9212edc4e0fd06d2` |
+| `mid/sample.mid`, `midi/sample.midi` | `ee70c63ebf2fc85a33be54fc7db56c4924059fba9b6f72db9168dec00ed32d1e` |
+| `mid/groove.mid` | `4ec87798a4c829f24e8b64853f7b87a510f5b1a4d6adb61860f9d5d33e02e5b2` |
+
+`mid/sample.mid` is an original format-0, one-track, seven-note melody with 120 BPM, 4/4 and C-major
+metadata. `mid/groove.mid` is an original format-1 arrangement with conductor, piano, bass,
+strings and drums; it preserves the existing multi-track and percussion display cases. `srt/reading.srt`
+is an original short harbour story whose cue numbers and text are retained by the subtitle golden.
+
+- License: same as this repository. No third-party text, caption track or musical composition is used.
+
+`pdf/mixed-text-scan.pdf` is repository-authored. Its first page
+contains selectable report text and its second page embeds a synthetic raster scan with no text
+layer. The scan pixels, report copy and metadata are authored for this repository; it contains no
+external fonts, photographs or observations. Regenerate with Python, Pillow and ReportLab.
+
+- SHA-256: `7e0284eaafa1a42f2f410f9e85c88cf31ca6a9df4d545be6fbe4188aabef269e`
+
+`webp/synthetic-review.webp` is a generated 33-frame, 512 × 512 animated WebP showing fictional
+watershed fields, a river and a moving sample marker. It includes synthetic EXIF metadata and uses
+no external image, font or photograph.
+
+- SHA-256: `3999244502b3a7d471440b54d132b4189d9ab9b587a3018cf3119625e186f2e5`
+
+`webp/icc-profile.webp` is a 48 × 32 generated color patch with a deterministic synthetic ICC
+header and ASCII `desc` tag. The metadata is a profile-identity probe only; it deliberately does
+not claim a usable color transform.
+
+- SHA-256: `85aa7f2de7f429d5c23390fdc131c34da0e987f9008a2611af92689f94b42875`
+
+`jpg/icc-profile.jpg` is the same generated patch encoded as JPEG with the same synthetic ICC
+identity profile, split into APP2 `ICC_PROFILE` records. It exercises segment assembly and profile
+inspection without claiming a color transform.
+
+- SHA-256: `78c7af11601f010f4528411b90296fbf9fb7e7cdf97fcf0b2fc2f62408e1c1db`
+
+`webp/icc-profile-mluc.webp` is a generated 48 × 32 color patch whose synthetic ICC profile has
+French and English UTF-16 `mluc` descriptions, in that order. It verifies English locale selection
+through the WebP decoder without claiming a usable color transform.
+
+- SHA-256: `bd8beccfcbebd73b11ecf9bd450937f3da071b8a12e53a114f9ff1e5fc66b40e`
+
+`webp/xmp.webp` and `jpg/xmp.jpg` are generated 48 × 32 color patches with one shared
+synthetic XMP packet. Their fictional title, creator, description, rights, subject, and date plus
+the artwork are original test data.
+
+- `jpg/xmp.jpg` SHA-256: `0b72acb1138f9afcfdf3065a2c36463f715ba2076364a189672fdc4789ef97b1`
+- `webp/xmp.webp` SHA-256: `edc7e3c0772f31f1a9dea7d1dc0df6330b2bbadb76b5f52314dcb998778d0f0a`
+
+`cbz/sample.cbz` and `cbz/comic.cbz` are deterministic copies of a generated two-page mini-comic.
+The fictional pages are original Pillow drawings of a river field survey; `notes.txt` is included
+to exercise non-image member filtering. Archive member names (`2.png`, `10.png`) test natural page
+order.
+
+- SHA-256 for both archives: `9ea2e60093e80839a0a18265283c62a2b0973edf54c52aaa331181861ae81bc0`
+
+`html/field-guide.html` and `csv/field-observations.csv` are paired fictional examples for
+the HTML and table readers. The HTML page has a linked contents list, three report sections,
+a checklist table and safety-note quotation. The CSV records twelve generated readings over four
+weeks at three fictional sites; no real people, places or measurements are represented.
+
+- `html/field-guide.html` SHA-256: `1649fcb02a7509c581b4cc5f646b3de8cd2a6668aaa0f9f0fcf9f5b1c68b9751`
+- `csv/field-observations.csv` SHA-256: `8649835ee61d91160f18368df907d8f74b23193b65f3e6322fdda48927cdbd32`
+
+`vtt/field-notes.vtt`, `txt/field-notes.txt` and `cpp/field-station.cpp` are original
+generated Swag Scope fixtures. The VTT has twelve fictional cues with metadata blocks and speaker
+tags; the UTF-8 field report uses French accents and is searched in the text viewer; the C++20
+sample calculates a fictional station summary and provides lexer tokens for comments, strings,
+keywords and numeric literals. No external sources or real observations are included.
+
+- `vtt/field-notes.vtt` SHA-256: `6b28f3dd20565305a6c1772d63c904f21514330855dcbaeffdaf9fb4a9956fd7`
+- `txt/field-notes.txt` SHA-256: `88b0f147543053a67fc885872c4142b588a6635aa32373c2d7fd9a36f0ff0cb5`
+- `cpp/field-station.cpp` SHA-256: `4af8a47e9e90434a9b7f5f6ba1ca8f0fd35e242dfc68b824f8ea79bf21739d43`
+
+`elf/field-station.elf` is built from the original fictional C source at
+`c/field-station.c`, included beside the data fixtures. GCC 14.2.0 builds it as a
+dynamically linked x86-64 PIE with DWARF information and no build ID. The recorded flags use
+`-O0 -g -fno-omit-frame-pointer`, `-ffile-prefix-map` for the source path, and
+`-Wl,--build-id=none`; `SOURCE_DATE_EPOCH=1735689600` fixes timestamps. Both source and ELF are
+original and covered by this repository's licence.
+
+- `c/field-station.c` SHA-256: `d1ba3db7d7604450a256b0673a1569ad6ef93fa5b94776d1f4b7a777ebb97d2c`
+- `elf/field-station.elf` SHA-256: `30b0e45227430b3fd670e25c97347551af8e4448cecf75968303b69fa1cc0c2e`
+
+`bin/hex-telemetry.bin` is a generated 656-byte binary dump of twenty fictional sensor
+records. Each record has a fixed header, relative timestamp and integer measurements to give the
+Hex reader realistic offsets, groups and values without copying a real capture.
+
+- SHA-256: `ede13694abb3290cceaea0fade61f0eb00c1b1bcbe0daf116171b9aa8a64fe37`
+
+`wav/field-station.wav` is a generated six-second, 22.05 kHz, stereo PCM16 recording with
+varying tonal envelopes, short transients and silences. A RIFF INFO list carries a fictional title,
+generator name, date and comment for metadata and waveform checks. It has no external content and
+is covered by this repository's licence. `wav/sample.wav` is a byte-identical copy with the canonical
+extension, so the normal WAV smoke and content tests use this generated signal as well.
+
+- SHA-256: `dfe8f874d71272ca136d869641fd7ec38c637d15b156ceb852a76215d703acd0`
+- Same SHA-256 for `wav/sample.wav`: `dfe8f874d71272ca136d869641fd7ec38c637d15b156ceb852a76215d703acd0`
+
+`mp4/synthetic-field.mp4` is a generated six-second 320×180 H.264 clip at 25 fps. FFmpeg's
+`lavfi` color source and animated drawboxes create three moving field markers, with synthetic
+title/comment metadata and no recorded footage or external media. The clip is encoded with
+`libx264`, CRF 22, YUV 4:2:0 and fast-start metadata. It is covered by this repository's licence.
+
+- SHA-256: `e2d9dbfe88f4228fafc6165f821798e16e9564b95eec7c341fd7a45385759b5c`
+
+`svg/watershed-map.svg` is an original vector map generated for the image viewer. Its fictional
+landscape combines a river, footpaths, wooded areas, sampling markers, a clipped grid and a subtle
+gradient. The SVG uses no external fonts, images or linked stylesheets.
+
+- SHA-256: `5e14ff32c8d56db5ba4ba0f172e85ddfd75e6cfebf84a93b6f0d84678148656d`
+
+`jar/sample.jar` is a generated executable Java archive for the Archive viewer. It contains a
+manifest, a minimal Java 8 `FixtureApp.class` with an empty `main`, a readme and a CSV resource.
+The class bytes and resources are authored as test data; the fixture does not depend on a JDK or
+external source corpus. The archive is Deflate-compressed with fixed timestamps and Unix `0644`
+file permissions.
+
+- SHA-256: `c226639ef6abb3cf09f82fe0a4ff90505ba1886600219d6eb066986709b444e0`
+
+`odp/watershed.odp` is a generated extension of the repository-authored `odp/sample.odp` deck.
+Python `zipfile` and `ElementTree` add a slide with a rounded label, ellipse, line, text frame and
+speaker notes; the source photo and unused picture/thumbnail entries are removed. The content is
+fictional, has no external resources and is covered by this repository's licence. A LibreOfficeDev
+26.8.0.0.alpha0 headless PDF export confirms package interoperability.
+
+- SHA-256: `7f7289c2ec6c467a0752b64ec8a30007bc59652f29f2f09929237ccebd0d0c6d`
+
+## Arabic font fixtures
+
+`ttf/arabic.ttf` and `ttc/arabic.ttc` were subset using FontTools 4.61.1. The input faces are the
+Noto Sans Arabic Regular and Bold TTFs from the Noto project (`NotoSansArabic-Regular.ttf` and
+`NotoSansArabic-Bold.ttf`), distributed under SIL Open Font License 1.1. The subset retains the
+complete basic Arabic block plus characters used by `txt/comprehensive.txt`, keeps layout features
+for Arabic shaping, renames the family to `Swag Scope Arabic Fixture`, and fixes font timestamps
+for reproducible output. The TTC contains the Regular face at index 0 and Bold at index 1.
+
+- Source: [Noto Sans Arabic](https://github.com/notofonts/arabic), Noto fonts source; packaged
+  copies are from Debian `fonts-noto-core`.
+- Source input hashes: Regular `504d7407d86875acf7d04dfaa0fd7524d0b8797723bc4aa18022f29db25b0b6e`,
+  Bold `ded6fc7359ca36d15d7aab9ef0c066e21ce48b26a069994d6602fa2cb9a1b952`.
+The full OFL text is in `txt/arabic-font-license.txt`.
+- `ttf/arabic.ttf` SHA-256: `612831f6faf1e8c712a69bbc321623f75ad3fe5387f7c3ecf2245e0161d9b5fa`.
+- `ttc/arabic.ttc` SHA-256: `0dfa5f0b46c0edf1c6e8e1cfb3ccc344ca84c8ad9e932feb3c17fe96b6ec93e7`.
+
+## Multilingual text fallback fonts
+
+The narrow comprehensive-text golden supplies these local faces with system-font lookup off.
+Its Arabic fallback is the generated `ttf/arabic.ttf` fixture; the two small subsets below cover
+the Japanese, Korean, and smiley characters in `txt/comprehensive.txt`.
+The CJK subset also serves as the OpenType reader fixture; its CFF outlines exercise the same
+font-viewer path as TrueType outlines.
+
+- `otf/cjk.otf`: six characters (U+65E5, U+672C, U+8A9E, U+AD6D, U+C5B4,
+  U+D55C) from Noto Sans CJK KR Regular, renamed **Swag Scope Fixture CJK**.
+  Copyright 2014–2021 Adobe. Source: [Noto Sans CJK KR](https://github.com/notofonts/noto-cjk/blob/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/OTF/Korean/NotoSansCJKkr-Regular.otf).
+  Retrieved 2026-11-17; subset with FontTools 4.65.0, retaining layout tables and name records.
+  Original SHA-256: `6bcb2a0703aa137e874fc2dffa85f6c21ba9a67fa329e81b8c801663af7e992a`.
+  Subset SHA-256: `190b8aa15ff6f2a1393a1259393b26f60ac65c705c5f2e48b12be429272d1bbb`.
+  License: SIL Open Font License 1.1, reproduced in `txt/cjk-font-license.txt`.
+- `otf/damaged.otf`: generated from `otf/cjk.otf` by replacing the CFF table's
+  32-bit offset at byte 36 with `0xFFFFFFFF`. The CFF table begins at byte 2692 in the source,
+  so the changed offset is outside the 4840-byte file. SHA-256:
+  `292a0937575cc47debbe27cc7fc8e4469232fa9faee10e405881454460ec36cc`. License: SIL Open Font
+  License 1.1, as for the source font.
+- `ttf/font-fixture-emoji.ttf`: unchanged copy of Gui's `tests/fixtures/ttf/font-fixture-emoji.ttf`,
+  the U+1F642 subset of Noto Emoji 3.002 at weight 400. Copyright 2013 Google LLC.
+  SHA-256: `202b3a64e8a7da0ffd9a0ba8b35b671544c24f7cf9aada577bafd14f08390fc5`.
+  License: SIL Open Font License 1.1, reproduced in `txt/emoji-font-license.txt`.
+  Original provenance is recorded in `bin/std/modules/gui/src/tests/README.md`.
+
+## Khronos glTF sample models
+
+`glb/avocado.glb` is the unmodified `glTF-Binary` variant of the *Avocado* sample model from
+the Khronos [glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets) repository:
+one node, one mesh of 682 triangles, and base color, metallic-roughness and normal maps. Other
+glTF viewers load the same file, so it serves as a shared reference for the 3D model viewer.
+
+- Source: [`Models/Avocado/glTF-Binary/Avocado.glb`](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/Avocado/glTF-Binary/Avocado.glb).
+- Author: Microsoft (2017).
+- Retrieved: 2026-12-11.
+- License: [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/), as stated by
+  the model's `metadata.json` and `LICENSE.md`.
+- Changes: renamed from `Avocado.glb` and placed under `fixtures/glb/`; content not altered.
+- SHA-256: `ccc9c3ce56423720b09399c2351537207cd5a65f859f9e6e2f30922762f3abd4`.
+
+## Licensed comic pages
+
+`cbz/peppercarrot-ep01.cbz` and `cbz/peppercarrot-ep36.cbz` contain the 3 story pages of
+*The Potion of Flight* and the 15 story pages of *The Surprise Attack*, from David Revoy's
+*Pepper&Carrot*. The official source pages publish both episodes under Creative Commons
+Attribution 4.0 International (CC BY 4.0). The image pixels are unchanged; the pages are
+repackaged as CBZ files and named by their one-based reading order for the fixtures.
+
+- Sources: [Episode 1](https://www.peppercarrot.com/en/webcomic-sources/ep01_Potion-of-Flight.html),
+  [Episode 36](https://www.peppercarrot.com/en/webcomic-sources/ep36_The-Surprise-Attack.html).
+- Retrieved: 2026-11-15 from the official low-resolution English page exports.
+- License: [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
+- Attribution: *The Potion of Flight* — art and scenario by David Revoy; proofreading by Amireeti
+  and Alex Gryson. *The Surprise Attack* — art and scenario by David Revoy; English translation by
+  Arlo James Barnes, Bobby Hiltz, Estefania de Vasconcellos Guimaraes, Frederic Mora, GunChleoc,
+  Karl Ove Hufthammer, Pierre-Antoine Angelini and Zane Waldman; proofreading by Craig Maloney;
+  beta-reading by Arlo James Barnes, Bobby Hiltz, Christian Aribaud, Craig Maloney, Estefania de
+  Vasconcellos Guimaraes, GunChleoc, Karl Ove Hufthammer, Nicolas Artance, Pierre-Antoine Angelini
+  and Valvin. Both stories are based on the Hereva universe created by David Revoy, maintained by
+  Craig Maloney, with writers Craig Maloney, Nicolas Artance, Scribblemaniac and Valvin, and
+  correctors Alex Gryson, CGand, Hali, Marno van der Maas, Moini and Willem Sonke.
+- Changes: page images were placed in a CBZ archive and renamed to `01.jpg` through `03.jpg` or
+  `01.jpg` through `15.jpg`; image content was not altered.
+- `cbz/peppercarrot-ep01.cbz` — SHA-256:
+  `c86463519b9092d79ca015255f4bae8544a64a7ae6d418842acf61cd910e2655`.
+- `cbz/peppercarrot-ep36.cbz` — SHA-256:
+  `12de822bae7714e8b1ee92654959c37ca8d91b3267520b22639d3029f400b37d`.
+
+## Published reading documents
+
+`rtf/libreoffice.rtf` is an unmodified formatting regression document from LibreOffice's
+RTF import corpus. Its repeated body paragraphs exercise a document produced outside this
+repository, beyond the small format probes.
+
+- Source: [`sw/qa/extras/rtfimport/data/165483.rtf`](https://github.com/LibreOffice/core/blob/34554daa75201720d66f503661ab6a6ea558eb73/sw/qa/extras/rtfimport/data/165483.rtf).
+- Retrieved: 2026-11-14.
+- SHA-256: `0202eae51297de1451e60025ca5d958c0cf3519542cc109e59cdcf0f665e9e63`.
+- License: [LibreOffice's MPL 2.0 and LGPL 3.0 or later licensing](https://github.com/LibreOffice/core/blob/34554daa75201720d66f503661ab6a6ea558eb73/COPYING).
+
+`epub/christmas-carol.epub` is an unmodified EPUB 3 download of *A Christmas Carol in
+Prose; Being a Ghost Story of Christmas* by Charles Dickens, with the original illustrations
+by John Leech. It tests a complete illustrated book with several spine entries.
+
+- Source: [Project Gutenberg eBook 46](https://www.gutenberg.org/ebooks/46),
+  [EPUB 3 download](https://www.gutenberg.org/ebooks/46.epub3.images).
+- Retrieved: 2026-11-14.
+- SHA-256: `8557960c8d5e62e23ebfeedacad8ad0a4ebf8d056c1ad37210b2a528c2a2d6cb`.
+- Rights: the work and its 1843 illustrations are in the public domain; Project Gutenberg
+  [marks this edition as public domain in the USA](https://www.gutenberg.org/ebooks/46).
+  The Project Gutenberg name and redistribution terms are explained in its
+  [permission policy](https://www.gutenberg.org/policy/permission.html).
+
+`odt/christmas-carol.odt` is a generated Writer package from the same public-domain text. A
+Python 3 standard-library conversion reads the two narrative spine XHTML bodies after the cover
+from `epub/christmas-carol.epub`, preserves their paragraphs, headings, links and inline text,
+and omits image, script and style elements. LibreOfficeDev 26.8.0.0.alpha0 (build
+`2c87e51eeaa2b413ff4ae097b2705eea1995d8e5`) imports it with `--infilter='HTML (StarWriter)'`
+and exports with `--headless --convert-to odt:writer8`. The result has 813 paragraphs and 26
+headings, and no embedded images.
+
+- Source EPUB SHA-256: `8557960c8d5e62e23ebfeedacad8ad0a4ebf8d056c1ad37210b2a528c2a2d6cb`.
+- ODT SHA-256: `9db339a46c9272a2cfbad4e6d76bdc0a6bfe44dd177e2b482cdb88575290db0e`.
+- Rights: the same public-domain text and Project Gutenberg terms recorded for the source EPUB.
+
+`rtf/christmas-carol.rtf` is a LibreOffice RTF export of the same two narrative XHTML
+chapters in the Gutenberg eBook 46 EPUB. The story text is public domain in the United States;
+the export omits source images, scripts and styles while retaining headings, paragraphs and
+Unicode punctuation. LibreOffice reads normalized UTF-8 HTML and writes RTF with
+`--headless --convert-to 'rtf:Rich Text Format'`. It contains 813 paragraphs.
+
+- Source EPUB SHA-256: `8557960c8d5e62e23ebfeedacad8ad0a4ebf8d056c1ad37210b2a528c2a2d6cb`
+- RTF SHA-256: `2027bd808192553bd0ed6df32ee0b704402fa14867d8376279ca2ecb101c6e03`
+- Rights: the same public-domain text and Project Gutenberg terms recorded for the source EPUB.
+
+`docx/christmas-carol.docx` is a LibreOfficeDev 26.8.0.0.alpha0 conversion of the generated
+`odt/christmas-carol.odt` using `--headless --convert-to 'docx:Office Open XML Text'`. It
+retains 812 paragraphs from the two public-domain Gutenberg chapters and omits embedded images.
+The source EPUB has SHA-256 `8557960c8d5e62e23ebfeedacad8ad0a4ebf8d056c1ad37210b2a528c2a2d6cb`.
+
+- SHA-256: `3d7cd4710b19df2342f1003b45682253de5f284d6b1af93f474a71cc8612e1c4`
+- Rights: the same public-domain text and Project Gutenberg terms recorded for the source EPUB.
+
+`ods/number-formats.ods` is a two-sheet Calc workbook generated from fictional North Basin
+budget and field-visit data. Openpyxl 3.1.5 writes the XLSX source; LibreOfficeDev 26.8.0.0.alpha0
+converts it with `--headless --convert-to ods:calc8`. A deterministic ZIP post-processing step
+removes the 30 cached display strings from numeric, date and time cells while retaining their
+raw values, styles and data-style declarations. It is covered by this repository's licence.
+
+- SHA-256: `2e958dc52c2dfdb551b6b5a31f1a6a4e0af2827c4b49a078c4abb63d70931b46`
+
+`docx/poi-sample.docx`, `docx/poi-pictures.docx`, `xlsx/monthly-budget.xlsx`, and `pptx/poi-sample.pptx` are
+unmodified, populated sample documents from Apache POI's test corpus at commit
+[`47dcff769bb395034dddfd59c4609659b6dbc6a4`](https://github.com/apache/poi/tree/47dcff769bb395034dddfd59c4609659b6dbc6a4/test-data).
+They exercise actual Word paragraphs, mixed embedded pictures, a monthly budget workbook with formulas, and a two-slide
+PowerPoint presentation. They are openly licensed samples, not public-domain works.
+
+| Local fixture | Upstream file | SHA-256 |
+| --- | --- | --- |
+| `docx/poi-sample.docx` | [`test-data/document/SampleDoc.docx`](https://github.com/apache/poi/blob/47dcff769bb395034dddfd59c4609659b6dbc6a4/test-data/document/SampleDoc.docx) | `ea2c517bd7be4628887eb97f630334b93b894f4522d2c0adae263e602d76df92` |
+| `docx/poi-pictures.docx` | [`test-data/document/VariousPictures.docx`](https://github.com/apache/poi/blob/47dcff769bb395034dddfd59c4609659b6dbc6a4/test-data/document/VariousPictures.docx) | `c1eecbca7de9f99e21c677e1d5b045eaa1d5a442eff4c82f0cbe9af93726a070` |
+| `xlsx/monthly-budget.xlsx` | [`test-data/spreadsheet/simple-monthly-budget.xlsx`](https://github.com/apache/poi/blob/47dcff769bb395034dddfd59c4609659b6dbc6a4/test-data/spreadsheet/simple-monthly-budget.xlsx) | `cae00c6894b95743017aeded4186f15a12c2d8382d71760029df490d58197db6` |
+| `pptx/poi-sample.pptx` | [`test-data/slideshow/SampleShow.pptx`](https://github.com/apache/poi/blob/47dcff769bb395034dddfd59c4609659b6dbc6a4/test-data/slideshow/SampleShow.pptx) | `bfb4b2f07c9233afd2f32aa5781d849d0c7d225bf03721a10becf487b481d828` |
+
+- License: [Apache License 2.0](https://github.com/apache/poi/blob/47dcff769bb395034dddfd59c4609659b6dbc6a4/legal/LICENSE).
+  The complete license text is also reproduced for other Apache fixture copies in
+  `bin/std/modules/gui/src/tests/README.md`.
+
+`pptx/cluster-analysis.pptx` is an unmodified 97-slide lecture presentation for Chapter 7,
+“Cluster Analysis: Basic Concepts and Algorithms,” by Michael Hahsler. It includes the original
+lecture diagrams, plots, images, and explanatory text. The source repository licenses its code and
+documents under Creative Commons Attribution 4.0 International; retain the author attribution.
+
+- Source: [`slides/chap7_basic_cluster_analysis.pptx`](https://github.com/mhahsler/Introduction_to_Data_Mining_R_Examples/blob/20c7552f3463b6f676e7e26af4824e7161c5e6c9/slides/chap7_basic_cluster_analysis.pptx)
+- License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), as stated by the source repository.
+- SHA-256: `ecc42f66a27aff603fb34d4e58707a5f39dee346486e8652a1a2ad5e0d668a58`
+
+`pptx/chap2-data.pptx` is an unmodified 71-slide lecture presentation for Chapter 2,
+“Data,” by Michael Hahsler. It contains 19 DrawingML tables and 8 embedded OLE frames; its source
+repository licenses the documents under Creative Commons Attribution 4.0 International. Retain
+the author attribution.
+
+- Source: [`slides/chap2_data.pptx`](https://github.com/mhahsler/Introduction_to_Data_Mining_R_Examples/blob/20c7552f3463b6f676e7e26af4824e7161c5e6c9/slides/chap2_data.pptx)
+- License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), as stated by the source repository.
+- SHA-256: `c5c37fee416e27823754218da5aeae7807eb46ba13896992144b0f05969f412e`
+
+`pdf/openmp-reference.pdf` is an unmodified 67-page LLVM OpenMP runtime reference manual
+already present in the GUI test corpus. It exercises both the beginning and end of a real
+technical document.
+
+- Source: `bin/std/modules/gui/src/tests/fixtures/pdf/llvm-openmp-reference.pdf`, originally
+  [`openmp/runtime/doc/Reference.pdf`](https://github.com/swag-lang/swag/blob/7328b93084641fe1a86577aefc98c093b26133e5/llvm/openmp/runtime/doc/Reference.pdf).
+- SHA-256: `bf61427504a7cc96c532c220c9f5ecc58e7c05374617e4e3de21ce987ba2b8e6`.
+- License: the upstream LLVM project license; see the full provenance and license notice in
+  `bin/std/modules/gui/src/tests/README.md`.
+
+## Other sources
+
+`mp4/glint-aac-mjpeg.mp4` is the 10-frame synthetic MP4 fixture documented in std/video's test
+corpus. Its picture is generated colour blocks and its sound is generated stereo sine waves.
+
+- SHA-256: `3414695932df3598a24212796c46183a3cce46d7c81dba7b60eef6886047ab63`
+- License: same as this repository; the glint AAC encoder used for the generated sound is MIT
+  licensed and its notice is reproduced in std/audio.
+
+`mp4/ffmpeg-h264-baseline.mp4` is one of the nine ffmpeg encodings of the synthetic clip documented in
+std/video's test corpus: 64x48, 20 frames, Constrained Baseline. The video viewer needs an H.264
+stream because that is the one codec whose decoder hands its pictures over as planes, and the
+viewer takes a different path for those.
+
+- SHA-256: `bd42f819cf870879a1e7152adb804feb0329969d094ef756a57ea9651081b6e2`
+- License: same as this repository; the picture is generated, not a third-party recording.
+
+`mkv/ffmpeg-h264-two-aac.mkv` is the Matroska fixture documented in std/video's test corpus. It
+stream-copies the synthetic H.264 clip above and maps the generated AAC-LC track of
+`mp4/glint-aac-mjpeg.mp4` twice, with the first copy marked as default. The video viewer uses it to
+exercise the visible audio-track selector and its transport handoff.
+
+- SHA-256: `36c7ad0fdee8156478589265ad51a3025d8c7822904fd504c82e7dd50bfd2c5d`
+- License: same as this repository and its two generated source fixtures.
+
+`pdf/sample.pdf` is an unmodified copy of Apache PDFBox's
+`examples/src/test/resources/org/apache/pdfbox/examples/pdmodel/document.pdf` at commit
+`d74ddf04c6a9d8e1fd58a42d90ab7ce2b62a9b8d`. It gives the PDF viewer a file produced outside the
+Swag PDF writer and covers a PDF 1.4 classic cross-reference table with a Flate content stream.
+
+- SHA-256: `a31f3b5fc79e6ae2703f9d2817af088f29aef4937e370b173512d820a9972c35`
+- License: Apache License 2.0. The complete upstream provenance and license notice are reproduced
+  in `bin/std/modules/gui/src/tests/README.md`.
+
+`pdf/object-stream.pdf`, `pdf/rotation.pdf`, and `pdf/jpeg.pdf` are unmodified copies
+of the corresponding `pdfbox-*` files in `bin/std/modules/gui/src/tests/fixtures/pdf`. They cover
+cross-reference/object streams, rotated pages, and JPEG image objects respectively. That
+corpus' `bin/std/modules/gui/src/tests/README.md` records their exact upstream paths, SHA-256 hashes and Apache 2.0
+licence. `pdf/ccitt.pdf` copies the repository-generated `synthetic-ccitt-cmyk.pdf` from
+the same GUI corpus.
+
+The SwagScope raster fixtures in this matrix are generated locally or have their source and licence
+recorded individually. Its DDS, KTX2, PSD and EXR fixtures below contain no upstream image data.
+Separately licensed POI presentation image assets are unchanged.
+
+`dds/imageset-array.dds`/`dds/sample.dds` and `ktx2/imageset-array.ktx2`/`ktx2/sample.ktx2` are generated texture
+arrays. Each texture has two layers and two mip levels with distinct synthetic colors. The PSD
+pair has three original color layers with 4×4, 2×2 and 2×2 dimensions and
+are written with ImageMagick 7.1.1-43 Q16. The multipart EXR pair has two named 2×2 scanline parts
+with synthetic RGB float channels, written with OpenEXR 3.5.4 and NumPy. The fixtures use no external
+artwork or image data; these generated fixtures are covered by this repository's licence.
+
+- DDS SHA-256 (both `dds/imageset-array.dds` and `dds/sample.dds`):
+  `8cfca1b95229312860c6786a3a5c293378a4ccef529f87a532aa87017d803c0f`
+- KTX2 SHA-256 (both `ktx2/imageset-array.ktx2` and `ktx2/sample.ktx2`):
+  `cfe6197524baa6adb1b22e1b936e9181f63e9f3b95ab7ebb37d2ff8942a95217`
+- PSD SHA-256 (both `psd/imageset-layers-0.psd` and `psd/sample.psd`):
+  `d76ff457b41cfe93cfd3e565758c7c3c1fbc4148d9b7cd27eb47672c3f9628cc`
+- EXR SHA-256 (both `exr/imageset-parts.exr` and `exr/sample.exr`):
+  `d0c74f53fa0e890be2c3e44ae97c6fcd723dee9d1f3af8b4c10ad6c28096ebf7`
+
+`png/sample.png`, `jpg/sample.jpg`/`jpeg/sample.jpeg`, `bmp/sample.bmp`, `tga/sample.tga`, `jpg/cmyk.jpg`, and
+`jpg/progressive.jpg` were drawn with Pillow 12.3.0 from original geometry. They depict a
+fictional watershed. These generated images are covered by this repository's licence.
+Copies appear in `docx/image.docx`, `odt/image.odt`, `odp/sample.odp`,
+`rtf/pictures.rtf`, and `rtf/alternate-picture.rtf`.
+
+| Generated file | Format properties | SHA-256 |
+| --- | --- | --- |
+| `png/sample.png` | RGB, 512×512 | `3304c4b972b9a80095f643b857cf352c6213bd36f4c0c71d1d392fcf6d1f43d8` |
+| `jpg/sample.jpg`, `jpeg/sample.jpeg` | identical baseline RGB JPEG, 1024×768 | `31efe8f0aac20ddd5783bd1e580421dcb0c65153ae3a3d0ef27c7edf53cb1a7e` |
+| `bmp/sample.bmp` | 24-bit RGB BMP, 4×4 | `911f8622dd9f2eed1fc5d904539b85219917549441bbddf4119a6c1460f44679` |
+| `tga/sample.tga` | 24-bit RLE RGB, 660×441 | `9d0565eea6f1dc93c0a6a373ccaa06aec0faa4d0911c3789dd5c8d3757d5afa2` |
+| `jpg/cmyk.jpg` | four-component CMYK JPEG, 48×32 | `f730e8550ff124f4b06bf6f7f1c7077b0678c524a31e9763c3be86eb89375230` |
+| `jpg/progressive.jpg` | progressive RGB JPEG, 660×441 | `75abcdd9469fb92d0cd5b8790f20dcc8bfab4d6ce0ad7840828c13007de999f4` |
+| `docx/image.docx` | embeds generated JPEG | `cc8f6a260c9280fcd90b48bd87b0de5f77ea062ffb5d71e97c5e3b00ad6470f1` |
+| `odt/image.odt` | embeds generated JPEG | `4f44eccacacf69ad8c668d37de94a43ed05db8d7621d8e55073615dae957e0e8` |
+| `odp/sample.odp` | embeds generated JPEG | `66156cbef6bae6d81d01b9ec6affcd604b70f992ecbc21b61b9e24d9bdadba0a` |
+| `rtf/pictures.rtf` | embeds generated JPEG | `261165494e460a7c571be8d79306c0ad49563700a73ad9af27030882c0aa7f50` |
+| `rtf/alternate-picture.rtf` | embeds generated PNG fallback pair | `e1f95386de36dd469e7061e4c101bb86269df9d1fa20b54fbd2326eacd1fe48b` |
+
+The synthetic image sequences, multi-resolution icon, and three-page TIFF were generated
+with Pillow 12.3.0. The source is procedural
+geometry only; it reads no external images, profiles, fonts, or random data. The APNG, GIF, and
+WebP each contain three visibly distinct 320×240 watershed frames, durations 40/120/80 ms and a
+finite loop count of 1. TIFF pages have different dimensions (320×220, 240×360, 400×260), and the
+ICO has 16, 32 and 48 pixel variants. All files are covered by this repository's licence.
+
+| Generated file(s) | Format properties | SHA-256 |
+| --- | --- | --- |
+| `apng/imageset-animation.apng`, `apng/animation.apng`, `apng/sample.apng` | 3-frame APNG, finite loop | `763cea335c91a67fa3e5cc8480d91faa93ca6bdbe1aeb76f75907c98ca1ff24b` |
+| `gif/imageset-animation.gif`, `gif/animation.gif`, `gif/sample.gif` | 3-frame GIF, finite loop | `ed479475b49a2818b30a4a576acf79d6668835ce329d8549e5f796dc07e60d72` |
+| `webp/imageset-animation.webp`, `webp/animation.webp`, `webp/sample.webp` | 3-frame lossless animated WebP, finite loop | `b1538f8713ebd4a3012619c7f1a4312db6a027593a82e5f926e83479e88f78e3` |
+| `ico/imageset-icons.ico`, `ico/sample.ico` | ICO with 16×16, 32×32 and 48×48 images | `6cf63dcc6c5741436a6368bed1ca6cf6e93a647abbbf311edc1e0aa02b2c9ac5` |
+| `tiff/imageset-pages-raw.tiff`, `tif/sample.tif`, `tiff/sample.tiff` | 3 raw RGB pages with varying dimensions | `91bce2e96af18248cf379e4bf8c3ba3535a9576a908192655cfe70ae2b768bf8` |
+
+Audio and video `viewer.*` files likewise copy the corresponding fixtures in the standard Audio
+and Video test corpora; their source names and format variants are listed in `README.md` here.
+
+`png/title.png` and `png/qrcode.png` are unmodified copies of the two images of the InDesign layout sample
+published for the iOSDC Japan 2025 pamphlet article. They give the explorer and reload tests real
+images produced outside this repository.
+
+- Source: `https://github.com/kotetuco/iOSDC-Japan-2025-Pamphlet-Sample/tree/main/AffinityPublisher`
+  and `https://github.com/kotetuco/iOSDC-Japan-2025-Pamphlet-Sample/tree/main/images`
+- Retrieved: 2026-09-03
+- SHA-256: `2f3d5a98266f217c56e9d2c279274f5367e2f8d50201f1bd48a6a1e072cf408a` (title) and
+  `a4e4ee6c8b36785bfcbcaf70c307ca8a7ffd0bb14eba0458623367f908e263a0` (QR graphic).
+- License: MIT. The upstream repository carries the complete license notice.
+
+`mkv/rv40-legacy-clock.mkv` is an unmodified copy of the synthetic 96x64, nine-frame RV40 fixture
+in `bin/std/modules/video/src/tests/fixtures/mkv`. Its provenance, encoder settings, and timestamp
+mutation are documented in `bin/std/modules/video/src/tests/README.md`. It contains only generated picture
+samples and no audio. It verifies RV40 opening and seeking through Swag Scope's planar viewer.
+
+- SHA-256: `3f0ae80c6a2a54412c938a7105ffc1c6a5df2eb580f90454d7ec85d43f31f01a`
+- License: same as this repository.
+
+`exe/console.exe` is a Windows console program built by this repository's compiler from a module
+whose `#main` is empty (`swc build -bc release`). The binary viewer's report page is photographed
+on it: a PE32+ image with its sections and its imports, small enough to keep in the tree.
+
+- SHA-256: `3bde0ddc065ea3b2497607f7d615ea420dad2e96b3fcd18d8a02d6cc1d35a0c9`
+- License: same as this repository.
+
+`ods/monthly-budget.ods` is a LibreOffice Calc conversion of `xlsx/monthly-budget.xlsx`
+listed above (Apache POI test corpus, Apache License 2.0). It retains that file's content and
+licence; this derived package exercises genuine ODF saved strings, styles and geometry.
+
+- Producer: LibreOfficeDev 26.8.0.0.alpha0, build 2c87e51eeaa2b413ff4ae097b2705eea1995d8e5;
+  headless `--convert-to ods:calc8`.
+- SHA-256: `b1c87161311b219b1e1e18d514e78d87e7a0b0612813095b13839a0b7819831e`
+- License: Apache License 2.0, as for the source workbook above.
+
+`odp/poi-sample.odp` is a LibreOffice Impress conversion of `pptx/poi-sample.pptx` listed
+above (Apache POI test corpus, Apache License 2.0). It retains that presentation's slide and note
+content under the source licence and exercises real Impress master/presentation styles.
+
+- Producer: LibreOfficeDev 26.8.0.0.alpha0, build 2c87e51eeaa2b413ff4ae097b2705eea1995d8e5;
+  headless `--convert-to odp:impress8`.
+- SHA-256: `0ff4fc9ee286c9a642666de4ac3a30d30e40ea43ab4436e470c0e357fd09d49a`
+- License: Apache License 2.0, as for the source presentation above.
+
+`tar/field-kit.tar` is a USTAR archive of fictional text and CSV content. It contains no third-party material and is covered by this repository's licence.
+
+- SHA-256: `c894b190c621cb1fee49319b034aec8d15991ac3aa448032e3de1e99df8e1765`
+- License: same as this repository.
+
+`tar/pax-field-kit.tar` is a POSIX PAX archive of fictional text. It contains no third-party
+material and exercises an extended header containing a long member path.
+
+- SHA-256: `51c304948a936659bf63ae4d13ae992f4ff3ddb4341b61f057f7ea60cfb3fcdb`
+- License: same as this repository.
+
+`ipynb/field-notes.ipynb` is a fictional repository-authored Jupyter field notebook. Its prose,
+code, observations, error, and MIME examples are generated for tests; it contains no external assets
+or copied text. It is covered by this repository's licence.
+
+- SHA-256: `1eef6b5925196899ed019384754d90caf352b70b8ffee5e4625a74338a86089a`
+
+`ipynb/field-display.ipynb` is generated CC0-1.0 JSON containing a fictional tabular field summary
+as `text/plain`, with inert HTML and SVG sibling MIME values. It contains no external assets.
+
+- SHA-256: `90958817efa3fde71da9f79e9bc2137163620016d5e19d6e1762d9d99abe54ce`
+- License: CC0-1.0 (declared in the notebook metadata).
+
+`gz/field-notes.txt.gz` and `gz/field-kit.tar.gz` are synthetic GZIP files.
+They contain fictional text and CSV/source files only, with no third-party material, and are covered
+by this repository's licence. Both exercise GZIP extra data, original names, comments and header CRC.
+
+- SHA-256 `gz/field-notes.txt.gz`: `8a31a72d6f196f114d2042722881d37b79eac4355a44385f13e86c99df702b95`
+- SHA-256 `gz/field-kit.tar.gz`: `b56c18a2c18d11bc5f648aa7548d12799a2fb312bff45a031d47ac6e21e04ed4`
+- License: same as this repository.
+
+`zip/zip64.zip`, `zip/zip-descriptor.zip`, `zip/zip-unicode-duplicates.zip`,
+`zip/zipcrypto-encrypted.zip`, `zip/zip-damaged-directory.zip` and
+`zip/zip-preview-limit.zip` are deterministic adversarial-regular ZIPs. All names and plaintext payloads are fictional and
+repository-authored; the encryption fixture is a generated ZipCrypto member with password
+`watershed`. The set covers ZIP64 end records, data descriptors, UTF-8 and duplicate paths,
+encryption, a corrupt central directory and an advertised size above the preview limit. No
+third-party content or inputs are used; all are covered by this repository's licence.
+
+- SHA-256 `zip/zip64.zip`: `26f14dfa3ba50d79c7b85c27f3aa2bc5790a1ce1d77f438de9e790b66e7faeb4`
+- SHA-256 `zip/zip-descriptor.zip`: `dc51acd4d7c16782c47860c29055c89866e66ef258c9f5e06d51742a62333568`
+- SHA-256 `zip/zip-unicode-duplicates.zip`: `16e68c34fc56a15a153badbbb182816293e66f7e8358393b5256c0abb9c3c685`
+- SHA-256 `zip/zipcrypto-encrypted.zip`: `cf578f4b960d088dd4babb37496e3d8d760c9dc0300bf29329976aa980af28be`
+- SHA-256 `zip/zip-damaged-directory.zip`: `436f586a39a94449e282ffd3300923fe96b5093dfdfad27ed0099f8bc70899a3`
+- SHA-256 `zip/zip-preview-limit.zip`: `3b9a7a01471a92addc8282d24956639b115e7fa39ce292905afdacc75bee68d5`
+- License: same as this repository.
+
+`ttc/arabic-partial.ttc` was assembled with FontTools 4.61.1 from the
+repository's generated Noto Sans Arabic Regular and Regular/Bold collection. FontTools copies
+three licensed faces, then invalidates only the middle face's scaler signature so it is rejected
+before table allocation; the valid faces are unchanged in character data and remain subject to
+the same SIL Open Font License 1.1 terms reproduced in `txt/arabic-font-license.txt`.
+
+- SHA-256: `181fcb3b8e55e9fdeb577ab58e5b5ac0a900c61fb569da957779cf453b6851f7`
+- License: SIL Open Font License 1.1; see `txt/arabic-font-license.txt`.
+
+
+## Generated CUR, QOI, archive and nested-comic fixtures
+
+`cur/sample.cur`, `qoi/sample.qoi`, `png/archive-icons.png`, `cbz/nested.cbz`, `zip/archive.zip`
+and `zip/sample.zip` are generated from original fixed geometry and fictional file contents. Pillow 12.3.0 draws the PNG/JPEG pixels; the
+standard library writes CUR, QOI, ZIP and CBZ containers. The atlas has folder, JSON and text
+sprites; the nested CBZ has only two original comic pages under `chapter/` plus a notes member;
+the archive ZIP contains the existing fictional README and JSON entries. No external image, font,
+archive or text is used. `zip/archive.zip` and `zip/sample.zip` intentionally have identical bytes.
+All are covered by this repository's licence.
+
+- `cur/sample.cur`: 4×4 and 2×2 cursor images, two hotspots; SHA-256 `07207b243eb2eeffd8ec2aed10ce81934faa738858df20073915b694ce1c16cb`.
+- `qoi/sample.qoi`: 2×2 RGBA image; SHA-256 `6e5d9c092e34ce6434e655fbb3ce6bcb99aa32654936ebc50cb9bab73508eba1`.
+- `png/archive-icons.png`: three 16×16 sprites; SHA-256 `6a20d810a4c0f8ae1619a8e1255560bfddd6bceddc33f7b3a573b6e1d246afe6`.
+- `cbz/nested.cbz`: SHA-256 `e5e76e72fb6e27451390c69e0dc49f50e60b4053ba4b75bf7cb8a5ae1d7b7e94`.
+- `zip/archive.zip`, `zip/sample.zip`: SHA-256 `463d54db2723be3766e3bf1d2c44dd2543502e2f9b69b2c624a7b1ccfc95c018`.
+- License: same as this repository.
+
+## Small compatibility fixtures
+
+These checked-in fixtures reproduce the format variants independently of any sample corpus.
+They contain original test content and are covered by this repository's licence.
+
+| Fixture | Test content |
+| --- | --- |
+| `avi/mpeg4-mp3.avi` | Twelve synthetic MPEG-4 Part 2 pictures with a 48 kHz stereo Layer III track. The channels carry 440 Hz and 660 Hz tones. Encoded with FFmpeg through PyAV 17.1.0. |
+| `dts/huffman.dts` | Twelve synthetic 44.1 kHz stereo DTS Core frames with Huffman-coded allocation indices and three-level sample symbols. |
+| `oga/flac.oga` | Byte-identical copy of the Audio suite's `flac-stereo-44100.oga`, a synthetic stereo signal remuxed into Ogg. |
+| `jpe/alias.jpe`, `jfif/alias.jfif` | The same small, generated JFIF image under both JPEG aliases. |
+| `svg/dense-solid.svg` | An original compound path containing 528 small contours and a larger contour with a hole. |
+| `odt/legacy-manifest.odt` | Minimal text package with a legacy external DOCTYPE in its manifest. |
+| `ods/manifest-only.ods` | Minimal spreadsheet with a root media type in the manifest and no separate mimetype member. |
+| `rtf/large-control.rtf` | One reading paragraph and a list identifier larger than one billion. |
+| `csv/trailing-quote.csv` | A complete row followed by an orphan quote at end of file. |
+
+## Swag Scope and standard-module fixtures
+
+The following entries map Scope names and original standard-module names to the same bytes.
+Each suite keeps its own copy under `src/tests/fixtures`. Temporary filename aliases reuse
+those local bytes.
+The mapping and hash identify each payload. Source provenance and licences
+are recorded in `bin/std/modules/audio/src/tests/README.md`,
+`bin/std/modules/video/src/tests/README.md`, and
+`bin/std/modules/gui/src/tests/README.md`. Audio/video sources are generated examples
+under this repository's licence; PDFBox files retain Apache License 2.0 terms, and the LLVM manual
+retains the LLVM project licence.
+
+| Swag Scope fixture | Original standard-module fixture name | SHA-256 |
+| --- | --- | --- |
+| `aac/sample.aac` | `audio/aac-lc-stereo-44100.aac` | `e002c74b334f68808367d2a0881afa9928efed09f1433a6ead214e452d117b8f` |
+| `ac3/sample.ac3` | `audio/ac3-5.1-48000.ac3` | `62398152fe980bbcb9dc149e4ad31aaceb13dd7bc0462c1ce3eeb48a8d54b685` |
+| `avi/sample.avi` | `video/ffmpeg-mjpeg-422.avi` | `716ed68c91694a3d47ef3e754489065a983ea0d4e71039ae2b3a435e92c6e030` |
+| `pdf/ccitt.pdf` | `gui/synthetic-ccitt-cmyk.pdf` | `ce9ba7c58239a3673f1fc5743de795d84ad8e407e15d0af9d4be6d08e7922fb4` |
+| `dts/sample.dts` | `audio/dts-5.1-48000.dts` | `6de5bc7205bd12bb36948215f8bc61cc8230a183670e5389b6b532bb1a04754e` |
+| `eac3/sample.eac3`, `viewer.ec3` | `audio/eac3-stereo-48000.eac3` | `4b5cfef8680e681e82745a30abe5166fbfc316908b504f13b8e487da8e78ef4c` |
+| `flac/sample.flac` | `audio/flac-stereo-44100.flac` | `079c942489f90df0093df3f80eae4dafdd796a536a21b1d50169d615c1c49f53` |
+| `viewer.h264.mp4` | `video/mp4/ffmpeg-h264-baseline.mp4` | `bd42f819cf870879a1e7152adb804feb0329969d094ef756a57ea9651081b6e2` |
+| `mp4/hevc.mp4` | `video/ffmpeg-hevc-main.mp4` | `4176a643fec7f415cba4a0d73129efba39f88a9e96929cccc05cfe1ae7b6fae5` |
+| `opus/hybrid.opus` | `audio/opus-stereo-hybrid.opus` | `46a38b2e33b943ad20f313d2cdc331c6026da67f49da537d90495c9a1c183cf1` |
+| `pdf/jpeg.pdf` | `gui/pdfbox-jpeg-rgb.pdf` | `e4777c29ec90646d4e3c98f260926050badba2d19dc26f9cff565e47927f2565` |
+| `viewer.m4v`, `viewer.mov`, `mp4/sample.mp4` | `video/mp4/glint-aac-mjpeg.mp4` | `3414695932df3598a24212796c46183a3cce46d7c81dba7b60eef6886047ab63` |
+| `viewer.mkv` | `video/mkv/ffmpeg-h264-two-aac.mkv` | `36c7ad0fdee8156478589265ad51a3025d8c7822904fd504c82e7dd50bfd2c5d` |
+| `mp3/sample.mp3` | `audio/mp3-mono-16000.mp3` | `a834631631d8e8cbeb9a548fe33651ac52f0f5b0febb96c3463fecf13a6510bf` |
+| `pdf/object-stream.pdf` | `gui/pdfbox-object-stream.pdf` | `7fdc2c96c17d94cd12ee8372d1693c194cfb7f8e9aead0eed761c2e646234624` |
+| `viewer.oga`, `ogg/sample.ogg` | `audio/vorbis-stereo-44100.ogg` | `a2c28fe27f60c5e899d269f6ff9641cb05f8d7b4e92c8f0201abd29463f9a63f` |
+| `pdf/openmp-reference.pdf` | `gui/llvm-openmp-reference.pdf` | `bf61427504a7cc96c532c220c9f5ecc58e7c05374617e4e3de21ce987ba2b8e6` |
+| `opus/sample.opus` | `audio/opus-mono-silk.opus` | `1da049c423881c70df30ef93c5388429f951663d74640ec690f7b05fdbebd723` |
+| `pdf/sample.pdf` | `gui/pdfbox-classic-flate.pdf` | `a31f3b5fc79e6ae2703f9d2817af088f29aef4937e370b173512d820a9972c35` |
+| `avi/raw.avi` | `video/ffmpeg-rawvideo-bgr24.avi` | `5d3cf82e69abd3ec2300ed944921370b1ccc63aba589003e37b10d9ffc3ec374` |
+| `pdf/rotation.pdf` | `gui/pdfbox-rotation.pdf` | `5087c2afe763d145537d652bb3bc6c321ace3a267b2679ae2c178add3ba7f1d9` |
+| `viewer.rv40.mkv` | `video/mkv/rv40-legacy-clock.mkv` | `3f0ae80c6a2a54412c938a7105ffc1c6a5df2eb580f90454d7ec85d43f31f01a` |
+| `eac3/surround.eac3` | `audio/eac3-5.1-48000.eac3` | `828691e88bdacef3ce7ea18147463a7dfb4b5b6f52b6a7234d4ca5aa6e7fe21d` |
+| `flac/surround.flac` | `audio/flac-5.1-48000.flac` | `c6bf538b517d18795cccd5317f44f1c0b996da783ce12f9ee93cde122a98d3a2` |
+| `y4m/sample.y4m` | `video/ffmpeg-mono.y4m` | `beac95965686410a4198b6c1c3731e31a01c7db41e52e968c7237696b7b526de` |
+
+Other explicitly licensed public documents and font/comic assets are listed individually above; all
+other `viewer.*` files in the matrix are generated or repository-authored probes.
+
+
+## Generated minimal office and EPUB package fixtures
+
+The small EPUB, DOCX, XLSX, and PPTX probes below use fixed package timestamps and member order. Their
+XML, RTF, labels, formulas and field-report prose are original fictional content written for Swag
+Scope; the damaged variants intentionally contain only the malformed package parts their negative
+cases need. The fixtures use original material and are covered by this repository's licence.
+
+| Fixture | SHA-256 |
+| --- | --- |
+| `epub/sample.epub` | `3bee2fe451f03db9da05bbd8aa3d88c9f5eab2ad238c476434bf556308fc1169` |
+| `epub/nested.epub` | `b5e7bc2e8ba4009171c1ddc3717671db3942ccbbe81c078520e517858375c030` |
+| `epub/damaged.epub` | `fd359228310c2fdf9fc8f66588ecf1abe7964126c201e05fff711ddf97c9772f` |
+| `docx/sample.docx` | `1b67c6c632fbee7f6604e055d71ed7c2319f41278bf413a1a58060ded4edd36a` |
+| `docx/formatted.docx` | `5415b381427f00bda0b56edfd82c520c887498b0d2b7a74b5f6fe5444faecab7` |
+| `docx/runs.docx` | `e9b5843d9a7c184a1e00a50ac58b4b0e9d32eb5fe8dfa6c9550a0d587007efee` |
+| `docx/pagebreak.docx` | `204d2772c0898dd3fd41b02b841da58de73922c77411587d79a1a323b8d136c7` |
+| `docx/damaged.docx` | `c13a77f6a1ccc9416824c2b8b8766457ae37e575ec45dea81fe115def51ffdaa` |
+| `rtf/sample.rtf` | `fbccdb6249d8697e4d6694a5d65e7a99fc01babbfd240d4f08590c48391250e9` |
+| `rtf/unicode.rtf` | `665c56a80f358707466b5d476799e1823fa546d089c0268b89a305b3a9e5656e` |
+| `rtf/table.rtf` | `f2e702d761c8a0a9eeb74567893b8f26b6794857c68310ab49100c420611c3ed` |
+| `rtf/destinations.rtf` | `8ad2493540aeff1e82e9099b4646f636265bb715de8a4ad9e7ec62410d088637` |
+| `rtf/damaged.rtf` | `f221d74207244afd2609ec2da2631c5bb92deff72e35236992ef59195ee96945` |
+| `xlsx/sample.xlsx` | `8a3af59a4cc48187c56b8eb9d45ff2cd6c822a7f967ba73df565b4d768f694b8` |
+| `xlsx/inline.xlsx` | `4e268d435bb4738c8568a5b2b37be4a4aede32853aafa49211406680bb91b830` |
+| `xlsx/empty-cells.xlsx` | `40f46e859ded912d0074e86eb020a294433bc48eef710cb905c39c30f21a6927` |
+| `xlsx/formulas.xlsx` | `2ee78095872ddcd226471a106ecb4cc15e046510483ee4833361f1335fd4cd95` |
+| `xlsx/sparse-rows.xlsx` | `7d17eea55a4346d8b0f0d078a58811e6766f643fe060a2e1ffbd5877b571a847` |
+| `xlsx/wide-column.xlsx` | `0a4d6748dea6cbf171633a32049cce700785af3d7be4074ac1fee18a4e5f2cd0` |
+| `xlsx/damaged.xlsx` | `653f802acc34fec7ee3a7ee2df45443788ee0a3cb668aabdab4f64ac472af354` |
+| `pptx/sample.pptx` | `cc307770ca9f4e754337d29df02e1a2ecae2a0b26d24741221bc9f221c6f71ab` |
+| `pptx/formatted.pptx` | `b40ebbc2f7404a137431505942bd579e73e0bf28154821dd08415011117bceab` |
+| `pptx/slides.pptx` | `87b4911dfb04cf471f1133a5d94a555387836785724686b19df4b16bc1e590ea` |
+| `pptx/damaged.pptx` | `100aa2e2c53f7358ba73c13423ea8abb8abcb48daf860b2b7f0b4fd41652f979` |
+
+`xlsx/default-styles.xlsx` is a separate repository-authored OpenPyXL 3.1.5 output whose column,
+row, and cell defaults are part of the reader test; it is intentionally preserved as produced by
+OpenPyXL to retain those defaults. `docx/styles.docx`, the POI and
+Gutenberg/LibreOffice documents, and the richer navigation, geometry, and picture packages retain
+their individual sources, licences, and hashes in the sections above.
+
+- License: same as this repository.
+
+
+## Additional repository-authored navigation and style fixtures
+
+The source-level EPUB, workbook, style, and geometry cases below are written for Swag Scope tests and
+contain no third-party prose, links, or embedded assets except the explicitly licensed POI image in
+`pptx/geometry.pptx`. The ODS files listed below are headless LibreOffice exports of the local
+XLSX inputs described in `README.md`; their source worksheets and values are original. All local
+examples are covered by this repository's licence. `pptx/geometry.pptx` retains the Apache 2.0
+photograph from `pptx/pictures.pptx` and therefore keeps the source fixture's licence.
+
+| Fixture | Provenance | SHA-256 |
+| --- | --- | --- |
+| `epub/navigation.epub` | Repository-authored EPUB 3 with nested TOC and fragment links | `ee649bc18e379b33717328001543476a25de10695d11c7973ab267db415566b5` |
+| `epub/navigation-ncx.epub` | Repository-authored EPUB 2 with NCX navigation | `a4b5d524f005ed15a1f57453b44b2be16d4d315671e77a9c2df1d9633bb710ba` |
+| `xlsx/navigation.xlsx` | Repository-authored three-sheet workbook | `dc788b72c7b67c9ddd5224a24b8964c1b2ac9fffef7f18dfaa58c64536c3ce18` |
+| `xlsx/geometry.xlsx` | Repository-authored numeric-format workbook with geometry cases | `f305f27105ee1e14e825b9dd71f7d5fedf2c16cb4590e726c49e3ce3e4841b98` |
+| `xlsx/styles.xlsx` | Repository-authored theme and cell-style workbook | `141cec209082b4e2a10bdb418111803975cb76398d369400c0d9d3b17f8a6756` |
+| `docx/styles.docx` | Repository-authored Word styles/theme package | `38c2fda16182ee68f4ad1b515fcb58d581edd5957cc5e4ea6f0d594af1c183a9` |
+| `rtf/styles.rtf` | Repository-authored RTF font, color and paragraph sample | `24395c59fd31147eb64e258f63d8c46e598b57643aba66b5fb28cc5712f0f936` |
+| `ods/sample.ods` | LibreOffice export of local `xlsx/styles.xlsx` | `ada4ce291a104e254ecc4ce45afbf16d27540420861f19dcfc8ea76503501812` |
+| `ods/navigation.ods` | LibreOffice export of local `xlsx/navigation.xlsx` | `5c8737407d0d3fef04db0519e2c4159f4bd100adbedc9773307d7b26157d788b` |
+| `pptx/geometry.pptx` | Repository-authored layout with an unchanged Apache POI photo | `6d2e43de5df5a82411d6f964a3652b66586921a98443ce4fe8e5e316fe3c634b` |
+| `pptx/chart.pptx` | Repository-authored cached two-series chart package with direct series colors | `5a35aaac09ed716d0e3dca0d7ca54187ce5d767d3db3ca52ff6f09c68a465a0a` |
+| `pptx/column-chart.pptx` | Repository-authored cached vertical chart with signed values and direct series colors | `3e4e6d308a22ad7b0bb12e45e751d8f9b2a8dad83c36ffbd58f47ece6449e78a` |
+| `pptx/combo-chart.pptx` | Repository-authored cached bar and line combination chart with direct series colors | `b6ff9d23337f3a6526c50db8b4cdc392c24cfccc5a19afa3f4ad0f39bf12a8c4` |
+| `pptx/table.pptx` | Repository-authored static table with a filled header, horizontal merge, and two-row vertical merge | `1bd7a2186d88a87f6e717174a894a32fd8d1b2de7bd6f0f827481731eacb222b` |
+| `ppsx/sample.ppsx` | Repository-authored macro-free PowerPoint Slide Show package | `e312bad5b5668efb1e3b18a9c43146ab1d0d3c04496b29f40f66e70a93d734dc` |
+| `pptm/macros.pptm` | Repository-authored macro-enabled package with inert placeholder VBA bytes | `cd3e781177d41bf65738b1cfd1dbcc6cfc1430b0bb2a50f04466ed5c4f6e2620` |
+| `pptx/line-chart.pptx` | Repository-authored cached two-series line chart with direct series colors | `8bc1bd3c8005695ea83f706093ee30a6e3957443eb14552fc60cc75136c689be` |
+| `pptx/smooth-line-chart.pptx` | Repository-authored smoothed line chart for fallback coverage | `e7b2a42bb5586571b537c50ebd638dd27dc7114faa37ad011c90c70d0d5ea7f2` |
+| `pptx/area-chart.pptx` | Repository-authored cached two-series area chart with direct series colors | `56c9d1db55823e72838a1f7d09394560268104f92aa34e058458a1642f7515af` |
+| `pptx/stacked-area-chart.pptx` | Repository-authored stacked area chart for simplified fallback coverage | `0b421c9638555d2db646d9e35813a61891b922430093113c32689fb0fbbf6b7d` |
+| `pptx/pie-chart.pptx` | Repository-authored cached positive single-series pie chart | `11fe90402c5468eb210e5999e1ebe75ac6e8a942bd2bc2376fc22b3348c6c1a6` |
+| `pptx/pie-multiple-chart.pptx` | Repository-authored multiple-series pie chart for fallback coverage | `b8476fc4835939a63745b57c191c3c0452c085f04b5b5855f44ec4de3ae853c3` |
+| `pptx/pie-negative-chart.pptx` | Repository-authored negative-value pie chart for fallback coverage | `97c3c0e88b99aa0f8698de70a424f5c8880617fee512fc7f27aa56f50a80e77d` |
+| `pptx/pie-combo-chart.pptx` | Repository-authored mixed pie and bar chart for fallback coverage | `29dfcd99e86c0d68c9e439cbf9ef44823295d6c989b7cf14bd61bb48f4d47b04` |
+
+The source XLSX files are retained for reproducible derivation of their ODS variants. The geometry
+presentation's embedded photo provenance and full Apache License 2.0 notice remain in the Apache
+POI entries above.
+
+`pptx/chart.pptx`, `pptx/column-chart.pptx`, `pptx/combo-chart.pptx`, and `pptx/table.pptx` use fixed ZIP metadata that makes the packages reproducible; none has external data or assets. The fixtures
+are covered by this repository's licence.
+
+`pptx/line-chart.pptx`, `pptx/smooth-line-chart.pptx`, `pptx/area-chart.pptx`, and
+`pptx/stacked-area-chart.pptx` use fixed ZIP metadata.
+Their categories and signed series values are original test data; they have no external data or
+assets and are covered by this repository's licence.
+
+The four pie-chart fixtures use fixed ZIP metadata. Their categories and values are original test
+data; they have no external data or assets and are covered by this repository's licence.
+
+`heif/heif-j2k.heif` derives from Video's procedural RGBA16 fixture
+`edited-heif-j2k-rgba16.heif`. Changing its single thumbnail-reference box from
+`iref` to `free` removes the thumbnail association while preserving item offsets.
+The JPEG 2000 primary picture and its declared rotation are unchanged. The Scope
+test verifies the exact raster of the smaller native resolution level.
+SHA-256 `9af3188f2adaabd12eccb41fbb4fb6ad400831cbd2a761723580ea6d8e804910`.
+
+## xlsx/pivot-average.xlsx
+
+- Source: Apache POI's [ExcelPivotTableSample.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ExcelPivotTableSample.xlsx).
+- Modified in LibreOffice Calc. Cell E3 of `Tabelle1` was changed to `x` to give the first row group two source records. The `Tabelle3` pivot measure was changed to Average, refreshed and saved as XLSX.
+- License: [Apache License 2.0](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/legal/LICENSE).

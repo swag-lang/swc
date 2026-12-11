@@ -9,8 +9,8 @@ using Core, Gui, Pixel, Viewers
 {
     var journey: ScopeJourney
     journey.setup()
-    let first  = journey.copyData("sample.svg", "A-drawing.svg")
-    let second = journey.copyData("appicon.png", "B-picture.png")
+    let first  = journey.copyData("svg/sample.svg", "A-drawing.svg")
+    let second = journey.copyData("png/appicon.png", "B-picture.png")
     let window = journey.window
 
     window.openFile(first)

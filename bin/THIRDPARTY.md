@@ -10,17 +10,19 @@ attribution and licence text in one place.
 
 Some redistributions are documented closer to the files they cover:
 
-- `apps/modules/swagscope/src/tests/datas/THIRDPARTY.md`: media viewer test fixtures.
+- `apps/modules/swagscope/src/tests/README.md`: media viewer fixtures and provenance.
 - `apps/modules/swagvault/THIRDPARTY.md`: WinFsp and the other Swag Vault dependencies.
-- `std/modules/audio/src/tests/datas/THIRDPARTY.md`: audio test fixtures.
+- `std/modules/audio/src/tests/README.md`: audio test fixtures.
 - `std/modules/audio/src/codec/dts/THIRDPARTY.md`: FFmpeg's DTS ADPCM predictor codebook.
 - `std/modules/audio/src/codec/opus/THIRDPARTY.md`: libopus SILK and CELT tables.
 - `std/modules/audio/src/codec/vorbis/THIRDPARTY.md`: the libvorbis floor 1 inverse decibel table.
-- `std/modules/gui/src/theme/THIRDPARTY.md`: GUI fonts.
-- `std/modules/gui/src/testing/fonts/THIRDPARTY.md`: fallback font subsets of the headless test host.
-- `std/modules/gui/src/tests/datas/THIRDPARTY.md`: HTML and PDF test fixtures.
-- `std/modules/pixel/src/tests/datas/THIRDPARTY.md`: SVG Web Platform Tests fixtures.
-- `std/modules/video/src/tests/datas/THIRDPARTY.md`: video test fixtures.
+- `std/modules/core/src/tests/README.md`: peer-script fixtures.
+- `std/modules/gui/src/theme/THIRDPARTY.md`: GUI theme fonts.
+- `std/modules/gui/src/tests/README.md`: sourced HTML and font fixtures; the headless host uses the GUI theme face.
+- `std/modules/pixel/src/tests/README.md`: SVG Web Platform Tests fixtures.
+- `std/modules/prism/src/tests/README.md`: 3D scene fixtures.
+- `std/modules/truetype/src/tests/README.md`: real-world font parser fixtures.
+- `std/modules/video/src/tests/README.md`: video test fixtures.
 - `std/modules/video/src/decode/realvideo/THIRDPARTY.md`: RealVideo decoder algorithms and tables.
 
 ## Go standard library

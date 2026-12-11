@@ -615,7 +615,7 @@ private func lookupCffName(thread: *const Threading.Thread)
 #test
 {
     // The public face loader rejects a descending loca pair before glyph loading.
-    var bytes      = loadFontBytes("arial.ttf")
+    var bytes      = loadFontBytes("arial-regular.ttf")
     let locaRecord = parseTestTableRecord(ref bytes, TAG_LOCA)
     let locaOffset = readBigU32(ref bytes, locaRecord + 8)
     let headRecord = parseTestTableRecord(ref bytes, TAG_HEAD)
@@ -632,7 +632,7 @@ private func lookupCffName(thread: *const Threading.Thread)
 #test
 {
     // The public face loader rejects a final loca entry beyond glyf's table extent.
-    var bytes      = loadFontBytes("arial.ttf")
+    var bytes      = loadFontBytes("arial-regular.ttf")
     let locaRecord = parseTestTableRecord(ref bytes, TAG_LOCA)
     let locaOffset = readBigU32(ref bytes, locaRecord + 8)
     let headRecord = parseTestTableRecord(ref bytes, TAG_HEAD)
@@ -654,7 +654,7 @@ private func lookupCffName(thread: *const Threading.Thread)
 {
     // hhea.numOfLongHorMetrics must name at least one metric and no more than
     // the face's glyph count.
-    var bytes      = loadFontBytes("arial.ttf")
+    var bytes      = loadFontBytes("arial-regular.ttf")
     let hheaRecord = parseTestTableRecord(ref bytes, TAG_HHEA)
     let hheaOffset = readBigU32(ref bytes, hheaRecord + 8)
     let maxpRecord = parseTestTableRecord(ref bytes, TAG_MAXP)
@@ -666,7 +666,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     discard catch Face.load(bytes.toSlice()) into rejected
     Swag.require(rejected.value() != null)
 
-    bytes = loadFontBytes("arial.ttf")
+    bytes = loadFontBytes("arial-regular.ttf")
     let resetHheaRecord = parseTestTableRecord(ref bytes, TAG_HHEA)
     let resetHheaOffset = readBigU32(ref bytes, resetHheaRecord + 8)
     writeBigU16(ref bytes, resetHheaOffset + 34, glyphCount + 1)
@@ -679,7 +679,7 @@ private func lookupCffName(thread: *const Threading.Thread)
 {
     // Even an optional table the face parser does not otherwise consume must fit
     // within the font before its directory record is accepted.
-    var bytes      = loadFontBytes("arial.ttf")
+    var bytes      = loadFontBytes("arial-regular.ttf")
     let dsigRecord = parseTestTableRecord(ref bytes, imageTag('D'_u32, 'S'_u32, 'I'_u32, 'G'_u32))
     writeBigU32(ref bytes, dsigRecord + 8, cast(u32, bytes.count + 1))
 
@@ -980,7 +980,7 @@ func checkPackedOffsetBoundaries!{width: u8}()
 
 #test
 {
-    var bytes  = loadFontBytes("arial.ttf")
+    var bytes  = loadFontBytes("arial-regular.ttf")
     let tables = readBigU16(ref bytes, 4)
     Swag.require(tables == 25)
 

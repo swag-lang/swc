@@ -21,13 +21,13 @@ private func opusDecodeAll(sound: *const SoundFile)->Array!{s16} fail
 // the whole stream, against the full scale.
 private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maximumDifference: s32 = -1)
 {
-    var sound = expect SoundFile.load(audioGetTestDataPath(Format.toString("%.opus", name).toString()).toString())
+    var sound = expect SoundFile.load(audioGetTestFixturePath(Format.toString("%.opus", name).toString()).toString())
     Swag.require(sound.sampleEncoding() == .Opus)
     Swag.require(sound.sampleRateHz() == 48_000 and sound.numChannels() == channels)
     Swag.require(sound.isPacketStream() and not sound.isDataPreloaded())
 
     let decoded = expect opusDecodeAll(ref sound)
-    let wanted  = expect File.readAllBytes(audioGetTestDataPath(Format.toString("%.pcm", name).toString()).toString())
+    let wanted  = expect File.readAllBytes(audioGetTestFixturePath(Format.toString("%.pcm", name).toString()).toString())
     Swag.require(decoded.count == sound.sampleFrameCount() * channels)
     Swag.require(decoded.count * #sizeof(s16) == wanted.count)
 
@@ -141,7 +141,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
 #test
 {
     const Name = "opus-mono-celt-48000"
-    var sound = expect SoundFile.load(audioGetTestDataPath(Format.toString("%.opus", Name).toString()).toString())
+    var sound = expect SoundFile.load(audioGetTestFixturePath(Format.toString("%.opus", Name).toString()).toString())
     Swag.require(sound.numChannels() == 1 and sound.sampleRateHz() == 48_000)
     Swag.require(sound.sampleFrameCount() == 480_000)
     opusAssertCloseTo(Name, 1, 0.00001_f64, 1)
@@ -177,7 +177,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
 // page's granule position sets the audible length.
 #test
 {
-    var sound = expect SoundFile.load(audioGetTestDataPath("opus-stereo-48000.opus").toString())
+    var sound = expect SoundFile.load(audioGetTestFixturePath("opus-stereo-48000.opus").toString())
     Swag.require(sound.sampleFrameCount() == 48_000)
     Swag.require(sound.leadingTrim == 312)
     Swag.require(sound.speakerChannelMask() == 0x0003)
@@ -193,7 +193,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
 // All four RFC 6716 frame-packing codes accept empty DTX frames and preserve their sample counts.
 #test
 {
-    let configSound = expect SoundFile.load(audioGetTestDataPath("opus-mono-silk.opus").toString())
+    let configSound = expect SoundFile.load(audioGetTestFixturePath("opus-mono-silk.opus").toString())
     let path        = Path.combine(Env.getSpecialDirectory(.Temp),
                                    Format.toString("audio-opus-frame-codes-%.bin", Guid64.random()).toString())
     defer discard catch File.delete(path.toString())
@@ -230,7 +230,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
 // A one-byte DTX frame keeps CELT's overlap history available to the following mode change.
 #test
 {
-    let sourcePath = audioGetTestDataPath("opus-stereo-hybrid.opus")
+    let sourcePath = audioGetTestFixturePath("opus-stereo-hybrid.opus")
     let source     = expect SoundFile.load(sourcePath)
     let path       = Path.combine(Env.getSpecialDirectory(.Temp),
                                   Format.toString("audio-opus-dtx-transition-%.bin", Guid64.random()).toString())
@@ -318,7 +318,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     discard expect createNoSoundEngine()
     defer destroyEngine()
 
-    var sound  = expect SoundFile.load(audioGetTestDataPath("opus-transient-48000.opus").toString())
+    var sound  = expect SoundFile.load(audioGetTestFixturePath("opus-transient-48000.opus").toString())
     let wanted = expect opusDecodeAll(ref sound)
     let voice  = expect Voice.create(ref sound)
     defer voice.destroy()
@@ -343,7 +343,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
                                  Format.toString("audio-opus-%.opus", Guid64.random()).toString())
     defer discard catch File.delete(path.toString())
 
-    var bytes = expect File.readAllBytes(audioGetTestDataPath("opus-mono-silk.opus").toString())
+    var bytes = expect File.readAllBytes(audioGetTestFixturePath("opus-mono-silk.opus").toString())
 
     // The mapping family lives at byte 18 of OpusHead, which the first page carries after its
     // 28-byte header; the page checksum must follow the change for the reader to reach it.
@@ -366,7 +366,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
 // A valid six-channel OpusHead family 1 mapping is recognized as unsupported multistream audio.
 #test
 {
-    let path  = audioGetTestDataPath("opus-5.1-mapping-family1.opus")
+    let path  = audioGetTestFixturePath("opus-5.1-mapping-family1.opus")
     let bytes = expect File.readAllBytes(path.toString())
 
     // The first page carries OpusHead at byte 28: six channels, family 1, four streams,

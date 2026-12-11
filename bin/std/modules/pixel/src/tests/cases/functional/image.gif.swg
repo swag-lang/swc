@@ -99,14 +99,14 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
 // Load animated GIF fixtures and decode their first frames.
 #test
 {
-    let rgb = expect Image.load(getTestDataPath("test.gif"))
+    let rgb = expect Image.load(getTestFixturePath("test.gif"))
     Swag.require(rgb.isValid())
     Swag.require(rgb.width == 439)
     Swag.require(rgb.height == 341)
     Swag.require(rgb.pixelFormat == .RGBA8)
     assertGifPixelAt(rgb, 0, 0, 183_u8, 107_u8, 3_u8, 255_u8)
 
-    let rgba = expect Image.load(getTestDataPath("testa.gif"))
+    let rgba = expect Image.load(getTestFixturePath("testa.gif"))
     Swag.require(rgba.isValid())
     Swag.require(rgba.width == 250)
     Swag.require(rgba.height == 261)
@@ -164,7 +164,7 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
 // Loading the first GIF image still applies limits and validates the full container.
 #test
 {
-    let path = getTestDataPath("test.gif")
+    let path = getTestFixturePath("test.gif")
     var limitError: Swag.Error
     discard catch Image.load(path, {maxFrames: 1}) into limitError
     Swag.require(limitError.value() is Errors.UnsupportedFormatError)
@@ -179,7 +179,7 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
 // Direct decoder exposes frame iteration metadata for animated GIFs.
 #test
 {
-    let bytes = expect File.readAllBytes(getTestDataPath("test.gif"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("test.gif"))
     var dec: Gif.Decoder
     expect dec.open(nnBytes(bytes.toSlice()))
     let numFrames = expect dec.frameCount()
@@ -228,7 +228,7 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
 // Decode with decodePixels=false: metadata fields are populated but no pixel buffer is allocated.
 #test
 {
-    let bytes = expect File.readAllBytes(getTestDataPath("testa.gif"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("testa.gif"))
     var opts: DecodeOptions
     opts.decodePixels = false
 
@@ -249,7 +249,7 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
     let err11 = err11Outcome.value()
     Swag.require(err11 != null)
 
-    let bytes = expect File.readAllBytes(getTestDataPath("test.gif"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("test.gif"))
     var err13Outcome: Swag.Error
     catch { img = try Image.decode("truncated.gif", Swag.makeSlice(bytes.buffer, 32), {}) } into err13Outcome
     let err13 = err13Outcome.value()
@@ -793,7 +793,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
 
 #test
 {
-    var bytes = expect File.readAllBytes(getTestDataPath("test.gif"))
+    var bytes = expect File.readAllBytes(getTestFixturePath("test.gif"))
     var image:     Image
     var gceOffset: u64
     for i in bytes.count - 7

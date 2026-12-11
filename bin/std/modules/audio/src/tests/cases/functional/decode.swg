@@ -6,7 +6,7 @@ using Swag, Core
 // Builds a two-chunk PCM stream whose playback order differs from its file layout.
 func audioPcmPacketSound()->SoundFile fail
 {
-    let path   = audioGetTestDataPath("pcm16_stereo.wav")
+    let path   = audioGetTestFixturePath("pcm16-stereo.wav")
     let source = try SoundFile.load(path, preloadData: false)
     let packets: [2] SoundPacket = [SoundPacket{source.dataOffset + 4, 4, 1},
                                     SoundPacket{source.dataOffset, 4, 1}]
@@ -57,7 +57,7 @@ func audioPcmPacketSound()->SoundFile fail
 
 #test
 {
-    var file = expect SoundFile.load(audioGetTestDataPath("pcm16_stereo.wav"))
+    var file = expect SoundFile.load(audioGetTestFixturePath("pcm16-stereo.wav"))
     var voice: Voice
     voice.file = ref file
     voice.requestedEncoding = .Pcm16
@@ -77,7 +77,7 @@ func audioPcmPacketSound()->SoundFile fail
 
 #test
 {
-    var file = expect SoundFile.load(audioGetTestDataPath("pcm8_mono_odd.wav"))
+    var file = expect SoundFile.load(audioGetTestFixturePath("pcm8-mono-odd.wav"))
     var voice: Voice
     voice.file = ref file
     voice.requestedEncoding = .Pcm16
@@ -94,7 +94,7 @@ func audioPcmPacketSound()->SoundFile fail
 
 #test
 {
-    var file = expect SoundFile.load(audioGetTestDataPath("pcm16_stereo.wav"), preloadData: false)
+    var file = expect SoundFile.load(audioGetTestFixturePath("pcm16-stereo.wav"), preloadData: false)
     var voice: Voice
     voice.file = ref file
     voice.requestedEncoding = .Pcm16
@@ -123,7 +123,7 @@ func audioPcmPacketSound()->SoundFile fail
 {
     let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-truncated-lazy-%.wav", Guid128.random()))
     defer discard catch File.delete(path)
-    let bytes = expect File.readAllBytes(audioGetTestDataPath("pcm16_stereo.wav"))
+    let bytes = expect File.readAllBytes(audioGetTestFixturePath("pcm16-stereo.wav"))
     expect File.writeAllBytes(path, bytes.toSlice())
 
     var file = expect SoundFile.load(path.toString(), preloadData: false)

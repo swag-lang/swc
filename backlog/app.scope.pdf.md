@@ -68,8 +68,15 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   viewer has no read-only inventory for annotations, embedded files, AcroForm fields, layers,
   digital signatures, JavaScript actions, or security permissions. The viewer can export rendered
   page ranges, but cannot list or extract raw embedded images, fonts, or attachments.
+- On physical page 4 of the Little CMS 2.20 tutorial, the ICC v2 and v4 logos are separate
+  106 × 106 JPEGs. Scope offers **Copy Region as Image** on the rendered page. Poppler's
+  `pdfimages -j` recovers objects 145 and 146 as their original 4,257 and 4,146 bytes,
+  independently matched to the PDF's `/DCTDecode` streams. The original PDF has SHA-256
+  `c3fc9abce7833450b466ab1ce7335954ec8149366d11ade882d388524920b10f`.
+  [Little CMS tutorial](https://raw.githubusercontent.com/mm2/Little-CMS/5fc56f3e989041e2e6d31cc6110839aa888ada5b/doc/LittleCMS2.20%20tutorial.pdf)
 - Next: define a safe document-components panel and add sections as the parser exposes each object
-  family, beginning with annotations and attachments without executing actions.
+  family, beginning with annotations and attachments without executing actions. For embedded
+  images, start with direct JPEG streams whose page placements and native bytes are recoverable.
 - Done when: components link to page bounds or objects, attachment extraction is explicit and
   sanitized, embedded assets retain source provenance without silent conversion, signatures report
   cryptographic status and limits, layers can be toggled temporarily, form values are inspectable,

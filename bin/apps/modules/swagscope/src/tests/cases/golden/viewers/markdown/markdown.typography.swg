@@ -47,19 +47,19 @@ func assertMarkdownTypography(theme: u32, name: string, width = 960_u32, dpiScal
 }
 
 #[Swag.TestTag("golden")]
-#test { assertMarkdownTypography(1, "viewer.markdown.typography.github") }
+#test { assertMarkdownTypography(1, "sample.markdown.typography.github") }
 
 #[Swag.TestTag("golden")]
-#test { assertMarkdownTypography(2, "viewer.markdown.typography.newsprint") }
+#test { assertMarkdownTypography(2, "sample.markdown.typography.newsprint") }
 
 #[Swag.TestTag("golden")]
-#test { assertMarkdownTypography(3, "viewer.markdown.typography.night") }
+#test { assertMarkdownTypography(3, "sample.markdown.typography.night") }
 
 #[Swag.TestTag("golden")]
-#test { assertMarkdownTypography(4, "viewer.markdown.typography.pixyll") }
+#test { assertMarkdownTypography(4, "sample.markdown.typography.pixyll") }
 
 #[Swag.TestTag("golden")]
-#test { assertMarkdownTypography(5, "viewer.markdown.typography.whitey", 960, 1, 1080) }
+#test { assertMarkdownTypography(5, "sample.markdown.typography.whitey", 960, 1, 1080) }
 
 #[Swag.TestTag("golden")]
-#test { assertMarkdownTypography(5, "viewer.markdown.typography.whitey.narrow", 640, 1.5, 1200) }
+#test { assertMarkdownTypography(5, "sample.markdown.typography.whitey.narrow", 640, 1.5, 1200) }

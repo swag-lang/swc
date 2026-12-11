@@ -141,7 +141,7 @@ var g_RC:          Pixel.RenderContext
     g_Render.setCurrentContext(g_RC)
     g_Render.init()
 
-    let typeface = try TypeFace.create("Inter Regular", #include("../../../assets/inter-regular.ttf"))
+    let typeface = try TypeFace.create("Inter Regular", #include("../../../../std/modules/gui/src/theme/inter-regular.ttf"))
     g_TitleFont = g_Renderer.fonts.createFont(typeface, 30)
     g_LabelFont = g_Renderer.fonts.createFont(typeface, 15)
 

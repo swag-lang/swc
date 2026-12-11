@@ -386,7 +386,7 @@ using Swag, Core
     Swag.require(not view.findText("hidden note") and not view.findText("</div>"))
 }
 
-func markdownFixturePath()->String => Path.combine(testSourceRoot(#curlocation), "datas/markdown.comprehensive.md")
+func markdownFixturePath()->String => Path.combine(testSourceRoot(#curlocation), "fixtures/md/markdown.comprehensive.md")
 
 // The checked-in Markdown fixture exercises the extended block grammar from its canonical data
 // directory, rather than rebuilding a second document inside the test source.

@@ -159,7 +159,7 @@ namespace GenericForeachLazyCodegen
 
     func allocS32(value: s32)->*s32
     {
-        let ptr = cast(*s32, unwrap testAlloc(#sizeof(s32)))
+        let ptr = cast(*s32, unwrap test-alloc(#sizeof(s32)))
         deref ptr = value
         return ptr
     }

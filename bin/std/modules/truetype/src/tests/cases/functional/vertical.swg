@@ -40,7 +40,7 @@ func findTestTableRecord(bytes: *Array!{u8}, tag: u32)->u64
 
 func buildVerticalFont()->Array!{u8}
 {
-    var source       = loadFontBytes("arial.ttf")
+    var source       = loadFontBytes("arial-regular.ttf")
     let tableCount   = readBigU16(ref source, 4)
     let directoryEnd = 12_u64 + cast(u64, tableCount) * 16
 
@@ -134,7 +134,7 @@ func hasNoVerticalMetrics(face: *Face)->bool fail => (try face.getVerticalMetric
 
 #test
 {
-    let bytes = loadFontBytes("arial.ttf")
+    let bytes = loadFontBytes("arial-regular.ttf")
     let face  = expect Face.load(bytes.toSlice())
     defer face.destroy()
     Swag.require(expect hasNoVerticalMetrics(face))

@@ -19,7 +19,7 @@ func distToPixel(v: s32)->s32
 #test
 {
     var faceScope: FaceScope
-    faceScope.init("arial.ttf")
+    faceScope.init("arial-regular.ttf")
     let face = unwrap faceScope.face
 
     discard expect face.setPixelSize(0, 13)

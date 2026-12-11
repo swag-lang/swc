@@ -23,9 +23,9 @@ private func putAscii(bytes: *Array!{u8}, offset: u64, value: string)
 // namespace-qualified XMP values. The fixture is synthetic and generated beside its source.
 #test
 {
-    for name in ["viewer.xmp.webp", "viewer.xmp.jpg"]
+    for name in ["webp/xmp.webp", "jpg/xmp.jpg"]
     {
-        let image       = expect Image.load(scopeTestDataPath(name))
+        let image       = expect Image.load(scopeTestFixturePath(name))
         var packetFound = false
         for metadata in image.metadata where metadata.isTag("XMP") or
                                              cast(string, metadata.tag.toSlice()) == "http://ns.adobe.com/xap/1.0/"
@@ -197,7 +197,7 @@ private func putAscii(bytes: *Array!{u8}, offset: u64, value: string)
     Swag.require(found)
 
     // The same identity survives the real decoder path from the generated WebP ICC chunk.
-    let webp       = expect Image.load(scopeTestDataPath("viewer.icc-profile.webp"))
+    let webp       = expect Image.load(scopeTestFixturePath("webp/icc-profile.webp"))
     var decodedIcc = false
     for metadata in webp.metadata where metadata.isTag("ICC")
     {
@@ -219,7 +219,7 @@ private func putAscii(bytes: *Array!{u8}, offset: u64, value: string)
 
     // JPEG uses sequenced APP2 records; the generated fixture reaches the same identity through
     // the ordinary decoder, including the marker's sequence/count bytes.
-    let jpeg = expect Image.load(scopeTestDataPath("viewer.icc-profile.jpg"))
+    let jpeg = expect Image.load(scopeTestFixturePath("jpg/icc-profile.jpg"))
     var jpegChunks: Array!{ImageMetadata}
     for metadata in jpeg.metadata where metadata.signature == 2 and metadata.isTag("ICC_PROFILE")
     {
@@ -241,7 +241,7 @@ private func putAscii(bytes: *Array!{u8}, offset: u64, value: string)
 
     // A real generated WebP carries two `mluc` locales, with French first; the reader prefers
     // the English record and keeps the other locale out of the displayed identity.
-    let mlucWebp = expect Image.load(scopeTestDataPath("viewer.icc-profile-mluc.webp"))
+    let mlucWebp = expect Image.load(scopeTestFixturePath("webp/icc-profile-mluc.webp"))
     var mlucInfo: MediaInfoData
     mlucInfo.addImageMetadata(mlucWebp.metadata.toSlice())
     var selectedEnglish = false
@@ -424,7 +424,7 @@ private func putAscii(bytes: *Array!{u8}, offset: u64, value: string)
 
 #test
 {
-    let path    = scopeTestDataPath("viewer.heif-j2k.heif")
+    let path    = scopeTestFixturePath("heif/heif-j2k.heif")
     let reduced = expect Picture.loadThumbnail(path, 10)
     Swag.require(reduced.width == 7 and reduced.height == 9 and reduced.pixelFormat == .RGBA16)
     Swag.require(Hash.Crc32.compute(reduced.pixels.toSlice()) == 0x88AFB650)

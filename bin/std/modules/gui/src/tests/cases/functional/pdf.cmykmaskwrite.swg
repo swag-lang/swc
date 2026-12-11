@@ -7,7 +7,7 @@ using Core, Pdf
 {
     const Width  = 11
     const Height = 13
-    let jpeg = expect File.readAllBytes(guiTestDataPath("cmyk-subsampled-11x13.jpg"))
+    let jpeg = expect File.readAllBytes(guiTestFixturePath("cmyk-subsampled-11x13.jpg"))
     var coverage: [Width * Height] u8
     for i in coverage.count
     {

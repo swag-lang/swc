@@ -52,8 +52,8 @@ func makeX3fTestFile(jpeg, thumbnail: [..] const u8, version: u32, rotation: u32
 
 #test
 {
-    let jpeg     = expect File.readAllBytes(getTestDataPath("h2v1.jpg"))
-    let thumb    = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let jpeg     = expect File.readAllBytes(getTestFixturePath("h2v1.jpg"))
+    let thumb    = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let main     = expect Image.decode("main.jpg", jpeg.toSlice())
     let small    = expect Image.decode("small.jpg", thumb.toSlice())
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-x3f-%.X3f", Guid128.random()))
@@ -82,8 +82,8 @@ func makeX3fTestFile(jpeg, thumbnail: [..] const u8, version: u32, rotation: u32
 
 #test
 {
-    let jpeg     = expect File.readAllBytes(getTestDataPath("h2v1.jpg"))
-    let thumb    = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let jpeg     = expect File.readAllBytes(getTestFixturePath("h2v1.jpg"))
+    let thumb    = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     var file     = makeX3fTestFile(jpeg.toSlice()[0 until jpeg.count - 2], thumb.toSlice(), 0x00030000, 270)
     let fallback = expect Raw.findX3fPreview(file.toSlice(), 0)
     Swag.require(fallback.jpeg.width == 1 and fallback.jpeg.height == 1 and fallback.orientation == 8)
@@ -161,8 +161,8 @@ func insertSigmaTestExif(jpeg, preview: [..] const u8)->Array!{u8}
 
 #test
 {
-    let jpeg  = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
-    let thumb = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let jpeg  = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
+    let thumb = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let mid   = Image.create(640, 480, .BGR8)
     Swag.memset(mid.pixels.storage(), 128, mid.pixels.count)
     let preview = expect mid.encodeToBytes("preview.jpg")

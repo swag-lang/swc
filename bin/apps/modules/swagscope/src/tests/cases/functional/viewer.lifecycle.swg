@@ -69,7 +69,7 @@ struct SnapshotRetirementGate
     host.setup(720, 520)
     registerAppStrings(ref host.app.resources)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    window.openFile(scopeTestDataPath("viewer.pdf"), remember: false)
+    window.openFile(scopeTestFixturePath("pdf/sample.pdf"), remember: false)
     completeQueuedViewerFile(ref host, window)
 
     let active = ref window.instances[window.activeChoiceIndex]
@@ -115,7 +115,7 @@ struct SnapshotRetirementGate
     expect window.appearanceButton.setAppearanceLanguage(ReferenceLanguage, notify: true)
 
     let polls = reads
-    window.openFile(scopeTestDataPath("viewer.md"), remember: false)
+    window.openFile(scopeTestFixturePath("md/sample.md"), remember: false)
     window.updateLoadingIndicator()
     Swag.require(reads == polls and overlay.label.text() == appStrings().ui_Loading)
 

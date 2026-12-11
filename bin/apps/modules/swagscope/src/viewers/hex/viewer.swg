@@ -17,7 +17,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Hex)
         .create       = ref createViewer
-        .smokeFixture = "viewer.hex"
+        .smokeFixture = "hex/sample.hex"
         .addSelectors("*")
     }
 

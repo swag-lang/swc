@@ -8,7 +8,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.shapes.fodg"), false, 1040, 720)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("fodg/shapes.fodg"), false, 1040, 720)
     window.sendCommandEvent(ViewerCommands.Outline)
     window.applyLayout()
     host.finishAnimations()

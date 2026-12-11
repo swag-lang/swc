@@ -97,7 +97,7 @@ func appendWithGrowth(data: *[*] Thing, item: Thing)
 
 #test
 {
-    var data = expect cast([*] Thing, testAlloc(#sizeof(Thing)))
+    var data = expect cast([*] Thing, test-alloc(#sizeof(Thing)))
     defer testFree(data)
     data[0] = {value: 17}
     appendWithGrowth(ref data, #copy data[0])

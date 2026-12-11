@@ -31,7 +31,7 @@ impl IGenericPointerCast for GenericPointerCastBox
 
 func getGenericPointerCastValue!{T}()->s32
 {
-    let ptr = cast(*T, unwrap testAlloc(#sizeof(T)))
+    let ptr = cast(*T, unwrap test-alloc(#sizeof(T)))
     ptr.base.value = 7
     ptr.value      = 42
     ptr.itf        = cast(IGenericPointerCast, deref ptr)

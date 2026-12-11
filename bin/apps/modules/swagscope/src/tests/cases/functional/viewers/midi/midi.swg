@@ -3,7 +3,7 @@
 
 using Core, Core.Errors, Pixel, Gui, Viewers
 
-func midiViewerFixturePath()->String => scopeTestDataPath("viewer.mid")
+func midiViewerFixturePath()->String => scopeTestFixturePath("mid/sample.mid")
 
 // Writes small, deterministic SMF matrix fixtures from authored event bytes.
 private func appendMidiU32(bytes: *Array!{u8}, value: u32)
@@ -119,7 +119,7 @@ private func requireMidiFormatFailure(fileName: string)
 // A generated four-track score covers a named conductor, tempo changes and ensemble parts.
 #test
 {
-    let document = expect Midi.loadDocument(scopeTestDataPath("viewer.ensemble.mid"))
+    let document = expect Midi.loadDocument(scopeTestFixturePath("mid/ensemble.mid"))
     Swag.require(document.format == 1 and document.division == 480)
     Swag.require(document.tracks.count == 4 and document.tracks[0].name == "Conductor")
     Swag.require(document.tracks[1].name == "Piano" and document.tracks[1].program == 0)

@@ -9,7 +9,7 @@ using Core, Gui, Gui.Testing
 {
     let fileName = tempFilePath("scope-detection-", ".unknown")
     defer discard catch File.delete(fileName)
-    expect File.duplicate(fileName, scopeTestDataPath("viewer.pdf"))
+    expect File.duplicate(fileName, scopeTestFixturePath("pdf/sample.pdf"))
 
     var host: HeadlessHost
     let window = createFramedViewerWindow(ref host, light: false, width: ViewerWindow.MinWidth, height: 420)

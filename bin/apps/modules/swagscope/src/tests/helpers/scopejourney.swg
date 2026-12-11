@@ -63,7 +63,7 @@ impl ScopeJourney
     mtd copyData(name: string, asName: string, loc: Swag.SourceCodeLocation = #callerlocation)->String
     {
         let path  = Path.combine(.root, asName)
-        let bytes = expect File.readAllBytes(scopeTestDataPath(name, loc))
+        let bytes = expect File.readAllBytes(scopeTestFixturePath(name, loc))
         expect File.writeAllBytes(path, bytes.toSlice())
         return path
     }

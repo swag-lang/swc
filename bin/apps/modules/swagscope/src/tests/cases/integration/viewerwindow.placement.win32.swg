@@ -48,7 +48,7 @@ func observeViewerPlacement(app: *Application)
     var fileName = Env.variable("SWAG_SCOPE_PLACEMENT_DOCUMENT")
     if fileName.isEmpty()
     {
-        fileName = Path.combine(testSourceRoot(#curlocation), "datas/markdown.images.md")
+        fileName = Path.combine(testSourceRoot(#curlocation), "fixtures/md/markdown-images.md")
     }
 
     window.openFile(fileName, remember: false)

@@ -23,7 +23,7 @@ func soundAction(window: *ViewerWindow, id: string)->maybe *const Lens.Entry
     defer Sound.releaseEngine()
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("pacman_beginning.wav"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("wav/pacman-beginning.wav"), false)
     let sound  = expect cast(*Sound.Panel, window.currentView)
     waitForSoundOpen(ref host, sound)
     expect host.app.setLanguage(ReferenceLanguage)
@@ -71,7 +71,7 @@ func soundAction(window: *ViewerWindow, id: string)->maybe *const Lens.Entry
     defer Sound.releaseEngine()
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("pacman_beginning.wav"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("wav/pacman-beginning.wav"), true)
     let sound  = expect cast(*Sound.Panel, window.currentView)
     waitForSoundOpen(ref host, sound)
     expect host.app.setLanguage(ReferenceLanguage)
@@ -104,7 +104,7 @@ func soundAction(window: *ViewerWindow, id: string)->maybe *const Lens.Entry
     defer Sound.releaseEngine()
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("pacman_beginning.wav"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("wav/pacman-beginning.wav"), true)
     let sound  = expect cast(*Sound.Panel, window.currentView)
     waitForSoundOpen(ref host, sound)
     expect host.app.setLanguage(ReferenceLanguage)

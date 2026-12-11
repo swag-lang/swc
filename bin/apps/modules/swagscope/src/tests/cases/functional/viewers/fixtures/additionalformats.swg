@@ -10,7 +10,7 @@ using Core, Gui, Viewers
     let window = createFramedViewerWindow(ref host, false)
     defer host.shutdown()
 
-    window.openFile(scopeTestDataPath("qualification/viewer.north-basin-project.xml"), remember: false)
+    window.openFile(scopeTestFixturePath("qualification/xml/north-basin-project.xml"), remember: false)
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.choices[window.activeChoiceIndex].key == "code")
     let project = assume cast(*Code.Panel, window.currentView)
@@ -21,7 +21,7 @@ using Core, Gui, Viewers
     Swag.require(Utf8.contains(xml, "<PredecessorUID>3</PredecessorUID>"))
     Swag.require(Utf8.contains(xml, "<Milestone>1</Milestone>"))
 
-    window.openFile(scopeTestDataPath("qualification/viewer.north-basin.dxf"), remember: false)
+    window.openFile(scopeTestFixturePath("qualification/dxf/north-basin.dxf"), remember: false)
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.choices[window.activeChoiceIndex].key == PlainText.ViewerKey)
     let drawing = assume cast(*PlainText.Panel, window.currentView)
@@ -36,7 +36,7 @@ using Core, Gui, Viewers
 // The Visio package exposes both authored pages in Archive, with their physical order reversed.
 #test
 {
-    let path     = scopeTestDataPath("qualification/viewer.north-basin.vsdx")
+    let path     = scopeTestFixturePath("qualification/vsdx/north-basin.vsdx")
     let archive  = expect Archive.Zip.load(path)
     let parts    = Package.PartReader{path, ref archive, "Invalid Visio fixture", "Visio fixture is too large"}
     let document = expect parts.text("visio/pages/pages.xml")
@@ -78,10 +78,10 @@ private func checkDjvuBytes(view: *Hex.Panel, offset: u64, bytes: [..] const u8)
     var host: Testing.HeadlessHost
     let window = createFramedViewerWindow(ref host, false)
     defer host.shutdown()
-    for name in ["viewer.survey-outline.djvu", "viewer.survey-bundle.djvu"]
+    for name in ["djvu/survey-outline.djvu", "djvu/survey-bundle.djvu"]
     {
         let path = Path.combine("qualification", name)
-        window.openFile(scopeTestDataPath(path), remember: false)
+        window.openFile(scopeTestFixturePath(path), remember: false)
         completeQueuedViewerFile(ref host, window)
         let active = window.choices[window.activeChoiceIndex].key
         Swag.require(active == "binary" or active == "hex", active)
@@ -95,7 +95,7 @@ private func checkDjvuBytes(view: *Hex.Panel, offset: u64, bytes: [..] const u8)
         Swag.require(window.currentView is Hex.Panel)
         let view = assume cast(*Hex.Panel, window.currentView)
         checkDjvuBytes(view, 0, cast([..] const u8, "AT&TFORM"))
-        if name == "viewer.survey-outline.djvu"
+        if name == "djvu/survey-outline.djvu"
         {
             checkDjvuBytes(view, 12, cast([..] const u8, "DJVUINFO"))
             checkDjvuBytes(view, 24, [0, 96, 0, 64])

@@ -6,14 +6,14 @@ using Core, Gui, Viewers
 // A legacy package can declare its type in the manifest alone without loading the external DTD.
 #test
 {
-    let workbook = expect Ods.load(scopeTestDataPath("viewer.manifest-only.ods"))
+    let workbook = expect Ods.load(scopeTestFixturePath("ods/manifest-only.ods"))
     Swag.require(workbook.sheets.count == 1 and workbook.sheets[0].name == "Budget")
 }
 
 // A genuine Calc export opens its styled cell values, merges and hidden rows in the native grid.
 #test
 {
-    let workbook = expect Ods.load(scopeTestDataPath("viewer.ods"))
+    let workbook = expect Ods.load(scopeTestFixturePath("ods/sample.ods"))
     Swag.require(workbook.sheets.count == 2 and workbook.cells >= 16)
     let sheet = ref workbook.sheets[0]
     Swag.require(sheet.name == "Reading room budget" and sheet.merges.count == 2 and sheet.hiddenRanges)
@@ -29,7 +29,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.ods"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("ods/sample.ods"), false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "ods")
     let panel = assume cast(*Xlsx.Panel, window.currentView)
     Swag.require(panel.grid != null and panel.workbook.sheets.count == 2)
@@ -42,7 +42,7 @@ using Core, Gui, Viewers
 // A real budget converted by Calc retains its stored display text without evaluating formulas.
 #test
 {
-    let workbook = expect Ods.load(scopeTestDataPath("viewer.monthly-budget.ods"))
+    let workbook = expect Ods.load(scopeTestFixturePath("ods/monthly-budget.ods"))
     Swag.require(workbook.sheets.count >= 1 and workbook.cells > 50)
     var formulas = 0_u64
     for sheet in workbook.sheets

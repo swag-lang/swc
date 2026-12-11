@@ -109,7 +109,7 @@ struct JitLateDirty
 
 func jitLateDirtyMemoryInit()->bool
 {
-    let raw = unwrap testAlloc(#sizeof(JitLateDirty))
+    let raw = unwrap test-alloc(#sizeof(JitLateDirty))
     Swag.memset(raw, 0xD0, #sizeof(JitLateDirty))
 
     let box = cast(*JitLateDirty, raw)

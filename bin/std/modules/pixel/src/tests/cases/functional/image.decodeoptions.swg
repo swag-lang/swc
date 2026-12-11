@@ -94,7 +94,7 @@ using Swag, Core.Errors
 // JPEG checks the SOF dimensions before it needs the start of the scan.
 #test
 {
-    let bytes = expect File.readAllBytes(getTestDataPath("sampling-thirds.jpg"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("sampling-thirds.jpg"))
     var scan  = bytes.count
     for i in bytes.count - 1
     {
@@ -119,7 +119,7 @@ using Swag, Core.Errors
 // PNG enforces limits itself, using the output format after palette transparency expansion.
 #test
 {
-    let path   = getTestDataPath("paletted.png")
+    let path   = getTestFixturePath("paletted.png")
     let pixels = 34 * 24
     let bytes  = pixels * 4
     let image  = expect Image.load(path, {maxPixels: pixels, maxDecodedBytes: bytes})
@@ -163,7 +163,7 @@ using Swag, Core.Errors
 {
     for name in ["rgb.bmp", "test.gif", "imageset-pages-raw.tiff", "imageset-layers-0.psd", "blue-purple-pink.lossy.webp"]
     {
-        let path = getTestDataPath(name)
+        let path = getTestFixturePath(name)
         let full = expect Image.load(path)
         Swag.require(full.isValid())
         for limits in [DecodeOptions{maxPixels: 1}, DecodeOptions{maxPixels: 0, maxDecodedBytes: 1}]
@@ -178,7 +178,7 @@ using Swag, Core.Errors
 // Decoding by signature alone takes no file name to probe for an extension.
 #test
 {
-    let bytes = expect Core.File.readAllBytes(getTestDataPath("paletted.png"))
+    let bytes = expect Core.File.readAllBytes(getTestFixturePath("paletted.png"))
     let image = expect Image.decode(bytes.toSlice())
     Swag.require(image.width > 0 and image.height > 0)
 }

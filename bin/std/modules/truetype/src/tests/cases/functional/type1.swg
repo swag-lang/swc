@@ -129,7 +129,7 @@ func buildBinaryType1Fixture(firstCipher: [4] const u8,
 #test
 {
     // Latin Modern Math Extension 10 uses a braced FontBBox in its PFB header.
-    let face = expect Face.loadFile(getTestDataPath("latin-modern-extension-10.pfb"))
+    let face = expect Face.loadFile(getTestFixturePath("latin-modern-extension-10.pfb"))
     defer face.destroy()
 
     // Design-space bounds and vertical metrics from FreeType 2.14.3.

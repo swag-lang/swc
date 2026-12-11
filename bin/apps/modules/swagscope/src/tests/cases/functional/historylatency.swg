@@ -32,7 +32,7 @@ using Core, Gui
     window.home.showClearMenu()
     Swag.require(host.autoHandled and window.recent.isEmpty())
 
-    let file = scopeTestDataPath("comprehensive.txt")
+    let file = scopeTestFixturePath("txt/comprehensive.txt")
     window.queueFile(file)
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView != null and window.recent.count == 1)
@@ -122,12 +122,12 @@ using Core, Gui
     var host: Testing.HeadlessHost
     host.setup(960, 680)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    let file   = scopeTestDataPath("comprehensive.txt")
+    let file   = scopeTestFixturePath("txt/comprehensive.txt")
     window.recent.add(file)
     window.recentOpened.add(HomeNow)
     window.privacy.sanitize()
     window.privacy.scan.task.wait()
     host.pump()
     Swag.require(window.recent.count == 1 and window.recent[0] == file)
-    Swag.require(Utf8.contains(saveViewerState(window), "comprehensive.txt"))
+    Swag.require(Utf8.contains(saveViewerState(window), "txt/comprehensive.txt"))
 }

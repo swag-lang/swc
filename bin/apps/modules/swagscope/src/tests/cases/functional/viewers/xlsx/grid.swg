@@ -6,7 +6,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Authored dimensions, merges and hidden ranges are retained alongside formatted cached values.
 #test
 {
-    let workbook = expect Xlsx.Workbook.load(scopeTestDataPath("viewer.geometry.xlsx"))
+    let workbook = expect Xlsx.Workbook.load(scopeTestFixturePath("xlsx/geometry.xlsx"))
     let sheet    = ref workbook.sheets[0]
     Swag.require(sheet.rowCount == 12 and sheet.columns.count == 4 and sheet.merges.count == 2)
     Swag.require(sheet.columns[0].width == 196 and sheet.columns[1].width == 112 and sheet.columns[2].hidden)
@@ -95,7 +95,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.xlsx"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/geometry.xlsx"), false)
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     let grid   = unwrap panel.grid
     grid.selectAddress({2, 1})
@@ -192,7 +192,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.xlsx"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/geometry.xlsx"), false)
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     panel.showSheet(0)
 
@@ -226,7 +226,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.xlsx"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/geometry.xlsx"), false)
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     panel.showSheet(0)
     panel.workbook.definedNames = Xlsx.readDefinedNames(#raw """
@@ -373,7 +373,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.xlsx"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/geometry.xlsx"), true)
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     panel.grid!.selectAddress({3, 3})
     panel.setHiddenRanges(true)
@@ -430,7 +430,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.xlsx"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/geometry.xlsx"), false)
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     let grid   = unwrap panel.grid
     let price  = grid.localToSurface(grid.cellRect({2, 1}, {2, 1}).center())

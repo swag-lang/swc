@@ -36,6 +36,7 @@ namespace ViewerCommands
     const FindNext          = "scope.findNext"
     const FindPrevious      = "scope.findPrevious"
     const SearchResults     = "scope.search.results"
+    const SearchProjection  = "scope.search.projection"
     const SearchMode        = "scope.search.mode.search"
     const FilterMode        = "scope.search.mode.filter"
     const MatchCase         = "scope.search.matchCase"
@@ -215,7 +216,7 @@ impl ViewerWindow
             .addCommands(func()->string => appStrings().explore_ThumbnailFraming, ViewerCommands.ThumbnailCrops, inMenu: false)
             .addCommands(func()->string => appStrings().lens_Artwork, ViewerCommands.Artwork, inMenu: false)
             .addCommands(func()->string => appStrings().lens_Find, [ViewerCommands.GoToLine, ViewerCommands.Find, ViewerCommands.FindNext,
-                                                                    ViewerCommands.FindPrevious, ViewerCommands.SearchResults])
+                                                                    ViewerCommands.FindPrevious, ViewerCommands.SearchResults, ViewerCommands.SearchProjection])
             .addCommands(func()->string => appStrings().lens_Find,
                          [ViewerCommands.SearchMode, ViewerCommands.FilterMode, ViewerCommands.MatchCase,
                           ViewerCommands.WholeWord, ViewerCommands.RegularExpression],
@@ -1077,8 +1078,15 @@ impl ViewerWindow
         case ViewerCommands.SearchResults:
             name    = texts.cmd_SearchResults
             icon    = .commandGlyph(.Search)
-            checked = .searchResults.isLocallyVisible()
+            checked = .searchResults.isLocallyVisible() and not .searchResults.projected
             hidden  = not checked and not .canOpenSearchResults()
+            toggle  = true
+
+        case ViewerCommands.SearchProjection:
+            name    = texts.cmd_SearchProjection
+            icon    = .commandGlyph(.Search)
+            checked = .searchResults.projected
+            hidden  = not checked and not .canProjectSearchResults()
             toggle  = true
 
         case ViewerCommands.SearchMode:
@@ -1641,6 +1649,9 @@ impl ViewerWindow
 
         case ViewerCommands.SearchResults:
             .toggleSearchResults()
+
+        case ViewerCommands.SearchProjection:
+            .toggleSearchProjection()
 
         case ViewerCommands.SearchMode:
             .setSearchOption(id)

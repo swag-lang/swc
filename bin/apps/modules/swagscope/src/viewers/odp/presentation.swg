@@ -30,8 +30,8 @@ private func groupTranslation(transform: string)->{x: f32, y: f32, valid: bool}
         return {0, 0, false}
     }
 
-    let x = Odf.points(coordinates[0])
-    let y = Odf.points(coordinates[1])
+    let x = Odf.canvasPoints(coordinates[0])
+    let y = Odf.canvasPoints(coordinates[1])
     if not x.valid or not y.valid
     {
         return {0, 0, false}
@@ -159,10 +159,10 @@ private impl Reader
 
         result.hidden = root.attribute("placeholder") == "true" or root.attribute("visibility") == "hidden"
         result.placeholderKind = root.attribute("class") orelse ""
-        let x      = Odf.points(root.attribute("x") orelse "0pt")
-        let y      = Odf.points(root.attribute("y") orelse "0pt")
-        let width  = Odf.points(root.attribute("width") orelse "")
-        let height = Odf.points(root.attribute("height") orelse "")
+        let x      = Odf.canvasPoints(root.attribute("x") orelse "0pt")
+        let y      = Odf.canvasPoints(root.attribute("y") orelse "0pt")
+        let width  = Odf.canvasPoints(root.attribute("width") orelse "")
+        let height = Odf.canvasPoints(root.attribute("height") orelse "")
         result.positioned = x.valid and
                             y.valid and
                             width.valid and
@@ -173,10 +173,10 @@ private impl Reader
         if root.isElement("line") or root.isElement("connector")
         {
             let straightConnector = root.isElement("line") or root.attribute("type") == "line"
-            let x1 = Odf.points(root.attribute("x1") orelse "")
-            let y1 = Odf.points(root.attribute("y1") orelse "")
-            let x2 = Odf.points(root.attribute("x2") orelse "")
-            let y2 = Odf.points(root.attribute("y2") orelse "")
+            let x1 = Odf.canvasPoints(root.attribute("x1") orelse "")
+            let y1 = Odf.canvasPoints(root.attribute("y1") orelse "")
+            let x2 = Odf.canvasPoints(root.attribute("x2") orelse "")
+            let y2 = Odf.canvasPoints(root.attribute("y2") orelse "")
             if x1.valid and y1.valid and x2.valid and y2.valid
             {
                 result.bounds = {cast(f32, Math.min(x1.value, x2.value) * 4 / 3),

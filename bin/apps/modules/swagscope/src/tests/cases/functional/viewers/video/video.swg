@@ -2017,7 +2017,7 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     view.setLoopEnd()
     Swag.require(Math.abs(view.loopStart - 0.5) < 0.05 and Math.abs(view.loopEnd - 1.5) < 0.05, Format.toString("% %", view.loopStart, view.loopEnd))
     Swag.require(view.timeline.loopEnd > view.timeline.loopStart and view.timeline.loopStart > 0)
-    Swag.require(Utf8.contains(window.instances[window.activeChoiceIndex].details.toString(), Format.toString(Film.texts().ui_Loop, "0:00", "0:01").toString()), window.instances[window.activeChoiceIndex].details)
+    Swag.require(Utf8.contains(window.instances[window.activeChoiceIndex].details.toString(), Format.toString(Film.texts().ui_Loop, view.loopStart, view.loopEnd).toString()), window.instances[window.activeChoiceIndex].details)
 
     view.seekFrame(40)
     waitForVideoFrame(view)
@@ -2025,6 +2025,42 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     Swag.require(view.followLoop(), Format.toString("at % frame %", view.currentSeconds(), view.frameIndex))
     waitForVideoFrame(view)
     Swag.require(view.frameIndex == 12 and view.previousSeek < 0, Format.toString("frame %", view.frameIndex))
+
+    window.lens.open(">Edit Loop Range")
+    host.finishAnimations()
+    let command = unwrap window.lens.chosenEntry()
+    Swag.require(command.bindId == "scope.video.editLoopRange" and not command.disabled)
+    window.lens.close()
+    host.finishAnimations()
+
+    let form   = view.createLoopRangeDialog()
+    let submit = unwrap form.dialog.validateResult
+    Swag.require(form.start.text() == "0.5" and form.end.text() == "1.5")
+    Swag.require(form.span.text() == "1.000000 s")
+    form.start.setText("-1")
+    Swag.require(form.span.text() == "—" and not submit(form.dialog, Dialog.BtnOk))
+    form.start.setText("0:00.625")
+    for end in ["0.625", "0.500", "2.001"]
+    {
+        form.end.setText(end)
+        Swag.require(form.span.text() == "—" and not submit(form.dialog, Dialog.BtnOk))
+    }
+
+    form.end.setText("+0.875")
+    Swag.require(form.span.text() == "0.750000 s")
+    Swag.require(submit(form.dialog, Dialog.BtnCancel))
+    Swag.require(view.loopStart == 0.5 and view.loopEnd == 1.5)
+    Swag.require(submit(form.dialog, Dialog.BtnOk))
+    form.dialog.surface!.destroy()
+    Swag.require(view.loopStart == 0.625 and view.loopEnd == 1.375)
+    Swag.require(view.frameIndex == 12 and view.elapsed == 0.5 and view.previousSeek < 0 and not view.playing)
+    Swag.require(Utf8.contains(window.instances[window.activeChoiceIndex].details.toString(), "0.625–1.375 s"))
+
+    view.seekFrame(34)
+    waitForVideoFrame(view)
+    Swag.require(view.followLoop())
+    waitForVideoFrame(view)
+    Swag.require(view.frameIndex == 15 and view.previousSeek < 0)
 
     view.clearLoop()
     Swag.require(view.timeline.loopStart < 0 and not view.followLoop())

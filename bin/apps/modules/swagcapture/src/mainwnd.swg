@@ -2227,8 +2227,7 @@ impl MainWnd
         return texts.count_Object
     }
 
-    // Confirms what the hand just did in a toast at the foot of the window: `message`, a name or
-    // a path in `detail`, and an `action` word that runs `onAction` when clicked.
+    // Confirms an operation in a toast, with `detail` and an optional `action` that runs `onAction`.
     mtd confirm(message: string, detail: string = "", action: string = "", onAction: maybe func||() = null)
     {
         if .toast == null
@@ -2236,11 +2235,12 @@ impl MainWnd
             return
         }
 
+        .placeToast()
         .toastAction = onAction
         .toast.show(message, detail, .Done, action)
     }
 
-    // Says in a toast with a critical dot that `message` could not be done.
+    // Reports a failed operation with a critical toast.
     mtd reportFailure(message: string, detail: string = "", action: string = "", onAction: maybe func||() = null)
     {
         if .toast == null
@@ -2248,6 +2248,7 @@ impl MainWnd
             return
         }
 
+        .placeToast()
         .toastAction = onAction
         .toast.show(message, detail, .Failure, action)
     }
@@ -2271,6 +2272,7 @@ impl MainWnd
             return
         }
 
+        .placeToast()
         .toastAction = null
         .toast.show(message, tone: .None)
     }
@@ -2836,6 +2838,7 @@ impl MainWnd
     // otherwise.
     mtd placeTimeline()
     {
+        defer .placeToast()
         let timeline = .timeline
         if not timeline
         {
@@ -2851,11 +2854,6 @@ impl MainWnd
             }
 
             timeline.panel.hide()
-            if .toast != null
-            {
-                .toast.keepAbove(0)
-            }
-
             return
         }
 
@@ -2871,12 +2869,32 @@ impl MainWnd
         timeline.panel.show()
         timeline.layoutTrimControls()
         timeline.invalidate()
+    }
 
-        // A confirmation stands above the timeline rather than over its track.
-        if .toast != null
+    // Centres notifications in the visible work, above the transport when it is on screen.
+    private mtd placeToast()
+    {
+        if .toast == null or .editArea == null
         {
-            .toast.keepAbove(timeline.panel.surfaceRect().y - .surfaceRect().y)
+            return
         }
+
+        if .libraryMode
+        {
+            .toast.setPlacementBounds()
+            .toast.keepAbove(0)
+            return
+        }
+
+        let area   = .editArea.surfaceRect()
+        let corner = .surfaceToLocal(area.topLeft())
+        let insets = .floatingInsets()
+        let bounds = Math.Rectangle{corner.x + insets.left, corner.y, Math.max(area.width - insets.left - insets.right, 0), area.height}
+        .toast.setPlacementBounds(bounds)
+
+        let timeline = .timeline
+        let top = timeline and timeline.panel.isLocallyVisible() ? .surfaceToLocal(timeline.panel.surfaceRect().topLeft()).y : 0
+        .toast.keepAbove(top)
     }
 
     // Reserves the first part of the hint line for the two readings and puts each menu anchor

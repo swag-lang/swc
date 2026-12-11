@@ -31,6 +31,7 @@ struct ImageSpace
     indexedDeviceBase: bool
     range:             [4] f32        = [-100, 100, -100, 100]
     tintFunction:      u32            = InvalidNode
+    paintTintFunction: u32            = InvalidNode
 
     // The space could not be reduced to a color — a pattern, or an unresolvable name. A mark
     // painted with it is dropped rather than painted in a color the stream never asked for:
@@ -871,9 +872,8 @@ func deviceSpace(kind: ImageSpaceKind, components: u32)->ImageSpace
     return result
 }
 
-// Returns the color a space starts at when it becomes current, which the format defines as
-// black for every space this module supports.
-func initialSpaceColor(space: *const ImageSpace)->Color
+// Returns the color a space starts at when it becomes current.
+func initialSpaceColor(space: *const ImageSpace, parser: maybe *PdfParser = null)->Color
 {
     let count = Math.min(space.components, 8_u32)
     var values: [8] f32
@@ -889,19 +889,28 @@ func initialSpaceColor(space: *const ImageSpace)->Color
         values[3] = 1
     }
 
-    return spaceColor(space, values[0 until count])
+    return spaceColor(space, values[0 until count], parser)
 }
 
 // Turns the operands of `sc` or `scn` into a color.
 //
 // An operator may carry fewer operands than its space declares; the missing ones stay at zero
 // instead of reading whatever the previous color left behind.
-func spaceColor(space: *const ImageSpace, values: [..] const f32)->Color
+func spaceColor(space: *const ImageSpace, values: [..] const f32, parser: maybe *PdfParser = null)->Color
 {
     var operands: [8] f32
     for i in Math.min(values.count, 8_u64)
     {
         operands[i] = values[i]
+    }
+
+    if parser and space.paintTintFunction != InvalidNode
+    {
+        var components: [4] f64
+        if sampledPaintTint(parser, space.paintTintFunction, operands[0], components)
+        {
+            return cmykColor(components[0], components[1], components[2], components[3])
+        }
     }
 
     var target: [3] u8
@@ -951,7 +960,7 @@ private func sampleAt(data: [..] const u8, rowBase: u64, index: u64, bits: u32)-
 //
 // A name that is not a device space is defined by the resource dictionary in force, which is
 // why the content stream cannot resolve one on its own.
-func resolveNamedColorSpace(parser: *PdfParser, name: string, resourcesId: u32, depth: u32)->ImageSpace fail
+func resolveNamedColorSpace(parser: *PdfParser, name: string, resourcesId: u32, depth: u32, forPaint = false)->ImageSpace fail
 {
     switch name
     {
@@ -967,12 +976,12 @@ func resolveNamedColorSpace(parser: *PdfParser, name: string, resourcesId: u32, 
         fail UnsupportedFormatError{"PDF color space is not supported"}
     }
 
-    return try resolveImageSpace(parser, named, resourcesId, depth + 1)
+    return try resolveImageSpace(parser, named, resourcesId, depth + 1, forPaint)
 }
 
 // Reduces a color space object, however it is spelled, to the family and component count
 // the sample decoder and the color operators both work from.
-func resolveImageSpace(parser: *PdfParser, spaceRaw, resourcesId: u32, depth: u32)->ImageSpace fail
+func resolveImageSpace(parser: *PdfParser, spaceRaw, resourcesId: u32, depth: u32, forPaint = false)->ImageSpace fail
 {
     var result: #returntype
     if depth >= 8
@@ -990,7 +999,7 @@ func resolveImageSpace(parser: *PdfParser, spaceRaw, resourcesId: u32, depth: u3
 
     if parser.nodes[spaceId].kind == .Name
     {
-        return try resolveNamedColorSpace(parser, parser.nodes[spaceId].text.toString(), resourcesId, depth)
+        return try resolveNamedColorSpace(parser, parser.nodes[spaceId].text.toString(), resourcesId, depth, forPaint)
     }
 
     if parser.nodes[spaceId].kind != .Array or not parser.nodes[spaceId].values.count
@@ -1116,6 +1125,15 @@ func resolveImageSpace(parser: *PdfParser, spaceRaw, resourcesId: u32, depth: u3
                     result.tintFunction   = parser.resolve(values[3])
                     result.baseKind       = gray ? .Gray : .Rgb
                     result.baseComponents = gray ? 1 : 3
+                }
+            }
+            else if forPaint and alternate == "DeviceCMYK" and
+                    parser.dictRaw(parser.dict(resourcesId, "ColorSpace"), "DefaultCMYK") == InvalidNode
+            {
+                let transform = parser.resolve(values[3])
+                if parser.integer(parser.dict(transform, "FunctionType"), -1) == 0
+                {
+                    result.paintTintFunction = transform
                 }
             }
         }
@@ -1390,53 +1408,56 @@ private func tintTableSample(data: [..] const u8, index: u64, bits: u32)->u32
     return cast(u32, (value >> (count * 8 - prefix - bits)) & ((1_u64 << bits) - 1))
 }
 
-private func sampledTintTable(parser: *PdfParser, id, channels: u32, colors: [..] [3] u8, low, high: f32)->bool
+internal struct SampledTint
+{
+    size:     u64
+    channels: u32
+    bits:     u32
+    domain:   [2] f64
+    encode:   [2] f64
+    range:    [8] f64
+    decode:   [8] f64
+    stored:   [..] const u8 = cast([..] const u8, "")
+    inflated: Array!{u8}
+}
+
+// Reads a one-input sampled function and keeps its original sample values for interpolation.
+private func loadSampledTint(parser: *PdfParser, id, channels: u32, result: *SampledTint)->bool
 {
     let tableSize = parser.dict(id, "Size")
     if tableSize == InvalidNode or
        parser.nodes[tableSize].kind != .Array or
        parser.nodes[tableSize].values.count != 1 or
-       parser.integer(parser.dict(id, "Order"), 1) != 1 or
-       not Math.isFinite(low) or
-       not Math.isFinite(high)
+       parser.integer(parser.dict(id, "Order"), 1) != 1
     {
         return false
     }
 
     let size = parser.integer(parser.nodes[tableSize].values[0])
     let bits = parser.integer(parser.dict(id, "BitsPerSample"))
-    if size < 1 or
-       size > 4096 or
-       (bits != 1 and
-        bits != 2 and
-        bits != 4 and
-        bits != 8 and
-        bits != 12 and
-        bits != 16 and
-        bits != 24 and
-        bits != 32)
+    if size < 1 or size > 4096 or
+       (bits != 1 and bits != 2 and bits != 4 and bits != 8 and
+        bits != 12 and bits != 16 and bits != 24 and bits != 32)
     {
         return false
     }
 
-    var domain:  [2] f64
-    var range:   [6] f64
-    let encodeId         = parser.dict(id, "Encode")
-    let decodeId         = parser.dict(id, "Decode")
-    let end              = cast(f64, size - 1)
-    var encoded: [2] f64 = [0, end]
-    if not readTintNumbers(parser, parser.dict(id, "Domain"), domain) or
-       not readTintNumbers(parser, parser.dict(id, "Range"), range[until channels * 2]) or
-       (encodeId != InvalidNode and not readTintNumbers(parser, encodeId, encoded)) or
-       domain[0] >= domain[1] or
-       not Math.isFinite(domain[1] - domain[0]) or
-       not Math.isFinite(encoded[1] - encoded[0])
+    let end      = cast(f64, size - 1)
+    let encodeId = parser.dict(id, "Encode")
+    let decodeId = parser.dict(id, "Decode")
+    result.encode = [0, end]
+    if not readTintNumbers(parser, parser.dict(id, "Domain"), result.domain) or
+       not readTintNumbers(parser, parser.dict(id, "Range"), result.range[until channels * 2]) or
+       (encodeId != InvalidNode and not readTintNumbers(parser, encodeId, result.encode)) or
+       result.domain[0] >= result.domain[1] or
+       not Math.isFinite(result.domain[1] - result.domain[0]) or
+       not Math.isFinite(result.encode[1] - result.encode[0])
     {
         return false
     }
 
-    var decoded = range
-    if decodeId != InvalidNode and not readTintNumbers(parser, decodeId, decoded[until channels * 2])
+    result.decode = result.range
+    if decodeId != InvalidNode and not readTintNumbers(parser, decodeId, result.decode[until channels * 2])
     {
         return false
     }
@@ -1444,19 +1465,19 @@ private func sampledTintTable(parser: *PdfParser, id, channels: u32, colors: [..
     for component in channels
     {
         let first = component * 2
-        if range[first] > range[first + 1] or not Math.isFinite(decoded[first + 1] - decoded[first])
+        if result.range[first] > result.range[first + 1] or
+           not Math.isFinite(result.decode[first + 1] - result.decode[first])
         {
             return false
         }
     }
 
     let selection = parser.dict(id, "Filter")
-    let filter    = parser.name(selection)
     let required  = (cast(u64, size) * channels * cast(u64, bits) + 7) / 8
-    var input     = parser.nodes[id].stream
-    var owned: Array!{u8}
+    let stream    = parser.nodes[id].stream
     if selection != InvalidNode
     {
+        let filter = parser.name(selection)
         if (filter != "FlateDecode" and filter != "Fl") or parser.dict(id, "DecodeParms") != InvalidNode
         {
             return false
@@ -1464,35 +1485,107 @@ private func sampledTintTable(parser: *PdfParser, id, channels: u32, colors: [..
 
         // This is a one-dimensional table. Its declaration bounds the inflated stream.
         var zlib: Compress.ZLib
-        owned = #move catch zlib.decompress(input, hintSize: required, maxOutputSize: required) { return false }
-        input = owned.toSlice()
+        result.inflated = #move catch zlib.decompress(stream, hintSize: required, maxOutputSize: required) { return false }
+        if result.inflated.count != required
+        {
+            return false
+        }
+    }
+    else
+    {
+        if stream.count != required
+        {
+            return false
+        }
+
+        result.stored = stream
     }
 
-    if input.count != required
+    result.size     = cast(u64, size)
+    result.bits     = cast(u32, bits)
+    result.channels = channels
+    return true
+}
+
+private func sampledTintAt(transform: *const SampledTint, value: f64, output: [..] f64)
+{
+    let input   = transform.inflated.count ? transform.inflated.toSlice() : transform.stored
+    let maximum = cast(f64, (1_u64 << transform.bits) - 1)
+    let end     = cast(f64, transform.size - 1)
+    let tint    = Math.clamp(value, transform.domain[0], transform.domain[1])
+    let weight  = (tint - transform.domain[0]) / (transform.domain[1] - transform.domain[0])
+    let indexed = Math.clamp(transform.encode[0] + weight * (transform.encode[1] - transform.encode[0]), 0.0, end)
+    let left    = cast(u64, indexed)
+    let right   = Math.min(left + 1, transform.size - 1)
+    let portion = indexed - cast(f64, left)
+    for channel in transform.channels
+    {
+        let lower      = cast(f64, tintTableSample(input, left * transform.channels + channel, transform.bits))
+        let upper      = cast(f64, tintTableSample(input, right * transform.channels + channel, transform.bits))
+        let normalized = (lower + portion * (upper - lower)) / maximum
+        let i          = channel * 2
+        let decoded    = transform.decode[i] + normalized * (transform.decode[i + 1] - transform.decode[i])
+        output[channel] = Math.clamp(decoded, transform.range[i], transform.range[i + 1])
+    }
+}
+
+// A color-space resource can be selected repeatedly across the pages of a document.
+// Cache a small number of its sampled vector transforms, including unreadable ones.
+private func sampledPaintTint(parser: *PdfParser, id: u32, tint: f32, components: [..] f64)->bool
+{
+    if not Math.isFinite(tint)
     {
         return false
     }
 
+    var local: SampledTint
+    var transform: *const SampledTint = ref local
+    if let entry = parser.sampledPaintTints.tryFind(id)
+    {
+        transform = ref entry.value
+    }
+    else
+    {
+        discard loadSampledTint(parser, id, 4, ref local)
+        if parser.sampledPaintTints.count < 32
+        {
+            // A table can own at most 64 KiB, so the cache retains at most 2 MiB of samples.
+            transform = ref parser.sampledPaintTints.add(id, #move local).value
+        }
+    }
+
+    if not transform.size
+    {
+        return false
+    }
+
+    sampledTintAt(transform, Math.clamp(tint, 0, 1), components)
+    for ref component in components
+    {
+        deref component = Math.clamp(deref component, 0, 1)
+    }
+
+    return true
+}
+
+private func sampledTintTable(parser: *PdfParser, id, channels: u32, colors: [..] [3] u8, low, high: f32)->bool
+{
+    var transform: SampledTint
+    if not Math.isFinite(low) or not Math.isFinite(high) or
+       not loadSampledTint(parser, id, channels, ref transform)
+    {
+        return false
+    }
+
+    var output: [3] f64
     let denominator = cast(f64, colors.count - 1)
-    let maximum     = cast(f64, (1_u64 << cast(u32, bits)) - 1)
-    let sampleWidth = cast(u32, bits)
     for sample in colors.count
     {
-        let t       = cast(f64, low) + (cast(f64, high) - cast(f64, low)) * (cast(f64, sample) / denominator)
-        let tint    = Math.clamp(t, domain[0], domain[1])
-        let weight  = (tint - domain[0]) / (domain[1] - domain[0])
-        let indexed = Math.clamp(encoded[0] + weight * (encoded[1] - encoded[0]), 0.0, end)
-        let left    = cast(u64, indexed)
-        let right   = Math.min(left + 1, cast(u64, size - 1))
-        let portion = indexed - cast(f64, left)
+        let tint = cast(f64, low) + (cast(f64, high) - cast(f64, low)) * (cast(f64, sample) / denominator)
+        sampledTintAt(ref transform, tint, output)
         for channel in channels
         {
-            let lower      = cast(f64, tintTableSample(input, left * channels + channel, sampleWidth))
-            let upper      = cast(f64, tintTableSample(input, right * channels + channel, sampleWidth))
-            let normalized = (lower + portion * (upper - lower)) / maximum
-            let i          = channel * 2
-            let value      = decoded[i] + normalized * (decoded[i + 1] - decoded[i])
-            colors[sample][channel] = componentByte(cast(f32, Math.clamp(value, range[i], range[i + 1])))
+            colors[sample][channel] = componentByte(cast(f32, output[channel]))
         }
     }
 

@@ -44,4 +44,12 @@ using Swag, Core
 
     toast.keepAbove(0)
     Swag.require(toast.position == resting)
+
+    let bounds = Math.Rectangle{32, 16, 200, 300}
+    toast.setPlacementBounds(bounds)
+    Swag.require(Math.abs(toast.position.horzCenter() - bounds.horzCenter()) <= 1)
+    Swag.require(toast.position.width <= bounds.width - 2 * metrics.floating_Inset)
+    Swag.require(toast.position.bottom() == bounds.bottom() - metrics.toast_Bottom)
+    toast.setPlacementBounds()
+    Swag.require(toast.position == resting)
 }

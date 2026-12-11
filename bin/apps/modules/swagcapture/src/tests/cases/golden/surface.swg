@@ -4,6 +4,28 @@
 using Core.Serialization
 using Swag, Core
 
+// A saved-file confirmation follows the visible canvas as the inspector folds away.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Gui.Testing.HeadlessHost
+    let main = testSetupEditorSurface(ref host, dark: true, text: false, caption: true)
+    defer host.shutdown()
+    main.confirm(appStrings().msg_Saved, "capture.png", appStrings().act_Show)
+    let visible = main.editArea.surfaceRect()
+    let inset   = main.floatingInsets()
+    let center  = visible.horzCenter() + (inset.left - inset.right) * 0.5
+    Swag.require(main.toast.isVisible() and Math.abs(main.toast.surfaceRect().horzCenter() - center) <= 1)
+    Swag.require(main.toast.surfaceRect().right() <= visible.right() - inset.right)
+    var image = host.renderSettled(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "edit.toast.saved.encre")
+
+    main.inspector.setFolded(true)
+    main.applyLayout()
+    let folded = visible.horzCenter() + main.floatingInsets().left * 0.5
+    Swag.require(Math.abs(main.toast.surfaceRect().horzCenter() - folded) <= 1)
+}
+
 // Opens the shipped library page with the same deterministic dark geometry used by its surface
 // golden. Menu snapshots must exercise the real command-bar button and its real modal path: a
 // detached MenuCtrl would miss precisely the anchor junction these tests protect.

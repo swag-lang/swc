@@ -24,8 +24,16 @@ ui_FrameTimingUnavailable Le minutage indexé de cette image est indisponible.
 cmd_SaveFrame     Enregistrer l'image affichée…
 cmd_LoopStart     Commencer la boucle ici
 cmd_LoopEnd       Terminer la boucle ici
+cmd_EditLoopRange Modifier la boucle…
 cmd_LoopClear     Arrêter la boucle
-ui_Loop           boucle %–%
+ui_Loop           boucle %{f3}–%{f3} s
+ui_SetLoopRange   Définir la boucle
+ui_LoopRangeStart A · Début
+ui_LoopRangeEnd   B · Fin
+ui_LoopRangeStartHelp Saisissez des secondes, mm:ss ou hh:mm:ss. Les fractions et les décalages signés par rapport à la tête de lecture sont acceptés.
+ui_LoopRangeEndHelp Le point B doit suivre A et se trouver dans la vidéo.
+ui_LoopRangeDuration Durée
+ui_LoopRangeSeconds %{f6} s
 cmd_UndoSeek      Revenir avant le dernier saut
 cmd_PlaybackHelp  Afficher les raccourcis de lecture
 ui_Go            Aller

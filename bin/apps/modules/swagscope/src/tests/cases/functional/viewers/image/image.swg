@@ -93,6 +93,37 @@ func completeImageViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWindo
     }
 }
 
+// Scope displays the OpenEXR canvas and retains transparency outside the stored data.
+#test
+{
+    var source = Image.create(2, 2, .RGBAF16)
+    source.fill(Argb.Red)
+    var encoded = expect source.encode("image.exr")
+    var bytes  = encoded.moveToArray()
+    let tag    = "displayWindow"
+    let offset = Utf8.indexOf(cast(string, bytes.toSlice()), tag)
+    Swag.require(offset + tag.count + 1 + "box2i".count + 1 + 4 + 16 <= bytes.count)
+    let bounds = bytes.storage() + offset + tag.count + 1 + "box2i".count + 1 + 4
+    let corner: [2] u32 = [Math.nativeToLittleEndian(2_u32), Math.nativeToLittleEndian(2_u32)]
+    Memory.copy(bounds + 8, corner.buffer, 8)
+
+    let path = Testing.tempFilePath("scope-exr-window-", ".exr")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, bytes.toSlice())
+    var host: Testing.HeadlessHost
+    host.setup(640, 420)
+    defer host.shutdown()
+    var session = openTestViewer(Picture.viewerPlugin(), ref host.root, path)
+    let view    = assume cast(*Picture.Panel, session.view)
+    completeViewerBackgroundLoad(ref host, ref view.load)
+    Swag.require(view.failureReason.isEmpty() and view.facts.width == "3" and view.facts.height == "3")
+    let picture = unwrap view.imageView.picture()
+    Swag.require(picture.pixelColor(1, 1) == Argb.Red and picture.pixelColor(2, 2).a == 0)
+
+    let raster = expect Picture.loadViewerImage(path)
+    Swag.require(raster.width == 3 and raster.height == 3 and raster.pixelColor(2, 0).a == 0)
+}
+
 // Brief image-like prefixes do not offer the picture viewer for ordinary text.
 #test
 {

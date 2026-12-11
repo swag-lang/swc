@@ -2,6 +2,7 @@
 //! Supported: Single-part and multipart RGB, RGBA, or Y scanline and level-zero tiled images,
 //!            with half/float channels and no compression, RLE, ZIPS, ZIP, or PIZ lossless compression.
 //!            Single-part multiview images can read the unqualified channels of their default view.
+//!            Retains both header windows and can project onto the display window.
 //! Not supported: Lower mipmap/ripmap levels, deep, subsampled, UINT, PXR24/B44/DWA/HTJ2K data,
 //!                or selecting named views and layers.
 //! Role: This file reconstructs high-dynamic-range channels into half/full-float Pixel images.
@@ -96,6 +97,95 @@ func readU64(source: [*] const u8)->u64 => Math.littleEndianToNative(cast([*] co
 
 #[Swag.Inline]
 func readF32(source: [*] const u8)->f32 => cast #bit (f32, readU32(source))
+
+// The inclusive bounds of an OpenEXR window in top-left file coordinates.
+public struct Window
+{
+    public
+    {
+        xMin, yMin: s32     // Coordinate of the upper-left pixel.
+        xMax, yMax: s32     // Coordinate of the lower-right pixel.
+    }
+}
+
+// The original image windows from one OpenEXR part.
+public struct Windows
+{
+    public
+    {
+        data:    Window     // Bounds of the encoded samples.
+        display: Window     // Bounds of the intended display canvas, which may crop or pad the samples.
+    }
+}
+
+impl Window
+{
+    mtd const width()->s64 => cast(s64, .xMax) - .xMin + 1
+    mtd const height()->s64 => cast(s64, .yMax) - .yMin + 1
+}
+
+func readWindow(source: [*] const u8)->Window => {cast #bit(s32, readU32(source)),
+                                                  cast #bit(s32, readU32(source + 4)),
+                                                  cast #bit(s32, readU32(source + 8)),
+                                                  cast #bit(s32, readU32(source + 12))}
+
+// Copies the original OpenEXR bounds from metadata produced with [[Pixel.DecodeOptions.decodeMetadata]].
+// The same bounds are returned for data-window and display-window decoding. Returns false when the
+// metadata is absent or malformed, leaving `output` untouched.
+public func readWindows(metadata: [..] const ImageMetadata, output: *Windows)->bool
+{
+    for ref record in metadata
+    {
+        if record.signature == Magic and record.isTag("windows") and record.value.count == 32
+        {
+            let bytes   = record.value.storage()
+            let data    = readWindow(bytes)
+            let display = readWindow(bytes + 16)
+            if data.width() > 0 and data.height() > 0 and display.width() > 0 and display.height() > 0
+            {
+                deref output = {data, display}
+                return true
+            }
+        }
+    }
+
+    return false
+}
+
+func windowMetadata(windows: Windows)->ImageMetadata
+{
+    var bytes: ConcatBuffer
+    for window in [windows.data, windows.display]
+    {
+        for coordinate in [window.xMin, window.yMin, window.xMax, window.yMax]
+        {
+            bytes.addNative(Math.nativeToLittleEndian(cast #bit(u32, coordinate)))
+        }
+    }
+
+    var result: #returntype
+    result.signature = Magic
+    result.tag       = "windows"
+    result.value     = bytes.moveToArray()
+    return result
+}
+
+func checkWindow(window: Window, format: PixelFormat, options: DecodeOptions) fail
+{
+    let width  = window.width()
+    let height = window.height()
+    if width <= 0 or height <= 0 or height > Swag.S32.Max
+    {
+        fail InvalidFormatError{"OpenEXR window dimensions are invalid"}
+    }
+
+    if width > Swag.S32.Max / (format.bitsPerPixel() / 8)
+    {
+        fail UnsupportedFormatError{"OpenEXR window row is too large"}
+    }
+
+    try options.checkImage(cast(s32, width), cast(s32, height), format)
+}
 
 func readText(buffer: [..] const u8, offset: *u64)->string fail
 {
@@ -877,7 +967,7 @@ struct Part
     channels:        Array!{Channel}
     compression:     u8
     info:            ImageFrameInfo
-    yMin:            s32
+    windows:         Windows
     rowBytes:        u64
     colorPlaneBytes: [4] u64     // Byte offsets at width one, including all preceding planes.
     halfColorMask:   u8
@@ -895,8 +985,7 @@ impl Part
     {
         var result: #returntype
         result.compression = 255
-        var xMin, yMin, xMax, yMax: s32
-        var hasDataWindow      = false
+        var hasDataWindow, hasDisplayWindow: bool
         var declaredChunks:         u32
         var hasChunkCount      = false
         var partType           = ""
@@ -933,18 +1022,23 @@ impl Part
 
                 result.compression = payload[0]
             }
-            else if name == "dataWindow" and type == "box2i"
+            else if (name == "dataWindow" or name == "displayWindow") and type == "box2i"
             {
                 if size != 16
                 {
-                    fail InvalidFormatError{"OpenEXR data window has an invalid size"}
+                    fail InvalidFormatError{"OpenEXR window has an invalid size"}
                 }
 
-                xMin = cast #bit(s32, readU32(payload.buffer))
-                yMin = cast #bit(s32, readU32(payload.buffer + 4))
-                xMax = cast #bit(s32, readU32(payload.buffer + 8))
-                yMax = cast #bit(s32, readU32(payload.buffer + 12))
-                hasDataWindow = true
+                if name == "dataWindow"
+                {
+                    result.windows.data = readWindow(payload.buffer)
+                    hasDataWindow       = true
+                }
+                else
+                {
+                    result.windows.display = readWindow(payload.buffer)
+                    hasDisplayWindow       = true
+                }
             }
             else if name == "chunkCount" and type == "int"
             {
@@ -1026,11 +1120,20 @@ impl Part
             fail UnsupportedFormatError{"OpenEXR compression is not NONE, RLE, ZIPS, ZIP, or PIZ"}
         }
 
-        let width  = cast(s64, xMax) - xMin + 1
-        let height = cast(s64, yMax) - yMin + 1
+        let width  = result.windows.data.width()
+        let height = result.windows.data.height()
         if width <= 0 or height <= 0 or width > Swag.S32.Max or height > Swag.S32.Max
         {
             fail InvalidFormatError{"OpenEXR data window dimensions are invalid"}
+        }
+
+        if not hasDisplayWindow
+        {
+            result.windows.display = result.windows.data
+        }
+        else if result.windows.display.width() <= 0 or result.windows.display.height() <= 0
+        {
+            fail InvalidFormatError{"OpenEXR display window dimensions are invalid"}
         }
 
         var hasR, hasG, hasB, hasY, hasAlpha, hasFloat: bool
@@ -1108,11 +1211,15 @@ impl Part
         result.info.kind        = multipart ? .Page : .Still
         result.info.width       = cast(s32, width)
         result.info.height      = cast(s32, height)
-        result.info.x           = xMin
-        result.info.y           = yMin
+        result.info.x           = result.windows.data.xMin
+        result.info.y           = result.windows.data.yMin
         result.info.pixelFormat = format
-        result.yMin             = yMin
-        try options.checkImage(result.info.width, result.info.height, format)
+        try checkWindow(result.windows.data, format, options)
+        if options.useExrDisplayWindow
+        {
+            try checkWindow(result.windows.display, format, options)
+        }
+
         if result.tiled
         {
             result.tile            = tileDescription
@@ -1186,7 +1293,7 @@ impl Part
             fail InvalidFormatError{"OpenEXR chunk is truncated"}
         }
 
-        let relativeY = cast(s64, firstY) - .yMin
+        let relativeY = cast(s64, firstY) - .info.y
         if relativeY < 0 or relativeY >= .info.height or cast(u64, relativeY) & (linesPerChunk - 1)
         {
             fail InvalidFormatError{"OpenEXR chunk starts outside its scanline block"}
@@ -1309,7 +1416,7 @@ impl Part
             fail UnsupportedFormatError{"OpenEXR tile exceeds the decoded byte limit"}
         }
 
-        return {pixels: buffer[chunkOffset until chunkOffset + packedSize], firstX: cast(s32, relativeX), firstY: .yMin + cast(s32, relativeY), relativeY: cast(s32, relativeY), rows: cast(s32, height), width: cast(s32, width), expected}
+        return {pixels: buffer[chunkOffset until chunkOffset + packedSize], firstX: cast(s32, relativeX), firstY: .info.y + cast(s32, relativeY), relativeY: cast(s32, relativeY), rows: cast(s32, height), width: cast(s32, width), expected}
     }
 
     #[Swag.Inline]
@@ -1370,7 +1477,7 @@ impl Part
             }
             else
             {
-                try writeGrayscaleChunk(image, .channels.toSlice(), pixels, chunk.firstX, chunk.width, chunk.firstY, chunk.rows, .yMin)
+                try writeGrayscaleChunk(image, .channels.toSlice(), pixels, chunk.firstX, chunk.width, chunk.firstY, chunk.rows, .info.y)
             }
         }
         else
@@ -1576,15 +1683,85 @@ impl Part
         try indexError.raise()
     }
 
-    mtd decode(buffer: [..] const u8, index: u32, multipart: bool, options: DecodeOptions)->Image fail
+    mtd const frameInfo(options: DecodeOptions)->ImageFrameInfo
     {
-        var result: #returntype
-        result.init(.info.width, .info.height, .info.pixelFormat)
-        if not options.decodePixels
+        var result = .info
+        if options.useExrDisplayWindow
+        {
+            result.width  = cast(s32, .windows.display.width())
+            result.height = cast(s32, .windows.display.height())
+            result.x      = .windows.display.xMin
+            result.y      = .windows.display.yMin
+        }
+
+        return result
+    }
+
+    mtd const projectDisplay(source: *const Image, frame: ImageFrameInfo)->Image
+    {
+        let data    = .windows.data
+        let display = .windows.display
+        var result  = Image.create(frame.width, frame.height, source.pixelFormat, alphaMode: source.alphaMode)
+        Memory.clear(result.pixels.storage(), result.byteCount)
+
+        let left   = Math.max(data.xMin, display.xMin)
+        let top    = Math.max(data.yMin, display.yMin)
+        let right  = Math.min(data.xMax, display.xMax)
+        let bottom = Math.min(data.yMax, display.yMax)
+        if right < left or bottom < top
         {
             return result
         }
 
+        // File coordinates are top-down while both owned buffers store their bottom row first.
+        let bytesPerPixel = cast(u64, result.bytesPerPixel)
+        let srcStride    = cast(u64, source.rowStride)
+        let dstStride    = cast(u64, result.rowStride)
+        let srcX         = cast(u64, cast(s64, left) - data.xMin) * bytesPerPixel
+        let dstX         = cast(u64, cast(s64, left) - display.xMin) * bytesPerPixel
+        let srcY         = cast(u64, cast(s64, data.yMax) - bottom)
+        let dstY         = cast(u64, cast(s64, display.yMax) - bottom)
+        let rowBytes     = cast(u64, cast(s64, right) - left + 1) * bytesPerPixel
+        let rows         = cast(u64, cast(s64, bottom) - top + 1)
+        for row in rows
+        {
+            let sourceRow = source.pixels.storage() + (srcY + row) * srcStride + srcX
+            let targetRow = result.pixels.storage() + (dstY + row) * dstStride + dstX
+            Memory.copy(targetRow, sourceRow, rowBytes)
+        }
+
+        return result
+    }
+
+    mtd decode(buffer: [..] const u8, index: u32, multipart: bool, options: DecodeOptions)->Image fail
+    {
+        var result: #returntype
+        let frame = .frameInfo(options)
+        if not options.decodePixels
+        {
+            result.init(frame.width, frame.height, frame.pixelFormat)
+        }
+        else
+        {
+            result = try .decodeData(buffer, index, multipart, options)
+            if frame.x != .info.x or frame.y != .info.y or frame.width != .info.width or frame.height != .info.height
+            {
+                result = .projectDisplay(ref result, frame)
+            }
+        }
+
+        if options.decodeMetadata
+        {
+            result.metadata.add(windowMetadata(.windows))
+        }
+
+        return result
+    }
+
+    mtd decodeData(buffer: [..] const u8, index: u32, multipart: bool, options: DecodeOptions)->Image fail
+    {
+        var result: #returntype
+        result.init(.info.width, .info.height, .info.pixelFormat)
         result.allocPixels()
         let grayscale  = result.pixelFormat.isGrayscale()
         let halfColor  = result.pixelFormat == .RGBF16 or result.pixelFormat == .RGBAF16
@@ -1695,7 +1872,7 @@ impl IImageSetDecoder for Decoder
         {
             try options.checkFrameCount(.parts.count + 1)
             var part = try Part.parse(buffer, ref offset, .multipart, .tiledVersion, options)
-            result.frames.add(part.info)
+            result.frames.add(part.frameInfo(options))
             .parts.add(#move part)
             if not .multipart
             {

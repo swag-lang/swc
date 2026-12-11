@@ -205,6 +205,7 @@ public struct DecodeOptions
 
         keepJpegGrayscale  = false     // Decode single-component JPEG frames into [[Pixel.PixelFormat.Gray8]].
         keepJpegRgbSamples = false     // Read a three-component JPEG's stored samples as RGB, repeating subsampled values as needed. Adobe APP14 takes precedence.
+        useExrDisplayWindow = false    // Project OpenEXR samples into their display window, filling missing pixels with zero. By default, return the data window.
     }
 }
 

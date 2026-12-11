@@ -173,11 +173,11 @@ impl Movie
     //
     // Any image format registered with Pixel is accepted. An animation starts playing with its
     // encoded timing. An independent image set starts paused at its representative image and can
-    // be browsed with [[Gui.Movie.setFrameIndex]]. Fails when the file cannot be read or indexed,
-    // or when its representative image cannot be decoded.
-    mtd load(fileName: string) fail
+    // be browsed with [[Gui.Movie.setFrameIndex]]. The decode options apply to all frames. Fails when
+    // the file cannot be read or indexed, or when its representative image cannot be decoded.
+    mtd load(fileName: string, options: DecodeOptions = {}) fail
     {
-        var reader     = try ImageReader.load(fileName)
+        var reader     = try ImageReader.load(fileName, options)
         let firstIndex = reader.info.representativeIndex
         var firstFrame = try reader.read(firstIndex)
         .clear()

@@ -36,8 +36,14 @@ render primitives remain in [std.pixel.md](std.pixel.md).
 
 - Evidence: ICC inspection in the information panel covers profile identity. It does not expose
   the active transfer function, primaries, display target or clipping.
+  For monochrome FITS decoded to floating-point physical values, Scope uses a finite linear
+  display range and lists its black and white endpoints for a single image. Normal Pixel decoding
+  retains the physical samples. Compare the [Horsehead Nebula plate](https://raw.githubusercontent.com/astropy/astropy-data/268364ef8954367a4d3defadd6bf5fc8b1445542/tutorials/FITS-images/HorseHead.fits).
 - Next: define the information and soft-proof controls, then connect them to the color conversion
   and HDR work tracked in std.pixel.001, std.pixel.image.019 and std.pixel.002.
+  Add selectable display ranges for scientific frames, including an outlier-resistant stretch
+  and manually entered physical endpoints. [Astropy](https://github.com/astropy/astropy/blob/main/astropy/visualization/interval.py)
+  exposes manual limits and the ZScale contrast algorithm.
 - Done when: the panel names source and display color spaces and untagged assumptions, lets the
   reader compare with conversion disabled, explains tone mapping and clipping, and preserves
   the meaning of source values during screenshots.

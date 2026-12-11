@@ -6,6 +6,80 @@
 
 using Core, Core.Errors, Core.Math
 
+private const DisplayRangeTag = "DisplayRange"
+
+// Copies the finite physical endpoints used by [[Pixel.DecodeOptions.useFitsDisplayRange]].
+// Returns false without writing the endpoints if display metadata was disabled, the image
+// did not use the projection, or the source had no finite values.
+#[Swag.Safety(.NaN, false)]
+public func readDisplayRange(metadata: [..] const ImageMetadata, minimum, maximum: *f32)->bool
+{
+    for ref record in metadata
+    {
+        if record.signature != MetadataSignature or not record.isTag(DisplayRangeTag) or record.value.count != 8
+        {
+            continue
+        }
+
+        let bits = cast([*] const u32, record.value.storage())
+        let low  = cast #bit(f32, Math.littleEndianToNative(bits[0]))
+        let high = cast #bit(f32, Math.littleEndianToNative(bits[1]))
+        if Math.isFinite(low) and Math.isFinite(high) and low <= high
+        {
+            deref minimum = low
+            deref maximum = high
+            return true
+        }
+    }
+
+    return false
+}
+
+#[Swag.Safety(.NaN, false)]
+private func applyDisplayRange(image: *Image, preserveRange: bool)
+{
+    let samples = cast([*] f32, image.pixels.storage())
+    let count   = image.byteCount / 4
+    var low     = Swag.F32.Max
+    var high    = -Swag.F32.Max
+    for index in count
+    {
+        let value = samples[index]
+        if Math.isFinite(value)
+        {
+            low  = Math.min(low, value)
+            high = Math.max(high, value)
+        }
+    }
+
+    // Compute in double precision so values spanning the full finite f32 range
+    // do not overflow. Undefined and constant images have no visible contrast.
+    if low < high
+    {
+        let origin = cast(f64, low)
+        let width  = cast(f64, high) - origin
+        for index in count
+        {
+            let value = samples[index]
+            samples[index] = Math.isFinite(value) ? cast(f32, (cast(f64, value) - origin) / width) : 0
+        }
+    }
+    else
+    {
+        Memory.clear(image.pixels.storage(), image.byteCount)
+    }
+
+    if preserveRange and low <= high
+    {
+        let bounds: [2] u32 = [Math.nativeToLittleEndian(cast #bit(u32, low)), Math.nativeToLittleEndian(cast #bit(u32, high))]
+        var record: ImageMetadata
+        record.signature = MetadataSignature
+        record.tag       = DisplayRangeTag
+        record.value.add(Swag.makeSlice(cast([*] const u8, bounds.buffer), 8))
+        image.metadata.add(#move record)
+    }
+}
+
 #[Swag.Inline]
 private func integerSample!{BitPix: s32}(data: [*] const u8)->s64
 {
@@ -149,6 +223,11 @@ private func decodeImage(buffer: [..] const u8, layout: *const Layout, options: 
 
         result.allocPixels()
         decodeRaster(ref result, buffer.buffer + layout.offset, layout)
+    }
+
+    if options.useFitsDisplayRange and format == .GrayF32
+    {
+        applyDisplayRange(ref result, options.decodeMetadata)
     }
 
     return result

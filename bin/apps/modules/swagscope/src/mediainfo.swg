@@ -122,6 +122,7 @@ struct MediaInfoStrings
     sensorPreview:     string = "Sensor preview"
     halfResolution:    string = "Half resolution"
     sourceOrientation: string = "Source orientation"
+    fitsDisplayRange:  string = "Linear display range"
     codec:             string = "Video codec"
     dimensions:        string = "Dimensions"
     displaySize:       string = "Display size"
@@ -1297,8 +1298,15 @@ impl MediaInfoData
             }
         }
 
-        for record in records
+        for ref record in records
         {
+            // The picture viewer presents this derived range in its own format.
+            var rangeMin, rangeMax: f32
+            if Fits.readDisplayRange(Swag.makeSlice(record, 1), ref rangeMin, ref rangeMax)
+            {
+                continue
+            }
+
             if record.signature == 1 and record.isTag("Exif")
             {
                 // JPEG splits APP1 at its first NUL, leaving the second prefix NUL in value.

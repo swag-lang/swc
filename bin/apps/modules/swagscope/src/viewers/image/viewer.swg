@@ -164,7 +164,8 @@ private func loadItemThumbnail(fileName: string, index: u32)->Image fail
         var reader = try ImageReader.load(fileName, {maxPixels: 4 * 1024 * 1024,
                                                      maxDecodedBytes: 16 * 1024 * 1024,
                                                      maxInputBytes: 128 * 1024 * 1024,
-                                                     useExrDisplayWindow: true})
+                                                     useExrDisplayWindow: true,
+                                                     useFitsDisplayRange: true})
         if Swag.isCancelled()
         {
             return Image{}
@@ -201,7 +202,7 @@ func loadViewerImage(fileName: string)->Image fail
     {
         var file   = try File.MappedFile.open(fileName)
         let region = try file.mapAll()
-        var image  = try Image.decode(fileName, region.bytes(), {useExrDisplayWindow: true})
+        var image  = try Image.decode(fileName, region.bytes(), {useExrDisplayWindow: true, useFitsDisplayRange: true})
         image.orient(Exif.orientationOf(image.metadata.toSlice()))
         return image
     }
@@ -499,7 +500,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
         }
         else
         {
-            try result.movie.load(fileName, {useExrDisplayWindow: true})
+            try result.movie.load(fileName, {useExrDisplayWindow: true, useFitsDisplayRange: true})
             try result.movie.prepareCache()
             if result.movie.frameCount == 1
             {
@@ -543,6 +544,12 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
         if raw or still
         {
             metadata = originalMetadata.isEmpty() ? result.image.metadata.toSlice() : originalMetadata.toSlice()
+        }
+
+        var black, white: f32
+        if frameCount == 1 and Fits.readDisplayRange(metadata, ref black, ref white)
+        {
+            result.information.addText(mediaInfoStrings().fitsDisplayRange, Format.toString("% – %", black, white))
         }
 
         result.information.addImageMetadata(metadata, extension == ".png" or extension == ".apng")

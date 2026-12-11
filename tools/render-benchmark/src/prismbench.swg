@@ -24,6 +24,7 @@ struct Options
     headlight:            f32                                // Irradiance of the camera-following light; zero for none.
     shadows:              bool = true                        // Whether punctual lights cast shadows.
     animation:            Pose = .Rest                       // Pose the scene is drawn in.
+    matte:                String                             // Where to save one more frame, cleared to opaque white, after the measured ones.
 }
 
 // Pose of a measured scene.
@@ -195,6 +196,15 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
 
     deref stage = "save"
     try image.save(output)
+
+    // A frame over white beside a frame over black gives the coverage of every pixel, as the
+    // background shows through it: transmissive surfaces show the background they refract.
+    if not options.matte.isEmpty()
+    {
+        deref stage = "matte"
+        var matte = try view.render(camera, width, height, {1, 1, 1, 1})
+        try matte.save(options.matte.toString())
+    }
 
     Console.println("ok import_us=", imported, " device_us=", opened, " environment_us=", baked,
                     " first_frame_us=", first, " frame_median_us=", median, " frame_best_us=", best,

@@ -421,11 +421,20 @@ def camera_arguments(camera):
             "-fov", repr(camera["verticalFov"])]
 
 
+def prism_matte(frame):
+    return frame.with_name(frame.stem + ".white" + frame.suffix)
+
+
 def measure(args, scene, camera, frame, lighting):
-    """Renders one scene with prismbench into `frame`, a PAM image whose alpha is the coverage."""
+    """Renders one scene with prismbench into `frame`, over black, and its matte over white beside it.
+
+    Both renderers are scored from the same two frames: what shows of the clear color through a
+    pixel, including through transmissive surfaces, is what it does not cover.
+    """
     entry = args.corpus / scene_key(scene) / scene["entry"]
     command = [str(args.driver), str(entry), str(frame), str(args.width), str(args.height), str(args.frames),
-               *camera_arguments(camera), "-background", "0", "0", "0", "0", *lighting, *(args.prism_option or [])]
+               *camera_arguments(camera), "-background", "0", "0", "0", "1", "-matte", str(prism_matte(frame)),
+               *lighting, *(args.prism_option or [])]
     environment = dict(os.environ)
     if args.validation:
         # The device runs under the Khronos validation layer and the driver stops when it reported anything.
@@ -454,9 +463,9 @@ def score(manifest, result, frame, reference_folder, output):
     stem = f"{result['scene']}.{result['variant']}"
     images = {}
     if frame is not None:
-        rgba = benchimage.read_netpbm(frame)
-        prism_alpha = rgba[:, :, 3]
-        images["prism"] = benchimage.composite(rgba[:, :, :3], prism_alpha, background)
+        color, prism_alpha = benchimage.coverage_from_mattes(benchimage.read_netpbm(frame)[:, :, :3],
+                                                             benchimage.read_netpbm(prism_matte(frame))[:, :, :3])
+        images["prism"] = benchimage.composite(color, prism_alpha, background)
     if reference_folder is not None:
         color = benchimage.read_png(reference_folder / "color.png")
         reference_alpha = benchimage.read_png(reference_folder / "coverage.png")[:, :, 0]

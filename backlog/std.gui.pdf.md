@@ -332,10 +332,16 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.041 — PDF copy has no choice between logical and visual text order
 
-- Evidence: `PdfView.selectedText` joins each selected page's indexed text with line feeds.
-  There is one extraction order and no caller-selected copy mode.
+- Evidence: `PdfView.selectedText` joins each selected page's indexed text with line feeds in
+  one extraction order. On physical page 2 of Adobe's PDF Library SDK datasheet, Scope copies
+  `Adobe PDF Library SDK benefits Functionality` on one line and interleaves the sidebar with
+  the body. The authored structure and Okular's selection copy finish the sidebar's platform
+  list before the `Functionality` heading. The original PDF has
+  SHA-256 `d9c432767e3f75e09c93f652e7904271cfdcf565b05fb471e3ee3683e46507f8`.
+  [Adobe PDF Library SDK datasheet](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/5dfd7142be9b37fdfcd3e6d223ff1aca4c1af170/docs/pdflsdk/pdfldatasheet.pdf)
 - Next: define logical and visual copy orders against the retained glyph/source coordinates,
-  including columns, bidirectional runs, and page boundaries, then expose the selected policy.
+  including columns, bidirectional runs, and page boundaries. Prefer authored text order when
+  available and let callers select the policy.
 - Done when: both forms preserve their documented order on independent text fixtures and
   copying a selection retains its exact range across pages.
 - Related: std.gui.pdf.040, std.gui.pdf.042, std.gui.pdf.049

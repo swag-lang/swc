@@ -78,6 +78,18 @@ private func roundPrediction(samples, rounding, maxima: Simd.S16x8, shift: u32)-
     return cast #bit(Simd.U16x8, Math.max(Math.min(rounded, maxima), Simd.splat(0_s16)))
 }
 
+// A single-axis 8-bit filter has no preliminary shift and fits signed 16 bits.
+#[Swag.Inline]
+private func finishLumaAxis8!{Final: bool}(samples: Simd.S16x8)->Simd.S16x8
+{
+    if Final
+    {
+        return cast #bit(Simd.S16x8, roundPrediction(samples, Simd.splat(32_s16), Simd.splat(255_s16), 6))
+    }
+
+    return samples
+}
+
 #[Swag.Inline]
 private func roundPrediction(samples, rounding, maxima: Simd.S16x16, shift: u32)->Simd.U16x16
 {
@@ -233,6 +245,37 @@ private func filterChromaHorizontal8(source: [*] const u16, taps: ChromaTaps, sh
 }
 
 #[Swag.Inline]
+private func filterLumaHorizontalBlock8!{Final: bool}(reference: [*] const u16, referenceStride: u64, destination: [*] s16, destinationStride, width: u64, height, fraction: u32)
+{
+    let b0   = LumaByteWeights[fraction, 0]
+    let b1   = LumaByteWeights[fraction, 1]
+    let b2   = LumaByteWeights[fraction, 2]
+    let b3   = LumaByteWeights[fraction, 3]
+    let taps = lumaTaps(fraction)
+    var src  = reference
+    var dst  = destination
+    for height
+    {
+        var column = 0_u64
+        while column + 8 <= width
+        {
+            let samples = filterLumaHorizontalBytes8(src + column, b0, b1, b2, b3)
+            Simd.store(dst + column, finishLumaAxis8!{Final}(samples))
+            column += 8
+        }
+
+        if column + 4 <= width
+        {
+            let samples = filterLumaUnsigned4(src + column, 1, taps, 0)
+            storeLow4(dst + column, finishLumaAxis8!{Final}(samples))
+        }
+
+        src += referenceStride
+        dst += destinationStride
+    }
+}
+
+#[Swag.Inline]
 private func rowPairLow(first, second: Simd.S16x8)->Simd.S16x8 => cast #bit(Simd.S16x8, Simd.interleaveLow(cast #bit(Simd.U16x8, first), cast #bit(Simd.U16x8, second)))
 
 #[Swag.Inline]
@@ -249,7 +292,7 @@ private func rowPairBytes(first, second: [*] const u16)->Simd.U8x16
 // The rows are narrowed two at a time into the byte pairs one multiply-add sums, and an output
 // row shares three of its four pairs with the one two below it.
 #[Swag.NoInline]
-private func filterLumaParityBytes8(source: [*] const u16, stride: u64, out: [*] s16, outStride: u64, count: u32, pair0, pair1, pair2, pair3: Simd.S8x16)
+private func filterLumaParityBytes8!{Final: bool}(source: [*] const u16, stride: u64, out: [*] s16, outStride: u64, count: u32, pair0, pair1, pair2, pair3: Simd.S8x16)
 {
     var cursor = source
     var sink   = out
@@ -260,12 +303,43 @@ private func filterLumaParityBytes8(source: [*] const u16, stride: u64, out: [*]
     for count
     {
         let a3 = rowPairBytes(cursor, cursor + stride)
-        Simd.store(sink, Simd.mulAddPairs(a0, pair0) + Simd.mulAddPairs(a1, pair1) + Simd.mulAddPairs(a2, pair2) + Simd.mulAddPairs(a3, pair3))
+        let samples = Simd.mulAddPairs(a0, pair0) + Simd.mulAddPairs(a1, pair1) + Simd.mulAddPairs(a2, pair2) + Simd.mulAddPairs(a3, pair3)
+        Simd.store(sink, finishLumaAxis8!{Final}(samples))
         a0     = a1
         a1     = a2
         a2     = a3
         cursor += 2 * stride
         sink   += 2 * outStride
+    }
+}
+
+#[Swag.Inline]
+private func filterLumaVerticalBlock8!{Final: bool}(reference: [*] const u16, referenceStride: u64, destination: [*] s16, destinationStride, width: u64, height, fraction: u32)
+{
+    let b0     = LumaByteWeights[fraction, 0]
+    let b1     = LumaByteWeights[fraction, 1]
+    let b2     = LumaByteWeights[fraction, 2]
+    let b3     = LumaByteWeights[fraction, 3]
+    var column = 0_u64
+    while column + 8 <= width
+    {
+        filterLumaParityBytes8!{Final}(reference + column, referenceStride, destination + column, destinationStride, (height + 1) >> 1, b0, b1, b2, b3)
+        filterLumaParityBytes8!{Final}(reference + column + referenceStride, referenceStride, destination + column + destinationStride, destinationStride, height >> 1, b0, b1, b2, b3)
+        column += 8
+    }
+
+    if column + 4 <= width
+    {
+        let taps = lumaTaps(fraction)
+        var src  = reference + column
+        var dst  = destination + column
+        for height
+        {
+            let samples = filterLumaUnsigned4(src, referenceStride, taps, 0)
+            storeLow4(dst, finishLumaAxis8!{Final}(samples))
+            src += referenceStride
+            dst += destinationStride
+        }
     }
 }
 
@@ -508,20 +582,29 @@ impl Decoder
                 }
             }
 
-            // An unweighted prediction from one list at an integer sample position is already
-            // the final block. Routing it through the interpolation and combination buffers
-            // would copy every sample three times and shift it out and back for no change.
+            // An unweighted prediction from one list can write the final block at an integer
+            // position or after filtering one axis of an 8-bit luma block.
             if identityWeights and usesL0 != usesL1
             {
-                let list = usesL0 ? 0_u32 : 1_u32
-                let mvX  = cast(s32, motion.mv[list, 0])
-                let mvY  = cast(s32, motion.mv[list, 1])
-                if (mvX & motionMaskX) == 0 and (mvY & motionMaskY) == 0
+                let list  = usesL0 ? 0_u32 : 1_u32
+                let mvX   = cast(s32, motion.mv[list, 0])
+                let mvY   = cast(s32, motion.mv[list, 1])
+                let xFrac = cast(u32, (mvX & motionMaskX))
+                let yFrac = cast(u32, (mvY & motionMaskY))
+                if not xFrac and not yFrac
                 {
                     let reference = .refList.frames[list, cast(u32, motion.refIdx[list])]
                     if reference
                     {
                         .copyIntegerPrediction(reference, component, x + (mvX >> motionShiftX), y + (mvY >> motionShiftY), x, y, width, height)
+                        continue
+                    }
+                }
+                else if not component and sps.bitDepthLuma == 8 and (not xFrac or not yFrac) and (width & 3) == 0
+                {
+                    let reference = .refList.frames[list, cast(u32, motion.refIdx[list])]
+                    if reference and .tryPredictLumaAxis8(reference, x, y, width, height, mvX, mvY, xFrac, yFrac)
+                    {
                         continue
                     }
                 }
@@ -795,6 +878,30 @@ impl Decoder
         }
     }
 
+    #[Swag.NoInline]
+    private mtd tryPredictLumaAxis8(frame: *Frame, x, y: s32, width, height: u32, mvX, mvY: s32, xFrac, yFrac: u32)->bool
+    {
+        let reference = lumaPaddedWindow(frame, x + (mvX >> 2), y + (mvY >> 2), width, height)
+        if not reference
+        {
+            return false
+        }
+
+        let destination = cast([*] s16, .current!.lumaAtMutable(x, y))
+        let stride      = .current.strideLuma
+        let step        = cast(u64, width)
+        if xFrac
+        {
+            filterLumaHorizontalBlock8!{true}(reference + 3 * frame.strideLuma, frame.strideLuma, destination, stride, step, height, xFrac)
+        }
+        else
+        {
+            filterLumaVerticalBlock8!{true}(reference + 3, frame.strideLuma, destination, stride, step, height, yFrac)
+        }
+
+        return true
+    }
+
     // Interpolates one luma prediction block, clause 8.5.3.3.3.2.
     private mtd interpolateLuma(frame: *Frame, x, y: s32, width, height: u32, mvX, mvY: s16, list: u32)
     {
@@ -803,21 +910,32 @@ impl Decoder
         let xFrac = cast(u32, (cast(s32, mvX) & 3))
         let yFrac = cast(u32, (cast(s32, mvY) & 3))
 
-        let firstX = xInt - 3
-        let firstY = yInt - 3
+        let reference = lumaPaddedWindow(frame, xInt, yInt, width, height)
+        if reference
+        {
+            .interpolateLumaWindow(reference, frame.strideLuma, width, height, xFrac, yFrac, list)
+            return
+        }
 
-        // A complete reference already replicates its edge through the padding.
-        let pad = cast(s32, FramePadding)
+        .interpolateLumaGathered(frame, xInt, yInt, width, height, xFrac, yFrac, list)
+    }
+
+    // A complete reference already replicates its edge through the padding.
+    #[Swag.Inline]
+    private func lumaPaddedWindow(frame: *Frame, x, y: s32, width, height: u32)->maybe [*] const u16
+    {
+        let firstX = x - 3
+        let firstY = y - 3
+        let pad    = cast(s32, FramePadding)
         if firstX >= -pad and
            firstY >= -pad and
            firstX + cast(s32, width) + 7 <= cast(s32, frame.width) + pad and
            firstY + cast(s32, height) + 7 <= cast(s32, frame.height) + pad
         {
-            .interpolateLumaWindow(unwrap frame.lumaAt(firstX, firstY), frame.strideLuma, width, height, xFrac, yFrac, list)
-            return
+            return frame.lumaAt(firstX, firstY)
         }
 
-        .interpolateLumaGathered(frame, xInt, yInt, width, height, xFrac, yFrac, list)
+        return null
     }
 
     // The uncommon out-of-padding path owns the scratch window, so the direct
@@ -884,28 +1002,7 @@ impl Decoder
 
             if bitDepth == 8
             {
-                let b0 = LumaByteWeights[xFrac, 0]
-                let b1 = LumaByteWeights[xFrac, 1]
-                let b2 = LumaByteWeights[xFrac, 2]
-                let b3 = LumaByteWeights[xFrac, 3]
-                for height
-                {
-                    var column = 0_u64
-                    while column + 8 <= step
-                    {
-                        Simd.store(out + column, filterLumaHorizontalBytes8(source + column, b0, b1, b2, b3))
-                        column += 8
-                    }
-
-                    if column + 4 <= step
-                    {
-                        storeLow4(out + column, filterLumaUnsigned4(source + column, 1, lumaTapsX, shift1))
-                        column += 4
-                    }
-
-                    source += referenceStride
-                    out    += step
-                }
+                filterLumaHorizontalBlock8!{false}(source, referenceStride, out, step, step, height, xFrac)
             }
             else
             {
@@ -942,29 +1039,7 @@ impl Decoder
 
             if bitDepth == 8
             {
-                let b0     = LumaByteWeights[yFrac, 0]
-                let b1     = LumaByteWeights[yFrac, 1]
-                let b2     = LumaByteWeights[yFrac, 2]
-                let b3     = LumaByteWeights[yFrac, 3]
-                var column = 0_u64
-                while column + 8 <= step
-                {
-                    filterLumaParityBytes8(source + column, referenceStride, out + column, step, (height + 1) >> 1, b0, b1, b2, b3)
-                    filterLumaParityBytes8(source + column + referenceStride, referenceStride, out + column + step, step, height >> 1, b0, b1, b2, b3)
-                    column += 8
-                }
-
-                if column + 4 <= step
-                {
-                    source += column
-                    out    += column
-                    for height
-                    {
-                        storeLow4(out, filterLumaUnsigned4(source, referenceStride, lumaTapsY, shift1))
-                        source += referenceStride
-                        out    += step
-                    }
-                }
+                filterLumaVerticalBlock8!{false}(source, referenceStride, out, step, step, height, yFrac)
 
                 return
             }

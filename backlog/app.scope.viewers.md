@@ -451,7 +451,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | Comic book | `.cbz` | natural-order single image pages, page jump, ComicInfo reading-direction default and revision-checked resume | spreads, continuous scroll and bookmarks | [app.scope.comic.001](app.scope.comic.md), [app.scope.comic.002](app.scope.comic.md) |
 | RTF | `.rtf` | formatted prose, inline PNG/JPEG pictures, simple tables and named omissions | richer fidelity and encoding coverage | [app.scope.rtf.001](app.scope.rtf.md) |
 | Mail | `.eml` `.msg` | printable mail as text; generic binary fallback for MSG | MIME body and attachment qualification | [app.scope.viewers.022](app.scope.viewers.md) |
-| Notebook | `.ipynb` | ordered Markdown/code cells, plain text outputs/errors, bounded saved PNG/JPEG images, heading outline | cell search, metadata, saved tables and cell-local attachments | [app.scope.notebook.001](app.scope.notebook.md), [app.scope.notebook.003](app.scope.notebook.md) |
+| Notebook | `.ipynb` | ordered Markdown/code cells, plain text outputs/errors, bounded saved PNG/JPEG images and flat tables, heading outline | cell search, metadata, complex saved tables and cell-local attachments | [app.scope.notebook.001](app.scope.notebook.md), [app.scope.notebook.003](app.scope.notebook.md) |
 | reStructuredText, AsciiDoc | `.rst` `.adoc` | text | — | — |
 
 #### Images

@@ -268,6 +268,7 @@ struct MediaInfoRow
     number: String     // Number of a track.
     group:  bool       // Whether the row opens a section.
     figure: bool       // Whether the reading is one of the figures heading the sheet.
+    copyValue: String  // Exact value for a selectable reading.
 }
 
 impl MediaInfoRow
@@ -448,7 +449,7 @@ func trackText(number: u64)->String => Format.toString(g_MediaInfoStrings.track,
 
 // Owns values independently of the decoded pixels, file mapping, and language table.
 private const IccProfileLimit = 1024_u64 * 1024
-private const XmpPacketLimit  = 1024_u64 * 1024
+const XmpPacketLimit          = 1024_u64 * 1024
 
 private struct XmpBinding
 {
@@ -461,6 +462,28 @@ private struct XmpField
 {
     name:  String
     value: String
+}
+
+// Gives XMP timestamps natural wrap points while leaving the source value available to copy.
+private func xmpDisplayValue(label, value: string)->String
+{
+    let colon    = Utf8.lastIndexOf(label, ":")
+    let property = colon == Swag.U64.Max ? label[4 to] : label[colon + 1 to]
+    let isDate   = property == "CreateDate" or property == "ModifyDate" or property == "MetadataDate"
+    if not isDate or value.count < 16 or value[4] != '-' or value[7] != '-' or value[10] != 'T'
+    {
+        return String.from(value)
+    }
+
+    let date   = value[until 10]
+    let time   = value[11 to]
+    let offset = Math.min(Utf8.indexOf(time, "+"), Utf8.indexOf(time, "-"))
+    if offset != Swag.U64.Max
+    {
+        return Format.toString("% % %", date, time[until offset], time[offset to])
+    }
+
+    return Format.toString("% %", date, time)
 }
 
 private func xmpQNameParts(name: string, prefix: *String, local: *String)->bool
@@ -528,7 +551,7 @@ private func xmpProperty(name: string, bindings: [..] const XmpBinding, attribut
     }
 
     if uri == "http://ns.adobe.com/xap/1.0/" and
-       (local == "CreateDate" or local == "ModifyDate" or local == "CreatorTool")
+       (local == "CreateDate" or local == "ModifyDate" or local == "MetadataDate" or local == "CreatorTool")
     {
         return Format.toString("XMP %", name)
     }
@@ -1196,12 +1219,43 @@ impl MediaInfoData
     }
 
     // Appends a row whose name the format owns, shown as written.
-    mtd addText(name, value: string)
+    mtd addText(name, value: string, copyValue: string = "")
     {
         var row: MediaInfoRow
-        row.name  = name
-        row.value = value
+        row.name      = name
+        row.value     = value
+        row.copyValue = copyValue
         .rows.add(#move row)
+    }
+
+    // Adds source-qualified descriptive readings from an XMP packet.
+    // Copyable readings retain the source value and wrap timestamps for display.
+    mtd addXmpPacket(bytes: [..] const u8, copyValues = false)
+    {
+        var fields:  Array!{XmpField}
+        var problem: String
+        if not readXmp(bytes, ref fields, ref problem)
+        {
+            .add(.Unavailable, Format.toString(g_MediaInfoStrings.xmpPacketError, problem))
+            return
+        }
+
+        if not fields.count
+        {
+            .addText(g_MediaInfoStrings.xmpPacket, g_MediaInfoStrings.xmpNoFields)
+        }
+
+        for ref field in fields
+        {
+            if copyValues
+            {
+                .addText(field.name, xmpDisplayValue(field.name, field.value), copyValue: field.value)
+            }
+            else
+            {
+                .addText(field.name, field.value)
+            }
+        }
     }
 
     // Appends decoded Exif properties, PNG text, or a size description for opaque records.
@@ -1284,25 +1338,7 @@ impl MediaInfoData
             let jpegXmp = record.signature == 1 and cast(string, record.tag.toSlice()) == "http://ns.adobe.com/xap/1.0/"
             if record.isTag("XMP") or jpegXmp
             {
-                var fields:  Array!{XmpField}
-                var problem: String
-                if readXmp(record.toSlice(), ref fields, ref problem)
-                {
-                    for ref field in fields
-                    {
-                        .addText(field.name, field.value)
-                    }
-
-                    if not fields.count
-                    {
-                        .addText(g_MediaInfoStrings.xmpPacket, g_MediaInfoStrings.xmpNoFields)
-                    }
-                }
-                else
-                {
-                    .add(.Unavailable, Format.toString(g_MediaInfoStrings.xmpPacketError, problem))
-                }
-
+                .addXmpPacket(record.toSlice())
                 continue
             }
 
@@ -1387,7 +1423,7 @@ impl MediaInfoData
             case row.field == .Unavailable: sheet.addNote(row.value.isEmpty() ? row.label() : row.value.toString())
             case row.field == .Track:       sheet.addTrack(row.number, row.name, row.value)
             case row.value.isEmpty():       sheet.addText(row.label())
-            default: sheet.addReading(row.label(), row.value, mono: row.isMeasure())
+            default: sheet.addReading(row.label(), row.value, mono: row.isMeasure(), copyValue: row.copyValue)
             }
         }
     }

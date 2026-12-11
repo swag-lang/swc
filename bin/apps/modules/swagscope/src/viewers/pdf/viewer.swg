@@ -70,6 +70,7 @@ struct ViewerContent
     reader:       Pdf.Reader
     page:         Pdf.Page
     facts:        DocumentFacts
+    xmp:          MediaInfoData
     outline:      Array!{Pdf.OutlineEntry}
     labels:       Array!{String}     // Page labels the document gives, or empty when it gives none.
     fileIdentity: String
@@ -333,6 +334,17 @@ private func loadViewerContent(fileName: string, progress: *PdfLoadingProgress)-
         .author    = String.from(Latin1.trim(metadata.author.toString()))
     }
 
+    var xmpOutcome: Swag.Error
+    let packet = catch result.reader.loadXmpPacket(maxBytes: XmpPacketLimit) into xmpOutcome orelse {}
+    if xmpOutcome.value()
+    {
+        result.xmp.add(.Unavailable, Format.toString(mediaInfoStrings().xmpPacketError, Viewer.failureText(xmpOutcome.value())))
+    }
+    else if packet.count
+    {
+        result.xmp.addXmpPacket(packet.toSlice(), copyValues: true)
+    }
+
     return result
 }
 
@@ -390,6 +402,7 @@ struct Panel
     using wnd:        Wnd
     details:          String
     facts:            DocumentFacts
+    xmp:              MediaInfoData
     services:         Viewer.HostServices
     load:             Viewer.BackgroundLoad!{ViewerContent}
     loadingProgress:  PdfLoadingProgress
@@ -512,6 +525,7 @@ private impl IWnd for Panel
 
         .fileIdentity = #move content.fileIdentity
         .facts        = #move content.facts
+        .xmp          = #move content.xmp
         .details      = detailsText(ref .facts)
         .applyLayout()
         .refreshNavigation()
@@ -1418,6 +1432,11 @@ impl Panel
         }
 
         data.describe(sheet)
+        if .xmp.rows.count
+        {
+            sheet.addSection(texts().ui_XmpProperties)
+            .xmp.describe(sheet)
+        }
     }
 }
 

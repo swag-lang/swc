@@ -2088,10 +2088,10 @@ impl PdfParser
     //
     // With `stopAtImageCodec`, a trailing image codec is left untouched and its input
     // bytes are returned, which is what imageCodec names.
-    mtd decodeStream(nodeId: u32, stopAtImageCodec = false, outputHint = 0_u64)->Array!{u8} fail
+    mtd decodeStream(nodeId: u32, stopAtImageCodec = false, outputHint = 0_u64, maxOutputSize = Swag.U64.Max)->Array!{u8} fail
     {
         var result: #returntype
-        let input = try .decodeStreamView(nodeId, ref result, stopAtImageCodec, outputHint)
+        let input = try .decodeStreamView(nodeId, ref result, stopAtImageCodec, outputHint, maxOutputSize: maxOutputSize)
         if not result.count
         {
             result.add(input)
@@ -2188,7 +2188,8 @@ impl PdfParser
 
     // Returns a slice of the input or the caller's decoded buffer. The buffer stays
     // empty when the payload can be borrowed from the document or active inline image.
-    mtd decodeStreamView(nodeId: u32, owned: *Array!{u8}, stopAtImageCodec = false, outputHint = 0_u64, outputRows = 0_u64)->[..] const u8 fail
+    // A finite byte limit uses only raw or single-filter Flate streams.
+    mtd decodeStreamView(nodeId: u32, owned: *Array!{u8}, stopAtImageCodec = false, outputHint = 0_u64, outputRows = 0_u64, maxOutputSize = Swag.U64.Max)->[..] const u8 fail
     {
         let id = .resolve(nodeId)
         if id == InvalidNode or .nodes[id].kind != .Dictionary
@@ -2207,6 +2208,19 @@ impl PdfParser
         // The initial payload lives with the document or active inline image.
         owned.clear()
         var input = .nodes[id].stream
+        if maxOutputSize != Swag.U64.Max
+        {
+            if input.count > maxOutputSize
+            {
+                fail OverflowError{"PDF stream exceeds the configured byte limit"}
+            }
+
+            if chain.count > 1 or (chain.count == 1 and chain.first != .Flate)
+            {
+                fail UnsupportedFormatError{"Bounded PDF stream inspection supports raw and Flate data"}
+            }
+        }
+
         if .isEncrypted and
            .nodes[id].hasObjectNumber and
            .name(.dict(id, "Type")) != "XRef" and
@@ -2242,7 +2256,7 @@ impl PdfParser
                 }
 
                 var zlib: Compress.ZLib
-                decoded = #move try zlib.decompress(input, hintSize: reserve)
+                decoded = #move try zlib.decompress(input, hintSize: Math.min(reserve, maxOutputSize), maxOutputSize: maxOutputSize)
                 if predictor > 1
                 {
                     try .applyPredictor(ref decoded, parameters)

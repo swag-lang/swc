@@ -1013,7 +1013,7 @@ private impl Reader
 // Draw pages adapt to the same fitted canvas and text-reading controls as Impress and PowerPoint.
 func loadGraphics(fileName, invalid, tooLarge, encrypted: string, textPreview = false)->Pptx.Presentation fail
 {
-    if textPreview and (Swag.isCancelled() or (try File.info(fileName)).size > Pptx.ThumbnailPackageLimit)
+    if Swag.isCancelled() or (textPreview and (try File.info(fileName)).size > Pptx.ThumbnailPackageLimit)
     {
         return {}
     }
@@ -1055,7 +1055,7 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
     var pageGeometryLimited = false
     while true
     {
-        if textPreview and Swag.isCancelled()
+        if Swag.isCancelled()
         {
             return {}
         }
@@ -1207,15 +1207,15 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
 // Flat OpenDocument Graphics stores its page tree and styles in one bounded XML document.
 func loadFlatGraphics(fileName, invalid, tooLarge: string, textPreview = false)->Pptx.Presentation fail
 {
+    if Swag.isCancelled()
+    {
+        return {}
+    }
+
     const FlatLimit = 16 * 1024 * 1024_u64
     var content: String
     if textPreview
     {
-        if Swag.isCancelled()
-        {
-            return {}
-        }
-
         var stream = try File.openRead(fileName)
         let size   = try stream.size()
         if size > Pptx.ThumbnailXmlLimit
@@ -1285,7 +1285,7 @@ func load(fileName: string)->Pptx.Presentation fail
 
 func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fail
 {
-    if textPreview and (Swag.isCancelled() or (try File.info(fileName)).size > Pptx.ThumbnailPackageLimit)
+    if Swag.isCancelled() or (textPreview and (try File.info(fileName)).size > Pptx.ThumbnailPackageLimit)
     {
         return {}
     }
@@ -1318,7 +1318,7 @@ func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fa
     var pageStyle:  String
     while true
     {
-        if textPreview and Swag.isCancelled()
+        if Swag.isCancelled()
         {
             return {}
         }

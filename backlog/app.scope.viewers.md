@@ -88,7 +88,9 @@ are separate product capabilities.
   measures resource extraction in uncompressed bytes against the package total. Closing or
   replacing the reader cancels between resources and retires its temporary folder. Comics
   distinguish archive indexing from first-page decoding and retire cancelled opening work. Page
-  turns after opening use the normal reader surface.
+  turns after opening use the normal reader surface. PPTX, ODP, ODG and FODG report package
+  indexing while the opening worker runs and check cancellation before scanning and between
+  pages. Replacing the reader retires the old opening work without publishing a deck or error.
 - Next: adopt progress for other long viewer operations and define shared cancellation actions,
   partial-publication rules and terminal statuses for parsing, analysis and rendering.
 - Done when: opening and analysis operations remain interruptible, replacement files retire old

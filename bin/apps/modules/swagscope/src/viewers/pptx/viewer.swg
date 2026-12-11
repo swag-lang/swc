@@ -479,6 +479,13 @@ func createPresentationViewer(host: Viewer.Host, loader: func(string)->Presentat
 
         return deck
     }
+
     view.load.start(readPresentation, view)
-    host.setLifecycle(Viewer.loadLifecycle(view))
+    var lifecycle = Viewer.loadLifecycle(view)
+    lifecycle.readLoadingProgress = func|view|()->Viewer.LoadingProgress
+    {
+        return view.load.isPending() ? Viewer.LoadingProgress{phase: .IndexingDocument} : Viewer.LoadingProgress{}
+    }
+
+    host.setLifecycle(lifecycle)
 }

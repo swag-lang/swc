@@ -11,12 +11,13 @@ private struct Inline
 // Slide text uses viewport-relative type so authored sizes scale with the fitted canvas.
 struct Text
 {
-    html:    String
-    plain:   String
-    limited: bool
+    html:          String
+    plain:         String
+    hasPageNumber: bool
+    limited:       bool
 }
 
-func readText(source: string, styles: *const Odf.StyleCatalog, base: Docx.RunFormat, width: f32, readerStyle = false, automaticColor: string = "000000")->Text fail
+func readText(source: string, styles: *const Odf.StyleCatalog, base: Docx.RunFormat, width: f32, readerStyle = false, automaticColor: string = "000000", slideNumber = 0_u64, decimalNumbering = true)->Text fail
 {
     var result: Text
     var scan        = Package.Scanner.create(source)
@@ -124,6 +125,20 @@ func readText(source: string, styles: *const Odf.StyleCatalog, base: Docx.RunFor
                     else if token.isElement("tab")
                     {
                         text += "\t"
+                    }
+                    else if slideNumber and token.isElement("page-number")
+                    {
+                        result.hasPageNumber = true
+                        let fixed  = token.attribute("fixed") orelse "false"
+                        let format = token.attribute("num-format") orelse (decimalNumbering ? "1" : "")
+                        if (fixed == "false" or fixed == "0") and
+                           format == "1" and
+                           (token.attribute("select-page") orelse "current") == "current" and
+                           (token.attribute("page-adjust") orelse "0") == "0"
+                        {
+                            text += Format.toString("%", slideNumber)
+                            skip = depth
+                        }
                     }
                     else if token.isElement("s")
                     {

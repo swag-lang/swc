@@ -133,6 +133,7 @@ struct Paint
     textAlign:      String
     showMaster:     Docx.FormatSwitch
     showBackground: Docx.FormatSwitch
+    showPageNumber: Docx.FormatSwitch
     fillEnabled:    Docx.FormatSwitch
     fillBitmap:     bool
     bitmap:         BitmapFill
@@ -189,6 +190,11 @@ private impl Paint
         if other.showBackground != .Inherit
         {
             .showBackground = other.showBackground
+        }
+
+        if other.showPageNumber != .Inherit
+        {
+            .showPageNumber = other.showPageNumber
         }
 
         if other.fillEnabled != .Inherit
@@ -371,6 +377,14 @@ private impl Paint
             .showBackground = value == "false" ? .Off : .On
         }
 
+        if drawingPage
+        {
+            if let value = token.attribute("display-page-number")
+            {
+                .showPageNumber = value == "true" or value == "1" ? .On : .Off
+            }
+        }
+
         if let value = token.attribute("fill")
         {
             if value == "none"
@@ -517,13 +531,19 @@ struct Layer
     limited: bool
 }
 
+struct PageLayout
+{
+    size: Math.Point
+    decimalNumbering: bool
+}
+
 struct Styles
 {
     typography: Odf.StyleCatalog
     paints:     Array!{Named}
     index:      HashTable!{String, u64}
     defaults:   HashTable!{String, Paint}
-    layouts:    HashTable!{String, Math.Point}
+    layouts:    HashTable!{String, PageLayout}
     masters:    HashTable!{String, Master}
     layers:     HashTable!{String, Layer}
     bitmaps:    HashTable!{String, String}
@@ -649,14 +669,15 @@ impl Styles
                         fail Errors.InvalidFormatError{texts().err_Invalid}
                     }
 
-                    let size = Math.Point{cast(f32, width.value * 4 / 3), cast(f32, height.value * 4 / 3)}
+                    let size     = Math.Point{cast(f32, width.value * 4 / 3), cast(f32, height.value * 4 / 3)}
+                    let geometry = PageLayout{size, (token.attribute("num-format") orelse "1") == "1"}
                     if let entry = .layouts.tryFind(layout)
                     {
-                        entry.value = size
+                        entry.value = geometry
                     }
                     else
                     {
-                        .layouts.add(layout, size)
+                        .layouts.add(layout, geometry)
                     }
                 }
 

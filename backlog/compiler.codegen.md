@@ -48,9 +48,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   their bodies and new helpers fall from 48.352 to 19.902 s and from 35.192 to 15.878 s,
   respectively. Jobs exceeding one tenth of module time fall from sixteen to nine.
   Both runs use the same four-CPU quota and have no new memory limit events.
-- Next: reduce the seven remaining `RenderCpu.drawTextureSpan` jobs above one tenth of Pixel
-  module time, then measure OpenEXR `Part.decode` (8.478 s) and DNG `reconstructRgbRow`
-  (8.189 s including both slices) under the same trace.
+- Evidence: a static row-filter guard retains the shared sampling path only for rectangles
+  and simple triangles. Release JIT and native tests preserve all 73 checked surfaces across
+  the two clients. Across the tested bodies, callers of `filterTextureRow` fall from 37 to 12,
+  calls from 74 to 24, and cumulative body size from 480,656 to 350,278 bytes. The 16-worker
+  Pixel trace remains to be measured.
+- Next: profile the row-filter guard in the 16-worker Pixel trace, then measure OpenEXR
+  `Part.decode` and DNG `reconstructRgbRow` under the same trace.
 - Done when: at 16 workers no individual `bin/std` code-generation job takes more than a tenth
   of its module wall time, and the affected codec fixtures show no measurable slowdown.
 - Related: compiler.build.069

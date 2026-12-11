@@ -241,9 +241,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   full Pixel caller passes repeated Linux Release runs. The restored loop and explicit updates
   each pass both focused Windows Release tests under Wine. The restored code emits all nine
   updates and uses separate input and result storage at the call.
-- Next: replay the full Pixel fixture with the compiler and loop from `f837f59a14`, before
-  the explicit updates were introduced. If it fails, follow the first changed coefficient to
-  its defining instruction and reduce the caller pressure to a native compiler regression.
+- Evidence: the Windows Release compiler builds from `f837f59a14`. Its archived Pixel test
+  workspace stops at an `s32` to `u32` conversion diagnostic in the PNG unit before running
+  the original matrix fixture. The old compiler's matrix behavior remains unverified.
+- Next: narrow the historical fixture's dependencies enough to test the original caller.
+  Track the first differing coefficient if the original result recurs.
 - Done when: a minimal compiler test reproduces and a backend fix passes, or the original
   failure has a source-level or historical explanation and this entry is removed.
 

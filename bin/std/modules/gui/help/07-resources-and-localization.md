@@ -83,7 +83,10 @@ var g_AppStrings: AppStrings
 
 A language file is one `key value` line per overridden field, resolved as the
 resource `lang/<tag>/<file>.tweak`. A key the file omits keeps its reference
-value, so a translation only carries what it changes.
+value, so a translation only carries what it changes. It is the same tweak text
+as a theme sheet, read by [[Core.File.TweakFile]]: a `string` value is the rest
+of the line as written, `#` included, and a value written between `"` keeps its
+leading blanks and decodes `\t` and `\n`.
 [[Gui.Application.setLanguage]] retargets every registered table and sends a
 `LanguageChanged` notification through every surface; command-driven controls
 pick the new wording up on their next update. Bind a label to a string-table

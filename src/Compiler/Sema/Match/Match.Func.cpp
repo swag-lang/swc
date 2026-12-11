@@ -1338,6 +1338,8 @@ namespace
         CastRequest castRequest(CastKind::Parameter);
         castRequest.flags        = castFlags | CastFlagsE::AllowCopyToMoveRef;
         castRequest.errorNodeRef = argValueRef;
+        if (isFreshTemporaryArgument(sema, argRef))
+            castRequest.flags.add(CastFlagsE::FreshTemporary);
         // Overload probing only needs the allow/deny + rank decision; the selected overload
         // re-runs the real cast (with folding) in applyParameterCasts. Skip throwaway
         // fold-result materialization (whole-value lowering, aggregate/array fold interning).
@@ -2716,6 +2718,8 @@ namespace
                 continue;
 
             CastFlags flags = CastFlagsE::AllowCopyToMoveRef;
+            if (isFreshTemporaryArgument(sema, argRef))
+                flags.add(CastFlagsE::FreshTemporary);
             if (castTypeRef == paramTypeRef &&
                 (allowsImplicitAddressBinding(selectedFn, i, appliedUfcsArg) || bindsExplicitMeAddress(sema, selectedFn, i, appliedUfcsArg)))
                 flags.add(CastFlagsE::UfcsArgument);

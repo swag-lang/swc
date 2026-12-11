@@ -176,9 +176,16 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: the x64 encoder uses fixed ZMM registers inside feature-gated carryless and
   weighted-byte kernels. Those intrinsics read and write memory buffers. Typed `#simd`
   values, Micro operands and register allocation still stop at 32 bytes.
-- Next: define the typed representation and feature boundary for a 64-byte vector and its
-  predicate mask. Extend Micro operand widths, register allocation and the calling convention
-  before exposing arithmetic or masked memory operations on those values.
+- Evidence: a two-object AVX-512 oracle passes on ELF and Windows PE under Wine with nine
+  vector arguments, all 65,536 dword masks and accesses at both guard-page edges. Foreign
+  conventions disagree on wide results. Swag can specify its own indirect value convention and
+  pass predicates as ordinary integers across calls.
+- Evidence: for CRC-32 inputs of 1,024–2,047 bytes, the existing resident fold now keeps the
+  four ZMM states across each run. Its loop goes from 37 to 15 instructions per 256-byte group.
+  The measured sizes take 8–18% less median CPU time and 1,088 paired checksums match.
+- Next: prototype a gated dword masked load and store across Swag modules. Start with indirect
+  64-byte storage using the current language alignment, and qualify loads, spills and masks
+  before exposing a typed feature or selecting a foreign convention.
 - Done when: arithmetic, comparison, masked load/store, calls, spills, constants, reflection,
   and cross-module use work behind feature gating, with the x86-64-v3 baseline selected on
   supported machines that lack the optional feature.

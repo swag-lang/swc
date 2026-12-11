@@ -58,3 +58,20 @@ taken.
 Licenses: [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
 and [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). Each model's
 `metadata.json` and `LICENSE.md` in the source repository state the same terms.
+
+## Khronos meshopt sample model
+
+`gltf/khronos/meshopt-cube-test.gltf`, `bin/khronos/meshopt-cube-test.bin` and
+`bin/khronos/meshopt-cube-test-fallback.bin` are the unmodified `glTF` variant of
+`Models/MeshoptCubeTest` from the same repository and commit, renamed to the fixture naming: the
+document still names its buffers `MeshoptCubeTest.bin` and `MeshoptCubeTestFallback.bin` and its
+images `col0.png` to `col3.png`, which are not included. `cases/functional/meshopt.swg` reads the
+buffer views of the document and decodes each `KHR_meshopt_compression` view of the first buffer
+against the uncompressed copy in the fallback buffer. The model covers both attribute bitstream
+versions, the triangle and index codecs at both index sizes, and every filter.
+
+| File | Author, owner | License | SHA-256 |
+| --- | --- | --- | --- |
+| `gltf/khronos/meshopt-cube-test.gltf` | Arseny Kapoulkine | CC0 1.0 | `8721150e3409425acf83aa21986e55880360ab084c17e96409c25fac53477f72` |
+| `bin/khronos/meshopt-cube-test.bin` | Arseny Kapoulkine | CC0 1.0 | `6578c1d82c5cc2b228e9513e37f348ca89cdb24b5985aa0567efef8d3c014360` |
+| `bin/khronos/meshopt-cube-test-fallback.bin` | Arseny Kapoulkine | CC0 1.0 | `8d3d779653780e85a75eda988110ab235ea85cd3d174361ffb318c6b657dee07` |

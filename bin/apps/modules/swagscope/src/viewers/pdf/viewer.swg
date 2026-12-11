@@ -382,7 +382,7 @@ struct Panel
     services:         Viewer.HostServices
     load:             Viewer.BackgroundLoad!{ViewerContent}
     loadingProgress:  PdfLoadingProgress
-    failureReason:    String
+    failure:          Viewer.FailureDiagnostic
     outline:          maybe *DocumentOutline
     bookmarks:        Array!{Pdf.OutlineEntry}
     pageLabels:       Array!{String}     // Labels the document gives its pages, one per page, or empty.
@@ -486,10 +486,10 @@ private impl IWnd for Panel
         }
 
         var content: ViewerContent
-        .failureReason = .load.finish(ref content)
-        if not .failureReason.isEmpty()
+        .failure = .load.finishDiagnostic(ref content)
+        if .failure.kind != .None
         {
-            .services.failed(me, .failureReason)
+            .services.failed(me, ref .failure)
             return
         }
 

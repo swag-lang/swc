@@ -451,6 +451,16 @@ impl TimelineBar
         }
     }
 
+    mtd forgetPrivateCapture()
+    {
+        .stop(materialize: false)
+        .disposeAudio()
+        .silentPath.clear()
+        .clearThumbnails()
+        .decoder.forgetPrivateFrames()
+        .viewCapture = null
+    }
+
     // Disposes the six visible thumbnails and their independent decoder.
     private mtd clearThumbnails()
     {
@@ -475,6 +485,11 @@ impl TimelineBar
     // disturb the canvas playhead, and cached textures survive paints until the range changes.
     private mtd prepareThumbnails(capture: *Capture)
     {
+        if capture.isPrivate()
+        {
+            return
+        }
+
         let span = .visibleDuration()
         if .thumbsReady and .thumbStart == .viewStart and .thumbSpan == span
         {
@@ -576,7 +591,7 @@ impl TimelineBar
             return
         }
 
-        let path = Capture.mediaPathOf(capture.file, .Video)
+        let path = capture.mediaFile()
         if .audioReader and not Path.equals(.audioPath, path)
         {
             .disposeAudio()

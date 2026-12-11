@@ -689,28 +689,6 @@ impl ViewerWorkspace
         return rect
     }
 
-    mtd paintDropHighlight(painter: *Painter, scene: *const ViewerScene)
-    {
-        let index = .dropView
-        if index == Swag.U64.Max
-        {
-            return
-        }
-
-        let metrics = .themeMetrics()
-        let view    = scene.viewInCell(index)
-        var rect    = view == Swag.U64.Max ? .gridCellRect(scene, index) : .dropRect(scene, view)
-        rect.inflate(-metrics.wnd_CaptionButtonMargin)
-        if rect.width <= 0 or rect.height <= 0
-        {
-            return
-        }
-
-        var pen = Pen.createDash(.Dash, .themeColors().arc, metrics.focusRing_Size)
-        pen.borderPos = .Inside
-        painter.drawRoundRect(rect, metrics.corner_Control, metrics.corner_Control, pen)
-    }
-
     // Reports whether `document` is the cell the keyboard works in, which a grid marks in Arc:
     // a rule along the cell's own top edge and its name in the reading line.
     mtd marksActiveCell(document: *ViewerWindow)->bool
@@ -815,7 +793,6 @@ impl ViewerWorkspace
             }
         }
 
-        .paintDropHighlight(painter, scene)
     }
 }
 
@@ -1082,13 +1059,8 @@ impl ViewerWorkspace
 
     mtd clearDropHighlight()
     {
-        if .dropView != Swag.U64.Max
-        {
-            .dropView = Swag.U64.Max
-            .invalidate()
-            .refreshComparison()
-        }
-
+        .dropView = Swag.U64.Max
+        .dropHighlight?.hide()
         .primary.dropHighlight.hide()
     }
 
@@ -1183,16 +1155,23 @@ impl ViewerWorkspace
         }
         else if index == Swag.U64.Max
         {
-            .clearDropHighlight()
-            if not scene
+            .dropView = Swag.U64.Max
+            if onTabs
             {
-                .primary.dropHighlight.showTarget(false)
+                .dropHighlight?.showTargetIn(.tabs.position)
+            }
+            else
+            {
+                .dropHighlight?.showTarget(false)
             }
         }
-        else if .dropView != index
+        else
         {
             .dropView = index
-            .invalidate()
+            let targetScene = unwrap scene
+            let view        = targetScene.viewInCell(index)
+            let rect        = view == Swag.U64.Max ? .gridCellRect(targetScene, index) : .dropRect(targetScene, view)
+            .dropHighlight?.showTargetIn(rect)
         }
 
         evt.effect = effect

@@ -345,7 +345,7 @@ impl Capture
 
     mtd save() fail
     {
-        if not .changed
+        if not .changed or .isPrivate()
         {
             return
         }
@@ -365,6 +365,11 @@ impl Capture
     // file, so editing never waits on compression or disk.
     mtd scheduleSave() fail
     {
+        if .isPrivate()
+        {
+            return
+        }
+
         Swag.assert(not g_CaptureSaves.pending)
         let job = try .snapshotSave()
         g_CaptureSaves.adopt(job)

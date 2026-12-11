@@ -61,6 +61,20 @@ impl ViewerWindow
             return
         }
 
+        if view is Viewers.Xlsx.Panel as workbook where workbook.grid and
+                                                        workbook.grid.sheet and
+                                                        not workbook.grid.sheet.chartSheet
+        {
+            var pages = #move catch Viewers.Xlsx.PrintPages.capture(unwrap workbook.grid) as e
+            {
+                MessageDlg.error(owner, Gui.strings().print_InvalidPage, e)
+                return
+            }
+
+            PrintDlg.printPages(owner, ref pages, name, path)
+            return
+        }
+
         if view is Viewers.Picture.Panel as picture
         {
             let display = picture.imageView

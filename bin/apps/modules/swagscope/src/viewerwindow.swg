@@ -48,6 +48,11 @@ func viewerWindowFor(view: *Wnd)->*ViewerWindow => unwrap maybeViewerWindowFor(v
 // Replaces a viewer that failed after creation with the standard error surface.
 func reportViewerFailure(view: *Wnd, reason: string) { viewerWindowFor(view).replaceFailedViewer(view, reason) }
 
+private func reportViewerFailureDiagnostic(view: *Wnd, diagnostic: *const Viewer.FailureDiagnostic)
+{
+    viewerWindowFor(view).replaceFailedViewer(view, diagnostic.text(), diagnostic)
+}
+
 // The main window of Swag Scope: the document and nothing else on screen.
 //
 // Everything the window can do is an entry of its lens, which `Ctrl Space` opens; what
@@ -424,6 +429,7 @@ func viewerHostServices()->Viewer.HostServices
     with var result: #returntype
     {
         .reportFailure            = ref reportViewerFailure
+        .reportFailureDiagnostic  = ref reportViewerFailureDiagnostic
         .reportDetails            = ref reportViewerDetails
         .reportInformationChanged = ref reportViewerInformationChanged
         .reportChromeChanged      = ref reportViewerChromeChanged
@@ -482,14 +488,13 @@ impl IWnd for ViewerWindow
         }
 
         let fileName = evt.data.singleFile()
-        if not fileName
+        let effect   = pickDropEffect(evt.allowed & (DropEffect.Copy | DropEffect.Link), evt.modifiers)
+        if not fileName or effect == .None
         {
             .dropHighlight.hide()
             evt.accepted = false
             return
         }
-
-        .dropHighlight.showTarget(not .home.isLocallyVisible())
 
         // The system holds the whole drag — the source window's own loop included — until this
         // returns, so a drop only records the file. Reading a header, building a viewer and
@@ -500,8 +505,12 @@ impl IWnd for ViewerWindow
             .dropHighlight.hide()
             .queueFile(fileName)
         }
+        else
+        {
+            .dropHighlight.showTarget(not .home.isLocallyVisible())
+        }
 
-        evt.effect = pickDropEffect(evt.allowed & (DropEffect.Copy | DropEffect.Link), evt.modifiers)
+        evt.effect = effect
     }
 
     mtd impl onKeyEvent(evt: *KeyEvent)

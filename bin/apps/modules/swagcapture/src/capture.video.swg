@@ -64,7 +64,7 @@ impl Capture
             fail InvalidFormatError{"the capture has no video to export"}
         }
 
-        let source     = mediaPathOf(.file, .Video)
+        let source     = .mediaFile()
         let targetPath = try Path.absolute(path)
         let sourcePath = try Path.absolute(source)
         if Path.equals(targetPath, sourcePath)

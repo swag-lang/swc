@@ -230,7 +230,7 @@ func reportElfImage(image: *BinaryImage, report: *Report)
     let sections = readElfSections(image, shoff, shentsz, shnum, shstrndx, is64)
     reportElfSections(image, report, sections.toSlice(), shoff, shentsz, is64)
     reportElfDynamic(image, report, sections.toSlice(), is64)
-    reportElfNotes(image, report, sections.toSlice())
+    reportElfNotes(image, report, sections.toSlice(), machine, is64)
 
     let counted = countText(shnum, texts.word_Section, texts.word_Sections)
     report.formatName = is64 ? "ELF64" : "ELF32"
@@ -412,14 +412,16 @@ private func reportElfDynamic(image: *BinaryImage, report: *Report, sections: [.
 
     var entries: Array!{u64}
     var needed:  Array!{String}
-    while entries.count < ListLimit
+    let entrySize = wide * 2
+    for index in Math.min(dynamic.size / entrySize, ListLimit)
     {
-        let entryAt = at + entries.count * wide * 2
-        if not image.has(entryAt, wide * 2)
+        let offset = index * entrySize
+        if not image.has(at, offset + entrySize)
         {
             break
         }
 
+        let entryAt = at + offset
         entries.add(entryAt)
         if not image.scalarAt(entryAt, wide)
         {
@@ -449,7 +451,19 @@ private func reportElfDynamic(image: *BinaryImage, report: *Report, sections: [.
             continue
         }
 
-        report.hexField(entryAt, wide * 2, elfDynamicTagName(tag), value)
+        if tag == 0x6FFF_FFFB
+        {
+            let names = [FlagName{0x0000_0001, "NOW"},
+                         FlagName{0x0000_0002, "GLOBAL"},
+                         FlagName{0x0000_0008, "NODELETE"},
+                         FlagName{0x0000_0800, "NODEFLIB"},
+                         FlagName{0x0800_0000, "PIE"}]
+            report.hexField(entryAt + wide, wide, elfDynamicTagName(tag), value, flagsText(value, names))
+        }
+        else
+        {
+            report.hexField(entryAt, wide * 2, elfDynamicTagName(tag), value)
+        }
     }
 
     report.endGroup()
@@ -467,8 +481,64 @@ private func reportElfDynamic(image: *BinaryImage, report: *Report, sections: [.
     }
 }
 
-// Adds the two notes worth naming: the interpreter a program is started by, and the build identity.
-private func reportElfNotes(image: *BinaryImage, report: *Report, sections: [..] const ElfSection)
+// Reports x86-64 ISA requirements and usage from a bounded GNU property descriptor.
+private func reportElfIsaProperties(image: *BinaryImage, report: *Report, section: *const ElfSection, is64: bool)
+{
+    const NoteHeaderSize     = 16_u64
+    const PropertyHeaderSize = 8_u64
+    const PropertyNote       = 5_u32
+    const IsaNeeded          = 0xC000_8002_u32
+    const IsaUsed            = 0xC001_0002_u32
+    let at = section.offset
+    if section.size < NoteHeaderSize or
+       not image.has(at, section.size) or
+       image.u32At(at) != 4 or
+       image.u32At(at + 8) != PropertyNote or
+       not image.matches(at + 12, "GNU\0")
+    {
+        return
+    }
+
+    let descSize = cast(u64, image.u32At(at + 4))
+    if descSize > section.size - NoteHeaderSize
+    {
+        return
+    }
+
+    let end       = at + NoteHeaderSize + descSize
+    let alignment = is64 ? 8_u64 : 4
+    let names     = [FlagName{1, "x86-64-baseline"}, FlagName{2, "x86-64-v2"},
+                     FlagName{4, "x86-64-v3"}, FlagName{8, "x86-64-v4"}]
+    var cursor = at + NoteHeaderSize
+    for ListLimit
+    {
+        if end - cursor < PropertyHeaderSize
+        {
+            break
+        }
+
+        let kind    = image.u32At(cursor)
+        let size    = cast(u64, image.u32At(cursor + 4))
+        let padded  = (size + alignment - 1) & ~(alignment - 1)
+        let valueAt = cursor + PropertyHeaderSize
+        if padded > end - valueAt
+        {
+            break
+        }
+
+        if size == 4 and (kind == IsaNeeded or kind == IsaUsed)
+        {
+            let label = kind == IsaNeeded ? texts().elf_X86IsaNeeded : texts().elf_X86IsaUsed
+            let value = cast(u64, image.u32At(valueAt))
+            report.hexField(valueAt, 4, label, value, flagsText(value, names))
+        }
+
+        cursor = valueAt + padded
+    }
+}
+
+// Adds the interpreter path, build identity and supported GNU properties.
+private func reportElfNotes(image: *BinaryImage, report: *Report, sections: [..] const ElfSection, machine: u16, is64: bool)
 {
     let texts = texts()
     for section in sections
@@ -477,6 +547,12 @@ private func reportElfNotes(image: *BinaryImage, report: *Report, sections: [..]
         {
             let path = image.cstringAt(section.offset, 512)
             report.field(section.offset, section.size, texts.shr_Interpreter, path)
+            continue
+        }
+
+        if machine == 62 and section.kind == 7 and section.name == ".note.gnu.property"
+        {
+            reportElfIsaProperties(image, report, section, is64)
             continue
         }
 

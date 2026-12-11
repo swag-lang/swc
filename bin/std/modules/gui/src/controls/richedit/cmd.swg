@@ -466,7 +466,7 @@ impl RichEditCtrl
             .selectionToast = Toast.create(me, "RichEdit.SelectionScopeNotice")
         }
 
-        .selectionToast.show(message, selectionScope.detail, .None)
+        .selectionToast.showWrapped(message, selectionScope.detail)
     }
 
     // Returns the current menu label for Select All or Copy, and an empty string for other commands.

@@ -284,6 +284,9 @@ struct MainWnd
 
     // The timeline floating under the canvas while a timed capture is edited.
     timeline: maybe *TimelineBar
+    privacyIndicator: maybe *CaptionButton
+    privacyTimer:     maybe *Gui.Timer
+    dropHighlight:    maybe *FileDropHighlight
 
     // The workspace survives temporary capture overlays. Only the tray command enters Resident.
     workspace:           CaptureWorkspace = .Editor
@@ -362,6 +365,10 @@ impl IWnd for MainWnd
         {
             .refreshUnavailableShortcuts()
         }
+        else if (evt.kind == .ThemeChanged or evt.kind == .LanguageChanged) and .editWnd != null
+        {
+            .refreshPrivacyIndicator(.editWnd.getCapture())
+        }
 
         .wnd.IWnd.onNotifyEvent(evt)
     }
@@ -414,6 +421,12 @@ impl IWnd for MainWnd
 
     mtd impl onTimerEvent(evt: *TimerEvent)
     {
+        if evt.timer == .privacyTimer
+        {
+            .checkPrivateCapture()
+            return
+        }
+
         if evt.timer == .copyTimer
         {
             .stopTimer(ref .copyTimer)
@@ -473,31 +486,38 @@ impl IWnd for MainWnd
             if evt.messageId == OpenImageMessage and Clipboard.hasString()
             {
                 .showWindow()
-                .loadExternalImage(Clipboard.getString())
+                .loadExternalMedia(Clipboard.getString())
             }
         }
     }
 
-    // Takes an image dropped on the editor, from the desktop or from another application.
-    //
-    // Dropping a picture is the shortest way to open one, so it does exactly what the Open
-    // command does — and a drag carrying several files opens one capture per file, which the
-    // dialog cannot do at all. A drag that carries no file but carries a bitmap, the way an
-    // image dragged out of a web page does, becomes a capture with nothing linked to it.
+    // Opens supported files in order, or opens the bitmap when a drag offers no media file.
     mtd impl onDragDropEvent(evt: *DragDropEvent)
     {
-        if not .hasDroppableImage(evt.data)
+        if evt.kind == .Leave
         {
+            .dropHighlight?.hide()
+            return
+        }
+
+        let effect = pickDropEffect(evt.allowed & (DropEffect.Copy | DropEffect.Link), evt.modifiers)
+        if effect == .None or not .hasDroppableMedia(evt.data)
+        {
+            .dropHighlight?.hide()
             evt.accepted = false
             return
         }
 
+        evt.effect = effect
         if evt.kind == .Drop
         {
-            .openDroppedImages(evt.data)
+            .dropHighlight?.hide()
+            .openDroppedMedia(evt.data)
         }
-
-        evt.effect = pickDropEffect(evt.allowed & (DropEffect.Copy | DropEffect.Link), evt.modifiers)
+        else
+        {
+            .dropHighlight?.showTarget(false)
+        }
     }
 
     mtd impl onSysCommandEvent(evt: *SysCommandEvent)
@@ -604,6 +624,7 @@ impl IWnd for MainWnd
         }
 
         .stopTimer(ref .metadataTimer)
+        .stopTimer(ref .privacyTimer)
         discard g_CaptureSaves.flush()
         .saveAppState()
         .monitorGlyphs.clear()
@@ -639,6 +660,11 @@ impl IWnd for MainWnd
 
         let previousTheme    = .editorOptions.theme
         let previousLanguage = .editorOptions.language
+
+        if not evt.serializer.isReading()
+        {
+            .forgetPrivateDialogFolders()
+        }
 
         catch
         {
@@ -1137,6 +1163,11 @@ impl MainWnd
 
     mtd saveCapture(capture: *Capture)
     {
+        if capture.isPrivate()
+        {
+            return
+        }
+
         // A queued write to this capture must land before the explicit save.
         .flushCaptureSave(capture.file)
         catch capture.save()
@@ -1427,27 +1458,45 @@ impl MainWnd
         }
     }
 
-    // Opens the image file `arg`: the capture it was exported from when Swag Capture wrote it,
-    // otherwise a new capture linked to the file.
-    mtd loadExternalImage(arg: String)
+    // Opens media for editing. A private mount always uses a transient document.
+    mtd loadExternalMedia(arg: String)
     {
-        // An animated picture opens as an animation, its frames kept in the library.
-        let surface   = unwrap .surface
-        let animation = catch Capture.importAnimation(arg) as e
+        let surface = unwrap .surface
+        let path    = catch Path.absolute(arg) orelse arg
+        let policy  = File.MountPrivacy.query(path)
+        func loadTimedMedia(path: string, policy: File.MountPrivacy)->maybe *Capture fail
         {
-            MessageDlg.error(surface, Format.toString(appStrings().msg_FailedLoadFile, arg), e)
+            if isCaptureVideoFile(path)
+            {
+                return try Capture.importVideo(path, policy)
+            }
+
+            return try Capture.importAnimation(path, policy)
+        }
+
+        let timed = catch loadTimedMedia(path, policy) as e
+        {
+            MessageDlg.error(surface, Format.toString(appStrings().msg_FailedLoadFile, path), e)
             return
         }
 
-        if animation
+        if timed
         {
-            .newCapture(animation.backImg, "", animation)
+            .newCapture(timed.backImg, path, timed)
+            surface.bringToFront()
             return
         }
 
-        let imgToLoad = catch CaptureImages.load(arg) as e
+        let imgToLoad = catch CaptureImages.load(path) as e
         {
-            MessageDlg.error(surface, Format.toString(appStrings().msg_FailedLoadFile, arg), e)
+            MessageDlg.error(surface, Format.toString(appStrings().msg_FailedLoadFile, path), e)
+            return
+        }
+
+        if policy.privateMode
+        {
+            .newCapture(imgToLoad, path, privateSource: policy)
+            surface.bringToFront()
             return
         }
 
@@ -1455,7 +1504,13 @@ impl MainWnd
         var done = false
         for md in imgToLoad.metadata where md.isTag(CaptureFileMetadataTag)
         {
-            let linkedCapture = catch .recentWnd.addRecent(cast(string, md.toSlice())) { break }
+            let project = cast(string, md.toSlice())
+            if not Path.isValidPathName(project) or File.MountPrivacy.query(project).privateMode
+            {
+                break
+            }
+
+            let linkedCapture = catch .recentWnd.addRecent(project) { break }
             let linkedFile    = String.from(linkedCapture.file)
             Memory.delete(linkedCapture)
             let active = .editWnd.getCapture()
@@ -1475,7 +1530,7 @@ impl MainWnd
 
         if not done
         {
-            .newCapture(imgToLoad, arg)
+            .newCapture(imgToLoad, path)
         }
 
         if .libraryMode and not done
@@ -1625,7 +1680,8 @@ impl MainWnd
 
         var title: String = ProductName
         let capture       = .editWnd.getCapture()
-        if capture and not .libraryMode
+        .refreshPrivacyIndicator(capture)
+        if capture and not capture.isPrivate() and not .libraryMode
         {
             let name = capture.displayName()
             if not name.isEmpty()
@@ -1637,6 +1693,67 @@ impl MainWnd
         if surface.wnd.name.text != title
         {
             surface.setTitle(title)
+        }
+    }
+
+    private mtd refreshPrivacyIndicator(capture: maybe *Capture)
+    {
+        let privateMode = capture and capture.isPrivate()
+        if .privacyIndicator
+        {
+            .privacyIndicator.toolTip = appStrings().tip_PrivateMedia
+            .privacyIndicator.setIconColor(.themeColors().critical)
+            .privacyIndicator.show(privateMode and not .libraryMode)
+        }
+
+        if privateMode and not .privacyTimer
+        {
+            .privacyTimer = .addTimer(500_ms)
+        }
+        else if not privateMode
+        {
+            .stopTimer(ref .privacyTimer)
+        }
+    }
+
+    private mtd checkPrivateCapture()
+    {
+        let capture = .editWnd.getCapture()
+        if not capture or not capture.isPrivate() or capture.privateSourceAvailable()
+        {
+            return
+        }
+
+        // A modal command may still hold the editor's document until it returns.
+        if .app().isInModalLoop()
+        {
+            if .editWnd.isLocallyVisible()
+            {
+                .editWnd.hide()
+                .timeline?.forgetPrivateCapture()
+                capture.closeMedia()
+            }
+
+            return
+        }
+
+        .editWnd.editView.setCapture(null)
+        .editWnd.show()
+    }
+
+    mtd forgetPrivateDialogFolders()
+    {
+        for state in [ref .fileDlgState, ref .fileDlgStateInPlace, ref .libraryFolderDlgState, ref .exportFolderDlgState]
+        {
+            if not state.currentFolder.isEmpty() and File.MountPrivacy.query(state.currentFolder).privateMode
+            {
+                state.currentFolder.clear()
+            }
+
+            for index in reversed(state.recentFolders.count) where File.MountPrivacy.query(state.recentFolders[index]).privateMode
+            {
+                state.recentFolders.removeAtOrdered(index)
+            }
         }
     }
 
@@ -3115,6 +3232,8 @@ impl MainWnd
         // Establish defaults before constructing localized controls, so they do not need
         // to rebuild immediately after construction. Saved preferences are applied on show.
         result.createAppearanceButton()
+        result.privacyIndicator = CaptionButton.createLeading(srf, .Lock)
+        result.privacyIndicator.hide()
         result.setTheme()
         result.setLanguage()
         result.createRecentBar()
@@ -3140,6 +3259,7 @@ impl MainWnd
             .libWnd = LibraryWnd.create(result)
             .libWnd.hide()
             .createTaskStrip()
+            .dropHighlight = FileDropHighlight.create(result, "", "capture.drop.highlight")
             .createLens()
             .menuLauncher = Lens.Launcher.createMenu(result, .lens)
             .updateReading()

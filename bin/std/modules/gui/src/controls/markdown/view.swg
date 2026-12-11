@@ -222,6 +222,13 @@ internal struct SelectionPoint
     offset: u64
 }
 
+internal struct SelectionSourceSpan
+{
+    limited: bool
+    start:   u64
+    end:     u64
+}
+
 // Displays Markdown as a themed, read-only document with progressive UTF-8 file loading.
 //
 // [[Gui.Markdown.View.createText]] renders in-memory source, while
@@ -299,10 +306,12 @@ struct View
     // Every text view of the document in reading order, and the two ends of the reader's
     // selection over them. The anchor is where the press landed and the caret follows the
     // pointer; normalization into reading order happens on read.
-    inlineOrder: Array!{*InlineView}
-    selAnchor:   SelectionPoint
-    selCaret:    SelectionPoint
-    selecting:   bool
+    inlineOrder:     Array!{*InlineView}
+    selAnchor:       SelectionPoint
+    selCaret:        SelectionPoint
+    selecting:       bool
+    selectionSource: SelectionSourceSpan
+    selectionToast:  maybe *Toast
 }
 
 private func applyThemeColors(wnd: *Wnd, colors: string)
@@ -465,6 +474,16 @@ private impl View
         return {x: Math.max((viewport.width - width) * 0.5, 16), width: width}
     }
 
+    mtd const renderedSourceEnd()->u64
+    {
+        if .pendingIndex < .pendingBlocks.count
+        {
+            return .pendingBlocks[.pendingIndex].sourceOffset
+        }
+
+        return .bytesRead - Math.min(.bytesRead, .sourceCarry.length)
+    }
+
     mtd updateDocumentSize()
     {
         // Clamping after a new extent is layout work, not a reader's scrollbar gesture.
@@ -479,7 +498,7 @@ private impl View
 
         // Estimate from blocks that actually have geometry. Bytes read ahead of those blocks
         // otherwise make the scrollbar start much too short and grow during every seek.
-        let renderedEnd = .pendingIndex < .pendingBlocks.count ? .pendingBlocks[.pendingIndex].sourceOffset : .bytesRead - Math.min(.bytesRead, .sourceCarry.length)
+        let renderedEnd = .renderedSourceEnd()
         let consumed    = renderedEnd > .residentStart ? renderedEnd - .residentStart : 0
         if consumed and (renderedEnd < .fileSize or .residentStart)
         {
@@ -870,7 +889,6 @@ private impl View
         if chunk.isEmpty()
         {
             .sourceDone = true
-            .bytesRead  = .fileSize
             .stream.close()
             return
         }
@@ -1850,19 +1868,21 @@ impl View
     mtd clearSelection()
     {
         let range = .selectionRange()
-        .selAnchor = {}
-        .selCaret  = {}
-        .selecting = false
+        .selAnchor       = {}
+        .selCaret        = {}
+        .selecting       = false
+        .selectionSource = {}
+        .dismissSelectionNotice()
         if range.has
         {
             .invalidateInlines(range.startView, range.endView)
         }
     }
 
-    // Selects the whole rendered document.
+    // Selects the rendered document and reports when the selection covers only loaded text.
     //
-    // What is rendered is what a streamed file has materialized so far, which is what the reader
-    // can see; the rest of the file has no position to select.
+    // Streaming can leave earlier or later source outside the rendered window. The notice gives
+    // the source byte range of the selection when the view can determine it.
     mtd selectAll()
     {
         if not .retainedBlocks.isEmpty() or .inlineOrder.isEmpty()
@@ -1870,11 +1890,101 @@ impl View
             return
         }
 
-        .selAnchor = {0, 0}
-        .selCaret  = SelectionPoint{.inlineOrder.count - 1, .inlineOrder[.inlineOrder.count - 1].textLength}
-        .selecting = false
+        .selAnchor       = {0, 0}
+        .selCaret        = SelectionPoint{.inlineOrder.count - 1, .inlineOrder[.inlineOrder.count - 1].textLength}
+        .selecting       = false
+        .selectionSource = .selectedSourceSpan()
         .invalidateInlines(0, .inlineOrder.count - 1)
+        if .selectionSource.limited
+        {
+            .showSelectionNotice(strings().edit_SelectedLoadedText)
+        }
+        else
+        {
+            .dismissSelectionNotice()
+        }
     }
+
+    private mtd const hasPartialSource()->bool
+    {
+        return not .fileName.isEmpty() and
+               (.residentStart or .hasUnloadedSource() or .bytesRead != .fileSize or not .failureReason.isEmpty())
+    }
+
+    private mtd const selectedSourceSpan()->SelectionSourceSpan
+    {
+        var result: #returntype
+        if not .hasPartialSource() or not .hasSelection()
+        {
+            return result
+        }
+
+        // Capture the bounds now. Subsequent streaming may append views without changing this selection.
+        result.limited = true
+        if not .failureReason.isEmpty()
+        {
+            return result
+        }
+
+        var started = false
+        for ref block, index in .blocks
+        {
+            var included = block.inline and .selectionInInline(block.inline.orderIndex).has
+            if block.table
+            {
+                for ref cell in block.table.cells where .selectionInInline(cell.view.orderIndex).has
+                {
+                    included = true
+                    break
+                }
+            }
+
+            if not included
+            {
+                continue
+            }
+
+            if not started
+            {
+                result.start = block.sourceOffset
+                started = true
+            }
+
+            result.end = index + 1 < .blocks.count ? .blocks[index + 1].sourceOffset : .renderedSourceEnd()
+        }
+
+        return result
+    }
+
+    private mtd dismissSelectionNotice()
+    {
+        if let toast = .selectionToast where toast.isLocallyVisible()
+        {
+            toast.dismiss()
+        }
+    }
+
+    private mtd showSelectionNotice(message: string)
+    {
+        var detail: String
+        if .selectionSource.end > .selectionSource.start
+        {
+            let first = Format.toString("0x%{X}", .selectionSource.start)
+            let last  = Format.toString("0x%{X}", .selectionSource.end - 1)
+            detail    = Format.toString(strings().markdown_SourceByteRange, first.toString(), last.toString())
+        }
+
+        if not .selectionToast
+        {
+            .selectionToast = Toast.create(me, "Markdown.SelectionScopeNotice")
+        }
+
+        .selectionToast.showWrapped(message, detail.toString())
+    }
+
+    internal mtd const selectAllLabel()->string => .hasPartialSource() ? strings().edit_SelectLoadedText : strings().edit_SelectAll
+
+    internal mtd const copySelectionLabel()->string => .selectionSource.limited ? strings().edit_CopyLoadedText : strings().edit_Copy
 
     // Returns the selected text, as one line per block and one tab between table cells.
     //
@@ -1966,6 +2076,8 @@ impl View
     }
 
     // Puts the selected text on the clipboard, and reports whether there was one.
+    //
+    // A selection made with Select Loaded Text displays its source range before copying.
     mtd copySelection()->bool
     {
         if not .hasSelection()
@@ -1977,6 +2089,11 @@ impl View
         if text.isEmpty()
         {
             return false
+        }
+
+        if .selectionSource.limited
+        {
+            .showSelectionNotice(strings().edit_CopyingLoadedText)
         }
 
         Clipboard.setString(text.toString())
@@ -1991,9 +2108,9 @@ impl View
     {
         .setFocus()
         let menu = MenuCtrl.createPopup(me, owner: me)
-        menu.addItem(strings().edit_Copy, CtxCopy, rightName: "Ctrl C", disabled: not .hasSelection())
+        menu.addItem(.copySelectionLabel(), CtxCopy, rightName: "Ctrl C", disabled: not .hasSelection())
         menu.addSeparator()
-        menu.addItem(strings().edit_SelectAll, CtxSelectAll, rightName: "Ctrl A")
+        menu.addItem(.selectAllLabel(), CtxSelectAll, rightName: "Ctrl A")
 
         let picked = menu.doModal(surfacePos, .TopLeft, autoDestroy: true) orelse ""
         switch picked
@@ -2249,9 +2366,11 @@ impl View
 
         // The positions a selection is expressed in name views that are about to be destroyed,
         // and the document they addressed is being rebuilt from another offset of the file.
-        .selAnchor = {}
-        .selCaret  = {}
-        .selecting = false
+        .selAnchor       = {}
+        .selCaret        = {}
+        .selecting       = false
+        .selectionSource = {}
+        .dismissSelectionNotice()
         .inlineOrder.clear()
 
         if .retainedBlocks.isEmpty()

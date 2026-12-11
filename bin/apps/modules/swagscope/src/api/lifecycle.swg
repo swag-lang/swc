@@ -211,15 +211,20 @@ impl BackgroundLoad
     // Moves the loaded value into `value` and returns the failure message.
     //
     // The load must be done. The message is empty when the load succeeded.
-    mtd finish(value: *T)->String
+    mtd finish(value: *T)->String => .finishDiagnostic(value).text()
+
+    // Takes the completed value or its owned diagnostic.
+    //
+    // The load must be done. On success the method moves the result into `value` and returns
+    // [[Viewer.FailureKind.None]]. A failure leaves `value` alone.
+    mtd finishDiagnostic(value: *T)->FailureDiagnostic
     {
         Swag.assert(.isDone())
         .started = false
         .owner   = null
-        var loadErrorOutcome: Swag.Error
-        catch { deref value = try .task.take() } into loadErrorOutcome
-        let loadError = loadErrorOutcome.value()
-        return Viewer.failureText(loadError)
+        var loadError: Swag.Error
+        catch { deref value = try .task.take() } into loadError
+        return FailureDiagnostic.fromError(loadError.value())
     }
 
     // Asks the load to stop, and reports when the worker has let go of this object so it can be

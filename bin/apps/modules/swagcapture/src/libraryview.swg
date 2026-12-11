@@ -731,7 +731,7 @@ impl LibraryView
     {
         if item.kind == .Image
         {
-            .mainWnd.loadExternalImage(item.fi.fullName)
+            .mainWnd.loadExternalMedia(item.fi.fullName)
             return
         }
 

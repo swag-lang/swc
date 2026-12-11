@@ -828,16 +828,21 @@ private impl Reader
 }
 
 // Draw pages adapt to the same fitted canvas and text-reading controls as Impress and PowerPoint.
-func loadGraphics(fileName, invalid, tooLarge, encrypted: string)->Pptx.Presentation fail
+func loadGraphics(fileName, invalid, tooLarge, encrypted: string, textPreview = false)->Pptx.Presentation fail
 {
+    if textPreview and (Swag.isCancelled() or (try File.info(fileName)).size > Pptx.ThumbnailPackageLimit)
+    {
+        return {}
+    }
+
     let archive     = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.graphics", invalid, tooLarge, encrypted)
     let parts       = Package.PartReader{fileName, ref archive, invalid, tooLarge}
-    let content     = try parts.text("content.xml")
-    let styleSource = try parts.text("styles.xml", required: false, limit: 8 * 1024 * 1024)
-    return try loadGraphicsSource(fileName, content, styleSource, ref archive, invalid, tooLarge)
+    let content     = try parts.text("content.xml", limit: textPreview ? Pptx.ThumbnailXmlLimit : 16 * 1024 * 1024_u64)
+    let styleSource = try parts.text("styles.xml", required: false, limit: textPreview ? Pptx.ThumbnailXmlLimit : 8 * 1024 * 1024_u64)
+    return try loadGraphicsSource(fileName, content, styleSource, ref archive, invalid, tooLarge, textPreview)
 }
 
-private func loadGraphicsSource(fileName, content, styleSource: string, archive: maybe *const Archive.Zip, invalid, tooLarge: string)->Pptx.Presentation fail
+private func loadGraphicsSource(fileName, content, styleSource: string, archive: maybe *const Archive.Zip, invalid, tooLarge: string, textPreview: bool)->Pptx.Presentation fail
 {
     var styles: Styles
     if styleSource.count
@@ -849,23 +854,29 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
     styles.typography.finish()
 
     var reader: Reader
-    reader.fileName = fileName
-    reader.archive  = archive
-    reader.styles   = ref styles
+    reader.fileName    = fileName
+    reader.archive     = archive
+    reader.styles      = ref styles
+    reader.textPreview = textPreview
     var result:     Pptx.Presentation
-    var scan      = Package.Scanner.create(content)
+    var scan                = Package.Scanner.create(content)
     var token:      Package.Token
-    var depth         = 0_u64
-    var drawing       = Swag.U64.Max
-    var pageAt        = Swag.U64.Max
-    var pageDepth     = Swag.U64.Max
-    var metadataStart = Swag.U64.Max
+    var depth               = 0_u64
+    var drawing             = Swag.U64.Max
+    var pageAt              = Swag.U64.Max
+    var pageDepth           = Swag.U64.Max
+    var metadataStart       = Swag.U64.Max
     var pageStyle:  String
     var masterName: String
     var pageTitle:  String
     var pageGeometryLimited = false
     while true
     {
+        if textPreview and Swag.isCancelled()
+        {
+            return {}
+        }
+
         let at = scan.offset
         if not scan.next(ref token)
         {
@@ -879,7 +890,11 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
             {
                 drawing = depth
             }
-            else if not archive and depth == 2 and token.isElement("meta") and not token.empty
+            else if not textPreview and
+                    not archive and
+                    depth == 2 and
+                    token.isElement("meta") and
+                    not token.empty
             {
                 metadataStart = scan.offset
             }
@@ -920,7 +935,7 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
                 let paint = styles.paint(pageStyle, "drawing-page")
                 if let master = styles.masters.tryFind(masterName)
                 {
-                    if paint.showMaster != .Off
+                    if not textPreview and paint.showMaster != .Off
                     {
                         let inherited = try reader.page(master.value.source, true)
                         page.shapes.insertAt(0, inherited.shapes.toSlice())
@@ -973,6 +988,11 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
 
                 result.omittedImages += page.omittedImages
                 result.slides.add(page)
+                if textPreview
+                {
+                    return result
+                }
+
                 if result.slides.count > 200
                 {
                     fail Errors.UnsupportedFormatError{tooLarge}
@@ -985,7 +1005,7 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
             if depth == 2 and metadataStart != Swag.U64.Max and token.isElement("meta")
             {
                 result.properties = Package.DocumentProperties.readOpenDocument(content[metadataStart until at])
-                metadataStart = Swag.U64.Max
+                metadataStart     = Swag.U64.Max
             }
 
             if drawing == depth
@@ -1011,16 +1031,51 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
 }
 
 // Flat OpenDocument Graphics stores its page tree and styles in one bounded XML document.
-func loadFlatGraphics(fileName, invalid, tooLarge: string)->Pptx.Presentation fail
+func loadFlatGraphics(fileName, invalid, tooLarge: string, textPreview = false)->Pptx.Presentation fail
 {
     const FlatLimit = 16 * 1024 * 1024_u64
-    let info = try File.info(fileName)
-    if info.size > FlatLimit
+    var content: String
+    if textPreview
     {
-        fail Errors.UnsupportedFormatError{tooLarge}
+        if Swag.isCancelled()
+        {
+            return {}
+        }
+
+        var stream = try File.openRead(fileName)
+        let size   = try stream.size()
+        if size > Pptx.ThumbnailXmlLimit
+        {
+            return {}
+        }
+
+        content = try stream.readUtf8Chunk(Pptx.ThumbnailXmlLimit + 4)
+        if content.count != size or (try stream.size()) != size
+        {
+            fail Errors.InvalidFormatError{invalid}
+        }
+
+        if content.count >= 3 and
+           content[0] == 0xEF_u8 and
+           content[1] == 0xBB_u8 and
+           content[2] == 0xBF_u8
+        {
+            content = String.from(content.toString()[3 to])
+        }
+
+        try Package.validatePartXml(content, invalid, tooLarge)
+    }
+    else
+    {
+        let info = try File.info(fileName)
+        if info.size > FlatLimit
+        {
+            fail Errors.UnsupportedFormatError{tooLarge}
+        }
+
+        content = try File.readAllText(fileName)
     }
 
-    let content   = try File.readAllText(fileName)
     var scan      = Package.Scanner.create(content)
     var root: Package.Token
     var foundRoot = false
@@ -1045,7 +1100,7 @@ func loadFlatGraphics(fileName, invalid, tooLarge: string)->Pptx.Presentation fa
         fail Errors.InvalidFormatError{invalid}
     }
 
-    return try loadGraphicsSource(fileName, content, String{}, null, invalid, tooLarge)
+    return try loadGraphicsSource(fileName, content, String{}, null, invalid, tooLarge, textPreview)
 }
 
 // Impress pages adapt to the same fitted slide and text-reading controls as PowerPoint.

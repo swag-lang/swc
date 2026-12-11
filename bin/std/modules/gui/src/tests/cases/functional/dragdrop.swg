@@ -74,7 +74,7 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
         let colors = host.theme.colors
         let image  = host.renderSettled()
         let border = cast(s32, host.theme.metrics.wnd_BorderSize)
-        Swag.require(image.pixelColor(160, border) == colors.signature)
+        Swag.require(image.pixelColor(160, border) == Voltage)
 
         var prompt = highlight.prompt.surfaceRect()
         let fill   = image.pixelColor(cast(s32, prompt.x) + 2, cast(s32, prompt.vertCenter()))
@@ -92,6 +92,17 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
 
         Swag.require(contrast >= 4.5)
 
+        highlight.hide()
+        let baseline = host.renderSettled()
+        let cell = Math.Rectangle{20, 25, 100, 80}
+        highlight.showTargetIn(cell)
+        let marked = host.renderSettled()
+        Swag.require(highlight.position == cell)
+        Swag.require(marked.pixelColor(70, 25 + border) == Voltage)
+        Swag.require(marked.pixelColor(20 + border, 25 + border) != Voltage)
+        Swag.require(marked.pixelColor(70, 60) == baseline.pixelColor(70, 60))
+
+        highlight.showTarget(true)
         parent.resize(280, 180)
         Swag.require(highlight.position == parent.clientRect())
     }
@@ -396,6 +407,11 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
     Swag.require(edit.text() == "")
 
     edit.updateFlags(.AcceptFileDrop)
+    Swag.require(host.dragFilesOver(pt, ["c:/tmp/one.vault"]) == .Copy)
+    let highlight = unwrap edit.fileDropHighlight
+    Swag.require(highlight.isLocallyVisible())
+    host.cancelDrag()
+    Swag.require(not highlight.isLocallyVisible())
     effect = host.dropFiles(pt, ["c:/tmp/one.vault"])
     Swag.require(effect == .Copy)
     Swag.require(edit.text() == "c:/tmp/one.vault")

@@ -992,6 +992,8 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     view.showContextMenu({50, 50})
     host.pump()
     Swag.require(view.selectedText() == "menu content")
+    Swag.require(view.selectAllLabel() == strings().edit_SelectAll and view.copySelectionLabel() == strings().edit_Copy)
+    Swag.require(view.selectionToast == null)
 
     host.clickPopupMenuItemWhenShown(Markdown.View.CtxCopy)
     view.showContextMenu({50, 50})

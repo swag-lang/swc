@@ -335,10 +335,8 @@ private impl IWnd for Panel
 
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
-        let direction = Viewer.pageKeyDirection(evt)
-        if direction
+        if .handlePagingKey(evt)
         {
-            .turn(direction)
             return
         }
 
@@ -379,6 +377,30 @@ private impl Panel
         .resumeRightToLeft = rightToLeft
     }
 
+    mtd handlePagingKey(evt: *const KeyEvent)->bool
+    {
+        let direction = Viewer.pageKeyDirection(evt)
+        if direction
+        {
+            .turn(direction)
+            return true
+        }
+
+        if evt.kind != .Pressed or evt.modifiers != .Control
+        {
+            return false
+        }
+
+        switch evt.key
+        {
+        case .Home: .showBoundary(-1)
+        case .End:  .showBoundary(1)
+        default:    return false
+        }
+
+        return true
+    }
+
     mtd refreshNavigation()
     {
         let page    = .pendingPage != Swag.U64.Max ? .pendingPage : .activePage
@@ -409,6 +431,14 @@ private impl Panel
         else if delta > 0 and page + 1 < .book.pages.count
         {
             .showPage(page + 1)
+        }
+    }
+
+    mtd showBoundary(direction: s32)
+    {
+        if .steps.canTurn(direction)
+        {
+            .showPage(direction < 0 ? 0 : .book.pages.count - 1)
         }
     }
 
@@ -577,6 +607,8 @@ private impl Panel
         entries.add(texts().ui_Previous, .ChevronLeft, func|view = me|() { view.turn(-1) }, disabled: not .previousButton.isEnabled(), shortcut: Input.formatKeyShortcut(.None, back), bindId: "scope.comic.previous")
         entries.add(texts().ui_Next, .ChevronRight, func|view = me|() { view.turn(1) }, disabled: not .nextButton.isEnabled(), shortcut: Input.formatKeyShortcut(.None, forward), bindId: "scope.comic.next")
         .steps.addPageJump(entries, "scope.comic.goToPage")
+        entries.add(texts().ui_First, .ChevronUp, func|view = me|() { view.showBoundary(-1) }, disabled: not .steps.canTurn(-1), defaultKey: {modifiers: .Control, key: .Home}, bindId: "scope.comic.first")
+        entries.add(texts().ui_Last, .ChevronDown, func|view = me|() { view.showBoundary(1) }, disabled: not .steps.canTurn(1), defaultKey: {modifiers: .Control, key: .End}, bindId: "scope.comic.last")
         entries.add(texts().ui_RightToLeft, .Sort, func|view = me|() { view.toggleReadingDirection() }, checked: .rightToLeft, bindId: "scope.comic.rightToLeft")
     }
 
@@ -627,14 +659,9 @@ private impl Panel
                 return true
             }
 
-            if evt is KeyEvent as key
+            if evt is KeyEvent as key where result.handlePagingKey(key)
             {
-                let direction = Viewer.pageKeyDirection(key)
-                if direction
-                {
-                    result.turn(direction)
-                    return true
-                }
+                return true
             }
 
             if evt is TaskEvent

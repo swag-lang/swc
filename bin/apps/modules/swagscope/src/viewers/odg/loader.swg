@@ -3,12 +3,17 @@
 
 using Core
 
-func load(fileName: string)->Pptx.Presentation fail
+private func loadDrawing(fileName: string, textPreview: bool)->Pptx.Presentation fail
 {
     if String.toLower(Path.extension(fileName)) == ".fodg"
     {
-        return try Odp.loadFlatGraphics(fileName, texts().err_Invalid, texts().err_TooLarge)
+        return try Odp.loadFlatGraphics(fileName, texts().err_Invalid, texts().err_TooLarge, textPreview)
     }
 
-    return try Odp.loadGraphics(fileName, texts().err_Invalid, texts().err_TooLarge, texts().err_Encrypted)
+    return try Odp.loadGraphics(fileName, texts().err_Invalid, texts().err_TooLarge, texts().err_Encrypted, textPreview)
 }
+
+func load(fileName: string)->Pptx.Presentation fail => try loadDrawing(fileName, textPreview: false)
+
+// Reads first-page labels through the same parser as the complete drawing.
+func loadPreviewDrawing(fileName: string)->Pptx.Presentation fail => try loadDrawing(fileName, textPreview: true)

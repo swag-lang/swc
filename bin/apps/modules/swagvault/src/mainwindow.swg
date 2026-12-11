@@ -1217,23 +1217,23 @@ impl IWnd for MainWindow
         }
 
         let path = evt.data.singleFile()
-        if not path
+        let effect = pickDropEffect(evt.allowed & (DropEffect.Copy | DropEffect.Link), evt.modifiers)
+        if not path or effect == .None
         {
             .dropHighlight.hide()
             evt.accepted = false
             return
         }
 
-        .dropHighlight.showTarget(.page != .List or not .list.rows.isEmpty())
-
-        evt.effect = pickDropEffect(evt.allowed & (DropEffect.Copy | DropEffect.Link), evt.modifiers)
+        evt.effect = effect
         if evt.kind == .Drop
         {
             .dropHighlight.hide()
-            if evt.effect != .None
-            {
-                .queueAutomaticMount(path)
-            }
+            .queueAutomaticMount(path)
+        }
+        else
+        {
+            .dropHighlight.showTarget(.page != .List or not .list.rows.isEmpty())
         }
     }
 

@@ -13,6 +13,8 @@ struct Texts
     ui_Name:        string = "Comic book"
     ui_Previous:    string = "Previous Page"
     ui_Next:        string = "Next Page"
+    ui_First:       string = "First Page"
+    ui_Last:        string = "Last Page"
     ui_RightToLeft: string = "Read Right to Left"
     ui_Preparing:   string = "Preparing page…"
     ui_OnePage:     string = "1 page"      // Length of a one-page book.

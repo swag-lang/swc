@@ -72,6 +72,7 @@ struct Texts
     ui_False:                     string = "FALSE"
     ui_FormulaUnavailable:        string = "[Formula result unavailable]"
     err_Invalid:                  string = "This workbook has a damaged structure."
+    err_PrintTooLarge:            string = "This worksheet exceeds the grid printing limit."
     err_TooLarge:                 string = "This workbook is too large to open safely."
 }
 

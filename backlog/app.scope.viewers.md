@@ -44,24 +44,14 @@ are separate product capabilities.
 
 ## Entries
 
-### app.scope.viewers.001 — Select-all in a streamed document silently means the resident window
-
-- Evidence: Basic Text and Code name a whole-window selection as loaded text, show its exact
-  inclusive source byte range, and repeat the range before copying. Manual selections and files
-  already loaded in full keep their ordinary commands. Markdown still selects materialized blocks
-  without an equivalent disclosure. Hexadecimal names its 1 MiB bounded-copy limit.
-- Next: extend the contract to Markdown. Evaluate whole-file logical selection without making a
-  multi-gigabyte clipboard copy resident.
-- Done when: select-all reaches the whole file or the copy command says exactly which bounded
-  part will leave, before the user pastes it.
-
 ### app.scope.viewers.002 — Paginate additional Scope formats
 
-- Evidence: the common Print command paginates PDF, source text and hexadecimal documents. Office,
-  Markdown, and HTML still submit a raster of their visible viewport. Scrolling changes what is
-  printed, and a page range cannot reach offscreen content.
-- Next: use the application-defined page source to paginate those viewers with their own
-  layout rules and offer their page ranges in the shared dialog.
+- Evidence: Print paginates PDF, source text and hexadecimal documents. An active XLSX or ODS
+  worksheet can print its visible saved values in labelled grid bands using the shared page ranges.
+  Workbook-authored print settings remain in app.scope.xlsx.028. Other Office, Markdown and HTML
+  still submit a raster of their visible viewport.
+- Next: use the application-defined page source for the remaining viewers and offer page ranges
+  with their own layout rules.
 - Done when: each of those viewers can preview and print a range spanning content beyond
   its current position, with the applicable actual-size and fit-to-page choices.
 - Related: std.gui.030, platform.portability.086
@@ -143,8 +133,9 @@ immediately, and coalesce elapsed-time updates independently of painting.
 ### app.scope.viewers.008 — Viewer commands need consistent discovery and state
 
 - Evidence: Keyboard Shortcuts lists application commands and named actions in the active viewer.
-  Some operations still live in compact menus, context menus, or raw key handlers with separate
-  applicability checks. Disabled actions do not consistently say why they are unavailable.
+  First and last destinations in presentations, drawings and comic books share availability with
+  their navigation keys. Sound exposes volume and restart, and HTML exposes Reader View for
+  rebinding. Remaining compact-menu and pointer actions still need common applicability.
 - Next: connect the remaining operations and their applicability to the named viewer actions.
 - Done when: every non-pointer-only action can be found and invoked by name, and the lens,
   compact controls, menus, and key handlers share its applicability and presentation.
@@ -230,8 +221,9 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 - Evidence: coverless EPUB, DOCX, ODT, PPTX and ODP can show decoded opening text in Explorer.
   Word and Writer stop after at most 24 paragraphs or 64 KiB of projected text, with a 16 MiB
-  package limit and a 1 MiB main XML limit. These previews omit authored layout and images.
-  ODS, ODG and XLSX show neutral file facts. PDF offers only a single page.
+  package limit and a 1 MiB main XML limit. ODG and FODG show decoded text from the first
+  drawing page when it contains text. These previews omit authored layout and images.
+  ODS and XLSX show neutral file facts. PDF offers only a single page.
 - Next: give each remaining visual reader a bounded thumbnail callback using its own decoded
   model. Render the authored first Office page, slide or sheet. Keep archive and hexadecimal previews
   neutral when no single page represents the file. Use the same page provider for a bounded
@@ -287,11 +279,12 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 ### app.scope.viewers.021 — Explain partial, unsupported and damaged content consistently
 
-- Evidence: the shared message distinguishes reported format errors, unsupported features and
-  limits. Viewers still hand the host a message, and PDF, Office, RTF and notebooks report partial
-  content through viewer-specific surfaces.
-- Next: carry typed diagnostic outcomes to the host and define which may publish partial content.
-  Let Open With show the claimed format, diagnostic and available fallback before retrying.
+- Evidence: the shared message distinguishes format errors, unsupported features and limits.
+  The PDF loading worker now gives the foreground or embedded host a structured failure with its
+  category and decoder detail. The hexadecimal fallback remains available. Partial content in
+  PDF, Office, RTF and notebooks still uses viewer-specific surfaces.
+- Next: adopt structured diagnostics in other readers and define partial and cancelled outcomes
+  with locations where available. Let Open With show the claimed format, diagnostic and fallback.
 - Done when: equivalent failures across documents, media and archives give consistent reason,
   location where known, and remaining choices without hiding recoverable content or changing
   the file. Fixture cases cover incomplete, unsupported, damaged and cancelled reads.

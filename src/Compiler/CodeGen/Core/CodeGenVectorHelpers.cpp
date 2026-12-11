@@ -640,7 +640,7 @@ namespace
 namespace
 {
     template<uint32_t LaneBits, bool Signed>
-    MicroReg emitDivisionMultiplyHigh(CodeGen& codeGen, MicroReg dividend, MicroReg multiplier, MicroOpBits vectorBits)
+    MicroReg emitDivisionMultiplyHigh(CodeGen& codeGen, MicroReg dividend, MicroReg multiplier, MicroOpBits vectorBits, MicroReg oddMultiplier = MicroReg::invalid())
     {
         if constexpr (LaneBits == 16)
         {
@@ -653,7 +653,7 @@ namespace
             constexpr MicroOp multiply = Signed ? MicroOp::VecMulS32Wide : MicroOp::VecMulU32Wide;
             const MicroReg evenProduct = emitVecBinary(codeGen, dividend, multiplier, multiply, vectorBits);
             const MicroReg oddDividend = emitVecBinaryImm(codeGen, dividend, 32, MicroOp::VecShiftRight64, vectorBits);
-            const MicroReg oddProduct  = emitVecBinary(codeGen, oddDividend, multiplier, multiply, vectorBits);
+            const MicroReg oddProduct  = emitVecBinary(codeGen, oddDividend, oddMultiplier.isValid() ? oddMultiplier : multiplier, multiply, vectorBits);
             const MicroReg evenHigh    = emitVecBinaryImm(codeGen, evenProduct, 32, MicroOp::VecShiftRight64, vectorBits);
             const MicroReg result      = codeGen.nextVirtualFloatRegister();
             codeGen.builder().emitOpTernaryRegRegRegImm(result, evenHigh, oddProduct, 0xAA, MicroOp::VecBlend32, vectorBits);
@@ -762,14 +762,14 @@ namespace
     }
 
     template<uint32_t LaneBits>
-    MicroReg emitReciprocalDivision(CodeGen& codeGen, MicroReg dividend, MicroReg divisor, MicroReg reciprocal, MicroOpBits vectorBits, bool remainder)
+    MicroReg emitReciprocalDivision(CodeGen& codeGen, MicroReg dividend, MicroReg divisor, MicroReg reciprocal, MicroOpBits vectorBits, bool remainder, MicroReg oddReciprocal = MicroReg::invalid())
     {
         constexpr MicroOp multiply = LaneBits == 16 ? MicroOp::VecMul16 : MicroOp::VecMul32;
         constexpr MicroOp subtract = LaneBits == 16 ? MicroOp::VecSub16 : MicroOp::VecSub32;
         constexpr MicroOp minimum  = LaneBits == 16 ? MicroOp::VecMinU16 : MicroOp::VecMinU32;
         constexpr MicroOp equals   = LaneBits == 16 ? MicroOp::VecCmpEq16 : MicroOp::VecCmpEq32;
 
-        const MicroReg quotient   = emitDivisionMultiplyHigh<LaneBits, false>(codeGen, dividend, reciprocal, vectorBits);
+        const MicroReg quotient   = emitDivisionMultiplyHigh<LaneBits, false>(codeGen, dividend, reciprocal, vectorBits, oddReciprocal);
         const MicroReg product    = emitVecBinary(codeGen, quotient, divisor, multiply, vectorBits);
         const MicroReg residual   = emitVecBinary(codeGen, dividend, product, subtract, vectorBits);
         const MicroReg limited    = emitVecBinary(codeGen, residual, divisor, minimum, vectorBits);
@@ -794,52 +794,70 @@ namespace
         return emitVecBinary(codeGen, flipped, sign, subtract, vectorBits);
     }
 
-    MicroReg emitConstantWordLaneDivision(CodeGen& codeGen, MicroReg dividend, std::span<const std::byte> bytes, bool signedLanes, MicroOpBits vectorBits, bool remainder)
+    template<typename Lane>
+    MicroReg emitConstantLaneDivision(CodeGen& codeGen, MicroReg dividend, std::span<const std::byte> bytes, bool signedLanes, MicroOpBits vectorBits, bool remainder)
     {
-        std::array<uint16_t, 16> divisorBits{};
+        constexpr uint32_t LaneBits = sizeof(Lane) * 8;
+        constexpr size_t maxLaneCount = 32 / sizeof(Lane);
+        constexpr Lane maxLane = std::numeric_limits<Lane>::max();
+        using SignedLane = std::make_signed_t<Lane>;
+
+        std::array<Lane, maxLaneCount> divisorBits{};
         SWC_ASSERT(bytes.size() == getNumBytes(vectorBits) && bytes.size() <= sizeof(divisorBits));
         std::memcpy(divisorBits.data(), bytes.data(), bytes.size());
-        const size_t laneCount = bytes.size() / sizeof(uint16_t);
+        const size_t laneCount = bytes.size() / sizeof(Lane);
         const std::span divisors{divisorBits.data(), laneCount};
 
         // Uniform vectors can use the cheaper scalar-constant lowering.
-        const uint16_t first = divisors.front();
-        if (std::ranges::all_of(divisors, [first](uint16_t divisor) { return divisor == first; }))
-            return signedLanes ? emitConstantSignedDivision<16>(codeGen, dividend, static_cast<int16_t>(first), vectorBits, remainder)
-                               : emitConstantUnsignedDivision<16>(codeGen, dividend, first, vectorBits, remainder);
+        const Lane first = divisors.front();
+        if (std::ranges::all_of(divisors, [first](Lane divisor) { return divisor == first; }))
+            return signedLanes ? emitConstantSignedDivision<LaneBits>(codeGen, dividend, static_cast<SignedLane>(first), vectorBits, remainder)
+                               : emitConstantUnsignedDivision<LaneBits>(codeGen, dividend, first, vectorBits, remainder);
 
-        std::array<uint16_t, 16> reciprocals{};
-        std::array<uint16_t, 16> signs{};
+        std::array<Lane, maxLaneCount> reciprocals{};
+        std::array<Lane, maxLaneCount> signs{};
         bool hasNegativeDivisor = false;
         for (size_t index = 0; index < laneCount; ++index)
         {
-            const int32_t  divisor   = signedLanes ? static_cast<int32_t>(static_cast<int16_t>(divisors[index])) : divisors[index];
-            const uint16_t magnitude = static_cast<uint16_t>(divisor < 0 ? -divisor : divisor);
+            const int64_t divisor = signedLanes ? static_cast<int64_t>(static_cast<SignedLane>(divisors[index])) : divisors[index];
+            const Lane magnitude  = static_cast<Lane>(divisor < 0 ? -divisor : divisor);
             SWC_ASSERT(magnitude != 0);
             divisors[index]     = magnitude;
-            reciprocals[index]  = static_cast<uint16_t>(UINT16_MAX / magnitude);
-            signs[index]        = divisor < 0 ? UINT16_MAX : 0;
+            reciprocals[index]  = static_cast<Lane>(maxLane / magnitude);
+            signs[index]        = divisor < 0 ? maxLane : 0;
             hasNegativeDivisor |= divisor < 0;
         }
 
-        const TypeRef  vecType       = codeGen.typeMgr().addType(TypeInfo::makeSimd(codeGen.typeMgr().typeU16(), static_cast<uint32_t>(laneCount)));
-        const MicroReg divisorVec     = CodeGenVectorHelpers::loadVectorConstant(codeGen, vecType, std::as_bytes(divisors));
-        const MicroReg reciprocalVec  = CodeGenVectorHelpers::loadVectorConstant(codeGen, vecType, std::as_bytes(std::span{reciprocals.data(), laneCount}));
+        const TypeRef  laneType      = LaneBits == 16 ? codeGen.typeMgr().typeU16() : codeGen.typeMgr().typeU32();
+        const TypeRef  vecType       = codeGen.typeMgr().addType(TypeInfo::makeSimd(laneType, static_cast<uint32_t>(laneCount)));
+        const MicroReg divisorVec    = CodeGenVectorHelpers::loadVectorConstant(codeGen, vecType, std::as_bytes(divisors));
+        const MicroReg reciprocalVec = CodeGenVectorHelpers::loadVectorConstant(codeGen, vecType, std::as_bytes(std::span{reciprocals.data(), laneCount}));
+        MicroReg oddReciprocal = MicroReg::invalid();
+        if constexpr (LaneBits == 32)
+        {
+            // The widening multiply reads only even dwords. Place the odd
+            // reciprocals there at compile time for the second product.
+            std::array<Lane, maxLaneCount> oddReciprocals{};
+            for (size_t index = 0; index < laneCount; index += 2)
+                oddReciprocals[index] = reciprocals[index + 1];
+            oddReciprocal = CodeGenVectorHelpers::loadVectorConstant(codeGen, vecType, std::as_bytes(std::span{oddReciprocals.data(), laneCount}));
+        }
+
         MicroReg magnitude = dividend;
         if (signedLanes)
         {
             magnitude = codeGen.nextVirtualFloatRegister();
-            codeGen.builder().emitVecUnaryRegReg(magnitude, dividend, MicroOp::VecAbsS16, vectorBits);
+            codeGen.builder().emitVecUnaryRegReg(magnitude, dividend, LaneBits == 16 ? MicroOp::VecAbsS16 : MicroOp::VecAbsS32, vectorBits);
         }
 
-        const MicroReg quotientOrRemainder = emitReciprocalDivision<16>(codeGen, magnitude, divisorVec, reciprocalVec, vectorBits, remainder);
+        const MicroReg quotientOrRemainder = emitReciprocalDivision<LaneBits>(codeGen, magnitude, divisorVec, reciprocalVec, vectorBits, remainder, oddReciprocal);
         if (!signedLanes)
             return quotientOrRemainder;
 
         MicroReg divisorSign = MicroReg::invalid();
         if (hasNegativeDivisor && !remainder)
             divisorSign = CodeGenVectorHelpers::loadVectorConstant(codeGen, vecType, std::as_bytes(std::span{signs.data(), laneCount}));
-        return emitSignedDivisionResult<16>(codeGen, quotientOrRemainder, dividend, divisorSign, vectorBits);
+        return emitSignedDivisionResult<LaneBits>(codeGen, quotientOrRemainder, dividend, divisorSign, vectorBits);
     }
 
     template<uint32_t LaneBits>
@@ -920,8 +938,9 @@ Result CodeGenVectorHelpers::emitPackedIntegerDivision(MicroReg& result, CodeGen
     const ConstantValue& constantDivisor = *divisorView.cst();
     if (constantDivisor.isArray())
     {
-        SWC_ASSERT(laneBits == 16);
-        result = emitConstantWordLaneDivision(codeGen, dividend, constantDivisor.getArray(), laneType.isIntSigned(), vectorBits, remainder);
+        const auto bytes = constantDivisor.getArray();
+        result = laneBits == 16 ? emitConstantLaneDivision<uint16_t>(codeGen, dividend, bytes, laneType.isIntSigned(), vectorBits, remainder)
+                                : emitConstantLaneDivision<uint32_t>(codeGen, dividend, bytes, laneType.isIntSigned(), vectorBits, remainder);
         return Result::Continue;
     }
 

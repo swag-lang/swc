@@ -237,8 +237,12 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   Each lane uses a precomputed reciprocal and one possible quotient correction. Tests sweep
   all 65,536 input bit patterns in every lane. The native controls use 22–26% of scalar CPU
   time at 128 bits and 10–14% at 256 bits. A zero divisor reports the lane index.
-- Next: define runtime per-lane, constant dword per-lane, and 64-bit lane behavior, with
-  explicit fallbacks where a packed sequence loses to scalar code.
+- Evidence: constant per-lane divisors also work for signed and unsigned 32-bit vectors.
+  Precomputed odd-lane multipliers keep the AVX2 widening sequence free of a multiplier
+  shuffle. Across sixteen paired quotient and remainder controls, the packed versions use
+  40–77% of scalar CPU time at 128 bits and 22–48% at 256 bits, with identical aggregates.
+- Next: define runtime per-lane and 64-bit lane behavior, with explicit fallbacks where a
+  packed sequence loses to scalar code.
 - Done when: signed/unsigned lanes, zero divisors, `Min / -1`, constant and variable divisors,
   constant folding, and runtime execution have one documented contract and the cost model declines
   transformations that would lose to scalar code.

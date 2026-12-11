@@ -44,9 +44,9 @@ every size.
 
 Each frame is copied into an upload buffer of its frame slot, block after block, grouped by kind
 and depth mode. The shaders pull the records from it, six vertices a record, and each group is
-one indirect draw over its blocks, a block of shapes drawing its shape once a shape, in one pass of the render graph that reads the buffer as
-storage and as indirect arguments. The overlay draws nothing on a device without native bindless
-tables, storage buffers and indirect draws.
+one indirect draw over its blocks, a block of shapes drawing its shape once a shape, in one
+pass of the render graph that reads the buffer as storage and as indirect arguments. The overlay
+draws nothing on a device without storage buffers and indirect draws.
 */
 #[Swag.NoCopy]
 struct Overlay
@@ -483,7 +483,7 @@ private impl Overlay
     {
         .created = true
         let features = device.features()
-        .supported = features.bindless == .Native and features.storageBuffers and features.indirect
+        .supported = features.storageBuffers and features.indirect
         if not .supported
         {
             return
@@ -491,13 +491,6 @@ private impl Overlay
 
         try .font.create(device)
 
-        // The entries the push constants name; a device of the native model only checks them.
-        let slots: [6] DescriptorSlot = [{name: "DebugTable", kind: .Buffer, offset: 96},
-                                         {name: "DebugTable", kind: .Buffer, offset: 100},
-                                         {name: "DebugTable", kind: .Buffer, offset: 104},
-                                         {name: "DebugTable", kind: .Buffer, offset: 108},
-                                         {name: "DebugTable", kind: .Buffer, offset: 112},
-                                         {name: "debugTextures", kind: .Texture, offset: 116, samplerOffset: 120}]
         for kind in KindCount
         {
             var vertex   = String.from(cast(string, Prelude))
@@ -511,8 +504,7 @@ private impl Overlay
                                         depthWrite: false,
                                         depthCompare: .LessEqual,
                                         blend: .Alpha,
-                                        pushConstantBytes: cast(u32, #sizeof(DrawPush)),
-                                        descriptorSlots: slots}
+                                        pushConstantBytes: cast(u32, #sizeof(DrawPush))}
                 switch DepthPipelines[depth]
                 {
                 case .Test:   break

@@ -29,11 +29,11 @@ func redCube()->Prism.Scene
 }
 
 // A framed cube covers the center of the target in its own color and leaves the corners clear.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect Prism.OglDevice.open()
-    defer Prism.OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
 
     let scene    = redCube()
@@ -83,11 +83,11 @@ func distance(a, b: Pixel.Color)->s32
 
 // Each material map of the fixture visibly changes the shaded quad, and tangents generated from
 // the texture coordinates shade it like the tangents stored in the file.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect Prism.OglDevice.open()
-    defer Prism.OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
 
     var scene    = expect Prism.Scene.load(testFixturePath("materialmaps.gltf"))

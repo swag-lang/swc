@@ -369,6 +369,7 @@ enum VkStructureType: s32
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES_EXT          = 1000161002
     VK_STRUCTURE_TYPE_DESCRIPTOR_SET_VARIABLE_DESCRIPTOR_COUNT_ALLOCATE_INFO_EXT  = 1000161003
     VK_STRUCTURE_TYPE_DESCRIPTOR_SET_VARIABLE_DESCRIPTOR_COUNT_LAYOUT_SUPPORT_EXT = 1000161004
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES_KHR              = 1000080000
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES_KHR          = 1000257000
     VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO_KHR                              = 1000244001
     VK_STRUCTURE_TYPE_BUFFER_OPAQUE_CAPTURE_ADDRESS_CREATE_INFO_KHR               = 1000257002
@@ -415,6 +416,8 @@ enum VkStructureType: s32
     VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT                                       = 1000128002
     VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CALLBACK_DATA_EXT                     = 1000128003
     VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT                       = 1000128004
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT             = 1000355000
+    VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_DEPTH_CLIP_CONTROL_CREATE_INFO_EXT        = 1000355001
 }
 
 enum VkPipelineCacheHeaderVersion: s32
@@ -1346,6 +1349,7 @@ enum VkDescriptorSetLayoutCreateFlagBits: u32
 {
     VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT     = 0x2
     VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT_EXT = 0x2
+    VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR        = 0x1
 }
 
 #[Swag.EnumFlags]
@@ -1529,1205 +1533,1535 @@ alias PFN_vkVoidFunction = func()
 
 struct VkExtent2D
 {
-    width:  u32
-    height: u32
+    public
+    {
+        width:  u32
+        height: u32
+    }
 }
 
 struct VkExtent3D
 {
-    width:  u32
-    height: u32
-    depth:  u32
+    public
+    {
+        width:  u32
+        height: u32
+        depth:  u32
+    }
 }
 
 struct VkOffset2D
 {
-    x: s32
-    y: s32
+    public
+    {
+        x: s32
+        y: s32
+    }
 }
 
 struct VkOffset3D
 {
-    x: s32
-    y: s32
-    z: s32
+    public
+    {
+        x: s32
+        y: s32
+        z: s32
+    }
 }
 
 struct VkRect2D
 {
-    offset: VkOffset2D
-    extent: VkExtent2D
+    public
+    {
+        offset: VkOffset2D
+        extent: VkExtent2D
+    }
 }
 
 struct VkBaseInStructure
 {
-    sType: VkStructureType
-    pNext: maybe *const VkBaseInStructure
+    public
+    {
+        sType: VkStructureType
+        pNext: maybe *const VkBaseInStructure
+    }
 }
 
 struct VkBaseOutStructure
 {
-    sType: VkStructureType
-    pNext: maybe *VkBaseOutStructure
+    public
+    {
+        sType: VkStructureType
+        pNext: maybe *VkBaseOutStructure
+    }
 }
 
 struct VkBufferMemoryBarrier
 {
-    sType:               VkStructureType   = .VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER
-    pNext:               maybe *const void
-    srcAccessMask:       VkAccessFlags
-    dstAccessMask:       VkAccessFlags
-    srcQueueFamilyIndex: u32
-    dstQueueFamilyIndex: u32
-    buffer:              VkBuffer
-    offset:              VkDeviceSize
-    size:                VkDeviceSize
+    public
+    {
+        sType:               VkStructureType   = .VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER
+        pNext:               maybe *const void
+        srcAccessMask:       VkAccessFlags
+        dstAccessMask:       VkAccessFlags
+        srcQueueFamilyIndex: u32
+        dstQueueFamilyIndex: u32
+        buffer:              VkBuffer
+        offset:              VkDeviceSize
+        size:                VkDeviceSize
+    }
 }
 
 struct VkDispatchIndirectCommand
 {
-    x: u32
-    y: u32
-    z: u32
+    public
+    {
+        x: u32
+        y: u32
+        z: u32
+    }
 }
 
 struct VkDrawIndexedIndirectCommand
 {
-    indexCount:    u32
-    instanceCount: u32
-    firstIndex:    u32
-    vertexOffset:  s32
-    firstInstance: u32
+    public
+    {
+        indexCount:    u32
+        instanceCount: u32
+        firstIndex:    u32
+        vertexOffset:  s32
+        firstInstance: u32
+    }
 }
 
 struct VkDrawIndirectCommand
 {
-    vertexCount:   u32
-    instanceCount: u32
-    firstVertex:   u32
-    firstInstance: u32
+    public
+    {
+        vertexCount:   u32
+        instanceCount: u32
+        firstVertex:   u32
+        firstInstance: u32
+    }
 }
 
 struct VkImageMemoryBarrier
 {
-    sType:               VkStructureType         = .VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER
-    pNext:               maybe *const void
-    srcAccessMask:       VkAccessFlags
-    dstAccessMask:       VkAccessFlags
-    oldLayout:           VkImageLayout
-    newLayout:           VkImageLayout
-    srcQueueFamilyIndex: u32
-    dstQueueFamilyIndex: u32
-    image:               VkImage
-    subresourceRange:    VkImageSubresourceRange
+    public
+    {
+        sType:               VkStructureType         = .VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER
+        pNext:               maybe *const void
+        srcAccessMask:       VkAccessFlags
+        dstAccessMask:       VkAccessFlags
+        oldLayout:           VkImageLayout
+        newLayout:           VkImageLayout
+        srcQueueFamilyIndex: u32
+        dstQueueFamilyIndex: u32
+        image:               VkImage
+        subresourceRange:    VkImageSubresourceRange
+    }
 }
 
 struct VkImageSubresourceRange
 {
-    aspectMask:     VkImageAspectFlags
-    baseMipLevel:   u32
-    levelCount:     u32
-    baseArrayLayer: u32
-    layerCount:     u32
+    public
+    {
+        aspectMask:     VkImageAspectFlags
+        baseMipLevel:   u32
+        levelCount:     u32
+        baseArrayLayer: u32
+        layerCount:     u32
+    }
 }
 
 struct VkMemoryBarrier
 {
-    sType:         VkStructureType   = .VK_STRUCTURE_TYPE_MEMORY_BARRIER
-    pNext:         maybe *const void
-    srcAccessMask: VkAccessFlags
-    dstAccessMask: VkAccessFlags
+    public
+    {
+        sType:         VkStructureType   = .VK_STRUCTURE_TYPE_MEMORY_BARRIER
+        pNext:         maybe *const void
+        srcAccessMask: VkAccessFlags
+        dstAccessMask: VkAccessFlags
+    }
 }
 
 struct VkPipelineCacheHeaderVersionOne
 {
-    headerSize:        u32
-    headerVersion:     VkPipelineCacheHeaderVersion
-    vendorID:          u32
-    deviceID:          u32
-    pipelineCacheUUID: [VK_UUID_SIZE] u8
+    public
+    {
+        headerSize:        u32
+        headerVersion:     VkPipelineCacheHeaderVersion
+        vendorID:          u32
+        deviceID:          u32
+        pipelineCacheUUID: [VK_UUID_SIZE] u8
+    }
 }
 
 struct VkAllocationCallbacks
 {
-    pUserData:             maybe *void
-    pfnAllocation:         maybe PFN_vkAllocationFunction
-    pfnReallocation:       maybe PFN_vkReallocationFunction
-    pfnFree:               maybe PFN_vkFreeFunction
-    pfnInternalAllocation: maybe PFN_vkInternalAllocationNotification
-    pfnInternalFree:       maybe PFN_vkInternalFreeNotification
+    public
+    {
+        pUserData:             maybe *void
+        pfnAllocation:         maybe PFN_vkAllocationFunction
+        pfnReallocation:       maybe PFN_vkReallocationFunction
+        pfnFree:               maybe PFN_vkFreeFunction
+        pfnInternalAllocation: maybe PFN_vkInternalAllocationNotification
+        pfnInternalFree:       maybe PFN_vkInternalFreeNotification
+    }
 }
 
 struct VkApplicationInfo
 {
-    sType:              VkStructureType    = .VK_STRUCTURE_TYPE_APPLICATION_INFO
-    pNext:              maybe *const void
-    pApplicationName:   maybe [*] const u8
-    applicationVersion: u32
-    pEngineName:        maybe [*] const u8
-    engineVersion:      u32
-    apiVersion:         u32
+    public
+    {
+        sType:              VkStructureType    = .VK_STRUCTURE_TYPE_APPLICATION_INFO
+        pNext:              maybe *const void
+        pApplicationName:   maybe [*] const u8
+        applicationVersion: u32
+        pEngineName:        maybe [*] const u8
+        engineVersion:      u32
+        apiVersion:         u32
+    }
 }
 
 struct VkFormatProperties
 {
-    linearTilingFeatures:  VkFormatFeatureFlags
-    optimalTilingFeatures: VkFormatFeatureFlags
-    bufferFeatures:        VkFormatFeatureFlags
+    public
+    {
+        linearTilingFeatures:  VkFormatFeatureFlags
+        optimalTilingFeatures: VkFormatFeatureFlags
+        bufferFeatures:        VkFormatFeatureFlags
+    }
 }
 
 struct VkImageFormatProperties
 {
-    maxExtent:       VkExtent3D
-    maxMipLevels:    u32
-    maxArrayLayers:  u32
-    sampleCounts:    VkSampleCountFlags
-    maxResourceSize: VkDeviceSize
+    public
+    {
+        maxExtent:       VkExtent3D
+        maxMipLevels:    u32
+        maxArrayLayers:  u32
+        sampleCounts:    VkSampleCountFlags
+        maxResourceSize: VkDeviceSize
+    }
 }
 
 struct VkInstanceCreateInfo
 {
-    sType:                   VkStructureType                    = .VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO
-    pNext:                   maybe *const void
-    flags:                   VkInstanceCreateFlags
-    pApplicationInfo:        maybe *const VkApplicationInfo
-    enabledLayerCount:       u32
-    ppEnabledLayerNames:     maybe [*] const maybe [*] const u8
-    enabledExtensionCount:   u32
-    ppEnabledExtensionNames: maybe [*] const maybe [*] const u8
+    public
+    {
+        sType:                   VkStructureType                    = .VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO
+        pNext:                   maybe *const void
+        flags:                   VkInstanceCreateFlags
+        pApplicationInfo:        maybe *const VkApplicationInfo
+        enabledLayerCount:       u32
+        ppEnabledLayerNames:     maybe [*] const maybe [*] const u8
+        enabledExtensionCount:   u32
+        ppEnabledExtensionNames: maybe [*] const maybe [*] const u8
+    }
 }
 
 struct VkMemoryHeap
 {
-    size:  VkDeviceSize
-    flags: VkMemoryHeapFlags
+    public
+    {
+        size:  VkDeviceSize
+        flags: VkMemoryHeapFlags
+    }
 }
 
 struct VkMemoryType
 {
-    propertyFlags: VkMemoryPropertyFlags
-    heapIndex:     u32
+    public
+    {
+        propertyFlags: VkMemoryPropertyFlags
+        heapIndex:     u32
+    }
 }
 
 struct VkPhysicalDeviceFeatures
 {
-    robustBufferAccess:                      VkBool32
-    fullDrawIndexUint32:                     VkBool32
-    imageCubeArray:                          VkBool32
-    independentBlend:                        VkBool32
-    geometryShader:                          VkBool32
-    tessellationShader:                      VkBool32
-    sampleRateShading:                       VkBool32
-    dualSrcBlend:                            VkBool32
-    logicOp:                                 VkBool32
-    multiDrawIndirect:                       VkBool32
-    drawIndirectFirstInstance:               VkBool32
-    depthClamp:                              VkBool32
-    depthBiasClamp:                          VkBool32
-    fillModeNonSolid:                        VkBool32
-    depthBounds:                             VkBool32
-    wideLines:                               VkBool32
-    largePoints:                             VkBool32
-    alphaToOne:                              VkBool32
-    multiViewport:                           VkBool32
-    samplerAnisotropy:                       VkBool32
-    textureCompressionETC2:                  VkBool32
-    textureCompressionASTC_LDR:              VkBool32
-    textureCompressionBC:                    VkBool32
-    occlusionQueryPrecise:                   VkBool32
-    pipelineStatisticsQuery:                 VkBool32
-    vertexPipelineStoresAndAtomics:          VkBool32
-    fragmentStoresAndAtomics:                VkBool32
-    shaderTessellationAndGeometryPointSize:  VkBool32
-    shaderImageGatherExtended:               VkBool32
-    shaderStorageImageExtendedFormats:       VkBool32
-    shaderStorageImageMultisample:           VkBool32
-    shaderStorageImageReadWithoutFormat:     VkBool32
-    shaderStorageImageWriteWithoutFormat:    VkBool32
-    shaderUniformBufferArrayDynamicIndexing: VkBool32
-    shaderSampledImageArrayDynamicIndexing:  VkBool32
-    shaderStorageBufferArrayDynamicIndexing: VkBool32
-    shaderStorageImageArrayDynamicIndexing:  VkBool32
-    shaderClipDistance:                      VkBool32
-    shaderCullDistance:                      VkBool32
-    shaderFloat64:                           VkBool32
-    shaderInt64:                             VkBool32
-    shaderInt16:                             VkBool32
-    shaderResourceResidency:                 VkBool32
-    shaderResourceMinLod:                    VkBool32
-    sparseBinding:                           VkBool32
-    sparseResidencyBuffer:                   VkBool32
-    sparseResidencyImage2D:                  VkBool32
-    sparseResidencyImage3D:                  VkBool32
-    sparseResidency2Samples:                 VkBool32
-    sparseResidency4Samples:                 VkBool32
-    sparseResidency8Samples:                 VkBool32
-    sparseResidency16Samples:                VkBool32
-    sparseResidencyAliased:                  VkBool32
-    variableMultisampleRate:                 VkBool32
-    inheritedQueries:                        VkBool32
+    public
+    {
+        robustBufferAccess:                      VkBool32
+        fullDrawIndexUint32:                     VkBool32
+        imageCubeArray:                          VkBool32
+        independentBlend:                        VkBool32
+        geometryShader:                          VkBool32
+        tessellationShader:                      VkBool32
+        sampleRateShading:                       VkBool32
+        dualSrcBlend:                            VkBool32
+        logicOp:                                 VkBool32
+        multiDrawIndirect:                       VkBool32
+        drawIndirectFirstInstance:               VkBool32
+        depthClamp:                              VkBool32
+        depthBiasClamp:                          VkBool32
+        fillModeNonSolid:                        VkBool32
+        depthBounds:                             VkBool32
+        wideLines:                               VkBool32
+        largePoints:                             VkBool32
+        alphaToOne:                              VkBool32
+        multiViewport:                           VkBool32
+        samplerAnisotropy:                       VkBool32
+        textureCompressionETC2:                  VkBool32
+        textureCompressionASTC_LDR:              VkBool32
+        textureCompressionBC:                    VkBool32
+        occlusionQueryPrecise:                   VkBool32
+        pipelineStatisticsQuery:                 VkBool32
+        vertexPipelineStoresAndAtomics:          VkBool32
+        fragmentStoresAndAtomics:                VkBool32
+        shaderTessellationAndGeometryPointSize:  VkBool32
+        shaderImageGatherExtended:               VkBool32
+        shaderStorageImageExtendedFormats:       VkBool32
+        shaderStorageImageMultisample:           VkBool32
+        shaderStorageImageReadWithoutFormat:     VkBool32
+        shaderStorageImageWriteWithoutFormat:    VkBool32
+        shaderUniformBufferArrayDynamicIndexing: VkBool32
+        shaderSampledImageArrayDynamicIndexing:  VkBool32
+        shaderStorageBufferArrayDynamicIndexing: VkBool32
+        shaderStorageImageArrayDynamicIndexing:  VkBool32
+        shaderClipDistance:                      VkBool32
+        shaderCullDistance:                      VkBool32
+        shaderFloat64:                           VkBool32
+        shaderInt64:                             VkBool32
+        shaderInt16:                             VkBool32
+        shaderResourceResidency:                 VkBool32
+        shaderResourceMinLod:                    VkBool32
+        sparseBinding:                           VkBool32
+        sparseResidencyBuffer:                   VkBool32
+        sparseResidencyImage2D:                  VkBool32
+        sparseResidencyImage3D:                  VkBool32
+        sparseResidency2Samples:                 VkBool32
+        sparseResidency4Samples:                 VkBool32
+        sparseResidency8Samples:                 VkBool32
+        sparseResidency16Samples:                VkBool32
+        sparseResidencyAliased:                  VkBool32
+        variableMultisampleRate:                 VkBool32
+        inheritedQueries:                        VkBool32
+    }
 }
 
 struct VkPhysicalDeviceLimits
 {
-    maxImageDimension1D:                             u32
-    maxImageDimension2D:                             u32
-    maxImageDimension3D:                             u32
-    maxImageDimensionCube:                           u32
-    maxImageArrayLayers:                             u32
-    maxTexelBufferElements:                          u32
-    maxUniformBufferRange:                           u32
-    maxStorageBufferRange:                           u32
-    maxPushConstantsSize:                            u32
-    maxMemoryAllocationCount:                        u32
-    maxSamplerAllocationCount:                       u32
-    bufferImageGranularity:                          VkDeviceSize
-    sparseAddressSpaceSize:                          VkDeviceSize
-    maxBoundDescriptorSets:                          u32
-    maxPerStageDescriptorSamplers:                   u32
-    maxPerStageDescriptorUniformBuffers:             u32
-    maxPerStageDescriptorStorageBuffers:             u32
-    maxPerStageDescriptorSampledImages:              u32
-    maxPerStageDescriptorStorageImages:              u32
-    maxPerStageDescriptorInputAttachments:           u32
-    maxPerStageResources:                            u32
-    maxDescriptorSetSamplers:                        u32
-    maxDescriptorSetUniformBuffers:                  u32
-    maxDescriptorSetUniformBuffersDynamic:           u32
-    maxDescriptorSetStorageBuffers:                  u32
-    maxDescriptorSetStorageBuffersDynamic:           u32
-    maxDescriptorSetSampledImages:                   u32
-    maxDescriptorSetStorageImages:                   u32
-    maxDescriptorSetInputAttachments:                u32
-    maxVertexInputAttributes:                        u32
-    maxVertexInputBindings:                          u32
-    maxVertexInputAttributeOffset:                   u32
-    maxVertexInputBindingStride:                     u32
-    maxVertexOutputComponents:                       u32
-    maxTessellationGenerationLevel:                  u32
-    maxTessellationPatchSize:                        u32
-    maxTessellationControlPerVertexInputComponents:  u32
-    maxTessellationControlPerVertexOutputComponents: u32
-    maxTessellationControlPerPatchOutputComponents:  u32
-    maxTessellationControlTotalOutputComponents:     u32
-    maxTessellationEvaluationInputComponents:        u32
-    maxTessellationEvaluationOutputComponents:       u32
-    maxGeometryShaderInvocations:                    u32
-    maxGeometryInputComponents:                      u32
-    maxGeometryOutputComponents:                     u32
-    maxGeometryOutputVertices:                       u32
-    maxGeometryTotalOutputComponents:                u32
-    maxFragmentInputComponents:                      u32
-    maxFragmentOutputAttachments:                    u32
-    maxFragmentDualSrcAttachments:                   u32
-    maxFragmentCombinedOutputResources:              u32
-    maxComputeSharedMemorySize:                      u32
-    maxComputeWorkGroupCount:                        [3] u32
-    maxComputeWorkGroupInvocations:                  u32
-    maxComputeWorkGroupSize:                         [3] u32
-    subPixelPrecisionBits:                           u32
-    subTexelPrecisionBits:                           u32
-    mipmapPrecisionBits:                             u32
-    maxDrawIndexedIndexValue:                        u32
-    maxDrawIndirectCount:                            u32
-    maxSamplerLodBias:                               f32
-    maxSamplerAnisotropy:                            f32
-    maxViewports:                                    u32
-    maxViewportDimensions:                           [2] u32
-    viewportBoundsRange:                             [2] f32
-    viewportSubPixelBits:                            u32
-    minMemoryMapAlignment:                           u64
-    minTexelBufferOffsetAlignment:                   VkDeviceSize
-    minUniformBufferOffsetAlignment:                 VkDeviceSize
-    minStorageBufferOffsetAlignment:                 VkDeviceSize
-    minTexelOffset:                                  s32
-    maxTexelOffset:                                  u32
-    minTexelGatherOffset:                            s32
-    maxTexelGatherOffset:                            u32
-    minInterpolationOffset:                          f32
-    maxInterpolationOffset:                          f32
-    subPixelInterpolationOffsetBits:                 u32
-    maxFramebufferWidth:                             u32
-    maxFramebufferHeight:                            u32
-    maxFramebufferLayers:                            u32
-    framebufferColorSampleCounts:                    VkSampleCountFlags
-    framebufferDepthSampleCounts:                    VkSampleCountFlags
-    framebufferStencilSampleCounts:                  VkSampleCountFlags
-    framebufferNoAttachmentsSampleCounts:            VkSampleCountFlags
-    maxColorAttachments:                             u32
-    sampledImageColorSampleCounts:                   VkSampleCountFlags
-    sampledImageIntegerSampleCounts:                 VkSampleCountFlags
-    sampledImageDepthSampleCounts:                   VkSampleCountFlags
-    sampledImageStencilSampleCounts:                 VkSampleCountFlags
-    storageImageSampleCounts:                        VkSampleCountFlags
-    maxSampleMaskWords:                              u32
-    timestampComputeAndGraphics:                     VkBool32
-    timestampPeriod:                                 f32
-    maxClipDistances:                                u32
-    maxCullDistances:                                u32
-    maxCombinedClipAndCullDistances:                 u32
-    discreteQueuePriorities:                         u32
-    pointSizeRange:                                  [2] f32
-    lineWidthRange:                                  [2] f32
-    pointSizeGranularity:                            f32
-    lineWidthGranularity:                            f32
-    strictLines:                                     VkBool32
-    standardSampleLocations:                         VkBool32
-    optimalBufferCopyOffsetAlignment:                VkDeviceSize
-    optimalBufferCopyRowPitchAlignment:              VkDeviceSize
-    nonCoherentAtomSize:                             VkDeviceSize
+    public
+    {
+        maxImageDimension1D:                             u32
+        maxImageDimension2D:                             u32
+        maxImageDimension3D:                             u32
+        maxImageDimensionCube:                           u32
+        maxImageArrayLayers:                             u32
+        maxTexelBufferElements:                          u32
+        maxUniformBufferRange:                           u32
+        maxStorageBufferRange:                           u32
+        maxPushConstantsSize:                            u32
+        maxMemoryAllocationCount:                        u32
+        maxSamplerAllocationCount:                       u32
+        bufferImageGranularity:                          VkDeviceSize
+        sparseAddressSpaceSize:                          VkDeviceSize
+        maxBoundDescriptorSets:                          u32
+        maxPerStageDescriptorSamplers:                   u32
+        maxPerStageDescriptorUniformBuffers:             u32
+        maxPerStageDescriptorStorageBuffers:             u32
+        maxPerStageDescriptorSampledImages:              u32
+        maxPerStageDescriptorStorageImages:              u32
+        maxPerStageDescriptorInputAttachments:           u32
+        maxPerStageResources:                            u32
+        maxDescriptorSetSamplers:                        u32
+        maxDescriptorSetUniformBuffers:                  u32
+        maxDescriptorSetUniformBuffersDynamic:           u32
+        maxDescriptorSetStorageBuffers:                  u32
+        maxDescriptorSetStorageBuffersDynamic:           u32
+        maxDescriptorSetSampledImages:                   u32
+        maxDescriptorSetStorageImages:                   u32
+        maxDescriptorSetInputAttachments:                u32
+        maxVertexInputAttributes:                        u32
+        maxVertexInputBindings:                          u32
+        maxVertexInputAttributeOffset:                   u32
+        maxVertexInputBindingStride:                     u32
+        maxVertexOutputComponents:                       u32
+        maxTessellationGenerationLevel:                  u32
+        maxTessellationPatchSize:                        u32
+        maxTessellationControlPerVertexInputComponents:  u32
+        maxTessellationControlPerVertexOutputComponents: u32
+        maxTessellationControlPerPatchOutputComponents:  u32
+        maxTessellationControlTotalOutputComponents:     u32
+        maxTessellationEvaluationInputComponents:        u32
+        maxTessellationEvaluationOutputComponents:       u32
+        maxGeometryShaderInvocations:                    u32
+        maxGeometryInputComponents:                      u32
+        maxGeometryOutputComponents:                     u32
+        maxGeometryOutputVertices:                       u32
+        maxGeometryTotalOutputComponents:                u32
+        maxFragmentInputComponents:                      u32
+        maxFragmentOutputAttachments:                    u32
+        maxFragmentDualSrcAttachments:                   u32
+        maxFragmentCombinedOutputResources:              u32
+        maxComputeSharedMemorySize:                      u32
+        maxComputeWorkGroupCount:                        [3] u32
+        maxComputeWorkGroupInvocations:                  u32
+        maxComputeWorkGroupSize:                         [3] u32
+        subPixelPrecisionBits:                           u32
+        subTexelPrecisionBits:                           u32
+        mipmapPrecisionBits:                             u32
+        maxDrawIndexedIndexValue:                        u32
+        maxDrawIndirectCount:                            u32
+        maxSamplerLodBias:                               f32
+        maxSamplerAnisotropy:                            f32
+        maxViewports:                                    u32
+        maxViewportDimensions:                           [2] u32
+        viewportBoundsRange:                             [2] f32
+        viewportSubPixelBits:                            u32
+        minMemoryMapAlignment:                           u64
+        minTexelBufferOffsetAlignment:                   VkDeviceSize
+        minUniformBufferOffsetAlignment:                 VkDeviceSize
+        minStorageBufferOffsetAlignment:                 VkDeviceSize
+        minTexelOffset:                                  s32
+        maxTexelOffset:                                  u32
+        minTexelGatherOffset:                            s32
+        maxTexelGatherOffset:                            u32
+        minInterpolationOffset:                          f32
+        maxInterpolationOffset:                          f32
+        subPixelInterpolationOffsetBits:                 u32
+        maxFramebufferWidth:                             u32
+        maxFramebufferHeight:                            u32
+        maxFramebufferLayers:                            u32
+        framebufferColorSampleCounts:                    VkSampleCountFlags
+        framebufferDepthSampleCounts:                    VkSampleCountFlags
+        framebufferStencilSampleCounts:                  VkSampleCountFlags
+        framebufferNoAttachmentsSampleCounts:            VkSampleCountFlags
+        maxColorAttachments:                             u32
+        sampledImageColorSampleCounts:                   VkSampleCountFlags
+        sampledImageIntegerSampleCounts:                 VkSampleCountFlags
+        sampledImageDepthSampleCounts:                   VkSampleCountFlags
+        sampledImageStencilSampleCounts:                 VkSampleCountFlags
+        storageImageSampleCounts:                        VkSampleCountFlags
+        maxSampleMaskWords:                              u32
+        timestampComputeAndGraphics:                     VkBool32
+        timestampPeriod:                                 f32
+        maxClipDistances:                                u32
+        maxCullDistances:                                u32
+        maxCombinedClipAndCullDistances:                 u32
+        discreteQueuePriorities:                         u32
+        pointSizeRange:                                  [2] f32
+        lineWidthRange:                                  [2] f32
+        pointSizeGranularity:                            f32
+        lineWidthGranularity:                            f32
+        strictLines:                                     VkBool32
+        standardSampleLocations:                         VkBool32
+        optimalBufferCopyOffsetAlignment:                VkDeviceSize
+        optimalBufferCopyRowPitchAlignment:              VkDeviceSize
+        nonCoherentAtomSize:                             VkDeviceSize
+    }
 }
 
 struct VkPhysicalDeviceMemoryProperties
 {
-    memoryTypeCount: u32
-    memoryTypes:     [VK_MAX_MEMORY_TYPES] VkMemoryType
-    memoryHeapCount: u32
-    memoryHeaps:     [VK_MAX_MEMORY_HEAPS] VkMemoryHeap
+    public
+    {
+        memoryTypeCount: u32
+        memoryTypes:     [VK_MAX_MEMORY_TYPES] VkMemoryType
+        memoryHeapCount: u32
+        memoryHeaps:     [VK_MAX_MEMORY_HEAPS] VkMemoryHeap
+    }
 }
 
 struct VkPhysicalDeviceProperties
 {
-    apiVersion:        u32
-    driverVersion:     u32
-    vendorID:          u32
-    deviceID:          u32
-    deviceType:        VkPhysicalDeviceType
-    deviceName:        [VK_MAX_PHYSICAL_DEVICE_NAME_SIZE] u8
-    pipelineCacheUUID: [VK_UUID_SIZE] u8
-    limits:            VkPhysicalDeviceLimits
-    sparseProperties:  VkPhysicalDeviceSparseProperties
+    public
+    {
+        apiVersion:        u32
+        driverVersion:     u32
+        vendorID:          u32
+        deviceID:          u32
+        deviceType:        VkPhysicalDeviceType
+        deviceName:        [VK_MAX_PHYSICAL_DEVICE_NAME_SIZE] u8
+        pipelineCacheUUID: [VK_UUID_SIZE] u8
+        limits:            VkPhysicalDeviceLimits
+        sparseProperties:  VkPhysicalDeviceSparseProperties
+    }
 }
 
 struct VkPhysicalDeviceSparseProperties
 {
-    residencyStandard2DBlockShape:            VkBool32
-    residencyStandard2DMultisampleBlockShape: VkBool32
-    residencyStandard3DBlockShape:            VkBool32
-    residencyAlignedMipSize:                  VkBool32
-    residencyNonResidentStrict:               VkBool32
+    public
+    {
+        residencyStandard2DBlockShape:            VkBool32
+        residencyStandard2DMultisampleBlockShape: VkBool32
+        residencyStandard3DBlockShape:            VkBool32
+        residencyAlignedMipSize:                  VkBool32
+        residencyNonResidentStrict:               VkBool32
+    }
 }
 
 struct VkQueueFamilyProperties
 {
-    queueFlags:                  VkQueueFlags
-    queueCount:                  u32
-    timestampValidBits:          u32
-    minImageTransferGranularity: VkExtent3D
+    public
+    {
+        queueFlags:                  VkQueueFlags
+        queueCount:                  u32
+        timestampValidBits:          u32
+        minImageTransferGranularity: VkExtent3D
+    }
 }
 
 struct VkDeviceCreateInfo
 {
-    sType:                   VkStructureType                         = .VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO
-    pNext:                   maybe *const void
-    flags:                   VkDeviceCreateFlags
-    queueCreateInfoCount:    u32
-    pQueueCreateInfos:       maybe [*] const VkDeviceQueueCreateInfo
-    enabledLayerCount:       u32
-    ppEnabledLayerNames:     maybe [*] const maybe [*] const u8
-    enabledExtensionCount:   u32
-    ppEnabledExtensionNames: maybe [*] const maybe [*] const u8
-    pEnabledFeatures:        maybe *const VkPhysicalDeviceFeatures
+    public
+    {
+        sType:                   VkStructureType                         = .VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO
+        pNext:                   maybe *const void
+        flags:                   VkDeviceCreateFlags
+        queueCreateInfoCount:    u32
+        pQueueCreateInfos:       maybe [*] const VkDeviceQueueCreateInfo
+        enabledLayerCount:       u32
+        ppEnabledLayerNames:     maybe [*] const maybe [*] const u8
+        enabledExtensionCount:   u32
+        ppEnabledExtensionNames: maybe [*] const maybe [*] const u8
+        pEnabledFeatures:        maybe *const VkPhysicalDeviceFeatures
+    }
 }
 
 struct VkDeviceQueueCreateInfo
 {
-    sType:            VkStructureType          = .VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO
-    pNext:            maybe *const void
-    flags:            VkDeviceQueueCreateFlags
-    queueFamilyIndex: u32
-    queueCount:       u32
-    pQueuePriorities: maybe [*] const f32
+    public
+    {
+        sType:            VkStructureType          = .VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO
+        pNext:            maybe *const void
+        flags:            VkDeviceQueueCreateFlags
+        queueFamilyIndex: u32
+        queueCount:       u32
+        pQueuePriorities: maybe [*] const f32
+    }
 }
 
 struct VkExtensionProperties
 {
-    extensionName: [VK_MAX_EXTENSION_NAME_SIZE] u8
-    specVersion:   u32
+    public
+    {
+        extensionName: [VK_MAX_EXTENSION_NAME_SIZE] u8
+        specVersion:   u32
+    }
 }
 
 struct VkLayerProperties
 {
-    layerName:             [VK_MAX_EXTENSION_NAME_SIZE] u8
-    specVersion:           u32
-    implementationVersion: u32
-    description:           [VK_MAX_DESCRIPTION_SIZE] u8
+    public
+    {
+        layerName:             [VK_MAX_EXTENSION_NAME_SIZE] u8
+        specVersion:           u32
+        implementationVersion: u32
+        description:           [VK_MAX_DESCRIPTION_SIZE] u8
+    }
 }
 
 struct VkSubmitInfo
 {
-    sType:                VkStructureType                      = .VK_STRUCTURE_TYPE_SUBMIT_INFO
-    pNext:                maybe *const void
-    waitSemaphoreCount:   u32
-    pWaitSemaphores:      maybe [*] const VkSemaphore
-    pWaitDstStageMask:    maybe [*] const VkPipelineStageFlags
-    commandBufferCount:   u32
-    pCommandBuffers:      maybe [*] const VkCommandBuffer
-    signalSemaphoreCount: u32
-    pSignalSemaphores:    maybe [*] const VkSemaphore
+    public
+    {
+        sType:                VkStructureType                      = .VK_STRUCTURE_TYPE_SUBMIT_INFO
+        pNext:                maybe *const void
+        waitSemaphoreCount:   u32
+        pWaitSemaphores:      maybe [*] const VkSemaphore
+        pWaitDstStageMask:    maybe [*] const VkPipelineStageFlags
+        commandBufferCount:   u32
+        pCommandBuffers:      maybe [*] const VkCommandBuffer
+        signalSemaphoreCount: u32
+        pSignalSemaphores:    maybe [*] const VkSemaphore
+    }
 }
 
 struct VkMappedMemoryRange
 {
-    sType:  VkStructureType   = .VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE
-    pNext:  maybe *const void
-    memory: VkDeviceMemory
-    offset: VkDeviceSize
-    size:   VkDeviceSize
+    public
+    {
+        sType:  VkStructureType   = .VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE
+        pNext:  maybe *const void
+        memory: VkDeviceMemory
+        offset: VkDeviceSize
+        size:   VkDeviceSize
+    }
 }
 
 struct VkMemoryAllocateInfo
 {
-    sType:           VkStructureType   = .VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO
-    pNext:           maybe *const void
-    allocationSize:  VkDeviceSize
-    memoryTypeIndex: u32
+    public
+    {
+        sType:           VkStructureType   = .VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO
+        pNext:           maybe *const void
+        allocationSize:  VkDeviceSize
+        memoryTypeIndex: u32
+    }
 }
 
 struct VkMemoryRequirements
 {
-    size:           VkDeviceSize
-    alignment:      VkDeviceSize
-    memoryTypeBits: u32
+    public
+    {
+        size:           VkDeviceSize
+        alignment:      VkDeviceSize
+        memoryTypeBits: u32
+    }
 }
 
 struct VkBindSparseInfo
 {
-    sType:                VkStructureType                                   = .VK_STRUCTURE_TYPE_BIND_SPARSE_INFO
-    pNext:                maybe *const void
-    waitSemaphoreCount:   u32
-    pWaitSemaphores:      maybe [*] const VkSemaphore
-    bufferBindCount:      u32
-    pBufferBinds:         maybe [*] const VkSparseBufferMemoryBindInfo
-    imageOpaqueBindCount: u32
-    pImageOpaqueBinds:    maybe [*] const VkSparseImageOpaqueMemoryBindInfo
-    imageBindCount:       u32
-    pImageBinds:          maybe [*] const VkSparseImageMemoryBindInfo
-    signalSemaphoreCount: u32
-    pSignalSemaphores:    maybe [*] const VkSemaphore
+    public
+    {
+        sType:                VkStructureType                                   = .VK_STRUCTURE_TYPE_BIND_SPARSE_INFO
+        pNext:                maybe *const void
+        waitSemaphoreCount:   u32
+        pWaitSemaphores:      maybe [*] const VkSemaphore
+        bufferBindCount:      u32
+        pBufferBinds:         maybe [*] const VkSparseBufferMemoryBindInfo
+        imageOpaqueBindCount: u32
+        pImageOpaqueBinds:    maybe [*] const VkSparseImageOpaqueMemoryBindInfo
+        imageBindCount:       u32
+        pImageBinds:          maybe [*] const VkSparseImageMemoryBindInfo
+        signalSemaphoreCount: u32
+        pSignalSemaphores:    maybe [*] const VkSemaphore
+    }
 }
 
 struct VkSparseBufferMemoryBindInfo
 {
-    buffer:    VkBuffer
-    bindCount: u32
-    pBinds:    maybe [*] const VkSparseMemoryBind
+    public
+    {
+        buffer:    VkBuffer
+        bindCount: u32
+        pBinds:    maybe [*] const VkSparseMemoryBind
+    }
 }
 
 struct VkSparseMemoryBind
 {
-    resourceOffset: VkDeviceSize
-    size:           VkDeviceSize
-    memory:         VkDeviceMemory
-    memoryOffset:   VkDeviceSize
-    flags:          VkSparseMemoryBindFlags
+    public
+    {
+        resourceOffset: VkDeviceSize
+        size:           VkDeviceSize
+        memory:         VkDeviceMemory
+        memoryOffset:   VkDeviceSize
+        flags:          VkSparseMemoryBindFlags
+    }
 }
 
 struct VkSparseImageOpaqueMemoryBindInfo
 {
-    image:     VkImage
-    bindCount: u32
-    pBinds:    maybe [*] const VkSparseMemoryBind
+    public
+    {
+        image:     VkImage
+        bindCount: u32
+        pBinds:    maybe [*] const VkSparseMemoryBind
+    }
 }
 
 struct VkSparseImageMemoryBindInfo
 {
-    image:     VkImage
-    bindCount: u32
-    pBinds:    maybe [*] const VkSparseImageMemoryBind
+    public
+    {
+        image:     VkImage
+        bindCount: u32
+        pBinds:    maybe [*] const VkSparseImageMemoryBind
+    }
 }
 
 struct VkSparseImageMemoryBind
 {
-    subresource:  VkImageSubresource
-    offset:       VkOffset3D
-    extent:       VkExtent3D
-    memory:       VkDeviceMemory
-    memoryOffset: VkDeviceSize
-    flags:        VkSparseMemoryBindFlags
+    public
+    {
+        subresource:  VkImageSubresource
+        offset:       VkOffset3D
+        extent:       VkExtent3D
+        memory:       VkDeviceMemory
+        memoryOffset: VkDeviceSize
+        flags:        VkSparseMemoryBindFlags
+    }
 }
 
 struct VkImageSubresource
 {
-    aspectMask: VkImageAspectFlags
-    mipLevel:   u32
-    arrayLayer: u32
+    public
+    {
+        aspectMask: VkImageAspectFlags
+        mipLevel:   u32
+        arrayLayer: u32
+    }
 }
 
 struct VkSparseImageFormatProperties
 {
-    aspectMask:       VkImageAspectFlags
-    imageGranularity: VkExtent3D
-    flags:            VkSparseImageFormatFlags
+    public
+    {
+        aspectMask:       VkImageAspectFlags
+        imageGranularity: VkExtent3D
+        flags:            VkSparseImageFormatFlags
+    }
 }
 
 struct VkSparseImageMemoryRequirements
 {
-    formatProperties:     VkSparseImageFormatProperties
-    imageMipTailFirstLod: u32
-    imageMipTailSize:     VkDeviceSize
-    imageMipTailOffset:   VkDeviceSize
-    imageMipTailStride:   VkDeviceSize
+    public
+    {
+        formatProperties:     VkSparseImageFormatProperties
+        imageMipTailFirstLod: u32
+        imageMipTailSize:     VkDeviceSize
+        imageMipTailOffset:   VkDeviceSize
+        imageMipTailStride:   VkDeviceSize
+    }
 }
 
 struct VkFenceCreateInfo
 {
-    sType: VkStructureType    = .VK_STRUCTURE_TYPE_FENCE_CREATE_INFO
-    pNext: maybe *const void
-    flags: VkFenceCreateFlags
+    public
+    {
+        sType: VkStructureType    = .VK_STRUCTURE_TYPE_FENCE_CREATE_INFO
+        pNext: maybe *const void
+        flags: VkFenceCreateFlags
+    }
 }
 
 struct VkSemaphoreCreateInfo
 {
-    sType: VkStructureType        = .VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO
-    pNext: maybe *const void
-    flags: VkSemaphoreCreateFlags
+    public
+    {
+        sType: VkStructureType        = .VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO
+        pNext: maybe *const void
+        flags: VkSemaphoreCreateFlags
+    }
 }
 
 struct VkEventCreateInfo
 {
-    sType: VkStructureType    = .VK_STRUCTURE_TYPE_EVENT_CREATE_INFO
-    pNext: maybe *const void
-    flags: VkEventCreateFlags
+    public
+    {
+        sType: VkStructureType    = .VK_STRUCTURE_TYPE_EVENT_CREATE_INFO
+        pNext: maybe *const void
+        flags: VkEventCreateFlags
+    }
 }
 
 struct VkQueryPoolCreateInfo
 {
-    sType:              VkStructureType               = .VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO
-    pNext:              maybe *const void
-    flags:              VkQueryPoolCreateFlags
-    queryType:          VkQueryType
-    queryCount:         u32
-    pipelineStatistics: VkQueryPipelineStatisticFlags
+    public
+    {
+        sType:              VkStructureType               = .VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO
+        pNext:              maybe *const void
+        flags:              VkQueryPoolCreateFlags
+        queryType:          VkQueryType
+        queryCount:         u32
+        pipelineStatistics: VkQueryPipelineStatisticFlags
+    }
 }
 
 struct VkBufferCreateInfo
 {
-    sType:                 VkStructureType     = .VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO
-    pNext:                 maybe *const void
-    flags:                 VkBufferCreateFlags
-    size:                  VkDeviceSize
-    usage:                 VkBufferUsageFlags
-    sharingMode:           VkSharingMode
-    queueFamilyIndexCount: u32
-    pQueueFamilyIndices:   maybe [*] const u32
+    public
+    {
+        sType:                 VkStructureType     = .VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO
+        pNext:                 maybe *const void
+        flags:                 VkBufferCreateFlags
+        size:                  VkDeviceSize
+        usage:                 VkBufferUsageFlags
+        sharingMode:           VkSharingMode
+        queueFamilyIndexCount: u32
+        pQueueFamilyIndices:   maybe [*] const u32
+    }
 }
 
 struct VkBufferViewCreateInfo
 {
-    sType:  VkStructureType         = .VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO
-    pNext:  maybe *const void
-    flags:  VkBufferViewCreateFlags
-    buffer: VkBuffer
-    format: VkFormat
-    offset: VkDeviceSize
-    range:  VkDeviceSize
+    public
+    {
+        sType:  VkStructureType         = .VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO
+        pNext:  maybe *const void
+        flags:  VkBufferViewCreateFlags
+        buffer: VkBuffer
+        format: VkFormat
+        offset: VkDeviceSize
+        range:  VkDeviceSize
+    }
 }
 
 struct VkImageCreateInfo
 {
-    sType:                 VkStructureType       = .VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO
-    pNext:                 maybe *const void
-    flags:                 VkImageCreateFlags
-    imageType:             VkImageType
-    format:                VkFormat
-    extent:                VkExtent3D
-    mipLevels:             u32
-    arrayLayers:           u32
-    samples:               VkSampleCountFlagBits
-    tiling:                VkImageTiling
-    usage:                 VkImageUsageFlags
-    sharingMode:           VkSharingMode
-    queueFamilyIndexCount: u32
-    pQueueFamilyIndices:   maybe [*] const u32
-    initialLayout:         VkImageLayout
+    public
+    {
+        sType:                 VkStructureType       = .VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO
+        pNext:                 maybe *const void
+        flags:                 VkImageCreateFlags
+        imageType:             VkImageType
+        format:                VkFormat
+        extent:                VkExtent3D
+        mipLevels:             u32
+        arrayLayers:           u32
+        samples:               VkSampleCountFlagBits
+        tiling:                VkImageTiling
+        usage:                 VkImageUsageFlags
+        sharingMode:           VkSharingMode
+        queueFamilyIndexCount: u32
+        pQueueFamilyIndices:   maybe [*] const u32
+        initialLayout:         VkImageLayout
+    }
 }
 
 struct VkSubresourceLayout
 {
-    offset:     VkDeviceSize
-    size:       VkDeviceSize
-    rowPitch:   VkDeviceSize
-    arrayPitch: VkDeviceSize
-    depthPitch: VkDeviceSize
+    public
+    {
+        offset:     VkDeviceSize
+        size:       VkDeviceSize
+        rowPitch:   VkDeviceSize
+        arrayPitch: VkDeviceSize
+        depthPitch: VkDeviceSize
+    }
 }
 
 struct VkComponentMapping
 {
-    r: VkComponentSwizzle
-    g: VkComponentSwizzle
-    b: VkComponentSwizzle
-    a: VkComponentSwizzle
+    public
+    {
+        r: VkComponentSwizzle
+        g: VkComponentSwizzle
+        b: VkComponentSwizzle
+        a: VkComponentSwizzle
+    }
 }
 
 struct VkImageViewCreateInfo
 {
-    sType:            VkStructureType         = .VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO
-    pNext:            maybe *const void
-    flags:            VkImageViewCreateFlags
-    image:            VkImage
-    viewType:         VkImageViewType
-    format:           VkFormat
-    components:       VkComponentMapping
-    subresourceRange: VkImageSubresourceRange
+    public
+    {
+        sType:            VkStructureType         = .VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO
+        pNext:            maybe *const void
+        flags:            VkImageViewCreateFlags
+        image:            VkImage
+        viewType:         VkImageViewType
+        format:           VkFormat
+        components:       VkComponentMapping
+        subresourceRange: VkImageSubresourceRange
+    }
 }
 
 struct VkShaderModuleCreateInfo
 {
-    sType:    VkStructureType           = .VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO
-    pNext:    maybe *const void
-    flags:    VkShaderModuleCreateFlags
-    codeSize: u64
-    pCode:    maybe [*] const u32
+    public
+    {
+        sType:    VkStructureType           = .VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO
+        pNext:    maybe *const void
+        flags:    VkShaderModuleCreateFlags
+        codeSize: u64
+        pCode:    maybe [*] const u32
+    }
 }
 
 struct VkPipelineCacheCreateInfo
 {
-    sType:           VkStructureType            = .VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO
-    pNext:           maybe *const void
-    flags:           VkPipelineCacheCreateFlags
-    initialDataSize: u64
-    pInitialData:    maybe *const void
+    public
+    {
+        sType:           VkStructureType            = .VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO
+        pNext:           maybe *const void
+        flags:           VkPipelineCacheCreateFlags
+        initialDataSize: u64
+        pInitialData:    maybe *const void
+    }
 }
 
 struct VkComputePipelineCreateInfo
 {
-    sType:              VkStructureType                 = .VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO
-    pNext:              maybe *const void
-    flags:              VkPipelineCreateFlags
-    stage:              VkPipelineShaderStageCreateInfo
-    layout:             VkPipelineLayout
-    basePipelineHandle: VkPipeline
-    basePipelineIndex:  s32
+    public
+    {
+        sType:              VkStructureType                 = .VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO
+        pNext:              maybe *const void
+        flags:              VkPipelineCreateFlags
+        stage:              VkPipelineShaderStageCreateInfo
+        layout:             VkPipelineLayout
+        basePipelineHandle: VkPipeline
+        basePipelineIndex:  s32
+    }
 }
 
 struct VkPipelineShaderStageCreateInfo
 {
-    sType:               VkStructureType                   = .VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO
-    pNext:               maybe *const void
-    flags:               VkPipelineShaderStageCreateFlags
-    stage:               VkShaderStageFlagBits
-    module:              VkShaderModule
-    pName:               maybe [*] const u8
-    pSpecializationInfo: maybe *const VkSpecializationInfo
+    public
+    {
+        sType:               VkStructureType                   = .VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO
+        pNext:               maybe *const void
+        flags:               VkPipelineShaderStageCreateFlags
+        stage:               VkShaderStageFlagBits
+        module:              VkShaderModule
+        pName:               maybe [*] const u8
+        pSpecializationInfo: maybe *const VkSpecializationInfo
+    }
 }
 
 struct VkSpecializationInfo
 {
-    mapEntryCount: u32
-    pMapEntries:   maybe [*] const VkSpecializationMapEntry
-    dataSize:      u64
-    pData:         maybe *const void
+    public
+    {
+        mapEntryCount: u32
+        pMapEntries:   maybe [*] const VkSpecializationMapEntry
+        dataSize:      u64
+        pData:         maybe *const void
+    }
 }
 
 struct VkSpecializationMapEntry
 {
-    constantID: u32
-    offset:     u32
-    size:       u64
+    public
+    {
+        constantID: u32
+        offset:     u32
+        size:       u64
+    }
 }
 
 struct VkGraphicsPipelineCreateInfo
 {
-    sType:               VkStructureType                                     = .VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO
-    pNext:               maybe *const void
-    flags:               VkPipelineCreateFlags
-    stageCount:          u32
-    pStages:             maybe [*] const VkPipelineShaderStageCreateInfo
-    pVertexInputState:   maybe *const VkPipelineVertexInputStateCreateInfo
-    pInputAssemblyState: maybe *const VkPipelineInputAssemblyStateCreateInfo
-    pTessellationState:  maybe *const VkPipelineTessellationStateCreateInfo
-    pViewportState:      maybe *const VkPipelineViewportStateCreateInfo
-    pRasterizationState: maybe *const VkPipelineRasterizationStateCreateInfo
-    pMultisampleState:   maybe *const VkPipelineMultisampleStateCreateInfo
-    pDepthStencilState:  maybe *const VkPipelineDepthStencilStateCreateInfo
-    pColorBlendState:    maybe *const VkPipelineColorBlendStateCreateInfo
-    pDynamicState:       maybe *const VkPipelineDynamicStateCreateInfo
-    layout:              VkPipelineLayout
-    renderPass:          VkRenderPass
-    subpass:             u32
-    basePipelineHandle:  VkPipeline
-    basePipelineIndex:   s32
+    public
+    {
+        sType:               VkStructureType                                     = .VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO
+        pNext:               maybe *const void
+        flags:               VkPipelineCreateFlags
+        stageCount:          u32
+        pStages:             maybe [*] const VkPipelineShaderStageCreateInfo
+        pVertexInputState:   maybe *const VkPipelineVertexInputStateCreateInfo
+        pInputAssemblyState: maybe *const VkPipelineInputAssemblyStateCreateInfo
+        pTessellationState:  maybe *const VkPipelineTessellationStateCreateInfo
+        pViewportState:      maybe *const VkPipelineViewportStateCreateInfo
+        pRasterizationState: maybe *const VkPipelineRasterizationStateCreateInfo
+        pMultisampleState:   maybe *const VkPipelineMultisampleStateCreateInfo
+        pDepthStencilState:  maybe *const VkPipelineDepthStencilStateCreateInfo
+        pColorBlendState:    maybe *const VkPipelineColorBlendStateCreateInfo
+        pDynamicState:       maybe *const VkPipelineDynamicStateCreateInfo
+        layout:              VkPipelineLayout
+        renderPass:          VkRenderPass
+        subpass:             u32
+        basePipelineHandle:  VkPipeline
+        basePipelineIndex:   s32
+    }
 }
 
 struct VkPipelineVertexInputStateCreateInfo
 {
-    sType:                           VkStructureType                                   = .VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO
-    pNext:                           maybe *const void
-    flags:                           VkPipelineVertexInputStateCreateFlags
-    vertexBindingDescriptionCount:   u32
-    pVertexBindingDescriptions:      maybe [*] const VkVertexInputBindingDescription
-    vertexAttributeDescriptionCount: u32
-    pVertexAttributeDescriptions:    maybe [*] const VkVertexInputAttributeDescription
+    public
+    {
+        sType:                           VkStructureType                                   = .VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO
+        pNext:                           maybe *const void
+        flags:                           VkPipelineVertexInputStateCreateFlags
+        vertexBindingDescriptionCount:   u32
+        pVertexBindingDescriptions:      maybe [*] const VkVertexInputBindingDescription
+        vertexAttributeDescriptionCount: u32
+        pVertexAttributeDescriptions:    maybe [*] const VkVertexInputAttributeDescription
+    }
 }
 
 struct VkVertexInputBindingDescription
 {
-    binding:   u32
-    stride:    u32
-    inputRate: VkVertexInputRate
+    public
+    {
+        binding:   u32
+        stride:    u32
+        inputRate: VkVertexInputRate
+    }
 }
 
 struct VkVertexInputAttributeDescription
 {
-    location: u32
-    binding:  u32
-    format:   VkFormat
-    offset:   u32
+    public
+    {
+        location: u32
+        binding:  u32
+        format:   VkFormat
+        offset:   u32
+    }
 }
 
 struct VkPipelineInputAssemblyStateCreateInfo
 {
-    sType:                  VkStructureType                         = .VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO
-    pNext:                  maybe *const void
-    flags:                  VkPipelineInputAssemblyStateCreateFlags
-    topology:               VkPrimitiveTopology
-    primitiveRestartEnable: VkBool32
+    public
+    {
+        sType:                  VkStructureType                         = .VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO
+        pNext:                  maybe *const void
+        flags:                  VkPipelineInputAssemblyStateCreateFlags
+        topology:               VkPrimitiveTopology
+        primitiveRestartEnable: VkBool32
+    }
 }
 
 struct VkPipelineTessellationStateCreateInfo
 {
-    sType:              VkStructureType                        = .VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO
-    pNext:              maybe *const void
-    flags:              VkPipelineTessellationStateCreateFlags
-    patchControlPoints: u32
+    public
+    {
+        sType:              VkStructureType                        = .VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO
+        pNext:              maybe *const void
+        flags:              VkPipelineTessellationStateCreateFlags
+        patchControlPoints: u32
+    }
 }
 
 struct VkPipelineViewportStateCreateInfo
 {
-    sType:         VkStructureType                    = .VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO
-    pNext:         maybe *const void
-    flags:         VkPipelineViewportStateCreateFlags
-    viewportCount: u32
-    pViewports:    maybe [*] const VkViewport
-    scissorCount:  u32
-    pScissors:     maybe [*] const VkRect2D
+    public
+    {
+        sType:         VkStructureType                    = .VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO
+        pNext:         maybe *const void
+        flags:         VkPipelineViewportStateCreateFlags
+        viewportCount: u32
+        pViewports:    maybe [*] const VkViewport
+        scissorCount:  u32
+        pScissors:     maybe [*] const VkRect2D
+    }
 }
 
 struct VkViewport
 {
-    x:        f32
-    y:        f32
-    width:    f32
-    height:   f32
-    minDepth: f32
-    maxDepth: f32
+    public
+    {
+        x:        f32
+        y:        f32
+        width:    f32
+        height:   f32
+        minDepth: f32
+        maxDepth: f32
+    }
 }
 
 struct VkPipelineRasterizationStateCreateInfo
 {
-    sType:                   VkStructureType                         = .VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO
-    pNext:                   maybe *const void
-    flags:                   VkPipelineRasterizationStateCreateFlags
-    depthClampEnable:        VkBool32
-    rasterizerDiscardEnable: VkBool32
-    polygonMode:             VkPolygonMode
-    cullMode:                VkCullModeFlags
-    frontFace:               VkFrontFace
-    depthBiasEnable:         VkBool32
-    depthBiasConstantFactor: f32
-    depthBiasClamp:          f32
-    depthBiasSlopeFactor:    f32
-    lineWidth:               f32
+    public
+    {
+        sType:                   VkStructureType                         = .VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO
+        pNext:                   maybe *const void
+        flags:                   VkPipelineRasterizationStateCreateFlags
+        depthClampEnable:        VkBool32
+        rasterizerDiscardEnable: VkBool32
+        polygonMode:             VkPolygonMode
+        cullMode:                VkCullModeFlags
+        frontFace:               VkFrontFace
+        depthBiasEnable:         VkBool32
+        depthBiasConstantFactor: f32
+        depthBiasClamp:          f32
+        depthBiasSlopeFactor:    f32
+        lineWidth:               f32
+    }
 }
 
 struct VkPipelineMultisampleStateCreateInfo
 {
-    sType:                 VkStructureType                       = .VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO
-    pNext:                 maybe *const void
-    flags:                 VkPipelineMultisampleStateCreateFlags
-    rasterizationSamples:  VkSampleCountFlagBits
-    sampleShadingEnable:   VkBool32
-    minSampleShading:      f32
-    pSampleMask:           maybe [*] const VkSampleMask
-    alphaToCoverageEnable: VkBool32
-    alphaToOneEnable:      VkBool32
+    public
+    {
+        sType:                 VkStructureType                       = .VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO
+        pNext:                 maybe *const void
+        flags:                 VkPipelineMultisampleStateCreateFlags
+        rasterizationSamples:  VkSampleCountFlagBits
+        sampleShadingEnable:   VkBool32
+        minSampleShading:      f32
+        pSampleMask:           maybe [*] const VkSampleMask
+        alphaToCoverageEnable: VkBool32
+        alphaToOneEnable:      VkBool32
+    }
 }
 
 struct VkPipelineDepthStencilStateCreateInfo
 {
-    sType:                 VkStructureType                        = .VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO
-    pNext:                 maybe *const void
-    flags:                 VkPipelineDepthStencilStateCreateFlags
-    depthTestEnable:       VkBool32
-    depthWriteEnable:      VkBool32
-    depthCompareOp:        VkCompareOp
-    depthBoundsTestEnable: VkBool32
-    stencilTestEnable:     VkBool32
-    front:                 VkStencilOpState
-    back:                  VkStencilOpState
-    minDepthBounds:        f32
-    maxDepthBounds:        f32
+    public
+    {
+        sType:                 VkStructureType                        = .VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO
+        pNext:                 maybe *const void
+        flags:                 VkPipelineDepthStencilStateCreateFlags
+        depthTestEnable:       VkBool32
+        depthWriteEnable:      VkBool32
+        depthCompareOp:        VkCompareOp
+        depthBoundsTestEnable: VkBool32
+        stencilTestEnable:     VkBool32
+        front:                 VkStencilOpState
+        back:                  VkStencilOpState
+        minDepthBounds:        f32
+        maxDepthBounds:        f32
+    }
 }
 
 struct VkStencilOpState
 {
-    failOp:      VkStencilOp
-    passOp:      VkStencilOp
-    depthFailOp: VkStencilOp
-    compareOp:   VkCompareOp
-    compareMask: u32
-    writeMask:   u32
-    reference:   u32
+    public
+    {
+        failOp:      VkStencilOp
+        passOp:      VkStencilOp
+        depthFailOp: VkStencilOp
+        compareOp:   VkCompareOp
+        compareMask: u32
+        writeMask:   u32
+        reference:   u32
+    }
 }
 
 struct VkPipelineColorBlendStateCreateInfo
 {
-    sType:           VkStructureType                                     = .VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO
-    pNext:           maybe *const void
-    flags:           VkPipelineColorBlendStateCreateFlags
-    logicOpEnable:   VkBool32
-    logicOp:         VkLogicOp
-    attachmentCount: u32
-    pAttachments:    maybe [*] const VkPipelineColorBlendAttachmentState
-    blendConstants:  [4] f32
+    public
+    {
+        sType:           VkStructureType                                     = .VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO
+        pNext:           maybe *const void
+        flags:           VkPipelineColorBlendStateCreateFlags
+        logicOpEnable:   VkBool32
+        logicOp:         VkLogicOp
+        attachmentCount: u32
+        pAttachments:    maybe [*] const VkPipelineColorBlendAttachmentState
+        blendConstants:  [4] f32
+    }
 }
 
 struct VkPipelineColorBlendAttachmentState
 {
-    blendEnable:         VkBool32
-    srcColorBlendFactor: VkBlendFactor
-    dstColorBlendFactor: VkBlendFactor
-    colorBlendOp:        VkBlendOp
-    srcAlphaBlendFactor: VkBlendFactor
-    dstAlphaBlendFactor: VkBlendFactor
-    alphaBlendOp:        VkBlendOp
-    colorWriteMask:      VkColorComponentFlags
+    public
+    {
+        blendEnable:         VkBool32
+        srcColorBlendFactor: VkBlendFactor
+        dstColorBlendFactor: VkBlendFactor
+        colorBlendOp:        VkBlendOp
+        srcAlphaBlendFactor: VkBlendFactor
+        dstAlphaBlendFactor: VkBlendFactor
+        alphaBlendOp:        VkBlendOp
+        colorWriteMask:      VkColorComponentFlags
+    }
 }
 
 struct VkPipelineDynamicStateCreateInfo
 {
-    sType:             VkStructureType                   = .VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO
-    pNext:             maybe *const void
-    flags:             VkPipelineDynamicStateCreateFlags
-    dynamicStateCount: u32
-    pDynamicStates:    maybe [*] const VkDynamicState
+    public
+    {
+        sType:             VkStructureType                   = .VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO
+        pNext:             maybe *const void
+        flags:             VkPipelineDynamicStateCreateFlags
+        dynamicStateCount: u32
+        pDynamicStates:    maybe [*] const VkDynamicState
+    }
 }
 
 struct VkPipelineLayoutCreateInfo
 {
-    sType:                  VkStructureType                       = .VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO
-    pNext:                  maybe *const void
-    flags:                  VkPipelineLayoutCreateFlags
-    setLayoutCount:         u32
-    pSetLayouts:            maybe [*] const VkDescriptorSetLayout
-    pushConstantRangeCount: u32
-    pPushConstantRanges:    maybe [*] const VkPushConstantRange
+    public
+    {
+        sType:                  VkStructureType                       = .VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO
+        pNext:                  maybe *const void
+        flags:                  VkPipelineLayoutCreateFlags
+        setLayoutCount:         u32
+        pSetLayouts:            maybe [*] const VkDescriptorSetLayout
+        pushConstantRangeCount: u32
+        pPushConstantRanges:    maybe [*] const VkPushConstantRange
+    }
 }
 
 struct VkPushConstantRange
 {
-    stageFlags: VkShaderStageFlags
-    offset:     u32
-    size:       u32
+    public
+    {
+        stageFlags: VkShaderStageFlags
+        offset:     u32
+        size:       u32
+    }
 }
 
 struct VkSamplerCreateInfo
 {
-    sType:                   VkStructureType      = .VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO
-    pNext:                   maybe *const void
-    flags:                   VkSamplerCreateFlags
-    magFilter:               VkFilter
-    minFilter:               VkFilter
-    mipmapMode:              VkSamplerMipmapMode
-    addressModeU:            VkSamplerAddressMode
-    addressModeV:            VkSamplerAddressMode
-    addressModeW:            VkSamplerAddressMode
-    mipLodBias:              f32
-    anisotropyEnable:        VkBool32
-    maxAnisotropy:           f32
-    compareEnable:           VkBool32
-    compareOp:               VkCompareOp
-    minLod:                  f32
-    maxLod:                  f32
-    borderColor:             VkBorderColor
-    unnormalizedCoordinates: VkBool32
+    public
+    {
+        sType:                   VkStructureType      = .VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO
+        pNext:                   maybe *const void
+        flags:                   VkSamplerCreateFlags
+        magFilter:               VkFilter
+        minFilter:               VkFilter
+        mipmapMode:              VkSamplerMipmapMode
+        addressModeU:            VkSamplerAddressMode
+        addressModeV:            VkSamplerAddressMode
+        addressModeW:            VkSamplerAddressMode
+        mipLodBias:              f32
+        anisotropyEnable:        VkBool32
+        maxAnisotropy:           f32
+        compareEnable:           VkBool32
+        compareOp:               VkCompareOp
+        minLod:                  f32
+        maxLod:                  f32
+        borderColor:             VkBorderColor
+        unnormalizedCoordinates: VkBool32
+    }
 }
 
 struct VkCopyDescriptorSet
 {
-    sType:           VkStructureType   = .VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET
-    pNext:           maybe *const void
-    srcSet:          VkDescriptorSet
-    srcBinding:      u32
-    srcArrayElement: u32
-    dstSet:          VkDescriptorSet
-    dstBinding:      u32
-    dstArrayElement: u32
-    descriptorCount: u32
+    public
+    {
+        sType:           VkStructureType   = .VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET
+        pNext:           maybe *const void
+        srcSet:          VkDescriptorSet
+        srcBinding:      u32
+        srcArrayElement: u32
+        dstSet:          VkDescriptorSet
+        dstBinding:      u32
+        dstArrayElement: u32
+        descriptorCount: u32
+    }
 }
 
 struct VkDescriptorBufferInfo
 {
-    buffer: VkBuffer
-    offset: VkDeviceSize
-    range:  VkDeviceSize
+    public
+    {
+        buffer: VkBuffer
+        offset: VkDeviceSize
+        range:  VkDeviceSize
+    }
 }
 
 struct VkDescriptorImageInfo
 {
-    sampler:     VkSampler
-    imageView:   VkImageView
-    imageLayout: VkImageLayout
+    public
+    {
+        sampler:     VkSampler
+        imageView:   VkImageView
+        imageLayout: VkImageLayout
+    }
 }
 
 struct VkDescriptorPoolCreateInfo
 {
-    sType:         VkStructureType                      = .VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO
-    pNext:         maybe *const void
-    flags:         VkDescriptorPoolCreateFlags
-    maxSets:       u32
-    poolSizeCount: u32
-    pPoolSizes:    maybe [*] const VkDescriptorPoolSize
+    public
+    {
+        sType:         VkStructureType                      = .VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO
+        pNext:         maybe *const void
+        flags:         VkDescriptorPoolCreateFlags
+        maxSets:       u32
+        poolSizeCount: u32
+        pPoolSizes:    maybe [*] const VkDescriptorPoolSize
+    }
 }
 
 struct VkDescriptorPoolSize
 {
-    type:            VkDescriptorType
-    descriptorCount: u32
+    public
+    {
+        type:            VkDescriptorType
+        descriptorCount: u32
+    }
 }
 
 struct VkDescriptorSetAllocateInfo
 {
-    sType:              VkStructureType                       = .VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO
-    pNext:              maybe *const void
-    descriptorPool:     VkDescriptorPool
-    descriptorSetCount: u32
-    pSetLayouts:        maybe [*] const VkDescriptorSetLayout
+    public
+    {
+        sType:              VkStructureType                       = .VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO
+        pNext:              maybe *const void
+        descriptorPool:     VkDescriptorPool
+        descriptorSetCount: u32
+        pSetLayouts:        maybe [*] const VkDescriptorSetLayout
+    }
 }
 
 struct VkDescriptorSetLayoutBinding
 {
-    binding:            u32
-    descriptorType:     VkDescriptorType
-    descriptorCount:    u32
-    stageFlags:         VkShaderStageFlags
-    pImmutableSamplers: maybe [*] const VkSampler
+    public
+    {
+        binding:            u32
+        descriptorType:     VkDescriptorType
+        descriptorCount:    u32
+        stageFlags:         VkShaderStageFlags
+        pImmutableSamplers: maybe [*] const VkSampler
+    }
 }
 
 struct VkDescriptorSetLayoutCreateInfo
 {
-    sType:        VkStructureType                              = .VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO
-    pNext:        maybe *const void
-    flags:        VkDescriptorSetLayoutCreateFlags
-    bindingCount: u32
-    pBindings:    maybe [*] const VkDescriptorSetLayoutBinding
+    public
+    {
+        sType:        VkStructureType                              = .VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO
+        pNext:        maybe *const void
+        flags:        VkDescriptorSetLayoutCreateFlags
+        bindingCount: u32
+        pBindings:    maybe [*] const VkDescriptorSetLayoutBinding
+    }
 }
 
 struct VkWriteDescriptorSet
 {
-    sType:            VkStructureType                        = .VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET
-    pNext:            maybe *const void
-    dstSet:           VkDescriptorSet
-    dstBinding:       u32
-    dstArrayElement:  u32
-    descriptorCount:  u32
-    descriptorType:   VkDescriptorType
-    pImageInfo:       maybe [*] const VkDescriptorImageInfo
-    pBufferInfo:      maybe [*] const VkDescriptorBufferInfo
-    pTexelBufferView: maybe [*] const VkBufferView
+    public
+    {
+        sType:            VkStructureType                        = .VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET
+        pNext:            maybe *const void
+        dstSet:           VkDescriptorSet
+        dstBinding:       u32
+        dstArrayElement:  u32
+        descriptorCount:  u32
+        descriptorType:   VkDescriptorType
+        pImageInfo:       maybe [*] const VkDescriptorImageInfo
+        pBufferInfo:      maybe [*] const VkDescriptorBufferInfo
+        pTexelBufferView: maybe [*] const VkBufferView
+    }
 }
 
 struct VkAttachmentDescription
 {
-    flags:          VkAttachmentDescriptionFlags
-    format:         VkFormat
-    samples:        VkSampleCountFlagBits
-    loadOp:         VkAttachmentLoadOp
-    storeOp:        VkAttachmentStoreOp
-    stencilLoadOp:  VkAttachmentLoadOp
-    stencilStoreOp: VkAttachmentStoreOp
-    initialLayout:  VkImageLayout
-    finalLayout:    VkImageLayout
+    public
+    {
+        flags:          VkAttachmentDescriptionFlags
+        format:         VkFormat
+        samples:        VkSampleCountFlagBits
+        loadOp:         VkAttachmentLoadOp
+        storeOp:        VkAttachmentStoreOp
+        stencilLoadOp:  VkAttachmentLoadOp
+        stencilStoreOp: VkAttachmentStoreOp
+        initialLayout:  VkImageLayout
+        finalLayout:    VkImageLayout
+    }
 }
 
 struct VkAttachmentReference
 {
-    attachment: u32
-    layout:     VkImageLayout
+    public
+    {
+        attachment: u32
+        layout:     VkImageLayout
+    }
 }
 
 struct VkFramebufferCreateInfo
 {
-    sType:           VkStructureType             = .VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO
-    pNext:           maybe *const void
-    flags:           VkFramebufferCreateFlags
-    renderPass:      VkRenderPass
-    attachmentCount: u32
-    pAttachments:    maybe [*] const VkImageView
-    width:           u32
-    height:          u32
-    layers:          u32
+    public
+    {
+        sType:           VkStructureType             = .VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO
+        pNext:           maybe *const void
+        flags:           VkFramebufferCreateFlags
+        renderPass:      VkRenderPass
+        attachmentCount: u32
+        pAttachments:    maybe [*] const VkImageView
+        width:           u32
+        height:          u32
+        layers:          u32
+    }
 }
 
 struct VkRenderPassCreateInfo
 {
-    sType:           VkStructureType                         = .VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO
-    pNext:           maybe *const void
-    flags:           VkRenderPassCreateFlags
-    attachmentCount: u32
-    pAttachments:    maybe [*] const VkAttachmentDescription
-    subpassCount:    u32
-    pSubpasses:      maybe [*] const VkSubpassDescription
-    dependencyCount: u32
-    pDependencies:   maybe [*] const VkSubpassDependency
+    public
+    {
+        sType:           VkStructureType                         = .VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO
+        pNext:           maybe *const void
+        flags:           VkRenderPassCreateFlags
+        attachmentCount: u32
+        pAttachments:    maybe [*] const VkAttachmentDescription
+        subpassCount:    u32
+        pSubpasses:      maybe [*] const VkSubpassDescription
+        dependencyCount: u32
+        pDependencies:   maybe [*] const VkSubpassDependency
+    }
 }
 
 struct VkSubpassDescription
 {
-    flags:                   VkSubpassDescriptionFlags
-    pipelineBindPoint:       VkPipelineBindPoint
-    inputAttachmentCount:    u32
-    pInputAttachments:       maybe [*] const VkAttachmentReference
-    colorAttachmentCount:    u32
-    pColorAttachments:       maybe [*] const VkAttachmentReference
-    pResolveAttachments:     maybe [*] const VkAttachmentReference
-    pDepthStencilAttachment: maybe *const VkAttachmentReference
-    preserveAttachmentCount: u32
-    pPreserveAttachments:    maybe [*] const u32
+    public
+    {
+        flags:                   VkSubpassDescriptionFlags
+        pipelineBindPoint:       VkPipelineBindPoint
+        inputAttachmentCount:    u32
+        pInputAttachments:       maybe [*] const VkAttachmentReference
+        colorAttachmentCount:    u32
+        pColorAttachments:       maybe [*] const VkAttachmentReference
+        pResolveAttachments:     maybe [*] const VkAttachmentReference
+        pDepthStencilAttachment: maybe *const VkAttachmentReference
+        preserveAttachmentCount: u32
+        pPreserveAttachments:    maybe [*] const u32
+    }
 }
 
 struct VkSubpassDependency
 {
-    srcSubpass:      u32
-    dstSubpass:      u32
-    srcStageMask:    VkPipelineStageFlags
-    dstStageMask:    VkPipelineStageFlags
-    srcAccessMask:   VkAccessFlags
-    dstAccessMask:   VkAccessFlags
-    dependencyFlags: VkDependencyFlags
+    public
+    {
+        srcSubpass:      u32
+        dstSubpass:      u32
+        srcStageMask:    VkPipelineStageFlags
+        dstStageMask:    VkPipelineStageFlags
+        srcAccessMask:   VkAccessFlags
+        dstAccessMask:   VkAccessFlags
+        dependencyFlags: VkDependencyFlags
+    }
 }
 
 struct VkCommandPoolCreateInfo
 {
-    sType:            VkStructureType          = .VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO
-    pNext:            maybe *const void
-    flags:            VkCommandPoolCreateFlags
-    queueFamilyIndex: u32
+    public
+    {
+        sType:            VkStructureType          = .VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO
+        pNext:            maybe *const void
+        flags:            VkCommandPoolCreateFlags
+        queueFamilyIndex: u32
+    }
 }
 
 struct VkCommandBufferAllocateInfo
 {
-    sType:              VkStructureType      = .VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO
-    pNext:              maybe *const void
-    commandPool:        VkCommandPool
-    level:              VkCommandBufferLevel
-    commandBufferCount: u32
+    public
+    {
+        sType:              VkStructureType      = .VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO
+        pNext:              maybe *const void
+        commandPool:        VkCommandPool
+        level:              VkCommandBufferLevel
+        commandBufferCount: u32
+    }
 }
 
 struct VkCommandBufferBeginInfo
 {
-    sType:            VkStructureType                             = .VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO
-    pNext:            maybe *const void
-    flags:            VkCommandBufferUsageFlags
-    pInheritanceInfo: maybe *const VkCommandBufferInheritanceInfo
+    public
+    {
+        sType:            VkStructureType                             = .VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO
+        pNext:            maybe *const void
+        flags:            VkCommandBufferUsageFlags
+        pInheritanceInfo: maybe *const VkCommandBufferInheritanceInfo
+    }
 }
 
 struct VkCommandBufferInheritanceInfo
 {
-    sType:                VkStructureType               = .VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO
-    pNext:                maybe *const void
-    renderPass:           VkRenderPass
-    subpass:              u32
-    framebuffer:          VkFramebuffer
-    occlusionQueryEnable: VkBool32
-    queryFlags:           VkQueryControlFlags
-    pipelineStatistics:   VkQueryPipelineStatisticFlags
+    public
+    {
+        sType:                VkStructureType               = .VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO
+        pNext:                maybe *const void
+        renderPass:           VkRenderPass
+        subpass:              u32
+        framebuffer:          VkFramebuffer
+        occlusionQueryEnable: VkBool32
+        queryFlags:           VkQueryControlFlags
+        pipelineStatistics:   VkQueryPipelineStatisticFlags
+    }
 }
 
 struct VkBufferCopy
 {
-    srcOffset: VkDeviceSize
-    dstOffset: VkDeviceSize
-    size:      VkDeviceSize
+    public
+    {
+        srcOffset: VkDeviceSize
+        dstOffset: VkDeviceSize
+        size:      VkDeviceSize
+    }
 }
 
 struct VkBufferImageCopy
 {
-    bufferOffset:      VkDeviceSize
-    bufferRowLength:   u32
-    bufferImageHeight: u32
-    imageSubresource:  VkImageSubresourceLayers
-    imageOffset:       VkOffset3D
-    imageExtent:       VkExtent3D
+    public
+    {
+        bufferOffset:      VkDeviceSize
+        bufferRowLength:   u32
+        bufferImageHeight: u32
+        imageSubresource:  VkImageSubresourceLayers
+        imageOffset:       VkOffset3D
+        imageExtent:       VkExtent3D
+    }
 }
 
 struct VkImageSubresourceLayers
 {
-    aspectMask:     VkImageAspectFlags
-    mipLevel:       u32
-    baseArrayLayer: u32
-    layerCount:     u32
+    public
+    {
+        aspectMask:     VkImageAspectFlags
+        mipLevel:       u32
+        baseArrayLayer: u32
+        layerCount:     u32
+    }
 }
 
 struct VkClearAttachment
 {
-    aspectMask:      VkImageAspectFlags
-    colorAttachment: u32
-    clearValue:      VkClearValue
+    public
+    {
+        aspectMask:      VkImageAspectFlags
+        colorAttachment: u32
+        clearValue:      VkClearValue
+    }
 }
 
 struct VkClearDepthStencilValue
 {
-    depth:   f32
-    stencil: u32
+    public
+    {
+        depth:   f32
+        stencil: u32
+    }
 }
 
 struct VkClearRect
 {
-    rect:           VkRect2D
-    baseArrayLayer: u32
-    layerCount:     u32
+    public
+    {
+        rect:           VkRect2D
+        baseArrayLayer: u32
+        layerCount:     u32
+    }
 }
 
 struct VkImageBlit
 {
-    srcSubresource: VkImageSubresourceLayers
-    srcOffsets:     [2] VkOffset3D
-    dstSubresource: VkImageSubresourceLayers
-    dstOffsets:     [2] VkOffset3D
+    public
+    {
+        srcSubresource: VkImageSubresourceLayers
+        srcOffsets:     [2] VkOffset3D
+        dstSubresource: VkImageSubresourceLayers
+        dstOffsets:     [2] VkOffset3D
+    }
 }
 
 struct VkImageCopy
 {
-    srcSubresource: VkImageSubresourceLayers
-    srcOffset:      VkOffset3D
-    dstSubresource: VkImageSubresourceLayers
-    dstOffset:      VkOffset3D
-    extent:         VkExtent3D
+    public
+    {
+        srcSubresource: VkImageSubresourceLayers
+        srcOffset:      VkOffset3D
+        dstSubresource: VkImageSubresourceLayers
+        dstOffset:      VkOffset3D
+        extent:         VkExtent3D
+    }
 }
 
 struct VkImageResolve
 {
-    srcSubresource: VkImageSubresourceLayers
-    srcOffset:      VkOffset3D
-    dstSubresource: VkImageSubresourceLayers
-    dstOffset:      VkOffset3D
-    extent:         VkExtent3D
+    public
+    {
+        srcSubresource: VkImageSubresourceLayers
+        srcOffset:      VkOffset3D
+        dstSubresource: VkImageSubresourceLayers
+        dstOffset:      VkOffset3D
+        extent:         VkExtent3D
+    }
 }
 
 struct VkRenderPassBeginInfo
 {
-    sType:           VkStructureType              = .VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO
-    pNext:           maybe *const void
-    renderPass:      VkRenderPass
-    framebuffer:     VkFramebuffer
-    renderArea:      VkRect2D
-    clearValueCount: u32
-    pClearValues:    maybe [*] const VkClearValue
+    public
+    {
+        sType:           VkStructureType              = .VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO
+        pNext:           maybe *const void
+        renderPass:      VkRenderPass
+        framebuffer:     VkFramebuffer
+        renderArea:      VkRect2D
+        clearValueCount: u32
+        pClearValues:    maybe [*] const VkClearValue
+    }
 }
 
 union VkClearValue
 {
-    color:        VkClearColorValue
-    depthStencil: VkClearDepthStencilValue
+    public
+    {
+        color:        VkClearColorValue
+        depthStencil: VkClearDepthStencilValue
+    }
 }
 
 union VkClearColorValue
 {
-    float32: [4] f32
-    int32:   [4] s32
-    uint32:  [4] u32
+    public
+    {
+        float32: [4] f32
+        int32:   [4] s32
+        uint32:  [4] u32
+    }
 }
 
 #[Swag.CallingConvention(.C)]

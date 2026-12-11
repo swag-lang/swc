@@ -140,9 +140,13 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
 ### app.scope.video.010 — Track and stream metadata have no complete media-information panel
 
 - Evidence: the media panel shows format, codec, dimensions, aspect ratio, frame rate as a
-  decimal and as a fraction, frame count, estimated overall bitrate and playable sound/subtitle summaries. It
-  lacks container brands, duration provenance, per-stream bitrate and time base, frame-rate mode,
-  codec profiles, native stream IDs/dispositions, tags, attachments and decoder warnings.
+  decimal and as a fraction, frame count, estimated overall bitrate and playable sound/subtitle summaries.
+  For ISO-BMFF, it shows the major brand, minor version and ordered compatible brands declared in
+  `ftyp`. On the published *Sintel* excerpt the values are `isom`, `512` and `isom`, `iso2`, `avc1`,
+  `mp41`, matching the file and mpv.
+  [Published Sintel excerpt](https://raw.githubusercontent.com/mdn/shared-assets/37a0345c926d16c18525f739d20f1361b48c2f39/videos/sintel-short.mp4)
+  Duration provenance, per-stream bitrate and time base, frame-rate mode, codec profiles, native
+  stream IDs/dispositions, tags, attachments and decoder warnings remain incomplete.
   Scope labels MP4's duration-derived rate as an average and lists a distinct presentation
   cadence after verifying uniform intervals across indexes of up to 65,536 frames. The published
   Big Buck Bunny excerpt has a sample-duration average of `288000/12019` and a 24 fps

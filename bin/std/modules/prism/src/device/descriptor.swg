@@ -34,28 +34,3 @@ impl Descriptor
     // Reports whether the descriptor names an entry.
     mtd const isValid()->bool => .index != 0
 }
-
-// Tells a device of the emulated bindless model where a pipeline reads one descriptor index.
-//
-// The shader reads the `u32` index at byte `offset` of its push constants, and samples or loads
-// the indexed entry. Under [[Prism.BindlessModel.Emulated]], before each draw or dispatch the
-// device reads that index from the push constants, binds the entry to the slot's position among
-// the slots of its kind, and the shader reads that binding by `name`: a sampler uniform for a
-// texture, read through the sampler whose index is at `samplerOffset`, or a storage block for a
-// buffer. Devices of the native model ignore the slots.
-struct DescriptorSlot
-{
-    public
-    {
-        name:          string                     // Sampler or storage block the GLSL source declares for the slot.
-        kind:          DescriptorKind = .Texture  // Table indexed: `Texture` or `Buffer`.
-        offset:        u32                        // Byte offset of the index in the push constants.
-        samplerOffset: u32 = Swag.U32.Max         // Byte offset of the sampler index of a texture slot.
-    }
-}
-
-impl DescriptorSlot
-{
-    // Value of [[Prism.DescriptorSlot.samplerOffset]] that reads a texture with its default sampling.
-    const NoSampler = Swag.U32.Max
-}

@@ -90,7 +90,7 @@ func coveredPoints(view: *Viewers.Model.ModelView, frame: Image)->u32
 
 // Dragging turns the camera around the scene by the distance travelled, and the window asks for
 // and shows a frame from the new point of view.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     var host: Testing.HeadlessHost
@@ -113,7 +113,7 @@ func coveredPoints(view: *Viewers.Model.ModelView, frame: Image)->u32
 }
 
 // Each wheel step brings the camera closer or takes it back, and the window shows the new frame.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     var host: Testing.HeadlessHost
@@ -133,7 +133,7 @@ func coveredPoints(view: *Viewers.Model.ModelView, frame: Image)->u32
 }
 
 // A new window size asks for a frame of that size, at the density of the display.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     var host: Testing.HeadlessHost
@@ -153,7 +153,7 @@ func coveredPoints(view: *Viewers.Model.ModelView, frame: Image)->u32
 }
 
 // The viewer reports the size of the scene, and ignores the pointer until the scene is imported.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     var host: Testing.HeadlessHost

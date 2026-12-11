@@ -151,9 +151,9 @@ pinned environment and the Khronos PBR Neutral tone mapper.
   IoU points at geometry, camera, skinning or culling; a high IoU with a high FLIP points at
   shading.
 
-Without a GPU, OpenGL runs on llvmpipe and WebGL on SwiftShader: such times rank changes on the
-same machine and say nothing about real hardware. Each frame time includes reading the image back
-to the CPU.
+Without a GPU, Prism's Vulkan runs on lavapipe and WebGL on SwiftShader: such times rank changes
+on the same machine and say nothing about real hardware. Each frame time includes reading the
+image back to the CPU.
 
 ## Global-illumination fixtures
 
@@ -246,7 +246,7 @@ the rise of the relative errors and of the response error.
 
 On four shared cores, 640x360 at 256 samples per pixel takes about five minutes per view for the
 full and direct images; the pinned 1280x720 at 1024 samples takes sixteen times as long, about an
-hour and a half per view, fifteen views for Sponza. Prism on llvmpipe takes about ten seconds per
+hour and a half per view, fifteen views for Sponza. Prism on lavapipe takes about ten seconds per
 view, most of it importing the scene and rendering the brackets.
 
 ### Scores

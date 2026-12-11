@@ -1,4 +1,4 @@
-#version 330 core
+#version 450
 
 // Copies the resolved opaque scene color into the source of transmission, the uncovered samples
 // filled with the background radiance.

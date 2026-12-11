@@ -48,7 +48,7 @@ struct Budget
 {
     public
     {
-        maxRecords: u32 = 1 << 20     // Lines and points of one frame, all writers together.
+        maxRecords: u32 = 1 << 20     // Records of one frame, all writers together; a shape takes two.
     }
 }
 
@@ -74,9 +74,27 @@ struct Stats
         points:  u64     // Point records drawn.
         rects:   u64     // Rectangle records drawn, text backgrounds included.
         glyphs:  u64     // Glyph records drawn.
+        wires:   u64     // Shapes drawn as wire.
+        solids:  u64     // Shapes drawn as solid.
         blocks:  u32     // Blocks the records used.
+        batches: u32     // Retained batches drawn, counted in the records above.
         dropped: u64     // Records dropped past the budget.
         bytes:   u64     // Bytes uploaded for the GPU.
+    }
+}
+
+internal impl Stats
+{
+    // Adds the records of `other`, without its bytes.
+    mtd add(other: Stats)
+    {
+        .lines  += other.lines
+        .points += other.points
+        .rects  += other.rects
+        .glyphs += other.glyphs
+        .wires  += other.wires
+        .solids += other.solids
+        .blocks += other.blocks
     }
 }
 
@@ -91,6 +109,8 @@ enum RecordKind: u8
     Point
     Rect
     Glyph
+    Wire      // Shapes drawn as their edges, two records a shape.
+    Solid     // Shapes drawn as their faces, two records a shape.
 }
 
 // One record as the shaders read it: two `uvec4`.
@@ -111,12 +131,13 @@ struct Record
 
 #assert(#sizeof(Record) == 32)
 
-// A block of records of one kind and style, written by one writer at a time.
+// A block of records of one kind, style and shape, written by one writer at a time.
 #[Swag.NoDoc]
 struct Block
 {
     kind:    RecordKind
     style:   Style
+    shape:   u32     // Shape of the instances of a wire or solid block.
     used:    u32
     records: [BlockRecords] Record
 }
@@ -221,8 +242,9 @@ internal impl Frame
     // Returns block `index`, below [[Prism.DebugDraw.Frame.blockCount]].
     mtd const block(index: u32)->*Block => unwrap .blocks[index]
 
-    // Reserves a block for records of `kind` drawn with `style`, or returns null past the budget.
-    mtd reserve(kind: RecordKind, style: Style)->maybe *Block
+    // Reserves a block for records of `kind` and `shape` drawn with `style`, or returns null past
+    // the budget.
+    mtd reserve(kind: RecordKind, style: Style, shape: u32)->maybe *Block
     {
         let index = Swag.atomicAdd(ref .cursor, 1)
         if index >= .capacity
@@ -240,6 +262,7 @@ internal impl Frame
 
         block.kind  = kind
         block.style = style
+        block.shape = shape
         block.used  = 0
         return block
     }
@@ -334,6 +357,18 @@ internal impl Writer
     // Appends `record` to the open block of `kind` and `style`, reserving one when needed.
     mtd add(kind: RecordKind, style: Style, record: Record)
     {
+        let block = .room(kind, style, 0, 1)
+        if block
+        {
+            block.records[block.used] = record
+            block.used += 1
+        }
+    }
+
+    // Returns an open block of `kind`, `style` and `shape` with room for `count` records,
+    // reserving one when needed, or null when the frame drops them.
+    mtd room(kind: RecordKind, style: Style, shape: u32, count: u32)->maybe *Block
+    {
         // What is placed on the view is drawn over the scene.
         var used = style
         if used.screen
@@ -341,36 +376,29 @@ internal impl Writer
             used.depth = .Front
         }
 
-        var block: maybe *Block = null
         for i in OpenBlocks
         {
             let open = .open[i]
-            if open and open.kind == kind and open.style == used
+            if open and open.kind == kind and open.shape == shape and open.style == used
             {
-                if open.used < BlockRecords
+                if open.used + count <= BlockRecords
                 {
-                    block = open
-                    break
+                    return open
                 }
 
                 .open[i] = null
             }
         }
 
+        let block = .frame.reserve(kind, used, shape)
         if not block
         {
-            block = .frame.reserve(kind, used)
-            if not block
-            {
-                .frame.drop(1)
-                return
-            }
-
-            .place(block)
+            .frame.drop(count)
+            return null
         }
 
-        block.records[block.used] = record
-        block.used += 1
+        .place(block)
+        return block
     }
 
     // Keeps `block` open, in a free place or in place of the oldest one.

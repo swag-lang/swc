@@ -42,6 +42,8 @@ alias shaderc_compile_options_set_target_spirv_fn     = func(*void, u32)
 #[Swag.CallingConvention(.C)]
 alias shaderc_compile_options_set_optimization_level_fn = func(*void, s32)
 #[Swag.CallingConvention(.C)]
+alias shaderc_compile_options_set_bool_fn             = func(*void, bool)
+#[Swag.CallingConvention(.C)]
 alias shaderc_compile_into_spv_fn                     = func(*void, [*] const u8, u64, s32, maybe [*] const u8, maybe [*] const u8, *void)->maybe *void
 #[Swag.CallingConvention(.C)]
 alias shaderc_result_release_fn                       = func(*void)

@@ -34,15 +34,13 @@ const Bc7Patterns7Fold: [19] u8 = [4, 4, 3, 4, 5, 4, 2, 2, 3, 4, 0, 3, 0, 2, 1, 
 // Index precision, endpoint precision and p-bits of the BC7 modes the transcoder writes.
 const Bc7Subsets:      [8] u8 = [3, 2, 3, 2, 1, 1, 1, 2]
 const Bc7ColorIndex:   [8] u8 = [3, 3, 2, 2, 2, 2, 4, 2]
-const Bc7AlphaIndex:   [8] u8 = [0, 0, 0, 0, 3, 2, 4, 2]
 const Bc7ColorBits:    [8] u8 = [4, 6, 5, 7, 5, 7, 7, 5]
 const Bc7AlphaBits:    [8] u8 = [0, 0, 0, 0, 6, 8, 7, 5]
 const Bc7HasPBits:     [8] bool = [true, true, false, true, false, false, true, true]
 const Bc7SharedPBits:  [8] bool = [false, true, false, false, false, false, false, false]
 
-// Weight conversions to the 4-bit indices of BC7 mode 6.
-const Index4From2: [4] u8  = [0, 5, 10, 15]
-const Index4From3: [8] u8  = [0, 2, 4, 6, 9, 11, 13, 15]
+// Conversion of 5-bit weights to the 4-bit indices of BC7 mode 6. 2-bit weights scale by 5 and
+// 3-bit weights `w` become `2w`, plus one from 4 up: 0, 2, 4, 6, 9, 11, 13, 15.
 const Index4From5: [32] u8 = [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 6, 7, 8, 9, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15]
 
 // Index of a solid color in BC7 modes 5 and 6, and its interpolation weight out of 64.
@@ -139,98 +137,183 @@ struct Bc7Block
     low:          [12] u8     // Four components per subset.
     high:         [12] u8
     pbits:        [6] u8      // Low and high p-bit per subset.
-    colorIndices: [16] u8
-    alphaIndices: [16] u8
+    colorIndices: u64         // Index of each texel at the mode's precision, the first one lowest.
+    alphaIndices: u64
+}
+
+// The endpoints of one subset as 8-bit values, red, green, blue and alpha. Two components are
+// luminance and alpha; an opaque block has an alpha of 255.
+struct SubsetEndpoints
+{
+    low, high: [4] u8
+}
+
+// Each 8-bit value as the fraction the reference p-bit search starts from.
+const Fractions: [256] f32 = #run
+{
+    var result: [256] f32
+    for value in 256
+    {
+        result[value] = cast(f32, value) / 255.0_f32
+    }
+
+    return result
+}
+
+// The endpoint the p-bit search picks for an 8-bit value under each p-bit: its code without the
+// p-bit, that code widened back to 8 bits, and the squared error of the unique p-bit search.
+//
+// That error is the widened code less the value scaled back to 8 bits, rounded once to f32 as
+// a fused multiply-add rounds it, then squared exactly in f64.
+struct PBitCode
+{
+    squares:  [2] f64
+    endpoint: [2] u8
+    expanded: [2] u8
+}
+
+const PBitCodes5: [256] PBitCode = #run
+{
+    return pbitCodes(5)
+}
+
+const PBitCodes6: [256] PBitCode = #run
+{
+    return pbitCodes(6)
+}
+
+const PBitCodes7: [256] PBitCode = #run
+{
+    return pbitCodes(7)
+}
+
+// The squared errors of the shared p-bit search, for every value and p-bit, from the widened code
+// and the value as fractions: exact in f64 for a low endpoint, rounded to f32 for a high one.
+struct SharedSquares
+{
+    low:  [256, 2] f64
+    high: [256, 2] f32
+}
+
+const SharedSquares6: SharedSquares = #run
+{
+    var result: SharedSquares
+    for value in 256
+    {
+        for parity in 2
+        {
+            let expanded = PBitCodes6[value].expanded[parity]
+            let delta    = cast(f32, expanded) / 255.0_f32 - Fractions[value]
+            let square   = cast(f64, delta) * cast(f64, delta)
+            result.low[value, parity]  = square
+            result.high[value, parity] = cast(f32, square)
+        }
+    }
+
+    return result
+}
+
+// Returns the codes of `determine_unique_pbits` and `determine_shared_pbits` for `bits`-bit
+// endpoints, for every value and p-bit. The scaled value rounds on its own, as the reference
+// computes it.
+#[Swag.Safety(.Overflow, false)]
+func pbitCodes(bits: u32)->[256] PBitCode
+{
+    var result: [256] PBitCode
+    let totalBits = bits + 1
+    let maximum   = (1_s32 << totalBits) - 1
+    for value in 256
+    {
+        let scaled = cast(f32, cast(f64, Fractions[value]) * cast(f64, maximum))
+        for parity in 2
+        {
+            let p    = cast(s32, parity)
+            let code = cast(u32, Math.clamp(cast(s32, (scaled - cast(f32, p)) / 2.0_f32 + 0.5_f32) * 2 + p, p, maximum - 1 + p))
+            result[value].endpoint[parity] = cast(u8, code >> 1)
+            result[value].expanded[parity] = cast(u8, expand(code, totalBits))
+            let delta = cast(f32, cast(f64, result[value].expanded[parity]) - cast(f64, Fractions[value]) * 255.0)
+            result[value].squares[parity] = cast(f64, delta) * cast(f64, delta)
+        }
+    }
+
+    return result
+}
+
+// Returns `sum + square` rounded once to f32, as a fused multiply-add rounds it, for a `square`
+// exact in f64.
+//
+// Rounding the f64 sum again to f32 is correct unless the f64 sum lands exactly halfway between
+// two f32 values: only then does the rounding error of the f64 sum pick the side.
+#[Swag.Inline, Swag.Safety(.Overflow, false)]
+func fusedAdd(sum: f32, square: f64)->f32
+{
+    let first = cast(f64, sum)
+    let total = first + square
+    let bits  = cast #bit(u64, total)
+    if (bits & 0x1FFF_FFFF) == 0x1000_0000
+    {
+        let second = total - first
+        let error  = (first - (total - second)) + (square - second)
+        if error > 0
+        {
+            return cast(f32, cast #bit(f64, bits + 1))
+        }
+
+        if error < 0
+        {
+            return cast(f32, cast #bit(f64, bits - 1))
+        }
+    }
+
+    return cast(f32, total)
 }
 
 // Picks a p-bit for each endpoint, as the reference `determine_unique_pbits` does, and returns
-// the endpoints without it.
-#[Swag.Safety(.Overflow, false)]
-func uniquePBits(block: *Bc7Block, subset, components, bits: u32, low, high: [4] f32)
+// the endpoints without it. The reference sums its squared errors with fused multiply-adds.
+func uniquePBits(block: *Bc7Block, subset, components: u32, codes: [*] const PBitCode, values: SubsetEndpoints)
 {
-    let totalBits = bits + 1
-    let maximum   = (1_s32 << totalBits) - 1
-    let scale     = cast(f32, maximum)
-    var lowError  = 1_000_000_000.0_f32
-    var highError = 1_000_000_000.0_f32
-    for parity in 2
+    var lowError0, lowError1, highError0, highError1: f32
+    for c in components
     {
-        let p = cast(s32, parity)
-        var lowCodes, highCodes: [4] u32
-        var errors: [2] f32
-        for c in 4
-        {
-            lowCodes[c]  = cast(u32, Math.clamp(cast(s32, (low[c] * scale - cast(f32, p)) / 2.0_f32 + 0.5_f32) * 2 + p, p, maximum - 1 + p))
-            highCodes[c] = cast(u32, Math.clamp(cast(s32, (high[c] * scale - cast(f32, p)) / 2.0_f32 + 0.5_f32) * 2 + p, p, maximum - 1 + p))
-            if c < components
-            {
-                let lowExpanded  = expand(lowCodes[c], totalBits)
-                let highExpanded = expand(highCodes[c], totalBits)
-                let lowDelta     = cast(f32, lowExpanded) - low[c] * 255.0_f32
-                let highDelta    = cast(f32, highExpanded) - high[c] * 255.0_f32
-                errors[0] += lowDelta * lowDelta
-                errors[1] += highDelta * highDelta
-            }
-        }
+        let low  = codes + values.low[c]
+        let high = codes + values.high[c]
+        lowError0  = fusedAdd(lowError0, low.squares[0])
+        lowError1  = fusedAdd(lowError1, low.squares[1])
+        highError0 = fusedAdd(highError0, high.squares[0])
+        highError1 = fusedAdd(highError1, high.squares[1])
+    }
 
-        if errors[0] < lowError
-        {
-            lowError = errors[0]
-            block.pbits[subset * 2] = cast(u8, parity)
-            for c in 4
-            {
-                block.low[subset * 4 + c] = cast(u8, lowCodes[c] >> 1)
-            }
-        }
-
-        if errors[1] < highError
-        {
-            highError = errors[1]
-            block.pbits[subset * 2 + 1] = cast(u8, parity)
-            for c in 4
-            {
-                block.high[subset * 4 + c] = cast(u8, highCodes[c] >> 1)
-            }
-        }
+    let lowParity  = lowError1 < lowError0 ? 1_u32 : 0_u32
+    let highParity = highError1 < highError0 ? 1_u32 : 0_u32
+    block.pbits[subset * 2]     = cast(u8, lowParity)
+    block.pbits[subset * 2 + 1] = cast(u8, highParity)
+    for c in 4
+    {
+        block.low[subset * 4 + c]  = codes[values.low[c]].endpoint[lowParity]
+        block.high[subset * 4 + c] = codes[values.high[c]].endpoint[highParity]
     }
 }
 
-// Picks the one p-bit both endpoints share, as the reference `determine_shared_pbits` does.
-#[Swag.Safety(.Overflow, false)]
-func sharedPBits(block: *Bc7Block, subset, components, bits: u32, low, high: [4] f32)
+// Picks the one p-bit both endpoints share, as the reference `determine_shared_pbits` does. Each
+// component's two squared errors meet in a fused multiply-add before they join the sum.
+func sharedPBits(block: *Bc7Block, subset, components: u32, values: SubsetEndpoints)
 {
-    let totalBits = bits + 1
-    let maximum   = (1_s32 << totalBits) - 1
-    let scale     = cast(f32, maximum)
-    var bestError = 1_000_000_000.0_f32
-    for parity in 2
+    var error0, error1: f32
+    for c in components
     {
-        let p = cast(s32, parity)
-        var lowCodes, highCodes: [4] u32
-        var error: f32
-        for c in 4
-        {
-            lowCodes[c]  = cast(u32, Math.clamp(cast(s32, (low[c] * scale - cast(f32, p)) / 2.0_f32 + 0.5_f32) * 2 + p, p, maximum - 1 + p))
-            highCodes[c] = cast(u32, Math.clamp(cast(s32, (high[c] * scale - cast(f32, p)) / 2.0_f32 + 0.5_f32) * 2 + p, p, maximum - 1 + p))
-            if c < components
-            {
-                let lowDelta  = cast(f32, expand(lowCodes[c], totalBits)) / 255.0_f32 - low[c]
-                let highDelta = cast(f32, expand(highCodes[c], totalBits)) / 255.0_f32 - high[c]
-                error += lowDelta * lowDelta + highDelta * highDelta
-            }
-        }
+        let low  = values.low[c]
+        let high = values.high[c]
+        error0 += fusedAdd(SharedSquares6.high[high, 0], SharedSquares6.low[low, 0])
+        error1 += fusedAdd(SharedSquares6.high[high, 1], SharedSquares6.low[low, 1])
+    }
 
-        if error < bestError
-        {
-            bestError = error
-            block.pbits[subset * 2]     = cast(u8, parity)
-            block.pbits[subset * 2 + 1] = cast(u8, parity)
-            for c in 4
-            {
-                block.low[subset * 4 + c]  = cast(u8, lowCodes[c] >> 1)
-                block.high[subset * 4 + c] = cast(u8, highCodes[c] >> 1)
-            }
-        }
+    let parity = error1 < error0 ? 1_u32 : 0_u32
+    block.pbits[subset * 2]     = cast(u8, parity)
+    block.pbits[subset * 2 + 1] = cast(u8, parity)
+    for c in 4
+    {
+        block.low[subset * 4 + c]  = PBitCodes6[values.low[c]].endpoint[parity]
+        block.high[subset * 4 + c] = PBitCodes6[values.high[c]].endpoint[parity]
     }
 }
 
@@ -246,10 +329,11 @@ func expand(value, bits: u32)->u32
 #[Swag.Inline]
 func requantize(value, top: u32)->u8 => cast(u8, (value * top + 127) / 255)
 
-// The endpoints of one subset as fractions, red, green, blue and alpha. Two components are
-// luminance and alpha; an opaque block has an alpha of one.
-func endpointFractions(unpacked: *const Unpacked, first, components: u32, low, high: *[4] f32)
+// Returns the endpoints of one subset, starting at endpoint value `first`.
+#[Swag.Inline]
+func endpointValues(unpacked: *const Unpacked, first, components: u32)->SubsetEndpoints
 {
+    var result: #returntype
     let values = unpacked.endpoints.buffer + first
     for c in 4
     {
@@ -259,61 +343,95 @@ func endpointFractions(unpacked: *const Unpacked, first, components: u32, low, h
             source = c == 3 ? 1 : 0
         }
 
-        if source < components
-        {
-            (deref low)[c]  = cast(f32, values[source * 2]) / 255.0_f32
-            (deref high)[c] = cast(f32, values[source * 2 + 1]) / 255.0_f32
-        }
-        else
-        {
-            (deref low)[c]  = 1.0_f32
-            (deref high)[c] = 1.0_f32
-        }
+        result.low[c]  = source < components ? values[source * 2] : 255
+        result.high[c] = source < components ? values[source * 2 + 1] : 255
     }
+
+    return result
+}
+
+// Moves the 2-bit fields of the low 32 bits of `value` to the low end of 4-bit fields.
+#[Swag.Inline]
+func spread2To4(value: u64)->u64
+{
+    var result = (value | (value << 16)) & 0x0000_FFFF_0000_FFFF
+    result = (result | (result << 8)) & 0x00FF_00FF_00FF_00FF
+    result = (result | (result << 4)) & 0x0F0F_0F0F_0F0F_0F0F
+    return (result | (result << 2)) & 0x3333_3333_3333_3333
+}
+
+// Moves the 3-bit fields of the low 48 bits of `value` to the low end of 4-bit fields.
+#[Swag.Inline]
+func spread3To4(value: u64)->u64
+{
+    var result = (value & 0xFF_FFFF) | ((value & 0xFFFF_FF00_0000) << 8)
+    result = (result & 0x0000_0FFF_0000_0FFF) | ((result & 0x00FF_F000_00FF_F000) << 4)
+    result = (result & 0x003F_003F_003F_003F) | ((result & 0x0FC0_0FC0_0FC0_0FC0) << 2)
+    return (result & 0x0707_0707_0707_0707) | ((result & 0x3838_3838_3838_3838) << 1)
+}
+
+// Gathers the low two bits of each 4-bit field of `value` into 2-bit fields.
+#[Swag.Inline]
+func gather4To2(value: u64)->u64
+{
+    var result = value & 0x3333_3333_3333_3333
+    result = (result | (result >> 2)) & 0x0F0F_0F0F_0F0F_0F0F
+    result = (result | (result >> 4)) & 0x00FF_00FF_00FF_00FF
+    result = (result | (result >> 8)) & 0x0000_FFFF_0000_FFFF
+    return (result | (result >> 16)) & 0xFFFF_FFFF
 }
 
 // Transcodes one UASTC block, checked with [[isValidBlock]], into one BC7 block at `target`.
 #[Swag.Safety(.Overflow | .BoundCheck, false)]
 func transcodeBc7(source: [*] const u8, target: [*] u8)
 {
-    let unpacked = unpack(source)
+    let unpacked   = unpackPacked(source)
     let mode       = unpacked.mode
     let components = cast(u32, ModeComponents[mode])
     let endpoints  = unpacked.endpoints.buffer
-    let weights    = unpacked.weights.buffer
+    let weights    = unpacked.packedWeights[0]
 
     var block: Bc7Block
-    var low, high: [4] f32
     switch mode
     {
     case 0, 5, 10, 12, 14, 15, 18:
         // One RGB, RGBA or luminance-alpha subset in BC7 mode 6, whose 4-bit indices hold every
         // weight precision.
         block.mode = 6
-        endpointFractions(ref unpacked, 0, components, ref low, ref high)
-        uniquePBits(ref block, 0, components == 2 ? 4 : components, 7, low, high)
+        uniquePBits(ref block, 0, components == 2 ? 4 : components, PBitCodes7.buffer, endpointValues(ref unpacked, 0, components))
         if components == 3
         {
             block.low[3], block.high[3] = 127
         }
 
-        for i in 16
+        switch mode
         {
-            let weight = weights[i]
-            switch mode
+        case 18:
+            // The 5-bit weights take 80 bits: the last four follow the first twelve.
+            let rest = (weights >> 60) | (unpacked.packedWeights[1] << 4)
+            for i in 16
             {
-            case 18:    block.colorIndices[i] = Index4From5[weight]
-            case 14:    block.colorIndices[i] = Index4From2[weight]
-            case 5, 12: block.colorIndices[i] = Index4From3[weight]
-            default:    block.colorIndices[i] = weight
+                let weight = i < 12 ? (weights >> (i * 5)) & 31 : (rest >> ((i - 12) * 5)) & 31
+                block.colorIndices |= cast(u64, Index4From5[weight]) << (i * 4)
             }
+
+        case 14:
+            // Each 4-bit field holds at most 3 * 5, so the product carries into no other one.
+            block.colorIndices = spread2To4(weights) * 5
+
+        case 5, 12:
+            // `2w` in every field, and its third bit brought down as the extra one.
+            let spread = spread3To4(weights)
+            block.colorIndices = (spread << 1) | ((spread >> 2) & 0x1111_1111_1111_1111)
+
+        default:
+            block.colorIndices = weights
         }
 
     case 1:
         // One RGB subset with 2-bit weights, written as BC7 mode 3 with both subsets equal.
         block.mode = 3
-        endpointFractions(ref unpacked, 0, 3, ref low, ref high)
-        uniquePBits(ref block, 0, 3, 7, low, high)
+        uniquePBits(ref block, 0, 3, PBitCodes7.buffer, endpointValues(ref unpacked, 0, 3))
         for c in 3
         {
             block.low[4 + c]  = block.low[c]
@@ -321,9 +439,9 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
         }
 
         block.low[3], block.high[3], block.low[7], block.high[7] = 0
-        block.pbits[2] = block.pbits[0]
-        block.pbits[3] = block.pbits[1]
-        Memory.copy(block.colorIndices.buffer, weights, 16)
+        block.pbits[2]     = block.pbits[0]
+        block.pbits[3]     = block.pbits[1]
+        block.colorIndices = weights
 
     case 2, 4:
         // Two RGB subsets: mode 2 has 3-bit weights and BC7 mode 1's shared p-bit, mode 4 has
@@ -333,20 +451,20 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
         let invert = Bc7Invert2[unpacked.pattern]
         for subset in 2
         {
-            let slot = invert ? 1 - subset : subset
-            endpointFractions(ref unpacked, subset * 6, 3, ref low, ref high)
+            let slot   = invert ? 1 - subset : subset
+            let values = endpointValues(ref unpacked, subset * 6, 3)
             if mode == 2
             {
-                sharedPBits(ref block, slot, 3, 6, low, high)
+                sharedPBits(ref block, slot, 3, values)
             }
             else
             {
-                uniquePBits(ref block, slot, 3, 7, low, high)
+                uniquePBits(ref block, slot, 3, PBitCodes7.buffer, values)
                 block.low[slot * 4 + 3], block.high[slot * 4 + 3] = 127
             }
         }
 
-        Memory.copy(block.colorIndices.buffer, weights, 16)
+        block.colorIndices = weights
 
     case 3:
         // Three RGB subsets in BC7 mode 2, whose 5-bit endpoints have no p-bit.
@@ -363,7 +481,7 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
             }
         }
 
-        Memory.copy(block.colorIndices.buffer, weights, 16)
+        block.colorIndices = weights
 
     case 7:
         // Two RGB subsets written as three BC7 mode 2 subsets, two of them equal.
@@ -392,7 +510,7 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
             }
         }
 
-        Memory.copy(block.colorIndices.buffer, weights, 16)
+        block.colorIndices = weights
 
     case 6, 11, 13, 17:
         // Dual-plane modes in BC7 mode 5. BC7 interpolates alpha on the second plane and then
@@ -445,12 +563,16 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
             }
         }
 
-        for i in 16
+        // The planes interleave their weights. Mode 13 widens its 1-bit weights to 0 or 3.
+        if mode == 13
         {
-            let first  = weights[i * 2]
-            let second = weights[i * 2 + 1]
-            block.colorIndices[i] = mode == 13 ? (first ? 3 : 0) : first
-            block.alphaIndices[i] = mode == 13 ? (second ? 3 : 0) : second
+            block.colorIndices = (weights & 0x5555_5555) * 3
+            block.alphaIndices = ((weights >> 1) & 0x5555_5555) * 3
+        }
+        else
+        {
+            block.colorIndices = gather4To2(weights)
+            block.alphaIndices = gather4To2(weights >> 2)
         }
 
     case SolidMode:
@@ -475,7 +597,7 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
             }
 
             block.low[3], block.high[3] = cast(u8, color >> 24)
-            Memory.set(block.colorIndices.buffer, SolidIndex5, 16)
+            block.colorIndices = cast(u64, SolidIndex5) * 0x5555_5555
         }
         else
         {
@@ -490,7 +612,7 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
             }
 
             block.pbits[0], block.pbits[1] = cast(u8, parity)
-            Memory.set(block.colorIndices.buffer, SolidIndex6, 16)
+            block.colorIndices = cast(u64, SolidIndex6) * 0x1111_1111_1111_1111
         }
 
     case 9, 16:
@@ -501,44 +623,78 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
         for subset in 2
         {
             let slot = invert ? 1 - subset : subset
-            endpointFractions(ref unpacked, subset * components * 2, components, ref low, ref high)
-            uniquePBits(ref block, slot, 4, 5, low, high)
+            uniquePBits(ref block, slot, 4, PBitCodes5.buffer, endpointValues(ref unpacked, subset * components * 2, components))
         }
 
-        Memory.copy(block.colorIndices.buffer, weights, 16)
+        block.colorIndices = weights
     }
 
     packBc7(ref block, target)
 }
 
-// Accumulates the bits of one 128-bit block from its low end.
+// Accumulates the bits of one full 128-bit block from its high end: each field pushed moves the
+// earlier ones up, so the last one pushed ends at bit 0.
 struct BitWriter
 {
-    words:    [2] u64
-    position: u32
+    low, high: u64
 }
 
 impl BitWriter
 {
+    // Pushes the `count` bits of `value`, from 1 to 63, under the earlier fields.
     #[Swag.Inline, Swag.Safety(.Overflow, false)]
-    mtd write(value, count: u32)
+    mtd push(value: u64, count: u32)
     {
-        let bits = cast(u64, value)
-        if .position < 64
+        .high = (.high << count) | (.low >> (64 - count))
+        .low  = (.low << count) | value
+    }
+}
+
+// The anchor texels of the second and third subsets of each BC7 partition, four bits each.
+const Bc7Anchors: [2, 64] u8 = #run
+{
+    var result: [2, 64] u8
+    for table in 2
+    {
+        for partition in 64
         {
-            .words[0] |= bits << .position
-            if .position + count > 64
+            let shape = TextureBlocks.BlockPartitions[table, partition]
+            for i in 16 where ((shape >> (32 + i)) & 1) != 0
             {
-                .words[1] |= bits >> (64 - .position)
+                let subset = cast(u32, (shape >> (i * 2)) & 3)
+                if subset
+                {
+                    result[table, partition] |= cast(u8, i << ((subset - 1) * 4))
+                }
             }
         }
-        else
-        {
-            .words[1] |= bits << (.position - 64)
-        }
-
-        .position += count
     }
+
+    return result
+}
+
+// The texels of the second subset of each two-subset BC7 partition, as 3-bit index masks.
+const Bc7SecondSubset3: [64] u64 = #run
+{
+    var result: [64] u64
+    for partition in 64
+    {
+        let shape = TextureBlocks.BlockPartitions[0, partition]
+        for i in 16 where ((shape >> (i * 2)) & 3) == 1
+        {
+            result[partition] |= 7_u64 << (i * 3)
+        }
+    }
+
+    return result
+}
+
+// Drops the top bit, which is zero, of the `bits`-bit index of texel `anchor`.
+#[Swag.Inline]
+func dropAnchorBit(indices: u64, anchor, bits: u32)->u64
+{
+    let below = (1_u64 << (anchor * bits + bits - 1)) - 1
+    return (indices & below) | ((indices >> 1) & ~below)
 }
 
 // Packs `block` into 16 bytes, as the reference `encode_bc7_block` does: the endpoints of a subset
@@ -549,28 +705,40 @@ func packBc7(block: *Bc7Block, target: [*] u8)
     let mode       = block.mode
     let subsets    = cast(u32, Bc7Subsets[mode])
     let colorIndex = cast(u32, Bc7ColorIndex[mode])
-    let alphaIndex = cast(u32, Bc7AlphaIndex[mode])
     let separate   = mode == 4 or mode == 5
-    let shape      = subsets == 1 ? 1_u64 << 32 : TextureBlocks.BlockPartitions[subsets - 2, block.partition]
 
-    // The anchor texel of each subset.
+    // The anchor texel of each subset, and the index bits of each subset's texels.
     var anchors: [3] u32
-    let anchorMask = cast(u32, (shape >> 32) & 0xFFFF)
-    for i in 16 where ((anchorMask >> i) & 1) != 0
+    var masks:   [3] u64
+    if subsets == 1
     {
-        anchors[(shape >> (i * 2)) & 3] = i
+        masks[0] = colorIndex == 4 ? Swag.U64.Max : 0xFFFF_FFFF
+    }
+    else
+    {
+        let shape   = TextureBlocks.BlockPartitions[subsets - 2, block.partition]
+        let packed  = cast(u32, Bc7Anchors[subsets - 2, block.partition])
+        anchors[1] = packed & 15
+        anchors[2] = packed >> 4
+        if colorIndex == 3
+        {
+            masks[1] = Bc7SecondSubset3[block.partition]
+            masks[0] = 0xFFFF_FFFF_FFFF ^ masks[1]
+        }
+        else
+        {
+            masks[1] = (shape & 0x5555_5555) * 3
+            masks[2] = ((shape >> 1) & 0x5555_5555) * 3
+            masks[0] = 0xFFFF_FFFF ^ masks[1] ^ masks[2]
+        }
     }
 
+    var colorIndices = block.colorIndices
     for subset in subsets
     {
-        let anchor = anchors[subset]
-        if (block.colorIndices[anchor] & (1 << (colorIndex - 1))) != 0
+        if (colorIndices >> (anchors[subset] * colorIndex + colorIndex - 1)) & 1
         {
-            for i in 16 where ((shape >> (i * 2)) & 3) == subset
-            {
-                block.colorIndices[i] = cast(u8, ((1 << colorIndex) - 1) - block.colorIndices[i])
-            }
-
+            colorIndices ^= masks[subset]
             for c in (separate ? 3 : 4)
             {
                 swap(ref block.low[subset * 4 + c], ref block.high[subset * 4 + c])
@@ -581,69 +749,80 @@ func packBc7(block: *Bc7Block, target: [*] u8)
                 swap(ref block.pbits[subset * 2], ref block.pbits[subset * 2 + 1])
             }
         }
+    }
 
-        if separate and (block.alphaIndices[anchor] & (1 << (alphaIndex - 1))) != 0
+    // Mode 5 is the only separate-alpha mode written, with 2-bit alpha indices.
+    var alphaIndices = block.alphaIndices
+    if separate and (alphaIndices & 2)
+    {
+        alphaIndices ^= 0xFFFF_FFFF
+        swap(ref block.low[3], ref block.high[3])
+    }
+
+    // Drop the anchor bits from the last one, so that the earlier positions hold.
+    var indexBits = 16 * colorIndex - subsets
+    if subsets == 3
+    {
+        colorIndices = dropAnchorBit(colorIndices, Math.max(anchors[1], anchors[2]), colorIndex)
+        colorIndices = dropAnchorBit(colorIndices, Math.min(anchors[1], anchors[2]), colorIndex)
+    }
+    else if subsets == 2
+    {
+        colorIndices = dropAnchorBit(colorIndices, anchors[1], colorIndex)
+    }
+
+    colorIndices = dropAnchorBit(colorIndices, 0, colorIndex)
+    if separate
+    {
+        colorIndices |= dropAnchorBit(alphaIndices, 0, 2) << indexBits
+        indexBits    += 31
+    }
+
+    // The fields go from the last one, the indices, to the first one, the mode.
+    var writer: BitWriter
+    writer.push(colorIndices, indexBits)
+    if Bc7HasPBits[mode]
+    {
+        for i in subsets
         {
-            for i in 16
+            let subset = subsets - 1 - i
+            if not Bc7SharedPBits[mode]
             {
-                block.alphaIndices[i] = cast(u8, ((1 << alphaIndex) - 1) - block.alphaIndices[i])
+                writer.push(block.pbits[subset * 2 + 1], 1)
             }
 
-            swap(ref block.low[3], ref block.high[3])
+            writer.push(block.pbits[subset * 2], 1)
         }
     }
 
-    var writer: BitWriter
-    writer.write(1 << mode, mode + 1)
-    if separate
+    let channels = mode >= 4 ? 4_u32 : 3_u32
+    for i in channels
     {
-        writer.write(block.rotation, 2)
+        let c    = channels - 1 - i
+        let bits = c == 3 ? cast(u32, Bc7AlphaBits[mode]) : cast(u32, Bc7ColorBits[mode])
+        for j in subsets
+        {
+            let subset = subsets - 1 - j
+            writer.push(block.high[subset * 4 + c], bits)
+            writer.push(block.low[subset * 4 + c], bits)
+        }
     }
 
     if subsets > 1
     {
-        writer.write(block.partition, mode == 0 ? 4 : 6)
-    }
-
-    for c in (mode >= 4 ? 4 : 3)
-    {
-        let bits = c == 3 ? cast(u32, Bc7AlphaBits[mode]) : cast(u32, Bc7ColorBits[mode])
-        for subset in subsets
-        {
-            writer.write(block.low[subset * 4 + c], bits)
-            writer.write(block.high[subset * 4 + c], bits)
-        }
-    }
-
-    if Bc7HasPBits[mode]
-    {
-        for subset in subsets
-        {
-            writer.write(block.pbits[subset * 2], 1)
-            if not Bc7SharedPBits[mode]
-            {
-                writer.write(block.pbits[subset * 2 + 1], 1)
-            }
-        }
-    }
-
-    for i in 16
-    {
-        let isAnchor = i == anchors[0] or (subsets > 1 and i == anchors[1]) or (subsets > 2 and i == anchors[2])
-        writer.write(block.colorIndices[i], isAnchor ? colorIndex - 1 : colorIndex)
+        writer.push(block.partition, mode == 0 ? 4 : 6)
     }
 
     if separate
     {
-        for i in 16
-        {
-            writer.write(block.alphaIndices[i], i == 0 ? alphaIndex - 1 : alphaIndex)
-        }
+        writer.push(block.rotation, 2)
     }
 
+    writer.push(1_u64 << mode, mode + 1)
+
     let words = cast([*] u64, target)
-    words[0] = Core.BIG_ENDIAN ? Swag.byteSwap(writer.words[0]) : writer.words[0]
-    words[1] = Core.BIG_ENDIAN ? Swag.byteSwap(writer.words[1]) : writer.words[1]
+    words[0] = Core.BIG_ENDIAN ? Swag.byteSwap(writer.low) : writer.low
+    words[1] = Core.BIG_ENDIAN ? Swag.byteSwap(writer.high) : writer.high
 }
 
 // Transcodes `count` UASTC blocks of `source` to as many BC7 blocks.
@@ -654,17 +833,18 @@ func transcodeBlocksBc7(source: [..] const u8, count: u64)->Array!{u8} fail
         fail InvalidFormatError{"UASTC texture data is truncated"}
     }
 
-    for block in count where not isValidBlock(source.buffer + block * BlockBytes)
-    {
-        fail InvalidFormatError{"UASTC block has an undefined mode or partition pattern"}
-    }
-
     var result: #returntype
     result.resize(count * 16)
     let target = result.storage()
     for block in count
     {
-        transcodeBc7(source.buffer + block * BlockBytes, target + block * 16)
+        let blockSource = source.buffer + block * BlockBytes
+        if not isValidBlock(blockSource)
+        {
+            fail InvalidFormatError{"UASTC block has an undefined mode or partition pattern"}
+        }
+
+        transcodeBc7(blockSource, target + block * 16)
     }
 
     return result

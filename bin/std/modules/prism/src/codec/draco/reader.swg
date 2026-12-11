@@ -139,6 +139,16 @@ impl BitReader
             fail InvalidFormatError{"Draco bit field is wider than 32 bits"}
         }
 
+        // Away from the end, one little-endian word holds the field whatever its first bit.
+        let byte = .offset >> 3
+        if byte + 8 <= .source.count
+        {
+            let word = deref cast(*const u64, .source.buffer + byte)
+            let bits = (Core.BIG_ENDIAN ? Swag.byteSwap(word) : word) >> (.offset & 7)
+            .offset += count
+            return cast(u32, bits & ((1_u64 << count) - 1))
+        }
+
         var result: u32
         for index in count
         {

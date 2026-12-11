@@ -6,7 +6,7 @@ The module is split in two by one rule. The device layer, under `src/device/<api
 only code that talks to a graphics API. Each backend implements the portable [[Prism.IDevice]]
 contract. Everything else is portable and sees only that contract: the [[Prism.Scene]] model,
 the importers, the [[Prism.Renderer]], and the [[Prism.View]] that renders on its own thread.
-OpenGL is the first backend.
+Vulkan 1.3 is the one backend.
 
 A renderer never reads the authored scene while it draws. [[Prism.RenderWorld.extract]] copies
 what a frame needs into flat arrays of instances with stable handles, and the renderer draws that
@@ -63,9 +63,10 @@ Importers and backends report malformed input and driver failures through `fail`
 */
 
 #import("core")
-#import("ogl")
 #import("pixel")
+#import("shader")
 #import("truetype")
+#import("vulkan")
 
 #run
 {

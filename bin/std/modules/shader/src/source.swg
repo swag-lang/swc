@@ -12,6 +12,19 @@ struct Define
     }
 }
 
+// The rules a GLSL source is written to.
+enum Dialect
+{
+    // GLSL for Vulkan: every resource has a set and a binding, every stage interface variable a
+    // location, and push constants and separate images and samplers are available.
+    Vulkan
+
+    // GLSL for Vulkan whose uniform blocks, samplers and interface variables may omit their
+    // bindings and locations. The compiler numbers them itself in each stage, keeps every name,
+    // and leaves the numbers to [[Shader.Remap]], which matches the stages of a pipeline by name.
+    Implicit
+}
+
 // The input of one shader compilation: GLSL text, its stage and its variant definitions.
 //
 // Every field is borrowed for the duration of a call.
@@ -24,6 +37,7 @@ struct Source
         entryPoint: string = "main"            // Name of the entry point function.
         fileName:   string = "shader"          // Name reported in diagnostics.
         defines:    [..] const Define = []     // Variant definitions, in any order.
+        dialect:    Dialect = .Vulkan          // Rules the text follows.
     }
 }
 
@@ -38,10 +52,10 @@ impl Source
     // Returns the cache key of this source compiled by the compiler named `compilerIdentity`.
     //
     // The key is the lower-case hexadecimal SHA-256 of a text that names the key format, the
-    // stage, the entry point, the target environment, the definitions sorted by name, the
-    // SHA-256 of the source text with line endings normalized to `\n`, and the compiler. An
-    // empty `compilerIdentity` gives the key of a precompiled shader, which any compiler may
-    // have produced. `tools/shaders.py` computes the same keys.
+    // stage, the entry point, the target environment, the dialect when it is not Vulkan, the
+    // definitions sorted by name, the SHA-256 of the source text with line endings normalized to
+    // `\n`, and the compiler. An empty `compilerIdentity` gives the key of a precompiled shader,
+    // which any compiler may have produced. `tools/shaders.py` computes the same keys.
     mtd const key(compilerIdentity: string)->String
     {
         var sorted: Array!{Define}
@@ -56,6 +70,11 @@ impl Source
         text.append(.entryPoint)
         text.append("\ntarget=")
         text.append(TargetEnvironment)
+        if .dialect == .Implicit
+        {
+            text.append("\ndialect=implicit")
+        }
+
         for define in sorted
         {
             text.append("\ndefine=")

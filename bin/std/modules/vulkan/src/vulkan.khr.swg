@@ -22,6 +22,8 @@ const VK_KHR_SYNCHRONIZATION_2_SPEC_VERSION          = 1_u32
 const VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME        = "VK_KHR_synchronization2"
 const VK_KHR_TIMELINE_SEMAPHORE_SPEC_VERSION         = 2_u32
 const VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME       = "VK_KHR_timeline_semaphore"
+const VK_KHR_PUSH_DESCRIPTOR_SPEC_VERSION            = 2_u32
+const VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME          = "VK_KHR_push_descriptor"
 const VK_KHR_BUFFER_DEVICE_ADDRESS_SPEC_VERSION      = 1_u32
 const VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME    = "VK_KHR_buffer_device_address"
 const VK_KHR_MAINTENANCE_4_SPEC_VERSION              = 2_u32
@@ -268,142 +270,184 @@ alias VkAccelerationStructureCreateFlagsKHR = VkAccelerationStructureCreateFlagB
 
 struct VkSurfaceCapabilitiesKHR
 {
-    minImageCount:           u32
-    maxImageCount:           u32
-    currentExtent:           VkExtent2D
-    minImageExtent:          VkExtent2D
-    maxImageExtent:          VkExtent2D
-    maxImageArrayLayers:     u32
-    supportedTransforms:     VkSurfaceTransformFlagsKHR
-    currentTransform:        VkSurfaceTransformFlagBitsKHR
-    supportedCompositeAlpha: VkCompositeAlphaFlagsKHR
-    supportedUsageFlags:     VkImageUsageFlags
+    public
+    {
+        minImageCount:           u32
+        maxImageCount:           u32
+        currentExtent:           VkExtent2D
+        minImageExtent:          VkExtent2D
+        maxImageExtent:          VkExtent2D
+        maxImageArrayLayers:     u32
+        supportedTransforms:     VkSurfaceTransformFlagsKHR
+        currentTransform:        VkSurfaceTransformFlagBitsKHR
+        supportedCompositeAlpha: VkCompositeAlphaFlagsKHR
+        supportedUsageFlags:     VkImageUsageFlags
+    }
 }
 
 struct VkSurfaceFormatKHR
 {
-    format:     VkFormat
-    colorSpace: VkColorSpaceKHR
+    public
+    {
+        format:     VkFormat
+        colorSpace: VkColorSpaceKHR
+    }
 }
 
 struct VkWin32SurfaceCreateInfoKHR
 {
-    sType:     VkStructureType              = .VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR
-    pNext:     maybe *const void
-    flags:     VkWin32SurfaceCreateFlagsKHR
-    hinstance: maybe *void
-    hwnd:      maybe *void
+    public
+    {
+        sType:     VkStructureType              = .VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR
+        pNext:     maybe *const void
+        flags:     VkWin32SurfaceCreateFlagsKHR
+        hinstance: maybe *void
+        hwnd:      maybe *void
+    }
 }
 
 struct VkXcbSurfaceCreateInfoKHR
 {
-    sType:      VkStructureType            = .VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR
-    pNext:      maybe *const void
-    flags:      VkXcbSurfaceCreateFlagsKHR
-    connection: maybe *void
-    window:     u32
+    public
+    {
+        sType:      VkStructureType            = .VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR
+        pNext:      maybe *const void
+        flags:      VkXcbSurfaceCreateFlagsKHR
+        connection: maybe *void
+        window:     u32
+    }
 }
 
 struct VkXlibSurfaceCreateInfoKHR
 {
-    sType:  VkStructureType             = .VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR
-    pNext:  maybe *const void
-    flags:  VkXlibSurfaceCreateFlagsKHR
-    dpy:    maybe *void
-    window: u64
+    public
+    {
+        sType:  VkStructureType             = .VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR
+        pNext:  maybe *const void
+        flags:  VkXlibSurfaceCreateFlagsKHR
+        dpy:    maybe *void
+        window: u64
+    }
 }
 
 struct VkWaylandSurfaceCreateInfoKHR
 {
-    sType:   VkStructureType                = .VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR
-    pNext:   maybe *const void
-    flags:   VkWaylandSurfaceCreateFlagsKHR
-    display: maybe *void
-    surface: maybe *void
+    public
+    {
+        sType:   VkStructureType                = .VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR
+        pNext:   maybe *const void
+        flags:   VkWaylandSurfaceCreateFlagsKHR
+        display: maybe *void
+        surface: maybe *void
+    }
 }
 
 struct VkSwapchainCreateInfoKHR
 {
-    sType:                 VkStructureType               = .VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR
-    pNext:                 maybe *const void
-    flags:                 VkSwapchainCreateFlagsKHR
-    surface:               VkSurfaceKHR
-    minImageCount:         u32
-    imageFormat:           VkFormat
-    imageColorSpace:       VkColorSpaceKHR
-    imageExtent:           VkExtent2D
-    imageArrayLayers:      u32
-    imageUsage:            VkImageUsageFlags
-    imageSharingMode:      VkSharingMode
-    queueFamilyIndexCount: u32
-    pQueueFamilyIndices:   maybe [*] const u32
-    preTransform:          VkSurfaceTransformFlagBitsKHR
-    compositeAlpha:        VkCompositeAlphaFlagBitsKHR
-    presentMode:           VkPresentModeKHR
-    clipped:               VkBool32
-    oldSwapchain:          VkSwapchainKHR
+    public
+    {
+        sType:                 VkStructureType               = .VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR
+        pNext:                 maybe *const void
+        flags:                 VkSwapchainCreateFlagsKHR
+        surface:               VkSurfaceKHR
+        minImageCount:         u32
+        imageFormat:           VkFormat
+        imageColorSpace:       VkColorSpaceKHR
+        imageExtent:           VkExtent2D
+        imageArrayLayers:      u32
+        imageUsage:            VkImageUsageFlags
+        imageSharingMode:      VkSharingMode
+        queueFamilyIndexCount: u32
+        pQueueFamilyIndices:   maybe [*] const u32
+        preTransform:          VkSurfaceTransformFlagBitsKHR
+        compositeAlpha:        VkCompositeAlphaFlagBitsKHR
+        presentMode:           VkPresentModeKHR
+        clipped:               VkBool32
+        oldSwapchain:          VkSwapchainKHR
+    }
 }
 
 struct VkPresentInfoKHR
 {
-    sType:              VkStructureType                = .VK_STRUCTURE_TYPE_PRESENT_INFO_KHR
-    pNext:              maybe *const void
-    waitSemaphoreCount: u32
-    pWaitSemaphores:    maybe [*] const VkSemaphore
-    swapchainCount:     u32
-    pSwapchains:        maybe [*] const VkSwapchainKHR
-    pImageIndices:      maybe [*] const u32
-    pResults:           maybe [*] VkResult
+    public
+    {
+        sType:              VkStructureType                = .VK_STRUCTURE_TYPE_PRESENT_INFO_KHR
+        pNext:              maybe *const void
+        waitSemaphoreCount: u32
+        pWaitSemaphores:    maybe [*] const VkSemaphore
+        swapchainCount:     u32
+        pSwapchains:        maybe [*] const VkSwapchainKHR
+        pImageIndices:      maybe [*] const u32
+        pResults:           maybe [*] VkResult
+    }
 }
 
 struct VkImageSwapchainCreateInfoKHR
 {
-    sType:     VkStructureType   = .VK_STRUCTURE_TYPE_IMAGE_SWAPCHAIN_CREATE_INFO_KHR
-    pNext:     maybe *const void
-    swapchain: VkSwapchainKHR
+    public
+    {
+        sType:     VkStructureType   = .VK_STRUCTURE_TYPE_IMAGE_SWAPCHAIN_CREATE_INFO_KHR
+        pNext:     maybe *const void
+        swapchain: VkSwapchainKHR
+    }
 }
 
 struct VkBindImageMemorySwapchainInfoKHR
 {
-    sType:      VkStructureType   = .VK_STRUCTURE_TYPE_BIND_IMAGE_MEMORY_SWAPCHAIN_INFO_KHR
-    pNext:      maybe *const void
-    swapchain:  VkSwapchainKHR
-    imageIndex: u32
+    public
+    {
+        sType:      VkStructureType   = .VK_STRUCTURE_TYPE_BIND_IMAGE_MEMORY_SWAPCHAIN_INFO_KHR
+        pNext:      maybe *const void
+        swapchain:  VkSwapchainKHR
+        imageIndex: u32
+    }
 }
 
 struct VkAcquireNextImageInfoKHR
 {
-    sType:      VkStructureType   = .VK_STRUCTURE_TYPE_ACQUIRE_NEXT_IMAGE_INFO_KHR
-    pNext:      maybe *const void
-    swapchain:  VkSwapchainKHR
-    timeout:    u64
-    semaphore:  VkSemaphore
-    fence:      VkFence
-    deviceMask: u32
+    public
+    {
+        sType:      VkStructureType   = .VK_STRUCTURE_TYPE_ACQUIRE_NEXT_IMAGE_INFO_KHR
+        pNext:      maybe *const void
+        swapchain:  VkSwapchainKHR
+        timeout:    u64
+        semaphore:  VkSemaphore
+        fence:      VkFence
+        deviceMask: u32
+    }
 }
 
 struct VkDeviceGroupPresentCapabilitiesKHR
 {
-    sType:       VkStructureType                  = .VK_STRUCTURE_TYPE_DEVICE_GROUP_PRESENT_CAPABILITIES_KHR
-    pNext:       maybe *void
-    presentMask: [VK_MAX_DEVICE_GROUP_SIZE] u32
-    modes:       VkDeviceGroupPresentModeFlagsKHR
+    public
+    {
+        sType:       VkStructureType                  = .VK_STRUCTURE_TYPE_DEVICE_GROUP_PRESENT_CAPABILITIES_KHR
+        pNext:       maybe *void
+        presentMask: [VK_MAX_DEVICE_GROUP_SIZE] u32
+        modes:       VkDeviceGroupPresentModeFlagsKHR
+    }
 }
 
 struct VkDeviceGroupPresentInfoKHR
 {
-    sType:          VkStructureType                     = .VK_STRUCTURE_TYPE_DEVICE_GROUP_PRESENT_INFO_KHR
-    pNext:          maybe *const void
-    swapchainCount: u32
-    pDeviceMasks:   maybe [*] const u32
-    mode:           VkDeviceGroupPresentModeFlagBitsKHR
+    public
+    {
+        sType:          VkStructureType                     = .VK_STRUCTURE_TYPE_DEVICE_GROUP_PRESENT_INFO_KHR
+        pNext:          maybe *const void
+        swapchainCount: u32
+        pDeviceMasks:   maybe [*] const u32
+        mode:           VkDeviceGroupPresentModeFlagBitsKHR
+    }
 }
 
 struct VkDeviceGroupSwapchainCreateInfoKHR
 {
-    sType: VkStructureType                  = .VK_STRUCTURE_TYPE_DEVICE_GROUP_SWAPCHAIN_CREATE_INFO_KHR
-    pNext: maybe *const void
-    modes: VkDeviceGroupPresentModeFlagsKHR
+    public
+    {
+        sType: VkStructureType                  = .VK_STRUCTURE_TYPE_DEVICE_GROUP_SWAPCHAIN_CREATE_INFO_KHR
+        pNext: maybe *const void
+        modes: VkDeviceGroupPresentModeFlagsKHR
+    }
 }
 
 alias VkRenderingInfoKHR = VkRenderingInfo
@@ -444,6 +488,18 @@ alias VkSemaphoreWaitInfoKHR = VkSemaphoreWaitInfo
 
 alias VkSemaphoreSignalInfoKHR = VkSemaphoreSignalInfo
 
+alias VkPhysicalDevicePushDescriptorPropertiesKHR = VkPhysicalDevicePushDescriptorProperties
+
+struct VkPhysicalDevicePushDescriptorProperties
+{
+    public
+    {
+        sType:              VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES_KHR
+        pNext:              maybe *void
+        maxPushDescriptors: u32
+    }
+}
+
 alias VkPhysicalDeviceBufferDeviceAddressFeaturesKHR = VkPhysicalDeviceBufferDeviceAddressFeatures
 
 alias VkBufferDeviceAddressInfoKHR = VkBufferDeviceAddressInfo
@@ -466,58 +522,76 @@ alias VkPhysicalDeviceMaintenance5FeaturesKHR = VkPhysicalDeviceMaintenance5Feat
 
 struct VkPhysicalDeviceMaintenance5Features
 {
-    sType:        VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR
-    pNext:        maybe *void
-    maintenance5: VkBool32
+    public
+    {
+        sType:        VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR
+        pNext:        maybe *void
+        maintenance5: VkBool32
+    }
 }
 
 alias VkPhysicalDeviceMaintenance5PropertiesKHR = VkPhysicalDeviceMaintenance5Properties
 
 struct VkPhysicalDeviceMaintenance5Properties
 {
-    sType:                                               VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_PROPERTIES_KHR
-    pNext:                                               maybe *void
-    earlyFragmentMultisampleCoverageAfterSampleCounting: VkBool32
-    earlyFragmentSampleMaskTestBeforeSampleCounting:     VkBool32
-    depthStencilSwizzleOneSupport:                       VkBool32
-    polygonModePointSize:                                VkBool32
-    nonStrictSinglePixelWideLinesUseParallelogram:       VkBool32
-    nonStrictWideLinesUseParallelogram:                  VkBool32
+    public
+    {
+        sType:                                               VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_PROPERTIES_KHR
+        pNext:                                               maybe *void
+        earlyFragmentMultisampleCoverageAfterSampleCounting: VkBool32
+        earlyFragmentSampleMaskTestBeforeSampleCounting:     VkBool32
+        depthStencilSwizzleOneSupport:                       VkBool32
+        polygonModePointSize:                                VkBool32
+        nonStrictSinglePixelWideLinesUseParallelogram:       VkBool32
+        nonStrictWideLinesUseParallelogram:                  VkBool32
+    }
 }
 
 struct VkRenderingAreaInfo
 {
-    sType:                   VkStructureType          = .VK_STRUCTURE_TYPE_RENDERING_AREA_INFO_KHR
-    pNext:                   maybe *const void
-    viewMask:                u32
-    colorAttachmentCount:    u32
-    pColorAttachmentFormats: maybe [*] const VkFormat
-    depthAttachmentFormat:   VkFormat
-    stencilAttachmentFormat: VkFormat
+    public
+    {
+        sType:                   VkStructureType          = .VK_STRUCTURE_TYPE_RENDERING_AREA_INFO_KHR
+        pNext:                   maybe *const void
+        viewMask:                u32
+        colorAttachmentCount:    u32
+        pColorAttachmentFormats: maybe [*] const VkFormat
+        depthAttachmentFormat:   VkFormat
+        stencilAttachmentFormat: VkFormat
+    }
 }
 
 alias VkRenderingAreaInfoKHR = VkRenderingAreaInfo
 
 struct VkDeviceImageSubresourceInfo
 {
-    sType:        VkStructureType                  = .VK_STRUCTURE_TYPE_DEVICE_IMAGE_SUBRESOURCE_INFO_KHR
-    pNext:        maybe *const void
-    pCreateInfo:  maybe *const VkImageCreateInfo
-    pSubresource: maybe *const VkImageSubresource2
+    public
+    {
+        sType:        VkStructureType                  = .VK_STRUCTURE_TYPE_DEVICE_IMAGE_SUBRESOURCE_INFO_KHR
+        pNext:        maybe *const void
+        pCreateInfo:  maybe *const VkImageCreateInfo
+        pSubresource: maybe *const VkImageSubresource2
+    }
 }
 
 struct VkImageSubresource2
 {
-    sType:            VkStructureType    = .VK_STRUCTURE_TYPE_IMAGE_SUBRESOURCE_2_KHR
-    pNext:            maybe *void
-    imageSubresource: VkImageSubresource
+    public
+    {
+        sType:            VkStructureType    = .VK_STRUCTURE_TYPE_IMAGE_SUBRESOURCE_2_KHR
+        pNext:            maybe *void
+        imageSubresource: VkImageSubresource
+    }
 }
 
 struct VkSubresourceLayout2
 {
-    sType:             VkStructureType     = .VK_STRUCTURE_TYPE_SUBRESOURCE_LAYOUT_2_KHR
-    pNext:             maybe *void
-    subresourceLayout: VkSubresourceLayout
+    public
+    {
+        sType:             VkStructureType     = .VK_STRUCTURE_TYPE_SUBRESOURCE_LAYOUT_2_KHR
+        pNext:             maybe *void
+        subresourceLayout: VkSubresourceLayout
+    }
 }
 
 alias VkDeviceImageSubresourceInfoKHR = VkDeviceImageSubresourceInfo
@@ -530,266 +604,356 @@ alias VkPipelineCreateFlags2CreateInfoKHR = VkPipelineCreateFlags2CreateInfo
 
 struct VkPipelineCreateFlags2CreateInfo
 {
-    sType: VkStructureType        = .VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO_KHR
-    pNext: maybe *const void
-    flags: VkPipelineCreateFlags2
+    public
+    {
+        sType: VkStructureType        = .VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO_KHR
+        pNext: maybe *const void
+        flags: VkPipelineCreateFlags2
+    }
 }
 
 alias VkBufferUsageFlags2CreateInfoKHR = VkBufferUsageFlags2CreateInfo
 
 struct VkBufferUsageFlags2CreateInfo
 {
-    sType: VkStructureType     = .VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO_KHR
-    pNext: maybe *const void
-    usage: VkBufferUsageFlags2
+    public
+    {
+        sType: VkStructureType     = .VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO_KHR
+        pNext: maybe *const void
+        usage: VkBufferUsageFlags2
+    }
 }
 
 alias VkPhysicalDeviceFloatControlsPropertiesKHR = VkPhysicalDeviceFloatControlsProperties
 
 struct VkAccelerationStructureBuildRangeInfoKHR
 {
-    primitiveCount:  u32
-    primitiveOffset: u32
-    firstVertex:     u32
-    transformOffset: u32
+    public
+    {
+        primitiveCount:  u32
+        primitiveOffset: u32
+        firstVertex:     u32
+        transformOffset: u32
+    }
 }
 
 struct VkAabbPositionsKHR
 {
-    minX: f32
-    minY: f32
-    minZ: f32
-    maxX: f32
-    maxY: f32
-    maxZ: f32
+    public
+    {
+        minX: f32
+        minY: f32
+        minZ: f32
+        maxX: f32
+        maxY: f32
+        maxZ: f32
+    }
 }
 
 struct VkAccelerationStructureGeometryTrianglesDataKHR
 {
-    sType:         VkStructureType               = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR
-    pNext:         maybe *const void
-    vertexFormat:  VkFormat
-    vertexData:    VkDeviceOrHostAddressConstKHR
-    vertexStride:  VkDeviceSize
-    maxVertex:     u32
-    indexType:     VkIndexType
-    indexData:     VkDeviceOrHostAddressConstKHR
-    transformData: VkDeviceOrHostAddressConstKHR
+    public
+    {
+        sType:         VkStructureType               = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR
+        pNext:         maybe *const void
+        vertexFormat:  VkFormat
+        vertexData:    VkDeviceOrHostAddressConstKHR
+        vertexStride:  VkDeviceSize
+        maxVertex:     u32
+        indexType:     VkIndexType
+        indexData:     VkDeviceOrHostAddressConstKHR
+        transformData: VkDeviceOrHostAddressConstKHR
+    }
 }
 
 struct VkTransformMatrixKHR
 {
-    matrix: [3, 4] f32
+    public
+    {
+        matrix: [3, 4] f32
+    }
 }
 
 struct VkAccelerationStructureBuildGeometryInfoKHR
 {
-    sType:                    VkStructureType                                                 = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR
-    pNext:                    maybe *const void
-    type:                     VkAccelerationStructureTypeKHR
-    flags:                    VkBuildAccelerationStructureFlagsKHR
-    mode:                     VkBuildAccelerationStructureModeKHR
-    srcAccelerationStructure: VkAccelerationStructureKHR
-    dstAccelerationStructure: VkAccelerationStructureKHR
-    geometryCount:            u32
-    pGeometries:              maybe [*] const VkAccelerationStructureGeometryKHR
-    ppGeometries:             maybe [*] const maybe *const VkAccelerationStructureGeometryKHR
-    scratchData:              VkDeviceOrHostAddressKHR
+    public
+    {
+        sType:                    VkStructureType                                                 = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR
+        pNext:                    maybe *const void
+        type:                     VkAccelerationStructureTypeKHR
+        flags:                    VkBuildAccelerationStructureFlagsKHR
+        mode:                     VkBuildAccelerationStructureModeKHR
+        srcAccelerationStructure: VkAccelerationStructureKHR
+        dstAccelerationStructure: VkAccelerationStructureKHR
+        geometryCount:            u32
+        pGeometries:              maybe [*] const VkAccelerationStructureGeometryKHR
+        ppGeometries:             maybe [*] const maybe *const VkAccelerationStructureGeometryKHR
+        scratchData:              VkDeviceOrHostAddressKHR
+    }
 }
 
 struct VkAccelerationStructureGeometryKHR
 {
-    sType:        VkStructureType                        = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR
-    pNext:        maybe *const void
-    geometryType: VkGeometryTypeKHR
-    geometry:     VkAccelerationStructureGeometryDataKHR
-    flags:        VkGeometryFlagsKHR
+    public
+    {
+        sType:        VkStructureType                        = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR
+        pNext:        maybe *const void
+        geometryType: VkGeometryTypeKHR
+        geometry:     VkAccelerationStructureGeometryDataKHR
+        flags:        VkGeometryFlagsKHR
+    }
 }
 
 struct VkAccelerationStructureGeometryAabbsDataKHR
 {
-    sType:  VkStructureType               = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR
-    pNext:  maybe *const void
-    data:   VkDeviceOrHostAddressConstKHR
-    stride: VkDeviceSize
+    public
+    {
+        sType:  VkStructureType               = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR
+        pNext:  maybe *const void
+        data:   VkDeviceOrHostAddressConstKHR
+        stride: VkDeviceSize
+    }
 }
 
 struct VkAccelerationStructureGeometryInstancesDataKHR
 {
-    sType:           VkStructureType               = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR
-    pNext:           maybe *const void
-    arrayOfPointers: VkBool32
-    data:            VkDeviceOrHostAddressConstKHR
+    public
+    {
+        sType:           VkStructureType               = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR
+        pNext:           maybe *const void
+        arrayOfPointers: VkBool32
+        data:            VkDeviceOrHostAddressConstKHR
+    }
 }
 
 struct VkAccelerationStructureInstanceKHR
 {
-    transform:                                      VkTransformMatrixKHR
-    instanceCustomIndexAndMask:                     u32
-    instanceShaderBindingTableRecordOffsetAndFlags: u32
-    accelerationStructureReference:                 u64
+    public
+    {
+        transform:                                      VkTransformMatrixKHR
+        instanceCustomIndexAndMask:                     u32
+        instanceShaderBindingTableRecordOffsetAndFlags: u32
+        accelerationStructureReference:                 u64
+    }
 }
 
 struct VkAccelerationStructureCreateInfoKHR
 {
-    sType:         VkStructureType                       = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR
-    pNext:         maybe *const void
-    createFlags:   VkAccelerationStructureCreateFlagsKHR
-    buffer:        VkBuffer
-    offset:        VkDeviceSize
-    size:          VkDeviceSize
-    type:          VkAccelerationStructureTypeKHR
-    deviceAddress: VkDeviceAddress
+    public
+    {
+        sType:         VkStructureType                       = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR
+        pNext:         maybe *const void
+        createFlags:   VkAccelerationStructureCreateFlagsKHR
+        buffer:        VkBuffer
+        offset:        VkDeviceSize
+        size:          VkDeviceSize
+        type:          VkAccelerationStructureTypeKHR
+        deviceAddress: VkDeviceAddress
+    }
 }
 
 struct VkWriteDescriptorSetAccelerationStructureKHR
 {
-    sType:                      VkStructureType                            = .VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR
-    pNext:                      maybe *const void
-    accelerationStructureCount: u32
-    pAccelerationStructures:    maybe [*] const VkAccelerationStructureKHR
+    public
+    {
+        sType:                      VkStructureType                            = .VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR
+        pNext:                      maybe *const void
+        accelerationStructureCount: u32
+        pAccelerationStructures:    maybe [*] const VkAccelerationStructureKHR
+    }
 }
 
 struct VkPhysicalDeviceAccelerationStructureFeaturesKHR
 {
-    sType:                                                 VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR
-    pNext:                                                 maybe *void
-    accelerationStructure:                                 VkBool32
-    accelerationStructureCaptureReplay:                    VkBool32
-    accelerationStructureIndirectBuild:                    VkBool32
-    accelerationStructureHostCommands:                     VkBool32
-    descriptorBindingAccelerationStructureUpdateAfterBind: VkBool32
+    public
+    {
+        sType:                                                 VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR
+        pNext:                                                 maybe *void
+        accelerationStructure:                                 VkBool32
+        accelerationStructureCaptureReplay:                    VkBool32
+        accelerationStructureIndirectBuild:                    VkBool32
+        accelerationStructureHostCommands:                     VkBool32
+        descriptorBindingAccelerationStructureUpdateAfterBind: VkBool32
+    }
 }
 
 struct VkPhysicalDeviceAccelerationStructurePropertiesKHR
 {
-    sType:                                                      VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR
-    pNext:                                                      maybe *void
-    maxGeometryCount:                                           u64
-    maxInstanceCount:                                           u64
-    maxPrimitiveCount:                                          u64
-    maxPerStageDescriptorAccelerationStructures:                u32
-    maxPerStageDescriptorUpdateAfterBindAccelerationStructures: u32
-    maxDescriptorSetAccelerationStructures:                     u32
-    maxDescriptorSetUpdateAfterBindAccelerationStructures:      u32
-    minAccelerationStructureScratchOffsetAlignment:             u32
+    public
+    {
+        sType:                                                      VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR
+        pNext:                                                      maybe *void
+        maxGeometryCount:                                           u64
+        maxInstanceCount:                                           u64
+        maxPrimitiveCount:                                          u64
+        maxPerStageDescriptorAccelerationStructures:                u32
+        maxPerStageDescriptorUpdateAfterBindAccelerationStructures: u32
+        maxDescriptorSetAccelerationStructures:                     u32
+        maxDescriptorSetUpdateAfterBindAccelerationStructures:      u32
+        minAccelerationStructureScratchOffsetAlignment:             u32
+    }
 }
 
 struct VkAccelerationStructureDeviceAddressInfoKHR
 {
-    sType:                 VkStructureType            = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR
-    pNext:                 maybe *const void
-    accelerationStructure: VkAccelerationStructureKHR
+    public
+    {
+        sType:                 VkStructureType            = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR
+        pNext:                 maybe *const void
+        accelerationStructure: VkAccelerationStructureKHR
+    }
 }
 
 struct VkAccelerationStructureVersionInfoKHR
 {
-    sType:        VkStructureType    = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_VERSION_INFO_KHR
-    pNext:        maybe *const void
-    pVersionData: maybe [*] const u8
+    public
+    {
+        sType:        VkStructureType    = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_VERSION_INFO_KHR
+        pNext:        maybe *const void
+        pVersionData: maybe [*] const u8
+    }
 }
 
 struct VkCopyAccelerationStructureToMemoryInfoKHR
 {
-    sType: VkStructureType                    = .VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_TO_MEMORY_INFO_KHR
-    pNext: maybe *const void
-    src:   VkAccelerationStructureKHR
-    dst:   VkDeviceOrHostAddressKHR
-    mode:  VkCopyAccelerationStructureModeKHR
+    public
+    {
+        sType: VkStructureType                    = .VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_TO_MEMORY_INFO_KHR
+        pNext: maybe *const void
+        src:   VkAccelerationStructureKHR
+        dst:   VkDeviceOrHostAddressKHR
+        mode:  VkCopyAccelerationStructureModeKHR
+    }
 }
 
 struct VkCopyMemoryToAccelerationStructureInfoKHR
 {
-    sType: VkStructureType                    = .VK_STRUCTURE_TYPE_COPY_MEMORY_TO_ACCELERATION_STRUCTURE_INFO_KHR
-    pNext: maybe *const void
-    src:   VkDeviceOrHostAddressConstKHR
-    dst:   VkAccelerationStructureKHR
-    mode:  VkCopyAccelerationStructureModeKHR
+    public
+    {
+        sType: VkStructureType                    = .VK_STRUCTURE_TYPE_COPY_MEMORY_TO_ACCELERATION_STRUCTURE_INFO_KHR
+        pNext: maybe *const void
+        src:   VkDeviceOrHostAddressConstKHR
+        dst:   VkAccelerationStructureKHR
+        mode:  VkCopyAccelerationStructureModeKHR
+    }
 }
 
 struct VkCopyAccelerationStructureInfoKHR
 {
-    sType: VkStructureType                    = .VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR
-    pNext: maybe *const void
-    src:   VkAccelerationStructureKHR
-    dst:   VkAccelerationStructureKHR
-    mode:  VkCopyAccelerationStructureModeKHR
+    public
+    {
+        sType: VkStructureType                    = .VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR
+        pNext: maybe *const void
+        src:   VkAccelerationStructureKHR
+        dst:   VkAccelerationStructureKHR
+        mode:  VkCopyAccelerationStructureModeKHR
+    }
 }
 
 struct VkAccelerationStructureBuildSizesInfoKHR
 {
-    sType:                     VkStructureType   = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR
-    pNext:                     maybe *const void
-    accelerationStructureSize: VkDeviceSize
-    updateScratchSize:         VkDeviceSize
-    buildScratchSize:          VkDeviceSize
+    public
+    {
+        sType:                     VkStructureType   = .VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR
+        pNext:                     maybe *const void
+        accelerationStructureSize: VkDeviceSize
+        updateScratchSize:         VkDeviceSize
+        buildScratchSize:          VkDeviceSize
+    }
 }
 
 struct VkPhysicalDeviceRayQueryFeaturesKHR
 {
-    sType:    VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR
-    pNext:    maybe *void
-    rayQuery: VkBool32
+    public
+    {
+        sType:    VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR
+        pNext:    maybe *void
+        rayQuery: VkBool32
+    }
 }
 
 struct VkImportMemoryFdInfoKHR
 {
-    sType:      VkStructureType                    = .VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR
-    pNext:      maybe *const void
-    handleType: VkExternalMemoryHandleTypeFlagBits
-    fd:         s32
+    public
+    {
+        sType:      VkStructureType                    = .VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR
+        pNext:      maybe *const void
+        handleType: VkExternalMemoryHandleTypeFlagBits
+        fd:         s32
+    }
 }
 
 struct VkMemoryFdPropertiesKHR
 {
-    sType:          VkStructureType = .VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR
-    pNext:          maybe *void
-    memoryTypeBits: u32
+    public
+    {
+        sType:          VkStructureType = .VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR
+        pNext:          maybe *void
+        memoryTypeBits: u32
+    }
 }
 
 struct VkMemoryGetFdInfoKHR
 {
-    sType:      VkStructureType                    = .VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR
-    pNext:      maybe *const void
-    memory:     VkDeviceMemory
-    handleType: VkExternalMemoryHandleTypeFlagBits
+    public
+    {
+        sType:      VkStructureType                    = .VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR
+        pNext:      maybe *const void
+        memory:     VkDeviceMemory
+        handleType: VkExternalMemoryHandleTypeFlagBits
+    }
 }
 
 struct VkImportSemaphoreFdInfoKHR
 {
-    sType:      VkStructureType                       = .VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_FD_INFO_KHR
-    pNext:      maybe *const void
-    semaphore:  VkSemaphore
-    flags:      VkSemaphoreImportFlags
-    handleType: VkExternalSemaphoreHandleTypeFlagBits
-    fd:         s32
+    public
+    {
+        sType:      VkStructureType                       = .VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_FD_INFO_KHR
+        pNext:      maybe *const void
+        semaphore:  VkSemaphore
+        flags:      VkSemaphoreImportFlags
+        handleType: VkExternalSemaphoreHandleTypeFlagBits
+        fd:         s32
+    }
 }
 
 struct VkSemaphoreGetFdInfoKHR
 {
-    sType:      VkStructureType                       = .VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR
-    pNext:      maybe *const void
-    semaphore:  VkSemaphore
-    handleType: VkExternalSemaphoreHandleTypeFlagBits
+    public
+    {
+        sType:      VkStructureType                       = .VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR
+        pNext:      maybe *const void
+        semaphore:  VkSemaphore
+        handleType: VkExternalSemaphoreHandleTypeFlagBits
+    }
 }
 
 union VkDeviceOrHostAddressKHR
 {
-    deviceAddress: VkDeviceAddress
-    hostAddress:   maybe *void
+    public
+    {
+        deviceAddress: VkDeviceAddress
+        hostAddress:   maybe *void
+    }
 }
 
 union VkDeviceOrHostAddressConstKHR
 {
-    deviceAddress: VkDeviceAddress
-    hostAddress:   maybe *const void
+    public
+    {
+        deviceAddress: VkDeviceAddress
+        hostAddress:   maybe *const void
+    }
 }
 
 union VkAccelerationStructureGeometryDataKHR
 {
-    triangles: VkAccelerationStructureGeometryTrianglesDataKHR
-    aabbs:     VkAccelerationStructureGeometryAabbsDataKHR
-    instances: VkAccelerationStructureGeometryInstancesDataKHR
+    public
+    {
+        triangles: VkAccelerationStructureGeometryTrianglesDataKHR
+        aabbs:     VkAccelerationStructureGeometryAabbsDataKHR
+        instances: VkAccelerationStructureGeometryInstancesDataKHR
+    }
 }
 
 #[Swag.CallingConvention(.C)]
@@ -847,6 +1011,12 @@ alias PFN_vkQueueSubmit2KHR = PFN_vkQueueSubmit2
 alias PFN_vkGetSemaphoreCounterValueKHR = PFN_vkGetSemaphoreCounterValue
 alias PFN_vkWaitSemaphoresKHR = PFN_vkWaitSemaphores
 alias PFN_vkSignalSemaphoreKHR = PFN_vkSignalSemaphore
+alias PFN_vkCmdPushDescriptorSetKHR = PFN_vkCmdPushDescriptorSet
+#[Swag.CallingConvention(.C)]
+alias PFN_vkCmdPushDescriptorSet = func(commandBuffer: VkCommandBuffer, pipelineBindPoint: VkPipelineBindPoint, layout: VkPipelineLayout, set: u32, descriptorWriteCount: u32, pDescriptorWrites: maybe [*] const VkWriteDescriptorSet)
+alias PFN_vkCmdPushDescriptorSetWithTemplateKHR = PFN_vkCmdPushDescriptorSetWithTemplate
+#[Swag.CallingConvention(.C)]
+alias PFN_vkCmdPushDescriptorSetWithTemplate = func(commandBuffer: VkCommandBuffer, descriptorUpdateTemplate: VkDescriptorUpdateTemplate, layout: VkPipelineLayout, set: u32, pData: maybe *const void)
 alias PFN_vkGetBufferDeviceAddressKHR = PFN_vkGetBufferDeviceAddress
 alias PFN_vkGetBufferOpaqueCaptureAddressKHR = PFN_vkGetBufferOpaqueCaptureAddress
 alias PFN_vkGetDeviceMemoryOpaqueCaptureAddressKHR = PFN_vkGetDeviceMemoryOpaqueCaptureAddress

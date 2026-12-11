@@ -21,7 +21,7 @@ func triangleScene()->Prism.Scene
 }
 
 // A view renders on its own thread and returns frames of the requested size.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     let view = expect Prism.View.open()
@@ -41,7 +41,7 @@ func triangleScene()->Prism.Scene
 
 // Requests return at once with increasing serials, and only the frame of the latest one is
 // collected. A view without a scene shows its background, and an empty size is one pixel.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     let view = expect Prism.View.open()
@@ -73,7 +73,7 @@ func triangleScene()->Prism.Scene
 }
 
 // A frame the device cannot allocate fails alone: the next frame renders normally.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     let view = expect Prism.View.open()
@@ -110,7 +110,7 @@ func differentPixels(a, b: Pixel.Image)->u32
 
 // Players set on a view pose the scene of the following frames, and an empty list brings back
 // the rest pose.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     let view = expect Prism.View.open()
@@ -131,4 +131,37 @@ func differentPixels(a, b: Pixel.Image)->u32
     view.setAnimation([])
     let back = expect view.render(camera, 64, 64, {0, 0, 0, 1})
     Swag.require(differentPixels(rest, back) == 0)
+}
+
+// A panorama set on a view lights and shows in the following frames, and an empty image brings
+// back the studio.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let view = expect Prism.View.open()
+    defer Prism.View.close(view)
+
+    var settings: Prism.RenderSettings
+    settings.background = .Environment
+    settings.toneMapper = .Clamp
+    view.setRenderSettings(settings)
+
+    var camera: Prism.OrbitCamera
+    let studio = expect view.render(camera, 16, 16, {0, 0, 0, 1})
+
+    var red = Pixel.Image.create(32, 16, .RGBF32)
+    let texels = cast([*] f32, red.pixels.storage())
+    for index in 32 * 16
+    {
+        texels[index * 3] = 0.5
+    }
+
+    view.setEnvironment(#move red)
+    let lit   = expect view.render(camera, 16, 16, {0, 0, 0, 1})
+    let color = lit.pixelColor(8, 8)
+    Swag.require(color.r > 100 and color.g < 8 and color.b < 8)
+
+    view.setEnvironment({})
+    let back = expect view.render(camera, 16, 16, {0, 0, 0, 1})
+    Swag.require(differentPixels(studio, back) == 0)
 }

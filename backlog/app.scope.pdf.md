@@ -82,17 +82,20 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   text and navigate its exact source bounds, and see when the table structure cannot be inferred.
 - Related: std.gui.pdf.039
 
-### app.scope.pdf.010 — Expose facing pages and page-fit presentation
+### app.scope.pdf.010 — Expose facing pages and present directly from a tiled workspace
 
-- Evidence: Scope's lens exposes continuous and single-page reading plus fit-to-page and
-  fit-to-width zoom. [PDF.js](https://github.com/mozilla/pdf.js/blob/master/web/viewer.html)
-  also exposes facing spreads with odd/even first-page placement and a full-screen presentation
-  command.
-- Next: connect the facing-page layout from std.gui.pdf.038 to the lens and reading state, then
-  add an explicit full-screen, fitted page-turning command.
+- Evidence: the PDF Presentation command displays and turns one fitted page at a time in
+  full screen when a single pane is visible. Leaving restores the prior page, point, zoom,
+  and layout. Scope and Okular presented physical pages 3 and 4 of Julia Evans's PyCon 2015
+  slides. PDF.js also exposes facing spreads with odd/even first-page placement.
+  [PyCon 2015 slides](https://raw.githubusercontent.com/jvns/talks/master/2015-04-pycon/slides.pdf)
+  · [PDF.js](https://github.com/mozilla/pdf.js/blob/master/web/viewer.html)
+- Next: connect the facing-page layout from std.gui.pdf.038 to the lens and reading state.
+  Allow presentation to take temporary focus from a tiled workspace and restore the previous
+  pane arrangement on exit.
 - Done when: either spread alignment can be chosen and restored for a document, page labels,
-  bookmarks and search still address logical pages, and leaving presentation restores the
-  preceding layout and reading position.
+  bookmarks, and search still address logical pages, and presentation can return to a tiled
+  workspace at the preceding layout and reading position.
 - Related: std.gui.pdf.038, app.scope.viewers.003
 
 ### app.scope.pdf.012 — Compare PDF Info and XMP document properties

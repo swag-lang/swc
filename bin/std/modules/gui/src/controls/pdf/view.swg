@@ -53,6 +53,7 @@ struct PdfReadingPosition
         point:     Math.Point                     // Point of that page at the viewport's top-left corner, in displayed page points as [[Gui.Pdf.OutlineEntry.position]].
         zoomMode:  PdfZoomMode = .FitPage         // What the page was scaled to.
         zoom:      f32         = 1                // Scale in force when `zoomMode` is [[Gui.PdfZoomMode.Free]].
+        gapOffset: f32                            // Distance past the page's bottom in the gap before the next page, in logical units.
     }
 }
 
@@ -1955,7 +1956,9 @@ impl PdfView
     //
     // Coordinates start at the page's top-left corner, after cropping and rotation, as in
     // [[Gui.Pdf.OutlineEntry.position]]. Out-of-range pages and non-finite coordinates are ignored.
-    mtd showPosition(index: u64, position: Math.Point)
+    mtd showPosition(index: u64, position: Math.Point) => .scrollToPagePoint(index, position, 0)
+
+    private mtd scrollToPagePoint(index: u64, position: Math.Point, gapOffset: f32)
     {
         if not .hasDocument or
            index >= .pageSizes.count or
@@ -1969,7 +1972,7 @@ impl PdfView
         let page  = .pageRect(index)
         let scale = .effectiveZoom()
         let point = Math.Point{Math.clamp(position.x, 0, .pageSizes[index].x), Math.clamp(position.y, 0, .pageSizes[index].y)}
-        .scroll.setScrollPos(page.x + point.x * scale - PageMargin, page.y + point.y * scale - PageMargin)
+        .scroll.setScrollPos(page.x + point.x * scale - PageMargin, page.y + point.y * scale + gapOffset - PageMargin)
         .updateCurrentPage()
         .invalidate()
     }
@@ -1978,7 +1981,8 @@ impl PdfView
     //
     // The place is a page and a point of it in displayed page points, so it stays the same place
     // whatever the window, the zoom, or the page layout become. The result is invalid while no
-    // document is open.
+    // document is open. A position between two continuous pages keeps the distance from the
+    // preceding page's bottom as well as the page point.
     mtd const readingPosition()->PdfReadingPosition
     {
         var result: #returntype
@@ -1995,6 +1999,11 @@ impl PdfView
         result.point     = {Math.clamp(corner.point.x, 0, size.x), Math.clamp(corner.point.y, 0, size.y)}
         result.zoomMode  = .zoomMode
         result.zoom      = .zoom
+        if .pageLayout == .Continuous and corner.pageIndex + 1 < .pageSizes.count
+        {
+            result.gapOffset = Math.clamp((corner.point.y - size.y) * .effectiveZoom(), 0, PageGap)
+        }
+
         return result
     }
 
@@ -2017,7 +2026,8 @@ impl PdfView
     //
     // Returns false without changing anything when the position is invalid, no document is
     // open, or the document has no such page. The page layout, selection, and search are kept.
-    // A successful restore cancels any pending scroll to a search hit.
+    // A successful restore cancels any pending scroll to a search hit. A position in a page
+    // gap returns to that gap in continuous layout and to the preceding page in single-page layout.
     //
     // ```swag
     // let place = view.readingPosition()
@@ -2030,6 +2040,7 @@ impl PdfView
            position.pageIndex >= .pageSizes.count or
            not Math.isFinite(position.point.x) or
            not Math.isFinite(position.point.y) or
+           not Math.isFinite(position.gapOffset) or
            position.zoomMode == .Free and
            not Math.isFinite(position.zoom)
         {
@@ -2046,7 +2057,11 @@ impl PdfView
             .applyZoom(position.zoom)
         }
 
-        .showPosition(position.pageIndex, position.point)
+        let inGap = .pageLayout == .Continuous and
+                    position.pageIndex + 1 < .pageSizes.count and
+                    position.point.y >= .pageSizes[position.pageIndex].y
+        let gap = inGap ? Math.clamp(position.gapOffset, 0, PageGap) : 0
+        .scrollToPagePoint(position.pageIndex, position.point, gap)
         return true
     }
 

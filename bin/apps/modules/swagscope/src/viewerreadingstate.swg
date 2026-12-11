@@ -47,6 +47,7 @@ struct ViewerReadingState
     page:                   u64
     pdfPositionPage:        u64  = Swag.U64.Max
     pdfPositionPoint:       Math.Point
+    pdfPositionGap:         f32
     comicRightToLeft:       bool
     seconds:                f64
     playing:                bool
@@ -231,6 +232,7 @@ impl ViewerReadingState
             .page             = view.pdfView.pageIndex
             .pdfPositionPage  = position.pageIndex
             .pdfPositionPoint = position.point
+            .pdfPositionGap   = position.gapOffset
 
         case Viewers.Pptx.Panel as view:
             .fileIdentity  = viewerFileIdentity(view.presentation.fileVersion)
@@ -414,7 +416,8 @@ impl ViewerReadingState
            view.pdfView.restoreReadingPosition({pageIndex: .pdfPositionPage,
                                                 point: .pdfPositionPoint,
                                                 zoomMode: .pdfZoomMode,
-                                                zoom: .pdfZoom})
+                                                zoom: .pdfZoom,
+                                                gapOffset: .pdfPositionGap})
         {
             return
         }

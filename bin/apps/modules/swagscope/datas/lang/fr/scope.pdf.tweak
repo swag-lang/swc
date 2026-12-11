@@ -31,6 +31,8 @@ ui_PreviewPageLimit % premières pages sur %
 ui_Bookmarks Signets
 ui_Continuous Continu
 ui_SinglePage Page par page
+ui_Presentation Présentation PDF
+ui_LeavePresentation Quitter la présentation PDF
 ui_OnePage    1 page
 ui_Pages      % pages
 ui_PageGeometry Géométrie de la page

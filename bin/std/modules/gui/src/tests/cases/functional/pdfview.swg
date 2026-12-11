@@ -606,6 +606,34 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     Swag.require(not view.restoreReadingPosition(place))
 }
 
+// A temporary single-page layout preserves a reading corner in the gap between two pages.
+#test
+{
+    let fileName = pdfViewFixture()
+    defer discard catch File.delete(fileName)
+
+    var host: Testing.HeadlessHost
+    host.setup(640, 450)
+    defer host.shutdown()
+
+    let view = PdfView.create(ref host.root)
+    view.resize(640, 420)
+    view.applyLayout()
+    expect view.open(fileName.toString())
+
+    view.setZoom(3)
+    let scroll = Math.Point{14, view.pageRect(0).bottom() + 7 - PdfView.PageMargin}
+    view.scroll.setScrollPos(scroll)
+    let reading = view.readingPosition()
+
+    view.setPageLayout(.Single)
+    view.zoomToFit()
+    view.showPage(1)
+    view.setPageLayout(.Continuous)
+    Swag.require(view.restoreReadingPosition(reading))
+    Swag.require(view.scroll.scrollPosition() == scroll)
+}
+
 // Zoom presets keep the current page and reading corner in either layout.
 #test
 {

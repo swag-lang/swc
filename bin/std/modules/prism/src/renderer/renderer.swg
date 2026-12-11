@@ -39,7 +39,7 @@ struct Renderer
     public settings: RenderSettings             // Exposure, tone mapping and anti-aliasing of following frames.
 
     device:           IDevice
-    forwardPipelines: [4] PipelineHandle         // Indexed by variant: one for double-sided, two for mirrored.
+    forwardPipelines: [8] PipelineHandle         // Indexed by variant: one for double-sided, two for mirrored, four for deformed.
     toneMapPipeline:  PipelineHandle
     whiteTexture:     TextureHandle              // Stands for a missing color, metallic-roughness or occlusion texture.
     flatTexture:      TextureHandle              // Stands for a missing normal texture.
@@ -48,6 +48,7 @@ struct Renderer
     materials:        Array!{GpuMaterial}        // Each scene material, then the default material.
     colorTextures:    Array!{TextureHandle}      // sRGB copy of each scene image a material reads as a color.
     dataTextures:     Array!{TextureHandle}      // Linear copy of each scene image a material reads as data.
+    deformation:      DeformationResources       // Skinning and morphing data of the primitives and of the frame.
     graph:            RenderGraph
 
     // Draw list of the current frame, kept between frames to allocate nothing in a steady state.
@@ -65,12 +66,13 @@ impl Renderer
 
     // Layout of a draw sort key, from the most significant bit: the pipeline variant, the
     // material, then the index of the draw, which keeps the cull order within a material.
-    internal const VariantShift   = 62_u64
+    internal const VariantShift   = 61_u64
     internal const MaterialShift  = 40_u64
-    internal const MaterialMask   = (1_u64 << 22) - 1
+    internal const MaterialMask   = (1_u64 << 21) - 1
     internal const DrawIndexMask  = (1_u64 << 40) - 1
     private const DoubleSidedBit  = 1_u64
     private const MirroredBit     = 2_u64
+    internal const DeformedBit    = 4_u64
 
     // Instance slots one culling job tests. A world of fewer slots than two jobs is culled on the
     // calling thread, where distributing would cost more than it saves.
@@ -90,11 +92,14 @@ impl Renderer
                                 attributes: attributes,
                                 uniformBlocks: ForwardPass.UniformBlocks,
                                 samplers: ForwardPass.Samplers}
-        for variant in 4
+        var deformedStorage: DeformedPipelineDesc
+        let deformedDesc = result.deformation.preparePipeline(desc, ref deformedStorage)
+        for variant in 8
         {
-            desc.cullMode  = variant & DoubleSidedBit ? .None : .Back
-            desc.frontFace = variant & MirroredBit ? .Clockwise : .CounterClockwise
-            result.forwardPipelines[variant] = try device.createPipeline(desc)
+            var variantDesc = variant & DeformedBit ? deformedDesc : desc
+            variantDesc.cullMode  = variant & DoubleSidedBit ? .None : .Back
+            variantDesc.frontFace = variant & MirroredBit ? .Clockwise : .CounterClockwise
+            result.forwardPipelines[variant] = try device.createPipeline(variantDesc)
         }
 
         let output = PipelineDesc{shaders: {cast(string, FullScreenShader), cast(string, ToneMapShader)},
@@ -125,6 +130,7 @@ impl Renderer
         .device.destroyPipeline(.toneMapPipeline)
         .device.destroyTexture(.whiteTexture)
         .device.destroyTexture(.flatTexture)
+        .deformation.destroy(.device)
     }
 
     // Releases the GPU copy of the uploaded scene.
@@ -146,6 +152,7 @@ impl Renderer
             .device.destroyTexture(texture)
         }
 
+        .deformation.release(.device)
         .primitives.clear()
         .meshFirst.clear()
         .colorTextures.clear()
@@ -231,6 +238,7 @@ impl Renderer
                 let vertices = buildVertices(primitive)
                 gpu.vertices = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, vertices.buffer), vertices.count * #sizeof(Vertex)))
                 gpu.indices  = try .device.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, primitive.indices.buffer), primitive.indices.count * #sizeof(u32)))
+                try .deformation.addPrimitive(.device, primitive)
             }
         }
 
@@ -267,6 +275,7 @@ impl Renderer
         // Keep what the camera may see, then group the draws by the state they bind.
         .cull(world, CullPlanes.from(frame.viewProjection))
         .sortDraws(world)
+        try .deformation.uploadFrame(.device, world)
 
         // Overlays are prepared before anything of the frame is recorded.
         for overlay in overlays
@@ -424,6 +433,11 @@ private impl Renderer
             {
                 // A mirroring transform turns the outside of its triangles toward the inside.
                 variant |= MirroredBit
+            }
+
+            if world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
+            {
+                variant |= DeformedBit
             }
 
             .drawItems[kept] = deref item

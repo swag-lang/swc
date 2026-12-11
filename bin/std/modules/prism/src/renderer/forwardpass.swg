@@ -119,6 +119,11 @@ impl IRenderPass for ForwardPass
                 primitive = item.primitive
             }
 
+            if cast(u64, keyVariant) & Renderer.DeformedBit
+            {
+                renderer.deformation.bind(commands, world, item.instance, item.primitive, gpu.vertices)
+            }
+
             commands.setUniforms(DrawBinding, DrawUniforms{world.transforms[item.instance], world.normalMatrices[item.instance]})
             commands.drawIndexed(gpu.indexCount)
         }

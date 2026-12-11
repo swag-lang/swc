@@ -26,7 +26,12 @@ The engine lives beside its widget inside `gui`. Application-level zoom and prin
 ### std.gui.markdown.003 — Color fenced code through the shared lexer
 
 - Evidence: `parseFence` retains the info string and the view labels code blocks. The view creates
-  an `InlineView` for them without calling the existing RichEdit lexers.
+  an `InlineView` for them without calling the existing RichEdit lexers. At the same 640 px
+  reading width, Scope labels the JavaScript, CSS and HTML fences but draws their code in one
+  color. Markdown-it-py with Pygments distinguishes JavaScript keywords and strings, CSS
+  properties and values, and HTML tag and attribute syntax.
+  [markdown-it README](https://github.com/markdown-it/markdown-it/blob/63ec56af172ee98653a40c8418d1af4446cb0d3e/README.md#usage).
+  [MDN CSS Grid guide](https://github.com/mdn/content/blob/be35405059b9fb289689a9c168e0833fb76faa29/files/en-us/web/css/guides/grid_layout/basic_concepts/index.md#grid-container).
 - Next: map the first info-string word to a registered lexer and carry its spans through code
   layout. Give soft wraps a visible treatment distinct from authored newlines.
 - Done when: supported fences color with the active theme, unknown languages stay readable,

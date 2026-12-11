@@ -28,6 +28,8 @@ struct Texts
     ui_CopyColumn:      string = "Copy Column %"      // Lens command copying the values of the column the table is sorted on.
     ui_GoToRow:         string = "Go to Row %"        // Lens row moving the table to the row typed after a colon, as the row readout counts it.
     ui_ColumnFrequencies:    string = "Column Frequencies"
+    ui_FirstRecordAsData:   string = "Use First Record as Data"
+    ui_FirstRecordAsHeader: string = "Use First Record as Header"
     ui_FrequencyScope:       string = "% of % source rows analyzed"
     ui_FrequencyDistinct:    string = "Distinct values · %"
     ui_FrequencyTooMany:     string = "More than % distinct values"

@@ -20,6 +20,8 @@ ui_CopyRowsNames   Copier les lignes avec les noms de colonnes
 ui_CopyColumn      Copier la colonne %
 ui_GoToRow         Aller à la ligne %
 ui_ColumnFrequencies Fréquences de la colonne
+ui_FirstRecordAsData Traiter le premier enregistrement comme ligne de données
+ui_FirstRecordAsHeader Utiliser le premier enregistrement comme en-tête
 ui_FrequencyScope   % lignes source analysées sur %
 ui_FrequencyDistinct Valeurs distinctes · %
 ui_FrequencyTooMany Plus de % valeurs distinctes

@@ -16,16 +16,20 @@ fixed-width records. Spreadsheet document viewers have separate
 - Done when: source rows are themselves streamed through a bounded window and the row count is
   updated as the file is indexed, without weakening quoting across chunk boundaries.
 
-### app.scope.table.002 — Delimiter, quoting, header, and encoding decisions cannot be corrected
+### app.scope.table.002 — Most table import decisions cannot be corrected
 
-- Evidence: table detection picks comma, semicolon, tab, or pipe and treats the first row as
-  headers. There is no import surface for a custom separator, quote/escape policy, header toggle,
-  comment rows, locale, or text encoding.
-- Next: expose detected dialect with a live bounded preview and allow the reader to override each
-  decision without editing the source.
-- Done when: custom one-character delimiters, tab, quote/escape modes, header presence,
-  comments, newline policy, and encoding can be changed; detection confidence and parse warnings
-  are visible; and the chosen dialect persists.
+- Evidence: table detection picks comma, semicolon, tab or pipe. A lens action switches the first
+  record between headings and data in the current view. On the headerless published Abalone data,
+  data mode shows all 4,177 records across nine columns, matching VisiData with `--header 0`.
+  Custom separators, quote/escape policy, comment rows, locale, encoding and persisted dialect
+  settings remain unavailable.
+  [Abalone data](https://raw.githubusercontent.com/jbrownlee/Datasets/a8229c90a131a53c58be9027e047e6a74f11a264/abalone.csv) ·
+  [VisiData CSV loader](https://github.com/saulpw/visidata/blob/v3.5/visidata/loaders/csv.py)
+- Next: expose the detected dialect with a live bounded preview and add the remaining overrides
+  without editing the source.
+- Done when: custom one-character delimiters, tab, quote/escape modes, comments, newline policy
+  and encoding can be changed; detection confidence and parse warnings are visible; and the
+  chosen dialect, including header presence, persists.
 
 ### app.scope.table.003 — Table columns cannot be filtered, hidden, reordered, or frozen
 
@@ -125,3 +129,16 @@ fixed-width records. Spreadsheet document viewers have separate
 - Done when: reordered records align by key, unmatched and duplicate keys remain visible, changed
   fields link to both original cells, and large inputs can cancel or use bounded indexing.
 - Related: app.scope.table.001, app.scope.table.003, app.scope.table.007, app.scope.viewers.004
+
+### app.scope.table.011 — The last numeric column can be clipped below its heading
+
+- Evidence: on the published Abalone CSV in a 1,280 × 900 Scope window, the ninth
+  heading is visible but the right-aligned values beneath it are outside the initial
+  body clip in both first-record modes. Scope's clipboard copy retains all nine fields
+  on every row, and VisiData displays the ninth field beside the other eight.
+  [Abalone data](https://raw.githubusercontent.com/jbrownlee/Datasets/a8229c90a131a53c58be9027e047e6a74f11a264/abalone.csv)
+- Next: reconcile the header and body viewports when the virtual list reserves scrollbar
+  space.
+- Done when: the last field stays fully visible when the table fits, horizontal scrolling
+  exposes it when it overflows, and the heading and cell alignment agree after resize and sort.
+- Related: app.scope.table.003

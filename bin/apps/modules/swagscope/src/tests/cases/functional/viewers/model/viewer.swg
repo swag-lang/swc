@@ -3,6 +3,19 @@
 
 using Core, Gui, Pixel
 
+private struct ModelFailureCapture
+{
+    kind:   Viewer.FailureKind
+    detail: String
+}
+
+private func captureModelFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureDiagnostic)
+{
+    let captured = cast(*ModelFailureCapture, unwrap wnd.userData)
+    captured.kind   = diagnostic.kind
+    captured.detail = diagnostic.detail
+}
+
 // Waits for the render thread of `view` and shows its first frame.
 func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *Viewers.Model.ModelView)->Image
 {
@@ -64,8 +77,13 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var result = openTestViewer(Viewers.Model.viewerPlugin(), ref host.root, path)
+    var result = openTestViewer(Viewers.Model.viewerPlugin(), ref host.root, path,
+                                services: {reportFailureDiagnostic: ref captureModelFailureDiagnostic})
     let view   = assume cast(*Viewers.Model.ModelView, result.view)
+    var failure: ModelFailureCapture
+    view.userData = ref failure
     completeViewerBackgroundLoad(ref host, ref view.load)
-    Swag.require(not view.failureReason.isEmpty() and view.triangleCount == 0)
+    Swag.require(view.failure.kind == .InvalidContent and view.triangleCount == 0)
+    Swag.require(failure.kind == view.failure.kind)
+    Swag.require(failure.detail == view.failure.detail and not failure.detail.isEmpty(), failure.detail)
 }

@@ -47,6 +47,7 @@ struct Panel
     pivotLoadIsPage:  bool
     pivotLoadChoices: Array!{u32}
     services:         Viewer.HostServices
+    failure:          Viewer.FailureDiagnostic
     view:             maybe *HtmlView
     grid:             maybe *Grid
     gridHost:         maybe *Wnd
@@ -88,10 +89,10 @@ private impl IWnd for Panel
             return
         }
 
-        let failure = .load.finish(ref .workbook)
-        if not failure.isEmpty()
+        .failure = .load.finishDiagnostic(ref .workbook)
+        if .failure.kind != .None
         {
-            .services.failed(me, failure)
+            .services.failed(me, ref .failure)
             return
         }
 

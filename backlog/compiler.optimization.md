@@ -27,8 +27,8 @@ belong to [compiler.codegen.md](compiler.codegen.md). Reuse semantic analysis an
 a separate consumer of the resolved program; importing a body must not re-execute module setup
 or compile-time side effects.
 
-These waves express dependencies, not promises of measured speedups. Each entry owns an
-independently finishable outcome and stays here while its next outcome remains open.
+The table shows implementation dependencies. Each entry owns an independently finishable
+outcome with a measurable acceptance condition.
 
 | Wave | Deliverable | Entry identifiers |
 | --- | --- | --- |
@@ -62,10 +62,9 @@ compile-time, and memory budgets from those baselines before default rollout; in
 reductions alone do not establish a performance win. Measure a private helper edit, public signature
 edit, unrelated edit, and profile change separately.
 
-Expose deterministic decision records: unavailable/incompatible body, open binding, unsupported
-semantics, insufficient benefit, exhausted budget, imported body, selected clone, and invalidating
-dependencies. Preserve source/inline provenance, stack walking, diagnostics, cleanup, error
-propagation, evaluation order, and effective safety/sanity/FP contracts. Optimization level must
+Report deterministic profitability and legality decisions through compiler.optimization.178.
+Preserve source and inline provenance, stack walking, diagnostics, cleanup, error propagation,
+evaluation order, and effective safety, sanity and floating-point contracts. Optimization level must
 not change which source programs are well-typed. Cheap proven transformations should become normal
 for eligible modules; costly experiments stay selectable until measured. Keep existing `Never`,
 `Inline`, and `NoInline` contracts explicit. This plan invents no command-line spellings or
@@ -74,22 +73,19 @@ new language syntax.
 SIMD work is owned by the compiler, platform, or consuming module according to the change. Consumer kernels keep a scalar fallback, prove boundary and tail parity, and compare Release performance.
 
 
-### compiler.optimization.126 — Preserve nullable value-pointer types in automatic inline bindings
+### compiler.optimization.005 — Investigate the remaining Levenshtein outer-loop allocation costs
 
-- Evidence: nullable inline bindings retain their declared parameter contract, including widened
-  non-null arguments and constants (`nullable_parameter_widening.swg`). Automatic eligibility
-  still excludes nullable value-pointer wrappers with calls or postfix assertions; repeated
-  single-site wrappers with nullable block pointers qualify. The inline frame also bounds flow
-  facts so a callee assertion cannot change the caller's subsequent `unwrap value`
-  (`inline_nullable_assert.swg`).
-- Next: evaluate automatic nullable value-pointer eligibility without adding unnecessary homes
-  or volunteering one-time setup. Broad nullable eligibility previously added frame
-  loads and stores to an inlined scan. Inspect actual call-site conversions and use a nullable
-  scan as a control.
-- Done when: repeated wrappers with nullable value-pointer parameters auto-inline with their
-  flow contract intact and the emitted hot paths of representative callers gain no
-  per-iteration work.
-- Related: compiler.codegen.008, compiler.optimization.117.
+- Evidence: the exact indexed load/store copy loop now has a four-way scalar unroll with the
+  original loop retained as its tail. Odin can vectorize the equivalent row-copy loop.
+  Swag's SLP pass needs a proof of the loop's memory dependencies. A runtime overlap guard
+  made large copies legal after allocation, but could erase the savings from wider accesses.
+  Account for the guard, store forwarding and critical-path costs. Amortize the check outside
+  the repeated region.
+- Next: reproduce the row-copy shape with current sources and inspect native code in a paired
+  comparison. Keep the unroll only if measurements confirm the hot-path estimate without a loss; investigate SIMD
+  separately with an alias/disjointness proof and cost model.
+- Done when: outer-region accesses are eliminated or attributed to unavoidable carry
+  initialization/lifetime costs while preserving any confirmed inner-loop gain.
 
 ### compiler.optimization.020 — Share the remaining frame alias proofs across memory passes
 
@@ -108,16 +104,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   disjoint store in a real codec loop, and remaining local allocation costs are resolved.
 - Related: compiler.codegen.006.
 
-### compiler.optimization.032 — Control register pressure in wider partial unrolling
-
-- Evidence: the two-round SHA-256 form has no frame accesses inside the compression loop but
-  adds six outside it. A four-round trial had three transient XMM registers for four write-only
-  homes and needed a back-edge copy and four frame stores per group.
-- Next: trace the six outside accesses and find a joint register plan for the four-round group.
-- Done when: wider grouping saves per-round work while keeping the hot loop spill-free, and the
-  retained two-round form no longer incurs the extra outer frame accesses.
-- Related: compiler.optimization.005, compiler.codegen.006, compiler.codegen.009.
-
 ### compiler.optimization.022 — Extend copy elision for inlined aggregate arguments beyond pure leaves
 
 - Evidence: read-only indexed and foreach access can still force a local snapshot outside the
@@ -128,20 +114,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   Revisit `Core.Math.Simd.transpose4x4` using its actual caller.
 - Done when: the value-returning transform is as cheap as the in-place form on the video corpus,
   including bodies beyond the current pure-leaf rule.
-
-### compiler.optimization.005 — Investigate the remaining Levenshtein outer-loop allocation costs
-
-- Evidence: the exact indexed load/store copy loop now has a four-way scalar unroll with the
-  original loop retained as its tail. Odin can vectorize the equivalent row-copy loop.
-  Swag's SLP pass needs a proof of the loop's memory dependencies. A runtime overlap guard
-  made large copies legal after allocation, but could erase the savings from wider accesses.
-  Account for the guard, store forwarding and critical-path costs. Amortize the check outside
-  the repeated region.
-- Next: reproduce the row-copy shape with current sources and inspect native code in a paired
-  comparison. Keep the unroll only if measurements confirm the hot-path estimate without a loss; investigate SIMD
-  separately with an alias/disjointness proof and cost model.
-- Done when: outer-region accesses are eliminated or attributed to unavoidable carry
-  initialization/lifetime costs while preserving any confirmed inner-loop gain.
 
 ### compiler.optimization.029 — Reduce SSA rebuilding after definition-changing and redirected-use rewrites
 
@@ -154,6 +126,16 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: remaining rebuilds are reduced without changing generated code and a repeatable
   compiler-time gain is distinguishable from the measurement floor.
 - Related: compiler.build.004, compiler.build.030, compiler.optimization.005.
+
+### compiler.optimization.032 — Control register pressure in wider partial unrolling
+
+- Evidence: the two-round SHA-256 form has no frame accesses inside the compression loop but
+  adds six outside it. A four-round trial had three transient XMM registers for four write-only
+  homes and needed a back-edge copy and four frame stores per group.
+- Next: trace the six outside accesses and find a joint register plan for the four-round group.
+- Done when: wider grouping saves per-round work while keeping the hot loop spill-free, and the
+  retained two-round form no longer incurs the extra outer frame accesses.
+- Related: compiler.optimization.005, compiler.codegen.006, compiler.codegen.009.
 
 ### compiler.optimization.036 — Finish shared address folding and isolate its remaining allocation cost
 
@@ -168,65 +150,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   Keep the late stage so array promotion/vectorization retain their input shape.
 - Done when: the local allocation cost is resolved or explained and profitable shared
   address cases have a bounded all-use proof.
-
-### compiler.optimization.121 — Optimize final code and data layout with retained structure
-
-- Evidence: final layout still needs metadata across object and cache boundaries. On Granite
-  Rapids, `bench3 atoi` varied from 115 to 163 ms across 64-byte shifts because of exact
-  taken-branch address combinations. Static address-bit rules did not generalize. In
-  `bench3 indirect`, splits between the call's return address and back edge increase latency;
-  moving just the small target functions does not. Keep counting the caller's full loop.
-- Next: verify a line-fitted function starts on a 64-byte boundary in a linked Linux image.
-  Preserve layout metadata across object and cache boundaries and order functions by measured
-  call locality with a deterministic fallback. Compare shifted builds on both sides to account
-  for address-sensitive variance.
-- Expansion: measure instruction-cache behavior and size before hot/cold splitting, nearby
-  constants, profile-aware alignment or final-distance branch relaxation. Respect displacement
-  and identity constraints. Keep relocations, unwind records, debug ranges, symbols and cached
-  offsets consistent as final sizes change.
-- Done when: large modular consumers show reproducible locality gains in valid images,
-  stack-walking/debug fixtures pass, and size, startup, runtime and build costs are measured.
-- Related: compiler.optimization.118, compiler.optimization.119, compiler.optimization.120.
-
-### compiler.optimization.107 — Preserve resolved bodies before ABI lowering
-
-- Evidence: ordinary inlining clones and re-analyzes syntax. Wider aggregates and non-leaf or
-  nontrivial lifecycle cases retain their ordinary call. Micro receives concrete ABI slots
-  from `ABICall::prepareArgs`.
-- Next: prototype immutable typed bodies above the ABI with calls, parameters, returns, memory
-  objects and symbolic globals. Compare frozen resolved bodies with a compact IR on size and
-  lowering cost.
-- Scope: preserve symbol and type identity, control flow, configuration, source locations and
-  ownership, cleanup and failure edges. Keep private helpers compiler-visible, and refer to
-  the original global and TLS storage in clones.
-- Expansion: preserve generic identity, moves/copies/drops, `defer`, fallibility, nullable facts,
-  receivers, closures and variadics before accepting each shape. Optimize resolved runtime
-  results without replaying macro, mixin or compile-time expansion.
-- Done when: round trips and cross-module cloning preserve behavior and locations, global and
-  TLS have one identity, unsupported shapes fall back, and Micro needs no second semantic pass.
-- Related: compiler.optimization.106, compiler.optimization.108.
-
-### compiler.optimization.123 — Generate profitable CPU variants across source modules
-
-- Evidence: a final application may target a known CPU or a baseline with optional extensions.
-  Source-visible dependency kernels can follow the same target policy as their callers instead of
-  being limited to a separately built library's instruction selection.
-- Next: prove consistent fixed-target propagation through imports/caches/specialized callees,
-  then prototype two measured kernel variants behind one baseline-safe dispatcher. Select kernels
-  by cost/profile evidence instead of cloning whole dependencies.
-- Boundary: reuse the optional-feature query and dispatch contract owned by platform.portability.103; this
-  entry owns variant generation and reuse across source-module boundaries.
-- Scope: account for OS-enabled vector state as well as CPU features; isolate unsupported
-  instructions behind the guard; hoist dispatch outside hot loops when stable. Preserve canonical
-  exported/address-taken identity, unwind, and debug behavior.
-- Policy: bound variant count and code growth, key profiles/caches by feature sets, and omit dispatch
-  for fixed-target builds. This is ahead-of-time multiversioning; deploying the compiler's JIT
-  inside applications would require a separate runtime/deployment decision.
-- Done when: a third-party kernel has a measured faster variant on supporting hardware, the
-  baseline runs on the declared minimum target, dispatch is correctly gated/amortized, and build
-  cost plus artifact growth justify the chosen variants.
-- Related: compiler.optimization.109, compiler.optimization.112, compiler.optimization.120,
-  platform.portability.103.
 
 ### compiler.optimization.106 — Publish analyzed bodies at module boundaries by default
 
@@ -295,6 +218,24 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   and the std step keeps core API growth within 3% and empty-consumer sema within 1%.
 - Related: compiler.optimization.107, compiler.optimization.109, compiler.optimization.111,
   compiler.optimization.112, compiler.build.119, compiler.build.120.
+
+### compiler.optimization.107 — Preserve resolved bodies before ABI lowering
+
+- Evidence: ordinary inlining clones and re-analyzes syntax. Wider aggregates and non-leaf or
+  nontrivial lifecycle cases retain their ordinary call. Micro receives concrete ABI slots
+  from `ABICall::prepareArgs`.
+- Next: prototype immutable typed bodies above the ABI with calls, parameters, returns, memory
+  objects and symbolic globals. Compare frozen resolved bodies with a compact IR on size and
+  lowering cost.
+- Scope: preserve symbol and type identity, control flow, configuration, source locations and
+  ownership, cleanup and failure edges. Keep private helpers compiler-visible, and refer to
+  the original global and TLS storage in clones.
+- Expansion: preserve generic identity, moves/copies/drops, `defer`, fallibility, nullable facts,
+  receivers, closures and variadics before accepting each shape. Optimize resolved runtime
+  results without replaying macro, mixin or compile-time expansion.
+- Done when: round trips and cross-module cloning preserve behavior and locations, global and
+  TLS have one identity, unsupported shapes fall back, and Micro needs no second semantic pass.
+- Related: compiler.optimization.106, compiler.optimization.108.
 
 ### compiler.optimization.108 — Build a bounded global call index and optimization driver
 
@@ -607,6 +548,25 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Related: compiler.optimization.109, compiler.optimization.112, compiler.optimization.113,
   compiler.optimization.117.
 
+### compiler.optimization.121 — Optimize final code and data layout with retained structure
+
+- Evidence: final layout still needs metadata across object and cache boundaries. On Granite
+  Rapids, `bench3 atoi` varied from 115 to 163 ms across 64-byte shifts because of exact
+  taken-branch address combinations. Static address-bit rules did not generalize. In
+  `bench3 indirect`, splits between the call's return address and back edge increase latency;
+  moving just the small target functions does not. Keep counting the caller's full loop.
+- Next: verify a line-fitted function starts on a 64-byte boundary in a linked Linux image.
+  Preserve layout metadata across object and cache boundaries and order functions by measured
+  call locality with a deterministic fallback. Compare shifted builds on both sides to account
+  for address-sensitive variance.
+- Expansion: measure instruction-cache behavior and size before hot/cold splitting, nearby
+  constants, profile-aware alignment or final-distance branch relaxation. Respect displacement
+  and identity constraints. Keep relocations, unwind records, debug ranges, symbols and cached
+  offsets consistent as final sizes change.
+- Done when: large modular consumers show reproducible locality gains in valid images,
+  stack-walking/debug fixtures pass, and size, startup, runtime and build costs are measured.
+- Related: compiler.optimization.118, compiler.optimization.119, compiler.optimization.120.
+
 ### compiler.optimization.122 — Partially evaluate dependency code and freeze eligible data
 
 - Evidence: Swag already has compile-time execution and purity analysis. Imported resolved bodies
@@ -626,6 +586,28 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   expensive computations reliably remain at runtime.
 - Related: compiler.optimization.107, compiler.optimization.110, compiler.optimization.112,
   compiler.optimization.119.
+
+### compiler.optimization.123 — Generate profitable CPU variants across source modules
+
+- Evidence: a final application may target a known CPU or a baseline with optional extensions.
+  Source-visible dependency kernels can follow the same target policy as their callers instead of
+  being limited to a separately built library's instruction selection.
+- Next: prove consistent fixed-target propagation through imports/caches/specialized callees,
+  then prototype two measured kernel variants behind one baseline-safe dispatcher. Select kernels
+  by cost/profile evidence instead of cloning whole dependencies.
+- Boundary: reuse the optional-feature query and dispatch contract owned by platform.portability.103; this
+  entry owns variant generation and reuse across source-module boundaries.
+- Scope: account for OS-enabled vector state as well as CPU features; isolate unsupported
+  instructions behind the guard; hoist dispatch outside hot loops when stable. Preserve canonical
+  exported/address-taken identity, unwind, and debug behavior.
+- Policy: bound variant count and code growth, key profiles/caches by feature sets, and omit dispatch
+  for fixed-target builds. This is ahead-of-time multiversioning; deploying the compiler's JIT
+  inside applications would require a separate runtime/deployment decision.
+- Done when: a third-party kernel has a measured faster variant on supporting hardware, the
+  baseline runs on the declared minimum target, dispatch is correctly gated/amortized, and build
+  cost plus artifact growth justify the chosen variants.
+- Related: compiler.optimization.109, compiler.optimization.112, compiler.optimization.120,
+  platform.portability.103.
 
 ### compiler.optimization.124 — Evaluate private data representation specialization
 
@@ -648,17 +630,32 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Related: compiler.optimization.110, compiler.optimization.114, compiler.optimization.115,
   compiler.optimization.119.
 
+### compiler.optimization.126 — Preserve nullable value-pointer types in automatic inline bindings
+
+- Evidence: nullable inline bindings retain their declared parameter contract, including widened
+  non-null arguments and constants (`nullable_parameter_widening.swg`). Automatic eligibility
+  still excludes nullable value-pointer wrappers with calls or postfix assertions; repeated
+  single-site wrappers with nullable block pointers qualify. The inline frame also bounds flow
+  facts so a callee assertion cannot change the caller's subsequent `unwrap value`
+  (`inline_nullable_assert.swg`).
+- Next: evaluate automatic nullable value-pointer eligibility without adding unnecessary homes
+  or volunteering one-time setup. Broad nullable eligibility previously added frame
+  loads and stores to an inlined scan. Inspect actual call-site conversions and use a nullable
+  scan as a control.
+- Done when: repeated wrappers with nullable value-pointer parameters auto-inline with their
+  flow contract intact and the emitted hot paths of representative callers gain no
+  per-iteration work.
+- Related: compiler.codegen.008, compiler.optimization.117.
+
 ### compiler.optimization.133 — Calibrate optional optimizer work independently of convergence guards
 
 - Evidence: two earlier probes reached no pre-RA/post-RA stops and often changed code in the
   final pre-prologue sweeps. Reducing SLP depth from 512 to 32 doubles a supported deep chain's Micro
   instructions. Timing controls remain too noisy to select a replacement default or O3 multiplier.
-- Workspace `build --optimizer-stats` reports zero pipelines even when module compilers ran
-  the optimizer: each `CompilerInstance` owns its totals, and the driver report does not include
-  the module instances that performed the work.
-- Next: aggregate module profiles into the workspace report, then correlate `--optimizer-stats`
-  with function listings and add function/sweep attribution for late useful rewrites and SLP
-  rejection reasons. Cover remaining analysis budgets where
+- Evidence: the workspace driver now merges each module’s `--optimizer-stats`. The aggregate
+  report does not identify which functions still change in late sweeps.
+- Next: correlate the aggregate report with function and sweep details from compiler.optimization.178
+  to measure late useful rewrites and SLP rejection reasons. Cover remaining analysis budgets where
   observed work warrants it; distinguish retained plan size from failed exploration. Evaluate
   cached tuple reuse before depth rejection and measure selected policies on a quiet machine,
   keeping convergence guards, optional work, output growth and pressure independent.
@@ -707,38 +704,17 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.142 — Weigh float store selects by how often their branch mispredicts
 
-- Evidence: BranchSimplify turns a float triangle that rewrites the block's own stores into
-  selects whenever the memory proof holds; nothing weighs the select against the branch. A
-  select costs about one cycle per iteration in these loops (llvm-mca, Skylake-AVX512: 3.2
-  against 2.5 cycles for a clamp body; cmpps and two two-uop blends against comiss and jcc),
-  a miss about 17, so it pays only above a misprediction rate of about 5 %.
-- Measured (one Swag harness, the conversion on and off, min of 15 interleaved runs under
-  `chrt -f 50`, checksums identical): bench2 `particles` with random phases runs at 46.5 ms
-  with selects against 57.2 ms branched (cachegrind: 13.8 K against 1.64 M mispredicts). The
-  same function on data whose branch never takes: 46.4 against 39.0 ms; on particles that all
-  bounce in phase: 46.6 against 41.8 ms. A clamp `if p.y > 1000 { p.y = 1000; p.x *= 0.5 }`
-  that never takes: 47.1 against 32.8 ms. A loop-invariant condition
-  `if k < 0 { p.y = -p.y; p.x = -p.x }`: 42.7 against 33.2 ms when false, 42.5 against
-  56.8 ms when true, because the branched arm reloads and stores again what the block stored.
-- Measured: no static shape separates `particles` from its predictable controls, which are
-  the same function on other data, so a code-shape weight cannot satisfy both. `vblendvps`
-  instead of `vpblendvb` moved the controls by under 1.5 % (min of 25 runs); pointer induction
-  and the `copy + and [rip]` fold were worth about 2 %. The trims do not change the trade.
-- Measured: a whole-struct vector select ran faster in a C model but stores a field on a path
-  that did not store it. Do not extend the conversion to arms whose locations the block only
-  read.
-- Measured: a loop-invariant condition no longer forms a select. When neither compare
-  operand changes in the innermost loop, `sinkStoresIntoPaths` keeps the branch, the arm
-  reads the stored registers and stores once, and the block's store moves to a path that
-  skips the arm. `k < 0` runs at 31.3 to 32.9 ms (select 39.5 to 42.7) when false and 38.1 to
-  40.1 ms (select 40.3 to 42.7) when true. The true path still issues six loads per
-  iteration, two of them the sign-flip constants folded into its `xor`s, as the select does.
-- Next: choose the default for data-dependent conditions with a misprediction input. Without
-  profile data, either keep the branch, as GCC and LLVM do, and lose `particles` by about
-  20 %, or keep the select and lose 16 to 45 % on guards and clamps that predict.
-- Done when: a predictable-branch control loop keeps its branch while particles keeps its
-  select, with bench, bench2 and bench3 controls flat.
-- Related: compiler.optimization.138.
+- Evidence: `BranchSimplify` can convert a data-dependent float store triangle once its memory
+  proof holds. A measured random-phase particles loop improved from 57.2 to 46.5 ms, while its
+  never-taken branch control regressed from 39.0 to 46.4 ms with the same code shape. The pass
+  already keeps the branch for a provably loop-invariant condition. Whole-struct selects would
+  add writes on paths where an original field was only read.
+- Next: use branch bias from compiler.optimization.120 when available, and choose a deterministic
+  unprofiled policy. Preserve the current memory proof and compare a random-phase loop, a
+  predictable clamp, an invariant condition and the same function on different data.
+- Done when: profitable measured paths use the select, predictable controls keep the branch, and
+  no transformation changes which fields are stored.
+- Related: compiler.optimization.120, compiler.optimization.138.
 
 ### compiler.optimization.144 — Schedule the n-body divider chains ahead of their consumers
 
@@ -944,18 +920,15 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   to a measured mechanism.
 - Related: compiler.optimization.022.
 
-### compiler.optimization.174 — Save registers only on the paths that need them on Windows
+### compiler.optimization.178 — Report per-function optimization decisions at their source
 
-- Evidence: on Linux the prologue now moves below an entry test whose early return needs neither
-  the saved registers nor the frame (`sinkPrologueBelowEarlyExit`). A saved register the test
-  writes is set again after the pushes, from a scratch register the function never names, or by
-  moving the copy itself. The null fast paths of `Core.Memory.free` and `HashTable.tryFind` run
-  without stack traffic. Probing sixteen tables of which fifteen are empty costs 1.390G
-  instructions instead of 1.800G, and the median time falls from 188 ms to 151 ms. The
-  always-present `hprobe` table pays one register copy per lookup: 2.674G instead of 2.654G
-  instructions, at the same speed. Windows x64 keeps the whole prologue at the entry, because its
-  unwind rules describe the saves there.
-- Next: give Windows x64 the same entry, with chained unwind information or a split entry whose
-  first part saves nothing.
-- Done when: the null fast paths of `Memory.free` and `tryFind` run without stack traffic on
-  Windows, and the native unwind and stack-trace tests pass there.
+- Evidence: `--optimizer-stats` aggregates pass timings and work counts. `--print-micro` shows
+  selected function IR. Neither identifies why a particular source loop failed a legality check,
+  which budget stopped it, or which imported body made a call profitable. [LLVM optimization
+  remarks distinguish passed, missed and analysis results](https://llvm.org/docs/Remarks.html).
+- Next: emit source-linked remarks from existing inlining and vectorization decisions, filtered
+  by function or pass. Carry enough context to identify the relevant loop, dependency, proof
+  and budget. Keep output deterministic across worker counts and avoid collecting it by default.
+- Done when: one fixture shows an applied transformation and separate legality and profitability
+  rejections, with comparable remarks for a selected module in an ordinary workspace build.
+- Related: compiler.optimization.111, compiler.optimization.133, compiler.optimization.138.

@@ -30,17 +30,6 @@ proven, checked by code the caller wrote, or visibly assumed — and the languag
 make more of the program provable are in [language.design.md](language.design.md)
 (language.design.067 through language.design.074).
 
-Measured against that line, the frame is in good shape and the heap is catching up. Escapes, view
-invalidation, iterator invalidation, definite initialization, non-null types and mandatory error
-handling are all enforced without a single annotation, and a value that owns a release now states
-no copy without being annotated either. The use-after-free proof reaches the storage a program
-actually keeps a pointer in — a parameter, an element of a local table, a field, a copy into
-another local — and survives an ordinary call: what a function never hands an address to, no callee
-can reassign. What is left on the heap side is the shape nothing marks as an owner at all, a
-release proven on only one path, storage whose address the function does hand over, and the
-operations that forge a pointer out of nothing being spelled like ordinary code. Field release
-summaries now invalidate copied pointer fields when a callee frees and clears only its receiver.
-
 The fault-class entries use [bin/unittests/safety/corpus](../bin/unittests/safety/corpus):
 one file per CWE, a fault half that names the diagnostic it expects and a sound half that must
 stay silent. Unsafe gap examples are commented out and tagged with their owning entry; safe
@@ -49,108 +38,6 @@ also name their own evidence below; they do not all have a CWE reproducer. `rg "
 is the current scorecard.
 
 [README.md](README.md) defines the shared backlog conventions.
-
-### compiler.safety.031 — Preserve inline-string views across interface calls
-
-- Evidence: passing a local inline `String` view through a local `string` variable to
-  `ILogWriter.print` produced fourteen zero bytes despite the owner remaining in scope. Passing
-  `rendered.toString()` directly avoided it. Linux native tests pass. Statically known interface
-  targets use concrete escape summaries, including unaddressed mutable local bindings with
-  assignment and capture invalidation.
-- Next: reproduce the exact `StringBuilder` and writer path on Windows and trace the borrow and
-  liveness facts through code generation. Check that genuinely escaping interface views still
-  get the diagnostic.
-- Done when: Windows preserves the valid inline view and rejects the invalid lifetime, with
-  positive and negative regressions.
-
-### compiler.safety.030 — Measure the runtime cost of value-borrow guards
-
-- Evidence: `bin/unittests/native/functions/value_borrow_cost.swg` compares identical
-  native small-argument and block-sum calls with only `.ValueBorrow` toggled. Shared-machine
-  drift prevents a tight timing bound.
-  Frame-write proofs and an inline address-extent test avoid unnecessary runtime checks.
-  `Pass.ValueBorrowFastPath` also hoists the extent load before eligible loops, or to function
-  entry when the function calls only write checks and fault reports; a call-free function
-  with no remaining write check registers no borrow.
-  On the full `aoc2024` console workload with always-active result checks,
-  `release-safe` took 2585 ms median versus 545 ms with only `.ValueBorrow`
-  disabled (twelve alternating samples each). Disabling `.BoundCheck` or `.Overflow`
-  individually yielded a smaller reduction.
-  CPU backdrop convolution also exposes process-wide registration-lock contention: a native
-  DevMode Gaussian pass exceeded 300 seconds with the default worker pool, while a single
-  worker completed the scene. Small `Vector4` arithmetic repeatedly enters and leaves the
-  same registry. Packed SIMD channel arithmetic removes that pressure from this renderer,
-  and address-based registry shards reduce contention for ordinary parallel value calls.
-  On the Vault form-fit case with the original presentation path, the sharded registry
-  reduced the DevMode case from 90.2 s to 4.1 s with the host worker budget. The one-worker
-  sample moved from 3.0 s to 8.0 s. The conservative extent stays widened after the last
-  borrow closes, so the generated guards may call the runtime even while the registry is empty.
-- Next: repeat the paired fixture on a quiet machine with an unchanged A/A control.
-  Attribute the application's loop checks, argument copies,
-  cold failure-call layout and per-value-parameter borrow registration before choosing another
-  change. Isolate the one-worker cost of retaining the conservative extent, compare it with
-  shard bookkeeping, and measure writes after the last borrow closes. Include parallel
-  small-value arithmetic and shard collisions. Retain cross-thread conflicts and panic
-  checkpoints. Checking a writing
-  function's own ranges inline still needs a runtime entry that
-  reports a conflict. Tiny-call ratios must not stand in for application overhead.
-- Done when: reproducible measurements state the workload, compiler and program configurations,
-  guard settings and variability, and give a bounded assessment of the runtime overhead.
-- Related: compiler.safety.033, compiler.safety.037,
-  language.parallelism.015.
-
-### compiler.safety.041 — A caught value-borrow report loses its middle without the guard fast path
-
-- Evidence: `Pass.ValueBorrowFastPath` is an optimization, yet a compiler that skips it (or
-  that folds a guard's constant size straight into its argument register, which stops the
-  pass from matching the call) fails `bin/unittests/native/functions/value_borrow_edges.swg:26`
-  under the JIT: `catchPanic` reports a 256-byte message whose bytes 16 to 239 are zero.
-  `valueBorrowPanic` builds the full report; the damage happens inside the `Swag.memcpy` that
-  `catchPanicHook` uses to copy it, while that copy's own write guards call
-  `__valueBorrowWrite` during the panic. The same 256-byte `Swag.memcpy` in an ordinary
-  `.ValueBorrow` test copies correctly with and without the pass.
-- Next: reproduce with an environment switch that returns early from
-  `MicroValueBorrowFastPathPass::run`, then watch the destination of the hook's copy to find
-  which guard-path write clears it: the registry walk, its thread-local setup, or reentrant
-  use of state the interrupted `__valueBorrowWrite` still holds.
-- Done when: the fast path and the always-call path give the same result on
-  `value_borrow_edges.swg`, and a test runs that file's cases with the pass disabled.
-- Related: compiler.safety.030.
-
-### compiler.safety.019 — Bound current sanity cost and attribute retained-state storage
-
-- Evidence: a prior profile puts sanity at 5.5% of compiler CPU cycles on core devmode
-  and 2.8% on full-std
-  release, with no iteration-cap hits. Propagation and checking perform most transfer
-  work. Logical retained register/stack payload peaks at 1.26/1.86 MiB per invocation;
-  spare capacity, hash storage, transient copies and allocator overhead remain unattributed.
-  Unchanged timing controls varied by over 10x, preventing a tight wall/CPU-time bound.
-- Next: measure actual retained capacity and heap overhead, then repeat quiet A/A controls
-  before accepting an elapsed-time bound. Use the phase and visit counts to isolate
-  transfer/state work without weakening proofs or changing analysis limits.
-- Done when: current CPU and state-heap costs are attributed and accepted or reduced with
-  a repeatable comparison and the safety/sanity behavior preserved.
-- Related: compiler.build.005.
-
-### compiler.safety.008 — Runtime bound guards still impose measurable hot-loop cost
-
-- Evidence: late global and rooted member checks can be hoisted after the zero-trip test only
-  for unfiltered loops with a simple unconditional first read. Filtered loops, conditional
-  reads, other loop forms and late fields retain checks. Bound-check measurements on all of
-  aoc2024 were inconclusive; compiler.safety.030 owns its value-borrow cost.
-- Next: check additional unconditional first-read forms and find the first accepted iteration
-  in filtered loops. Extend range proofs for remaining bounded indices, including reloaded counts.
-- Done when: eligible loops avoid repeated guards, zero-trip paths and failed checks keep their
-  behavior, and focused workloads quantify the residual cost.
-
-### compiler.safety.010 — Validate closed-enum migrations in GUI consumers
-
-- Evidence: casts and deserialization now check closed enum members. The outstanding check is
-  execution of the migrated GUI consumers.
-- Next: run application tests in a GUI-capable environment, including the Swag Capture enum
-  storage and user-data paths.
-- Done when: those paths reopen valid stored values and reject undeclared closed-enum members,
-  while open enums and flag combinations retain their declared behavior.
 
 ### compiler.safety.007 — A foreign function is opaque to every safety analysis
 
@@ -169,48 +56,84 @@ is the current scorecard.
   crossing it suspends.
 - Related: compiler.safety.033.
 
-### compiler.safety.033 — Raw memory operations have no common unsafe opt-in
+### compiler.safety.008 — Runtime bound guards still impose measurable hot-loop cost
 
-- Evidence: Swag has no common opt-in or compiler mode for operations that can violate memory
-  safety: integer-to-pointer casts, unchecked raw-memory construction and access, pointer
-  arithmetic, union reinterpretation, byte-copy intrinsics, lifecycle bypasses, and foreign calls.
-  Pointer casts between unrelated structs are already rejected. Checked dynamic casts have explicit
-  `try`, `expect`, and `assume` forms and must be distinguished from unchecked assumptions. The
-  first shipped-source inventory found 1,788 `assume cast` occurrences (1,029 outside tests),
-  1,051 `Swag.makeSlice` calls, 968 byte-copy calls, 183 `#nodrop` or `#relocate` uses, 71 union
-  declarations (6 outside tests), and 27 unqualified `#[Foreign]` attribute sites outside tests.
-  A current source scan finds 82 foreign attribute sites across 63 shipped `.swg` files outside
-  tests, help, and the reference: 27 unqualified `#[Foreign]` and 55 qualified
-  `#[Swag.Foreign]`. A site can annotate a foreign block with multiple functions; these are
-  candidate site counts, not unsafe-site counts. The sites cover 1,161 directly attributed
-  `func`/`mtd` signatures, which also is not a call-site or unsafe-operation count. Most casts
-  and slices are bounded or checked by their caller, while the same raw intrinsic is used by both
-  safe wrappers and unchecked adapters. A trust-boundary example is Swag Vault's WinFsp adapter:
-  `stringFromWide` and `cString` scan native zero-terminated pointers before constructing views,
-  while `copySecurity` writes through a native output pointer after checking caller-provided
-  capacity.
-- `Swag.makeSlice` and `Swag.makeString` check a direct fixed-array source at runtime, including
-  dynamic and signed indices. A view cannot start at or beyond the array's end, even when its
-  length is zero. `Swag.memcpy`, `Swag.memmove` and `Swag.memset` check byte counts when their
-  direct fixed-array operands use constant or dynamic element indices, including signed negative
-  indices. Raw-pointer operations and pointer-derived offsets still have no compiler-visible
-  extent. `makeSlice`, `makeString`, memory-copy and set checks also recover the extent through a
-  frame-local immutable `let` alias chain of up to eight bindings ending at `&array[index]`. A
-  dynamic index is reusable only when it names another frame-local immutable `let`; mutable
-  pointer/index aliases, complex dynamic index expressions and longer chains remain outside that
-  proof.
-- Next: classify production call sites for `makeSlice`, byte-copy intrinsics, pointer casts and
-  lifecycle bypasses as checked wrappers or trust-boundary operations. Include the 82 current
-  foreign attribute sites, their 1,161 attributed signatures, and tagged native integrations,
-  then choose which boundary can cover the remaining sites without marking checked operations
-  unsafe. Prefer one named class per kind of operation (raw memory, integer-to-pointer,
-  reinterpretation, lifecycle bypass, foreign) over a single undifferentiated marker, so that
-  compiler.safety.039 can grant them per module, and decide whether a trusted block must state
-  the invariant it restores on exit (language.design.067).
-- Done when: the unsafe operation list is fixed and documented, safe code cannot reach any of
-  them without a visible marker, `bin/` compiles with the boundary enforced, and the reference
-  states which faults the safe subset excludes.
-- Related: language.design.055, compiler.safety.007, compiler.safety.034, compiler.safety.039.
+- Evidence: late global and rooted member checks can be hoisted after the zero-trip test only
+  for unfiltered loops with a simple unconditional first read. Filtered loops, conditional
+  reads, other loop forms and late fields retain checks. Bound-check measurements on all of
+  aoc2024 were inconclusive; compiler.safety.030 owns its value-borrow cost.
+- Next: check additional unconditional first-read forms and find the first accepted iteration
+  in filtered loops. Extend range proofs for remaining bounded indices, including reloaded counts.
+- Done when: eligible loops avoid repeated guards, zero-trip paths and failed checks keep their
+  behavior, and focused workloads quantify the residual cost.
+
+### compiler.safety.010 — Validate closed-enum migrations in GUI consumers
+
+- Evidence: casts and deserialization now check closed enum members. Swag Capture’s functional
+  `surface.swg` exercises enum-valued user data. The storage and user-data paths still need
+  a recorded GUI run that covers the rejection as well as a valid stored value.
+- Next: run application tests in a GUI-capable environment, including the Swag Capture enum
+  storage and user-data paths.
+- Done when: those paths reopen valid stored values and reject undeclared closed-enum members,
+  while open enums and flag combinations retain their declared behavior.
+
+### compiler.safety.019 — Bound current sanity cost and attribute retained-state storage
+
+- Evidence: a prior profile puts sanity at 5.5% of compiler CPU cycles on core devmode
+  and 2.8% on full-std
+  release, with no iteration-cap hits. Propagation and checking perform most transfer
+  work. Logical retained register/stack payload peaks at 1.26/1.86 MiB per invocation;
+  spare capacity, hash storage, transient copies and allocator overhead remain unattributed.
+  Unchanged timing controls varied by over 10x, preventing a tight wall/CPU-time bound.
+- Next: measure actual retained capacity and heap overhead, then repeat quiet A/A controls
+  before accepting an elapsed-time bound. Use the phase and visit counts to isolate
+  transfer/state work without weakening proofs or changing analysis limits.
+- Done when: current CPU and state-heap costs are attributed and accepted or reduced with
+  a repeatable comparison and the safety/sanity behavior preserved.
+- Related: compiler.build.005.
+
+### compiler.safety.030 — Measure the runtime cost of value-borrow guards
+
+- Evidence: `value_borrow_cost.swg` isolates small arguments and block-sum calls. Earlier
+  application runs show the need for fresh attribution: `aoc2024` Release with guards took
+  2585 ms versus 545 ms with only `.ValueBorrow` disabled. Later early-read and write-free
+  proofs remove eligible registrations, and block filtering and dominance remove some guard
+  calls. The conservative address extent remains widened after the last borrow closes.
+- Next: repeat paired timings with an unchanged-compiler control and report guard-site counts
+  using `--guard-report` and `--guard-sites`. Attribute residual cost to registration, argument
+  copies, shard contention, or writes after the last borrow closes. Include a parallel small-value
+  workload and an ordinary application run.
+- Done when: quiet-host comparisons bound runtime overhead by workload and configuration, and
+  any further optimization preserves the cross-thread and panic-path guard semantics.
+- Related: compiler.safety.033, compiler.safety.037, language.parallelism.015.
+
+### compiler.safety.031 — Preserve inline-string views across interface calls
+
+- Evidence: passing a local inline `String` view through a local `string` variable to
+  `ILogWriter.print` produced fourteen zero bytes despite the owner remaining in scope. Passing
+  `rendered.toString()` directly avoided it. Linux native tests pass. Statically known interface
+  targets use concrete escape summaries, including unaddressed mutable local bindings with
+  assignment and capture invalidation.
+- Next: reproduce the exact `StringBuilder` and writer path on Windows and trace the borrow and
+  liveness facts through code generation. Check that genuinely escaping interface views still
+  get the diagnostic.
+- Done when: Windows preserves the valid inline view and rejects the invalid lifetime, with
+  positive and negative regressions.
+
+### compiler.safety.033 — Give unchecked memory operations a common opt-in
+
+- Evidence: casts, raw views, pointer arithmetic, reinterpretation, byte copying, lifecycle bypasses
+  and foreign calls have no common unchecked-operation boundary. Fixed-array bounds and some
+  immutable address aliases are already known to the compiler, while pointer-derived offsets
+  and mutable or complex aliases often carry no extent. [Rust distinguishes declaring a caller
+  obligation from discharging one at an unsafe operation](https://doc.rust-lang.org/reference/unsafe-keyword.html).
+- Next: classify production raw operations as proven checks, wrappers with stated preconditions
+  or trust boundaries. Include foreign declarations and callers, and settle the operation classes
+  and required conditions. Retain the distinct meanings of checked, expected and assumed casts.
+- Done when: checked and proven operations stay accepted, unchecked operations require a visible
+  opt-in under the documented safe subset, and the compiler identifies which condition must hold.
+- Related: language.design.055, language.design.067, compiler.safety.007, compiler.safety.034,
+  compiler.safety.039.
 
 ### compiler.safety.034 — Nothing states what the safe subset guarantees
 
@@ -308,3 +231,13 @@ is the current scorecard.
 - Done when: a program without unbounded constructs gets a stated stack bound, and the constructs
   that prevent one are listed by the compiler.
 - Related: compiler.safety.036, language.design.071.
+
+### compiler.safety.041 — Preserve caught value-borrow diagnostics on the ordinary guard path
+
+- Evidence: a JIT `value_borrow_edges.swg` check captures a truncated diagnostic when the
+  optional guard fast path is disabled. The same normal message copy succeeds outside panic handling.
+- Next: compare diagnostic capture and reentrant guard bookkeeping in the optimized and ordinary
+  paths. Exercise this benign failure-report fixture with the optimization disabled.
+- Done when: both guard paths preserve the same complete caught diagnostic and the focused fixture
+  checks both paths independently.
+- Related: compiler.safety.030.

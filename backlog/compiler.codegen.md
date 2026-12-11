@@ -65,18 +65,17 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   local allocation costs. No elapsed-time regression is inferred.
 - Done when: these local increases are removed or explained by a necessary tradeoff.
 
-### compiler.codegen.008 — Defer callee-saved XMM traffic past an early exit
+### compiler.codegen.008 — Defer Windows register saves past an early exit
 
-- Evidence: MSVC can delay callee-saved XMM spills until a function passes its early guard.
-  Swag's native and JIT unwind interfaces currently publish
-  one range per function/allocation, so delayed saves cannot yet describe every path correctly.
-  The save slots must remain in the entry frame and each return path needs the matching unwind state.
-- Next: represent chained unwind ranges in `MachineCode`, emit them from the final instruction
-  stream, and publish all ranges in native `.pdata` and the JIT function table. Then delay only saves
-  for registers first defined below the guard. Cover both arms, nested calls, and exceptional unwind
-  in native and JIT output. Compare the early and late paths with MSVC.
-- Done when: the short path skips unused saves and restores without adding spill traffic to the hit
-  path, and unwind and ABI checks pass; otherwise keep the current eager save plan.
+- Evidence: Linux’s `sinkPrologueBelowEarlyExit` keeps the null fast paths of `Core.Memory.free`
+  and `HashTable.tryFind` free of stack traffic. Windows native and JIT unwind metadata describe
+  one range per function, so some early paths still pay for both saved GPRs and saved XMMs.
+  [Windows x64 chained unwind data](https://learn.microsoft.com/en-us/cpp/build/exception-handling-x64#chained-unwind-info-structures) supports a distinct unwind state after deferred saves.
+- Next: preserve separate unwind ranges in `MachineCode` and publish them in native `.pdata`
+  and the JIT function table. Move only saves that the early return does not need, while retaining
+  correct stack slots and restored state on every path. Compare emitted code with MSVC.
+- Done when: eligible Windows fast paths skip unused nonvolatile register saves, nested calls
+  unwind correctly on both arms in native and JIT code, and hot paths gain no spill traffic.
 
 ### compiler.codegen.009 — General value-web normalization still extends live ranges too far
 
@@ -141,17 +140,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   serialization, dispatch, lifecycle callbacks, rebased loading, and native/JIT behavior.
 - Related: compiler.build.120, compiler.codegen.030, compiler.optimization.119.
 
-### compiler.codegen.019 — Verify the 256-bit SIMD module ABI and alignment
-
-- Evidence: `TypeInfoSimd` is emitted, and boxed 16- and 32-byte values report their expected
-  descriptor and size in a focused native and JIT check. `simd_boundary.swg` exercises only
-  16-byte values. A 32-byte shape currently has 16-byte alignment and uses unaligned moves.
-- Next: extend the workspace fixture with a non-inline exported function taking and returning a
-  32-byte vector. Measure whether 32-byte alignment pays for its padding.
-- Done when: the wide module-boundary case passes in native and JIT builds and an alignment
-  decision is documented.
-- Related: platform.portability.103, compiler.codegen.023.
-
 ### compiler.codegen.020 — 512-bit vectors and AVX-512 masks have no representation
 
 - Next: add 64-byte `#simd` shapes, ZMM register allocation, and explicit predicate-mask values
@@ -159,7 +147,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: arithmetic, comparison, masked load/store, calls, spills, constants, reflection,
   and cross-module use work behind feature gating, with the x86-64-v3 baseline selected on
   supported machines that lack the optional feature.
-- Related: platform.portability.103, compiler.codegen.019, std.core.043, std.core.044.
+- Related: platform.portability.103, std.core.043, std.core.044.
 
 ### compiler.codegen.021 — Packed integer division and modulo have no portable lowering
 
@@ -244,9 +232,8 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   not establish parity with multi-lane libraries such as ISA-L. Compiler/runtime feature support
   is therefore not currently justified by the single-chain path.
 - Next: only resume this lead with a concrete multi-accumulator design that can beat ISA-L on short
-  buffers or the existing CLMUL path on a defined profile. The prototype patch and detailed results
-  are in `/tmp/swc-crc-intrinsic-result-20261206/` and
-  `/tmp/swc-crc-intrinsic-proto-20261206/`; do not integrate the single-chain variant.
+  buffers or the existing CLMUL path on a defined profile. The rejected single-chain prototype
+  does not justify adding an instruction path on its own.
 - Done when: a supported-host path and its fallback both pass compiler encoding and CPU-feature
   tests plus the CRC32C oracle, and paired Release measurements show a stable end-to-end win over
   both current Core and the relevant production library without regressing IEEE CRC32. Otherwise,
@@ -295,3 +282,16 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: the hot back edge of the DFA scan has no frame loads, and the regexp kernel's time
   drops without regressing the codec consumers of compiler.codegen.007.
 - Related: compiler.codegen.007.
+
+### compiler.codegen.035 — Preserve inline call stacks in native debugger metadata
+
+- Evidence: `DebugInfoFunctionRecord` carries a function’s source, locals and machine code. The
+  DWARF and CodeView writers map instructions to source lines, with no records that identify the
+  call site and callee of an inlined body. [LLVM emits an inline scope and call location in
+  DWARF](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/AsmPrinter/DwarfCompileUnit.cpp#L704).
+- Next: retain inline ancestry from semantic expansion to machine ranges. Publish nested inline
+  scopes and call locations in DWARF and CodeView, and preserve the mapping through object and
+  final image emission. Test a callee inlined at two source sites, including a nested inline.
+- Done when: a native debugger can step into an inlined callee and show its caller and call site
+  at both locations, with valid ranges after linking. Ordinary function stepping remains correct.
+- Related: compiler.optimization.111, compiler.optimization.121, platform.portability.045.

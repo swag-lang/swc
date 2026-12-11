@@ -253,8 +253,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: an HEVC experiment runs the measured strips 11–20% faster and preserves the 90
   decoded pictures. Whole-decoder measurements vary, and the fallback caller gains 48 bytes
   of frame storage. The codec dispatch remains experimental.
-- Next: reduce the fallback caller pressure and identify another measured VNNI consumer.
-  Compare hardware dispatch with the existing packed pair and SAD baselines.
+- Evidence: the signed-word FLAC prediction prototype passes native, JIT and VNNI-masked
+  tests. Its total decoder CPU time increases 2.6–3.2% on the measured fixtures. A JPEG
+  full-band IDCT prototype folded eleven constant loads into RIP-relative `vpdpwssd`
+  operands in ELF and PE. It uses 300 instructions versus 322 for the existing AVX2 body,
+  and 256 block outputs match. Normalized CPU timing changes direction across pinned cores.
+- Next: measure a dispatch with less caller pressure on a real workload. Compare the packed
+  pair, SAD and constant-memory forms before selecting the default path.
 - Done when: a VNNI accumulation is chosen on a host that reports the feature, the baseline
   sequence still runs everywhere else, and both answer the same on the differential tests.
 - Related: platform.portability.103, compiler.codegen.023, std.pixel.041, std.pixel.image.054, std.pixel.image.055.

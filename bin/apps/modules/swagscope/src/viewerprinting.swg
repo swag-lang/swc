@@ -61,6 +61,32 @@ impl ViewerWindow
             return
         }
 
+        if view is Viewers.Docx.Panel as word where word.view
+        {
+            PrintDlg.printHtml(owner, word.document.html, name, path)
+            return
+        }
+
+        if view is Viewers.Odt.Panel as text where text.view
+        {
+            PrintDlg.printHtml(owner, text.document.html, name, path)
+            return
+        }
+
+        if view is Viewers.Html.Panel as html
+        {
+            let source = String.from(html.view.sourceFileName())
+            PrintDlg.printHtmlFile(owner, source, html.view.encoding, html.view.isReaderMode())
+            return
+        }
+
+        if view is Viewers.Pptx.Panel as presentation where not presentation.presentation.slides.isEmpty()
+        {
+            var pages = Viewers.Pptx.PrintPages.capture(ref presentation.presentation)
+            PrintDlg.printPages(owner, ref pages, name, path)
+            return
+        }
+
         if view is Viewers.Xlsx.Panel as workbook where workbook.grid and
                                                         workbook.grid.sheet and
                                                         not workbook.grid.sheet.chartSheet

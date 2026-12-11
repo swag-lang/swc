@@ -48,10 +48,13 @@ are separate product capabilities.
 
 - Evidence: Print paginates PDF, source text and hexadecimal documents. An active XLSX or ODS
   worksheet can print its visible saved values in labelled grid bands using the shared page ranges.
-  Workbook-authored print settings remain in app.scope.xlsx.028. Other Office, Markdown and HTML
-  still submit a raster of their visible viewport.
-- Next: use the application-defined page source for the remaining viewers and offer page ranges
-  with their own layout rules.
+  Workbook-authored print settings remain in app.scope.xlsx.028. PPTX and ODP slides and ODG pages
+  print at their authored size or fit to the selected paper, with ranges shared by preview and PDF
+  export. DOCX, ODT and the displayed HTML file reflow across the selected paper using inline
+  styles and embedded images. The shared PDF export stores raster pages. A local link followed in
+  HTML prints the file being viewed, with Reader View applied when enabled.
+- Next: paginate Markdown and the remaining reader formats. Qualify authored Word and Writer page
+  settings and bounded local resources and print styles for HTML.
 - Done when: each of those viewers can preview and print a range spanning content beyond
   its current position, with the applicable actual-size and fit-to-page choices.
 - Related: std.gui.030, platform.portability.086
@@ -78,7 +81,9 @@ are separate product capabilities.
   Picture distinguishes the early RAW preview phase from full decoding. A preview from a retired
   image request cannot publish into the replacement viewer. EPUB reports package indexing and
   measures resource extraction in uncompressed bytes against the package total. Closing or
-  replacing the reader cancels between resources and retires its temporary folder.
+  replacing the reader cancels between resources and retires its temporary folder. Comics
+  distinguish archive indexing from first-page decoding and retire cancelled opening work. Page
+  turns after opening use the normal reader surface.
 - Next: adopt progress for other long viewer operations and define shared cancellation actions,
   partial-publication rules and terminal statuses for parsing, analysis and rendering.
 - Done when: opening and analysis operations remain interruptible, replacement files retire old
@@ -116,12 +121,13 @@ are separate product capabilities.
 
 ### app.scope.viewers.007 — Expose a semantic model for custom-painted viewers
 
-- Evidence: image, waveform, piano-roll, font-map, video-overlay, and hexadecimal surfaces paint
-  meaning without semantic children. The toolkit itself still has no accessibility bridge, so
-  keyboard focus alone cannot describe values, ranges, selection, or playback state.
-- Next: implement the model below through the toolkit bridge in platform.portability.048. Start
-  with hexadecimal navigation. Exercise focus, viewport movement, range selection, and copying
-  against a bounded test file.
+- Evidence: the hexadecimal grid exposes visible rows and bytes through `Gui.Accessibility.ISource`.
+  Stable byte keys keep the focused cell addressable across scrolling. The model exposes byte
+  values, characters, the caret and selection, and uses the grid's existing focus, selection and
+  copy operations. Native tests exercise those operations with a bounded file. Image, waveform,
+  piano-roll, font-map and video-overlay surfaces still need semantic models.
+- Next: expose the hexadecimal model through the platform bridge in platform.portability.048.
+  Add semantic models and corresponding keyboard fixtures for the other surfaces below.
 - Done when: each viewer has an accessibility fixture, all actions are keyboard reachable,
   focus order is stable, animation and playback state are announced without flooding, and the
   shipped platform bridge exposes the same model.
@@ -249,7 +255,10 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 ### app.scope.viewers.015 — Explorer thumbnails do not yet reflect every reader
 
-- Evidence: coverless EPUB, DOCX, ODT, PPTX and ODP can show decoded opening text in Explorer.
+- Evidence: coverless EPUB, DOCX, ODT and ODP can show decoded opening text in Explorer.
+  PPTX renders shapes and tables from the first visible slide at up to 320 pixels. It reads at
+  most eight candidate slide and optional XML parts after the manifest and keeps decoded opening
+  text as the fallback for pictures and unresolved theme or layout content.
   Word and Writer stop after at most 24 paragraphs or 64 KiB of projected text, with a 16 MiB
   package limit and a 1 MiB main XML limit. ODG and FODG show decoded text from the first
   drawing page when it contains text. These previews omit authored layout and images.
@@ -260,7 +269,7 @@ and open one ordinary file through the real decoder before enabling it in the ap
   selected local PDF, up to 512 pixels per page and a 128 MiB source snapshot. Selection changes
   cancel old work, and a damaged PDF retains its opening actions and diagnostic.
 - Next: give each remaining visual reader a bounded thumbnail callback using its own decoded
-  model. Render the authored first Office page, slide or sheet and reuse its page provider
+  model. Render more of the authored Office content and reuse its page provider
   for a bounded scrollable preview. Keep archive and hexadecimal previews neutral when one
   page cannot represent the file.
 - Done when: every registered viewer either supplies a representative content image through its
@@ -423,8 +432,8 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | YAML | `.yaml` `.yml` | code and raw text | typed tree and paths | [app.scope.config.001](app.scope.config.md) |
 | TOML | `.toml` | Code with bounded table and key paths, typed values, exact source ranges and source fallback | collection expansion, arrays of tables, additional scalar forms, diagnostics and schemas | [app.scope.config.001](app.scope.config.md) |
 | Diff and patch | `.diff` `.patch` | Code with unified-patch highlighting and an alternate raw Text view | file and hunk navigation, old and new line numbers, intraline and side-by-side views | [app.scope.diff.001](app.scope.diff.md) |
-| Log | `.log` | streamed text, jump to end | structured entries, live follow, queries, fields, timelines | [app.scope.log.001](app.scope.log.md), [app.scope.log.002](app.scope.log.md) |
-| Subtitles | `.srt` `.vtt` `.ass` `.ssa` `.lrc` `.sub` | searchable cue timeline, overlap markers, cue-aware copy/export with parser-loss counts | source/styled modes, media check | [app.scope.subtitle.002](app.scope.subtitle.md), [app.scope.subtitle.003](app.scope.subtitle.md) |
+| Log | `.log` | streamed text, jump to end, recognized event and error jumps on bounded UTF-8 logs | structured entries, live follow, queries, fields, timelines | [app.scope.log.001](app.scope.log.md), [app.scope.log.002](app.scope.log.md) |
+| Subtitles | `.srt` `.vtt` `.ass` `.ssa` `.lrc` `.sub` | searchable cue timeline, overlap markers, cue-aware copy/export with parser-loss counts, authored WebVTT IDs and timing settings | source/styled modes, media check | [app.scope.subtitle.002](app.scope.subtitle.md), [app.scope.subtitle.003](app.scope.subtitle.md) |
 | Tabular text | `.csv` `.tsv` `.tab` | table up to 32 MiB with stable single-column sort and cell search, plus raw text | bounded streaming, dialect controls, composable filters and typed columns | [app.scope.table.001](app.scope.table.md), [app.scope.table.002](app.scope.table.md) |
 | PDF | `.pdf` | page rendering, bookmarks, page-label navigation, responsive page thumbnails in the outline, bounded page-range PNG export | partial pages, facing pages, region/table selection, embedded-asset inventory | [app.scope.pdf.001](app.scope.pdf.md), [app.scope.pdf.006](app.scope.pdf.md), [app.scope.pdf.009](app.scope.pdf.md), [std.gui.pdf.038](std.gui.pdf.md) |
 | DOCX | `.docx` | inherited typography, styled headings/outline, paragraphs, tables, pictures, numbered/bulleted lists, bounded default header/footer text, referenced footnotes/endnotes, classic comments, nested tables, vertical merges across grid spans and safe HTTP(S)/mailto hyperlinks | authored section starts and page-number transitions, anchored comments, complex tables/drawings and tracked changes | [app.scope.docx.001](app.scope.docx.md), [app.scope.docx.003](app.scope.docx.md), [app.scope.docx.004](app.scope.docx.md) |

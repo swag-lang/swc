@@ -2,6 +2,14 @@
 
 using Core, Pixel
 
+internal const HtmlReaderStyleSheet = """
+body { max-width: 720px !important; margin-left: auto !important; margin-right: auto !important; font-size: 18px !important; line-height: 1.6 !important; }
+nav, aside, footer, form { display: none !important; }
+main, article, section { display: block !important; position: static !important; float: none !important; width: auto !important; max-width: 720px !important; margin-left: auto !important; margin-right: auto !important; }
+p, li, blockquote, pre { line-height: 1.6 !important; }
+img, video, table { max-width: 100% !important; }
+"""
+
 // Bytes read from disk per streaming step. One step consumes exactly one bounded chunk, so even a
 // fast machine presents a multi-megabyte document over several application frames.
 private const HtmlStreamChunkSize = 48 * 1024_u64
@@ -334,34 +342,7 @@ internal func scrollDocumentWithKey(scroll: *ScrollWnd, evt: *KeyEvent)->bool
 
 internal impl HtmlView
 {
-    // Returns the colors a document inherits when it names none of its own.
-    mtd styleDefaults()->HtmlStyleDefaults
-    {
-        var result: #returntype
-        let colors = .themeColors()
-        result.text           = colors.label_Text
-        result.faintText      = colors.label_TextFaint
-        result.background     = colors.view_Bk
-        result.codeBackground = colors.edit_Bk
-        result.link           = colors.url_Text
-        result.border         = colors.edit_Border
-        result.selection      = colors.edit_SelectedBk
-        result.fontSize       = cast(f32, .documentStyle.bodyFontSize)
-        result.monoFontSize   = cast(f32, .documentStyle.codeFontSize)
-
-        // The `ch` unit is the advance of a zero in each face; the Cjk face keeps the half-em guess.
-        let theme = .theme()
-        for kind in 0 until 3
-        {
-            let font = kind == cast(s32, HtmlFontFamilyKind.Mono) ? theme.createDefaultFontFs(64) :
-                       kind == cast(s32, HtmlFontFamilyKind.Serif) ? theme.createDefaultSerifFont(64) :
-                       theme.createDefaultFont(64)
-            let zero = Painter.measureStringSnapped("0", font, Swag.U64.Max, DefaultTextTabSize, 0, 1.0)
-            result.chRatios[kind] = zero / 64
-        }
-
-        return result
-    }
+    mtd styleDefaults()->HtmlStyleDefaults => htmlStyleDefaults(.theme(), .themeColors(), .documentStyle)
 
     // Reports whether the host palette reads as a dark one, which is the answer a document's
     // `prefers-color-scheme` query gets.
@@ -558,13 +539,7 @@ internal impl HtmlView
             // This reader sheet is appended after the page's sheets. It uses the same parsed DOM
             // and links, while giving semantic reading blocks a predictable measure and hiding
             // common page furniture. Scripts remain inert in both modes.
-            .sheet.parse("""
-body { max-width: 720px !important; margin-left: auto !important; margin-right: auto !important; font-size: 18px !important; line-height: 1.6 !important; }
-nav, aside, footer, form { display: none !important; }
-main, article, section { display: block !important; position: static !important; float: none !important; width: auto !important; max-width: 720px !important; margin-left: auto !important; margin-right: auto !important; }
-p, li, blockquote, pre { line-height: 1.6 !important; }
-img, video, table { max-width: 100% !important; }
-""")
+            .sheet.parse(HtmlReaderStyleSheet)
             .readerStylesReady = true
         }
     }
@@ -602,19 +577,11 @@ img, video, table { max-width: 100% !important; }
                     return
                 }
 
-                var css: String
-                for child in .document.children(node) where .document.constNode(child).kind == .Text
+                if .document.appendInlineStyleSheet(node, ref .sheet, .styleSource())
                 {
-                    css += .document.textOf(child)
+                    .parsedStyleNodes.add(node, true)
                 }
 
-                if css.isEmpty()
-                {
-                    return
-                }
-
-                .sheet.parse(css.toString(), origin: .styleSource())
-                .parsedStyleNodes.add(node, true)
                 return
             }
 

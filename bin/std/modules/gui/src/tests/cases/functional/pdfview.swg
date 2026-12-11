@@ -736,6 +736,86 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     }
 }
 
+// URI annotations offer a literal preview and an explicit copy. Left click never follows them,
+// and hidden annotations remain invisible to the menu.
+#test
+{
+    const Address = "https://example.test/path?x=1&y=%26"
+    let fileName = Testing.tempFilePath("gui-pdfview-link-menu-", ".pdf")
+    defer discard catch File.delete(fileName)
+    var document = Document.create()
+    var page     = Page.create(320, 220)
+    var links: Array!{PageLink}
+    links.add(PageLink{bounds: {80, 40, 130, 22}, kind: .Uri, uri: Address})
+    links.add(PageLink{bounds: {80, 75, 130, 22}, kind: .Uri, uri: "https://example.test/a\nb"})
+    links.add(PageLink{bounds: {80, 110, 130, 22}, kind: .Uri, uri: "https://example.test/hidden", flags: 0x2})
+    page.setLinks(#move links)
+    document.addPage(#move page)
+    expect document.save(fileName)
+
+    var host: Testing.HeadlessHost
+    host.setup(640, 450)
+    defer host.shutdown()
+    let view = PdfView.create(ref host.root)
+    view.resize(640, 420)
+    view.applyLayout()
+    expect view.open(fileName.toString())
+    settlePdfView(ref host, view)
+
+    var activated: bool
+    view.sigLocalLinkActivated += func|ref activated|(_, _, _) { activated = true }
+    let paper   = pdfPageRectOnScreen(view, 0)
+    let scale   = view.effectiveZoom()
+    let x       = paper.x + 86 * scale
+    let visible = view.canvas.localToSurface(Math.Point{x, paper.y + 46 * scale})
+    Clipboard.setString("existing clipboard")
+    host.click(visible)
+    Swag.require(not activated and view.pageIndex == 0 and Clipboard.getString() == "existing clipboard")
+
+    for y, scenario in [46, 81, 116, 46]
+    {
+        view.reader.parser.isEncrypted = scenario == 3
+        let point = view.canvas.localToSurface(Math.Point{x, paper.y + y * scale})
+        var checked: bool
+        host.app.sigFrame += func|host = ref host, scenario, ref checked|(_)
+        {
+            let menu = host.capturedPopupMenu()
+            if not menu or checked
+            {
+                return
+            }
+
+            checked = true
+            if scenario >= 2
+            {
+                Swag.require(menu.itemAt(0).commandId == PdfView.CtxCopy)
+                Swag.require(host.dismissPopupMenu())
+                return
+            }
+
+            let note   = menu.itemAt(0)
+            let action = menu.itemAt(1)
+            Swag.require(note.note and note.name.isPlain() and action.commandId == PdfView.CtxCopyAddress)
+            if scenario == 0
+            {
+                Swag.require(note.name == Address and not action.disabled)
+                Swag.require(host.clickPopupMenuItem(PdfView.CtxCopyAddress))
+            }
+            else
+            {
+                Swag.require(note.name == "https://example.test/a%0Ab" and action.disabled)
+                Swag.require(host.dismissPopupMenu())
+            }
+        }
+
+        host.click(point, .Right)
+        host.app.sigFrame.clear()
+        Swag.require(checked and Clipboard.getString() == Address and view.pageIndex == 0 and not activated)
+    }
+
+    view.reader.parser.isEncrypted = false
+}
+
 // Selection on the view: a drag over words takes them, a double click takes one word, and the
 // clipboard receives what the document shows.
 #test

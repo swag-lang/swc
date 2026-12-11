@@ -24,6 +24,16 @@ ui_Rename Renommer
 ui_BookmarkLine Ligne %
 ui_BookmarkOffset Octet %
 ui_BookmarkStale Fichier modifié
+ui_NextLogEvent Événement suivant du journal
+ui_PreviousLogEvent Événement précédent du journal
+ui_NextLogError Erreur suivante du journal
+ui_PreviousLogError Erreur précédente du journal
+ui_LogByteLimit La navigation par événement accepte les journaux de 1 Mio au maximum.
+ui_LogEventLimit Ce journal dépasse la limite de navigation par événement.
+ui_LogEncoding La navigation par événement nécessite du texte UTF-8.
+ui_LogUnavailable La navigation par événement est indisponible pour ce fichier.
+ui_LogChanged Le journal a changé. Rouvrez-le pour parcourir les événements actuels.
+ui_LogNoMatch Aucun événement correspondant dans cette direction.
 ui_BookmarkNameInvalid Les noms doivent être uniques, non vides et comporter au plus 128 caractères.
 ui_NotText   Ce fichier ne contient pas de texte lisible. Choisissez Hexadécimal pour en inspecter les octets.
 ui_CurrentLine ligne %

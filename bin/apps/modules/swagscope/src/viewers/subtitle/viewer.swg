@@ -805,6 +805,43 @@ impl Panel
         }
     }
 
+    mtd cueDetails(index: u64)->String
+    {
+        let track = unwrap .track
+        if index >= track.cueCount()
+        {
+            return {}
+        }
+
+        let strings    = texts()
+        let identifier = track.cueIdentifier(index)
+        let settings   = track.cueTimingSettings(index)
+        var result     = Format.toString(strings.ui_CueDetailsHeader, index + 1, clockText(track.cueStartTime(index)), clockText(track.cueEndTime(index)))
+        if identifier.count
+        {
+            result += "\n\n"
+            result += Format.toString("%\n%", strings.ui_CueIdentifier, identifier)
+        }
+
+        if settings.count
+        {
+            result += "\n\n"
+            result += Format.toString("%\n%", strings.ui_CueSettings, settings)
+        }
+
+        result += "\n\n"
+        result += track.cueContent(index)
+        return result
+    }
+
+    mtd inspectCurrentCue()
+    {
+        if .track and .currentCue < .track.cueCount() and .surface
+        {
+            MessageDlg.ok(.surface, .cueDetails(.currentCue), {title: texts().ui_InspectCue})
+        }
+    }
+
     // Copies every visible cue in the selected range with original cue numbers and times.
     mtd selectedCuesText()->String
     {
@@ -1164,6 +1201,7 @@ impl Panel
         }
 
         entries.add(strings.ui_CopyCue, .Copy, func|view = me|() { view.copyCurrentCue() }, disabled: .currentCue >= count, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.subtitle.copyCue")
+        entries.add(strings.ui_InspectCue, .Information, func|view = me|() { view.inspectCurrentCue() }, disabled: .currentCue >= count, bindId: "scope.subtitle.inspectCue")
         entries.add(strings.ui_CopyDialogue, .Copy, func|view = me|() { Clipboard.setString(view.dialogueText()) }, disabled: not count, bindId: "scope.subtitle.copyDialogue")
         entries.add(strings.ui_CopySelectedCues, .Copy, func|view = me|() { view.copySelectedCues() }, disabled: .selectedCueCount() < 2, defaultKey: {modifiers: .Control | .Shift, key: .C}, bindId: "scope.subtitle.copySelectedCues")
         entries.add(strings.ui_CopyNormalized, .Copy, func|view = me|() { view.copyNormalizedTranscript() }, disabled: not count, bindId: "scope.subtitle.copyNormalized")

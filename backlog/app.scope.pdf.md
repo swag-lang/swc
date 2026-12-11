@@ -16,15 +16,17 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   navigation working across a page it could only partly decode.
 - Related: std.gui.pdf.002
 
-### app.scope.pdf.003 — Restore historical selections and expose inert PDF link targets
+### app.scope.pdf.003 — Restore historical selections and explain unresolved PDF links
 
 - Evidence: successful search jumps across pages join the same history as bookmarks, resolved
   local links and typed page jumps. Back and Forward restore the page, point and zoom.
   The snapshots lack text selections, and same-page search reveals do not create history entries.
-  The link click path accepts resolved local destinations and gives no explanation for unresolved,
-  URI or unsupported annotations. [Pro Git PDF](https://github.com/progit/progit2/releases/download/2.1.450/progit.pdf)
-- Next: capture relevant selections in PDF history and add passive inspection of unresolved and
-  nonlocal annotation targets.
+  The PDF context menu displays URI references from unencrypted documents and copies printable
+  addresses as text. Unresolved and unsupported annotations still give no explanation, and
+  encrypted link strings are not inspectable. [Pro Git PDF](https://github.com/progit/progit2/releases/download/2.1.450/progit.pdf),
+  [Adobe PDF Reference 1.6](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/master/docs/pdfstandards/pdfreference1.6.pdf).
+- Next: capture relevant selections in PDF history and describe unresolved and unsupported
+  annotations. Expose the authored base URI alongside relative references.
 - Done when: returning through search and link history restores the selection saved at each
   position, and invalid or blocked annotation targets can be inspected without running actions.
 

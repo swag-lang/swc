@@ -1,8 +1,9 @@
 //! Format: OpenEXR scanline and tiled decoder.
 //! Supported: Single-part and multipart RGB, RGBA, or Y scanline and level-zero tiled images,
 //!            with half/float channels and no compression, RLE, ZIPS, ZIP, or PIZ lossless compression.
+//!            Single-part multiview images can read the unqualified channels of their default view.
 //! Not supported: Lower mipmap/ripmap levels, deep, subsampled, UINT, PXR24/B44/DWA/HTJ2K data,
-//!                or layered channel names.
+//!                or selecting named views and layers.
 //! Role: This file reconstructs high-dynamic-range channels into half/full-float Pixel images.
 //
 #global namespace Exr
@@ -167,6 +168,30 @@ func parseChannels(payload: [..] const u8)->Array!{Channel} fail
     }
 
     return result
+}
+
+func hasMultipleViews(payload: [..] const u8)->bool fail
+{
+    var offset, count: u64
+    while offset < payload.count
+    {
+        if payload.count - offset < 4
+        {
+            fail InvalidFormatError{"OpenEXR multiview name length is truncated"}
+        }
+
+        let length = cast(u64, readU32(payload.buffer + offset))
+        offset += 4
+        if not length or length > payload.count - offset
+        {
+            fail InvalidFormatError{"OpenEXR multiview name has an invalid length"}
+        }
+
+        offset += length
+        count += 1
+    }
+
+    return count > 1
 }
 
 #[Swag.Inline]
@@ -455,10 +480,9 @@ func writePackedColorRow!{T, ALPHA: bool}(source: [*] const u8, offsets: [4] u64
     }
 }
 
-func writePackedColorChunk!{T}(image: *Image, offsets: [4] u64, source: [..] const u8, firstX, firstRow, sourceWidth, rowCount: s32)
+func writePackedColorChunk!{T}(image: *Image, offsets: [4] u64, source: [..] const u8, firstX, firstRow, sourceWidth, rowCount: s32, sourceStride: u64)
 {
     let width        = cast(u64, sourceWidth)
-    let sourceStride = width * cast(u64, image.bytesPerPixel)
     let targetX      = cast(u64, firstX) * cast(u64, image.bytesPerPixel)
     let targetStride = cast(u64, image.rowStride)
     let hasAlpha     = image.bytesPerPixel == 4 * #sizeof(T)
@@ -815,7 +839,6 @@ struct ScanlineLayout
 {
     channelOffsets:        [4] u64
     grayBytes, alphaBytes: u8
-    halfChannels:          u8
     grayscale, grayHalf, halfColor, floatColor, alphaFirst: bool
 }
 
@@ -856,6 +879,8 @@ struct Part
     info:            ImageFrameInfo
     yMin:            s32
     rowBytes:        u64
+    colorPlaneBytes: [4] u64     // Byte offsets at width one, including all preceding planes.
+    halfColorMask:   u8
     chunkCount:      u64
     tableChunkCount: u64
     tableOffset:     u64
@@ -877,6 +902,7 @@ impl Part
         var partType           = ""
         var tileDescription:        TileDescription
         var hasTileDescription = false
+        var multipleViews      = false
         while deref offset < buffer.count and buffer[deref offset]
         {
             let name = try readText(buffer, offset)
@@ -937,6 +963,10 @@ impl Part
             else if name == "type" and type == "string"
             {
                 partType = cast(string, payload)
+            }
+            else if name == "multiView" and type == "stringvector" and not multipart
+            {
+                multipleViews = try hasMultipleViews(payload)
             }
             else if name == "tiles" and type == "tiledesc"
             {
@@ -1004,22 +1034,42 @@ impl Part
         }
 
         var hasR, hasG, hasB, hasY, hasAlpha, hasFloat: bool
+        var filePixelBytes: u64
         for channel in result.channels
         {
-            switch channel.name
+            let component = channelComponent(channel.name)
+            switch component
             {
-            case "R": hasR = true
-            case "G": hasG = true
-            case "B": hasB = true
-            case "Y": hasY = true
-            case "A": hasAlpha = true
-            default:  fail UnsupportedFormatError{"OpenEXR layered or auxiliary channels are not supported"}
+            case 0: hasR = true
+            case 1: hasG = true
+            case 2: hasB = true
+            case 3: hasAlpha = true
+            case 4: hasY = true
+            default:
+                // Unqualified channels are the default view. Other planes still occupy file storage.
+                if not multipleViews or not Utf8.contains(channel.name, ".")
+                {
+                    fail UnsupportedFormatError{"OpenEXR layered or auxiliary channels are not supported"}
+                }
             }
 
-            hasFloat        = hasFloat or channel.pixelType == 2
-            result.rowBytes += cast(u64, width) * (channel.pixelType == 1 ? 2 : 4)
+            if component >= 0
+            {
+                hasFloat = hasFloat or channel.pixelType == 2
+                if component < 4
+                {
+                    result.colorPlaneBytes[component] = filePixelBytes
+                    if channel.pixelType == 1
+                    {
+                        result.halfColorMask |= 1_u8 << component
+                    }
+                }
+            }
+
+            filePixelBytes += channel.pixelType == 1 ? 2 : 4
         }
 
+        result.rowBytes = filePixelBytes * cast(u64, width)
         if not (hasY or (hasR and hasG and hasB))
         {
             fail UnsupportedFormatError{"OpenEXR image has neither Y nor RGB color channels"}
@@ -1095,6 +1145,18 @@ impl Part
 
         .tableOffset = offset
         return offset + .tableChunkCount * 8
+    }
+
+    #[Swag.Inline]
+    mtd const colorOffsets(width: s32)->[4] u64
+    {
+        var result: #returntype
+        for component in result.count
+        {
+            result[component] = .colorPlaneBytes[component] * cast(u64, width)
+        }
+
+        return result
     }
 
     #[Swag.Inline]
@@ -1311,51 +1373,22 @@ impl Part
                 try writeGrayscaleChunk(image, .channels.toSlice(), pixels, chunk.firstX, chunk.width, chunk.firstY, chunk.rows, .yMin)
             }
         }
-        else if layout.halfColor
-        {
-            var offsets = layout.channelOffsets
-            if chunk.width != .info.width
-            {
-                let planeBytes = cast(u64, chunk.width) * 2
-                for channel, position in .channels
-                {
-                    offsets[cast(u64, channelComponent(channel.name))] = position * planeBytes
-                }
-            }
-
-            writePackedColorChunk!{u16}(image, offsets, pixels, chunk.firstX, chunk.relativeY, chunk.width, chunk.rows)
-        }
-        else if layout.floatColor
-        {
-            var offsets = layout.channelOffsets
-            if chunk.width != .info.width
-            {
-                let planeBytes = cast(u64, chunk.width) * 4
-                for channel, position in .channels
-                {
-                    offsets[cast(u64, channelComponent(channel.name))] = position * planeBytes
-                }
-            }
-
-            writePackedColorChunk!{u32}(image, offsets, pixels, chunk.firstX, chunk.relativeY, chunk.width, chunk.rows)
-        }
         else
         {
-            var offsets        = layout.channelOffsets
-            let sourceRowBytes = .rowBytes / cast(u64, .info.width) * cast(u64, chunk.width)
-            if chunk.width != .info.width
+            let offsets        = chunk.width == .info.width ? layout.channelOffsets : .colorOffsets(chunk.width)
+            let sourceRowBytes = chunk.expected / cast(u64, chunk.rows)
+            if layout.halfColor
             {
-                var sourceOffset: u64
-                for channel in .channels
-                {
-                    let component = cast(u64, channelComponent(channel.name))
-                    let bytes     = channel.pixelType == 1 ? 2_u64 : 4_u64
-                    offsets[component] = sourceOffset
-                    sourceOffset       += cast(u64, chunk.width) * bytes
-                }
+                writePackedColorChunk!{u16}(image, offsets, pixels, chunk.firstX, chunk.relativeY, chunk.width, chunk.rows, sourceRowBytes)
             }
-
-            writeMixedColorChunk(image, offsets, layout.halfChannels, pixels, chunk.firstX, chunk.relativeY, chunk.width, chunk.rows, sourceRowBytes)
+            else if layout.floatColor
+            {
+                writePackedColorChunk!{u32}(image, offsets, pixels, chunk.firstX, chunk.relativeY, chunk.width, chunk.rows, sourceRowBytes)
+            }
+            else
+            {
+                writeMixedColorChunk(image, offsets, .halfColorMask, pixels, chunk.firstX, chunk.relativeY, chunk.width, chunk.rows, sourceRowBytes)
+            }
         }
     }
 
@@ -1574,38 +1607,12 @@ impl Part
             result.fill(Argb.Black)
         }
 
-        // Each scanline repeats the same channel planes in file order.
-        var channelOffsets: [4] u64
-        var halfChannels:   u8
-        let floatColor = not grayscale and not halfColor and .rowBytes == cast(u64, result.rowStride)
-        if halfColor or floatColor
-        {
-            let planeBytes = cast(u64, result.width) * (halfColor ? 2 : 4)
-            for channel, position in .channels
-            {
-                channelOffsets[cast(u64, channelComponent(channel.name))] = position * planeBytes
-            }
-        }
-        else if not grayscale
-        {
-            var offset: u64
-            for channel in .channels
-            {
-                let component = cast(u64, channelComponent(channel.name))
-                let bytes     = channel.pixelType == 1 ? 2_u64 : 4_u64
-                channelOffsets[component] = offset
-                if bytes == 2
-                {
-                    halfChannels |= 1_u8 << component
-                }
-
-                offset += cast(u64, result.width) * bytes
-            }
-        }
-
+        // Each scanline repeats every encoded plane, including those unused by this view.
+        let channelOffsets = .colorOffsets(result.width)
+        let floatColor     = not grayscale and not halfColor and not .halfColorMask
         let linesPerChunk = scanlinesPerChunk(.compression)
         var seenRows: Array!{bool}
-        var layout:   ScanlineLayout = {channelOffsets, grayBytes, alphaBytes, halfChannels, grayscale, grayHalf, halfColor, floatColor, alphaFirst}
+        var layout:   ScanlineLayout = {channelOffsets, grayBytes, alphaBytes, grayscale, grayHalf, halfColor, floatColor, alphaFirst}
 
         if .tiled
         {

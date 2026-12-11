@@ -14,6 +14,10 @@ ui_FormatFloat   Flottant
 ui_ByteOrder     Ordre des octets
 ui_ZoomMenu Zoom…
 ui_Empty         Ce fichier est vide.
+ui_AccessibleRow Ligne à l’adresse %
+ui_AccessibleByte Octet à l’adresse %
+ui_AccessibleCaret Curseur à l’adresse %
+ui_AccessibleSelection Curseur à l’adresse %, % octets sélectionnés à partir de %
 ui_GoTo          Aller au décalage
 ui_Back          Précédent
 ui_Forward       Suivant

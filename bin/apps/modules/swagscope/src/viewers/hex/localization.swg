@@ -25,6 +25,10 @@ struct Texts
     ui_ByteOrder:                 string = "Byte Order"                                                                      // Option choosing the byte order of multi-byte values.
     ui_ZoomMenu:                  string = "Zoom…"                                                                           // Tooltip of the zoom value menu.
     ui_Empty:                     string = "This file is empty."                                                             // Message painted when the file has no bytes.
+    ui_AccessibleRow:             string = "Row at %"                                                                        // Screen reader name for a row at its first byte offset.
+    ui_AccessibleByte:            string = "Byte at %"                                                                       // Screen reader name for a byte at its file offset.
+    ui_AccessibleCaret:           string = "Caret at %"                                                                      // Screen reader reading of the current byte offset.
+    ui_AccessibleSelection:       string = "Caret at %, % bytes selected from %"                                             // Screen reader reading of the caret, byte count and selection start.
     ui_GoTo:                      string = "Go to Offset"                                                                    // Dialog title and menu entry of the jump command.
     ui_Back:                      string = "Back"                                                                            // Lens command returning to the previous explicit offset.
     ui_Forward:                   string = "Forward"                                                                         // Lens command advancing to the next explicit offset.

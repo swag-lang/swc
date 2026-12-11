@@ -9,6 +9,16 @@ using Core, Gui
 // than in this table.
 struct Texts
 {
+    ui_NextLogEvent:            string = "Next Log Event"
+    ui_PreviousLogEvent:        string = "Previous Log Event"
+    ui_NextLogError:            string = "Next Log Error"
+    ui_PreviousLogError:        string = "Previous Log Error"
+    ui_LogByteLimit:            string = "Log navigation supports files up to 1 MiB."
+    ui_LogEventLimit:           string = "This log exceeds the event navigation limit."
+    ui_LogEncoding:             string = "Log navigation needs UTF-8 text."
+    ui_LogUnavailable:          string = "Log navigation is unavailable for this source."
+    ui_LogChanged:              string = "The log changed. Reopen it to navigate the current events."
+    ui_LogNoMatch:              string = "No matching log event in that direction."
     ui_Name:                    string = "Basic Text"                                                                             // Name of this viewer in the viewer selector.
     ui_Wrap:                    string = "Wrap Long Lines"                                                                        // Option folding long lines into the view; Ctrl+Shift+W also switches it.
     ui_Numbers:                 string = "Line Numbers"                                                                           // Option numbering the lines in a gutter.

@@ -8,12 +8,14 @@ enum StyleKind
     Other
     Paragraph
     Character
+    Table
 }
 
 struct ResolvedStyle
 {
     run:       RunFormat
     paragraph: ParagraphFormat
+    table:     TablePaint
     limited:   bool
 }
 
@@ -24,6 +26,7 @@ private struct DocumentStyle
     kind:      StyleKind
     run:       RunFormat
     paragraph: ParagraphFormat
+    table:     TablePaint
     resolved:  ResolvedStyle
 }
 
@@ -33,6 +36,7 @@ struct StyleCatalog
     private styles:     Array!{DocumentStyle}
     private index:      HashTable!{String, u64}
     defaultParagraphId: String
+    defaultTableId:     String
     defaultRun:         RunFormat
     defaultParagraph:   ParagraphFormat
     loaded:             bool
@@ -44,16 +48,19 @@ impl StyleCatalog
     {
         var result: #returntype
         result.loaded = source.count != 0
-        var scan        = Package.Scanner.create(source)
-        var token:   Package.Token
-        var current: DocumentStyle
-        var inStyle     = false
-        var inDefaults  = false
-        var inRun       = false
-        var inParagraph = false
-        var styleCount  = 0_u64
-        var isDefault   = false
-        var sawRoot     = false
+        var scan               = Package.Scanner.create(source)
+        var token:      Package.Token
+        var current:    DocumentStyle
+        var inStyle            = false
+        var inDefaults         = false
+        var inRun              = false
+        var inParagraph        = false
+        var tablePaint: TablePaintReader
+        var inTableProperties  = false
+        var inConditionalTable = false
+        var styleCount         = 0_u64
+        var isDefault          = false
+        var sawRoot            = false
         while scan.next(ref token)
         {
             if token.kind == .Start
@@ -86,6 +93,7 @@ impl StyleCatalog
                     }
 
                     current    = {}
+                    tablePaint = {}
                     current.id = token.attribute("styleId") orelse ""
                     if current.id.count > 256
                     {
@@ -93,9 +101,15 @@ impl StyleCatalog
                     }
 
                     let kind = token.attribute("type") orelse ""
-                    current.kind = kind == "paragraph" ? .Paragraph : kind == "character" ? .Character : .Other
-                    isDefault    = token.attribute("default") == "1" or token.attribute("default") == "true"
-                    inStyle      = true
+                    switch kind
+                    {
+                    case "paragraph": current.kind = .Paragraph
+                    case "character": current.kind = .Character
+                    case "table":     current.kind = .Table
+                    }
+
+                    isDefault = token.attribute("default") == "1" or token.attribute("default") == "true"
+                    inStyle   = true
                 }
                 else if inStyle and token.isElement("basedOn")
                 {
@@ -103,6 +117,25 @@ impl StyleCatalog
                     if current.parent.count > 256
                     {
                         fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                    }
+                }
+                else if inStyle and current.kind == .Table
+                {
+                    if token.isElement("tblStylePr")
+                    {
+                        inConditionalTable       = not token.empty
+                        tablePaint.paint.limited = true
+                    }
+                    else if not inConditionalTable
+                    {
+                        if token.isElement("tblPr")
+                        {
+                            inTableProperties = not token.empty
+                        }
+                        else if inTableProperties
+                        {
+                            discard tablePaint.start(ref token, "tblBorders")
+                        }
                     }
                 }
                 else if (inStyle or inDefaults) and token.isElement("pPr")
@@ -151,13 +184,21 @@ impl StyleCatalog
                         result.defaultParagraphId = current.id
                     }
 
+                    if isDefault and current.kind == .Table
+                    {
+                        result.defaultTableId = current.id
+                    }
+
+                    current.table = #move tablePaint.paint
                     result.index.add(current.id, result.styles.count)
                     result.styles.add(#move current)
                 }
 
-                inStyle     = false
-                inRun       = false
-                inParagraph = false
+                inStyle            = false
+                inRun              = false
+                inParagraph        = false
+                inTableProperties  = false
+                inConditionalTable = false
             }
 
             if token.kind == .End
@@ -165,6 +206,18 @@ impl StyleCatalog
                 if token.isElement("docDefaults")
                 {
                     inDefaults = false
+                }
+                else if token.isElement("tblStylePr")
+                {
+                    inConditionalTable = false
+                }
+                else if token.isElement("tblPr") and not inConditionalTable
+                {
+                    inTableProperties = false
+                }
+                else if inTableProperties and not inConditionalTable and token.isElement("tblBorders")
+                {
+                    tablePaint.end(ref token, "tblBorders")
                 }
                 else if token.isElement("rPr")
                 {
@@ -237,6 +290,7 @@ impl StyleCatalog
             let style = ref .styles[chain[chain.count - 1 - offset]]
             result.run.applyStyle(ref style.run)
             result.paragraph.overlay(ref style.paragraph)
+            result.table.overlay(ref style.table)
         }
 
         return result

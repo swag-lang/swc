@@ -3,6 +3,60 @@
 
 using Core, Pixel, Gui, Gui.Testing, Viewers
 
+// Listing and opening the first page report different phases. A later turn keeps the reader open.
+#test
+{
+    var host: HeadlessHost
+    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.comic.cbz"), false)
+    let view    = assume cast(*Comic.Panel, window.currentView)
+    let session = ref window.instances[window.activeChoiceIndex]
+    let read    = unwrap session.readLoadingProgress
+    let overlay = unwrap session.needsLoadingOverlay
+    Swag.require(read().phase == .ReadingFirstPage and read().percent == -1 and not overlay())
+    view.turn(1)
+    Swag.require(not overlay())
+    completeQueuedViewerFile(ref host, window)
+
+    if Swag.workerCount() < 2
+    {
+        return
+    }
+
+    var entered = Sync.Event.create()
+    var release = Sync.Event.create()
+    var cancelled: u32
+    view.openingPage = true
+    view.load.start(func|ref entered, ref release, ref cancelled|()->Comic.Book fail
+    {
+        entered.signal()
+        discard try release.waitFor(5_s)
+        if Swag.isCancelled()
+        {
+            Atomic.set(ref cancelled, 1)
+        }
+
+        return {}
+    },
+                    view)
+    defer release.signal()
+    Swag.require(expect entered.waitFor(5_s))
+    window.updateLoadingIndicator()
+    expireViewerLoadingDelay(window)
+    Swag.require(read().phase == .IndexingDocument and overlay())
+    Swag.require(window.loadingOverlay.label.text() == appStrings().ui_IndexingDocument)
+
+    window.openFile(scopeTestDataPath("viewer.md"), remember: false)
+    host.fireTimer(window.startupTimer)
+    window.choiceLoad.task.wait()
+    host.pump()
+    Swag.require(window.awaitingRetirement and view.load.task.isCancelled())
+
+    release.signal()
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(Atomic.get(ref cancelled) == 1 and not window.loadingOverlay.isLocallyVisible())
+    Swag.require(window.choices[window.activeChoiceIndex].key == "markdown")
+}
+
 // Comic pages follow natural filename order and leave non-image archive members out of navigation.
 #test
 {

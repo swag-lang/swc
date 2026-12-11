@@ -161,6 +161,8 @@ func subtitleViewerFixturePath()->String => scopeTestDataPath("viewer.srt")
     let view       = assume cast(*Captions.Panel, result.view)
     let normalized = "1\n00:00:01,000 --> 00:00:02,500\nMorning report\n\n"
     Swag.require(view.sheet.voiceText(0) == "Narrator")
+    let details = view.cueDetails(0)
+    Swag.require(details == "Cue 1 · 00:00:01,000–00:00:02,500\n\nAuthored identifier\ncue-west-bank\n\nAuthored timing settings\nalign:start\n\nMorning report", details)
     Swag.require((expect view.normalizedTranscript()) == normalized)
     let loss = view.normalizationLossSummary()
     Swag.require(Utf8.contains(loss, "WebVTT") and

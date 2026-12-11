@@ -247,14 +247,15 @@ struct Panel
     sourceFile:         String
     previewFile:        String
     services:           Viewer.HostServices
-    pendingPage:        u64 = Swag.U64.Max
-    activePage:         u64 = Swag.U64.Max
+    pendingPage:        u64  = Swag.U64.Max
+    activePage:         u64  = Swag.U64.Max
     rightToLeft:        bool
     resumeIdentity:     String
     resumePage:         u64
     resumeRightToLeft:  bool
     awaitingRetirement: bool
     retiring:           bool
+    openingPage:        bool = true
     retryTimer:         maybe *Timer
 
     using steps: Viewer.PageSteps
@@ -593,6 +594,25 @@ private impl Panel
         return true
     }
 
+    mtd isLoading()->bool
+    {
+        let listing = .load.isPending()
+        let reading = .extract.started or .embedded.isLoading()
+        if .openingPage and
+           not listing and
+           (not reading or (shownPicture(me)?.hasPicture() orelse false))
+        {
+            .openingPage = false
+        }
+
+        return listing or reading
+    }
+
+    mtd loadingProgress()->Viewer.LoadingProgress
+    {
+        return {phase: .load.isPending() ? .IndexingDocument : .ReadingFirstPage}
+    }
+
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         // `:` and a page number go to that page.
@@ -706,9 +726,10 @@ func createViewer(host: Viewer.Host)
     host.setInformation(func|view|(sheet) { view.describeInformation(sheet) })
     with var lifecycle: Viewer.LifecycleApi
     {
-        .isLoading = func|view|()->bool => view.load.isPending() or view.extract.started or view.embedded.isLoading()
-        .needsLoadingOverlay = func|view|()->bool => view.load.isPending()
-        .retire    = func|view|()->bool => view.retire()
+        .isLoading           = func|view|()->bool => view.isLoading()
+        .needsLoadingOverlay = func|view|()->bool => view.openingPage
+        .readLoadingProgress = func|view|()->Viewer.LoadingProgress => view.loadingProgress()
+        .retire              = func|view|()->bool => view.retire()
     }
 
     host.setLifecycle(lifecycle)

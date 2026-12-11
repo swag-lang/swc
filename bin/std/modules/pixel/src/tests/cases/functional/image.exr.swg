@@ -355,6 +355,88 @@ func exrUnalignedFloatFixture(names: [..] const string, width = 1_u32)->ConcatBu
     return result
 }
 
+// Each encoded row includes a float plane for a different view between two default color planes.
+func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16)->ConcatBuffer
+{
+    var channels: ConcatBuffer
+    for name in ["B", "G", "Left.R", "R"]
+    {
+        exrAddText(ref channels, name)
+        exrAddU32(ref channels, name == "Left.R" ? 2 : 1)
+        exrAddU32(ref channels, 0)
+        exrAddU32(ref channels, 1)
+        exrAddU32(ref channels, 1)
+    }
+
+    channels.addNative(0_u8)
+    const Compression: [1] u8 = [3]     // ZIP can store a block verbatim when it cannot compress it.
+    var dataWindow: ConcatBuffer
+    for coordinate in [0_u32, 0, 1, 1]
+    {
+        exrAddU32(ref dataWindow, coordinate)
+    }
+
+    var result: ConcatBuffer
+    exrAddU32(ref result, Exr.Magic)
+    exrAddU32(ref result, 2)
+    exrAddAttribute(ref result, "channels", "chlist", unwrap channels.toSlice())
+    exrAddAttribute(ref result, "compression", "compression", Compression)
+    exrAddAttribute(ref result, "dataWindow", "box2i", unwrap dataWindow.toSlice())
+    if let names = viewNames
+    {
+        exrAddAttribute(ref result, "multiView", "stringvector", names)
+    }
+
+    result.addNative(0_u8)
+    exrAddU64(ref result, result.count() + 8)
+    exrAddU32(ref result, 0)
+    exrAddU32(ref result, 40)     // Two rows of 20 bytes.
+
+    for row in 2_u32
+    {
+        let first = (1 - row) * 6
+        for component in [2_u32, 1, 0]
+        {
+            if not component
+            {
+                exrAddU32(ref result, 0x3F80_0000)
+                exrAddU32(ref result, 0x4000_0000)
+            }
+
+            result.addNative(samples[first + component])
+            result.addNative(samples[first + component + 3])
+        }
+    }
+
+    return result
+}
+
+// The default view keeps its half-float RGB even when the file stores another view's float samples.
+#test
+{
+    const Samples: [12] u16 = [0x3C00, 0x4000, 0x4200, 0x4400, 0x4500, 0x4600,
+                               0x4700, 0x4800, 0x4900, 0x4A00, 0x4B00, 0x4C00]
+    var views: ConcatBuffer
+    exrAddU32(ref views, 5)
+    views.addBytes("Right")
+    exrAddU32(ref views, 4)
+    views.addBytes("Left")
+    let viewBytes = nnBytes(views.toSlice())
+    let bytes     = exrMultiviewFixture(viewBytes, Samples)
+    let image     = expect Image.decode("stereo.exr", nnBytes(bytes.toSlice()))
+    assertImage(image, 2, 2, .RGBF16)
+    Swag.require(Memory.compare(ref Samples[0], image.pixels.storage(), Samples.count * 2) == 0)
+
+    let undeclared = exrMultiviewFixture(null, Samples)
+    var outcome: Swag.Error
+    discard catch Image.decode("undeclared-layer.exr", nnBytes(undeclared.toSlice())) into outcome
+    Swag.require(outcome.value() is Errors.UnsupportedFormatError)
+
+    let malformed = exrMultiviewFixture(viewBytes[until viewBytes.count - 1], Samples)
+    discard catch Image.decode("truncated-view.exr", nnBytes(malformed.toSlice())) into outcome
+    Swag.require(outcome.value() is Errors.InvalidFormatError)
+}
+
 // Single-level tiled EXR assembles full and incomplete edge tiles at their exact data-window coordinates.
 #test
 {

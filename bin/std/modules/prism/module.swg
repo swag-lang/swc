@@ -5,22 +5,27 @@ renderer, and the GPU abstraction under them.
 The module is split in two by one rule. The device layer, under `src/device/<api>/`, is the
 only code that talks to a graphics API. Each backend implements the portable [[Prism.IDevice]]
 contract. Everything else is portable and sees only that contract: the [[Prism.Scene]] model,
-the glTF importer, the [[Prism.Renderer]], and the [[Prism.View]] that renders on its own thread.
+the importers, the [[Prism.Renderer]], and the [[Prism.View]] that renders on its own thread.
 OpenGL is the first backend.
 
 ## Show a glTF scene
 
 ```swag
-using Prism
+var scene = try Prism.Scene.load("model.glb")
+var camera: Prism.OrbitCamera
+camera.fit(scene.bounds())
+camera.orbit(Math.Angle.fromDegrees(30), Math.Angle.fromDegrees(-20))
 
-var scene = try Gltf.load("model.glb")
-var view  = try View.open(640, 480)
-defer view.close()
-try view.setScene(#move scene)
-view.orbit(Math.Angle.fromDegrees(30), Math.Angle.fromDegrees(-20))
-let frame = try view.renderFrame()
+let view = try Prism.View.open()
+defer Prism.View.close(view)
+view.setScene(#move scene)
+let frame = try view.render(camera, 640, 480, {0.1, 0.1, 0.12, 1})
 try frame.save("model.png")
 ```
+
+[[Prism.Scene.load]] picks an importer from the file content, then from its extension. glTF 2.0
+(`.gltf`, `.glb`) is built in; [[Prism.Scene.registerImporter]] adds a format the same way
+`std/pixel` adds an image codec.
 
 Coordinates follow glTF: right-handed, Y up, distances in meters. Colors in materials are
 linear. A [[Prism.View]] owns its graphics context and must be used from one thread at a time.

@@ -38,7 +38,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     expect File.writeAllBytes(binaryFile, [0x89_u8, 0x50_u8, 0x4E_u8, 0x47_u8, 0_u8, 0xFF_u8])
 
     let registry = createViewerPluginRegistry()
-    Swag.require(registry.plugins.count == 26)
+    Swag.require(registry.plugins.count == 27)
     for plugin in registry.plugins
     {
         Swag.require(plugin.apiVersion == Viewer.ApiVersion and
@@ -154,6 +154,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     Swag.require(registry.choices("movie.mp4")[0].key == "video")
     Swag.require(registry.choices("movie.mkv")[0].key == "video")
     Swag.require(registry.choices("score.mid")[0].key == "midi")
+    Swag.require(registry.choices("scene.glb")[0].key == "model")
     Swag.require(registry.choices("dialogue.srt")[0].key == "subtitle")
     let openDocumentChoices = registry.choices("budget.ods")
     Swag.require(openDocumentChoices[0].key == "ods" and
@@ -342,7 +343,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     var selectorErrorOutcome: Swag.Error
     discard catch registry.register(#move emptySelector) into selectorErrorOutcome
     let selectorError = selectorErrorOutcome.value()
-    Swag.require(selectorError != null and registry.plugins.count == 27)
+    Swag.require(selectorError != null and registry.plugins.count == 28)
 }
 
 // Folder navigation groups files by explicitly registered plugins, with extension equality only

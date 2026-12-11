@@ -11,7 +11,7 @@ func viewerPlugin()->Viewer.Plugin
         .key          = "model"
         .staticName   = "3D Model"
         .iconAtlas    = viewerIcons()
-        .iconIndex    = cast(s32, ViewerIcons.Odg)
+        .iconIndex    = cast(s32, ViewerIcons.Model)
         .create       = ref createViewer
         .edgeToEdge   = true
         .smokeFixture = "viewer.glb"
@@ -89,7 +89,7 @@ impl ModelView
             return
         }
 
-        let ground = .themeColors().view_Bk
+        let ground     = .themeColors().view_Bk
         let background = Vector4{ground.r / 255.0, ground.g / 255.0, ground.b / 255.0, 1}
         .view!.request(.camera, cast(u32, rect.width), cast(u32, rect.height), background)
         .stale = false

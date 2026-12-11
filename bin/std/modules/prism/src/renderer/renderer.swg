@@ -62,8 +62,8 @@ struct Renderer
 
 impl Renderer
 {
-    const VertexShader   = #include("shaders/forward.vert")
-    const FragmentShader = #include("shaders/forward.frag")
+    private const VertexShader   = #include("shaders/forward.vert")
+    private const FragmentShader = #include("shaders/forward.frag")
 
     // Creates a renderer and compiles its pipelines on `device`.
     func create(device: IDevice)->Renderer fail
@@ -74,7 +74,7 @@ impl Renderer
             {location: 0, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.position))},
             {location: 1, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.normal))},
             {location: 2, format: .Float2, slot: 0, offset: cast(u32, #offsetof(Vertex.texCoord))}]
-        let blocks: [2] string   = ["Frame", "Draw"]
+        let blocks:   [2] string = ["Frame", "Draw"]
         let samplers: [1] string = ["baseColorMap"]
         var desc = PipelineDesc{shaders: {cast(string, VertexShader), cast(string, FragmentShader)},
                                 attributes: attributes,

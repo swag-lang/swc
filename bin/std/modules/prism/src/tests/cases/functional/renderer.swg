@@ -341,3 +341,26 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     Swag.require(recordedDraws(device).isEmpty())
 }
+
+// The exposure reaches the forward pass, which stores pre-exposed radiance, and the tone mapper
+// and background reach the output pass.
+#test
+{
+    var scene: Scene
+    place(ref scene, triangle(NoMaterial))
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.exposure   = Exposure.fromEv100(2)
+    renderer.settings.toneMapper = .Aces
+    render(ref device, ref renderer, ref scene)
+
+    let exposure = readF32(forwardUniforms(device).toSlice(), #offsetof(FrameUniforms.exposure))
+    Swag.require(Math.abs(exposure - 1 / (1.2 * 4)) < Tolerance)
+    Swag.require(Math.abs(Exposure.fromCamera(16, 1 / 100.0, 100).ev100() - Math.log2(cast(f32, 25600))) < 0.001)
+
+    let output = device.submissions.back()
+    let mapper = Math.make32(output.uniforms[19], output.uniforms[18], output.uniforms[17], output.uniforms[16])
+    Swag.require(mapper == cast(u32, ToneMapper.Aces))
+    Swag.require(device.targetDescs[output.commands[0].target.id - 1].format == .Rgba8)
+}

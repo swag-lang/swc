@@ -1,0 +1,78 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// Side of the cube of instances: 64 cubed is 262 144 instances, sixteen culling batches.
+const GridSide = 64_u32
+
+// Returns a scene placing one triangle mesh on every point of a grid, two units apart.
+func gridScene()->Scene
+{
+    var result: #returntype
+    var primitive: Primitive
+    let corners: [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+    let indices: [3] u32     = [0, 1, 2]
+    primitive.positions.add(corners)
+    primitive.indices.add(indices)
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+    result.meshes.add(#move mesh)
+
+    for x in GridSide
+    {
+        for y in GridSide
+        {
+            for z in GridSide
+            {
+                result.nodes.add(Node{mesh: 0, translation: {x * 2.0, y * 2.0, z * 2.0}})
+                result.roots.add(cast(u32, result.nodes.count - 1))
+            }
+        }
+    }
+
+    return result
+}
+
+// Culling a world of a quarter million instances in parallel batches keeps exactly the draws
+// that culling it on one thread keeps, in the same order, and moving a few nodes updates only
+// their instances.
+#[Swag.TestTag("stress")]
+#test
+{
+    var scene = gridScene()
+    var world: RenderWorld
+    world.extract(ref scene)
+    Swag.require(world.instanceCount() == GridSide * GridSide * GridSide)
+
+    // A camera inside the grid sees part of it.
+    var camera: OrbitCamera
+    camera.target      = {64, 64, 64}
+    camera.distance    = 20
+    camera.sceneRadius = 40
+    camera.orbit(Angle.fromDegrees(30), Angle.fromDegrees(20))
+    let planes = CullPlanes.from(camera.viewMatrix().multiplied(camera.projectionMatrix(1)))
+
+    var sequential: Array!{DrawItem}
+    world.cull(planes, 0, world.slotCount(), ref sequential)
+    Swag.require(sequential.count > 0 and sequential.count < world.instanceCount())
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.cull(ref world, planes)
+    Swag.require(renderer.drawItems.count == sequential.count)
+    for item, index in sequential
+    {
+        Swag.require(renderer.drawItems[index].instance == item.instance)
+    }
+
+    var moved: [64] u32
+    for index in 64
+    {
+        moved[index] = cast(u32, index * 4096)
+        scene.nodes[moved[index]].translation.y += 1
+    }
+
+    Swag.require(world.refresh(ref scene, moved) == 64)
+    requireVector(world.transform(world.instanceOf(4096)).transformPoint({0, 0, 0}), {2, 1, 0})
+}

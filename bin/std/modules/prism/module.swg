@@ -8,6 +8,11 @@ contract. Everything else is portable and sees only that contract: the [[Prism.S
 the importers, the [[Prism.Renderer]], and the [[Prism.View]] that renders on its own thread.
 OpenGL is the first backend.
 
+A renderer never reads the authored scene while it draws. [[Prism.RenderWorld.extract]] copies
+what a frame needs into flat arrays of instances with stable handles, and the renderer draws that
+world: it culls it against the view, sorts the draws by state, and runs a small graph of passes
+that renders linear HDR light, then tone maps it for display ([[Prism.RenderSettings]]).
+
 ## Show a glTF scene
 
 ```swag

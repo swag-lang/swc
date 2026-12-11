@@ -38,6 +38,18 @@ func requireVector(actual, expected: Vector3)
     Swag.require(actual.isEqualEpsilon(expected, Tolerance))
 }
 
+// Requires every element of `actual` to equal that of `expected` within `tolerance`.
+func requireMatrix(actual, expected: Matrix4x4, tolerance: f32 = cast(f32, Tolerance))
+{
+    for row in 4
+    {
+        for column in 4
+        {
+            Swag.require(Math.abs(actual.m[row, column] - expected.m[row, column]) <= tolerance)
+        }
+    }
+}
+
 // Returns the message of the failure that decoding `bytes` from memory reports.
 func decodeBytesFailure(bytes: [..] const u8, options: ImportOptions = {}, baseDirectory: maybe string = null)->String
 {

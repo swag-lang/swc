@@ -53,6 +53,7 @@ struct Renderer
     // Draw list of the current frame, kept between frames to allocate nothing in a steady state.
     drawItems:        Array!{DrawItem}
     drawKeys:         Array!{u64}                // Sort key of each draw, its index in `drawItems` in the low bits.
+    cullBatches:      Array!{Array!{DrawItem}}   // Draws kept by each culling job.
 }
 
 impl Renderer
@@ -70,6 +71,10 @@ impl Renderer
     internal const DrawIndexMask  = (1_u64 << 40) - 1
     private const DoubleSidedBit  = 1_u64
     private const MirroredBit     = 2_u64
+
+    // Instance slots one culling job tests. A world of fewer slots than two jobs is culled on the
+    // calling thread, where distributing would cost more than it saves.
+    internal const CullBatch = 16384_u64
 
     // Creates a renderer and compiles its pipelines on `device`.
     func create(device: IDevice)->Renderer fail
@@ -260,8 +265,7 @@ impl Renderer
         frame.exposure       = {.settings.exposure.scale, 0, 0, 0}
 
         // Keep what the camera may see, then group the draws by the state they bind.
-        .drawItems.clear()
-        world.cull(CullPlanes.from(frame.viewProjection), 0, world.slotCount(), ref .drawItems)
+        .cull(world, CullPlanes.from(frame.viewProjection))
         .sortDraws(world)
 
         // Overlays are prepared before anything of the frame is recorded.
@@ -366,6 +370,41 @@ private impl Renderer
         }
 
         return fallback
+    }
+
+    // Fills `drawItems` with the draws of `world` that `planes` may see, in slot order.
+    //
+    // Slots are culled in batches by parallel jobs, each into its own list kept between frames;
+    // the lists are then joined in order, so the result does not depend on the scheduling.
+    internal mtd cull(world: *const RenderWorld, planes: CullPlanes)
+    {
+        .drawItems.clear()
+        let slots = world.slotCount()
+        if slots < CullBatch * 2
+        {
+            world.cull(planes, 0, slots, ref .drawItems)
+            return
+        }
+
+        let jobs = (slots + CullBatch - 1) / CullBatch
+        if .cullBatches.count < jobs
+        {
+            .cullBatches.resize(jobs)
+        }
+
+        let batches = ref .cullBatches
+        let frustum = ref planes
+        parallel for |world, frustum, batches, slots| job in jobs
+        {
+            let batch = ref batches[job]
+            batch.clear()
+            world.cull(deref frustum, job * CullBatch, Math.min(slots, (job + 1) * CullBatch), batch)
+        }
+
+        for job in jobs
+        {
+            .drawItems.add(.cullBatches[job].toSlice())
+        }
     }
 
     // Drops the draws of primitives the renderer does not hold, then sorts the others by

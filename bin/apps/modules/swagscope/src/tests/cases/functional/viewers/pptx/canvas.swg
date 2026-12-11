@@ -214,7 +214,7 @@ using Core, Gui, Gui.Testing, Viewers
         tables += 1
         if Utf8.contains(shape.html, "background-color:#156082") and
            Utf8.contains(shape.html, "color:#FFFFFF") and
-           Utf8.contains(shape.html, "background-color:#E8E8E8")
+           Utf8.contains(shape.html, "background-color:#E7E7E7")
         {
             styledTables += 1
         }

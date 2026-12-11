@@ -52,10 +52,12 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
 
 ### app.scope.pptx.009 — Handle legacy PPTX table merges and additional style families
 
-- Evidence: legacy continuation-cell `hMerge` falls back to readable text. On slide 2 of the
-  published object-oriented programming lecture, Scope retains the blue table header but
-  replaces the authored light-blue body bands with neutral gray. Impress retains the theme
-  bands. [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).
+- Evidence: legacy continuation-cell `hMerge` falls back to readable text. Scope applies
+  solid whole-table, first-row, first-column and alternating horizontal fills. Slide 2 of
+  the published object-oriented programming lecture shows both tinted blue bands in
+  Scope and Impress, starting on the first body row. Vertical bands, last-row and
+  last-column roles, and authored borders remain open.
+  [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).
 - Next: add a fixture that distinguishes `hMerge` from covered span forms. Recover valid legacy
   merges and compare additional authored table-style families with Impress.
 - Done when: supported merges and table effects retain authored structure and unsupported

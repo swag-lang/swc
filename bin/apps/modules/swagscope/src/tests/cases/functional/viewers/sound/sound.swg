@@ -608,7 +608,10 @@ func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, 
     Swag.require(wave.detail.channels == 2 and wave.detail.samples.count == 128)
     var expected: [128] s16
     expect view.sound.decodePcm16(1024, expected)
-    Swag.require(Slice.equals(wave.detail.samples.toSlice(), expected))
+    for sample, index in expected
+    {
+        Swag.require(wave.detail.samples[index] == cast(f32, sample) / 32768)
+    }
     Swag.require(host.render(window).isValid() and view.elapsed == 4)
 
     window.lens.open(">Show Full Waveform")
@@ -620,6 +623,38 @@ func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, 
                  wave.separateChannels and
                  wave.readyCount == points and
                  wave.detail.samples.isEmpty())
+}
+
+// A nonzero PCM24 frame range keeps the channel order and all low bits of the source.
+#test
+{
+    const Samples: [18] u8 = [
+        0x01, 0x00, 0x00, 0x00, 0x00, 0x80,
+        0x56, 0x34, 0x12, 0x01, 0x00, 0x80,
+        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F]
+    var wav: Array!{u8}
+    wav.add(TinyWav[until 44])
+    wav.add(Samples)
+    writeU32(ref wav, 4, cast(u32, wav.count - 8))
+    writeU16(ref wav, 22, 2)
+    writeU32(ref wav, 28, 48_000)
+    writeU16(ref wav, 32, 6)
+    writeU16(ref wav, 34, 24)
+    writeU32(ref wav, 40, cast(u32, Samples.count))
+
+    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("viewer.sound.detail-%.wav", Guid128.random()))
+    defer discard catch File.delete(fileName)
+    expect File.writeAllBytes(fileName, wav.toSlice())
+
+    let sound  = expect SoundFile.load(fileName, preloadData: false)
+    let detail = expect Sound.WaveformDetail.read(ref sound, {first: 1, count: 2})
+    Swag.require(sound.sampleEncoding() == .Pcm24 and Sound.WaveformDetail.canRead(.Pcm24))
+    Swag.require(detail.frames.first == 1 and detail.frames.count == 2)
+    Swag.require(detail.sampleRate == 8_000 and detail.channels == 2 and detail.samples.count == 4)
+    for sample, index in [0x123456_s32, -8388607, -1, 8388607]
+    {
+        Swag.require(detail.samples[index] == cast(f32, sample) / 8388608)
+    }
 }
 
 // Answers a sound that has been played through with the continuation stored on the view.

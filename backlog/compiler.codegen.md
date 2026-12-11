@@ -63,8 +63,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   The zstd sequence loop has call-bearing exits and its `ReverseBits` frame address escapes.
   Emulating promotion saved only 2.2% of decoded instructions there. Revisit that loop only
   with per-object escape extents and stronger gain.
-- Next: inspect other hot source-object slots and mixed-width spills. Prove reuse per call-delimited
-  path, including aliases, exits, seed and write-back.
+- Evidence: when Zstandard Huffman blocks contain fewer than 2,048 literals, keeping the first
+  `ReverseBits.remaining` dword in a local scalar removes about 1.1 million instructions on each
+  of two byte-exact 1 MiB short-block inputs. The default 128 KiB path is unchanged. Extending
+  the existing call-free loop promotion to exact frame dwords leaves `decodeFour` unchanged.
+  The indexed output and refill pointers lack disjoint provenance after reader initialization.
+- Next: prove disjointness for the carried dword through initialization and one inner loop,
+  then check overlapping widths and seed/write-back on each exit.
 - Done when: current codec dumps and measured workloads justify any extension and tests cover
   aliases, exit paths and frame references.
 - Related: std.video.005, compiler.codegen.005, compiler.optimization.020.
@@ -120,23 +125,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: independent webs expose the intended hoisting and forwarding without
   worsening the affected hot paths through additional transfers or spill traffic.
 - Related: compiler.codegen.006.
-
-### compiler.codegen.011 — Retain the probe mask without increasing spills
-
-- Evidence: a post-allocation rule (`PostRALoopHoist`) moves a folded bitwise memory operand
-  into an idle, already saved register when the base is stable, the loop has no memory
-  writes and only `ReadOnly` direct calls. A collision step can keep its mask across
-  `memcmp` when the entry and repeated reads have a common base. Establishing the base
-  equivalence across different address expressions remains open. On collision-free input,
-  keeping the mask in a register can add entry work with zero repeated reads saved.
-- Rejected: indiscriminately hoisting invariant fields across read-only calls and inlining
-  map initialization only to expose the mask constant. Both approaches added spills,
-  frame reloads or jumps.
-- Next: find a real map lookup where retaining the mask across a read-only comparison can
-  remove a repeated load. Inspect dependencies, register and frame traffic, and emitted
-  layout against a preserved compiler. Include collision-free queries as a control.
-- Done when: a general rule improves executed probe work in a representative map lookup
-  without increasing spill traffic, or evidence rules out the remaining opportunity.
 
 ### compiler.codegen.012 — Reuse one relocation base for indexed constant arrays
 

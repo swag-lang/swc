@@ -913,7 +913,8 @@ def measure_rig(args, manifest, job, frame):
     """Renders one view of a fixture with prismbench; the frame and its brackets are written next to `frame`."""
     entry = args.corpus / scene_key(job["scene"]) / job["scene"]["entry"]
     command = [str(args.driver), str(entry), str(frame), str(args.width), str(args.height), str(args.frames),
-               *camera_arguments(job["camera"]), *rig_arguments(job, manifest["gi"]["brackets"])]
+               *camera_arguments(job["camera"]), *rig_arguments(job, manifest["gi"]["brackets"]),
+               *(args.prism_option or [])]
     try:
         process = subprocess.run(command, capture_output=True, text=True, timeout=args.timeout)
     except subprocess.TimeoutExpired:
@@ -1040,6 +1041,7 @@ def gi_run(args, manifest):
                 print(f"response {fixture['name']}/{first}->{second}/{camera['name']} indirect change error {value}")
     report = {"platform": platform.platform(), "width": args.width, "height": args.height, "frames": args.frames,
               "driver": str(args.driver), "manifest_sha256": file_sha256(MANIFEST), "gi": manifest["gi"],
+              "prism": {"arguments": args.prism_option or []},
               "spp": gi_spp(manifest, args), "results": results, "responses": responses}
     with (args.output / "results.json").open("w", encoding="utf-8") as stream:
         json.dump(report, stream, indent=2)
@@ -1224,6 +1226,8 @@ def main():
     gi_parser.add_argument("--driver", type=Path, required=True, help="the prismbench executable")
     gi_parser.add_argument("--output", type=Path, required=True, help="directory for images and reports")
     gi_parser.add_argument("--frames", type=int, default=5, help="steady frames measured after the first")
+    gi_parser.add_argument("--prism-option", action="append",
+                           help="extra prismbench argument after the rig, such as -gi; repeatable")
     compare_parser = commands.add_parser("compare", help="print the scenes that regressed between two results.json")
     compare_parser.add_argument("old", type=Path)
     compare_parser.add_argument("new", type=Path)

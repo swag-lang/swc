@@ -194,6 +194,37 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
     Swag.require(giLinear(expect gpu.readTarget(target), center, center) < 0.01)
     Swag.require(device.stats().stateMismatches == 0)
 
+    // The debug views: inactive probes are red spheres over the black floor; the atlases cover
+    // the frame with what the test wrote.
+    renderer.settings.globalIllumination.debugView = .Probes
+    expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
+    let spheres = expect gpu.readTarget(target)
+    var red     = 0
+    for y in GiSize
+    {
+        for x in GiSize
+        {
+            let color = spheres.pixelColor(cast(s32, x), cast(s32, y))
+            if color.r > 64 and color.g < 16
+            {
+                red += 1
+            }
+        }
+    }
+
+    Swag.require(red > 0, "the debug view draws no probe")
+
+    renderer.settings.globalIllumination.debugView = .IrradianceAtlas
+    expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
+    let atlas = giLinear(expect gpu.readTarget(target), center, center)
+    Swag.require(Math.abs(atlas - 1.5 / Math.ConstF32.Pi) < 0.02, "the irradiance atlas view does not show the irradiance")
+
+    renderer.settings.globalIllumination.debugView = .VisibilityAtlas
+    expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
+    Swag.require(giLinear(expect gpu.readTarget(target), center, center) > 0.98, "the visibility atlas view does not show the distances")
+    renderer.settings.globalIllumination.debugView = .None
+    Swag.require(device.stats().stateMismatches == 0)
+
     // Turned off, the renderer frees the volume and shades as before.
     renderer.settings.globalIllumination.enabled = false
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})

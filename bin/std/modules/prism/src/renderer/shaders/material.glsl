@@ -577,34 +577,45 @@ vec3 iblAnisotropicLight(vec3 n, vec3 v, float roughness, float anisotropy, vec3
     return iblSpecularLight(bentNormal, v, roughness);
 }
 
-// Returns the radiance a white Lambertian surface at `position` of normal `n`, seen along `v`,
-// reflects from the indirect light. With PRISM_PROBES the probe volume gives it where it covers
-// the point, the environment beyond; the environment still lights it through the probes' rays
-// that miss. Screen-space indirect light, where a pass provides it, replaces this term within its
-// short range: probes are the far field.
-vec3 indirectDiffuseLight(vec3 position, vec3 n, vec3 v)
+// Returns in rgb the radiance a white Lambertian surface at `position` of normal `n`, seen along
+// `v`, reflects from the indirect light, and in a the share of the environment's reflections that
+// reach the point. With PRISM_PROBES the probe volume gives the diffuse light where it covers the
+// point, the environment beyond; the environment still lights it through the probes' rays that
+// miss. The probes also occlude the environment's reflections, which the volume does not trace:
+// by the ratio of the irradiance they hold to the environment's, up to one. Screen-space indirect
+// light, where a pass provides it, replaces the diffuse term within its short range: probes are
+// the far field.
+vec4 indirectDiffuseLight(vec3 position, vec3 n, vec3 v)
 {
+    vec3 environment = iblDiffuseLight(n);
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u)
     {
-        vec4 probes = sampleProbeIrradiance(position, n, v);
-        return mix(iblDiffuseLight(n), probes.rgb / Pi, probes.a);
+        vec4  probes   = sampleProbeIrradiance(position, n, v);
+        vec3  diffuse  = probes.rgb / Pi;
+        vec3  weights  = vec3(0.2126, 0.7152, 0.0722);
+        float sky      = dot(environment, weights);
+        float occluded = sky > 0.0 ? clamp(dot(diffuse, weights) / sky, 0.0, 1.0) : 1.0;
+        return vec4(mix(environment, diffuse, probes.a), mix(1.0, occluded, probes.a));
     }
 #endif
-    return iblDiffuseLight(n);
+    return vec4(environment, 1.0);
 }
 
 // Light the environment sends toward `v` from the surface, occlusion applied: the diffuse
-// occlusion to diffuse light, read along the bent normal, the specular occlusion to reflections.
+// occlusion to diffuse light, read along the bent normal, the specular occlusion to reflections,
+// with the occlusion of the probe volume.
 vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 {
     vec3  n         = m.n;
     float nv        = clamp(dot(n, v), 0.0, 1.0);
     vec3  baseColor = m.baseColor.rgb;
 
-    vec3 diffuse = indirectDiffuseLight(position, m.bentNormal, v) * baseColor;
+    vec4 indirect = indirectDiffuseLight(position, m.bentNormal, v);
+    vec3 diffuse  = indirect.rgb * baseColor;
+    m.specularOcclusion *= indirect.a;
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
-    vec3 scattered = indirectDiffuseLight(position, -n, v) * m.diffuseTransmissionColor;
+    vec3 scattered = indirectDiffuseLight(position, -n, v).rgb * m.diffuseTransmissionColor;
 #ifdef MATERIAL_VOLUME
     scattered = applyVolumeAttenuation(scattered, diffuseTransmissionThickness(m), m.attenuationColor, m.attenuationDistance);
 #endif

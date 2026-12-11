@@ -36,6 +36,7 @@ struct GlobalIllumination
     trace:           TraceConstants    // Tables of the traced scene of the frame, for the trace.
     pipelines:       [4] PipelineHandle     // By ProbeStage.
     passes:          [4] ProbePass
+    debug:           ProbeDebug        // The debug view of the settings.
     active:          bool              // Whether the shading of the frame reads the probes.
     first:           u32               // First probe the frame updates.
 }
@@ -136,6 +137,7 @@ impl GlobalIllumination
         destroy(device, .raysEntry)
         destroy(device, .irradianceStore)
         destroy(device, .visibilityStore)
+        .debug.release(device)
         for pipeline in .pipelines
         {
             if pipeline.isValid()

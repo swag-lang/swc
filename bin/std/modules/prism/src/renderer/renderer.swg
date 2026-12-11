@@ -705,6 +705,13 @@ impl Renderer
             .write(shaded, sceneColor)
             recorders.add(ref forwardPass)
 
+            // The debug view of the probe volume the settings ask for (std.prism.023).
+            if probes.irradiance.isValid()
+            {
+                let debugView = me.settings.globalIllumination.debugView
+                try me.globalIllumination.debug.declare(me.device, graph, ref recorders, ref me.globalIllumination, probes, debugView, sceneColor, frame.viewProjection, me.settings.exposure.scale)
+            }
+
             // Overlays declare their passes over the opaque scene, before anything is recorded.
             var overlayGraph = OverlayGraph{graph: ref me.graph, color: sceneColor, recorders: ref me.overlayRecorders}
             for overlay in overlays

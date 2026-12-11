@@ -32,6 +32,7 @@ struct Options
     sun:                  Array!{f32}                        // Direction toward the sun x y z, then its illuminance r g b in lux.
     points:               Array!{f32}                        // Point lights: position x y z, then intensity r g b in candela, per light.
     stops:                Array!{f32}                        // Exposure offsets, in stops, of the linear frames saved by a rig.
+    gi:                   bool                               // Whether a rig lights with Prism's probe volume, where the device traces rays.
 }
 
 // Pose of a measured scene.
@@ -351,7 +352,9 @@ func renderFrame(device: Prism.IDevice, renderer: *Prism.Renderer, world: *const
 // is saved to `output`. For each stop `s` of `-stops`, the linear frame exposed `2^s` times more,
 // clipped and encoded in sRGB, is saved to `<output>.full.<i>.pam`, so that the caller can
 // rebuild the radiance. The same frames lit by the sun and point lights alone, the environment
-// turned off, are saved to `<output>.direct.pam` and `<output>.direct.<i>.pam`.
+// and the probe volume turned off, are saved to `<output>.direct.pam` and `<output>.direct.<i>.pam`.
+// With `-gi`, the probe volume gives the bounced light of the full frames; the steady frames let
+// it converge before the frames are saved.
 func measureRig(path, output: string, width, height, frames: u32, options: Options, stage: *string) fail
 {
     var watch: Time.Stopwatch
@@ -383,16 +386,18 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     var renderer = try Prism.Renderer.create(device)
     try renderer.setEnvironment(constantSky({options.sky[0], options.sky[1], options.sky[2]}))
 
+    // The probe volume is asked for before the upload, which then builds the traced scene.
+    var settings: Prism.RenderSettings
+    settings.exposure                   = {options.exposure}
+    settings.background                 = .Environment
+    settings.globalIllumination.enabled = options.gi
+    renderer.settings                   = settings
+
     var world: Prism.RenderWorld
     world.extract(scene)
     try addRigLights(ref world, options)
     try renderer.upload(scene)
     let opened = watch.elapsedMicroseconds()
-
-    var settings: Prism.RenderSettings
-    settings.exposure   = {options.exposure}
-    settings.background = .Environment
-    renderer.settings   = settings
     let background = Vector4{0, 0, 0, 0}
 
     // The first frame uploads the scene: geometry, textures and their mipmaps.
@@ -424,6 +429,8 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
         settings.environmentIntensity = pass == 0 ? 1 : 0
         if pass == 1
         {
+            // The direct light has no bounce: the probe volume is off.
+            settings.globalIllumination.enabled = false
             settings.toneMapper = .PbrNeutral
             settings.exposure   = {options.exposure}
             renderer.settings   = settings

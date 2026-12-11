@@ -31,7 +31,7 @@ struct GlobalIlluminationSettings
         enabled:      bool                             // Whether probes give the diffuse indirect light, where the device traces rays.
         probeSpacing: f32            = 1               // Distance between neighbor probes of the finest cascade, in meters.
         probeCounts:  [3] u32        = [16, 8, 16]     // Probes of each cascade along X, Y and Z, from two to 64 each.
-        cascades:     u32            = 2               // Cascades, from one to four, each twice as coarse as the previous one.
+        cascades:     u32            = 3               // Cascades, from one to four, each twice as coarse as the previous one.
         raysPerProbe: u32            = 128             // Rays a probe traces when it updates, from 64 to 256, a multiple of 32.
         rayBudget:    u32            = 131072          // Rays traced per frame, across the cascades; probes update in turn when it does not cover them all.
         hysteresis:   f32            = 0.97            // Fraction of the previous irradiance kept by an update, from zero to below one.

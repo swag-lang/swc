@@ -204,7 +204,8 @@ func assertSubtitleEffect(effect: Film.SubtitleEffect, size: Film.SubtitleSize, 
 
         if deref rendered == 0
         {
-            Swag.require(sheet.page.rows.count == 5 and sheet.page.rows[1].value == "1.5×")
+            Swag.require(sheet.page.rows.count == 6 and sheet.page.rows[1].value == "1.5×")
+            Swag.require(sheet.page.rows[3].label == Film.texts().cmd_GoToFrame)
             var first = host.render()
             Pixel.Testing.assertImageGolden(ref first, "viewer.video.options")
             Swag.require(sheet.activateRow(Film.texts().ui_OptionSpeed))

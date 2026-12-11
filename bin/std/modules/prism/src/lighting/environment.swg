@@ -232,7 +232,7 @@ struct EnvironmentBaker
 
     public readonly
     {
-        brdfTable: TextureHandle     // Split-sum GGX scale and bias of F0 in red and green, sheen scale in blue and sheen albedo in alpha, by cosine along `s` and roughness along `t`.
+        brdfTable: TextureHandle     // Split-sum GGX scale and bias of F0 in red and green, sheen albedo in alpha, by cosine along `s` and roughness along `t`.
     }
 }
 

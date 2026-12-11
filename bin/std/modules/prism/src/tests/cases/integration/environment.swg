@@ -114,6 +114,65 @@ const SheenFurnaceFragment = """
     }
     """
 
+// Returns the masking term of the sheen visibility of Estevez and Kulla, for a cosine and the
+// squared sheen roughness `alpha`, from the published fit.
+func sheenLambda(cosTheta, alpha: f64)->f64
+{
+    func fit(x, alpha: f64)->f64
+    {
+        let t = (1 - alpha) * (1 - alpha)
+        let a = 21.5473 + (25.3245 - 21.5473) * t
+        let b = 3.82987 + (3.32435 - 3.82987) * t
+        let c = 0.19823 + (0.16801 - 0.19823) * t
+        let d = -1.97760 + (-1.27393 + 1.97760) * t
+        let e = -4.32054 + (-4.85967 + 4.32054) * t
+        return a / (1 + b * Math.pow(x, c)) + d * x + e
+    }
+
+    if cosTheta < 0.5
+    {
+        return Math.exp(fit(cosTheta, alpha))
+    }
+
+    return Math.exp(2 * fit(0.5, alpha) - fit(1 - cosTheta, alpha))
+}
+
+// Returns the directional albedo of a white "Charlie" sheen lobe with the visibility of Estevez
+// and Kulla, integrated on a fine grid of light directions instead of by sampling half vectors.
+func referenceSheenAlbedo(nv, roughness: f64)->f64
+{
+    const ThetaSteps = 512
+    const PhiSteps   = 1024
+    let alpha   = roughness * roughness
+    let inverse = 1 / alpha
+    let vx      = Math.sqrt(1 - nv * nv)
+
+    var albedo: f64
+    let dTheta = Math.ConstF64.PiBy2 / ThetaSteps
+    let dPhi   = Math.ConstF64.Pi / PhiSteps
+    for i in ThetaSteps
+    {
+        let theta = (cast(f64, i) + 0.5) * dTheta
+        let nl    = Math.cos(theta)
+        let sinL  = Math.sin(theta)
+        for j in PhiSteps
+        {
+            // The integrand is symmetric in phi: half the circle counts twice.
+            let phi = (cast(f64, j) + 0.5) * dPhi
+            let hx  = vx + sinL * Math.cos(phi)
+            let hy  = sinL * Math.sin(phi)
+            let hz  = nv + nl
+            let nh  = hz / Math.sqrt(hx * hx + hy * hy + hz * hz)
+
+            let charlie    = (2 + inverse) * Math.pow(Math.max(1 - nh * nh, 0.0), inverse * 0.5) / (2 * Math.ConstF64.Pi)
+            let visibility = Math.min(1 / ((1 + sheenLambda(nv, alpha) + sheenLambda(nl, alpha)) * (4 * nv * nl)), 1.0)
+            albedo += charlie * visibility * nl * sinL * dTheta * dPhi * 2
+        }
+    }
+
+    return albedo
+}
+
 // A constant environment, read from a Radiance file, stays that constant through every step: the
 // radiance cube, every level of the specular cube, the band-zero spherical harmonic alone, and
 // the shader functions, whose GGX reflectance of a white metal conserves energy exactly.
@@ -285,6 +344,45 @@ const SheenFurnaceFragment = """
     // A smooth surface seen head-on reflects everything: the scale is one and the bias zero.
     let smooth = texelAt(table, Size - 1, 0)
     Swag.require(Math.abs(smooth.x + smooth.y - 1) < 0.01 and smooth.y < 0.01)
+}
+
+// The sheen albedo of the BRDF table matches an independent integration of the lobe the punctual
+// lights evaluate, and never exceeds one where the visibility fit overshoots.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    const Size = 32
+    let baker = expect EnvironmentBaker.create(gpu, {brdfTableSize: Size, brdfTableSamples: 1024})
+    let table = expect gpu.readTexture({baker.brdfTable})
+
+    // Columns are the cosine between view and normal, rows the sheen roughness.
+    let columns: [4] s32 = [6, 16, 28, 16]
+    let rows:    [4] s32 = [12, 22, 31, 31]
+    for index in 4
+    {
+        let column   = columns[index]
+        let row      = rows[index]
+        let expected = referenceSheenAlbedo((cast(f64, column) + 0.5) / Size, (cast(f64, row) + 0.5) / Size)
+        let texel    = texelAt(table, column, row)
+        if Math.abs(texel.w - expected) > 0.01
+        {
+            Console.printf("sheen albedo (%, %): % expected %\n", column, row, texel.w, expected)
+            Swag.require(false, "the sheen albedo differs from the reference")
+        }
+    }
+
+    for row in Size
+    {
+        for column in Size
+        {
+            let albedo = texelAt(table, column, row).w
+            Swag.require(albedo >= 0 and albedo <= 1, "a sheen reflects more light than it receives")
+        }
+    }
 }
 
 // A white furnace: under a constant environment, a white sheen over a white Lambertian layer

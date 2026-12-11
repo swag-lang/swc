@@ -734,8 +734,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   (`decode/basisu/uastc.bc7.swg`, a port of the reference transcoder): each of the 19 modes becomes
   the BC7 mode that keeps its weights, with p-bits picked per endpoint. Random blocks of every mode
   decode within 42 to 55 dB of the UASTC texels and the FlightHelmet normal crop within 53 dB; a
-  2048x2048 texture of random blocks takes about 16 ms (260 Mtexel/s, one thread), against 17 ms
-  to decode it to RGBA8, with table-driven p-bit searches, indices packed as one word, and the
+  2048x2048 texture of random blocks takes about 16 ms (260 Mtexel/s, one thread), against 8 ms
+  to decode it to RGBA8 (a vector palette, exact in 16-bit lanes), with table-driven p-bit searches, indices packed as one word, and the
   fused rounding of the release build reproduced exactly so every configuration writes the same
   blocks. `DecodeOptions.transcodeTarget` also sends UASTC to ASTC 4x4
   (`uastc.astc.swg`: the coded endpoints, weights and partition seeds rewritten under each mode's
@@ -743,8 +743,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   extents), which decodes to exactly the UASTC texels for every mode and for the FlightHelmet
   crop, and to ETC2 RGB or RGBA (`uastc.etc2.swg`: ETC1 colors from the encoder's flip,
   intensity and bias hints, EAC alpha from its table hint), about 28 dB on that crop, 2 dB under a
-  search of every flip and intensity. The 2048x2048 random texture takes about 27 ms to ASTC
-  (153 Mtexel/s), 61 ms to ETC2 RGB and 75 ms to ETC2 RGBA, not yet optimized. `std/pixel` decodes
+  search of every flip and intensity. The 2048x2048 random texture takes about 11 ms to ASTC
+  (380 Mtexel/s), 14 ms to ETC2 RGB and 19 ms to ETC2 RGBA, with SIMD subblock sums, bias,
+  thresholds and selector ranks, a vector EAC search and the ASTC weights reversed as whole
+  words, writing the same bytes in every configuration. `std/pixel` decodes
   ASTC 4x4 LDR and ETC2 RGB/RGBA (ETC1, T, H, planar and EAC) blocks on the CPU, also read from
   KTX2 Vulkan formats 147/148, 151/152 and 157/158. ETC1S takes the same three targets:
   ETC2 RGB exactly (an ETC1 differential block with a zero delta), its alpha slice as EAC blocks
@@ -766,7 +768,7 @@ modern engine that the first slice must not prevent; they are not part of that s
   `Gltf.IPrimitiveDecoder` for `KHR_draco_mesh_compression`, which the glTF importer uses
   unless another decoder is registered. Missing: BC7, ASTC and ETC2 upload through the device
   contract.
-- Next: speed up the UASTC to ETC2 and ASTC transcoders with SIMD. Speed up the meshopt attribute codec with the byte-shuffle group
+- Next: speed up the meshopt attribute codec with the byte-shuffle group
   decode of the reference SIMD path through `Math.Simd`. Then load through background I/O jobs
   of the task graph (std.core.064) whose priority comes from screen coverage and distance,
   stream texture mips from the smallest up and mesh levels of detail from the coarsest up,

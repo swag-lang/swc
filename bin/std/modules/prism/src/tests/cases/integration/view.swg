@@ -6,10 +6,10 @@ using Core, Core.Math
 // Returns a scene of one triangle facing the default camera, filling the middle of a frame.
 func triangleScene()->Prism.Scene
 {
-    var result: #returntype
+    var result:    #returntype
     var primitive: Prism.Primitive
-    let corners: [3] Vector3 = [{-1, -1, 0}, {1, -1, 0}, {0, 1, 0}]
-    let triangle: [3] u32    = [0, 1, 2]
+    let corners:   [3] Vector3 = [{-1, -1, 0}, {1, -1, 0}, {0, 1, 0}]
+    let triangle:  [3] u32     = [0, 1, 2]
     primitive.positions.add(corners)
     primitive.indices.add(triangle)
     var mesh: Prism.Mesh

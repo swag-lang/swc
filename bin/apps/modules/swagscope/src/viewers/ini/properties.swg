@@ -59,10 +59,18 @@ private func decodeProperty(source: string)->String fail
         at += 1
         switch escaped
         {
-        case 't': result.append('\t'_u8)
-        case 'n': result.append('\n'_u8)
-        case 'r': result.append('\r'_u8)
-        case 'f': result.append(0x0C_u8)
+        case 't':
+            result.append('\t'_u8)
+
+        case 'n':
+            result.append('\n'_u8)
+
+        case 'r':
+            result.append('\r'_u8)
+
+        case 'f':
+            result.append(0x0C_u8)
+
         case 'u':
             var unit = try propertyCodeUnit(source, at)
             at += 4
@@ -79,7 +87,7 @@ private func decodeProperty(source: string)->String fail
                     fail Errors.InvalidFormatError{texts().ui_PropUnsupported}
                 }
 
-                at += 6
+                at   += 6
                 unit = 0x10000 + (unit - 0xD800) * 0x400 + low - 0xDC00
             }
             else if unit >= 0xDC00 and unit <= 0xDFFF
@@ -88,7 +96,9 @@ private func decodeProperty(source: string)->String fail
             }
 
             result.append(cast(rune, unit))
+
         default:
+
             // Java discards the backslash before every other character.
             result.append(escaped)
         }

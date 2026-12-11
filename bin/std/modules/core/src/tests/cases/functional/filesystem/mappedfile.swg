@@ -54,7 +54,7 @@
     source[source.count - 1] = 71
     discard expect File.writeAllBytes(fileName, source.toSlice())
 
-    let total = source.count
+    let total   = source.count
     var transfers: Array!{u64}
     let observe = func|ref transfers, total|(completed, bytes: u64)->bool
     {

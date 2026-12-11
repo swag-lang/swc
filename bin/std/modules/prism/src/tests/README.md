@@ -38,8 +38,8 @@ The base color and metallic and roughness factors keep their glTF defaults of on
 The files in `khronos/` are unmodified `glTF-Binary` variants from the Khronos
 [glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets) repository. Each is a
 reference scene that other glTF viewers load too, which makes them a common yardstick for the
-importer and the renderer. Only models that use the core specification and no extension were
-taken.
+importer and the renderer. Each was chosen as the smallest published model that exercises its
+feature; the extensions a model uses are named in its row.
 
 - Source: `Models/<name>/glTF-Binary/<name>.glb` at commit
   [`e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea`](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models).
@@ -54,7 +54,31 @@ taken.
 | `khronos/orientation-test.glb` | Node rotations | Khronos | CC BY 4.0 | `a91cf448f37de06ab61bc615e123692dd29ac185e6c69e1fdbf1cf53e41045b2` |
 | `khronos/texture-coordinate-test.glb` | Texture coordinate origin | Ed Mackey, Analytical Graphics, Inc. | CC0 1.0 | `fe75a63a0423c9a682bf46c3045b6328ae9c55abefc9a50adf3ec1d6dc6ea3b9` |
 | `khronos/texture-settings-test.glb` | Sampler wrap modes and double-sided materials | Ed Mackey, Analytical Graphics, Inc. | CC BY 4.0 | `44013a0602cbbdcaf703905ed47cc6b6fb49f067d7de0e1a0a568a5bbfa9d769` |
+| `khronos/attenuation-test.glb` | `KHR_materials_transmission`, `KHR_materials_volume` | Ed Mackey, Analytical Graphics, Inc. | CC BY 4.0 | `7ca161b7f8a9e4b2ac1f7f75816b5848bb31f3b4c226c4cb731b487c8809b756` |
+| `khronos/clear-coat-car-paint.glb` | `KHR_materials_clearcoat`, `KHR_texture_transform` | Eric Chadwick | CC0 1.0 | `4d4b32f2ef6d341191f6b6d6834f2b192762c878cd25d44e6b4b14514cd4be93` |
+| `khronos/emissive-strength-test.glb` | `KHR_materials_emissive_strength` | Ed Mackey, AGI | CC BY 4.0 | `074898ec4c3636230faffe0cacac7403c3f6135db61f943da28ffaa88ca2a39f` |
+| `khronos/light-visibility.glb` | `KHR_lights_punctual` spot lights, `KHR_node_visibility`, an unread `KHR_animation_pointer` | Aaron Franke, Khronos Group | CC0 1.0 | `0295dadb5467f4b24d2ebe255c2957446e83c1eea5510e23f22fcedc96330267` |
+| `khronos/point-light-intensity-test.glb` | `KHR_lights_punctual` point lights, `KHR_materials_unlit` | Ed Mackey | CC0 1.0 | `025ea8e44840a88ded75fe0665f693a14558d345c2955b054aec4edbaa23a341` |
+| `khronos/simple-instancing.glb` | `EXT_mesh_gpu_instancing` | Marco Hutter | CC0 1.0 | `1c9425627481346a8c226118f7000db7cd7f80198e9f54331f8b664d16726f3f` |
+| `khronos/vertex-color-test.glb` | `COLOR_0` vertex colors | Ed Mackey, Analytical Graphics, Inc. | CC BY 4.0 | `58006bdcff8084339da0f6e24400160890638c16dbcb83c362ccaf150e8c6e10` |
 
 Licenses: [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
 and [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). Each model's
 `metadata.json` and `LICENSE.md` in the source repository state the same terms.
+
+## Khronos meshopt sample model
+
+`gltf/khronos/meshopt-cube-test.gltf`, `bin/khronos/meshopt-cube-test.bin` and
+`bin/khronos/meshopt-cube-test-fallback.bin` are the unmodified `glTF` variant of
+`Models/MeshoptCubeTest` from the same repository and commit, renamed to the fixture naming: the
+document still names its buffers `MeshoptCubeTest.bin` and `MeshoptCubeTestFallback.bin` and its
+images `col0.png` to `col3.png`, which are not included. `cases/functional/meshopt.swg` reads the
+buffer views of the document and decodes each `KHR_meshopt_compression` view of the first buffer
+against the uncompressed copy in the fallback buffer. The model covers both attribute bitstream
+versions, the triangle and index codecs at both index sizes, and every filter.
+
+| File | Author, owner | License | SHA-256 |
+| --- | --- | --- | --- |
+| `gltf/khronos/meshopt-cube-test.gltf` | Arseny Kapoulkine | CC0 1.0 | `8721150e3409425acf83aa21986e55880360ab084c17e96409c25fac53477f72` |
+| `bin/khronos/meshopt-cube-test.bin` | Arseny Kapoulkine | CC0 1.0 | `6578c1d82c5cc2b228e9513e37f348ca89cdb24b5985aa0567efef8d3c014360` |
+| `bin/khronos/meshopt-cube-test-fallback.bin` | Arseny Kapoulkine | CC0 1.0 | `8d3d779653780e85a75eda988110ab235ea85cd3d174361ffb318c6b657dee07` |

@@ -406,7 +406,7 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
 func appendArFixture(bytes: *Array!{u8}, name: string, payload: [..] const u8)->u64
 {
     Swag.require(name.count <= 16)
-    let at = bytes.count
+    let at     = bytes.count
     let dataAt = at + 60
     bytes.resize(dataAt)
     for index in at until dataAt

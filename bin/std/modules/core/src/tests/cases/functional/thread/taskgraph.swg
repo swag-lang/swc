@@ -11,9 +11,9 @@ struct JobFailure
 // Jobs on a chain run one after the other, in the order of the edges.
 #test
 {
-    var order:  [3] u32
-    var clock:  AtomicValue!{u32}
-    var graph:  Threading.TaskGraph
+    var order: [3] u32
+    var clock: AtomicValue!{u32}
+    var graph: Threading.TaskGraph
     let first  = graph.add(func|ref order, ref clock|(_) { order[0] = clock.add(1) })
     let second = graph.add(func|ref order, ref clock|(_) { order[1] = clock.add(1) })
     let third  = graph.add(func|ref order, ref clock|(_) { order[2] = clock.add(1) })
@@ -95,7 +95,7 @@ struct JobFailure
 #test
 {
     var ranAfter = false
-    var graph:   Threading.TaskGraph
+    var graph: Threading.TaskGraph
     let failing  = graph.add(func(_) fail { fail JobFailure{7} })
     let after    = graph.add(func|ref ranAfter|(_) { ranAfter = true })
     graph.precede(failing, after)
@@ -142,8 +142,8 @@ struct JobFailure
 #test
 {
     var loaded = false
-    var graph:  Threading.TaskGraph
-    let load = graph.add(func|ref loaded|(_) { loaded = true })
+    var graph: Threading.TaskGraph
+    let load   = graph.add(func|ref loaded|(_) { loaded = true })
     graph.setPriority(load, .Background)
     graph.start()
     graph.wait()
@@ -153,7 +153,7 @@ struct JobFailure
 // A job pinned to an executor runs on that executor's thread, in order with its other work.
 #test
 {
-    var ran: AtomicValue!{u32}
+    var ran:      AtomicValue!{u32}
     var executor: Swag.Executor
     executor.start()
     defer executor.close()

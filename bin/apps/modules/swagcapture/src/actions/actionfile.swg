@@ -76,8 +76,8 @@ impl IActionUI for ActionFile
             evt.renderingHint |= .Critical
         }
 
-        let main    = mainWndOf(cxt)
-        let capture = main.getCapture()
+        let main        = mainWndOf(cxt)
+        let capture     = main.getCapture()
         let privateMode = capture and capture.isPrivate()
 
         switch cxt.id
@@ -113,13 +113,13 @@ impl IActionUI for ActionFile
                 evt.longName = appStrings().act_SaveAsImage
             }
 
-            evt.disabled      = not capture or
-                                (privateMode and capture.privateSourceLost) or
-                                (capture.media == .Video and capture.mediaMissing) or
-                                main.videoTrimJob != null or
-                                main.exportJob != null or
-                                not main.exportSource.isEmpty() or
-                                main.imageWriteJob != null
+            evt.disabled = not capture or
+                           (privateMode and capture.privateSourceLost) or
+                           (capture.media == .Video and capture.mediaMissing) or
+                           main.videoTrimJob != null or
+                           main.exportJob != null or
+                           not main.exportSource.isEmpty() or
+                           main.imageWriteJob != null
             evt.icon = main.theme().icon(.SaveAs)
 
         case .Print:
@@ -154,8 +154,8 @@ impl IActionUI for ActionFile
                 evt.longName = capture.isTrimmed() ? appStrings().act_ReplaceLinkedVideo : evt.name
             }
 
-            evt.disabled      = not capture or not capture.canUpdateLinkedMedia() or main.videoTrimJob != null
-            evt.icon          = main.theme().icon(.Update)
+            evt.disabled = not capture or not capture.canUpdateLinkedMedia() or main.videoTrimJob != null
+            evt.icon     = main.theme().icon(.Update)
 
         case .CancelCutExport:
             evt.updatedFields |= .Name | .Disabled | .Hidden | .Icon
@@ -189,8 +189,11 @@ impl IActionUI for ActionFile
             evt.updatedFields |= .Name | .LongName | .Disabled | .Icon
             evt.name          = appStrings().act_Duplicate
             evt.longName      = appStrings().act_DuplicateCapture
-            evt.disabled      = not capture or privateMode or main.duplicateJob != null or not main.duplicateSource.isEmpty()
-            evt.icon          = main.theme().icon(.Duplicate)
+            evt.disabled      = not capture or
+                                privateMode or
+                                main.duplicateJob != null or
+                                not main.duplicateSource.isEmpty()
+            evt.icon = main.theme().icon(.Duplicate)
 
         case .RenameCapture:
             evt.updatedFields |= .Icon
@@ -214,8 +217,10 @@ impl IActionUI for ActionFile
                 evt.name = appStrings().act_CopyImageToClipboard
             }
 
-            evt.disabled = not capture or (privateMode and capture.privateSourceLost) or (capture.isTimed() and capture.mediaMissing)
-            evt.icon     = main.theme().icon(.Copy)
+            evt.disabled = not capture or
+                           (privateMode and capture.privateSourceLost) or
+                           (capture.isTimed() and capture.mediaMissing)
+            evt.icon = main.theme().icon(.Copy)
 
         case .CaptureFileLocation:
             evt.updatedFields |= .Name | .Disabled | .Icon
@@ -273,9 +278,13 @@ impl IActionUI for ActionFile
             return true
         }
 
-        if capture.isPrivate() and (not capture.privateSourceAvailable() or
-           (cxt.id != .SaveAsImage and cxt.id != .CopyImage and cxt.id != .UpdateLinkedImage and
-            cxt.id != .LinkedFileLocation and cxt.id != .FileDetails))
+        if capture.isPrivate() and
+           (not capture.privateSourceAvailable() or
+            (cxt.id != .SaveAsImage and
+             cxt.id != .CopyImage and
+             cxt.id != .UpdateLinkedImage and
+             cxt.id != .LinkedFileLocation and
+             cxt.id != .FileDetails))
         {
             return true
         }
@@ -583,7 +592,7 @@ impl MainWnd
         addImageFilters(ref opt, CaptureImages.Decoders)
         opt.filters.add({name: appStrings().ui_Mp4Video, extensions: ".mp4"})
 
-        let dialog = FileDlg.create(unwrap .surface, opt)
+        let dialog   = FileDlg.create(unwrap .surface, opt)
         let accepted = dialog.doModal() == Dialog.BtnOk
         .forgetPrivateDialogFolders()
         if not accepted
@@ -748,7 +757,7 @@ impl MainWnd
             }
 
             initialName += capture.isTrimmed() ? "-trimmed" : "-export"
-            title = capture.isTrimmed() ? appStrings().dlg_TitleExportCut : appStrings().dlg_TitleSaveAsVideo
+            title       = capture.isTrimmed() ? appStrings().dlg_TitleExportCut : appStrings().dlg_TitleSaveAsVideo
         }
 
         with var opt: FileDlgOptions
@@ -844,13 +853,17 @@ impl MainWnd
     // can use the editor renderer. Library documents reach this point after background decode.
     mtd saveLoadedAsImage(capture: *Capture, fileName: String, linked: bool)
     {
-        if capture.media == .Video and not capture.isPrivate() and Path.equals(fileName, capture.mediaFile())
+        if capture.media == .Video and
+           not capture.isPrivate() and
+           Path.equals(fileName, capture.mediaFile())
         {
             MessageDlg.error(unwrap .surface, appStrings().msg_VideoExportDifferentFile)
             return
         }
 
-        if capture.isTimed() and (capture.isPrivate() or linked or (capture.media == .Video and capture.isTrimmed())) and Path.equals(fileName, capture.linkedImage)
+        if capture.isTimed() and
+           (capture.isPrivate() or linked or (capture.media == .Video and capture.isTrimmed())) and
+           Path.equals(fileName, capture.linkedImage)
         {
             .updateLinkedTimedMedia(capture, fileName)
             return
@@ -890,18 +903,24 @@ impl MainWnd
         // An export to another file than the linked image changes nothing the capture records:
         // its picture is encoded and written on a worker. The in-place editor closes once it has
         // saved, and keeps the write with it.
-        if not capture.isPrivate() and not linked and not .inPlaceEdit and not Path.equals(fileName, capture.linkedImage)
+        if not capture.isPrivate() and
+           not linked and
+           not .inPlaceEdit and
+           not Path.equals(fileName, capture.linkedImage)
         {
             .saveCapture(capture)
             .startImageWrite(capture, fileName)
             return
         }
 
-        if not capture.isPrivate() and not .libraryMode and not .inPlaceEdit and
-           not capture.linkedImage.isEmpty() and Path.equals(fileName, capture.linkedImage)
+        if not capture.isPrivate() and
+           not .libraryMode and
+           not .inPlaceEdit and
+           not capture.linkedImage.isEmpty() and
+           Path.equals(fileName, capture.linkedImage)
         {
             capture.linkedUpToDate = false
-            capture.changed = true
+            capture.changed        = true
             .saveCapture(capture)
             .startImageWrite(capture, fileName, linked: true)
             return

@@ -8,9 +8,9 @@ struct FenceHighlight
 {
     public
     {
-        start: u64     // Inclusive UTF-8 byte offset on a character boundary.
-        end:   u64     // Exclusive UTF-8 byte offset on a character boundary.
-        color: Color   // Base foreground hue, adjusted by the view for its code background.
+        start: u64       // Inclusive UTF-8 byte offset on a character boundary.
+        end:   u64       // Exclusive UTF-8 byte offset on a character boundary.
+        color: Color     // Base foreground hue, adjusted by the view for its code background.
     }
 }
 
@@ -30,12 +30,12 @@ alias FenceHighlighter = func||(language: string, source: string)->Array!{FenceH
 // array owns its ranges and borrows neither input nor lexer state.
 func highlightWithLexer(source: string, lexer: IRichEditLexer, palette: [..] const Color)->Array!{FenceHighlight}
 {
-    var result: #returntype
-    var lines: [2] RichEditLine
-    var starts: Array!{u64}
+    var result:   #returntype
+    var lines:    [2] RichEditLine
+    var starts:   Array!{u64}
     var previous: maybe *RichEditLine
-    var index: u64
-    var offset: u64
+    var index:    u64
+    var offset:   u64
     while offset < source.count
     {
         let stop = Math.min(Utf8.indexOf(source, "\n", offset), source.count)
@@ -71,7 +71,7 @@ func highlightWithLexer(source: string, lexer: IRichEditLexer, palette: [..] con
         }
 
         previous = line
-        index   += 1
+        index    += 1
         offset   = stop + 1
     }
 

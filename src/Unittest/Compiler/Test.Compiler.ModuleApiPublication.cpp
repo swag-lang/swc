@@ -304,7 +304,7 @@ SWC_TEST_END()
 SWC_FILESYSTEM_TEST_BEGIN(ModuleApi_AnalyzesImportedFunctionBodiesOnDemand)
 {
     ApiPublicationTestDirectory directory("LazyBodies");
-    constexpr std::string_view apiSource = R"(#global public
+    constexpr std::string_view  apiSource             = R"(#global public
 struct ImportedValue
 {
     public value: s32
@@ -321,7 +321,7 @@ impl ImportedValue
 func importedValue()->s32 => 42
 func importedFailure()->s32 => MissingImportedBodySymbol
 )";
-    constexpr std::string_view validConsumer = R"(struct ImporterProbe
+    constexpr std::string_view  validConsumer         = R"(struct ImporterProbe
 {
     value: s64
 }
@@ -341,7 +341,7 @@ impl ImporterProbe
     Swag.require(consumer.check() == 42)
 }
 )";
-    constexpr std::string_view invalidConsumers[][2] = {
+    constexpr std::string_view  invalidConsumers[][2] = {
         {"#main { discard importedFailure() }", "MissingImportedBodySymbol"},
         {"#main { discard ImportedValue{value: 42}.unread() }", "MissingImportedMethodSymbol"},
     };
@@ -1622,8 +1622,8 @@ SWC_FILESYSTEM_TEST_BEGIN(Workspace_ModuleStageExplainsReuseDecision)
     SWC_RESULT(CompilerTestFile::writeText(modules / "provider" / "src" / "answer.swg", "#global public\nfunc answer()->s32\n{\n    return helper()\n}\n\nfunc other()->s32 => 1\n"));
     SWC_RESULT(build("public API edit", {"answer.swg' changed,", "module ok: consumer, imported API '"}));
 
-    const fs::path consumerOutput = directory.path() / ".output" / "consumer";
-    fs::path       executable;
+    const fs::path  consumerOutput = directory.path() / ".output" / "consumer";
+    fs::path        executable;
     std::error_code ec;
     for (fs::recursive_directory_iterator it(consumerOutput, ec), end; it != end && !ec; it.increment(ec))
     {

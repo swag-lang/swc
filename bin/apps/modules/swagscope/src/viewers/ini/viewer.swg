@@ -77,7 +77,7 @@ impl Panel
     func create(host: Viewer.Host, reveal: func||(u64, u64), dialect: Dialect = .Ini)->*Panel
     {
         registerTexts(host.application())
-        let outline = DocumentOutline.create(host)
+        let outline     = DocumentOutline.create(host)
         with let result = Wnd.create!{Panel}(outline, "scope.ini.structure")
         {
             .outline  = outline
@@ -110,7 +110,12 @@ impl Panel
                 panel.load.start(func|panel|()->Document fail => try Document.load(panel.fileName, panel.identity, panel.dialect), panel)
             }
         }
-        outline.sigSelected += func|panel = result|(_, offset) { panel.selectKey(offset) }
+
+        outline.sigSelected += func|panel = result|(_, offset)
+        {
+            panel.selectKey(offset)
+        }
+
         return result
     }
 
@@ -123,23 +128,41 @@ impl Panel
             return
         }
 
-        let hasKey = .document.isKey(.selected)
+        let hasKey     = .document.isKey(.selected)
         let properties = .dialect == .Properties
         entries.add(properties ? texts().ui_PropCopyKey : texts().ui_CopyKey,
                     .Copy,
-                    func|panel = me|() { if panel.verifySource() { Clipboard.setString(panel.document.name(panel.selected)) } },
+                    func|panel = me|()
+                    {
+                        if panel.verifySource()
+                        {
+                            Clipboard.setString(panel.document.name(panel.selected))
+                        }
+                    },
                     disabled: not hasKey,
                     bindId: properties ? "scope.properties.copyKey" : "scope.ini.copyKey")
         entries.add(properties ? texts().ui_PropCopyValue : texts().ui_CopyValue,
                     .Copy,
-                    func|panel = me|() { if panel.verifySource() { Clipboard.setString(panel.document.value(panel.selected)) } },
+                    func|panel = me|()
+                    {
+                        if panel.verifySource()
+                        {
+                            Clipboard.setString(panel.document.value(panel.selected))
+                        }
+                    },
                     disabled: not hasKey,
                     bindId: properties ? "scope.properties.copyValue" : "scope.ini.copyValue")
         if properties
         {
             entries.add(texts().ui_PropCopySource,
                         .Copy,
-                        func|panel = me|() { if panel.verifySource() { Clipboard.setString(panel.document.sourceValue(panel.selected)) } },
+                        func|panel = me|()
+                        {
+                            if panel.verifySource()
+                            {
+                                Clipboard.setString(panel.document.sourceValue(panel.selected))
+                            }
+                        },
                         disabled: not hasKey,
                         bindId: "scope.properties.copySourceValue")
         }
@@ -189,11 +212,13 @@ impl Panel
 
         if .dialect == .Properties
         {
-            let value = .document.value(.selected)
+            let value  = .document.value(.selected)
             let source = .document.sourceValue(.selected)
-            var label = Format.toString("%\n%\n%\n%",
-                                        texts().ui_PropKey, previewText(.document.name(.selected)),
-                                        texts().ui_PropValue, value.count ? previewText(value) : String.from(texts().ui_EmptyValue))
+            var label  = Format.toString("%\n%\n%\n%",
+                                         texts().ui_PropKey,
+                                         previewText(.document.name(.selected)),
+                                         texts().ui_PropValue,
+                                         value.count ? previewText(value) : String.from(texts().ui_EmptyValue))
             if value != source
             {
                 label += Format.toString("\n%\n%", texts().ui_PropSource, previewText(source))
@@ -206,13 +231,15 @@ impl Panel
 
         let entry   = ref .document.entries[.selected]
         let section = entry.section == Swag.U64.Max ? .selected : entry.section
-        var label = Format.toString("%\n%", texts().ui_Section, previewText(.document.name(section)))
+        var label   = Format.toString("%\n%", texts().ui_Section, previewText(.document.name(section)))
         if entry.section != Swag.U64.Max
         {
             let value = .document.value(.selected)
             label += Format.toString("\n%\n%\n%\n%",
-                                     texts().ui_Key, previewText(.document.name(.selected)),
-                                     texts().ui_Value, value.count ? previewText(value) : String.from(texts().ui_EmptyValue))
+                                     texts().ui_Key,
+                                     previewText(.document.name(.selected)),
+                                     texts().ui_Value,
+                                     value.count ? previewText(value) : String.from(texts().ui_EmptyValue))
         }
 
         .detail.setText(label)

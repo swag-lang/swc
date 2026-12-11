@@ -4,7 +4,7 @@
 using Core, Gui
 
 private const RollNode = Accessibility.NodeId{.Grid, 0}
-private const NoteSnapshotLimit = 256_u64
+private const NoteSnapshotLimit   = 256_u64
 private const NoteNavigationLimit = 4096_u64
 
 impl RollView
@@ -127,7 +127,10 @@ impl RollView
             }
 
             let distance = (cast(s32, note.key) - selected.key) * direction
-            if distance <= 0 or distance > pitch or bounds.right() <= viewport.x or not .noteOnTrack(note)
+            if distance <= 0 or
+               distance > pitch or
+               bounds.right() <= viewport.x or
+               not .noteOnTrack(note)
             {
                 continue
             }
@@ -157,13 +160,16 @@ private impl RollView
 
     mtd accessibleNote(index: u64, bounds: Math.Rectangle)->Accessibility.Node
     {
-        let note = ref .document.notes[index]
-        let drum = note.isHit() ? percussionName(note.key) : ""
-        let track = .document.tracks[note.track].name.toString()
+        let note      = ref .document.notes[index]
+        let drum      = note.isHit() ? percussionName(note.key) : ""
+        let track     = .document.tracks[note.track].name.toString()
         let trackName = track.count ? String.from(track) : Format.toString(texts().ui_TrackName, note.track + 1)
-        var result = Accessibility.Node{id: {.Cell, index}, parent: RollNode, name: drum.count ? String.from(drum) : .pitchLabel(note.key),
-                                        value: Format.toString(texts().ui_NoteDetails, trackName, note.startTick,
-                                                               note.isHit() ? 0 : note.endTick - note.startTick, note.velocity)}
+        var result    = Accessibility.Node{id: {.Cell, index}, parent: RollNode, name: drum.count ? String.from(drum) : .pitchLabel(note.key),
+                                           value: Format.toString(texts().ui_NoteDetails,
+                                                                  trackName,
+                                                                  note.startTick,
+                                                                  note.isHit() ? 0 : note.endTick - note.startTick,
+                                                                  note.velocity)}
         if bounds.isEmpty()
         {
             result.state |= .Offscreen
@@ -245,7 +251,11 @@ impl Accessibility.ISource for RollView
 
     mtd impl perform(id: Accessibility.NodeId, action: Accessibility.Action)->bool
     {
-        if .isPendingDestroy or not .isVisible() or not .isEnabled() or .showsTrackLanes() or action != .Focus
+        if .isPendingDestroy or
+           not .isVisible() or
+           not .isEnabled() or
+           .showsTrackLanes() or
+           action != .Focus
         {
             return false
         }

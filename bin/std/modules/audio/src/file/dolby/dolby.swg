@@ -48,7 +48,9 @@ private func matchesFileHeader(bytes: [..] const u8,
     }
 
     let next = catch readFrame(remaining) { return false }
-    return next.sampleRate == first.sampleRate and next.channels == first.channels and next.speakerMask == first.speakerMask
+    return next.sampleRate == first.sampleRate and
+           next.channels == first.channels and
+           next.speakerMask == first.speakerMask
 }
 
 // Opens a native AC-3 or E-AC-3 elementary stream as a streamed packet sound.

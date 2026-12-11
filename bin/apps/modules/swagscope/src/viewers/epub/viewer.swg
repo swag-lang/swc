@@ -863,7 +863,7 @@ private impl Panel
             return .regexSearch.poll(ref .book, matches, me)
         }
 
-        let index  = parsed.chapterOnly ? .chapter : deref progress
+        let index = parsed.chapterOnly ? .chapter : deref progress
         if not parsed.text.count or index >= count
         {
             deref progress = count

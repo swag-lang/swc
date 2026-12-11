@@ -631,13 +631,13 @@ impl Decoder
                 var compressedFormat: CompressedTextureFormat
                 switch #complete blocks
                 {
-                case .None, .BC6HUnsigned, .BC6HSigned: unreachable
-                case .BC1:  compressedFormat = .BC1
-                case .BC2:  compressedFormat = .BC2
-                case .BC3:  compressedFormat = .BC3
-                case .BC4:  compressedFormat = .BC4
-                case .BC5:  compressedFormat = .BC5
-                case .BC7:  compressedFormat = .BC7
+                case .None, .BC6HUnsigned, .BC6HSigned, .UASTC: unreachable
+                case .BC1: compressedFormat = .BC1
+                case .BC2: compressedFormat = .BC2
+                case .BC3: compressedFormat = .BC3
+                case .BC4: compressedFormat = .BC4
+                case .BC5: compressedFormat = .BC5
+                case .BC7: compressedFormat = .BC7
                 }
 
                 try (deref compressedTarget).initialize(compressedFormat,

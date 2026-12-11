@@ -3,13 +3,13 @@
 
 using Core
 
-private const ByteLimit    = 1024 * 1024_u64
-private const ElementLimit = 8 * 1024_u64
+private const ByteLimit      = 1024 * 1024_u64
+private const ElementLimit   = 8 * 1024_u64
 private const AttributeLimit = 8 * 1024_u64
-private const DepthLimit   = 64_u64
-private const BindingLimit = 256_u64
-private const XmlUri       = "http://www.w3.org/XML/1998/namespace"
-private const XmlnsUri     = "http://www.w3.org/2000/xmlns/"
+private const DepthLimit     = 64_u64
+private const BindingLimit   = 256_u64
+private const XmlUri         = "http://www.w3.org/XML/1998/namespace"
+private const XmlnsUri       = "http://www.w3.org/2000/xmlns/"
 
 struct Element
 {
@@ -246,7 +246,7 @@ impl Document
                 element.firstAttribute = .attributes.count
                 try .readAttributes(ref bindings, ref token, index, bom)
                 element.attributeCount = .attributes.count - element.firstAttribute
-                let key   = Format.toString("%:%:%", element.parent, element.namespaceIndex, local)
+                let key = Format.toString("%:%:%", element.parent, element.namespaceIndex, local)
                 if let group = siblings.tryFind(key)
                 {
                     .elements[group.value.first].position = 1
@@ -373,8 +373,9 @@ impl Document
             }
 
             let {prefix, local} = try qualifiedName(item.name)
+
             // A default namespace applies to elements. Unprefixed attributes have no namespace.
-            let ns = prefix.count ? try namespaceOf(bindings, prefix) : 0_u64
+            let ns  = prefix.count ? try namespaceOf(bindings, prefix) : 0_u64
             let key = Format.toString("%:%", ns, local)
             if names.contains(key)
             {

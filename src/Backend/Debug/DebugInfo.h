@@ -54,12 +54,12 @@ using DebugInfoPdbLocal = DebugPdbLocal;
 // Per-function lowered type/frame data, parallel to DebugInfoObjectRequest::functions.
 struct DebugInfoPdbFunction
 {
-    uint32_t                       procTypeIndex = 0; // TPI LF_PROCEDURE index (0 = T_NOTYPE)
-    uint16_t                       frameReg      = 0;
-    uint32_t                       frameFlags    = 0;
+    uint32_t                        procTypeIndex = 0; // TPI LF_PROCEDURE index (0 = T_NOTYPE)
+    uint16_t                        frameReg      = 0;
+    uint32_t                        frameFlags    = 0;
     std::vector<CodeViewLineBlock>  lineBlocks;
     std::vector<CodeViewInlineSite> inlineSites;
-    std::vector<DebugInfoPdbLocal> locals;
+    std::vector<DebugInfoPdbLocal>  locals;
 };
 
 struct DebugInfoPdbUdt

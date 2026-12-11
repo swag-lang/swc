@@ -78,13 +78,13 @@ enum PictureBoundary
                     decoder.sliceParams.add(Hevc.SliceDeblock{false, true, 0, 0})
                     decoder.sliceParams.add(Hevc.SliceDeblock{false, boundary == .SliceAllowed, 0, 0})
 
-                    let x     = vertical ? 32_s32 : 12_s32
-                    let y     = vertical ? 12_s32 : 32_s32
-                    let xP    = vertical ? x - 1 : x
-                    let yP    = vertical ? y : y - 1
-                    let ctbQ  = decoder.ctbAddressRs(x, y)
-                    let q     = decoder.blockIndex(x, y)
-                    let p     = decoder.blockIndex(xP, yP)
+                    let x    = vertical ? 32_s32 : 12_s32
+                    let y    = vertical ? 12_s32 : 32_s32
+                    let xP   = vertical ? x - 1 : x
+                    let yP   = vertical ? y : y - 1
+                    let ctbQ = decoder.ctbAddressRs(x, y)
+                    let q    = decoder.blockIndex(x, y)
+                    let p    = decoder.blockIndex(xP, yP)
                     if pps.tilesEnabled
                     {
                         decoder.tileId[decoder.ctbRsToTs[ctbQ]] = 1
@@ -101,16 +101,18 @@ enum PictureBoundary
                     decoder.qpY[q]       = 40
                     switch cause
                     {
-                        case .Intra:
-                            decoder.predMode[p] = Hevc.ModeIntra
-                        case .Residual:
-                            decoder.cbfLuma[p] = 1
-                        case .DifferentMotion, .CloseMotion:
-                            decoder.motion[p].predFlags = 1
-                            decoder.motion[q].predFlags = 1
-                            decoder.motion[p].refIdx    = [0, 0]
-                            decoder.motion[q].refIdx    = [0, 0]
-                            decoder.motion[p].mv[0, 0]  = cause == .DifferentMotion ? 4 : 3
+                    case .Intra:
+                        decoder.predMode[p] = Hevc.ModeIntra
+
+                    case .Residual:
+                        decoder.cbfLuma[p] = 1
+
+                    case .DifferentMotion, .CloseMotion:
+                        decoder.motion[p].predFlags = 1
+                        decoder.motion[q].predFlags = 1
+                        decoder.motion[p].refIdx    = [0, 0]
+                        decoder.motion[q].refIdx    = [0, 0]
+                        decoder.motion[p].mv[0, 0]  = cause == .DifferentMotion ? 4 : 3
                     }
 
                     decoder.deblockPicture()

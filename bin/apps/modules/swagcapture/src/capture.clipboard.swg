@@ -45,14 +45,14 @@ impl MainWnd
             return
         }
 
-        let source = capture.mediaFile()
+        let source    = capture.mediaFile()
         let temporary = not capture.canCopyOriginalVideo()
-        var path = String.from(source)
+        var path      = String.from(source)
         if temporary
         {
             // The file clipboard needs a path that survives until paste. Keep the payload on
             // the same protected mount and retire it when the clipboard is replaced.
-            let ext = capture.media == .Video ? ".mp4" : ".gif"
+            let ext  = capture.media == .Video ? ".mp4" : ".gif"
             let name = Format.toString(".swag-clipboard-%%", Guid128.random(), ext)
             path = Path.combine(Path.directoryName(source), name)
         }
@@ -94,9 +94,9 @@ impl MainWnd
             return
         }
 
-        let paths = Clipboard.getFiles()
+        let paths   = Clipboard.getFiles()
         let current = paths.count == 1 and Path.equals(paths[0], .privateClipboardPath)
-        let policy = File.MountPrivacy.query(.privateClipboardSource)
+        let policy  = File.MountPrivacy.query(.privateClipboardSource)
         let mounted = policy.channel == .privateClipboardPolicy.channel and policy.instance == .privateClipboardPolicy.instance
         if current and mounted and not closing
         {
@@ -119,8 +119,8 @@ impl MainWnd
 
         .privateClipboardPath.clear()
         .privateClipboardSource.clear()
-        .privateClipboardPolicy = {}
-        .privateClipboardVersion = {}
+        .privateClipboardPolicy    = {}
+        .privateClipboardVersion   = {}
         .privateClipboardTemporary = false
     }
 }

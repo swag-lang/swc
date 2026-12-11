@@ -5,28 +5,331 @@ using Core, Core.Math
 // A texture index that names no texture.
 const NoTexture = Swag.U32.Max
 
-// Describes how a surface reflects light, after the glTF metallic-roughness model.
+// How the alpha of a material's base color covers what lies behind it.
+enum AlphaMode
+{
+    Opaque     // Alpha is ignored and the surface is fully opaque.
+    Mask       // The surface is opaque where alpha reaches the cutoff and absent elsewhere.
+    Blend      // Alpha blends the surface over what lies behind it.
+}
+
+// Names one texture input of a [[Prism.Material]], an index in [[Prism.Material.textures]].
 //
-// Factors are linear. A texture index refers to [[Prism.Scene.images]] and every texture is read
-// with the first texture coordinate set. Color textures (base color, emissive) hold sRGB values;
-// the others hold linear data. A texture value multiplies its factor, except for the normal and
-// occlusion textures, which `normalScale` and `occlusionStrength` weaken.
+// Each slot reads fixed channels of its texture, as the glTF specification and its material
+// extensions define them. Color slots hold sRGB values; every other slot holds linear data.
+enum TextureSlot: u32
+{
+    BaseColor                    // sRGB base color in RGB, opacity in A.
+    MetallicRoughness            // Roughness in G, metalness in B.
+    Normal                       // Tangent-space normal in RGB.
+    Occlusion                    // Ambient occlusion in R.
+    Emissive                     // sRGB emitted color in RGB.
+    Clearcoat                    // Clearcoat intensity in R.
+    ClearcoatRoughness           // Clearcoat roughness in G.
+    ClearcoatNormal              // Tangent-space clearcoat normal in RGB.
+    SheenColor                   // sRGB sheen color in RGB.
+    SheenRoughness               // Sheen roughness in A.
+    Transmission                 // Transmission factor in R.
+    Thickness                    // Volume thickness in G.
+    Specular                     // Specular strength in A.
+    SpecularColor                // sRGB specular color in RGB.
+    Iridescence                  // Iridescence intensity in R.
+    IridescenceThickness         // Thin-film thickness in G, between the minimum and maximum.
+    Anisotropy                   // Anisotropy direction in RG, strength in B.
+    DiffuseTransmission          // Diffuse transmission factor in A.
+    DiffuseTransmissionColor     // sRGB diffuse transmission color in RGB.
+}
+
+// Number of values of [[Prism.TextureSlot]], the length of [[Prism.Material.textures]].
+const TextureSlotCount = 19_u32
+
+// Shading features beyond the metallic-roughness core that change a [[Prism.Material]]'s look.
+//
+// [[Prism.Material.features]] derives them from the parameters, so a renderer can select a
+// shader permutation and size a GPU material record from them alone.
+#[Swag.EnumFlags]
+enum MaterialFeatures: u32
+{
+    None                = 0
+    Unlit               = 1 << 0      // Shading is replaced by the base color.
+    Ior                 = 1 << 1      // The index of refraction differs from 1.5.
+    Specular            = 1 << 2      // The dielectric specular layer differs from its default.
+    Clearcoat           = 1 << 3      // A clear coating layer covers the surface.
+    Sheen               = 1 << 4      // A sheen layer, as on cloth, covers the surface.
+    Transmission        = 1 << 5      // Light passes through the surface.
+    Volume              = 1 << 6      // The surface bounds a volume that refracts and absorbs light.
+    Iridescence         = 1 << 7      // A thin film makes colors change with the view angle.
+    Anisotropy          = 1 << 8      // Highlights stretch along a direction of the surface.
+    Dispersion          = 1 << 9      // Refraction splits light by wavelength.
+    DiffuseTransmission = 1 << 10     // Diffuse light scatters through a thin surface.
+    TextureTransform    = 1 << 11     // At least one texture reads transformed coordinates.
+}
+
+// Maps texture coordinates before a texture is read, after the glTF `KHR_texture_transform`
+// extension.
+//
+// A coordinate is scaled, then rotated, then offset. The default transform changes nothing.
+struct TextureTransform
+{
+    public
+    {
+        offset:   Vector2     // Offset added last, in texture units.
+        rotation: Angle       // Counter-clockwise rotation in texture space.
+        scale:    Vector2 = {1, 1}     // Scale applied first.
+    }
+}
+
+impl TextureTransform
+{
+    // Reports whether the transform leaves every coordinate unchanged.
+    mtd const isIdentity()->bool
+    {
+        return .offset.x == 0 and
+               .offset.y == 0 and
+               .rotation.radians == 0 and
+               .scale.x == 1 and
+               .scale.y == 1
+    }
+
+    // Returns `texCoord` once transformed.
+    mtd const apply(texCoord: Vector2)->Vector2
+    {
+        let scaled = Vector2{texCoord.x * .scale.x, texCoord.y * .scale.y}
+        let cosine = .rotation.cos()
+        let sine   = .rotation.sin()
+        return {cosine * scaled.x + sine * scaled.y + .offset.x,
+                cosine * scaled.y - sine * scaled.x + .offset.y}
+    }
+}
+
+// Refers a material to a texture, with the coordinates it reads.
+struct TextureRef
+{
+    public
+    {
+        texture:   u32 = NoTexture      // Index in [[Prism.Scene.textures]], or `NoTexture`.
+        texCoord:  u32     // Texture coordinate set read, an index in [[Prism.Primitive.texCoordSets]].
+        transform: TextureTransform     // Mapping applied to the coordinates before the read.
+    }
+}
+
+impl TextureRef
+{
+    // Reports whether the reference names a texture.
+    mtd const isPresent()->bool => .texture != NoTexture
+}
+
+// Parameters of the specular layer of a dielectric, after `KHR_materials_specular`.
+struct SpecularParameters
+{
+    public
+    {
+        factor: f32     = 1             // Strength of the specular reflection.
+        color:  Vector3 = {1, 1, 1}     // Linear color of the reflection at normal incidence.
+    }
+}
+
+// Parameters of a clear coating layer, after `KHR_materials_clearcoat`.
+struct ClearcoatParameters
+{
+    public
+    {
+        factor:      f32         // Intensity of the layer, 0 for none.
+        roughness:   f32         // Perceptual roughness of the layer.
+        normalScale: f32 = 1     // Scale of the X and Y components of the layer's normal texture.
+    }
+}
+
+// Parameters of a sheen layer, as on cloth, after `KHR_materials_sheen`.
+struct SheenParameters
+{
+    public
+    {
+        color:     Vector3     // Linear sheen color, black for none.
+        roughness: f32         // Perceptual roughness of the sheen.
+    }
+}
+
+// Parameters of the volume a surface bounds, after `KHR_materials_volume`.
+struct VolumeParameters
+{
+    public
+    {
+        thickness:           f32     // Thickness in the node's units, 0 for a thin wall.
+        attenuationDistance: f32     = Swag.F32.Inf     // Distance light travels before its color becomes `attenuationColor`.
+        attenuationColor:    Vector3 = {1, 1, 1}        // Linear color that white light takes after `attenuationDistance`.
+    }
+}
+
+// Parameters of a thin film over the surface, after `KHR_materials_iridescence`.
+struct IridescenceParameters
+{
+    public
+    {
+        factor:           f32           // Intensity of the film, 0 for none.
+        ior:              f32 = 1.3     // Index of refraction of the film.
+        thicknessMinimum: f32 = 100     // Film thickness in nanometers where the thickness texture reads 0.
+        thicknessMaximum: f32 = 400     // Film thickness in nanometers where the thickness texture reads 1, and without texture.
+    }
+}
+
+// Parameters of anisotropic highlights, after `KHR_materials_anisotropy`.
+struct AnisotropyParameters
+{
+    public
+    {
+        strength: f32       // Strength, from 0 (isotropic) to 1.
+        rotation: Angle     // Counter-clockwise rotation of the direction from the tangent.
+    }
+}
+
+// Parameters of light scattering through a thin surface, after
+// `KHR_materials_diffuse_transmission`.
+struct DiffuseTransmissionParameters
+{
+    public
+    {
+        factor: f32     // Share of diffuse light transmitted, 0 for none.
+        color:  Vector3 = {1, 1, 1}     // Linear color of the transmitted light.
+    }
+}
+
+// Describes how a surface reflects and transmits light, after the glTF metallic-roughness model
+// and its ratified material extensions.
+//
+// Factors are linear. Every texture input is a [[Prism.TextureRef]] in `textures`, indexed by
+// [[Prism.TextureSlot]], so a renderer binds textures by walking one table. A texture value
+// multiplies its factor, except for the normal and occlusion textures, which `normalScale` and
+// `occlusionStrength` weaken. Every extension's parameters default to values that leave the
+// metallic-roughness look unchanged, and [[Prism.Material.features]] reports the ones that do not.
+//
+// The layout is the one a renderer packs into GPU material records: a fixed table of texture
+// references, then one small parameter block per feature. A new extension adds a block, a
+// feature and slots, never a field per texture.
 struct Material
 {
     public
     {
-        name:                     String                       // Name given by the source file, possibly empty.
-        baseColor:                Vector4 = {1, 1, 1, 1}       // Linear base color and opacity.
-        baseColorTexture:         u32 = NoTexture              // sRGB base color image, or `NoTexture`.
-        metallic:                 f32 = 1                      // Metalness, from 0 (dielectric) to 1 (metal).
-        roughness:                f32 = 1                      // Perceptual roughness, from 0 (mirror) to 1.
-        metallicRoughnessTexture: u32 = NoTexture              // Linear image with roughness in green and metalness in blue, or `NoTexture`.
-        normalTexture:            u32 = NoTexture              // Linear tangent-space normal image, or `NoTexture`.
-        normalScale:              f32 = 1                      // Scale of the X and Y components of the sampled normals.
-        occlusionTexture:         u32 = NoTexture              // Linear image with ambient occlusion in red, or `NoTexture`.
-        occlusionStrength:        f32 = 1                      // Share of the occlusion applied, from 0 (none) to 1 (all).
-        emissive:                 Vector3                      // Linear emitted color.
-        emissiveTexture:          u32 = NoTexture              // sRGB emitted color image, or `NoTexture`.
-        doubleSided:              bool                         // Whether back faces are drawn too.
+        name:                String                            // Name given by the source file, possibly empty.
+        textures:            [TextureSlotCount] TextureRef     // Texture inputs, indexed by [[Prism.TextureSlot]].
+        baseColor:           Vector4   = {1, 1, 1, 1}          // Linear base color and opacity.
+        metallic:            f32       = 1                     // Metalness, from 0 (dielectric) to 1 (metal).
+        roughness:           f32       = 1                     // Perceptual roughness, from 0 (mirror) to 1.
+        normalScale:         f32       = 1                     // Scale of the X and Y components of the sampled normals.
+        occlusionStrength:   f32       = 1                     // Share of the occlusion applied, from 0 (none) to 1 (all).
+        emissive:            Vector3                           // Linear emitted color.
+        emissiveStrength:    f32       = 1                     // Multiplier of the emitted color, which may exceed 1.
+        alphaMode:           AlphaMode = .Opaque               // How the base color's alpha covers the background.
+        alphaCutoff:         f32       = 0.5                   // Smallest alpha drawn when `alphaMode` is `Mask`.
+        doubleSided:         bool                              // Whether back faces are drawn too.
+        unlit:               bool                              // Whether shading is replaced by the base color.
+        ior:                 f32       = 1.5                   // Index of refraction of the dielectric part.
+        specular:            SpecularParameters                // Dielectric specular layer.
+        clearcoat:           ClearcoatParameters               // Clear coating layer.
+        sheen:               SheenParameters                   // Sheen layer.
+        transmission:        f32                               // Share of light transmitted through the surface, 0 for none.
+        volume:              VolumeParameters                  // Volume bounded by the surface.
+        iridescence:         IridescenceParameters             // Thin film over the surface.
+        anisotropy:          AnisotropyParameters              // Anisotropic highlights.
+        dispersion:          f32                               // Abbe-number based dispersion, 0 for none.
+        diffuseTransmission: DiffuseTransmissionParameters     // Diffuse transmission through a thin surface.
+    }
+}
+
+impl Material
+{
+    // Returns the texture reference of `slot`.
+    mtd const texture(slot: TextureSlot)->TextureRef => .textures[cast(u32, slot)]
+
+    // Makes `slot` read `reference`.
+    mtd setTexture(slot: TextureSlot, reference: TextureRef)
+    {
+        .textures[cast(u32, slot)] = reference
+    }
+
+    // Returns one bit per [[Prism.TextureSlot]] that names a texture, bit `n` for slot `n`.
+    mtd const textureMask()->u32
+    {
+        var result: u32
+        for reference, slot in .textures where reference.isPresent()
+        {
+            result |= 1 << cast(u32, slot)
+        }
+
+        return result
+    }
+
+    // Returns the features whose parameters change the material's look.
+    //
+    // A layer whose intensity is zero is absent whatever its texture holds, since every texture
+    // multiplies its factor. A volume needs a thickness, and dispersion needs a volume.
+    mtd const features()->MaterialFeatures
+    {
+        var result: #returntype
+        if .unlit
+        {
+            result |= .Unlit
+        }
+
+        if .ior != 1.5
+        {
+            result |= .Ior
+        }
+
+        if .specular.factor != 1 or
+           .specular.color != Vector3{1, 1, 1} or
+           .texture(.Specular).isPresent() or
+           .texture(.SpecularColor).isPresent()
+        {
+            result |= .Specular
+        }
+
+        if .clearcoat.factor > 0
+        {
+            result |= .Clearcoat
+        }
+
+        if .sheen.color != Vector3{0, 0, 0}
+        {
+            result |= .Sheen
+        }
+
+        if .transmission > 0
+        {
+            result |= .Transmission
+        }
+
+        if .volume.thickness > 0
+        {
+            result |= .Volume
+        }
+
+        if .iridescence.factor > 0
+        {
+            result |= .Iridescence
+        }
+
+        if .anisotropy.strength > 0
+        {
+            result |= .Anisotropy
+        }
+
+        if .dispersion > 0 and .volume.thickness > 0
+        {
+            result |= .Dispersion
+        }
+
+        if .diffuseTransmission.factor > 0
+        {
+            result |= .DiffuseTransmission
+        }
+
+        for reference in .textures where reference.isPresent() and not reference.transform.isIdentity()
+        {
+            result |= .TextureTransform
+            break
+        }
+
+        return result
     }
 }

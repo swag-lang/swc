@@ -90,7 +90,7 @@ func initEquationList(initialCapacity: u32)->EquationList
 {
     var result: EquationList
     result.capacity = initialCapacity
-    result.data     = cast(maybe [*] Equation, test-alloc(cast(u64, initialCapacity) * cast(u64, #sizeof(Equation))))
+    result.data     = cast(maybe [*] Equation, testAlloc(cast(u64, initialCapacity) * cast(u64, #sizeof(Equation))))
     Swag.assert(result.data != null)
     return result
 }

@@ -23,9 +23,9 @@ func postPicturePreview(host: *Testing.HeadlessHost, view: *Picture.Panel, width
     completeQueuedViewerFile(ref host, window)
 
     Swag.require(window.currentView is Picture.Panel)
-    let view = assume cast(*Picture.Panel, window.currentView)
-    let session = ref window.instances[window.activeChoiceIndex]
-    let read = unwrap session.readLoadingProgress
+    let view     = assume cast(*Picture.Panel, window.currentView)
+    let session  = ref window.instances[window.activeChoiceIndex]
+    let read     = unwrap session.readLoadingProgress
     let progress = read()
     Swag.require(progress.phase == .DecodingImage and progress.percent == -1)
     Swag.require(view.imageView.hasPicture() and not window.loadingOverlay.isLocallyVisible())
@@ -47,9 +47,9 @@ func postPicturePreview(host: *Testing.HeadlessHost, view: *Picture.Panel, width
     window.openFile(scopeTestFixturePath("heif/heif-j2k.heif"), remember: false)
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView is Picture.Panel)
-    let view = assume cast(*Picture.Panel, window.currentView)
+    let view    = assume cast(*Picture.Panel, window.currentView)
     let session = ref window.instances[window.activeChoiceIndex]
-    let read = unwrap session.readLoadingProgress
+    let read    = unwrap session.readLoadingProgress
     Swag.require(read().phase == .DecodingImage and read().percent == -1)
 
     var entered = Sync.Event.create()
@@ -67,7 +67,8 @@ func postPicturePreview(host: *Testing.HeadlessHost, view: *Picture.Panel, width
         }
 
         return {}
-    }, view)
+    },
+                    view)
     defer release.signal()
     Swag.require(expect entered.waitFor(5_s))
 

@@ -210,9 +210,9 @@ namespace
         {
             const TypeInfo& targetType = SemaHelpers::aliasEnumType(sema, targetLeftView);
             const TypeRef   laneRef    = targetType.isSimd() ? targetType.payloadSimdLaneTypeRef() : TypeRef::invalid();
-            const bool words  = laneRef == sema.typeMgr().typeU16() || laneRef == sema.typeMgr().typeS16();
-            const bool dwords = laneRef == sema.typeMgr().typeU32() || laneRef == sema.typeMgr().typeS32();
-            const bool qwords = laneRef == sema.typeMgr().typeU64() || laneRef == sema.typeMgr().typeS64();
+            const bool      words      = laneRef == sema.typeMgr().typeU16() || laneRef == sema.typeMgr().typeS16();
+            const bool      dwords     = laneRef == sema.typeMgr().typeU32() || laneRef == sema.typeMgr().typeS32();
+            const bool      qwords     = laneRef == sema.typeMgr().typeU64() || laneRef == sema.typeMgr().typeS64();
             if ((words || dwords || qwords) && !SemaHelpers::aliasType(sema, rightView).isSimd())
             {
                 // A multi-assignment keeps the original scalar for its other targets.

@@ -433,9 +433,7 @@ private impl Panel
         if entry.isDebian
         {
             let labels = texts()
-            .showPreviewStatus(Format.toString("%  %\n%  [%, %)\n%", labels.ui_DebianVersion,
-                                               .archive.debianVersion, labels.ui_SourceRange, entry.dataOffset,
-                                               entry.dataOffset + entry.uncompressedSize, labels.ui_DebianReadOnly))
+            .showPreviewStatus(Format.toString("%  %\n%  [%, %)\n%", labels.ui_DebianVersion, .archive.debianVersion, labels.ui_SourceRange, entry.dataOffset, entry.dataOffset + entry.uncompressedSize, labels.ui_DebianReadOnly))
             return
         }
 

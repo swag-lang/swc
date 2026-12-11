@@ -34,7 +34,7 @@ func appendF32(bytes: *Array!{u8}, value: f32)
 // | 112 to 160 | The positions again, interleaved with one float of padding |
 func accessorBuffer()->Array!{u8}
 {
-    var result: #returntype
+    var result:  #returntype
     let corners: [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
     for corner in corners
     {
@@ -131,14 +131,14 @@ func importedPrimitive(primitive: string)->Primitive
     let primitive = importedPrimitive(#raw """{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 4}""")
     requireVector(primitive.positions[1], {1, 0, 0})
     requireVector(primitive.normals[2], {0, 0, 1})
-    Swag.require(primitive.texCoords[1].isEqualEpsilon({1, 0}, Tolerance))
-    Swag.require(primitive.texCoords[2].isEqualEpsilon({0, 1}, Tolerance))
+    Swag.require(primitive.texCoords()[1].isEqualEpsilon({1, 0}, Tolerance))
+    Swag.require(primitive.texCoords()[2].isEqualEpsilon({0, 1}, Tolerance))
     Swag.require(primitive.indices.count == 3 and primitive.indices[1] == 1 and primitive.indices[2] == 2)
     Swag.require(primitive.tangents.isEmpty())
 
     let wide = importedPrimitive(#raw """{"attributes": {"POSITION": 0, "TEXCOORD_0": 3}, "indices": 5}""")
-    Swag.require(wide.texCoords[1].isEqualEpsilon({1, 0}, Tolerance))
-    Swag.require(wide.texCoords[2].isEqualEpsilon({0, 1}, Tolerance))
+    Swag.require(wide.texCoords()[1].isEqualEpsilon({1, 0}, Tolerance))
+    Swag.require(wide.texCoords()[2].isEqualEpsilon({0, 1}, Tolerance))
     Swag.require(wide.indices[0] == 2 and wide.indices[2] == 0)
 }
 
@@ -152,6 +152,11 @@ func importedPrimitive(primitive: string)->Primitive
     let scene = expect Scene.decode(primitiveDocument(#raw """{"attributes": {"POSITION": 20}}"""), "")
     Swag.require(scene.meshes.count == 1 and scene.meshes[0].primitives.isEmpty())
     Swag.require(scene.triangleCount() == 0)
+
+    // An accessor without a buffer view holds zeros.
+    let zeros = importedPrimitive(#raw """{"attributes": {"POSITION": 14}}""")
+    Swag.require(zeros.positions.count == 3)
+    requireVector(zeros.positions[2], {0, 0, 0})
 }
 
 // Returns the failure of the accessor document whose only primitive is `primitive`.
@@ -162,7 +167,6 @@ func primitiveFailure(primitive: string)->String => decodeFailure(primitiveDocum
 {
     Swag.require(primitiveFailure(#raw """{"attributes": {"POSITION": 12}}""") == "glTF accessor 12 has the unknown type \"VEC5\"")
     Swag.require(primitiveFailure(#raw """{"attributes": {"POSITION": 13}}""") == "glTF accessor 13 has the unknown component type 5124")
-    Swag.require(primitiveFailure(#raw """{"attributes": {"POSITION": 14}}""") == "glTF accessor 14 has no buffer view, which is not supported")
     Swag.require(primitiveFailure(#raw """{"attributes": {"POSITION": 15}}""") == "glTF accessor 15 refers to missing buffer view 9")
     Swag.require(primitiveFailure(#raw """{"attributes": {"POSITION": 16}}""") ==
                  "glTF accessor 16 has elements larger than the byte stride of buffer view 2")
@@ -174,14 +178,14 @@ func primitiveFailure(primitive: string)->String => decodeFailure(primitiveDocum
     Swag.require(primitiveFailure(#raw """{"attributes": {"NORMAL": 1}}""") == "glTF mesh 0 primitive 0 has no POSITION attribute")
     Swag.require(primitiveFailure(#raw """{"attributes": {"POSITION": 17}}""") == "glTF accessor 17 holds POSITION values that are not float VEC3")
     Swag.require(primitiveFailure(#raw """{"attributes": {"POSITION": 0, "NORMAL": 18}}""") == "glTF accessor 18 holds NORMAL values that are not float VEC3")
-    Swag.require(primitiveFailure(#raw """{"attributes": {"POSITION": 0, "NORMAL": 8}}""") == "glTF mesh 0 primitive 0 has 2 normals for 3 positions")
-    Swag.require(primitiveFailure(#raw """{"attributes": {"POSITION": 0, "TANGENT": 19}}""") == "glTF mesh 0 primitive 0 has 2 tangents for 3 positions")
+    Swag.require(primitiveFailure(#raw """{"attributes": {"POSITION": 0, "NORMAL": 8}}""") == "glTF mesh 0 primitive 0 has 2 NORMAL values for 3 positions")
+    Swag.require(primitiveFailure(#raw """{"attributes": {"POSITION": 0, "TANGENT": 19}}""") == "glTF mesh 0 primitive 0 has 2 TANGENT values for 3 positions")
     Swag.require(primitiveFailure(#raw """{"attributes": {"POSITION": 0, "TEXCOORD_0": 8}}""") ==
                  "glTF accessor 8 holds TEXCOORD_0 values that are not float or normalized VEC2")
     Swag.require(primitiveFailure(#raw """{"attributes": {"POSITION": 0, "TEXCOORD_0": 9}}""") ==
                  "glTF accessor 9 holds TEXCOORD_0 values that are not float or normalized VEC2")
     Swag.require(primitiveFailure(#raw """{"attributes": {"POSITION": 0, "TEXCOORD_0": 18}}""") ==
-                 "glTF mesh 0 primitive 0 has 2 texture coordinates for 3 positions")
+                 "glTF mesh 0 primitive 0 has 2 TEXCOORD_0 values for 3 positions")
 }
 
 // Indices are unsigned integer scalars naming a vertex, three per triangle.

@@ -137,7 +137,7 @@ private func renderScaledBitmapGlyph(renderer: IRenderer, target: *RenderTarget,
     var renderer: RenderOgl
     renderer.setOffscreen()
     let gpu: IRenderer = ref renderer
-    var context = expect gpu.createContext(null, 1280, 800)
+    var context        = expect gpu.createContext(null, 1280, 800)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
@@ -156,8 +156,8 @@ private func renderScaledBitmapGlyph(renderer: IRenderer, target: *RenderTarget,
 
     var target = gpu.createRenderTarget(1280, 800)
     defer gpu.deleteRenderTarget(ref target)
-    let aligned = Math.Transform2{scale, 0, 0, scale, 615, 606}
-    let shifted = Math.Transform2{scale, 0, 0, scale, 615.5001, 605.5001}
+    let aligned  = Math.Transform2{scale, 0, 0, scale, 615, 606}
+    let shifted  = Math.Transform2{scale, 0, 0, scale, 615.5001, 605.5001}
     let expected = renderScaledBitmapGlyph(gpu, ref target, font, aligned, (shifted.tx - aligned.tx) / scale)
     let actual   = renderScaledBitmapGlyph(gpu, ref target, font, shifted, 0)
     Swag.require(expected.isValid() and actual.isValid())

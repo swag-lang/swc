@@ -498,10 +498,10 @@ impl Viewer.Host for ViewerPluginHost
 
     mtd impl setLifecycle(api: Viewer.LifecycleApi)
     {
-        .session.isLoading = api.isLoading
+        .session.isLoading           = api.isLoading
         .session.needsLoadingOverlay = api.needsLoadingOverlay
         .session.readLoadingProgress = api.readLoadingProgress
-        .session.retire    = api.retire
+        .session.retire              = api.retire
     }
 }
 

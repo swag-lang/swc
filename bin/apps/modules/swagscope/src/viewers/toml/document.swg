@@ -39,22 +39,25 @@ struct Document
 
 private struct PathRecord
 {
-    index:    u64 = Swag.U64.Max
-    fromKey:  bool
+    index:   u64 = Swag.U64.Max
+    fromKey: bool
 }
 
 private struct Parser
 {
-    source:    string
-    at:        u64
-    section:   u64 = Swag.U64.Max
-    paths:     HashTable!{String, PathRecord}
-    doc:       *Document
+    source:  string
+    at:      u64
+    section: u64 = Swag.U64.Max
+    paths:   HashTable!{String, PathRecord}
+    doc:     *Document
 }
 
-private func digit(value: u8)->bool => value >= '0' and value <= '9'
-private func bareKey(value: u8)->bool => digit(value) or value == '-' or value == '_' or
-                                        (value >= 'a' and value <= 'z') or (value >= 'A' and value <= 'Z')
+private func digit(value: u8)->bool   => value >= '0' and value <= '9'
+private func bareKey(value: u8)->bool => digit(value) or
+                                         value == '-' or
+                                         value == '_' or
+                                         (value >= 'a' and value <= 'z') or
+                                         (value >= 'A' and value <= 'Z')
 
 impl Document
 {
@@ -199,16 +202,22 @@ private impl Parser
     {
         let kind = .byte()
         .at += 1
-        if kind == '"' or kind == '\\' or kind == 'b' or kind == 't' or kind == 'n' or kind == 'f' or kind == 'r'
+        if kind == '"' or
+           kind == '\\' or
+           kind == 'b' or
+           kind == 't' or
+           kind == 'n' or
+           kind == 'f' or
+           kind == 'r'
         {
             return
         }
 
-        let count = kind == 'u' ? 4 : kind == 'U' ? 8 : 0
+        let count  = kind == 'u' ? 4 : kind == 'U' ? 8 : 0
         var scalar = 0_u32
         for count
         {
-            let ink = .byte()
+            let ink    = .byte()
             let nibble = digit(ink) ? ink - '0' : ink >= 'a' and ink <= 'f' ? ink - 'a' + 10 :
                          ink >= 'A' and ink <= 'F' ? ink - 'A' + 10 : 16
             if nibble >= 16
@@ -217,7 +226,7 @@ private impl Parser
             }
 
             scalar = (scalar << 4) | nibble
-            .at += 1
+            .at    += 1
         }
 
         if not count or scalar > 0x10FFFF or (scalar >= 0xD800 and scalar <= 0xDFFF)
@@ -292,7 +301,7 @@ private impl Parser
         while digit(.byte())
         {
             count += 1
-            .at += 1
+            .at   += 1
             if .consume('_') and not digit(.byte())
             {
                 fail Errors.InvalidFormatError{texts().ui_Unsupported}
@@ -341,9 +350,9 @@ private impl Parser
 
         if result == .Integer
         {
-            let spelling = .source[start until .at]
-            let negative = .source[start] == '-'
-            let limit    = cast(u64, Swag.S64.Max) + (negative ? 1 : 0)
+            let spelling  = .source[start until .at]
+            let negative  = .source[start] == '-'
+            let limit     = cast(u64, Swag.S64.Max) + (negative ? 1 : 0)
             var magnitude = 0_u64
             for ink in cast([..] const u8, spelling) where digit(ink)
             {
@@ -433,9 +442,9 @@ private impl Parser
         }
 
         // The index distinguishes a named table from implicit prefixes and assigned values.
-        let path = entry.path.toString()
-        let index = .doc.entries.count
-        let table = entry.kind == .Table
+        let path   = entry.path.toString()
+        let index  = .doc.entries.count
+        let table  = entry.kind == .Table
         var quoted = false
         for ink, offset in cast([..] const u8, path)
         {

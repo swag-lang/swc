@@ -28,7 +28,7 @@ func requireCube(scene: Scene)
     let primitive = ref mesh.primitives[0]
     Swag.require(primitive.positions.count == 24)
     Swag.require(primitive.normals.count == 24)
-    Swag.require(primitive.texCoords.count == 24)
+    Swag.require(primitive.texCoords().count == 24)
     Swag.require(primitive.indices.count == 36)
     Swag.require(primitive.material == 0)
     requireVector(primitive.normals[0], {1, 0, 0})
@@ -51,7 +51,7 @@ func requireCube(scene: Scene)
     let scene = expect Scene.load(testFixturePath("cube.gltf"))
     requireCube(scene)
     Swag.require(scene.images.isEmpty())
-    Swag.require(scene.materials[0].baseColorTexture == NoTexture)
+    Swag.require(not scene.materials[0].texture(.BaseColor).isPresent())
 }
 
 #test
@@ -60,7 +60,7 @@ func requireCube(scene: Scene)
     requireCube(scene)
     Swag.require(scene.images.count == 1)
     Swag.require(scene.images[0].width == 2 and scene.images[0].height == 2)
-    Swag.require(scene.materials[0].baseColorTexture == 0)
+    Swag.require(scene.imageOf(scene.materials[0].texture(.BaseColor)) == 0)
 }
 
 // Every material map is imported with its factors, and tangents keep their bitangent sign.
@@ -75,11 +75,12 @@ func requireCube(scene: Scene)
 
     let material = ref scene.materials[0]
     Swag.require(material.name == "Maps")
-    Swag.require(material.baseColorTexture == 0)
-    Swag.require(material.metallicRoughnessTexture == 1)
-    Swag.require(material.normalTexture == 2)
-    Swag.require(material.occlusionTexture == 3)
-    Swag.require(material.emissiveTexture == 4)
+    Swag.require(scene.imageOf(material.texture(.BaseColor)) == 0)
+    Swag.require(scene.imageOf(material.texture(.MetallicRoughness)) == 1)
+    Swag.require(scene.imageOf(material.texture(.Normal)) == 2)
+    Swag.require(scene.imageOf(material.texture(.Occlusion)) == 3)
+    Swag.require(scene.imageOf(material.texture(.Emissive)) == 4)
+    Swag.require(material.textureMask() == 0b11111)
     Swag.require(Math.isEqualEpsilon(material.normalScale, 0.8, Tolerance))
     Swag.require(Math.isEqualEpsilon(material.occlusionStrength, 0.9, Tolerance))
     requireVector(material.emissive, {0.5, 0.5, 0.5})
@@ -89,11 +90,10 @@ func requireCube(scene: Scene)
     Swag.require(primitive.tangents[3].isEqualEpsilon({1, 0, 0, 1}, Tolerance))
 
     // A material without maps keeps the neutral defaults.
-    let plain = expect Scene.load(testFixturePath("cube.gltf"))
+    let plain         = expect Scene.load(testFixturePath("cube.gltf"))
     with let defaults = ref plain.materials[0]
     {
-        Swag.require(.metallicRoughnessTexture == NoTexture and .normalTexture == NoTexture)
-        Swag.require(.occlusionTexture == NoTexture and .emissiveTexture == NoTexture)
+        Swag.require(.textureMask() == 0 and .features() == .None)
         Swag.require(.normalScale == 1 and .occlusionStrength == 1)
     }
 
@@ -188,7 +188,7 @@ func triangleDocument(accessor: string)->String
     Swag.require(scene.meshes[0].primitives.count == 1)
     Swag.require(primitive.indices.count == 3)
     Swag.require(primitive.indices[2] == 2)
-    Swag.require(primitive.normals.isEmpty() and primitive.texCoords.isEmpty())
+    Swag.require(primitive.normals.isEmpty() and primitive.texCoordSets.isEmpty())
     requireVector(primitive.positions[1], {1, 0, 0})
     Swag.require(primitive.material == NoMaterial)
 }
@@ -196,7 +196,7 @@ func triangleDocument(accessor: string)->String
 #test
 {
     Swag.require(decodeFailure(triangleDocument("1")) == "glTF accessor 1 reads past the end of buffer view 0")
-    Swag.require(decodeFailure(triangleDocument("2")) == "glTF accessor 2 is sparse, which is not supported")
+    Swag.require(decodeFailure(triangleDocument("2")) == "glTF accessor 2 has sparse indices that are not unsigned integers")
     Swag.require(decodeFailure(triangleDocument("0, \"TANGENT\": 0")) == "glTF accessor 0 holds TANGENT values that are not float VEC4")
     Swag.require(decodeFailure(#raw """{"asset": {"version": "2.0"}, "materials": [{"normalTexture": {"index": 3}}]}""") ==
                  "glTF material 0 refers to missing texture 3")

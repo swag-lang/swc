@@ -50,7 +50,7 @@ impl SmallVec
             newCap *= 2
         }
 
-        let newBuf = cast([*] s32, unwrap test-alloc(newCap * #sizeof(s32)))
+        let newBuf = cast([*] s32, unwrap testAlloc(newCap * #sizeof(s32)))
         let oldPtr = unwrap .ptr
         for i in .count
         {
@@ -109,7 +109,7 @@ impl SmallVec
         {
             // Heap path: allocate a fresh buffer and copy the elements.
             let oldPtr = unwrap .ptr
-            let newPtr = cast([*] s32, unwrap test-alloc(.capacity * #sizeof(s32)))
+            let newPtr = cast([*] s32, unwrap testAlloc(.capacity * #sizeof(s32)))
             for i in .count
             {
                 newPtr[i] = oldPtr[i]

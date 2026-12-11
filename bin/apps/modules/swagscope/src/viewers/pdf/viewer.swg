@@ -270,7 +270,7 @@ private impl PdfLoadingProgress
     mtd read()->Viewer.LoadingProgress
     {
         let current = Atomic.get(ref .snapshot)
-        var phase = Viewer.LoadingPhase.Opening
+        var phase   = Viewer.LoadingPhase.Opening
         switch cast(u32, current >> 32)
         {
         case cast(u32, Viewer.LoadingPhase.CopyingDocument):  phase = .CopyingDocument
@@ -285,7 +285,7 @@ private impl PdfLoadingProgress
 private func loadViewerContent(fileName: string, progress: *PdfLoadingProgress)->ViewerContent fail
 {
     var result: #returntype
-    let identity = viewerFileIdentity(fileName)
+    let identity     = viewerFileIdentity(fileName)
     let copyProgress = func|progress|(completed, total: u64)->bool
     {
         if Swag.isCancelled()
@@ -311,6 +311,7 @@ private func loadViewerContent(fileName: string, progress: *PdfLoadingProgress)-
     {
         return result
     }
+
     if identity == viewerFileIdentity(fileName)
     {
         result.fileIdentity = identity
@@ -561,8 +562,7 @@ private impl IWnd for Panel
         case .D0 where evt.modifiers == .Control:                  .pdfView.actualSize()
         case .F where evt.modifiers == .None:                      .pdfView.zoomToFit()
         case .W where evt.modifiers == .None:                      .pdfView.zoomToFitWidth()
-        case .P where evt.modifiers == (.Control | .Shift):
-            evt.accepted = maybeViewerWindowFor(me)?.togglePdfPresentation(me) orelse false
+        case .P where evt.modifiers == (.Control | .Shift):        evt.accepted = maybeViewerWindowFor(me)?.togglePdfPresentation(me) orelse false
         default: evt.accepted = false
         }
     }
@@ -958,8 +958,10 @@ private impl Panel
                         presenting ? .ExitFullScreen : .FullScreen,
                         func|view = me|() { discard (maybeViewerWindowFor(view)?.togglePdfPresentation(view) orelse false) },
                         disabled: not presenting and (not .pdfView.pageCount() or not window.canPresentPdf(me)),
-                        defaultKey: {modifiers: .Control | .Shift, key: .P}, bindId: "scope.pdf.presentation")
+                        defaultKey: {modifiers: .Control | .Shift, key: .P},
+                        bindId: "scope.pdf.presentation")
         }
+
         entries.add(appStrings().cmd_ZoomMenu, .ZoomLevels, func|view = me|() { view.showZoomMenu() }, bindId: "scope.pdf.zoomMenu")
 
         // The commands of the page's context menu, so none of them needs a right click.
@@ -1313,7 +1315,8 @@ private impl Panel
         result.loadingProgress.publish(.Opening)
         result.load.fileName = fileName
         result.load.start(func|view = result|()->ViewerContent fail =>
-                          try loadViewerContent(view.load.fileName, ref view.loadingProgress), result)
+                          try loadViewerContent(view.load.fileName, ref view.loadingProgress),
+                          result)
         return result
     }
 
@@ -1444,7 +1447,7 @@ impl Panel
             sheet.addSection(texts().ui_PageGeometry)
             sheet.addReading(texts().ui_GeometryPage, .pageReadout())
             let displayedSize = Format.toString("% × % pt", pagePointText(size.x), pagePointText(size.y))
-            let media = pageBoxText(geometry.mediaBox)
+            let media         = pageBoxText(geometry.mediaBox)
             sheet.addReading(texts().ui_DisplayedSize, displayedSize, copyValue: displayedSize)
             sheet.addReading("MediaBox", media, copyValue: media)
             if geometry.hasCropBox
@@ -1474,12 +1477,12 @@ impl Panel
         let saved    = pdfDateText(metadata.modificationDate)
         let labels   = texts()
         let readings = [
-            {label: labels.ui_Subject,     value: metadata.subject.toString()},
-            {label: labels.ui_Keywords,    value: metadata.keywords.toString()},
-            {label: labels.ui_Creator,     value: metadata.creator.toString()},
-            {label: labels.ui_Producer,    value: metadata.producer.toString()},
-            {label: labels.ui_Created,     value: created.toString()},
-            {label: labels.ui_LastSaved,   value: saved.toString()}]
+            {label: labels.ui_Subject,   value: metadata.subject.toString()},
+            {label: labels.ui_Keywords,  value: metadata.keywords.toString()},
+            {label: labels.ui_Creator,   value: metadata.creator.toString()},
+            {label: labels.ui_Producer,  value: metadata.producer.toString()},
+            {label: labels.ui_Created,   value: created.toString()},
+            {label: labels.ui_LastSaved, value: saved.toString()}]
         for reading in readings
         {
             let value = Latin1.trim(reading.value)
@@ -1580,6 +1583,7 @@ private func pdfDateText(value: string)->String
     {
         digits += 1
     }
+
     if digits < 4 or digits > 14 or digits % 2 != 0
     {
         return String.from(source)
@@ -1599,22 +1603,30 @@ private func pdfDateText(value: string)->String
     {
         return result
     }
+
     if offset == "Z"
     {
         result += " UTC"
         return result
     }
-    if offset.count < 3 or (offset[0] != '+' and offset[0] != '-') or
-       not Latin1.isDigit(offset[1]) or not Latin1.isDigit(offset[2])
+
+    if offset.count < 3 or
+       (offset[0] != '+' and offset[0] != '-') or
+       not Latin1.isDigit(offset[1]) or
+       not Latin1.isDigit(offset[2])
     {
         return String.from(source)
     }
+
     if offset.count == 3
     {
         return Format.toString("% %", result, offset)
     }
-    if (offset.count != 6 and offset.count != 7) or offset[3] != '\'' or
-       not Latin1.isDigit(offset[4]) or not Latin1.isDigit(offset[5]) or
+
+    if (offset.count != 6 and offset.count != 7) or
+       offset[3] != '\'' or
+       not Latin1.isDigit(offset[4]) or
+       not Latin1.isDigit(offset[5]) or
        (offset.count == 7 and offset[6] != '\'')
     {
         return String.from(source)

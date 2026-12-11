@@ -25,6 +25,7 @@ using Core
     {
         return {limited: true, detail: Format.toString(strings().edit_LoadedByteRange, FirstOffset, LastOffset)}
     }
+
     editor.setFocus()
     host.keyPress(.A, .Control)
     host.keyPress(.C, .Control)

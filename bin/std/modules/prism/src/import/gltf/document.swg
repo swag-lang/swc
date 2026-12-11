@@ -7,6 +7,30 @@ const Missing = Swag.U32.Max
 
 const TrianglesMode = 4_u32
 
+// Texture coordinate sets the importer reads, `TEXCOORD_0` to `TEXCOORD_3`. A vertex format has
+// a fixed attribute budget, and no published sample uses more than two sets.
+const MaxTexCoordSets = 4_u32
+
+// Marks an extension object that has no property of its own, such as `KHR_materials_unlit`:
+// the decoder reads it field by field and then records that it was present.
+struct PresenceEntry
+{
+    present: bool
+}
+
+impl Serialization.ISerialize for PresenceEntry
+{
+    mtd impl read(_: Serialization.IDecoder)->bool                                                  => false
+    mtd impl write(_: Serialization.IEncoder)->bool                                                 => false
+    mtd impl readElement(_: Swag.TypeValue, _: maybe *void, _: Serialization.IDecoder)->bool        => false
+    mtd impl writeElement(_: Swag.TypeValue, _: maybe *const void, _: Serialization.IEncoder)->bool => false
+
+    mtd impl postRead(_: maybe *void, _: Serialization.IDecoder)
+    {
+        .present = true
+    }
+}
+
 // The subset of the glTF 2.0 schema the importer reads. Unknown properties are skipped.
 struct Asset
 {
@@ -19,17 +43,52 @@ struct SceneEntry
     nodes: Array!{u32}
 }
 
+struct NodeLightEntry
+{
+    light: u32 = Missing
+}
+
+struct InstancingAttributes
+{
+    #[Serialization.Key("TRANSLATION")]
+    translation: u32 = Missing
+    #[Serialization.Key("ROTATION")]
+    rotation: u32 = Missing
+    #[Serialization.Key("SCALE")]
+    scale: u32 = Missing
+}
+
+struct InstancingEntry
+{
+    attributes: InstancingAttributes
+}
+
+struct VisibilityEntry
+{
+    visible: bool = true
+}
+
+struct NodeExtensions
+{
+    KHR_lights_punctual:     NodeLightEntry
+    EXT_mesh_gpu_instancing: InstancingEntry
+    KHR_node_visibility:     VisibilityEntry
+}
+
 struct NodeEntry
 {
     name:        String
     children:    Array!{u32}
     mesh:        u32 = Missing
+    camera:      u32 = Missing
     translation: Array!{f32}
     rotation:    Array!{f32}
     scale:       Array!{f32}
     matrix:      Array!{f32}
+    extensions:  NodeExtensions
 }
 
+// The attributes of a primitive, or the attribute identifiers of a compressed primitive.
 struct Attributes
 {
     #[Serialization.Key("POSITION")]
@@ -40,6 +99,52 @@ struct Attributes
     tangent: u32 = Missing
     #[Serialization.Key("TEXCOORD_0")]
     texCoord0: u32 = Missing
+    #[Serialization.Key("TEXCOORD_1")]
+    texCoord1: u32 = Missing
+    #[Serialization.Key("TEXCOORD_2")]
+    texCoord2: u32 = Missing
+    #[Serialization.Key("TEXCOORD_3")]
+    texCoord3: u32 = Missing
+    #[Serialization.Key("COLOR_0")]
+    color0: u32 = Missing
+}
+
+impl Attributes
+{
+    // Returns the accessor of texture coordinate set `set`, below `MaxTexCoordSets`.
+    mtd const texCoord(set: u32)->u32
+    {
+        switch set
+        {
+        case 0:  return .texCoord0
+        case 1:  return .texCoord1
+        case 2:  return .texCoord2
+        default: return .texCoord3
+        }
+    }
+}
+
+struct VariantMappingEntry
+{
+    material: u32 = Missing
+    variants: Array!{u32}
+}
+
+struct PrimitiveVariantsEntry
+{
+    mappings: Array!{VariantMappingEntry}
+}
+
+struct CompressedPrimitiveEntry
+{
+    bufferView: u32 = Missing
+    attributes: Attributes
+}
+
+struct PrimitiveExtensions
+{
+    KHR_materials_variants:     PrimitiveVariantsEntry
+    KHR_draco_mesh_compression: CompressedPrimitiveEntry
 }
 
 struct PrimitiveEntry
@@ -48,6 +153,7 @@ struct PrimitiveEntry
     indices:    u32 = Missing
     material:   u32 = Missing
     mode:       u32 = TrianglesMode
+    extensions: PrimitiveExtensions
 }
 
 struct MeshEntry
@@ -56,9 +162,24 @@ struct MeshEntry
     primitives: Array!{PrimitiveEntry}
 }
 
+struct SparseIndices
+{
+    bufferView:    u32 = Missing
+    byteOffset:    u64
+    componentType: u32
+}
+
+struct SparseValues
+{
+    bufferView: u32 = Missing
+    byteOffset: u64
+}
+
 struct Sparse
 {
-    count: u64
+    count:   u64
+    indices: SparseIndices
+    values:  SparseValues
 }
 
 struct AccessorEntry
@@ -73,38 +194,72 @@ struct AccessorEntry
     sparse: Sparse
 }
 
+// The shape shared by `EXT_meshopt_compression` and `KHR_meshopt_compression`.
+struct CompressedViewEntry
+{
+    buffer:     u32 = Missing
+    byteOffset: u64
+    byteLength: u64
+    byteStride: u64
+    count:      u64
+    mode:       String
+    filter:     String
+}
+
+struct BufferViewExtensions
+{
+    EXT_meshopt_compression: CompressedViewEntry
+    KHR_meshopt_compression: CompressedViewEntry
+}
+
 struct BufferViewEntry
 {
     buffer:     u32 = Missing
     byteOffset: u64
     byteLength: u64
     byteStride: u64
+    extensions: BufferViewExtensions
+}
+
+struct FallbackEntry
+{
+    fallback: bool
+}
+
+struct BufferExtensions
+{
+    EXT_meshopt_compression: FallbackEntry
+    KHR_meshopt_compression: FallbackEntry
 }
 
 struct BufferEntry
 {
     uri:        String
     byteLength: u64
+    extensions: BufferExtensions
 }
 
+struct TextureTransformEntry
+{
+    offset:   Array!{f32}
+    rotation: f32
+    scale:    Array!{f32}
+    texCoord: u32 = Missing
+}
+
+struct TextureInfoExtensions
+{
+    KHR_texture_transform: TextureTransformEntry
+}
+
+// Every texture reference: `scale` is read for normal textures, `strength` for occlusion ones.
 struct TextureInfo
 {
-    index:    u32 = Missing
-    texCoord: u32
-}
-
-struct NormalTextureInfo
-{
-    index:    u32 = Missing
-    texCoord: u32
-    scale:    f32 = 1
-}
-
-struct OcclusionTextureInfo
-{
-    index:    u32 = Missing
-    texCoord: u32
-    strength: f32 = 1
+    index:      u32 = Missing
+    texCoord:   u32
+    scale:      f32 = 1
+    strength:   f32 = 1
+    extensions: TextureInfoExtensions
 }
 
 struct MetallicRoughness
@@ -116,24 +271,212 @@ struct MetallicRoughness
     metallicRoughnessTexture: TextureInfo
 }
 
+struct EmissiveStrengthEntry
+{
+    emissiveStrength: f32 = 1
+}
+
+struct IorEntry
+{
+    ior: f32 = 1.5
+}
+
+struct SpecularEntry
+{
+    specularFactor:       f32 = 1
+    specularTexture:      TextureInfo
+    specularColorFactor:  Array!{f32}
+    specularColorTexture: TextureInfo
+}
+
+struct ClearcoatEntry
+{
+    clearcoatFactor:           f32
+    clearcoatTexture:          TextureInfo
+    clearcoatRoughnessFactor:  f32
+    clearcoatRoughnessTexture: TextureInfo
+    clearcoatNormalTexture:    TextureInfo
+}
+
+struct SheenEntry
+{
+    sheenColorFactor:      Array!{f32}
+    sheenColorTexture:     TextureInfo
+    sheenRoughnessFactor:  f32
+    sheenRoughnessTexture: TextureInfo
+}
+
+struct TransmissionEntry
+{
+    transmissionFactor:  f32
+    transmissionTexture: TextureInfo
+}
+
+struct VolumeEntry
+{
+    thicknessFactor:     f32
+    thicknessTexture:    TextureInfo
+    attenuationDistance: f32 = Swag.F32.Inf
+    attenuationColor:    Array!{f32}
+}
+
+struct IridescenceEntry
+{
+    iridescenceFactor:           f32
+    iridescenceTexture:          TextureInfo
+    iridescenceIor:              f32 = 1.3
+    iridescenceThicknessMinimum: f32 = 100
+    iridescenceThicknessMaximum: f32 = 400
+    iridescenceThicknessTexture: TextureInfo
+}
+
+struct AnisotropyEntry
+{
+    anisotropyStrength: f32
+    anisotropyRotation: f32
+    anisotropyTexture:  TextureInfo
+}
+
+struct DispersionEntry
+{
+    dispersion: f32
+}
+
+struct DiffuseTransmissionEntry
+{
+    diffuseTransmissionFactor:       f32
+    diffuseTransmissionTexture:      TextureInfo
+    diffuseTransmissionColorFactor:  Array!{f32}
+    diffuseTransmissionColorTexture: TextureInfo
+}
+
+struct MaterialExtensions
+{
+    KHR_materials_emissive_strength:    EmissiveStrengthEntry
+    KHR_materials_ior:                  IorEntry
+    KHR_materials_specular:             SpecularEntry
+    KHR_materials_clearcoat:            ClearcoatEntry
+    KHR_materials_sheen:                SheenEntry
+    KHR_materials_transmission:         TransmissionEntry
+    KHR_materials_volume:               VolumeEntry
+    KHR_materials_iridescence:          IridescenceEntry
+    KHR_materials_anisotropy:           AnisotropyEntry
+    KHR_materials_dispersion:           DispersionEntry
+    KHR_materials_diffuse_transmission: DiffuseTransmissionEntry
+    KHR_materials_unlit:                PresenceEntry
+}
+
 struct MaterialEntry
 {
     name:                 String
     pbrMetallicRoughness: MetallicRoughness
-    normalTexture:        NormalTextureInfo
-    occlusionTexture:     OcclusionTextureInfo
+    normalTexture:        TextureInfo
+    occlusionTexture:     TextureInfo
     emissiveTexture:      TextureInfo
     emissiveFactor:       Array!{f32}
+    alphaMode:            String
+    alphaCutoff:          f32 = 0.5
     doubleSided:          bool
+    extensions:           MaterialExtensions
 }
 
-struct TextureEntry
+struct SamplerEntry
+{
+    name:      String
+    magFilter: u32
+    minFilter: u32
+    wrapS:     u32 = 10497
+    wrapT:     u32 = 10497
+}
+
+// The shape shared by every extension that gives a texture another image source.
+struct TextureSourceEntry
 {
     source: u32 = Missing
 }
 
+struct TextureExtensions
+{
+    KHR_texture_basisu: TextureSourceEntry
+    EXT_texture_webp:   TextureSourceEntry
+    EXT_texture_avif:   TextureSourceEntry
+    MSFT_texture_dds:   TextureSourceEntry
+}
+
+struct TextureEntry
+{
+    name:       String
+    source:     u32 = Missing
+    sampler:    u32 = Missing
+    extensions: TextureExtensions
+}
+
+struct PerspectiveEntry
+{
+    aspectRatio: f32
+    yfov:        f32
+    zfar:        f32
+    znear:       f32
+}
+
+struct OrthographicEntry
+{
+    xmag:  f32
+    ymag:  f32
+    zfar:  f32
+    znear: f32
+}
+
+struct CameraEntry
+{
+    name: String
+    #[Serialization.Key("type")]
+    kind:         String
+    perspective:  PerspectiveEntry
+    orthographic: OrthographicEntry
+}
+
+struct SpotEntry
+{
+    innerConeAngle: f32
+    outerConeAngle: f32 = 0.7853981634
+}
+
+struct LightEntry
+{
+    name:      String
+    color:     Array!{f32}
+    intensity: f32 = 1
+    #[Serialization.Key("type")]
+    kind:  String
+    range: f32
+    spot:  SpotEntry
+}
+
+struct LightsEntry
+{
+    lights: Array!{LightEntry}
+}
+
+struct VariantEntry
+{
+    name: String
+}
+
+struct VariantsEntry
+{
+    variants: Array!{VariantEntry}
+}
+
+struct DocumentExtensions
+{
+    KHR_lights_punctual:    LightsEntry
+    KHR_materials_variants: VariantsEntry
+}
+
 struct ImageEntry
 {
+    name:       String
     uri:        String
     mimeType:   String
     bufferView: u32 = Missing
@@ -142,6 +485,7 @@ struct ImageEntry
 struct Document
 {
     asset:              Asset
+    extensionsUsed:     Array!{String}
     extensionsRequired: Array!{String}
     scene:              u32 = Missing
     scenes:             Array!{SceneEntry}
@@ -153,4 +497,7 @@ struct Document
     materials:          Array!{MaterialEntry}
     textures:           Array!{TextureEntry}
     images:             Array!{ImageEntry}
+    samplers:           Array!{SamplerEntry}
+    cameras:            Array!{CameraEntry}
+    extensions:         DocumentExtensions
 }

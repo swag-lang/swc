@@ -1,0 +1,59 @@
+#global public
+
+using Core, Core.Math
+
+// A camera index that names no camera.
+const NoCamera = Swag.U32.Max
+
+// The projection of a [[Prism.Camera]].
+enum CameraKind
+{
+    Perspective      // Distant objects look smaller.
+    Orthographic     // Sizes do not depend on distance.
+}
+
+// A camera authored in the scene file, after a glTF camera.
+//
+// A node places the camera: it looks along the node's -Z axis with +Y up. Planes are distances
+// in scene units in front of the camera.
+struct Camera
+{
+    public
+    {
+        name:        String                        // Name given by the source file, possibly empty.
+        kind:        CameraKind = .Perspective     // Projection.
+        verticalFov: Angle      = Angle.fromDegrees(45)     // Vertical field of view of a perspective camera.
+        aspect:      f32                           // Width over height of a perspective camera, 0 to follow the viewport.
+        xMagnify:    f32        = 1                // Half the width of an orthographic view.
+        yMagnify:    f32        = 1                // Half the height of an orthographic view.
+        nearPlane:   f32        = 0.01             // Distance of the near clipping plane, positive.
+        farPlane:    f32                           // Distance of the far clipping plane, 0 for none with a perspective camera.
+    }
+}
+
+impl Camera
+{
+    // Returns the projection for a viewport `aspect` times wider than high, for row vectors.
+    //
+    // The clip depth range is [-1, 1], as glTF defines it. A perspective camera with an
+    // `aspect` of its own keeps it; without a far plane its projection is infinite. An
+    // orthographic camera keeps its magnifications.
+    mtd const projectionMatrix(aspect: f32)->Matrix4x4
+    {
+        if .kind == .Orthographic
+        {
+            return Matrix4x4.createOrthographic(-.xMagnify, .xMagnify, -.yMagnify, .yMagnify, .nearPlane, .farPlane)
+        }
+
+        let ratio = .aspect > 0 ? .aspect : aspect
+        if .farPlane > .nearPlane
+        {
+            return Matrix4x4.createPerspective(.verticalFov.radians, ratio, .nearPlane, .farPlane)
+        }
+
+        var result = Matrix4x4.createPerspective(.verticalFov.radians, ratio, .nearPlane, .nearPlane * 2)
+        result.m[2, 2] = -1
+        result.m[3, 2] = -2 * .nearPlane
+        return result
+    }
+}

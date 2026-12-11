@@ -24,7 +24,10 @@ public:
         std::string_view detail;
     };
 
-    explicit OptimizerRemarks(std::span<const Utf8> requests) : requests_(requests) {}
+    explicit OptimizerRemarks(std::span<const Utf8> requests) :
+        requests_(requests)
+    {
+    }
 
     bool selects(std::string_view function, std::string_view pass) const;
     void record(const TaskContext& ctx, const SourceCodeRef& source, std::string_view function, const Decision& decision);

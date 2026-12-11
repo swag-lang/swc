@@ -1,9 +1,10 @@
 //! Format: Khronos Texture 2 decoder.
 //! Supported: All mip levels, array layers, cube faces, and depth slices of Vulkan RGB(A), grayscale, 16-bit and float formats;
-//!            BC1 through BC7 blocks; BasisLZ (ETC1S) textures; and optional per-level Zstandard or ZLIB supercompression.
+//!            BC1 through BC7 blocks; Basis Universal UASTC LDR blocks and BasisLZ (ETC1S) textures, decoded
+//!            to RGBA8; and optional per-level Zstandard or ZLIB supercompression.
 //!            BC block extraction supports uncompressed, Zstandard, or ZLIB levels, BC1 RGB/RGBA
-//!            variants, sRGB format labels, and DFD alpha association metadata.
-//! Not supported: UASTC, ETC/ASTC, or signed/depth pixel formats.
+//!            variants, sRGB format labels, and DFD alpha association metadata; BasisLZ images transcode to BC7.
+//! Not supported: ETC/ASTC, or signed/depth pixel formats.
 //! Role: This file validates KTX2 indices and decodes individual texture subresources.
 //
 #global namespace Ktx2
@@ -12,6 +13,10 @@ using Core, Core.Errors
 
 const Identifier: [12] u8 = [0xAB, 'K', 'T', 'X', ' ', '2', '0', 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]
 const HeaderSize = 80_u64
+
+// Data format descriptor color models of the Basis Universal formats, stored with an undefined Vulkan format.
+const ColorModelEtc1s = 163_u8
+const ColorModelUastc = 166_u8
 
 internal struct Decoder
 {
@@ -180,7 +185,16 @@ impl Decoder
             fail InvalidFormatError{"KTX2 data format descriptor is invalid"}
         }
 
+<<<<<<< HEAD
         if compression > 3
+=======
+        if compression == 1
+        {
+            fail UnsupportedFormatError{"KTX2 BasisLZ (ETC1S) supercompression is not supported"}
+        }
+
+        if compression != 0 and compression != 2 and compression != 3
+>>>>>>> origin/master
         {
             fail UnsupportedFormatError{"unsupported KTX2 supercompression scheme"}
         }
@@ -270,7 +284,18 @@ impl Decoder
 
         var format = PixelFormat.RGBA8
         var blocks: TextureBlocks.Format
-        if not vkPixelFormat(vkFormat, ref format, ref blocks)
+        if vkFormat == 0
+        {
+            // Basis Universal stores its formats with an undefined Vulkan format; the descriptor names them.
+            let colorModel = buffer[cast(u64, dfdOffset) + 12]
+            if colorModel != ColorModelUastc
+            {
+                fail UnsupportedFormatError{colorModel == ColorModelEtc1s ? "KTX2 ETC1S texture data is not supported" : "KTX2 texture has an undefined Vulkan format and an unsupported color model"}
+            }
+
+            blocks = .UASTC
+        }
+        else if not vkPixelFormat(vkFormat, ref format, ref blocks)
         {
             fail UnsupportedFormatError{"KTX2 Vulkan pixel format is not supported"}
         }
@@ -370,13 +395,13 @@ impl Decoder
                 var compressedFormat: CompressedTextureFormat
                 switch #complete blocks
                 {
-                case .None, .BC6HUnsigned, .BC6HSigned: unreachable
-                case .BC1:  compressedFormat = .BC1
-                case .BC2:  compressedFormat = .BC2
-                case .BC3:  compressedFormat = .BC3
-                case .BC4:  compressedFormat = .BC4
-                case .BC5:  compressedFormat = .BC5
-                case .BC7:  compressedFormat = .BC7
+                case .None, .BC6HUnsigned, .BC6HSigned, .UASTC: unreachable
+                case .BC1: compressedFormat = .BC1
+                case .BC2: compressedFormat = .BC2
+                case .BC3: compressedFormat = .BC3
+                case .BC4: compressedFormat = .BC4
+                case .BC5: compressedFormat = .BC5
+                case .BC7: compressedFormat = .BC7
                 }
 
                 let isSrgb = vkFormat == 132 or

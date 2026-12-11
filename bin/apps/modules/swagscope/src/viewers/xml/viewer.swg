@@ -235,8 +235,8 @@ impl Panel
             return
         }
 
-        let path = .selectedPath()
-        let uri  = hasAttribute ? .document.attributeNamespace(.selectedAttribute) : .document.namespaceName(.selected)
+        let path  = .selectedPath()
+        let uri   = hasAttribute ? .document.attributeNamespace(.selectedAttribute) : .document.namespaceName(.selected)
         var label = Format.toString("%\n%\n%\n%",
                                     texts().ui_Path,
                                     previewText(path),
@@ -245,8 +245,7 @@ impl Panel
         if hasAttribute
         {
             let value = .document.attributeValue(.selectedAttribute)
-            label += Format.toString("\n%\n%", texts().ui_AttributeValue,
-                                     value.count ? previewText(value) : String.from(texts().ui_EmptyValue))
+            label += Format.toString("\n%\n%", texts().ui_AttributeValue, value.count ? previewText(value) : String.from(texts().ui_EmptyValue))
         }
 
         .path.setText(label)
@@ -277,7 +276,7 @@ impl Panel
 
             for item in element.firstAttribute until element.firstAttribute + element.attributeCount
             {
-                let label = Format.toString("@%", previewText(.document.attributeName(item)))
+                let label         = Format.toString("@%", previewText(.document.attributeName(item)))
                 let attributeLine = .list.createLine(label, parentLine: line)
                 attributeLine.level     = Math.min(attributeLine.level, 16)
                 attributeLine.userData1 = cast(*void, item + 1)

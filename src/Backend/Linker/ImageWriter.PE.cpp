@@ -722,10 +722,24 @@ bool PEWriter::emit(ByteArray& outBytes, Diagnostic& outDiag)
         relocSection.rawSize     = Math::alignUpU32(static_cast<uint32_t>(relocSection.bytes.size()), FILE_ALIGNMENT);
     }
 
-    // Image timestamp = the actual build time (what a debugger shows and uses, with SizeOfImage, as the
-    // module's runtime identity). A real wall-clock value, not 0 and not a content hash. Computed once and
-    // shared by the PE file header and the debug-directory entry so they agree.
-    timeDateStamp_ = static_cast<uint32_t>(std::time(nullptr));
+    // Derive the image timestamp from the stable section content so identical rebuilds keep the
+    // same runtime identity. The value is shared by the PE file header and debug-directory entry.
+    uint32_t imageHash = 2166136261u;
+    const auto hashByte = [&imageHash](const uint8_t value) {
+        imageHash ^= value;
+        imageHash *= 16777619u;
+    };
+    for (const OutSection& section : sections_)
+    {
+        for (const char value : section.name.view())
+            hashByte(static_cast<uint8_t>(value));
+        hashByte(0);
+        for (const std::byte value : section.bytes)
+            hashByte(std::to_integer<uint8_t>(value));
+        for (int32_t shift = 0; shift < 32; shift += 8)
+            hashByte(static_cast<uint8_t>(section.virtualSize >> shift));
+    }
+    timeDateStamp_ = imageHash;
     if (timeDateStamp_ == 0)
         timeDateStamp_ = 1;
 

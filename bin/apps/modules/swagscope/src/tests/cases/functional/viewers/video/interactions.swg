@@ -268,6 +268,7 @@ func videoInspectFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
         Swag.require(not entry.disabled)
         found = true
     }
+
     Swag.require(found)
 
     view.copyFrame()

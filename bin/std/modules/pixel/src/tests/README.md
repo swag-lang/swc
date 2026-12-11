@@ -195,6 +195,24 @@ Its independent ImageMagick/LibTIFF raster is bottom-up RGB8 and has CRC64
 `12727689610835356241`. ImageMagick and LibTIFF are used only for fixture and
 oracle generation, not as runtime dependencies.
 
+### KTX2 UASTC FlightHelmet crop
+
+`ktx2/uastc-leather-normal.ktx2` and `png/uastc-leather-normal-reference.png` are derived from
+the Khronos glTF-Sample-Assets `FlightHelmet` model by Gary Hsu (CC0 1.0), at commit
+`e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea`. The KTX2 file holds the 16x16 UASTC blocks at block
+column 19, block row 0 of level 0 of
+`Models/FlightHelmet/glTF-KTX-BasisU/FlightHelmet_Materials_LeatherPartsMat_Normal.ktx2`: the
+64x64 tile with the most distinct UASTC modes. The blocks were Zstandard-decompressed and
+compressed again with `Core.Compress.Zstd`, then wrapped by a Python 3 script kept outside the
+repository in a one-level KTX2 file with a UASTC data format descriptor. The PNG holds the same
+64x64 texels, as 8-bit RGB, of `Models/FlightHelmet/glTF/FlightHelmet_Materials_LeatherPartsMat_Normal.png`,
+the source the UASTC texture was encoded from.
+
+| File | SHA-256 |
+| --- | --- |
+| `ktx2/uastc-leather-normal.ktx2` | `de1b0c28ee08d0e0ef6de3662f297d5b335ce4af394c926dfbd7fcb83108e3f2` |
+| `png/uastc-leather-normal-reference.png` | `1b4f5c7fb508f057c4335a1086410153fd7f25b6643338c177a81e6d323af7af` |
+
 ### BasisLZ (ETC1S) KTX2 textures
 
 `ktx2/flighthelmet-<material>-basecolor.ktx2` keep the 64x64-and-smaller mip levels of the five

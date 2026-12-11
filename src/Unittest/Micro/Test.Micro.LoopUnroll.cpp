@@ -184,7 +184,7 @@ SWC_TEST_BEGIN(MicroLoopUnroll_VectorizesSignedWideningSum)
         bool        expected;
     };
     constexpr uint64_t maxOffset = 0x7FFFFFFF;
-    const Shape shapes[] = {
+    const Shape        shapes[]  = {
         {MicroOpBits::B32, 0, true, false, true},
         {MicroOpBits::B32, maxOffset - 24, true, false, true},
         {MicroOpBits::B32, maxOffset - 23, true, false, false},
@@ -211,8 +211,8 @@ SWC_TEST_BEGIN(MicroLoopUnroll_VectorizesSignedWideningSum)
         builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
         builder.placeLabel(header);
         builder.emitLoadAmcRegMem(input, MicroOpBits::B64, base, index, getNumBytes(shape.sourceBits), shape.displacement, MicroOpBits::B64);
-        MicroInstr* load = builder.instructions().ptr(builder.instructions().lastInstructionRef());
-        load->op = MicroInstrOpcode::LoadSignedExtAmcRegMem;
+        MicroInstr* load                        = builder.instructions().ptr(builder.instructions().lastInstructionRef());
+        load->op                                = MicroInstrOpcode::LoadSignedExtAmcRegMem;
         load->ops(builder.operands())[4].opBits = shape.sourceBits;
         builder.emitOpBinaryRegReg(sum, input, MicroOp::Add, MicroOpBits::B64);
         builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
@@ -706,7 +706,7 @@ SWC_TEST_BEGIN(LoopUnroll_FloatSumsNeedReassociationPermission)
                 if (instruction.op == MicroInstrOpcode::OpBinaryRegRegReg && ops[4].microOp == packed)
                 {
                     group |= ops[3].opBits == MicroOpBits::B256;
-                    fold  |= ops[3].opBits == MicroOpBits::B128;
+                    fold |= ops[3].opBits == MicroOpBits::B128;
                 }
                 if (instruction.op == MicroInstrOpcode::LoadAmcRegMem && ops[0].reg == term && ops[3].opBits == bits)
                     tail = true;
@@ -856,10 +856,10 @@ SWC_TEST_BEGIN(LoopUnroll_MinMaxSelectBecomesPackedReduction)
             const bool    wide        = width == MicroOpBits::B64;
             const bool    signedOrder = shape.expected == MicroOp::VecMinS32 || shape.expected == MicroOp::VecMaxS32;
             const MicroOp expected    = wide ? MicroOp::VecCmpGtS64 : shape.expected;
-            uint32_t wanted = 0;
-            uint32_t packed = 0;
-            uint32_t blends = 0;
-            uint32_t biasOps = 0;
+            uint32_t      wanted      = 0;
+            uint32_t      packed      = 0;
+            uint32_t      blends      = 0;
+            uint32_t      biasOps     = 0;
             for (const MicroInstr& inst : builder.instructions().view())
             {
                 const auto* ops = inst.ops(builder.operands());

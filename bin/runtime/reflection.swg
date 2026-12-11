@@ -379,8 +379,8 @@ namespace Swag
             using base: TypeInfo
             generics:   maybe [..] const TypeValue         // Generic parameters
             parameters: maybe [..] const TypeParameter     // Parameters
-            returnType: maybe *const TypeInfo               // The return type, or 'null'
-            attributes: maybe [..] const Attribute          // All the attributes
+            returnType: maybe *const TypeInfo              // The return type, or 'null'
+            attributes: maybe [..] const Attribute         // All the attributes
         }
     }
 

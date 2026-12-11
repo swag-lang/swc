@@ -114,7 +114,7 @@ SWC_FILESYSTEM_TEST_BEGIN(MachineCodeCache_PreservesWindowsUnwindRangeBegin)
     MicroBuilder       input(localCtx);
     input.emitRet();
 
-    MachineCode expected;
+    MachineCode      expected;
     const std::array code = {std::byte{0xC3}, std::byte{0x53}, std::byte{0x5B}, std::byte{0xC3}};
     expected.bytes.append(code);
     expected.unwindInfo.appendLe32(0x00010101);

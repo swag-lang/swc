@@ -71,21 +71,21 @@ struct TaskJob
 #[Swag.NoCopy]
 struct TaskGraphNode
 {
-    work:         Swag.Work                     // Runs the job on the pool or on its executor.
+    work:         Swag.Work     // Runs the job on the pool or on its executor.
     graph:        maybe *TaskGraph
-    parent:       maybe *TaskGraphNode          // The job that spawned this one.
+    parent:       maybe *TaskGraphNode     // The job that spawned this one.
     body:         maybe func||(TaskJob) fail
     executor:     maybe *Swag.Executor
     priority:     Swag.TaskPriority
-    pending:      AtomicValue!{u32}             // Predecessors not completed, plus one while held.
-    unfinished:   AtomicValue!{u32}             // This job and the jobs it spawned, until each completes.
-    lock:         Swag.Mutex                    // Guards `successors` against `completed`.
+    pending:      AtomicValue!{u32}     // Predecessors not completed, plus one while held.
+    unfinished:   AtomicValue!{u32}     // This job and the jobs it spawned, until each completes.
+    lock:         Swag.Mutex            // Guards `successors` against `completed`.
     completed:    bool
-    held:         bool                          // Whether the hold is still counted in `pending`.
-    successors:   Array!{*TaskGraphNode}        // Jobs that wait for this one; kept between builds.
-    firstSpawned: maybe *TaskGraphNode          // Jobs spawned by this one, released when its body returns.
+    held:         bool     // Whether the hold is still counted in `pending`.
+    successors:   Array!{*TaskGraphNode}     // Jobs that wait for this one; kept between builds.
+    firstSpawned: maybe *TaskGraphNode       // Jobs spawned by this one, released when its body returns.
     nextSpawned:  maybe *TaskGraphNode
-    inCheck:      bool                          // Scratch for the cycle check.
+    inCheck:      bool     // Scratch for the cycle check.
     degree:       u32
     nextReady:    maybe *TaskGraphNode
 }
@@ -328,11 +328,11 @@ impl TaskGraph
                 .blocks.add(Memory.new!{TaskGraphBlock}())
             }
 
-            node = .nodeAt(.used)
+            node  = .nodeAt(.used)
             .used += 1
         }
 
-        node.graph = me
+        node.graph  = me
         node.parent = parent
         node.held   = true
         node.pending.store(1)
@@ -446,7 +446,7 @@ impl TaskGraph
         {
             node.inCheck = true
             node.degree  = 0
-            members += 1
+            members      += 1
         })
 
         // Counts the edges between members, then removes members without predecessors until none
@@ -473,7 +473,7 @@ impl TaskGraph
         while ready
         {
             let node = ready
-            ready = node.nextReady
+            ready   = node.nextReady
             removed += 1
             for successor in node.successors where successor.inCheck
             {

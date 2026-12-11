@@ -91,19 +91,19 @@ func distance(a, b: Pixel.Color)->s32
     let material = ref scene.materials[0]
 
     // Removes one map, measures how far the center moves, then puts the map back.
-    func withoutMap(gpu: Prism.IDevice, scene: *Prism.Scene, map: *u32, mapped: Pixel.Color)->s32
+    func withoutMap(gpu: Prism.IDevice, scene: *Prism.Scene, material: *Prism.Material, slot: Prism.TextureSlot, mapped: Pixel.Color)->s32
     {
-        let image = deref map
-        deref map = Prism.NoTexture
-        defer deref map = image
+        let reference = material.texture(slot)
+        material.setTexture(slot, {})
+        defer material.setTexture(slot, reference)
         return distance(assume frontColor(gpu, scene), mapped)
     }
 
-    Swag.require(withoutMap(gpu, ref scene, ref material.baseColorTexture, mapped) > 24)
-    Swag.require(withoutMap(gpu, ref scene, ref material.metallicRoughnessTexture, mapped) > 24)
-    Swag.require(withoutMap(gpu, ref scene, ref material.normalTexture, mapped) > 24)
-    Swag.require(withoutMap(gpu, ref scene, ref material.occlusionTexture, mapped) > 24)
-    Swag.require(withoutMap(gpu, ref scene, ref material.emissiveTexture, mapped) > 24)
+    Swag.require(withoutMap(gpu, ref scene, material, .BaseColor, mapped) > 24)
+    Swag.require(withoutMap(gpu, ref scene, material, .MetallicRoughness, mapped) > 24)
+    Swag.require(withoutMap(gpu, ref scene, material, .Normal, mapped) > 24)
+    Swag.require(withoutMap(gpu, ref scene, material, .Occlusion, mapped) > 24)
+    Swag.require(withoutMap(gpu, ref scene, material, .Emissive, mapped) > 24)
 
     // The normal map also tilts along the bitangent, so a wrong bitangent sign would show.
     scene.meshes[0].primitives[0].tangents.clear()

@@ -9,6 +9,12 @@ const NoMesh = Swag.U32.Max
 //
 // The local transform scales, then rotates, then translates, unless `matrix` was given, in which
 // case it replaces the three. Children are indices in [[Prism.Scene.nodes]].
+//
+// A node with `instances` places its mesh once per instance and never at its own origin: each
+// instance transform applies before the node's world transform, as the glTF
+// `EXT_mesh_gpu_instancing` extension defines. Instances stay one compact list per node so a
+// renderer can upload them as one instance buffer and draw them in one call, which open worlds
+// with forests of repeated objects need. A hidden node hides its whole subtree.
 struct Node
 {
     public
@@ -20,7 +26,11 @@ struct Node
         matrix:      Matrix4x4                        // Full local transform when `hasMatrix` is set.
         hasMatrix:   bool                             // Whether `matrix` replaces translation, rotation and scale.
         mesh:        u32 = NoMesh                     // Index in [[Prism.Scene.meshes]], or `NoMesh`.
+        light:       u32 = NoLight                    // Index in [[Prism.Scene.lights]], or `NoLight`.
+        camera:      u32 = NoCamera                   // Index in [[Prism.Scene.cameras]], or `NoCamera`.
+        visible:     bool = true                      // Whether the node and its subtree are shown.
         children:    Array!{u32}                      // Child node indices.
+        instances:   Array!{Transform3}               // Placements of the mesh relative to the node, or empty for one at the node.
     }
 }
 
@@ -36,4 +46,7 @@ impl Node
 
         return Matrix4x4.createTRS(.translation, .rotation, .scale)
     }
+
+    // Returns the number of times the node places its mesh: one per instance, or one without.
+    mtd const placementCount()->u64 => .instances.isEmpty() ? 1 : .instances.count
 }

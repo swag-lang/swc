@@ -172,11 +172,11 @@ impl Renderer
         dataUse.resize(scene.images.count)
         for material in scene.materials
         {
-            mark(ref colorUse, material.baseColorTexture)
-            mark(ref colorUse, material.emissiveTexture)
-            mark(ref dataUse, material.metallicRoughnessTexture)
-            mark(ref dataUse, material.normalTexture)
-            mark(ref dataUse, material.occlusionTexture)
+            mark(ref colorUse, scene.imageOf(material.texture(.BaseColor)))
+            mark(ref colorUse, scene.imageOf(material.texture(.Emissive)))
+            mark(ref dataUse, scene.imageOf(material.texture(.MetallicRoughness)))
+            mark(ref dataUse, scene.imageOf(material.texture(.Normal)))
+            mark(ref dataUse, scene.imageOf(material.texture(.Occlusion)))
         }
 
         .colorTextures.resize(scene.images.count)
@@ -260,7 +260,7 @@ impl Renderer
                 }
 
                 // Without a normal texture the scale is zero, so the flat normal is exact.
-                let normalTexture = .texture(.dataTextures, material.normalTexture, .flatTexture)
+                let normalTexture = .texture(.dataTextures, scene.imageOf(material.texture(.Normal)), .flatTexture)
                 let normalScale   = normalTexture.id != .flatTexture.id ? material.normalScale : 0
 
                 var draw: DrawUniforms
@@ -281,11 +281,11 @@ impl Renderer
                 .commands.setVertexBuffer(0, primitive.vertices, cast(u32, #sizeof(Vertex)))
                 .commands.setIndexBuffer(primitive.indices, .U32)
                 .commands.setUniforms(1, draw)
-                .commands.setTexture(BaseColorUnit, .texture(.colorTextures, material.baseColorTexture, .whiteTexture))
-                .commands.setTexture(MetallicRoughnessUnit, .texture(.dataTextures, material.metallicRoughnessTexture, .whiteTexture))
+                .commands.setTexture(BaseColorUnit, .texture(.colorTextures, scene.imageOf(material.texture(.BaseColor)), .whiteTexture))
+                .commands.setTexture(MetallicRoughnessUnit, .texture(.dataTextures, scene.imageOf(material.texture(.MetallicRoughness)), .whiteTexture))
                 .commands.setTexture(NormalUnit, normalTexture)
-                .commands.setTexture(OcclusionUnit, .texture(.dataTextures, material.occlusionTexture, .whiteTexture))
-                .commands.setTexture(EmissiveUnit, .texture(.colorTextures, material.emissiveTexture, .whiteTexture))
+                .commands.setTexture(OcclusionUnit, .texture(.dataTextures, scene.imageOf(material.texture(.Occlusion)), .whiteTexture))
+                .commands.setTexture(EmissiveUnit, .texture(.colorTextures, scene.imageOf(material.texture(.Emissive)), .whiteTexture))
                 .commands.drawIndexed(primitive.indexCount)
             }
         }
@@ -309,7 +309,8 @@ impl Renderer
 // Interleaves the attributes of `primitive`, computing the normals and tangents it lacks.
 private func buildVertices(primitive: *const Primitive)->Array!{Vertex}
 {
-    let count = primitive.positions.count
+    let count     = primitive.positions.count
+    let texCoords = primitive.texCoords()
     var result: #returntype
     result.resize(count)
     for ref vertex, index in result
@@ -320,9 +321,9 @@ private func buildVertices(primitive: *const Primitive)->Array!{Vertex}
             vertex.normal = primitive.normals[index]
         }
 
-        if index < primitive.texCoords.count
+        if index < texCoords.count
         {
-            vertex.texCoord = primitive.texCoords[index]
+            vertex.texCoord = texCoords[index]
         }
 
         if index < primitive.tangents.count
@@ -336,7 +337,7 @@ private func buildVertices(primitive: *const Primitive)->Array!{Vertex}
         computeNormals(ref result, primitive.indices)
     }
 
-    if primitive.tangents.count != count and primitive.texCoords.count == count
+    if primitive.tangents.count != count and primitive.texCoords().count == count
     {
         computeTangents(ref result, primitive.indices)
     }

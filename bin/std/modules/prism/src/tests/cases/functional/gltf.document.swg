@@ -38,11 +38,11 @@ func document(properties: string)->String => Format.toString(#raw """{"asset": {
     for uri in outside
     {
         let json = document(Format.toString(#raw """"buffers": [{"uri": "%", "byteLength": 4}]""", uri))
-        Swag.require(decodeFailure(json, baseDirectory: dataDirectory()) ==
+        Swag.require(decodeFailure(json, baseDirectory: fixtureDirectory()) ==
                      Format.toString("glTF buffer 0 refers to \"%\", which is not a file next to the document", uri))
     }
 
-    let missing = decodeFailure(document(#raw """"buffers": [{"uri": "missing.bin", "byteLength": 4}]"""), baseDirectory: dataDirectory())
+    let missing = decodeFailure(document(#raw """"buffers": [{"uri": "missing.bin", "byteLength": 4}]"""), baseDirectory: fixtureDirectory())
     Swag.require(Utf8.startsWith(missing, "glTF buffer 0 cannot read \"missing.bin\": "))
 }
 
@@ -73,7 +73,7 @@ const ExternalDocument = #raw """{"asset": {"version": "2.0"},
 {
     var json: String = ExternalDocument
     json.replace("URI", "nod%65s%2Ebin")
-    let directory = dataDirectory()
+    let directory = fixtureDirectory()
     let scene     = expect Scene.decode(json, "", directory)
     Swag.require(scene.meshes[0].primitives[0].positions.count == 24)
     Swag.require(scene.triangleCount() == 8)
@@ -95,11 +95,16 @@ const ExternalDocument = #raw """{"asset": {"version": "2.0"},
     Swag.require(decodeFailure(document(#raw """"textures": [{"source": 2}], "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}]""")) ==
                  "glTF texture 0 refers to missing image 2")
 
-    // A texture without a source, or read with another coordinate set, is left out.
-    let scene = expect Scene.decode(document(#raw """"textures": [{}, {"source": 7}],
+    // A texture without a source reads no image; a reference keeps its coordinate set, up to the
+    // sets imported.
+    let scene = expect Scene.decode(document(#raw """"textures": [{}],
                                                      "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}},
-                                                                    "emissiveTexture": {"index": 1, "texCoord": 1}}]"""), "")
-    Swag.require(scene.materials[0].baseColorTexture == NoTexture and scene.materials[0].emissiveTexture == NoTexture)
+                                                                    "emissiveTexture": {"index": 0, "texCoord": 1}}]"""), "")
+    Swag.require(scene.textures.count == 1 and scene.textures[0].image == NoImage)
+    Swag.require(scene.imageOf(scene.materials[0].texture(.BaseColor)) == NoImage)
+    Swag.require(scene.materials[0].texture(.Emissive).texCoord == 1)
+    Swag.require(decodeFailure(document(#raw """"textures": [{}], "materials": [{"emissiveTexture": {"index": 0, "texCoord": 4}}]""")) ==
+                 "glTF material 0 reads texture coordinate set 4, beyond the 4 sets imported")
 
     // An image beyond the pixel limit is refused while it decodes.
     var error: Swag.Error

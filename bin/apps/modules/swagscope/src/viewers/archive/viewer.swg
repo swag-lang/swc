@@ -89,7 +89,7 @@ func viewerPlugin()->Viewer.Plugin
     return result
 }
 
-// Extracts one archive entry to a disposable preview file away from the GUI thread.
+// Prepares one archive preview away from the GUI thread.
 struct ZipEntryExtract
 {
     using operation: Viewer.BackgroundOperation
@@ -99,12 +99,13 @@ struct ZipEntryExtract
     budget:          PreviewBudget
     pool:            maybe *PreviewPool
     error:           String
+    linkTarget:      String
 }
 
 impl ZipEntryExtract
 {
-    // Extracts `entry` of the archive to `destination` on the worker task. `owner` receives a
-    // [[Gui.TaskEvent]] when it ends; [[ZipEntryExtract.finish]] then hands over the error.
+    // Prepares `entry` on the worker task. A regular file is extracted to `destination`, while
+    // a link supplies only metadata. `owner` receives a [[Gui.TaskEvent]] when it ends.
     mtd start(archiveFileName: string,
               entry: *const ZipEntry,
               destination: string,
@@ -119,17 +120,27 @@ impl ZipEntryExtract
         .budget          = budget
         .pool            = pool
         .error.clear()
+        .linkTarget.clear()
 
         let operation = me
         .submit(func|operation|()
         {
-            operation.budget = catch operation.budget.extractEntry(operation.archiveFileName,
-                                                                   ref operation.entry,
-                                                                   operation.destination,
-                                                                   pool: operation.pool) as e
+            catch
+            {
+                if operation.entry.isSymbolicLink
+                {
+                    operation.linkTarget = try Zip.loadLinkTarget(operation.archiveFileName, ref operation.entry)
+                }
+                else
+                {
+                    operation.budget = try operation.budget.extractEntry(operation.archiveFileName,
+                                                                         ref operation.entry,
+                                                                         operation.destination,
+                                                                         pool: operation.pool)
+                }
+            } as e
             {
                 operation.error = previewFailureText(e)
-                return
             }
         },
                 owner)
@@ -294,7 +305,11 @@ private impl Panel
         return result
     }
 
-    mtd fileIcon(entry: *const ZipEntry)->Icon => .lineGlyph(entry.path, entry.isDirectory)
+    mtd fileIcon(entry: *const ZipEntry)->Icon
+    {
+        return entry.isSymbolicLink ? .theme().icon(.Link, themeRowIconSize(.themeMetrics())) :
+               .lineGlyph(entry.path, entry.isDirectory)
+    }
 
     // Fills the entry tree from the archive listing, creating each folder once even when the
     // archive records only the files inside it, then expands the top-level folders and sorts by
@@ -444,13 +459,12 @@ private impl Panel
 
     mtd clearPreviewFile()
     {
-        if .previewFile.isEmpty()
+        if not .previewFile.isEmpty()
         {
-            return
+            .previewPool.remove(.previewFile)
+            .previewFile.clear()
         }
 
-        .previewPool.remove(.previewFile)
-        .previewFile.clear()
         .activePreview = Swag.U64.Max
     }
 
@@ -511,6 +525,12 @@ private impl Panel
             else
             {
                 let entry = ref .archive.entries[.activePreview]
+                if entry.isSymbolicLink
+                {
+                    .showLinkTarget()
+                    return
+                }
+
                 catch .embedded.open(.previewFile, entry.path) as e
                 {
                     .showPreviewStatus(Format.toString("%\n%", texts().ui_PreviewError, Viewer.failureText(e)))
@@ -536,7 +556,13 @@ private impl Panel
         let index = .pendingPreview
         .pendingPreview = Swag.U64.Max
         .activePreview  = index
-        let entry     = ref .archive.entries[index]
+        let entry = ref .archive.entries[index]
+        if entry.isSymbolicLink
+        {
+            .extract.start(.sourceFile, entry, "", me)
+            return
+        }
+
         var extension = String.from(Path.extension(entry.path) orelse ".bin")
         let safeName  = Format.toString("entry%", extension)
         if extension.length > 24 or not Path.isValidFileName(safeName)
@@ -548,6 +574,16 @@ private impl Panel
         tempName     += extension
         .previewFile = Path.combine(Env.getSpecialDirectory(.Temp), tempName)
         .extract.start(.sourceFile, entry, .previewFile, me, budget: .budget, pool: .previewPool)
+    }
+
+    mtd showLinkTarget()
+    {
+        let strings = texts()
+        .showPreviewStatus(Format.toString("%\n\n%\n%\n\n%",
+                                           strings.ui_SymbolicLink,
+                                           strings.ui_LinkTarget,
+                                           linkTargetText(.extract.linkTarget),
+                                           strings.ui_LinkCapabilities))
     }
 
     mtd showPreviewStatus(text: string)
@@ -642,9 +678,18 @@ private impl Panel
         .list.header.itemAt(0).name = texts().ui_ColName
         .list.header.itemAt(1).name = texts().ui_ColSize
         .list.header.invalidate()
-        if .activePreview == Swag.U64.Max and not .extract.started
+        if .extract.started
+        {
+            return
+        }
+
+        if .activePreview == Swag.U64.Max
         {
             .showPreviewStatus(.archive.entries.isEmpty() and not .load.isPending() ? texts().ui_Empty : texts().ui_Select)
+        }
+        else if .archive.entries[.activePreview].isSymbolicLink
+        {
+            .showLinkTarget()
         }
     }
 

@@ -71,6 +71,7 @@ struct ExplorerPreview
     archiveBudget:   Viewers.Archive.PreviewBudget
     archivePool:     maybe *Viewers.Archive.PreviewPool
     archiveRange:    Viewers.Archive.MemberRange
+    linkTarget:      String
     entry:           Viewers.Archive.ZipEntry
     service:         ThumbnailService
     image:           Image
@@ -94,6 +95,7 @@ impl ExplorerPreview
         .image        = {}
         .needsOnline  = false
         .archiveRange = {}
+        .linkTarget.clear()
         .error.clear()
         .clearTemporary()
         .archivePool = null
@@ -138,6 +140,12 @@ impl ExplorerPreview
     {
         if Swag.isCancelled()
         {
+            return
+        }
+
+        if not .archivePath.isEmpty() and .entry.isSymbolicLink
+        {
+            .linkTarget = try Viewers.Archive.Zip.loadLinkTarget(.archivePath, ref .entry, ref .archiveRange)
             return
         }
 

@@ -18,6 +18,7 @@ struct ExplorerEntry
     accessedWhen:  Time.DateTime
     attributes:    u64     // The `File.FileAttributes` the file system reports, as bits.
     directory:     bool
+    archiveLink:   bool
     albumTrack:    String     // First direct audio file when this folder is an album.
     archiveIndex:  u64 = Swag.U64.Max
     texture:       Texture
@@ -442,7 +443,7 @@ impl ExplorerListing
             else
             {
                 result.add({name: relative, path: entry.path, size: entry.uncompressedSize,
-                            directory: entry.isDirectory, archiveIndex: index})
+                            archiveLink: entry.isSymbolicLink, archiveIndex: index})
                 latest.add(entry.modified)
             }
         }

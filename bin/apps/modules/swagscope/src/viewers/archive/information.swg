@@ -25,12 +25,29 @@ private func memberByteCount(bytes: u64)->String
     return bytes == 1 ? String.from(strings.ui_OneByte) : Format.toString(strings.ui_ByteCount, bytes)
 }
 
+// Gives the recorded name to plain text controls for display.
+func linkTargetText(target: string)->String
+{
+    return target.count ? safeMediaText(target) : String.from(texts().ui_EmptyLinkTarget)
+}
+
 // Shows the recorded attributes and the byte range proved by successful extraction.
-func describeMember(sheet: *InfoSheet, member: *const ZipEntry, range: MemberRange)
+func describeMember(sheet: *InfoSheet, member: *const ZipEntry, range: MemberRange, linkTarget: string = "")
 {
     let strings        = appStrings()
     let archiveStrings = texts()
     sheet.addSection(strings.explore_Archive)
+    if member.isSymbolicLink
+    {
+        sheet.addReading(strings.explore_Type, archiveStrings.ui_SymbolicLink, mono: false)
+        if range.known
+        {
+            sheet.addReading(archiveStrings.ui_LinkTarget, linkTargetText(linkTarget))
+        }
+
+        sheet.addNote(archiveStrings.ui_LinkCapabilities)
+    }
+
     sheet.addReading(strings.explore_Compression, memberCompression(member), mono: false)
 
     if not (member.isTar and member.isGzip)

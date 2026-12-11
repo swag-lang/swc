@@ -1245,7 +1245,8 @@ impl ViewerWindow
             hidden   = not exploring or not .explorer!.listing.isArchive
             disabled = hidden or
                        .explorer!.extraction.started or
-                       .explorer!.selected >= .explorer.entries.count
+                       .explorer!.selected >= .explorer.entries.count or
+                       .explorer!.entries[.explorer.selected].archiveLink
 
         case ViewerCommands.AlbumPlay, ViewerCommands.AlbumShuffle:
             name     = evt.id == ViewerCommands.AlbumPlay ? texts.explore_Play : texts.explore_Shuffle

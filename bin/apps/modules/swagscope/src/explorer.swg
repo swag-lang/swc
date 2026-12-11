@@ -1090,7 +1090,7 @@ impl Explorer
             return
         }
 
-        if not all and .selected >= .entries.count
+        if not all and (.selected >= .entries.count or .entries[.selected].archiveLink)
         {
             return
         }
@@ -1188,6 +1188,16 @@ impl Explorer
         if .extraction.kept
         {
             message = Format.toString(text.explore_ExtractedKept, message, .extraction.kept)
+        }
+
+        let archiveText = Viewers.Archive.texts()
+        if .extraction.linksSkipped == 1
+        {
+            message = Format.toString(archiveText.ui_SkippedOneLink, message)
+        }
+        else if .extraction.linksSkipped
+        {
+            message = Format.toString(archiveText.ui_SkippedLinks, message, .extraction.linksSkipped)
         }
 
         .toast.show(message, .extraction.target)
@@ -2002,6 +2012,11 @@ impl Explorer
             return .theme().icon(.Folder, size)
         }
 
+        if entry.archiveLink
+        {
+            return .theme().icon(.Link, size)
+        }
+
         var pluginIndex: u64
         if .window.index.namePlugin(entry.path, ref pluginIndex)
         {
@@ -2696,7 +2711,13 @@ impl Explorer
         }
 
         let entry = ref .entries[index]
-        if entry.directory
+        if entry.archiveLink
+        {
+            .selected = index
+            .leave()
+            .showInformation()
+        }
+        else if entry.directory
         {
             if not .isLocallyVisible()
             {
@@ -2729,6 +2750,11 @@ impl Explorer
     mtd openActionName()->String
     {
         let entry = .selected < .entries.count ? ref .entries[.selected] : null
+        if entry and entry.archiveLink
+        {
+            return String.from(appStrings().cmd_Information)
+        }
+
         let point = entry and not entry.directory ? .window.resumePoint(entry.path) : null
         return point ? point.positionText() : String.from(appStrings().cmd_OpenChosen)
     }
@@ -2844,6 +2870,11 @@ impl Explorer
                 }
 
                 let selected = ref .entries[.selected]
+                if selected.archiveLink
+                {
+                    return false
+                }
+
                 var pluginIndex: u64
                 let movie    = File.exists(selected.path) and
                                .window.index.namePlugin(selected.path, ref pluginIndex) and
@@ -2867,6 +2898,7 @@ impl Explorer
                 {
                     let index = .shown[row]
                     if index < .entries.count and
+                       not .entries[index].archiveLink and
                        (not .entries[index].directory or
                         not .entries[index].albumTrack.isEmpty() or
                         (.grid.board == .Covers and .entries[index].children == Swag.U64.Max)) and
@@ -3626,13 +3658,13 @@ impl ExplorerGrid
     {
         let index   = .explorer.shown[row]
         let entry   = ref .explorer.entries[index]
-        let glyph   = .theme().fileGlyph(entry.name, entry.directory, 32)
+        let glyph   = entry.archiveLink ? .theme().icon(.Link, 32) : .theme().fileGlyph(entry.name, entry.directory, 32)
         let name    = safeMediaText(.tileName(entry))
         let facts   = .reading(entry)
         let size    = .sizeText(entry)
         let hovered = .hovered == row
         let badge   = hovered and entry.duration and not .explorer.showTileCaption and not .posters ? formatDuration(entry.duration) : String{}
-        let ext     = entry.directory ? "" : (Path.extension(entry.name) orelse "")
+        let ext     = entry.directory or entry.archiveLink ? "" : (Path.extension(entry.name) orelse "")
         var content: FileTile.Content
         content.texture = entry.texture
         content.icon    = glyph
@@ -4605,7 +4637,9 @@ impl IWnd for ExplorerGrid
         let text   = appStrings()
         let entry  = ref .explorer.entries[.explorer.shown[row]]
         var result = safeMediaText(.tileName(entry))
-        result += Format.toString("\n%: %", text.explore_Type, entry.directory ? text.ui_Folder : (Path.extension(entry.name) orelse text.explore_File))
+        let kind   = entry.archiveLink ? Viewers.Archive.texts().ui_SymbolicLink :
+                     entry.directory ? text.ui_Folder : (Path.extension(entry.name) orelse text.explore_File)
+        result += Format.toString("\n%: %", text.explore_Type, kind)
         if not entry.directory
         {
             result += Format.toString("\n%: %", text.explore_Size, StrConv.toDisplaySize(entry.size))
@@ -4622,7 +4656,9 @@ impl IWnd for ExplorerGrid
         }
 
         var pluginIndex: u64
-        if not entry.directory and .explorer.window.index.namePlugin(entry.path, ref pluginIndex)
+        if not entry.directory and
+           not entry.archiveLink and
+           .explorer.window.index.namePlugin(entry.path, ref pluginIndex)
         {
             result += Format.toString("\n%", .explorer.window.index.plugins[pluginIndex].displayName())
         }

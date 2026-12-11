@@ -18,6 +18,7 @@ struct ViewerInformation
     archiveRevision:     u64
     extracted:           String
     extractedRange:      Viewers.Archive.MemberRange
+    linkTarget:          String
     extractedBudget:     Viewers.Archive.PreviewBudget
     retiredExtractions:  Array!{String}
     onlinePending:       bool
@@ -153,12 +154,14 @@ impl ViewerInformation
            .entry.path != entry.path or
            .entry.name != entry.name or
            .entry.size != entry.size or
+           .entry.archiveIndex != entry.archiveIndex or
            .entry.modifiedStamp != entry.modifiedStamp
         {
             .preview.task.cancel()
             .onlinePending       = false
             .extractionAttempted = false
             .extractionFailure.clear()
+            .linkTarget.clear()
             .extractedRange = {}
             if not .extracted.isEmpty()
             {
@@ -172,8 +175,13 @@ impl ViewerInformation
             .app().renderer.removeTexture(ref .picture)
             .entry      = deref entry
             .hasSubject = true
-            if .window.activeChoiceIndex < .window.choices.count and
-               not entry.path.isEmpty() and Path.equals(.window.currentFile, entry.path)
+            if entry.archiveLink
+            {
+                .selectedChoice = {}
+            }
+            else if .window.activeChoiceIndex < .window.choices.count and
+                    not entry.path.isEmpty() and
+                    Path.equals(.window.currentFile, entry.path)
             {
                 .selectedChoice = .window.choices[.window.activeChoiceIndex]
             }
@@ -239,6 +247,7 @@ impl ViewerInformation
                 .preview.path          = .entry.path
                 .preview.archivePath   = .archivePath
                 .preview.generation    = .archiveRevision
+                .preview.index         = .entry.archiveIndex
                 .preview.entry         = .archive.entries[.entry.archiveIndex]
                 .preview.archiveBudget = .window.explorer?.archiveBudgetFor(.archivePath) orelse {}
                 .preview.opening       = true
@@ -404,7 +413,7 @@ impl ViewerInformation
 
     private mtd matchesCurrentFile()->bool
     {
-        if .window.currentFile.isEmpty()
+        if .entry.archiveLink or .window.currentFile.isEmpty()
         {
             return false
         }
@@ -461,7 +470,11 @@ impl ViewerInformation
         }
 
         let entry = ref .entry
-        sheet.setSubjectFile(entry.name, directory: entry.directory)
+        if not entry.archiveLink
+        {
+            sheet.setSubjectFile(entry.name, directory: entry.directory)
+        }
+
         if .hasMediaSelection() and entry.texture.isValid() and entry.texture.width > 1
         {
             sheet.setPicture(entry.texture)
@@ -577,7 +590,7 @@ impl ViewerInformation
 
         if .isArchive and entry.archiveIndex < .archive.entries.count
         {
-            if includeAction
+            if includeAction and not entry.archiveLink
             {
                 sheet.setAction(strings.cmd_OpenChosen, ViewerCommands.OpenChosen)
                 sheet.setSecondaryAction(strings.cmd_Extract, ViewerCommands.ExtractChosen)
@@ -695,7 +708,7 @@ impl ViewerInformation
         }
 
         let kind = String.toUpper(Path.extension(entry.name) orelse "", .Unicode)
-        if entry.directory or kind.length <= 1
+        if entry.directory or entry.archiveLink or kind.length <= 1
         {
             return place
         }
@@ -836,7 +849,7 @@ impl ViewerInformation
             let preview = .matchesCurrentFile() ? .window.explorer?.tryFindTemporary(.window.currentFile) : null
             let member  = preview ? ref preview.archiveMember : ref .archive.entries[entry.archiveIndex]
             let range   = preview ? preview.archiveRange : .extractedRange
-            Viewers.Archive.describeMember(sheet, member, range)
+            Viewers.Archive.describeMember(sheet, member, range, .linkTarget)
         }
 
         sheet.addSection(appStrings().explore_FileProperties)
@@ -880,6 +893,7 @@ impl IWnd for ViewerInformation
             let sameSubject = .preview.opening ?
                               .isArchive and
                               .preview.archivePath == .archivePath and
+                              .preview.index == .entry.archiveIndex and
                               .preview.generation == .archiveRevision :
                               .preview.settings == .settings
             if not .preview.task.isCancelled() and .preview.path == .entry.path and sameSubject
@@ -890,6 +904,7 @@ impl IWnd for ViewerInformation
                     .extracted         = .preview.temporary
                     .extractedBudget   = .preview.archiveBudget
                     .extractedRange    = .preview.archiveRange
+                    .linkTarget        = #move .preview.linkTarget
                     .preview.temporary.clear()
                     if not .extracted.isEmpty()
                     {

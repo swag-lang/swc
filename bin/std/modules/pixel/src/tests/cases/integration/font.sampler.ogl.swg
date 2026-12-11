@@ -110,3 +110,56 @@ private func renderFontSamplerScene(renderer: IRenderer, font: *Font, mode: Font
     gpu.setCurrentContext(first)
     glDeleteSamplers(1, ref externalSampler)
 }
+
+// Draw the same device-space pen once through a local offset, once through the surface
+// translation. The latter must not sample past the glyph cell at a half-pixel origin.
+private func renderScaledBitmapGlyph(renderer: IRenderer, target: *RenderTarget, font: *Font, transform: Math.Transform2, left: f32)->Image
+{
+    var painter = Painter.create(renderer)
+    painter.begin()
+    painter.bindRenderTarget(target)
+    painter.setColorMaskFull()
+    painter.setBlendingMode(.Copy)
+    painter.clear(Argb.White)
+    painter.setBlendingMode(.Alpha)
+    painter.setTransform(transform)
+    painter.drawString(left, -font.ascent, "(", font, Argb.Black)
+    painter.resetTransform()
+    painter.unbindRenderTarget()
+    painter.end()
+    expect renderer.draw(ref painter)
+    return renderer.readRenderTarget(target, 609, 596, 16, 16)
+}
+
+#[Swag.TestTag("integration.renderer.opengl")]
+#test
+{
+    var renderer: RenderOgl
+    renderer.setOffscreen()
+    let gpu: IRenderer = ref renderer
+    var context = expect gpu.createContext(null, 1280, 800)
+    defer gpu.deleteContext(ref context)
+    gpu.setCurrentContext(context)
+    gpu.init()
+
+    let scale = 576.0_f32 / 612
+    let face  = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    let font  = gpu.fontCache().createFont(face, 12, .Bitmap)
+    let drawn = Font.resolveDrawFont(font, 12 * scale)
+
+    // Seed adjacent atlas cells with ink. Only the parenthesis is submitted to the GPU.
+    discard drawn.getGlyphDesc('0')
+    discard drawn.getGlyphDesc('(')
+    discard drawn.getGlyphDesc('D')
+    discard drawn.cache.getGlyphDescByIndex(drawn.glyphIndex('('), 2)
+    discard drawn.getGlyphDesc('M')
+
+    var target = gpu.createRenderTarget(1280, 800)
+    defer gpu.deleteRenderTarget(ref target)
+    let aligned = Math.Transform2{scale, 0, 0, scale, 615, 606}
+    let shifted = Math.Transform2{scale, 0, 0, scale, 615.5001, 605.5001}
+    let expected = renderScaledBitmapGlyph(gpu, ref target, font, aligned, (shifted.tx - aligned.tx) / scale)
+    let actual   = renderScaledBitmapGlyph(gpu, ref target, font, shifted, 0)
+    Swag.require(expected.isValid() and actual.isValid())
+    Swag.require(Slice.equals(expected.pixels.toSlice(), actual.pixels.toSlice()))
+}

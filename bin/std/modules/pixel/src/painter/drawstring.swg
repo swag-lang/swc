@@ -215,10 +215,8 @@ struct TextDrawInfo
         scale:         f32         // Scale from reference glyph metrics to logical draw units.
         deviceScale:   f32 = 1     // Physical device pixels per logical draw unit.
 
-        // Translation of the transform the text is drawn under, when it is translation
-        // only. Snapping accounts for it so glyph edges land on the *device* grid after
-        // the renderer applies the transform; without it a fractional translation puts
-        // every "snapped" quad half a pixel off the grid. Zero for pure measurement.
+        // Translation in local units for a positive uniform scale. Snapping compensates
+        // for it so bitmap glyph edges land on the device grid after the transform.
         snapOffsetX: f32     // Path-to-surface X translation compensated by snapping.
         snapOffsetY: f32     // Path-to-surface Y translation compensated by snapping.
     }
@@ -764,11 +762,13 @@ impl Painter
         let axes = transform.axisScale()
         var info = Painter.computeTextDrawInfo(font, zoom, Math.max(axes.x, axes.y) * .curContentScale)
 
-        // A translation-only draw snaps against the physical surface grid.
-        if transform.isTranslationOnly()
+        // Positive uniform scaling keeps the bitmap's texels square and axis-aligned.
+        // Include the translation in snapping so the sampler reads their centers.
+        if info.snapPixels and transform.m11 > 0 and transform.m11 == transform.m22 and
+           transform.m12 == 0 and transform.m21 == 0
         {
-            info.snapOffsetX = transform.tx
-            info.snapOffsetY = transform.ty
+            info.snapOffsetX = transform.tx / transform.m11
+            info.snapOffsetY = transform.ty / transform.m22
         }
 
         return info

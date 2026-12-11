@@ -1,0 +1,2798 @@
+{
+  "source": {
+    "repository": "https://github.com/KhronosGroup/glTF-Sample-Assets",
+    "commit": "e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea",
+    "path": "Models/<name>/<variant>/"
+  },
+  "tiers": [
+    {
+      "name": "conformance",
+      "description": "Core-specification test models with known correct output."
+    },
+    {
+      "name": "assets",
+      "description": "Single textured PBR assets, the common yardstick of real-time viewers."
+    },
+    {
+      "name": "animation",
+      "description": "Skinning, morph targets and keyframe interpolation."
+    },
+    {
+      "name": "materials",
+      "description": "Physically based material extensions: clearcoat, sheen, transmission, volume, iridescence, anisotropy, specular."
+    },
+    {
+      "name": "lighting",
+      "description": "Punctual lights and scenes whose look depends on lighting."
+    },
+    {
+      "name": "showcase",
+      "description": "Complete production scenes: many materials, textures and draw calls."
+    },
+    {
+      "name": "streaming",
+      "description": "Compressed geometry and textures, instancing and very many nodes."
+    }
+  ],
+  "scenes": [
+    {
+      "name": "BoxInterleaved",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "BoxInterleaved.glb",
+      "files": {
+        "BoxInterleaved.glb": "b2ae631f118f1d13f829cdf9d9dc0fe7cb582de20b8c51d17f81f77a1cbf290c"
+      },
+      "bytes": 1632,
+      "nodes": 2,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 0,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.png",
+        "sha256": "5eba5d9f681459af4a5c5a98bf3df201ae08d9dccffdeb8f72fd0ba616b1d9ef"
+      }
+    },
+    {
+      "name": "OrientationTest",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "OrientationTest.glb",
+      "files": {
+        "OrientationTest.glb": "a91cf448f37de06ab61bc615e123692dd29ac185e6c69e1fdbf1cf53e41045b2"
+      },
+      "bytes": 38920,
+      "nodes": 13,
+      "meshes": 13,
+      "primitives": 13,
+      "materials": 7,
+      "images": 0,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.png",
+        "sha256": "86959513105a099f60217ad0dfde070d24d10da30d485aa4a749076532c7ac74"
+      }
+    },
+    {
+      "name": "TextureCoordinateTest",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "TextureCoordinateTest.glb",
+      "files": {
+        "TextureCoordinateTest.glb": "fe75a63a0423c9a682bf46c3045b6328ae9c55abefc9a50adf3ec1d6dc6ea3b9"
+      },
+      "bytes": 14232,
+      "nodes": 5,
+      "meshes": 5,
+      "primitives": 5,
+      "materials": 5,
+      "images": 1,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.png",
+        "sha256": "beb0d7f1f3a2edbb9b95ac205e5be31a6a7aff57b8ea188639aa6fbdf8bf3958"
+      }
+    },
+    {
+      "name": "TextureSettingsTest",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "TextureSettingsTest.glb",
+      "files": {
+        "TextureSettingsTest.glb": "44013a0602cbbdcaf703905ed47cc6b6fb49f067d7de0e1a0a568a5bbfa9d769"
+      },
+      "bytes": 42840,
+      "nodes": 11,
+      "meshes": 10,
+      "primitives": 10,
+      "materials": 10,
+      "images": 3,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.png",
+        "sha256": "b31f8927ec74ae621cb1a3e8b9c3936a828e9a772b8b50d695f5de4b054c9b8b"
+      }
+    },
+    {
+      "name": "NegativeScaleTest",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "NegativeScaleTest.glb",
+      "files": {
+        "NegativeScaleTest.glb": "ea8c41fd0630f03adcf7a5c06bf86d7b850fa510b6f07cc51eb1fccc205a50f2"
+      },
+      "bytes": 62568,
+      "nodes": 14,
+      "meshes": 8,
+      "primitives": 8,
+      "materials": 6,
+      "images": 2,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "bd44c720cbeb47ef585d596a96ed6c61fe0b233bf0b95c498ba271e8210a8f56"
+      }
+    },
+    {
+      "name": "NormalTangentTest",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "NormalTangentTest.glb",
+      "files": {
+        "NormalTangentTest.glb": "5ac0932355ae1ea05a7485eeddcc3f1fbe56c678e00b519075feced80e9e9d6a"
+      },
+      "bytes": 1796996,
+      "nodes": 2,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 3,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.png",
+        "sha256": "e12d2c83ba814dcab73b44f42da3d7d26fed4d3337b072d0fb59d2d52b8a5752"
+      }
+    },
+    {
+      "name": "NormalTangentMirrorTest",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "NormalTangentMirrorTest.glb",
+      "files": {
+        "NormalTangentMirrorTest.glb": "31ce5f3c873fc55531a17ccacf001e3d1d482a508695aa826fa79cc196e0ce78"
+      },
+      "bytes": 1567084,
+      "nodes": 1,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 3,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.png",
+        "sha256": "a48ffbf6ae64687843ea5728a167ba4eee09b923512d63c3cbece6dc8cd7a206"
+      }
+    },
+    {
+      "name": "MetalRoughSpheresNoTextures",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "MetalRoughSpheresNoTextures.glb",
+      "files": {
+        "MetalRoughSpheresNoTextures.glb": "5e677f260ec0f366967a6e9545de2f3dab2a160e307b9bcb9d050cd2028f63f8"
+      },
+      "bytes": 291316,
+      "nodes": 119,
+      "meshes": 102,
+      "primitives": 123,
+      "materials": 98,
+      "images": 0,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.png",
+        "sha256": "6b6b15e435b3d78aafd90e4530f03c2e56e7a81f4635d00ffcb3167b8c02c601"
+      }
+    },
+    {
+      "name": "MetalRoughSpheres",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "MetalRoughSpheres.glb",
+      "files": {
+        "MetalRoughSpheres.glb": "450c05557b0823a10835e32c05caf77a7b175eba94516555c1c9bb084f563f01"
+      },
+      "bytes": 11221356,
+      "nodes": 6,
+      "meshes": 5,
+      "primitives": 5,
+      "materials": 1,
+      "images": 2,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.png",
+        "sha256": "365b62345ecf8253e9e25acf605e424b42b4f4805ff3171096888bf7eefd2272"
+      }
+    },
+    {
+      "name": "AlphaBlendModeTest",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "AlphaBlendModeTest.glb",
+      "files": {
+        "AlphaBlendModeTest.glb": "37c3577d143071b42dd46e9d942b157837eb25c6340112171d7faecaa987b14e"
+      },
+      "bytes": 2978812,
+      "nodes": 9,
+      "meshes": 9,
+      "primitives": 9,
+      "materials": 6,
+      "images": 4,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.png",
+        "sha256": "856768a419da4be144fbaa3bf49c9fa456d63d916218d11e981c0a053a6ea42f"
+      }
+    },
+    {
+      "name": "TextureEncodingTest",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "TextureEncodingTest.glb",
+      "files": {
+        "TextureEncodingTest.glb": "c2f654bdf918e3cce93db3f8d8c1b008b90d3089e756c9b38149e9306b1338f4"
+      },
+      "bytes": 21612,
+      "nodes": 15,
+      "meshes": 14,
+      "primitives": 14,
+      "materials": 14,
+      "images": 8,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.png",
+        "sha256": "f60442ff9a8474c33541b6b5bce2de8282db1c55ae78132617e7c99d352bdf32"
+      }
+    },
+    {
+      "name": "TextureLinearInterpolationTest",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "TextureLinearInterpolationTest.glb",
+      "files": {
+        "TextureLinearInterpolationTest.glb": "5a7d79bb138f9f732002a988298b5ba44f614064330e94f6ea8c17e38b998440"
+      },
+      "bytes": 13468,
+      "nodes": 3,
+      "meshes": 3,
+      "primitives": 3,
+      "materials": 3,
+      "images": 2,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.png",
+        "sha256": "2a833223f130c6acfce9f4de9100a9c75b112b6a8032332f624f988254baf04e"
+      }
+    },
+    {
+      "name": "MultiUVTest",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "MultiUVTest.glb",
+      "files": {
+        "MultiUVTest.glb": "f5352cced402b595ab7f1e4971852fbf33cef8d22351e45caafb072e31d5008a"
+      },
+      "bytes": 43004,
+      "nodes": 3,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 2,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "3c466b9791adfe2dd429a083c17b1d4003126f4b11794fcc116639ef830ca455"
+      }
+    },
+    {
+      "name": "VertexColorTest",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "VertexColorTest.glb",
+      "files": {
+        "VertexColorTest.glb": "58006bdcff8084339da0f6e24400160890638c16dbcb83c362ccaf150e8c6e10"
+      },
+      "bytes": 26220,
+      "nodes": 2,
+      "meshes": 2,
+      "primitives": 2,
+      "materials": 2,
+      "images": 2,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.png",
+        "sha256": "4d9d007d110ca96669a5ac1ad302fae3a0ede824c51001369a8578fbc8640656"
+      }
+    },
+    {
+      "name": "CompareBaseColor",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "CompareBaseColor.glb",
+      "files": {
+        "CompareBaseColor.glb": "1fd21e793652874eaa20e9c3723c508c4f1039bf8d84c09e4d0998b97691f77b"
+      },
+      "bytes": 1507816,
+      "nodes": 3,
+      "meshes": 3,
+      "primitives": 3,
+      "materials": 2,
+      "images": 2,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_texture_transform"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "069839a9ee96f409ec37513c6d732025ab77c47202f3dca48cb597b83ce6404b"
+      }
+    },
+    {
+      "name": "CompareMetallic",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "CompareMetallic.glb",
+      "files": {
+        "CompareMetallic.glb": "5b57f1358c886fa33736c07adad0a76e693a6cf1d7f1bae4b70533b5de119b78"
+      },
+      "bytes": 172180,
+      "nodes": 2,
+      "meshes": 2,
+      "primitives": 2,
+      "materials": 2,
+      "images": 2,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "f3fa276a6dc1b99a280141121db75672a854b1b4b55c8b3ca2c36cfbcaeb3a70"
+      }
+    },
+    {
+      "name": "CompareRoughness",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "CompareRoughness.glb",
+      "files": {
+        "CompareRoughness.glb": "6b47b85d117f2e1951546e9a46bffa6cb91c8436441a1ec913feaac0f646f5b3"
+      },
+      "bytes": 155660,
+      "nodes": 2,
+      "meshes": 2,
+      "primitives": 2,
+      "materials": 2,
+      "images": 2,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "b03db320425ce62bf3e44accbd24b76d1e1f54ff9753d88c0a246db6514a1bfc"
+      }
+    },
+    {
+      "name": "CompareNormal",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "CompareNormal.glb",
+      "files": {
+        "CompareNormal.glb": "076ab65c1ed62ad3097766c0dc74e41783e5f44a0711f9b2755bde892ec5075f"
+      },
+      "bytes": 220900,
+      "nodes": 2,
+      "meshes": 2,
+      "primitives": 2,
+      "materials": 2,
+      "images": 1,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "867da0ea26dd62b9d5e73a26db199a9b173a04fbf257592bcf18aca3e583d293"
+      }
+    },
+    {
+      "name": "CompareAmbientOcclusion",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "CompareAmbientOcclusion.glb",
+      "files": {
+        "CompareAmbientOcclusion.glb": "abdbb1427ccfa0bb12308d0e796a4d82640d8a4898e0ab8599cd379ef255df45"
+      },
+      "bytes": 4828680,
+      "nodes": 6,
+      "meshes": 6,
+      "primitives": 6,
+      "materials": 5,
+      "images": 3,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "d0a07bae94a60842657c29fd0c1677c66d7653d8f762703803f389244ed00ce6"
+      }
+    },
+    {
+      "name": "CompareAlphaCoverage",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "CompareAlphaCoverage.glb",
+      "files": {
+        "CompareAlphaCoverage.glb": "c61a2aa562b4dae987c246202d1a1d20a36a8cc92d38e10c2dc89adc403b0e6c"
+      },
+      "bytes": 3872604,
+      "nodes": 9,
+      "meshes": 6,
+      "primitives": 6,
+      "materials": 4,
+      "images": 6,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "6288382c0970a481bb1a275d07bf5b956cbc98b0b7a9d503f9d3db9583d26583"
+      }
+    },
+    {
+      "name": "CompareEmissiveStrength",
+      "variant": "glTF-Binary",
+      "tier": "conformance",
+      "entry": "CompareEmissiveStrength.glb",
+      "files": {
+        "CompareEmissiveStrength.glb": "e40d8e1d98345ae16211814bab097307c8710f1ae4f9399fe14e01049f3e7bd8"
+      },
+      "bytes": 111796,
+      "nodes": 2,
+      "meshes": 2,
+      "primitives": 2,
+      "materials": 2,
+      "images": 1,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_emissive_strength"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "5c5fdc8bdd359617813905085fed45ce7a4f789c434f713fdd01aee8565fc416"
+      }
+    },
+    {
+      "name": "Avocado",
+      "variant": "glTF-Binary",
+      "tier": "assets",
+      "entry": "Avocado.glb",
+      "files": {
+        "Avocado.glb": "ccc9c3ce56423720b09399c2351537207cd5a65f859f9e6e2f30922762f3abd4"
+      },
+      "bytes": 8110040,
+      "nodes": 1,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 3,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "e054be44df4b4f6ff99cf3467d78951b32557e6b6816a2a28af422db1abd98b4"
+      }
+    },
+    {
+      "name": "WaterBottle",
+      "variant": "glTF-Binary",
+      "tier": "assets",
+      "entry": "WaterBottle.glb",
+      "files": {
+        "WaterBottle.glb": "b337e526fd6a162013c2984aeec163f5fbb4f717252724dfc3f3458bd51df94b"
+      },
+      "bytes": 8966700,
+      "nodes": 1,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 4,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "1b4da2987e099de32c273bcce35bb8468d5b46693c7d1b1af790fd5333ff92a9"
+      }
+    },
+    {
+      "name": "BoomBox",
+      "variant": "glTF-Binary",
+      "tier": "assets",
+      "entry": "BoomBox.glb",
+      "files": {
+        "BoomBox.glb": "f8b918445ebdd006768232205a62f5182d2208ca57f84c6ccc084943c0bc8f15"
+      },
+      "bytes": 10614184,
+      "nodes": 1,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 4,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "1c1e94c4176bc33e64d2a8f902f6fe6f7f2798c0b4f9fe8815b4995a365c1e61"
+      }
+    },
+    {
+      "name": "Lantern",
+      "variant": "glTF-Binary",
+      "tier": "assets",
+      "entry": "Lantern.glb",
+      "files": {
+        "Lantern.glb": "a79458c4b02d695187a952f23a63b8bf278e7bc3d316a3c2a314f2d6974181f1"
+      },
+      "bytes": 9564264,
+      "nodes": 4,
+      "meshes": 3,
+      "primitives": 3,
+      "materials": 1,
+      "images": 4,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "ea33be71206d79b71f311caa1cc0ada5d8de4f04aaab65831728cee6c882d8fe"
+      }
+    },
+    {
+      "name": "Corset",
+      "variant": "glTF-Binary",
+      "tier": "assets",
+      "entry": "Corset.glb",
+      "files": {
+        "Corset.glb": "9582c0dc0dee813be77f60e6ddf7213987c7e11497bf3cc66fd7b18957ae0d26"
+      },
+      "bytes": 13491364,
+      "nodes": 1,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 3,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "93bd99c4eb74fe9b45a0026a0b95bdff683b130511abce4ec3fd7fb4eb163876"
+      }
+    },
+    {
+      "name": "BarramundiFish",
+      "variant": "glTF-Binary",
+      "tier": "assets",
+      "entry": "BarramundiFish.glb",
+      "files": {
+        "BarramundiFish.glb": "ecc3bafb6b00f2c8b810863c388e3768a7b7ea0d0335e8cb8c574c266e571f4a"
+      },
+      "bytes": 12488144,
+      "nodes": 1,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 3,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "34a9f786a7c9a32c629762b9241dd061f1833ccb7ecaa50b3193cf7ac0769933"
+      }
+    },
+    {
+      "name": "AntiqueCamera",
+      "variant": "glTF-Binary",
+      "tier": "assets",
+      "entry": "AntiqueCamera.glb",
+      "files": {
+        "AntiqueCamera.glb": "ae89695479ad997f09ebea8060a5ad01312ad8fe7ffb92f73b4e895109feecd2"
+      },
+      "bytes": 17540348,
+      "nodes": 2,
+      "meshes": 2,
+      "primitives": 2,
+      "materials": 2,
+      "images": 6,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0",
+        "LicenseRef-LegalMark-UX3D"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "49bcb7fcadd065fdbd5efb4df68053fea4ea31e9898b8b94f7cb08bc0c5b3f06"
+      }
+    },
+    {
+      "name": "DamagedHelmet",
+      "variant": "glTF-Binary",
+      "tier": "assets",
+      "entry": "DamagedHelmet.glb",
+      "files": {
+        "DamagedHelmet.glb": "a1e3b04de97b11de564ce6e53b95f02954a297f0008183ac63a4f5974f6b32d8"
+      },
+      "bytes": 3773916,
+      "nodes": 1,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 5,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0",
+        "CC-BY-NC-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.png",
+        "sha256": "a790182823559d73d6ae684891bf49af9a8d559bba910e1be26c7fe15e3baef2"
+      }
+    },
+    {
+      "name": "SciFiHelmet",
+      "variant": "glTF",
+      "tier": "assets",
+      "entry": "SciFiHelmet.gltf",
+      "files": {
+        "SciFiHelmet.gltf": "4b9e64c5337ddaba5b44821d76786bcad3b5b78f877cf034ec6163dc8baca35a",
+        "SciFiHelmet.bin": "6a7af42896359f8e0d9ba65260cbb7b1a1d36aa787439d3775a48aba1f9a25ba",
+        "SciFiHelmet_BaseColor.png": "bda08dd029775ea0964d5721b779a639da091222eaa750233ba34e01e3eeace2",
+        "SciFiHelmet_MetallicRoughness.png": "f38f025af3201697679e2a04ba4cf01b4506e68ce4e0e0f09c268a7dfb80b2c3",
+        "SciFiHelmet_Normal.png": "437c034b60900b503bb41be3328011ab3b7602c8454f8eebcab98929ea25fe99",
+        "SciFiHelmet_AmbientOcclusion.png": "95823e77b0a6e45308b53be4fdf1b7a7b6ac085c190dc1c5ef47097d0e35eb2f"
+      },
+      "bytes": 30286979,
+      "nodes": 2,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 4,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "0e835f42ad16d9bc41774c23fe3b9e271f835c221f578f7b9aa4d13eb9084cca"
+      }
+    },
+    {
+      "name": "FlightHelmet",
+      "variant": "glTF",
+      "tier": "assets",
+      "entry": "FlightHelmet.gltf",
+      "files": {
+        "FlightHelmet.gltf": "c9c16c8b85749f62f38ec6069700e5388c6894d8e566f51a35cc270255402cd3",
+        "FlightHelmet.bin": "9e623a27f837e1cc995d1380da5fd3becf4d29586fefba882fc0ba76b49f94bf",
+        "FlightHelmet_Materials_RubberWoodMat_Normal.png": "bb70753c836c59db7e245e5fe2c9db8eee833d29d67e03da348f6adb1e95142a",
+        "FlightHelmet_Materials_RubberWoodMat_OcclusionRoughMetal.png": "2727d4638514f75fcbd29777bf03db6bd2f0f1ad926e2976cf2346aa22c0bd19",
+        "FlightHelmet_Materials_RubberWoodMat_BaseColor.png": "f751d643d1f220b300705d9ad57ed284a883eb7d3788469199b752f4381dcc37",
+        "FlightHelmet_Materials_GlassPlasticMat_Normal.png": "c297f18f3b4259fc8b411cdc843a4a44b8cef3e3a53b21cec7b53574e5ef6872",
+        "FlightHelmet_Materials_GlassPlasticMat_OcclusionRoughMetal.png": "d4519704f15395c7138421a5814b478df549a2411bc6fa97dd6d02ba62dc6c54",
+        "FlightHelmet_Materials_GlassPlasticMat_BaseColor.png": "0914544aabe161046f417274051e34ecc85163cfce6698581b3e1e18c96fe4f1",
+        "FlightHelmet_Materials_MetalPartsMat_Normal.png": "a833fcc12718c02bcba97cbc9760d06c4a711ce7f36c23076e7cf6d4393a80e7",
+        "FlightHelmet_Materials_MetalPartsMat_OcclusionRoughMetal.png": "17f3e27b51011b8f98751dae25958e2b850fcf1467f1019bec812553e0e5eb1d",
+        "FlightHelmet_Materials_MetalPartsMat_BaseColor.png": "8e26add3ad1b2398d58638580bb1fe56f2fbae3572b4a682b6595a5a26fb1b40",
+        "FlightHelmet_Materials_LeatherPartsMat_Normal.png": "7fb69b26f80c67df41e87d7344bde9d24dda0be77546b0a6acabc4040694872a",
+        "FlightHelmet_Materials_LeatherPartsMat_OcclusionRoughMetal.png": "b77e60f175e4632cd3d892bc9f0e748f522c9288a469585d5cb90270cd68910e",
+        "FlightHelmet_Materials_LeatherPartsMat_BaseColor.png": "c9346ac6daa3ad34d0b36c1e7cf311ccbcc298710ea453cdf3b6ad40dc60013f",
+        "FlightHelmet_Materials_LensesMat_Normal.png": "430775894001933044c89070b1bfd4f9b8489f74780b1ab7079efb0afca95d8d",
+        "FlightHelmet_Materials_LensesMat_OcclusionRoughMetal.png": "35d81a71ab184f9b50f63ff8f3e0f90cfb6c99f9b2d9ed9d9887a902c16a458d",
+        "FlightHelmet_Materials_LensesMat_BaseColor.png": "b55f6561f8adabc907360443aab010f3effaf05074fdccea46d8c2d66247cf16"
+      },
+      "bytes": 48392569,
+      "nodes": 6,
+      "meshes": 6,
+      "primitives": 6,
+      "materials": 6,
+      "images": 15,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_transmission"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "ed5d7dd6e77c0f76a8e0878d61311ec2302a01be9bf636fc4e112197e1b607f1"
+      }
+    },
+    {
+      "name": "Suzanne",
+      "variant": "glTF",
+      "tier": "assets",
+      "entry": "Suzanne.gltf",
+      "files": {
+        "Suzanne.gltf": "7e8ae013010aff530162ef2795cec74c2646019e224af17bcfb691664f0f0aec",
+        "Suzanne.bin": "b85c2727aa41318e00673d8892f5879d46fb6e476e280f28ee1febd07602b6b8",
+        "Suzanne_BaseColor.png": "1c009f45e53b260ceecd383f2c356ed08b08e05acd4633bcc713213319b2092b",
+        "Suzanne_MetallicRoughness.png": "89539cb3e7c7b6c17da3700569b1037e137da860958201f491621e2b9735c6f2"
+      },
+      "bytes": 1785819,
+      "nodes": 1,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 2,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "045a3432d1a81d330b8407d3cf31a066effa4243a62236883b2811ffd403f4cb"
+      }
+    },
+    {
+      "name": "CesiumMilkTruck",
+      "variant": "glTF-Binary",
+      "tier": "assets",
+      "entry": "CesiumMilkTruck.glb",
+      "files": {
+        "CesiumMilkTruck.glb": "09371b34608116de5842d23abe260bf11acf3e1554daf334a647eb566eee5c49"
+      },
+      "bytes": 369980,
+      "nodes": 6,
+      "meshes": 2,
+      "primitives": 4,
+      "materials": 4,
+      "images": 1,
+      "animations": 1,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0",
+        "LicenseRef-LegalMark-Cesium"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.gif",
+        "sha256": "6a9b10313193a51c8099b02dae9c06602c8c027a2b09394df0ad5e62481130e8"
+      }
+    },
+    {
+      "name": "Fox",
+      "variant": "glTF-Binary",
+      "tier": "animation",
+      "entry": "Fox.glb",
+      "files": {
+        "Fox.glb": "d97044e701822bac5a62696459b27d7b375aada5de8574ed4362edbba94771f7"
+      },
+      "bytes": 162852,
+      "nodes": 26,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 1,
+      "animations": 3,
+      "skins": 1,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0",
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "e9268fc07e1ae6cf2118fdfaa215a169cb12b3b4acaac888ca310e53bb84d9b2"
+      }
+    },
+    {
+      "name": "BrainStem",
+      "variant": "glTF-Binary",
+      "tier": "animation",
+      "entry": "BrainStem.glb",
+      "files": {
+        "BrainStem.glb": "ddda3a53b5c9771f992463034a430340ba2bac571e5869c723f7cba4976e9174"
+      },
+      "bytes": 3194848,
+      "nodes": 22,
+      "meshes": 1,
+      "primitives": 59,
+      "materials": 59,
+      "images": 0,
+      "animations": 1,
+      "skins": 1,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "LicenseRef-Poser-EULA"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.gif",
+        "sha256": "656ac798fcb1fba84f1911f4dff1688173b367c202c028ab16839399101781bc"
+      }
+    },
+    {
+      "name": "CesiumMan",
+      "variant": "glTF-Binary",
+      "tier": "animation",
+      "entry": "CesiumMan.glb",
+      "files": {
+        "CesiumMan.glb": "b7001eaeea8254bd44773bcd247e78696d94169388fbb2a1800fc69434e777d9"
+      },
+      "bytes": 438044,
+      "nodes": 22,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 1,
+      "animations": 1,
+      "skins": 1,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0",
+        "LicenseRef-LegalMark-Cesium"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.gif",
+        "sha256": "b6d76282012e22b320b9ee999b59ef0dfacf376f4f8f91a0fc100a7008d7d2cc"
+      }
+    },
+    {
+      "name": "RiggedFigure",
+      "variant": "glTF-Binary",
+      "tier": "animation",
+      "entry": "RiggedFigure.glb",
+      "files": {
+        "RiggedFigure.glb": "d6be85417d3e256861ee733eea6916093a7af7c79c16366181fd8abcaeb38cf5"
+      },
+      "bytes": 50116,
+      "nodes": 22,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 0,
+      "animations": 1,
+      "skins": 1,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.gif",
+        "sha256": "c1ab7eba904cedf013d3a0fe6f8e5cb8d010c0a1d3e5a30f07f8e32494873107"
+      }
+    },
+    {
+      "name": "AnimatedMorphCube",
+      "variant": "glTF-Binary",
+      "tier": "animation",
+      "entry": "AnimatedMorphCube.glb",
+      "files": {
+        "AnimatedMorphCube.glb": "214ee56160a50dbf22543a1d66dbf860986e87f0efac3d89feac1359d0e6aeab"
+      },
+      "bytes": 6752,
+      "nodes": 1,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 0,
+      "animations": 1,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.gif",
+        "sha256": "87067bbddd3f812c682c833e8ea28b58f62caa88bea6a22116f363a53a8c7e28"
+      }
+    },
+    {
+      "name": "MorphStressTest",
+      "variant": "glTF-Binary",
+      "tier": "animation",
+      "entry": "MorphStressTest.glb",
+      "files": {
+        "MorphStressTest.glb": "005f1d9dd938c553a506d6bf3d21830fc3f2ec3a199d9332e9a625baf7342bef"
+      },
+      "bytes": 575900,
+      "nodes": 1,
+      "meshes": 1,
+      "primitives": 2,
+      "materials": 2,
+      "images": 3,
+      "animations": 3,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "9b9a3cd52bf3ce4ae9913e2c950f0b2a394d43a8944c3cffa82a066d5cd1781f"
+      }
+    },
+    {
+      "name": "InterpolationTest",
+      "variant": "glTF-Binary",
+      "tier": "animation",
+      "entry": "InterpolationTest.glb",
+      "files": {
+        "InterpolationTest.glb": "a86eb331b4a083715e75fe19a1f747eac5692d5b9ff120f1eaa457c23ba72bca"
+      },
+      "bytes": 7952,
+      "nodes": 10,
+      "meshes": 2,
+      "primitives": 2,
+      "materials": 2,
+      "images": 1,
+      "animations": 9,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.gif",
+        "sha256": "adad5040972b3b9f6e2145453af952e0fc863d24cab48a747fd4365e16eb4f49"
+      }
+    },
+    {
+      "name": "RecursiveSkeletons",
+      "variant": "glTF-Binary",
+      "tier": "animation",
+      "entry": "RecursiveSkeletons.glb",
+      "files": {
+        "RecursiveSkeletons.glb": "15fb11ee4d3b31735efe7dc776a31e8fa67568ea148a3315442970303675b641"
+      },
+      "bytes": 561620,
+      "nodes": 924,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 0,
+      "animations": 1,
+      "skins": 84,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "52bfd8abce138c5c359f56db78cadc68cfe7070dffb7c8c84c536e02af06763c"
+      }
+    },
+    {
+      "name": "ClearCoatCarPaint",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "ClearCoatCarPaint.glb",
+      "files": {
+        "ClearCoatCarPaint.glb": "4d4b32f2ef6d341191f6b6d6834f2b192762c878cd25d44e6b4b14514cd4be93"
+      },
+      "bytes": 116948,
+      "nodes": 1,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 1,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_clearcoat",
+        "KHR_texture_transform"
+      ],
+      "extensionsRequired": [
+        "KHR_materials_clearcoat",
+        "KHR_texture_transform"
+      ],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "0d8a7106c9bc579c5eda51f07045aa62fba860d8ce5fad7675d568f5ef3a5a60"
+      }
+    },
+    {
+      "name": "ClearcoatWicker",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "ClearcoatWicker.glb",
+      "files": {
+        "ClearcoatWicker.glb": "f162b0cd7f8e6b7cef211eec57762165a78039676b8592ce1f965e2ddb34e843"
+      },
+      "bytes": 1299752,
+      "nodes": 1,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 4,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_clearcoat"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "07aff7861f5fd604267a50de50fb290736ed6fcc3b69038c40f8b5011f7466d4"
+      }
+    },
+    {
+      "name": "SheenChair",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "SheenChair.glb",
+      "files": {
+        "SheenChair.glb": "f0af2a2b102d28d540236306ae19f8fb36842df76bd38cf76f063f9bd2853399"
+      },
+      "bytes": 4125648,
+      "nodes": 4,
+      "meshes": 4,
+      "primitives": 4,
+      "materials": 6,
+      "images": 7,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_sheen",
+        "KHR_materials_variants",
+        "KHR_texture_transform"
+      ],
+      "extensionsRequired": [
+        "KHR_texture_transform"
+      ],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "1e78bab1b081a1cac56816fd27f3f22b5520810e2d1cca5e1acab2c38d631861"
+      }
+    },
+    {
+      "name": "SheenWoodLeatherSofa",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "SheenWoodLeatherSofa.glb",
+      "files": {
+        "SheenWoodLeatherSofa.glb": "5349e042ad41e695e89f1110230c4ee0c75b2bc62ef830c7016be6ecf665bfb6"
+      },
+      "bytes": 10107912,
+      "nodes": 6,
+      "meshes": 6,
+      "primitives": 6,
+      "materials": 6,
+      "images": 13,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "EXT_texture_webp",
+        "KHR_materials_sheen",
+        "KHR_materials_specular",
+        "KHR_texture_transform"
+      ],
+      "extensionsRequired": [
+        "EXT_texture_webp",
+        "KHR_texture_transform"
+      ],
+      "licenses": [
+        "CC-BY-4.0",
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "fdfd6bb4fec360ba21517cc2ece82171067c1db5dfe79f3e16ad3e2dcae848f6"
+      }
+    },
+    {
+      "name": "ToyCar",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "ToyCar.glb",
+      "files": {
+        "ToyCar.glb": "01a60862de55cd4b9f3acfab0b0def86451800f9c42467fcd61052c16cb9838c"
+      },
+      "bytes": 5422412,
+      "nodes": 11,
+      "meshes": 3,
+      "primitives": 3,
+      "materials": 3,
+      "images": 8,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_clearcoat",
+        "KHR_materials_sheen",
+        "KHR_materials_transmission",
+        "KHR_texture_transform"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "72c12b01ead0bd6c071dacd0caa02fcd37115f3501de9e02ee82236303686d93"
+      }
+    },
+    {
+      "name": "TransmissionTest",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "TransmissionTest.glb",
+      "files": {
+        "TransmissionTest.glb": "dd9732dae5517f8605ad4324d78b077b969c3e8357c056280d0a4e4b67797d15"
+      },
+      "bytes": 1473792,
+      "nodes": 25,
+      "meshes": 22,
+      "primitives": 22,
+      "materials": 14,
+      "images": 9,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_transmission",
+        "KHR_xmp"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "935883998a23eab7dda8fbd49486b5e08c0348af18211d301ed02ea5745969e6"
+      }
+    },
+    {
+      "name": "TransmissionRoughnessTest",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "TransmissionRoughnessTest.glb",
+      "files": {
+        "TransmissionRoughnessTest.glb": "43ace8f8dfe0b6148dc4668e6a768c8853ba37cf1f0fe7de76eaf0ea8e94bb73"
+      },
+      "bytes": 393808,
+      "nodes": 10,
+      "meshes": 9,
+      "primitives": 9,
+      "materials": 9,
+      "images": 5,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "bd97250610bec35de13b546b81bd3569698bf026060e6d4b6eebd20b427f6f8b"
+      }
+    },
+    {
+      "name": "AttenuationTest",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "AttenuationTest.glb",
+      "files": {
+        "AttenuationTest.glb": "7ca161b7f8a9e4b2ac1f7f75816b5848bb31f3b4c226c4cb731b487c8809b756"
+      },
+      "bytes": 57532,
+      "nodes": 23,
+      "meshes": 18,
+      "primitives": 18,
+      "materials": 18,
+      "images": 3,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "b1280ece2f5cc447694e9274c8c0018514f3b5260f12e9a655deccb24ad4fa7a"
+      }
+    },
+    {
+      "name": "DragonAttenuation",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "DragonAttenuation.glb",
+      "files": {
+        "DragonAttenuation.glb": "ec97df715d4207c0e39b60c329db43032872794df60e1279b7652314cf0a999e"
+      },
+      "bytes": 6401616,
+      "nodes": 2,
+      "meshes": 2,
+      "primitives": 2,
+      "materials": 3,
+      "images": 2,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_transmission",
+        "KHR_materials_variants",
+        "KHR_materials_volume"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0",
+        "LicenseRef-Stanford-Graphics"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "774fd31478a1f8612d8c1e97d27dd31c3752fa46644cceb24fc86f7213826548"
+      }
+    },
+    {
+      "name": "IridescenceLamp",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "IridescenceLamp.glb",
+      "files": {
+        "IridescenceLamp.glb": "17cfdc79ec9e38fadb28db159734c5f9592ca423977b546e5057e350ba29ff13"
+      },
+      "bytes": 4083912,
+      "nodes": 3,
+      "meshes": 3,
+      "primitives": 3,
+      "materials": 3,
+      "images": 3,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_ior",
+        "KHR_materials_iridescence",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "f87df476ac5c1ad43da09a4a224cd53974522da769a6df5a4f94b1268bb1773e"
+      }
+    },
+    {
+      "name": "IridescenceAbalone",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "IridescenceAbalone.glb",
+      "files": {
+        "IridescenceAbalone.glb": "d15ab000d3b04f177e101b2a36aacbf1c99490fc9bfe3868d481d75736946bab"
+      },
+      "bytes": 9300744,
+      "nodes": 1,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 4,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_iridescence"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "4fba4332ccff52f83c8663acdf77677e1d1a293ab70c4abc1803bafa7cbee4e9"
+      }
+    },
+    {
+      "name": "SpecularTest",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "SpecularTest.glb",
+      "files": {
+        "SpecularTest.glb": "cf789c68c3ab4b74877da3c5992c612c213f9c901ed4fafbf9be362f434e48d9"
+      },
+      "bytes": 223376,
+      "nodes": 25,
+      "meshes": 24,
+      "primitives": 24,
+      "materials": 24,
+      "images": 4,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_specular"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "514af152c65cfe9246c18a3eac9071daa947fe07f2de1cdc94afada2b2d9b89c"
+      }
+    },
+    {
+      "name": "AnisotropyBarnLamp",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "AnisotropyBarnLamp.glb",
+      "files": {
+        "AnisotropyBarnLamp.glb": "0e728826c30bd6f3a18a0911db9f5f9ddc2dafa8e20bf9c3312c9625d1e32a24"
+      },
+      "bytes": 7833440,
+      "nodes": 3,
+      "meshes": 3,
+      "primitives": 3,
+      "materials": 3,
+      "images": 4,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_anisotropy",
+        "KHR_materials_clearcoat",
+        "KHR_materials_emissive_strength",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "89cabdb01a7c89b7acce6dc8b2ff605d0d85baa3217cd7cca87726e24d6bfb0d"
+      }
+    },
+    {
+      "name": "EmissiveStrengthTest",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "EmissiveStrengthTest.glb",
+      "files": {
+        "EmissiveStrengthTest.glb": "074898ec4c3636230faffe0cacac7403c3f6135db61f943da28ffaa88ca2a39f"
+      },
+      "bytes": 10668,
+      "nodes": 6,
+      "meshes": 6,
+      "primitives": 6,
+      "materials": 6,
+      "images": 1,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_emissive_strength"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "bad88a7bb0e458082cc372fc92c2c19265fb9578e43725f38fc333521bd483c5"
+      }
+    },
+    {
+      "name": "MaterialsVariantsShoe",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "MaterialsVariantsShoe.glb",
+      "files": {
+        "MaterialsVariantsShoe.glb": "e1d7cb190382111e5a5b37b51e9a7f007f7eb2ab1b6185e0188e8d0a0d1265a7"
+      },
+      "bytes": 7833592,
+      "nodes": 3,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 3,
+      "images": 5,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_variants"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "2c4fd992489368bc018d2b6939d028ca9846f3e734ef746b04fc6271a23b66ab"
+      }
+    },
+    {
+      "name": "GlassVaseFlowers",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "GlassVaseFlowers.glb",
+      "files": {
+        "GlassVaseFlowers.glb": "faa2e19329961652b585cc62132ef50b1d95dca8a6a2fd63409158e680563761"
+      },
+      "bytes": 1819824,
+      "nodes": 4,
+      "meshes": 3,
+      "primitives": 3,
+      "materials": 3,
+      "images": 4,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "f27080ab68670324d20dd9c45eb1a7458239eef62f48c17cb345410bda5e3dea"
+      }
+    },
+    {
+      "name": "GlassHurricaneCandleHolder",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "GlassHurricaneCandleHolder.glb",
+      "files": {
+        "GlassHurricaneCandleHolder.glb": "add23791ee6f5f550b94a21232a323720c92c20d280f4f7d19cf954234f0b7b8"
+      },
+      "bytes": 2705400,
+      "nodes": 2,
+      "meshes": 2,
+      "primitives": 2,
+      "materials": 2,
+      "images": 3,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "9f731ff82fe683615f7317bc750f5aa3d8dce6bc9848322ce3bcca38de16cf1c"
+      }
+    },
+    {
+      "name": "SunglassesKhronos",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "SunglassesKhronos.glb",
+      "files": {
+        "SunglassesKhronos.glb": "25d72dd0869c99f94a3c0d6dfe0707714eca056e531f6ff77e7545719c86ab8c"
+      },
+      "bytes": 371188,
+      "nodes": 16,
+      "meshes": 8,
+      "primitives": 8,
+      "materials": 5,
+      "images": 1,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_ior",
+        "KHR_materials_iridescence",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "03a9ea7270c328a48db9f98cb45a6d188542fec512a7af94208393f9c39e955c"
+      }
+    },
+    {
+      "name": "DiffuseTransmissionPlant",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "DiffuseTransmissionPlant.glb",
+      "files": {
+        "DiffuseTransmissionPlant.glb": "1748be8847e24bdd5cb6c5ac2bfd0afe8f11efc4f85091148550555e47c7ee83"
+      },
+      "bytes": 5759100,
+      "nodes": 17,
+      "meshes": 9,
+      "primitives": 9,
+      "materials": 3,
+      "images": 7,
+      "animations": 1,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_lights_punctual",
+        "KHR_materials_diffuse_transmission"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0",
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "1b417b366be4abf95d52623716932eb99775e540a2c524d9508f6776014fa7e4"
+      }
+    },
+    {
+      "name": "CompareTransmission",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "CompareTransmission.glb",
+      "files": {
+        "CompareTransmission.glb": "012a3ace61050f4aef77b416c56b3f8f313e1fa68c9040ce3d5037f67eea484f"
+      },
+      "bytes": 357024,
+      "nodes": 7,
+      "meshes": 5,
+      "primitives": 5,
+      "materials": 4,
+      "images": 4,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_transmission"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "9aec6e28e162ac0738eb3c16042f753af65baa25df1412e7dc3ef51b4e1534ea"
+      }
+    },
+    {
+      "name": "CompareVolume",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "CompareVolume.glb",
+      "files": {
+        "CompareVolume.glb": "cb88f5dd70c1c2700e2a28caa5b612f4b6e8c34183d6261c681727d8bafdf7d2"
+      },
+      "bytes": 399760,
+      "nodes": 7,
+      "meshes": 5,
+      "primitives": 5,
+      "materials": 4,
+      "images": 4,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "90f20f223a64fb8051f33fd1054b6d74983761082a8ec3b228ac30e16f766eff"
+      }
+    },
+    {
+      "name": "CompareSheen",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "CompareSheen.glb",
+      "files": {
+        "CompareSheen.glb": "70b6ab5ba8006aa71079b567783a81cfe778a11cca8abc44c45e5e0b1f4252cc"
+      },
+      "bytes": 883968,
+      "nodes": 2,
+      "meshes": 2,
+      "primitives": 2,
+      "materials": 2,
+      "images": 3,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_sheen"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "9cee409020315e0496d27267150a45b4e042d4fe59f98078f47c0c3caa3c312f"
+      }
+    },
+    {
+      "name": "CompareClearcoat",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "CompareClearcoat.glb",
+      "files": {
+        "CompareClearcoat.glb": "9dc6879f797c7dd9dd1322dc6a392ff66952855f329ac5239b9c58a68f804a88"
+      },
+      "bytes": 193920,
+      "nodes": 3,
+      "meshes": 3,
+      "primitives": 3,
+      "materials": 3,
+      "images": 2,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_clearcoat",
+        "KHR_materials_ior"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "d43b5291975266fc5a24fc2eca0fd39c7c2e3f799e0dd39bea82893174e0f4e4"
+      }
+    },
+    {
+      "name": "CompareIridescence",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "CompareIridescence.glb",
+      "files": {
+        "CompareIridescence.glb": "abda6e8bcb13ad04534c90bc4ce9b21e80f2d8b74ac4d911800269f0009ff073"
+      },
+      "bytes": 214756,
+      "nodes": 2,
+      "meshes": 2,
+      "primitives": 2,
+      "materials": 2,
+      "images": 3,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_iridescence"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "505a40d8f21ab6d86f73bc0faf7c3cf51963d1242e478514a7140549b9e5d039"
+      }
+    },
+    {
+      "name": "CompareAnisotropy",
+      "variant": "glTF-Binary",
+      "tier": "materials",
+      "entry": "CompareAnisotropy.glb",
+      "files": {
+        "CompareAnisotropy.glb": "5b4d9c7e99f85054983697112bab468c344b8984feb7299702ea6c93ddab292e"
+      },
+      "bytes": 1085084,
+      "nodes": 6,
+      "meshes": 4,
+      "primitives": 4,
+      "materials": 4,
+      "images": 5,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_anisotropy",
+        "KHR_texture_transform"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "aef06b92b9528b8e40b39b9ca8e08726062ff13e4080b67eb6c33e4983781a3f"
+      }
+    },
+    {
+      "name": "LightsPunctualLamp",
+      "variant": "glTF-Binary",
+      "tier": "lighting",
+      "entry": "LightsPunctualLamp.glb",
+      "files": {
+        "LightsPunctualLamp.glb": "b9a95cd0e17dea5284117e54807b49b746960038457a31a0011b9344acc11104"
+      },
+      "bytes": 4341320,
+      "nodes": 8,
+      "meshes": 3,
+      "primitives": 3,
+      "materials": 3,
+      "images": 7,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_lights_punctual",
+        "KHR_materials_transmission"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.png",
+        "sha256": "d24b000f60735d76b1244318e5fb63278ad1d861db3339b819285a4fd8be3601"
+      }
+    },
+    {
+      "name": "DirectionalLight",
+      "variant": "glTF-Binary",
+      "tier": "lighting",
+      "entry": "DirectionalLight.glb",
+      "files": {
+        "DirectionalLight.glb": "82e50feb151203f431a3b43985e9f4b2a54131b61a7a8677954922630d90f3de"
+      },
+      "bytes": 453520,
+      "nodes": 5,
+      "meshes": 3,
+      "primitives": 3,
+      "materials": 3,
+      "images": 0,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_lights_punctual"
+      ],
+      "extensionsRequired": [
+        "KHR_lights_punctual"
+      ],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.png",
+        "sha256": "bb27bdea1ce7bdc0c23f3de775ae6ebca7422e06637b04e1298db90396f9459d"
+      }
+    },
+    {
+      "name": "PointLightIntensityTest",
+      "variant": "glTF-Binary",
+      "tier": "lighting",
+      "entry": "PointLightIntensityTest.glb",
+      "files": {
+        "PointLightIntensityTest.glb": "025ea8e44840a88ded75fe0665f693a14558d345c2955b054aec4edbaa23a341"
+      },
+      "bytes": 30148,
+      "nodes": 15,
+      "meshes": 2,
+      "primitives": 3,
+      "materials": 3,
+      "images": 1,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_lights_punctual",
+        "KHR_materials_unlit"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "64804dadeed6aaadb1c1a51611ea5782dec3d049b792f644555b1b8d54296be8"
+      }
+    },
+    {
+      "name": "PlaysetLightTest",
+      "variant": "glTF-Binary",
+      "tier": "lighting",
+      "entry": "PlaysetLightTest.glb",
+      "files": {
+        "PlaysetLightTest.glb": "69bce5a89553139d0cb804213929009689178e977ec3839f7bf08d235d612371"
+      },
+      "bytes": 16434220,
+      "nodes": 11,
+      "meshes": 6,
+      "primitives": 6,
+      "materials": 6,
+      "images": 19,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_lights_punctual",
+        "KHR_materials_emissive_strength"
+      ],
+      "extensionsRequired": [
+        "KHR_lights_punctual",
+        "KHR_materials_emissive_strength"
+      ],
+      "licenses": [
+        "CC-BY-NC-SA-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot_large.jpg",
+        "sha256": "e01a69057d0cbc32667ffddee08498b8895c4ade1e9cf9038df4c7c8d00a09da"
+      }
+    },
+    {
+      "name": "LightVisibility",
+      "variant": "glTF-Binary",
+      "tier": "lighting",
+      "entry": "LightVisibility.glb",
+      "files": {
+        "LightVisibility.glb": "0295dadb5467f4b24d2ebe255c2957446e83c1eea5510e23f22fcedc96330267"
+      },
+      "bytes": 2940,
+      "nodes": 7,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 0,
+      "images": 0,
+      "animations": 1,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_animation_pointer",
+        "KHR_lights_punctual",
+        "KHR_node_visibility"
+      ],
+      "extensionsRequired": [
+        "KHR_lights_punctual",
+        "KHR_node_visibility"
+      ],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot_animated.webp",
+        "sha256": "1ed2274cfce2c645f326add837bc377e952404c36a1dee0423a2130dcfb4bef8"
+      }
+    },
+    {
+      "name": "ABeautifulGame",
+      "variant": "glTF-Binary",
+      "tier": "showcase",
+      "entry": "ABeautifulGame.glb",
+      "files": {
+        "ABeautifulGame.glb": "bd7133b4b322aae97c589b8839dae8155ad2546acb35ae32a127e722a959d007"
+      },
+      "bytes": 42977928,
+      "nodes": 49,
+      "meshes": 15,
+      "primitives": 15,
+      "materials": 15,
+      "images": 33,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "03da38faeddee145e21a9e2f539f5879c725db7b8ebdf730d6d77345111d4baf"
+      }
+    },
+    {
+      "name": "ChronographWatch",
+      "variant": "glTF-Binary",
+      "tier": "showcase",
+      "entry": "ChronographWatch.glb",
+      "files": {
+        "ChronographWatch.glb": "8e875fcd83efb433afed9ef1c18b2c2b2e075e2bf48371cadfd2a3cf529f1aef"
+      },
+      "bytes": 7446368,
+      "nodes": 14,
+      "meshes": 13,
+      "primitives": 19,
+      "materials": 29,
+      "images": 8,
+      "animations": 1,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_transmission",
+        "KHR_materials_variants",
+        "KHR_texture_transform"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0",
+        "LicenseRef-LegalMark-DGG",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "0ab88b10e0deec4cef39a8930abf08270f77d0e6aa6cb9461ff23d9977f6640b"
+      }
+    },
+    {
+      "name": "CarConcept",
+      "variant": "glTF-Binary",
+      "tier": "showcase",
+      "entry": "CarConcept.glb",
+      "files": {
+        "CarConcept.glb": "c272098089d78c5cd9fd9f24ff50ee8acf8d932c55f2d55fc10adb6c8998966b"
+      },
+      "bytes": 11778688,
+      "nodes": 101,
+      "meshes": 97,
+      "primitives": 109,
+      "materials": 29,
+      "images": 14,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_clearcoat",
+        "KHR_materials_emissive_strength",
+        "KHR_materials_iridescence",
+        "KHR_materials_transmission",
+        "KHR_materials_variants",
+        "KHR_texture_transform"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "e659676c222dfae5b751c455181f24fe6db3d04be10e7ca0660a6b0cc84e5a11"
+      }
+    },
+    {
+      "name": "CommercialRefrigerator",
+      "variant": "glTF-Binary",
+      "tier": "showcase",
+      "entry": "CommercialRefrigerator.glb",
+      "files": {
+        "CommercialRefrigerator.glb": "ef8da8b144e650c277ac953e6d9e50ac1689ff1ee88c2c5bd9551ae8bccb6065"
+      },
+      "bytes": 10131180,
+      "nodes": 6,
+      "meshes": 6,
+      "primitives": 8,
+      "materials": 6,
+      "images": 10,
+      "animations": 1,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_clearcoat",
+        "KHR_materials_transmission"
+      ],
+      "extensionsRequired": [
+        "KHR_materials_transmission"
+      ],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "a2f1e7643dabb0ffb1f0df8c5af5d473dd7f0cd122820322f4696eac764291aa"
+      }
+    },
+    {
+      "name": "PotOfCoals",
+      "variant": "glTF-Binary",
+      "tier": "showcase",
+      "entry": "PotOfCoals.glb",
+      "files": {
+        "PotOfCoals.glb": "fac3323e77309413e96285e3ee86dd92ef5e797325e173aa180ba6472aba58ed"
+      },
+      "bytes": 4696240,
+      "nodes": 2,
+      "meshes": 2,
+      "primitives": 2,
+      "materials": 2,
+      "images": 8,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_clearcoat"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "bcca4edeae243846b60b4b1f23e844057101be6982cd21b1a6e290ac8f8712c9"
+      }
+    },
+    {
+      "name": "StainedGlassLamp",
+      "variant": "glTF",
+      "tier": "showcase",
+      "entry": "StainedGlassLamp.gltf",
+      "files": {
+        "StainedGlassLamp.gltf": "333ca209284d02d40862e058f4e5b52c4a6ace75ac42debd69714b700e1a2938",
+        "StainedGlassLamp.bin": "7873a6f30835589b3b6fc3b0d749b8fe80f1ea29f4f170fba6d8ac11083d9397",
+        "StainedGlassLamp_grill_normal.png": "fd0d28aa717c5fe73d868eec86435f12758f0678621d5f0be24f1cd75d8f3173",
+        "StainedGlassLamp_grill_occlusion-rough-metal.png": "f98364ba920f42b4c4bfd7806344681d88eaadfe9459ffdc986159998aa4ada7",
+        "StainedGlassLamp_grill_emissive.png": "489c479d59a46d75160429faab6061dad8227f486bd3db2d866681be3207ab4e",
+        "StainedGlassLamp_grill_basecolor-alpha.png": "34ebdd2045586dae22edce1f5947414785a93cb3c7ac3e475435a6b8f4b2a0dc",
+        "StainedGlassLamp_steel_occlusion.png": "f179328a54bda12e97860dbadb7abc4d1c55514ab364467fa8ca3bca94f41532",
+        "StainedGlassLamp_hardware_normal.png": "27b9c1cc187a6b492e8598eac98443847c7f91397b5f2554df21a7955de64680",
+        "StainedGlassLamp_hardware_occlusion-rough-metal.png": "1675a23fbebd5bd49d41965cdb7e67d7341aec68fa25e89c5f93c2320e282d81",
+        "StainedGlassLamp_hardware_emissive.png": "edf2f87f088a60692c30fcf4e3e58e377dde34fbf7fed1995d94cd1fb83d9aea",
+        "StainedGlassLamp_hardware_basecolor.png": "9ec70581d5101c84ede44ed49bed5a7a91651e9df4c0b84ca03df6b28db2f7f4",
+        "StainedGlassLamp_base_normal.png": "5cc524fe2cb56446b38b50537b3a48b22a965b2f5630b238783d625ffad9a3ba",
+        "StainedGlassLamp_base_occlusion-rough-metal.png": "fc9c61af6a3908925f46758434e70f5e8086a02019eba4cf3a585950de4ee75b",
+        "StainedGlassLamp_base_emissive.png": "0fab04b357696b5a85477f87b3bbf6f9c0bd6b5726e0b78a5adf32120b8990d3",
+        "StainedGlassLamp_base_basecolor.png": "a1dd9943830b09195b333411bcf1690f6330fa477e5afd40f5e0c06e74f4ae85",
+        "StainedGlassLamp_bulbs_occlusion.png": "45a55bffc5c025c4c397fdd83ebf723b6bb22e53a4e1bda9ffb6aa27b17d13d7",
+        "StainedGlassLamp_glass_normal.png": "304fdcdbf9ab92bce5ac3c152b27a760be0f03ef9bb830b013ee096ca604eb57",
+        "StainedGlassLamp_glass_occlusion-rough-metal.png": "d565c51c13e8a18e644f998998ab2b15c735011a1cc4828e6da90cd2cbd2e941",
+        "StainedGlassLamp_glass_emissive.png": "d467bf4675fcbf65b887dba4769711d764659253e005bf09c75402c5d7200ca4",
+        "StainedGlassLamp_glass_basecolor-alpha.png": "8b2ce87d7a7eda447f29595e2ccac3e27e097f845d8f8263ef09cd2574abc2a1",
+        "StainedGlassLamp_glass_transmission-clearcoat.png": "070459d6eaadf5dcdf189358ecd3bb3f491c716ea4a3219a60b351289619c457"
+      },
+      "bytes": 34257611,
+      "nodes": 8,
+      "meshes": 8,
+      "primitives": 8,
+      "materials": 13,
+      "images": 19,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_clearcoat",
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_variants",
+        "KHR_materials_volume"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "7ae23fa50b3ce40b629da076717476e618d6a7588946edd108c1a6b1957e4296"
+      }
+    },
+    {
+      "name": "MosquitoInAmber",
+      "variant": "glTF-Binary",
+      "tier": "showcase",
+      "entry": "MosquitoInAmber.glb",
+      "files": {
+        "MosquitoInAmber.glb": "1c0b49000650e8a8c00d69bc8d64e46d33527871a47d74e4f2278887325cc35f"
+      },
+      "bytes": 24229904,
+      "nodes": 10,
+      "meshes": 3,
+      "primitives": 3,
+      "materials": 3,
+      "images": 5,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "935b5341fa431732ed82081c92e1f323164086cd1322eba0b64cad3a37073ddc"
+      }
+    },
+    {
+      "name": "USDShaderBallForGltf",
+      "variant": "glTF-Binary",
+      "tier": "showcase",
+      "entry": "USDShaderBallForGltf.glb",
+      "files": {
+        "USDShaderBallForGltf.glb": "ab123a15d70c4553adcabb16bef45587ad17e3c00da6b54640624a7287a8b52e"
+      },
+      "bytes": 1319652,
+      "nodes": 4,
+      "meshes": 4,
+      "primitives": 4,
+      "materials": 3,
+      "images": 4,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "53f37414c7d00834eea48704f5f6ed9a03466837e08d3d42ae31a7c9cfdc6e2a"
+      }
+    },
+    {
+      "name": "Sponza",
+      "variant": "glTF",
+      "tier": "showcase",
+      "entry": "Sponza.gltf",
+      "files": {
+        "Sponza.gltf": "646c10cbc8fab990ca29f363e90e2d65155f3a3569506852eb1434a9465b9501",
+        "Sponza.bin": "fdbdbfb6a76edeb6626f28a1401bc1536bb1c864131a64e90fbc3df2d2d191bd",
+        "8773302468495022225.jpg": "dc5bf5f3091b548f1dfe40410b1aa1e2e55d82e2d77ba57dbd1f92955a0d8ff8",
+        "5061699253647017043.png": "6fbdbf67d3501831ad3a4e2adbf3d27e4c3d13ba1d655e5861c3f39b5f899f65",
+        "11872827283454512094.jpg": "da2a0b308b4d6d57ffbcf4bb7509d4afe91156d5d86d0396e83d7cac883a4857",
+        "12501374198249454378.jpg": "fe640b8875c8ff04f4ec427274d2e799b703cff384b9c2dafef63b61d05f34fa",
+        "8006627369776289000.png": "75328d1aac87f8539be2456e6a5392cef7c6d08476d75585eafcd334dbeee0c5",
+        "715093869573992647.jpg": "d81efcb42b3a044595ca984cb46d941b159064bddae9a43ed8d9582db68d6b47",
+        "4477655471536070370.jpg": "f0592537da8edc8476d9903f4ab1839d1a7ab0efa2507d303e8720b57bedf848",
+        "7268504077753552595.jpg": "430758549ba2189d94f06abeaae092bfc0a1d8c22afc56f5caf3f99c5ee7407c",
+        "8503262930880235456.jpg": "c288a37ed8373d1132644873624b096a72ba81d03cda601e050a5de24ba13c39",
+        "13982482287905699490.jpg": "b91209e6ede0b905565bd719d6e27533abc7a5930d031a454f9aae65771fc4b0",
+        "8750083169368950601.jpg": "73a94a12fb0a9ab4c75e40996c9a2d49ac45ac18a8c8ae81d5ceb1c8ae52d6dc",
+        "16885566240357350108.jpg": "5562f0e76ca213d72295e48b8a14a59ee1971f58a47f95e5c022a4e78371c5aa",
+        "16299174074766089871.jpg": "21d5f7ab6a7d05200b76165771fb3c5f14d006236a9dd27fff9eb92b69de4fa6",
+        "5792855332885324923.jpg": "9330cf1d51c8f6924b6c9ce09f2dedb21a82e1c7406c37d49ce95beca40bb3be",
+        "11968150294050148237.jpg": "bee42826d56d3ff719c4908c11ef65584fbe19e08273862fde7ec1408e44ba25",
+        "2051777328469649772.jpg": "0f25b73991003300bd5e2c8fcbc46ec4e2788a8deb42321f575d5187aee21b85",
+        "14650633544276105767.jpg": "e8b68080eb4c5709536dfb7858d595d51d4bb725003e11b0f383acf76a7e05a3",
+        "4871783166746854860.jpg": "259b6659cb2681e06ef04becd49298d379f2f25b2cc468acf0c2ade4d190637c",
+        "10388182081421875623.jpg": "c915c9cc8be8f198ab1cc3bc68c2f6c694b88432f381a8f27935d480141ae8f5",
+        "15295713303328085182.jpg": "5bbd0cbf2da7416d5620514ebb0c4837b0ccc841b649cf4070281aa333ff8520",
+        "9916269861720640319.jpg": "81b21b9352f1fb9ccfeaf237f8547b985ddbf0cfd7ade7a4a8670b73a72b2cb5",
+        "15722799267630235092.jpg": "8511ada3c77ed171a21d58362d996b20cfa6c632fe4c95c3a8614e410e623a31",
+        "6047387724914829168.jpg": "c39c9f304c2605be791b4c0a58cd0f8eb20de2dd6a4a4af893c4eb112d158353",
+        "8051790464816141987.jpg": "4f06c93f8e9f90be44a2e78847e57acec82bd793f58f7be7f86b088150730b88",
+        "14267839433702832875.jpg": "d14f693c5cf7d1e506865488fdb68daadd42bbdcb0c534e2f96ccfd747e46a60",
+        "5823059166183034438.jpg": "34b464edddbd2295b0ee23fa7a7a440a19456888c586acdc47032f841b302abd",
+        "13824894030729245199.jpg": "9158388312a76ba25a40d3b57978e1ace224882e53198a766494d98f9118aeba",
+        "6667038893015345571.jpg": "34f6408c6b8e8dc3c89d528e014ee3b254c7208c41339cfd15c4ae5151ad7cbe",
+        "7441062115984513793.jpg": "9edc7c1c73661658cd8ed7733728002d45fecd17cb37a962fb654ff1d8c1933d",
+        "8114461559286000061.jpg": "06c6480e207ce64f9e7c08df3f7f21638da7da43f77682657f4c823acd8c81a5",
+        "3628158980083700836.jpg": "5a05dc004bbff7e6f89cffab57ae4f4fe2cf04dfbd22b52ec85cf17bf92c8855",
+        "11490520546946913238.jpg": "98e4c4a091fea684cd693f3ae7ebe83e491969b501b4cd6e1fdd6a3cc1fa5cab",
+        "3455394979645218238.jpg": "967005ccfbf4d38f674df41aebb3e58ac1fdcd91f554ead7acfcc132372f8ec6",
+        "7645212358685992005.jpg": "da33886bb34e236f0ed9616ff40e87d87c4ab5ed458858e0d96839fa717978af",
+        "6151467286084645207.jpg": "170f6c637ebd71a101244eb4d80c3dcf7063caf89e42053d3114d8aeca755cdf",
+        "8783994986360286082.jpg": "93d495e33d754c5723c910e322ac94108fc753b65af082a19be5252905aa741b",
+        "2299742237651021498.jpg": "da92fd0303571290c36b0f655f357fda77015b788613c65b18346480e1bd8324",
+        "4975155472559461469.jpg": "fbdb7bcced57a005b84b4c3bbf744bae6309804cca51dabd9237e03a72fbc505",
+        "3371964815757888145.jpg": "d939d2e8bf11c2cf375154129f861b982c786b83db79cb9fde1a2b94b46caf62",
+        "7056944414013900257.jpg": "782c48410db52360083719a48f8d15d29aa5cd4beeb817f1fd195083b2feb60a",
+        "4675343432951571524.jpg": "9d5fd79619a52db0232edb2287f5f05c0124c304355e3b035a4e48c0871090bf",
+        "7815564343179553343.jpg": "8ad0e8a9ca6de602225a527361bc718881de8741bc48927e27259a8803e7fed7",
+        "2374361008830720677.jpg": "782c48410db52360083719a48f8d15d29aa5cd4beeb817f1fd195083b2feb60a",
+        "2775690330959970771.jpg": "751606c94a5fe5bda3bf6709e7f6a74363bd7902bf2353d54e55ef3b50007487",
+        "332936164838540657.jpg": "782c48410db52360083719a48f8d15d29aa5cd4beeb817f1fd195083b2feb60a",
+        "2185409758123873465.jpg": "88861c8c7f10517c1d7942f316aae3b74dc5b8ae2faa2021d9dfe9d2c09fb24f",
+        "6593109234861095314.jpg": "70eaa9efca842696271d2e4e04b1c77c087f8b5350d8d90940b800cc654b269a",
+        "17876391417123941155.jpg": "005b774a968c1f6af00e4bf97afd668a6a045126a94f524df722ba19edc77d61",
+        "466164707995436622.jpg": "21bb124f5b5d4d5e9c8d9773cd31dedfc41b30eb302af36e7257cf930152908e",
+        "4601176305987539675.jpg": "70eaa9efca842696271d2e4e04b1c77c087f8b5350d8d90940b800cc654b269a",
+        "11474523244911310074.jpg": "23c32277c33d8eac091cd73daf81561ebe3640eede49b037546ed5c244a01347",
+        "4910669866631290573.jpg": "70eaa9efca842696271d2e4e04b1c77c087f8b5350d8d90940b800cc654b269a",
+        "9288698199695299068.jpg": "7f55814430f289e89c7d675c3db925eee904fbc566ff83f4b49904de53138e98",
+        "14170708867020035030.jpg": "55cbda42c13377a71cb8ee78406309e888f56bc85af9473ca84a6097f2252166",
+        "16275776544635328252.png": "d6df943a0dcf535d9dfb009c2833e0c7dc21939cfe3a2c10316c552b3dc3441b",
+        "1219024358953944284.jpg": "9cbd61fcb8047f1c21450eff05207b29d71824edd75483267b5fbc2f7b21378c",
+        "3827035219084910048.jpg": "1c2fc5ddaefc59763823f58d0450c00d114d89ab3d0ac395fd1316b664a8a56d",
+        "755318871556304029.jpg": "9f849f0510ca0df66ba1cba2380a6a1b481444d9e64b68da6b2ce202b54d9cec",
+        "2411100444841994089.jpg": "12e1f2ea3c2714a6ec455fa8e623a702e33ef95765ebd09f7874a68fa55fd104",
+        "10381718147657362067.jpg": "c119be5aae2419a8120fd17691033ca28e0b5546cef7e31d40f6dec1543affee",
+        "8481240838833932244.jpg": "1da7664b7b88ae58386a6e6b5eca2829537818061d704f002356d8fc483c1a28",
+        "17556969131407844942.jpg": "cb09708202859d08764601acc9c9ea3b5254b2c4fd39dcc6b6055768c77aee9b",
+        "759203620573749278.jpg": "c76e66915ce3abaf2ce365b314cf1e1a95f77bd4791adebdad01ab5c93658d0a",
+        "6772804448157695701.jpg": "1ea4f9bc86354d363ea8153df9b7593c3bd3da153c53b9624c1fd8a960cb3ebc",
+        "13196865903111448057.jpg": "8c26ae9523cfae7a062fd074f74e0ddbb61630772f9a2130489e1d6e4724c38b",
+        "14118779221266351425.jpg": "994ba4e063564d75350ceec1381347a620baef75f9ca689e28718a88c3e3bd88",
+        "2969916736137545357.jpg": "dfa17f2dee2cd2d850585673d19d5cda477a63e21659b346d8730e80edd3b347",
+        "8747919177698443163.jpg": "8e90e94cadf80528a3df3496035d3c77900eba24d88b1c1d31c9dce77990fc44",
+        "white.png": "e2ab2939dda535ad28779e41c20c98368f630f29c5824a0a5a430f47b3b6da12"
+      },
+      "bytes": 52686624,
+      "nodes": 1,
+      "meshes": 1,
+      "primitives": 103,
+      "materials": 25,
+      "images": 69,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [],
+      "extensionsRequired": [],
+      "licenses": [
+        "LicenseRef-CRYENGINE-Agreement"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "3a9b3a8577c6b3b98aafd2c0b00c458b7cd311b52a0f2a341e6cc73e15b1275a"
+      }
+    },
+    {
+      "name": "Avocado",
+      "variant": "glTF-Draco",
+      "tier": "streaming",
+      "entry": "Avocado.gltf",
+      "files": {
+        "Avocado.gltf": "63ec45999c1df77adc3837857c95d16dde7aee062b4a1d4475ca968514ec8609",
+        "Avocado.bin": "535123a66a19c0427298d0bbe81b0ba5efa6d8155b7c659e11c23d8c6d6fe2c6",
+        "Avocado_baseColor.png": "385dce948c3b9e8bc93e1c930d796e72b02cbd474b121a160d577de95ebbb48f",
+        "Avocado_roughnessMetallic.png": "33ee80f7ccfd36825acfbd5ef0a51326bea49e33efed852dca44798798bd6901",
+        "Avocado_normal.png": "25783c211761b7e32497fdd3e2490f3bac05b738e5e2bc62fc5b78a270bb4e50"
+      },
+      "bytes": 8096709,
+      "nodes": 1,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 3,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_draco_mesh_compression"
+      ],
+      "extensionsRequired": [
+        "KHR_draco_mesh_compression"
+      ],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "e054be44df4b4f6ff99cf3467d78951b32557e6b6816a2a28af422db1abd98b4"
+      }
+    },
+    {
+      "name": "Lantern",
+      "variant": "glTF-Quantized",
+      "tier": "streaming",
+      "entry": "Lantern.gltf",
+      "files": {
+        "Lantern.gltf": "f96fcbcf0da532749f1f8ae1071bc4ffc2ba1a43ed387784fa939d0db08ab67b",
+        "Lantern.bin": "98d081fd37f63702ac9d8578a2c13f432caffe3d9adba6f86e292085b6873823",
+        "Lantern_baseColor.png": "a2d6aa660f0b9ce46b3863e955248454e73be96063218b799af9f750e0f7be71",
+        "Lantern_roughnessMetallic.png": "01b8105756fd86f13e66602f85ee03e7e5daf22a8531f32bef8bbe678cf38cf6",
+        "Lantern_normal.png": "3318a4d3bef8be53c192d87b7401145493774126c54a22e50e1269f9476065fa",
+        "Lantern_emissive.png": "eafa6390501d537f5bbcf92c64ad1c39d2493aef4508e9cc9d537771efe8bad7"
+      },
+      "bytes": 9448924,
+      "nodes": 1,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 1,
+      "images": 4,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_mesh_quantization",
+        "KHR_texture_transform"
+      ],
+      "extensionsRequired": [
+        "KHR_mesh_quantization"
+      ],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "ea33be71206d79b71f311caa1cc0ada5d8de4f04aaab65831728cee6c882d8fe"
+      }
+    },
+    {
+      "name": "BrainStem",
+      "variant": "glTF-Meshopt",
+      "tier": "streaming",
+      "entry": "BrainStem.gltf",
+      "files": {
+        "BrainStem.gltf": "a011abbef412e2eb7269dc4f5c3be10dac0145e3c6ef39ff239afacd7d402990",
+        "BrainStem.bin": "e18cbda514dd7626dcdf36730881a3f9c26def1d84c55b178b932e5c533c44c5"
+      },
+      "bytes": 409991,
+      "nodes": 22,
+      "meshes": 1,
+      "primitives": 49,
+      "materials": 49,
+      "images": 0,
+      "animations": 1,
+      "skins": 1,
+      "extensionsUsed": [
+        "KHR_mesh_quantization",
+        "KHR_meshopt_compression"
+      ],
+      "extensionsRequired": [
+        "KHR_mesh_quantization",
+        "KHR_meshopt_compression"
+      ],
+      "licenses": [
+        "LicenseRef-Poser-EULA"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.gif",
+        "sha256": "656ac798fcb1fba84f1911f4dff1688173b367c202c028ab16839399101781bc"
+      }
+    },
+    {
+      "name": "FlightHelmet",
+      "variant": "glTF-KTX-BasisU",
+      "tier": "streaming",
+      "entry": "FlightHelmet.gltf",
+      "files": {
+        "FlightHelmet.gltf": "7b9fba86f509582754421ecd3cc991540b86fbd11537099af0085e8e7fd2f2be",
+        "FlightHelmet.bin": "3d93548c0fee7d3695015e86171edaffe8cbb6d090459c54370d7acc6dc7999a",
+        "FlightHelmet_Materials_RubberWoodMat_Normal.ktx2": "a8ddc6f2ef0df6f01fd4d29ae52b3d9f371bb4115437a3238c76558ca6b02465",
+        "FlightHelmet_Materials_RubberWoodMat_OcclusionRoughMetal.ktx2": "8d64c98f1caf8c9e2c09a63e0a87fe73373590ce4a2ca2898081d73477d2d063",
+        "FlightHelmet_Materials_RubberWoodMat_BaseColor.ktx2": "78ec356c80127ae0e0c4d2d518835ee87aacc4433a33916e494ed218333af98b",
+        "FlightHelmet_Materials_GlassPlasticMat_Normal.ktx2": "0bde000da96cd191c9ac33398898994bb169d2b036e39f29dd1f610d1dd87b7c",
+        "FlightHelmet_Materials_GlassPlasticMat_OcclusionRoughMetal.ktx2": "78bc3c654262ae22975274a8d8a6758112ef1e4a1c3ebd6675e18948e9967e4f",
+        "FlightHelmet_Materials_GlassPlasticMat_BaseColor.ktx2": "6ed2e12a1f2674bfd0b744feb3581b7527eb711c9e6a03ce6b0ef58431a9668a",
+        "FlightHelmet_Materials_MetalPartsMat_Normal.ktx2": "0bcbb79128829cc24918f0a490bdbb04bddc1b5e377461ae4116c4b1af23cdc0",
+        "FlightHelmet_Materials_MetalPartsMat_OcclusionRoughMetal.ktx2": "929107fa88ec2d5dda4cca2fda795b8aca782a6c4b19754671748423b466c617",
+        "FlightHelmet_Materials_MetalPartsMat_BaseColor.ktx2": "a449314ab2bb48dee6beb7ab0fff70821b0f60f0c6d7713e94928c84b799c429",
+        "FlightHelmet_Materials_LeatherPartsMat_Normal.ktx2": "b8001bbc10520089675aa621cef422b37dce95f3bb905e8514ad8f5141b70c47",
+        "FlightHelmet_Materials_LeatherPartsMat_OcclusionRoughMetal.ktx2": "afc8dde5b4fc044035b3ea263cae731d54cc53b4af229f790434edfab3d7b043",
+        "FlightHelmet_Materials_LeatherPartsMat_BaseColor.ktx2": "a2e9a07e50a86550421cb69efdbae096a0530a491a18d072da96bf14e43991e8",
+        "FlightHelmet_Materials_LensesMat_Normal.ktx2": "b240ec01ac1507a1310d765a277055d731ba9cd432cc905715cfba026f6e7fb8",
+        "FlightHelmet_Materials_LensesMat_OcclusionRoughMetal.ktx2": "7ddf10e67bdf7283fa9cd9bc48871566073d680d4c931742a0805c6735c204c6",
+        "FlightHelmet_Materials_LensesMat_BaseColor.ktx2": "f9f709a21f50974ec7fb3f3098f0968954822e1cde0d35a375bc23acbcd8e5f7"
+      },
+      "bytes": 33959955,
+      "nodes": 6,
+      "meshes": 6,
+      "primitives": 6,
+      "materials": 6,
+      "images": 15,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_transmission",
+        "KHR_texture_basisu"
+      ],
+      "extensionsRequired": [
+        "KHR_texture_basisu"
+      ],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "ed5d7dd6e77c0f76a8e0878d61311ec2302a01be9bf636fc4e112197e1b607f1"
+      }
+    },
+    {
+      "name": "ChronographWatch",
+      "variant": "glTF-KTX-BasisU",
+      "tier": "streaming",
+      "entry": "ChronographWatch.gltf",
+      "files": {
+        "ChronographWatch.gltf": "7ac17787f0c7691cf65df73bb8ee1415acbb9006a2a0403c995085dab080b4a6",
+        "ChronographWatch.data.bin": "518a3ad15cfc08df386bfb75ae6d496a5fd158c49ebcac139c1347e94af5706d",
+        "watchface_basecolor.ktx2": "2bc14a3c0fa411f6cc82c2ab03b31cb7a49a9543d2afff4bbd3a33b0a0eb5c5c",
+        "watchface_orm.ktx2": "12c30a364a63220b76c048f7fde60be5989126b13a9197ef098f5b8d7df45188",
+        "dgg_basecolor.ktx2": "11cbb4edef34160722f9bceec09e3199c7f2b7ed02ebffd0a88f74859180b4a4",
+        "dgg_rm.ktx2": "819c40da00cd13b89f4d2b31d46e02531036169dfc5c4bbc6e6abd5a50565fc1",
+        "band_occlusion.ktx2": "21729c684624e002bb4fa604bd308d4f530053bf1574a7a801efaac3725fff55",
+        "khronos_rm.ktx2": "57aedd59644bc5703a4bb26f0e19e82847eb5269358178205e6a011c2f19a439",
+        "carbonfiber_normal.ktx2": "d9a8c9c8fc23d9518273f2d42ea9169e510593137612c0c197f8cd1ba8a1f2b3",
+        "khronos_basecolor.ktx2": "594f750d1e3d7db0e39d9732bec1a3c842961ae44940aca7b32ee334f027b57f"
+      },
+      "bytes": 5617936,
+      "nodes": 14,
+      "meshes": 13,
+      "primitives": 19,
+      "materials": 29,
+      "images": 8,
+      "animations": 1,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_materials_transmission",
+        "KHR_materials_variants",
+        "KHR_texture_basisu",
+        "KHR_texture_transform"
+      ],
+      "extensionsRequired": [
+        "KHR_materials_transmission",
+        "KHR_texture_basisu",
+        "KHR_texture_transform"
+      ],
+      "licenses": [
+        "CC-BY-4.0",
+        "LicenseRef-LegalMark-DGG",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "0ab88b10e0deec4cef39a8930abf08270f77d0e6aa6cb9461ff23d9977f6640b"
+      }
+    },
+    {
+      "name": "ABeautifulGame",
+      "variant": "glTF-Binary-KTX-ETC1S-Draco",
+      "tier": "streaming",
+      "entry": "ABeautifulGame.glb",
+      "files": {
+        "ABeautifulGame.glb": "d950162d41e0064be9dfac0c09d80c7a23719a37af37f08cd79385b8af0af0c1"
+      },
+      "bytes": 12105252,
+      "nodes": 49,
+      "meshes": 15,
+      "primitives": 15,
+      "materials": 15,
+      "images": 33,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_draco_mesh_compression",
+        "KHR_materials_transmission",
+        "KHR_materials_volume",
+        "KHR_texture_basisu"
+      ],
+      "extensionsRequired": [
+        "KHR_draco_mesh_compression",
+        "KHR_texture_basisu"
+      ],
+      "licenses": [
+        "CC-BY-4.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "03da38faeddee145e21a9e2f539f5879c725db7b8ebdf730d6d77345111d4baf"
+      }
+    },
+    {
+      "name": "CarConcept",
+      "variant": "glTF-KTX-BasisU-Draco",
+      "tier": "streaming",
+      "entry": "CarConcept.gltf",
+      "files": {
+        "CarConcept.gltf": "8bdd76afb00f6b430a0bfb4112ecf67c3c6307d27ebd8298ab92047aefca6cfd",
+        "CarConcept.data.bin": "157d1a7ba13b1aa512db25c36cb805c95ec5a96709e9de1a5fa084dd7487658e",
+        "Mechanical_N.ktx2": "341db23ec51698720db958677c27def788e8a7e297c7eb05d9f9677b3fbfd693",
+        "Mechanical_ORM.ktx2": "e38d981fe93ea6d0d95137a968b141e3919938addf4f1236b1fd6fe0e8b006d6",
+        "Occlusion.ktx2": "905008376f6701af044e11f15cbc35abad7fa92300b3be6e8c9346fa3a4926b0",
+        "Khronos_C.ktx2": "627acc26f726e7539967cd27f7b9ca5f84c327e5408b870243b45a49c600e62e",
+        "Hex_N.ktx2": "5b1949805e65f218f4bddd0bcce889f45d195db4f8d33eb77244524d134b9ec1",
+        "Rib_N.ktx2": "7bbd1d7776a087b48d3f7d50395d24840fd00dc5ab2622f8dce5685995df94d3",
+        "Dash_E.ktx2": "f9b0811444153459ca28d9211bf8cb6fbe97665071e6257b8c5b56b0edaef525",
+        "Powdercoat_N.ktx2": "518dce1ade4f1d354ffd8d804bb01a899054af909eb70fe6655372e4414d4753",
+        "Dot_C.ktx2": "08968e9d7d9855ae8d201cfaea889e2748fc9049a95838aa18ce689d29c041ca",
+        "Dot_N.ktx2": "4a10cfb6134015d6897264fa7e52bc08acb41cd77b64f65726cb6716616b679e",
+        "Tireside_C.ktx2": "d90617659d164fd126d08061cf962aecd43b6f73990ffa3874094a4f3e022935",
+        "Tireside_N.ktx2": "a0379569aef88f88e7b43faf17c93469affbd4bfdd9c923e30136e40b4b451c1",
+        "Tiretread_N.ktx2": "4abedc34a3ecde5d14e232d2b3c8a59c42d55bab60ae854aaf11230dbc981f69",
+        "Thickness.ktx2": "6cf5fefa01ce9817f207a72536717cc491f0f2534df236f05e92596546d20722"
+      },
+      "bytes": 3573040,
+      "nodes": 101,
+      "meshes": 97,
+      "primitives": 109,
+      "materials": 29,
+      "images": 14,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_draco_mesh_compression",
+        "KHR_materials_clearcoat",
+        "KHR_materials_emissive_strength",
+        "KHR_materials_iridescence",
+        "KHR_materials_transmission",
+        "KHR_materials_variants",
+        "KHR_texture_basisu",
+        "KHR_texture_transform"
+      ],
+      "extensionsRequired": [
+        "KHR_draco_mesh_compression",
+        "KHR_texture_basisu"
+      ],
+      "licenses": [
+        "CC-BY-4.0",
+        "LicenseRef-LegalMark-Khronos"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.jpg",
+        "sha256": "e659676c222dfae5b751c455181f24fe6db3d04be10e7ca0660a6b0cc84e5a11"
+      }
+    },
+    {
+      "name": "NodePerformanceTest",
+      "variant": "glTF-Binary",
+      "tier": "streaming",
+      "entry": "NodePerformanceTest.glb",
+      "files": {
+        "NodePerformanceTest.glb": "81eec3b14b8ed25068448ffdc824528d03f1e844b20e017f5c3aab3f076b1fb8"
+      },
+      "bytes": 37986536,
+      "nodes": 10002,
+      "meshes": 10000,
+      "primitives": 10000,
+      "materials": 10000,
+      "images": 100,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_lights_punctual"
+      ],
+      "extensionsRequired": [
+        "KHR_lights_punctual"
+      ],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot_large.jpg",
+        "sha256": "750fe5cb13a7b065a9a75058861344f3d62e453346ee45275890087169735f09"
+      }
+    },
+    {
+      "name": "SimpleInstancing",
+      "variant": "glTF-Binary",
+      "tier": "streaming",
+      "entry": "SimpleInstancing.glb",
+      "files": {
+        "SimpleInstancing.glb": "1c9425627481346a8c226118f7000db7cd7f80198e9f54331f8b664d16726f3f"
+      },
+      "bytes": 7356,
+      "nodes": 1,
+      "meshes": 1,
+      "primitives": 1,
+      "materials": 0,
+      "images": 0,
+      "animations": 0,
+      "skins": 0,
+      "extensionsUsed": [
+        "EXT_mesh_gpu_instancing"
+      ],
+      "extensionsRequired": [],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.png",
+        "sha256": "7301d0fd145de5c561d604d4fb646eddab69b22b34cad6d28f82fd0b470cfcb9"
+      }
+    },
+    {
+      "name": "MeshoptCubeTest",
+      "variant": "glTF",
+      "tier": "streaming",
+      "entry": "MeshoptCubeTest.gltf",
+      "files": {
+        "MeshoptCubeTest.gltf": "8721150e3409425acf83aa21986e55880360ab084c17e96409c25fac53477f72",
+        "MeshoptCubeTest.bin": "6578c1d82c5cc2b228e9513e37f348ca89cdb24b5985aa0567efef8d3c014360",
+        "MeshoptCubeTestFallback.bin": "8d3d779653780e85a75eda988110ab235ea85cd3d174361ffb318c6b657dee07",
+        "row0.png": "a26715d56e91e83b19e336174494bd3e39cfc3a5f1b6f1166951a9ec38bf6baa",
+        "row1.png": "8b005615419b1efb98d3cce2fd9529fc53bd34337a317aece8cd4a7558053ec4",
+        "row2.png": "b4e1d53d2a5492adc2d148b19b421733fb23edf1a0aded6fea1ec11c710f11b0",
+        "row3.png": "ae96accde34a0a35ffe63a2fa4f777eaeacf6d3157e6ef69ba5da285949d7f77",
+        "row4.png": "689cf0ae16c22125a4a1ad44e0431aed1a92a101def096161d133ec56906bca3",
+        "col0.png": "250410286de74c532ee877b51b039228742a2e4d7fd611dce29230e841ab75f7",
+        "col1.png": "10a6db3432385dceaacb15a66f94ce79c6c2460d9b1ef1f25c3399bd2d0ee521",
+        "col2.png": "28f15b21a88b213315e13cdcb7914007934e69f3ed8b8dc9495f469d865d57e7",
+        "col3.png": "d518c528b85d9c2c5915c5822b152ac8c162da1bc11a9581e5486d53ebaeb11a",
+        "col4.png": "8f5659a0451392c567217b432a6c83f65a6c22eb3a225e853daa45ec847abdb3"
+      },
+      "bytes": 109809,
+      "nodes": 35,
+      "meshes": 35,
+      "primitives": 35,
+      "materials": 10,
+      "images": 10,
+      "animations": 1,
+      "skins": 0,
+      "extensionsUsed": [
+        "KHR_mesh_quantization",
+        "KHR_meshopt_compression"
+      ],
+      "extensionsRequired": [
+        "KHR_mesh_quantization"
+      ],
+      "licenses": [
+        "CC0-1.0"
+      ],
+      "reference": {
+        "file": "screenshot/screenshot.png",
+        "sha256": "7279131622bd7bcaf1daaa6f649c7deb3f9e79caedd543fb5833d44f068e55e1"
+      }
+    }
+  ]
+}

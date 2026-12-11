@@ -212,3 +212,124 @@ modern engine that the first slice must not prevent; they are not part of that s
   and double-sided. Every cell of `NegativeScaleTest` is green in Swag Scope, and the recording
   device tests check the pipeline chosen for plain, mirrored and twice-mirrored nodes.
 - Related: std.prism.013
+
+### std.prism.018 — Measure Prism against a ladder of reference scenes and other engines
+
+- Evidence: `tools/render-benchmark` pins 90 scenes of the Khronos glTF-Sample-Assets
+  repository in `scenes.json` (commit, SHA-256 of every file, licences, required extensions,
+  reference image) in seven tiers: conformance, assets, animation, materials, lighting,
+  showcase and streaming. `run.py prepare` fetches them into an external corpus, and `run.py run`
+  renders each with the `prismbench` driver, records import, first-frame and steady-frame times,
+  and writes an HTML report that puts Prism's frame next to the reference image published with
+  the model. The Linux sandbox has no GPU: its numbers come from llvmpipe and only rank changes.
+- Next: give each scene the camera of its reference image so the two can be compared pixel by
+  pixel, score the difference with an image metric such as FLIP, and add the same scenes rendered
+  by the Khronos glTF Sample Viewer, Filament and Babylon.js as further references. Add the
+  large published environments that the sandbox cannot fetch (Intel's Sponza with its curtains and
+  ivy, Amazon Lumberyard Bistro, NVIDIA ORCA scenes, McGuire's San Miguel) as an optional tier
+  fetched on a workstation. Run the benchmark on Windows on a real GPU and keep its reports.
+- Done when: one command produces, on a GPU machine, a report with an image score and frame
+  times for every scene of every tier, and a change to Prism is judged by the score and the
+  times it moves.
+- Related: std.prism.006, std.prism.008, std.prism.019, std.prism.024
+
+### std.prism.019 — Shade like the reference glTF renderers
+
+- Evidence: the forward shader lights a surface with one key light and a sky and ground
+  hemisphere. It has no image-based lighting, no multiple scattering, no exposure or tone mapping,
+  and writes display values directly. The Compare* conformance scenes of the corpus look flat
+  next to their reference images.
+- Next: render in linear HDR, add image-based lighting from an environment map (prefiltered
+  specular mips, irradiance, a split-sum BRDF table) with multiple-scattering energy
+  compensation, physical camera exposure, and the Khronos PBR Neutral tone mapper as the default,
+  with ACES and AgX as options. Follow the glTF Sample Viewer's BRDF exactly.
+- Done when: the Compare* scenes and the assets tier match the glTF Sample Viewer under the same
+  environment within an agreed FLIP score.
+- Related: std.prism.018, std.prism.020
+
+### std.prism.020 — Support every ratified glTF material extension
+
+- Evidence: 25 scenes of the materials tier and every showcase scene use clearcoat, sheen,
+  transmission, volume, IOR, specular, iridescence, anisotropy, emissive strength, texture
+  transform, unlit or variants. Prism imports none of them, so these scenes render as plain
+  metallic-roughness surfaces.
+- Next: import each extension into the material model, and draw transmission and volume with a
+  refraction pass over the opaque scene. Each extension enables its own code in the shader
+  through the permutation system of std.prism.021.
+- Done when: every scene of the materials tier passes the image score of std.prism.018.
+- Related: std.prism.013, std.prism.019, std.prism.021
+
+### std.prism.021 — Compile shaders and pipeline states without hitches
+
+- Evidence: the renderer compiles one GLSL program per pipeline at creation, on the device thread.
+  A material model with extensions, skinning, morphing and alpha modes needs many permutations,
+  and compiling them on first use stalls a frame.
+- Next: describe shaders once in a backend-neutral form and generate GLSL, SPIR-V and DXIL from
+  it. Key pipeline state objects by their full state, compile them on worker jobs ahead of use
+  (from the material set of a loaded scene), keep a persistent on-disk cache, and draw with a
+  fallback until a permutation is ready.
+- Done when: opening every showcase scene compiles nothing on the frame path, and a second run
+  loads every pipeline from the cache.
+- Related: std.prism.010, std.prism.011, std.prism.020
+
+### std.prism.022 — Cast shadows from every light
+
+- Evidence: nothing casts a shadow; the lighting tier (KHR_lights_punctual) and Sponza read as
+  flat.
+- Next: cascaded shadow maps with stable texel snapping for the sun, a shadow atlas for spot and
+  point lights, filtered with PCF and contact-hardening, then virtual shadow maps for large
+  scenes. Import KHR_lights_punctual and light clusters so thousands of lights cost by what they
+  touch.
+- Done when: every lighting-tier scene and Sponza under a sun render their shadows without acne or
+  swimming as the camera moves, and a scene with a thousand point lights stays within frame budget.
+- Related: std.prism.019, std.prism.023
+
+### std.prism.023 — Light scenes with real-time global illumination
+
+- Evidence: indirect light is a constant hemisphere term. Interiors such as Sponza need bounce
+  light, occlusion and reflections that follow the lights and geometry as they change.
+- Next: start with ground-truth ambient occlusion and screen-space reflections over the HDR
+  pipeline, then add dynamic diffuse global illumination from a grid of irradiance probes updated
+  each frame (by ray tracing where the device has it, signed distance fields otherwise), and
+  reflection probes with parallax correction. Keep a path-traced reference mode, accumulated over
+  frames, to judge the approximations.
+- Done when: in Sponza, moving the sun changes the bounced light in the galleries within a few
+  frames, at interactive frame times on a mid-range GPU, and the image stays close to the path-
+  traced reference.
+- Related: std.prism.019, std.prism.022, std.prism.012
+
+### std.prism.024 — Stream resources by priority, with mipmaps and levels of detail
+
+- Evidence: import decodes every buffer and image before the first frame, the whole scene is
+  uploaded at once, and textures are decoded to RGBA8. The streaming tier uses Draco and meshopt
+  geometry and KTX2 BasisU textures, which Prism cannot read, and FlightHelmet and Sponza wait for
+  every texture before showing anything.
+- Next: read KTX2 and transcode BasisU to the device's block formats (BC7, ASTC, ETC2), decode
+  Draco and meshopt and quantized attributes, and load through background I/O jobs of the task
+  graph (std.core.064) whose priority comes from screen coverage and distance. Stream texture mips
+  from the smallest up and mesh levels of detail from the coarsest up, within a GPU memory budget
+  that evicts what is least visible. Show the scene as soon as its coarsest data is resident.
+- Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
+  within a fixed time from its coarsest data whatever the scene size, and GPU memory stays within
+  the configured budget while the camera moves through Sponza.
+- Related: std.prism.006, std.prism.009, std.prism.012, std.prism.018
+
+### std.prism.025 — Animate skins, morph targets and nodes
+
+- Evidence: the importer ignores animations, skins and morph targets, so the animation tier
+  renders in its bind pose and cannot move.
+- Next: import animation channels with their interpolations, evaluate them as task-graph jobs,
+  skin and morph on the GPU, and expose playback in Swag Scope.
+- Done when: every animation-tier scene plays as in the glTF Sample Viewer, and a thousand
+  skinned characters animate within frame budget.
+- Related: std.prism.009, std.prism.015
+
+### std.prism.026 — Report the cost of every pass and job
+
+- Evidence: the benchmark measures whole frames from the CPU side, including the read-back of the
+  image, so it cannot tell which part of a frame a change moved.
+- Next: time each GPU pass with timestamp queries and each CPU job of the frame graph, and add the
+  breakdown to the benchmark report and to a debug overlay in Swag Scope.
+- Done when: a benchmark report gives, per scene, the time of each pass and job, and the sum
+  matches the measured frame.
+- Related: std.prism.009, std.prism.018

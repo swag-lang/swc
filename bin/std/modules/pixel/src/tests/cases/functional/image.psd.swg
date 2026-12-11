@@ -68,6 +68,63 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16)->Concat
     Swag.require(image.pixelColor(2, 0) == Color.fromArgb(60, 30, 30, 30))
 }
 
+// Floating composites preserve negative and HDR values and alpha in both supported compression modes.
+#test
+{
+    const Planes: [16] u32 = [0x0000_0000, 0x3F80_0000, 0x4000_0000, 0xBF00_0000,
+                              0x3F00_0000, 0x4040_0000, 0x4080_0000, 0x3E00_0000,
+                              0x3F80_0000, 0xC000_0000, 0x4100_0000, 0x3F33_3333,
+                              0x3F80_0000, 0x3F00_0000, 0x3E80_0000, 0x0000_0000]
+    for compression in [0_u16, 1]
+    {
+        var bytes = psdHeader(4, 2, 2, 32, 3)
+        psdAddU16(ref bytes, compression)
+        if compression
+        {
+            for 8
+            {
+                psdAddU16(ref bytes, 9)     // Eight literal bytes and their PackBits header.
+            }
+        }
+
+        for channel in 4_u64
+        {
+            for y in 2_u64
+            {
+                if compression
+                {
+                    bytes.addNative(7_u8)
+                }
+
+                for x in 2_u64
+                {
+                    psdAddU32(ref bytes, Planes[channel * 4 + y * 2 + x])
+                }
+            }
+        }
+
+        let encoded = nnBytes(bytes.toSlice())
+        var reader  = expect ImageReader.decode("float-composite.psd", encoded)
+        let image   = expect reader.read(0)
+        assertImage(image, 2, 2, .RGBAF32)
+        let words = cast([*] const u32, image.pixels.storage())
+        for y in 2_u64
+        {
+            for x in 2_u64
+            {
+                for channel in 4_u64
+                {
+                    Swag.require(words[y * 8 + x * 4 + channel] == Planes[channel * 4 + (1 - y) * 2 + x])
+                }
+            }
+        }
+
+        var outcome: Swag.Error
+        discard catch Image.decode("truncated-float-composite.psd", encoded[until encoded.count - 1]) into outcome
+        Swag.require(outcome.value() is Errors.InvalidFormatError)
+    }
+}
+
 // Raw RGB and RGBA planes preserve channel order through packed blocks and the row tail.
 #test
 {

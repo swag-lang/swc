@@ -171,7 +171,7 @@ impl PreviewPool
     {
         .mutex.lock()
         defer .mutex.unlock()
-        if not .tar.version.sameVersion(current) or not current.sameVersion(entry.gzipVersion)
+        if not .tar.version.sameVersion(current) or not current.sameVersion(entry.tarVersion)
         {
             return false
         }

@@ -26,6 +26,7 @@ ui_OneByte            1 octet
 ui_ByteCount          % octets
 ui_SourceRange        Plage d’octets
 ui_GzipContainer      Conteneur GZIP
+ui_ZstdContainer      Conteneur Zstandard
 ui_ZipMethod          Méthode ZIP %
 ui_SymbolicLink       Lien symbolique
 ui_HardLink           Lien physique
@@ -87,3 +88,5 @@ err_GzipChecksum La somme de contrôle GZIP ne correspond pas au contenu
 err_GzipEntryChanged    l'entrée GZIP a changé depuis la lecture de la liste
 err_ArchiveChanged      l'archive a changé depuis la lecture de la liste
 err_GzipSize La taille du contenu GZIP ne correspond pas à celle annoncée en fin de flux
+err_ZstdTarExpected Le flux Zstandard décompressé n’a pas d’en-tête TAR pris en charge
+err_ZstdTarTooLarge Le flux TAR Zstandard dépasse la limite de 64 Mio en entrée

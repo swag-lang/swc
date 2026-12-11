@@ -37,7 +37,7 @@ struct ModelView
     view:          maybe *Prism.View
     load:          Viewer.BackgroundLoad!{Prism.Scene}
     services:      Viewer.HostServices
-    failureReason: String           // Why the import failed, empty while it has not.
+    failure:       Viewer.FailureDiagnostic
     camera:        Prism.OrbitCamera
     texture:       Texture
     poll:          maybe *Timer
@@ -167,10 +167,10 @@ impl IWnd for ModelView
         }
 
         var scene: Prism.Scene
-        .failureReason = .load.finish(ref scene)
-        if not .failureReason.isEmpty()
+        .failure = .load.finishDiagnostic(ref scene)
+        if .failure.kind != .None
         {
-            .services.failed(me, .failureReason)
+            .services.failed(me, ref .failure)
             return
         }
 

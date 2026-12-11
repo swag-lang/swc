@@ -14,6 +14,7 @@
 #include "Backend/Native/NativeBackendBuilder.h"
 #include "Backend/Native/NativeImageBuilder.h"
 #include "Backend/Native/NativeNames.h"
+#include "Backend/RuntimeTypeInfo.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/SourceFile.h"
 #include "Main/Command/CommandLine.h"
@@ -473,18 +474,372 @@ namespace
         return candidates;
     }
 
-    // An image keeps one descriptor per type: see unifyTypeDescriptors.
+    constexpr size_t TYPE_KIND_OFFSET         = offsetof(Runtime::TypeInfo, kind);
+    constexpr size_t INTERFACE_SLICE_OFFSET   = offsetof(Runtime::TypeInfoStruct, interfaces.ptr);
+    constexpr size_t INTERFACE_COUNT_OFFSET   = offsetof(Runtime::TypeInfoStruct, interfaces.count);
+    constexpr size_t INTERFACE_TYPE_OFFSET    = offsetof(Runtime::TypeValue, pointedType);
+    constexpr size_t INTERFACE_TABLE_OFFSET   = offsetof(Runtime::TypeValue, value);
+    constexpr size_t INTERFACE_ROW_SIZE       = sizeof(Runtime::TypeValue);
+    constexpr size_t ABSOLUTE_RELOCATION_SIZE = sizeof(uint64_t);
+
+    struct ReadOnlyDataAddress
+    {
+        size_t candidate = SIZE_MAX;
+        size_t offset    = 0;
+
+        bool operator==(const ReadOnlyDataAddress&) const = default;
+    };
+
+    using DescriptorInterfaceKey = std::tuple<std::string_view, uint32_t, uint32_t>;
+
+    struct DescriptorInterfaceRow
+    {
+        ReadOnlyDataAddress address;
+        std::optional<ReadOnlyDataAddress> table;
+    };
+
+    using ReadOnlyDataRelocations = std::span<const CoffInputReloc* const>;
+
+    class ReadOnlyDataLookup
+    {
+    public:
+        ReadOnlyDataLookup(const std::vector<CoffObject>& objects, const std::vector<ReadOnlyDataFoldCandidate>& candidates, const std::unordered_map<Utf8, Utf8>& aliases) :
+            objects_(objects),
+            candidates_(candidates),
+            aliases_(aliases)
+        {
+            indices_.reserve(candidates_.size());
+            for (size_t i = 0; i < candidates_.size(); ++i)
+                indices_.emplace(candidates_[i].symbolName.view(), i);
+        }
+
+        const CoffInputSection& section(const size_t candidate) const
+        {
+            const auto& item = candidates_[candidate];
+            return objects_[item.objectIndex].sections[item.sectionIndex];
+        }
+
+        std::string_view canonical(const Utf8& symbol) const
+        {
+            const Utf8* name = findCanonicalSymbolAlias(symbol, aliases_);
+            return name ? name->view() : symbol.view();
+        }
+
+        ReadOnlyDataRelocations relocations(const ReadOnlyDataAddress address, const size_t byteCount) const
+        {
+            const auto& order = relocationOrder(address.candidate).order;
+            const auto  begin = std::ranges::lower_bound(order, address.offset, {}, &CoffInputReloc::offset);
+            const auto  end   = std::ranges::lower_bound(std::ranges::subrange{begin, order.end()}, address.offset + byteCount, {}, &CoffInputReloc::offset);
+            return {begin, end};
+        }
+
+        ReadOnlyDataRelocations pointerTable(const ReadOnlyDataAddress address) const
+        {
+            const auto& index = relocationOrder(address.candidate);
+            if (address.offset || !index.densePointerSlots)
+                return {};
+            return index.order;
+        }
+
+        std::optional<ReadOnlyDataAddress> pointer(const ReadOnlyDataAddress source) const
+        {
+            const CoffInputSection&     data = section(source.candidate);
+            const ReadOnlyDataRelocations at = relocations(source, 1);
+            if (at.size() != 1 || at.front()->type != PE::REL_AMD64_ADDR64 ||
+                !data.bytes.containsRange(source.offset, ABSOLUTE_RELOCATION_SIZE))
+                return std::nullopt;
+            const auto target = indices_.find(canonical(at.front()->symbolName));
+            if (target == indices_.end())
+                return std::nullopt;
+            const size_t addend = data.bytes.readLe64(source.offset);
+            if (addend > section(target->second).bytes.size())
+                return std::nullopt;
+
+            return ReadOnlyDataAddress{target->second, addend};
+        }
+
+        std::optional<std::string_view> string(const ReadOnlyDataAddress source) const
+        {
+            const auto& data = section(source.candidate);
+            if (!data.bytes.containsRange(source.offset, sizeof(Runtime::String)))
+                return std::nullopt;
+            const size_t count = data.bytes.readLe64(source.offset + offsetof(Runtime::String, length));
+            const auto   text  = pointer({source.candidate, source.offset + offsetof(Runtime::String, ptr)});
+            if (!text || !count || !section(text->candidate).bytes.containsRange(text->offset, count))
+                return std::nullopt;
+
+            const auto* start = reinterpret_cast<const char*>(section(text->candidate).bytes.data() + text->offset);
+            return std::string_view{start, count};
+        }
+
+        void forgetRelocations(const size_t candidate)
+        {
+            relocationOrders_.erase(candidate);
+        }
+
+    private:
+        struct RelocationOrder
+        {
+            std::vector<const CoffInputReloc*> order;
+            bool                              densePointerSlots = false;
+        };
+
+        const RelocationOrder& relocationOrder(const size_t candidate) const
+        {
+            const auto [found, inserted] = relocationOrders_.try_emplace(candidate);
+            auto& index = found->second;
+            if (!inserted)
+                return index;
+
+            const auto& data = section(candidate);
+            index.order.reserve(data.relocs.size());
+            for (const CoffInputReloc& relocation : data.relocs)
+                index.order.push_back(&relocation);
+            if (!std::ranges::is_sorted(index.order, {}, &CoffInputReloc::offset))
+                std::ranges::sort(index.order, {}, &CoffInputReloc::offset);
+
+            // An implementation table uses every address word exactly once. Cache the
+            // validation so duplicate rows can compare their tables without rechecking slots.
+            if (index.order.empty() || index.order.size() * ABSOLUTE_RELOCATION_SIZE != data.bytes.size())
+                return index;
+            for (size_t slot = 0; slot < index.order.size(); ++slot)
+            {
+                const auto* relocation = index.order[slot];
+                if (relocation->offset != slot * ABSOLUTE_RELOCATION_SIZE || relocation->type != PE::REL_AMD64_ADDR64)
+                    return index;
+            }
+            index.densePointerSlots = true;
+            return index;
+        }
+
+        const std::vector<CoffObject>&                         objects_;
+        const std::vector<ReadOnlyDataFoldCandidate>&           candidates_;
+        const std::unordered_map<Utf8, Utf8>&                  aliases_;
+        std::unordered_map<std::string_view, size_t>           indices_;
+        mutable std::unordered_map<size_t, RelocationOrder>    relocationOrders_;
+    };
+
+    bool equivalentInterfaceTables(const ReadOnlyDataLookup& lookup, const ReadOnlyDataAddress& left, const ReadOnlyDataAddress& right)
+    {
+        if (left == right)
+            return true;
+        const auto  leftRelocations  = lookup.pointerTable(left);
+        const auto  rightRelocations = lookup.pointerTable(right);
+        const auto& leftTable        = lookup.section(left.candidate);
+        const auto& rightTable       = lookup.section(right.candidate);
+        // Their owner slots will resolve to the merged descriptor. Every other slot
+        // must still name one method declaration with the same relocation addend.
+        if (leftRelocations.empty() || leftRelocations.size() != rightRelocations.size())
+            return false;
+        for (size_t slot = 1; slot < leftRelocations.size(); ++slot)
+        {
+            const auto& leftMethod  = *leftRelocations[slot];
+            const auto& rightMethod = *rightRelocations[slot];
+            if (leftTable.bytes.readLe64(leftMethod.offset) != rightTable.bytes.readLe64(rightMethod.offset))
+                return false;
+            const auto leftName  = lookup.canonical(leftMethod.symbolName);
+            const auto rightName = lookup.canonical(rightMethod.symbolName);
+            if (leftName != rightName && !sameFunctionAcrossArtifacts(leftName, rightName))
+                return false;
+        }
+        return true;
+    }
+
+    class DescriptorInterfaceUnion
+    {
+    public:
+        explicit DescriptorInterfaceUnion(const ReadOnlyDataLookup& lookup) :
+            lookup_(lookup)
+        {
+        }
+
+        bool addDescriptor(const size_t index)
+        {
+            const auto& descriptor = lookup_.section(index);
+            if (!descriptor.bytes.containsRange(0, sizeof(Runtime::TypeInfoStruct)) ||
+                descriptor.bytes[TYPE_KIND_OFFSET] != std::byte{std::to_underlying(Runtime::TypeInfoKind::Struct)})
+                return false;
+
+            const auto name = lookup_.string({index, offsetof(Runtime::TypeInfo, fullname)});
+            if (!name || (typeName_ && typeName_ != name))
+                return false;
+            typeName_ = *name;
+
+            if (!lookup_.relocations({index, INTERFACE_COUNT_OFFSET}, 1).empty())
+                return false;
+            const size_t count = descriptor.bytes.readLe64(INTERFACE_COUNT_OFFSET);
+            if (!count)
+                return !descriptor.bytes.readLe64(INTERFACE_SLICE_OFFSET) &&
+                       lookup_.relocations({index, INTERFACE_SLICE_OFFSET}, 1).empty();
+
+            const auto begin = lookup_.pointer({index, INTERFACE_SLICE_OFFSET});
+            if (!begin)
+                return false;
+            const auto& slice = lookup_.section(begin->candidate);
+            if (count > (slice.bytes.size() - begin->offset) / INTERFACE_ROW_SIZE)
+                return false;
+
+            for (size_t offset = begin->offset, end = offset + count * INTERFACE_ROW_SIZE; offset < end; offset += INTERFACE_ROW_SIZE)
+            {
+                if (!addRow(slice, {begin->candidate, offset}))
+                    return false;
+            }
+            return true;
+        }
+
+        void emit(CoffInputSection& output) const
+        {
+            output.name            = ".rdata";
+            output.characteristics = PE::SCN_CNT_INITIALIZED_DATA | PE::SCN_ALIGN_8BYTES | PE::SCN_MEM_READ;
+            output.bytes.reserve(rows_.size() * INTERFACE_ROW_SIZE);
+            for (const auto& entry : rows_)
+            {
+                const ReadOnlyDataAddress& source = entry.second.address;
+                const auto& section              = lookup_.section(source.candidate);
+                const auto  outputOffset         = output.bytes.size();
+                output.bytes.append(section.bytes.span().subspan(source.offset, INTERFACE_ROW_SIZE));
+                for (const CoffInputReloc* relocation : lookup_.relocations(source, INTERFACE_ROW_SIZE))
+                {
+                    const auto offset = static_cast<uint32_t>(outputOffset + relocation->offset - source.offset);
+                    output.relocs.push_back({.offset = offset, .type = relocation->type, .symbolName = relocation->symbolName});
+                }
+            }
+        }
+
+        size_t count() const { return rows_.size(); }
+        bool replacedIncompleteRow() const { return replacedIncompleteRow_; }
+
+    private:
+        bool addRow(const CoffInputSection& section, const ReadOnlyDataAddress& row)
+        {
+            constexpr size_t nameOffset       = offsetof(Runtime::TypeValue, name.ptr);
+            constexpr size_t attributesOffset = offsetof(Runtime::TypeValue, attributes.ptr);
+            const auto relocations = lookup_.relocations(row, INTERFACE_ROW_SIZE);
+            if (std::ranges::adjacent_find(relocations, {}, &CoffInputReloc::offset) != relocations.end())
+                return false;
+            for (const CoffInputReloc* relocation : relocations)
+            {
+                const size_t field = relocation->offset - row.offset;
+                if (relocation->type != PE::REL_AMD64_ADDR64 ||
+                    (field != nameOffset && field != INTERFACE_TYPE_OFFSET && field != INTERFACE_TABLE_OFFSET && field != attributesOffset))
+                    return false;
+            }
+
+            const auto name = lookup_.string({row.candidate, row.offset + offsetof(Runtime::TypeValue, name)});
+            const auto type = lookup_.pointer({row.candidate, row.offset + INTERFACE_TYPE_OFFSET});
+            if (!name || !type)
+                return false;
+
+            const auto& typeData = lookup_.section(type->candidate);
+            if (!typeData.bytes.containsRange(type->offset, sizeof(Runtime::TypeInfo)) ||
+                typeData.bytes[type->offset + TYPE_KIND_OFFSET] != std::byte{std::to_underlying(Runtime::TypeInfoKind::Interface)} ||
+                lookup_.string({type->candidate, type->offset + offsetof(Runtime::TypeInfo, fullname)}) != name)
+                return false;
+
+            const ReadOnlyDataAddress tableField{row.candidate, row.offset + INTERFACE_TABLE_OFFSET};
+            const auto                table = lookup_.pointer(tableField);
+            if (!table)
+            {
+                if (section.bytes.readLe64(tableField.offset) || !lookup_.relocations(tableField, 1).empty())
+                    return false;
+            }
+            else
+            {
+                if (lookup_.pointerTable(*table).empty())
+                    return false;
+                const auto owner = lookup_.pointer(*table);
+                if (!owner || lookup_.string({owner->candidate, owner->offset + offsetof(Runtime::TypeInfo, fullname)}) != typeName_)
+                    return false;
+            }
+
+            // Match strict runtime interface identity, including its type qualifiers.
+            constexpr uint32_t ignoredFlags = std::to_underlying(Runtime::TypeInfoFlags::Nullable) |
+                                              std::to_underlying(Runtime::TypeInfoFlags::RequiresExplicitInit) |
+                                              std::to_underlying(Runtime::TypeInfoFlags::ReadOnlyStorage);
+            const auto size  = typeData.bytes.readLe32(type->offset + offsetof(Runtime::TypeInfo, sizeofType));
+            const auto flags = typeData.bytes.readLe32(type->offset + offsetof(Runtime::TypeInfo, flags)) & ~ignoredFlags;
+            const auto [found, inserted] = rows_.try_emplace({*name, size, flags}, DescriptorInterfaceRow{row, table});
+            if (inserted || !table)
+                return true;
+            if (found->second.table)
+                return equivalentInterfaceTables(lookup_, *found->second.table, *table);
+
+            found->second          = {row, table};
+            replacedIncompleteRow_ = true;
+            return true;
+        }
+
+        const ReadOnlyDataLookup&                              lookup_;
+        std::optional<std::string_view>                        typeName_;
+        std::map<DescriptorInterfaceKey, DescriptorInterfaceRow> rows_;
+        bool                                                  replacedIncompleteRow_ = false;
+    };
+
+    bool mergeDescriptorInterfaces(std::vector<CoffObject>& objects, ReadOnlyDataLookup& lookup, const std::vector<ReadOnlyDataFoldCandidate>& candidates, const size_t survivor, const std::span<const size_t> copies)
+    {
+        const auto& definition = candidates[survivor];
+        auto&       descriptor = objects[definition.objectIndex].sections[definition.sectionIndex];
+        if (!descriptor.bytes.containsRange(TYPE_KIND_OFFSET, 1) ||
+            descriptor.bytes[TYPE_KIND_OFFSET] != std::byte{std::to_underlying(Runtime::TypeInfoKind::Struct)})
+            return true;
+
+        DescriptorInterfaceUnion merged(lookup);
+        if (!merged.addDescriptor(survivor))
+            return false;
+        const size_t originalCount       = descriptor.bytes.readLe64(INTERFACE_COUNT_OFFSET);
+        const size_t originalUniqueCount = merged.count();
+        for (const size_t copy : copies)
+            if (!merged.addDescriptor(copy))
+                return false;
+
+        if (merged.count() == originalCount && originalUniqueCount == originalCount && !merged.replacedIncompleteRow())
+            return true;
+        if (merged.count() > UINT32_MAX / INTERFACE_ROW_SIZE)
+            return false;
+
+        CoffObject table;
+        merged.emit(table.sections.emplace_back());
+        const Utf8 name = std::format("{}_interfaces", definition.symbolName);
+        table.definedSymbols.push_back({.name = name, .sectionIndex = 0, .value = 0});
+        descriptor.bytes.writeLe64(INTERFACE_SLICE_OFFSET, 0);
+        descriptor.bytes.writeLe64(INTERFACE_COUNT_OFFSET, merged.count());
+        lookup.forgetRelocations(survivor);
+        std::erase_if(descriptor.relocs, [](const CoffInputReloc& relocation) { return relocation.offset == INTERFACE_SLICE_OFFSET; });
+        descriptor.relocs.push_back({.offset = INTERFACE_SLICE_OFFSET, .type = PE::REL_AMD64_ADDR64, .symbolName = name});
+        objects.push_back(std::move(table));
+        return true;
+    }
+
+    // Keep the declaring descriptor, and make its interface list cover the implementations
+    // seen by every linked copy. A malformed or incompatible group keeps its separate views.
     bool unifyArchiveTypeDescriptors(std::vector<CoffObject>& objects, std::unordered_map<Utf8, Utf8>& ioAliases)
     {
         const std::vector<ReadOnlyDataFoldCandidate> candidates = collectReadOnlyData(objects);
         const auto                                   name       = [&](const size_t index) {
             return candidates[index].symbolName.view();
         };
-        const auto fold = [&](const size_t index, const size_t survivor) {
-            ioAliases.emplace(candidates[index].symbolName, candidates[survivor].symbolName);
-            objects[candidates[index].objectIndex] = {};
-        };
-        return unifyTypeDescriptors(candidates.size(), name, fold);
+        std::map<size_t, std::vector<size_t>> groups;
+        unifyTypeDescriptors(candidates.size(), name, [&](const size_t index, const size_t survivor) {
+            groups[survivor].push_back(index);
+        });
+        if (groups.empty())
+            return false;
+
+        ReadOnlyDataLookup lookup(objects, candidates, ioAliases);
+        bool                     unified = false;
+        for (const auto& [survivor, copies] : groups)
+        {
+            if (!mergeDescriptorInterfaces(objects, lookup, candidates, survivor, copies))
+                continue;
+            for (const size_t copy : copies)
+            {
+                ioAliases.emplace(candidates[copy].symbolName, candidates[survivor].symbolName);
+                lookup.forgetRelocations(copy);
+                objects[candidates[copy].objectIndex] = {};
+            }
+            unified = true;
+        }
+        return unified;
     }
 
     // What nothing reaches any more is left out of the image: see reachContent. A unit is a

@@ -28,6 +28,19 @@ func videoCopyFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
     return false
 }
 
+func videoInspectFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
+{
+    var results = Testing.lensResults("inspect")
+    var entries = Viewer.LensEntries.create(ref results, "Video", theme)
+    view.describeLens(ref entries)
+    for ref entry in results.sections[0]!.entries where entry.title == Film.texts().cmd_InspectFrame
+    {
+        return entry.disabled
+    }
+
+    return false
+}
+
 // Absolute timestamps and relative seconds reject malformed, overflowing and out-of-range input.
 #test
 {
@@ -242,7 +255,9 @@ func videoCopyFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
     Swag.require(view.canCopyFrame())
     var menu = view.createFrameMenu(Viewer.timeText(view.currentSeconds()))
     Swag.require(not menu.items[0]!.disabled)
+    Swag.require(not menu.items[3]!.disabled)
     menu.destroy()
+    Swag.require(not videoInspectFrameLensDisabled(view, host.theme))
 
     var results = Testing.lensResults("copy")
     var entries = Viewer.LensEntries.create(ref results, "Video", host.theme)
@@ -270,7 +285,9 @@ func videoCopyFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
     Swag.require(videoCopyFrameLensDisabled(view, host.theme))
     menu = view.createFrameMenu(Viewer.timeText(view.currentSeconds()))
     Swag.require(menu.items[0]!.disabled)
+    Swag.require(menu.items[3]!.disabled)
     menu.destroy()
+    Swag.require(videoInspectFrameLensDisabled(view, host.theme))
     view.copyFrame()
     Swag.require(not view.frameExporting)
 }

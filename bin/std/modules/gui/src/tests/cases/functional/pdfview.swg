@@ -802,7 +802,13 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
 
     for y, scenario in [46, 81, 116, 46]
     {
+        // A resolved address can be copied from an authenticated document too.
         view.reader.parser.isEncrypted = scenario == 3
+        if scenario == 3
+        {
+            Clipboard.setString("existing clipboard")
+        }
+
         let point = view.canvas.localToSurface(Math.Point{x, paper.y + y * scale})
         var checked: bool
         host.app.sigFrame += func|host = ref host, scenario, ref checked|(_)
@@ -814,7 +820,7 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
             }
 
             checked = true
-            if scenario >= 2
+            if scenario == 2
             {
                 Swag.require(menu.itemAt(0).commandId == PdfView.CtxCopy)
                 Swag.require(host.dismissPopupMenu())
@@ -824,7 +830,7 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
             let note   = menu.itemAt(0)
             let action = menu.itemAt(1)
             Swag.require(note.note and note.name.isPlain() and action.commandId == PdfView.CtxCopyAddress)
-            if scenario == 0
+            if scenario == 0 or scenario == 3
             {
                 Swag.require(note.name == Address and not action.disabled)
                 Swag.require(host.clickPopupMenuItem(PdfView.CtxCopyAddress))

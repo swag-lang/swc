@@ -1,0 +1,293 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// What one recorded draw binds.
+struct RecordedDraw
+{
+    pipeline:   u32         // Pipeline id.
+    vertices:   u32         // Vertex buffer id.
+    stride:     u32         // Bytes between two vertices.
+    uniforms:   u64         // Offset of the per-draw uniforms in the submitted data.
+    textures:   [5] u32     // Texture id bound to each unit.
+    indexCount: u32         // Indices drawn.
+}
+
+// Byte offsets of the normal and the tangent in one vertex of the forward pipeline.
+const NormalOffset  = 12_u64
+const TangentOffset = 32_u64
+
+// Byte offsets of the base color and the normal scale in the per-draw uniforms.
+const BaseColorOffset   = 128_u64
+const NormalScaleOffset = 168_u64
+
+// Returns the draws of the last submission of `device`, with what each one binds.
+func recordedDraws(device: RecordingDevice)->Array!{RecordedDraw}
+{
+    var result: #returntype
+    var draw:   RecordedDraw
+    for command in device.commands
+    {
+        switch command.kind
+        {
+        case .SetPipeline:
+            draw.pipeline = command.pipeline.id
+        case .SetVertexBuffer:
+            draw.vertices = command.buffer.id
+            draw.stride   = command.stride
+        case .SetUniforms where command.slot == 1:
+            draw.uniforms = command.dataOffset
+        case .SetTexture:
+            draw.textures[command.slot] = command.texture.id
+        case .DrawIndexed:
+            draw.indexCount = command.count
+            result.add(draw)
+        default:
+            break
+        }
+    }
+
+    return result
+}
+
+// Reads a float at `offset` in `bytes`.
+func readF32(bytes: [..] const u8, offset: u64)->f32
+{
+    let word = Math.make32(bytes[offset + 3], bytes[offset + 2], bytes[offset + 1], bytes[offset])
+    return cast #bit(f32, word)
+}
+
+// Reads three floats at `offset` in `bytes`.
+func readVector3(bytes: [..] const u8, offset: u64)->Vector3
+{
+    return {readF32(bytes, offset), readF32(bytes, offset + 4), readF32(bytes, offset + 8)}
+}
+
+// Reads four floats at `offset` in `bytes`.
+func readVector4(bytes: [..] const u8, offset: u64)->Vector4
+{
+    return {readF32(bytes, offset), readF32(bytes, offset + 4), readF32(bytes, offset + 8), readF32(bytes, offset + 12)}
+}
+
+// Returns a triangle in the XY plane facing +Z, with `material`.
+func triangle(material: u32)->Primitive
+{
+    var result: #returntype
+    let corners: [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+    let indices: [3] u32     = [0, 1, 2]
+    result.positions.add(corners)
+    result.indices.add(indices)
+    result.material = material
+    return result
+}
+
+// Adds a root node that places a new mesh made of `primitive`.
+func place(scene: *Scene, primitive: #move Primitive)
+{
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+    scene.nodes.add(Node{mesh: cast(u32, scene.meshes.count)})
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+    scene.meshes.add(#move mesh)
+}
+
+// Uploads `scene` on `device` and renders it once into a new target.
+func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
+{
+    let gpu: IDevice = device
+    expect renderer.upload(scene)
+    let target = expect gpu.createTarget({width: 8, height: 8})
+    defer gpu.destroyTarget(target)
+
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    expect renderer.render(scene, camera, target, 1, {0, 0, 0, 1})
+}
+
+// Each image gets one texture per role materials read it in, sRGB for colors and linear for
+// data, and a texture a material does not have binds a neutral stand-in.
+#test
+{
+    var scene: Scene
+    for 3
+    {
+        let white: [4] u8 = [255, 255, 255, 255]
+        scene.images.add(Pixel.Image.create(1, 1, .RGBA8, white))
+    }
+
+    scene.materials.add(Material{baseColorTexture: 0, normalTexture: 0, emissiveTexture: 1, normalScale: 0.5})
+    scene.materials.add(Material{baseColorTexture: 1, occlusionTexture: 1, metallicRoughnessTexture: 9, normalScale: 0.7})
+    place(ref scene, triangle(0))
+    place(ref scene, triangle(1))
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    render(ref device, ref renderer, ref scene)
+
+    // The renderer's white and flat stand-ins come first, then the images in order.
+    let textures = device.textures
+    Swag.require(textures.count == 6)
+    Swag.require(textures[0].desc.format == .Rgba8 and textures[1].desc.format == .Rgba8)
+    Swag.require(textures[2].desc.format == .Rgba8Srgb and textures[3].desc.format == .Rgba8)
+    Swag.require(textures[4].desc.format == .Rgba8Srgb and textures[5].desc.format == .Rgba8)
+    let white       = textures[0].id
+    let flat        = textures[1].id
+    let firstColor  = textures[2].id
+    let firstData   = textures[3].id
+    let secondColor = textures[4].id
+    let secondData  = textures[5].id
+
+    let draws = recordedDraws(device)
+    Swag.require(draws.count == 2)
+    let first: [5] u32  = [firstColor, white, firstData, white, secondColor]
+    let second: [5] u32 = [secondColor, white, flat, secondData, white]
+    for unit in 5
+    {
+        Swag.require(draws[0].textures[unit] == first[unit])
+        Swag.require(draws[1].textures[unit] == second[unit])
+    }
+
+    // Without a normal texture the normal scale is zero, so the flat stand-in is exact.
+    Swag.require(readF32(device.uniforms.toSlice(), draws[0].uniforms + NormalScaleOffset) == 0.5)
+    Swag.require(readF32(device.uniforms.toSlice(), draws[1].uniforms + NormalScaleOffset) == 0)
+}
+
+// A primitive without a material draws single-sided with the default white surface.
+#test
+{
+    var scene: Scene
+    place(ref scene, triangle(NoMaterial))
+    scene.materials.add(Material{baseColor: {0, 1, 0, 1}, doubleSided: true})
+    place(ref scene, triangle(0))
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    render(ref device, ref renderer, ref scene)
+
+    let draws = recordedDraws(device)
+    Swag.require(draws.count == 2 and draws[0].pipeline != draws[1].pipeline)
+    Swag.require(readVector4(device.uniforms.toSlice(), draws[0].uniforms + BaseColorOffset).isEqualEpsilon({1, 1, 1, 1}))
+    Swag.require(readVector4(device.uniforms.toSlice(), draws[1].uniforms + BaseColorOffset).isEqualEpsilon({0, 1, 0, 1}))
+    Swag.require(device.cullModes[0] == .Back and device.cullModes[1] == .None)
+}
+
+// Missing normals come from the faces, given normals are kept, and tangents are computed only
+// where texture coordinates give them a direction.
+#test
+{
+    var scene: Scene
+    place(ref scene, triangle(NoMaterial))
+
+    var given = triangle(NoMaterial)
+    for 3
+    {
+        given.normals.add(Vector3{0, 1, 0})
+    }
+
+    place(ref scene, #move given)
+
+    // Image rows run down, so the first vertex sits at the bottom of the texture.
+    var mapped = triangle(NoMaterial)
+    let texCoords: [3] Vector2 = [{0, 1}, {1, 1}, {0, 0}]
+    mapped.texCoords.add(texCoords)
+    place(ref scene, #move mapped)
+
+    // A face without area leaves an arbitrary up normal.
+    var degenerate = triangle(NoMaterial)
+    for ref position in degenerate.positions
+    {
+        deref position = {2, 2, 2}
+    }
+
+    place(ref scene, #move degenerate)
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    render(ref device, ref renderer, ref scene)
+
+    let draws = recordedDraws(device)
+    Swag.require(draws.count == 4)
+
+    // Read the attributes of vertex `index` of `draw` in its vertex buffer.
+    func normal(device: RecordingDevice, draw: RecordedDraw, index: u64)->Vector3
+    {
+        return readVector3(device.contents[draw.vertices - 1].toSlice(), index * draw.stride + NormalOffset)
+    }
+
+    func tangent(device: RecordingDevice, draw: RecordedDraw, index: u64)->Vector4
+    {
+        return readVector4(device.contents[draw.vertices - 1].toSlice(), index * draw.stride + TangentOffset)
+    }
+
+    Swag.require(draws[0].stride == 48)
+    for index in 3
+    {
+        requireVector(normal(device, draws[0], index), {0, 0, 1})
+        Swag.require(tangent(device, draws[0], index).isEqualEpsilon({0, 0, 0, 0}))
+        requireVector(normal(device, draws[1], index), {0, 1, 0})
+        Swag.require(tangent(device, draws[2], index).isEqualEpsilon({1, 0, 0, 1}, Tolerance))
+        requireVector(normal(device, draws[3], index), {0, 1, 0})
+    }
+}
+
+// Uploading replaces the previous scene, releasing exactly what it created, and only the nodes
+// the roots reach are drawn.
+#test
+{
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    let fixed    = device.liveCount()
+    Swag.require(fixed == 4)
+
+    var three: Scene
+    for 3
+    {
+        place(ref three, triangle(NoMaterial))
+    }
+
+    render(ref device, ref renderer, ref three)
+    Swag.require(device.liveCount() == fixed + 6)
+    Swag.require(recordedDraws(device).count == 3)
+
+    // A node that is no longer listed as a root is not drawn.
+    three.roots.removeBack()
+    render(ref device, ref renderer, ref three)
+    Swag.require(device.liveCount() == fixed + 6)
+    Swag.require(recordedDraws(device).count == 2)
+
+    var one: Scene
+    place(ref one, triangle(NoMaterial))
+    render(ref device, ref renderer, ref one)
+    Swag.require(device.liveCount() == fixed + 2)
+
+    renderer.release()
+    Swag.require(device.liveCount() == fixed)
+}
+
+// A failed upload releases what it created and leaves nothing to draw.
+#test
+{
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+
+    var scene: Scene
+    place(ref scene, triangle(NoMaterial))
+    place(ref scene, triangle(NoMaterial))
+    expect renderer.upload(ref scene)
+    Swag.require(device.liveCount() == 8)
+
+    device.bufferQuota = 3
+    var error: Swag.Error
+    discard catch renderer.upload(ref scene) into error
+    Swag.require(Errors.message(error.value()) == "the recording device is out of buffers")
+    Swag.require(device.liveCount() == 4)
+
+    // The scene the renderer no longer holds is not drawn, even though its nodes place meshes.
+    let gpu: IDevice = ref device
+    let target = expect gpu.createTarget({width: 8, height: 8})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    expect renderer.render(ref scene, camera, target, 1, {0, 0, 0, 1})
+    Swag.require(recordedDraws(device).isEmpty())
+}

@@ -75,9 +75,9 @@ func aiffFixture(bits: u16, compression: string = "")->Array!{u8}
     Swag.require(SoundFile.canLoad("sound.aiff"))
     Swag.require(SoundFile.canLoad("sound.aifc"))
 
-    for compression in ["", "NONE", "sowt"]
+    for compression in ["", "NONE", "sowt", "twos"]
     {
-        for bits in [16_u16, 24_u16]
+        for bits in [16_u16, 24_u16] where compression != "twos" or bits == 16
         {
             let bytes = aiffFixture(bits, compression)
             var extension: string = ""
@@ -146,9 +146,12 @@ func aiffFixture(bits: u16, compression: string = "")->Array!{u8}
         Swag.require(rejected.value() is Errors.InvalidFormatError)
     }
 
-    let compressed = aiffFixture(16, "fl32")
-    expect File.writeAllBytes(path, compressed.toSlice())
-    var rejected: Swag.Error
-    discard catch SoundFile.load(path, preloadData: false) into rejected
-    Swag.require(rejected.value() is Errors.UnsupportedFormatError)
+    for compression in ["fl32", "twos"]
+    {
+        let bytes = aiffFixture(compression == "twos" ? 24 : 16, compression)
+        expect File.writeAllBytes(path, bytes.toSlice())
+        var rejected: Swag.Error
+        discard catch SoundFile.load(path, preloadData: false) into rejected
+        Swag.require(rejected.value() is Errors.UnsupportedFormatError)
+    }
 }

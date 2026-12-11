@@ -1358,6 +1358,143 @@ SWC_TEST_BEGIN(PeLinker_AnExecutableSharesTheDescriptorsOfItsDependenciesAndKeep
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PeLinker_MergesInterfaceRowsAndRetainsOnlyReachableTables)
+{
+    struct TypeCopy
+    {
+        const char* descriptor;
+        const char* interfaces;
+        const char* interfaceType;
+        const char* interfaceName;
+        const char* table;
+        const char* method;
+        const char* name;
+    };
+
+    constexpr std::string_view structName = "__swc_rdata_record_name";
+    constexpr std::string_view name       = "Record";
+    constexpr std::array       copies     = {
+        TypeCopy{"__swc_rdata_type_aaaaaaaa_00000000_00000000000000a1_80000000", "__swc_rdata_owner_rows", "__swc_rdata_owner_type", "__swc_rdata_owner_name", "__swc_rdata_owner_table", "__swc_fn_aaaaaaaa_000001_11111111", "IOwner"},
+        TypeCopy{"__swc_rdata_type_bbbbbbbb_00000000_00000000000000a1_00100000", "__swc_rdata_left_rows", "__swc_rdata_left_type", "__swc_rdata_left_name", "__swc_rdata_left_table", "__swc_fn_bbbbbbbb_000001_22222222", "ILeft"},
+        TypeCopy{"__swc_rdata_type_cccccccc_00000000_00000000000000a1_00100000", "__swc_rdata_right_rows", "__swc_rdata_right_type", "__swc_rdata_right_name", "__swc_rdata_right_table", "__swc_fn_cccccccc_000001_33333333", "IRight"},
+    };
+
+    const auto makeData = [](const std::string_view symbol, const size_t size) {
+        CoffObject object = makeReadOnlyAllocation(symbol, 0);
+        object.sections.front().bytes.assign(size, std::byte{0});
+        return object;
+    };
+    const auto addPointer = [](CoffInputSection& section, const uint32_t offset, const std::string_view symbol) {
+        section.relocs.push_back({.offset = offset, .type = PE::REL_AMD64_ADDR64, .symbolName = Utf8(symbol)});
+    };
+    const auto addString = [&](CoffInputSection& section, const size_t offset, const std::string_view symbol, const std::string_view text) {
+        addPointer(section, static_cast<uint32_t>(offset + offsetof(Runtime::String, ptr)), symbol);
+        section.bytes.writeLe64(offset + offsetof(Runtime::String, length), text.size());
+    };
+    const auto findSection = [](const std::vector<CoffObject>& objects, const std::string_view symbol) -> const CoffInputSection* {
+        for (const CoffObject& object : objects)
+            for (const CoffInputSymbol& item : object.definedSymbols)
+                if (item.name.view() == symbol)
+                    return &object.sections[item.sectionIndex];
+        return nullptr;
+    };
+
+    enum class Scenario
+    {
+        ThreeRows,
+        EmptyOwner,
+        InvalidRight,
+        RelocatedCount,
+        DuplicateOwnerSlice,
+        DuplicateRightRow,
+        DuplicateRightMethod,
+    };
+    for (const Scenario scenario : {Scenario::ThreeRows, Scenario::EmptyOwner, Scenario::InvalidRight, Scenario::RelocatedCount,
+                                    Scenario::DuplicateOwnerSlice, Scenario::DuplicateRightRow, Scenario::DuplicateRightMethod})
+    {
+        std::vector<CoffObject> objects;
+        auto&                  recordName = objects.emplace_back(makeData(structName, 0));
+        recordName.sections.front().bytes.append(name);
+        LinkImage   image;
+        LinkSection references;
+        references.name = ".rdata";
+        references.bytes.resize(copies.size() * sizeof(uint64_t));
+        for (size_t i = 0; i < copies.size(); ++i)
+        {
+            const TypeCopy& copy = copies[i];
+            references.relocs.push_back({.offset = static_cast<uint32_t>(i * sizeof(uint64_t)), .kind = LinkRelocKind::Abs64, .symbolName = Utf8(copy.descriptor)});
+            auto& descriptor = objects.emplace_back(makeData(copy.descriptor, sizeof(Runtime::TypeInfoStruct))).sections.front();
+            descriptor.bytes[offsetof(Runtime::TypeInfo, kind)] = std::byte{std::to_underlying(Runtime::TypeInfoKind::Struct)};
+            addString(descriptor, offsetof(Runtime::TypeInfo, fullname), structName, name);
+            if (!i && scenario == Scenario::EmptyOwner)
+                continue;
+
+            addPointer(descriptor, offsetof(Runtime::TypeInfoStruct, interfaces.ptr), copy.interfaces);
+            if (!i && scenario == Scenario::DuplicateOwnerSlice)
+                addPointer(descriptor, offsetof(Runtime::TypeInfoStruct, interfaces.ptr), copy.interfaces);
+            descriptor.bytes.writeLe64(offsetof(Runtime::TypeInfoStruct, interfaces.count), 1);
+            if (i == 1 && scenario == Scenario::RelocatedCount)
+                addPointer(descriptor, offsetof(Runtime::TypeInfoStruct, interfaces.count), copy.interfaceType);
+
+            const std::string_view interfaceName = copy.name;
+            objects.emplace_back(makeData(copy.interfaceName, 0)).sections.front().bytes.append(interfaceName);
+            auto& metadata = objects.emplace_back(makeData(copy.interfaceType, sizeof(Runtime::TypeInfo))).sections.front();
+            metadata.bytes[offsetof(Runtime::TypeInfo, kind)] = std::byte{std::to_underlying(Runtime::TypeInfoKind::Interface)};
+            addString(metadata, offsetof(Runtime::TypeInfo, fullname), copy.interfaceName, interfaceName);
+
+            auto& row = objects.emplace_back(makeData(copy.interfaces, sizeof(Runtime::TypeValue))).sections.front();
+            const auto rowName = i == 2 && scenario == Scenario::InvalidRight ? interfaceName.substr(1) : interfaceName;
+            addString(row, offsetof(Runtime::TypeValue, name), copy.interfaceName, rowName);
+            addPointer(row, offsetof(Runtime::TypeValue, pointedType), copy.interfaceType);
+            addPointer(row, offsetof(Runtime::TypeValue, value), copy.table);
+            if (i == 2 && scenario == Scenario::DuplicateRightRow)
+                addPointer(row, offsetof(Runtime::TypeValue, value), copy.table);
+
+            auto& table = objects.emplace_back(makeData(copy.table, 2 * sizeof(uint64_t))).sections.front();
+            addPointer(table, 0, copy.descriptor);
+            addPointer(table, sizeof(uint64_t), copy.method);
+            if (i == 2 && scenario == Scenario::DuplicateRightMethod)
+                addPointer(table, sizeof(uint64_t), copy.method);
+            objects.push_back(makeFoldableFunction(copy.method));
+        }
+
+        // COFF imports can list relocations in any order.
+        for (auto& object : objects)
+            for (auto& section : object.sections)
+                std::ranges::reverse(section.relocs);
+
+        image.sections.push_back(std::move(references));
+        std::unordered_map<Utf8, Utf8> aliases;
+        PELinker::reduceArchiveContentForTest(objects, aliases, image);
+
+        const auto* owner = findSection(objects, copies.front().descriptor);
+        if (!owner)
+            return Result::Error;
+        if (scenario != Scenario::ThreeRows && scenario != Scenario::EmptyOwner)
+        {
+            for (const TypeCopy& copy : copies)
+                if (aliases.contains(copy.descriptor) || !findSection(objects, copy.descriptor) || !findSection(objects, copy.method))
+                    return Result::Error;
+            continue;
+        }
+
+        const size_t count = scenario == Scenario::EmptyOwner ? 2 : 3;
+        if (owner->bytes.readLe64(offsetof(Runtime::TypeInfoStruct, interfaces.count)) != count)
+            return Result::Error;
+        const auto slice = std::ranges::find(owner->relocs, offsetof(Runtime::TypeInfoStruct, interfaces.ptr), &CoffInputReloc::offset);
+        const auto* rows = slice == owner->relocs.end() ? nullptr : findSection(objects, slice->symbolName.view());
+        if (!rows || rows->bytes.size() != count * sizeof(Runtime::TypeValue) || rows->relocs.size() != count * 3)
+            return Result::Error;
+        for (const auto& copy : std::span{copies}.subspan(scenario == Scenario::EmptyOwner ? 1 : 0))
+            if (!findSection(objects, copy.method) || !findSection(objects, copy.table) || findSection(objects, copy.interfaces))
+                return Result::Error;
+        for (const auto& copy : std::span{copies}.subspan(1))
+            if (findSection(objects, copy.descriptor) || !aliases.contains(copy.descriptor) || aliases.at(copy.descriptor) != copies.front().descriptor)
+                return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PeLinker_FunctionSelfKeysCannotCollideWithForeignSymbols)
 {
     std::vector<CoffObject> objects = {

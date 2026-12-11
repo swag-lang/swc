@@ -3,14 +3,10 @@
 
 using Core, Core.Math
 
-// A view renders on its own thread and returns frames of the requested size.
-#[Swag.TestTag("integration.renderer.opengl")]
-#test
+// Returns a scene of one triangle facing the default camera, filling the middle of a frame.
+func triangleScene()->Prism.Scene
 {
-    let view = expect Prism.View.open()
-    defer Prism.View.close(view)
-
-    var scene: Prism.Scene
+    var result: #returntype
     var primitive: Prism.Primitive
     let corners: [3] Vector3 = [{-1, -1, 0}, {1, -1, 0}, {0, 1, 0}]
     let triangle: [3] u32    = [0, 1, 2]
@@ -18,10 +14,20 @@ using Core, Core.Math
     primitive.indices.add(triangle)
     var mesh: Prism.Mesh
     mesh.primitives.add(#move primitive)
-    scene.meshes.add(#move mesh)
-    scene.nodes.add(Prism.Node{mesh: 0})
-    scene.roots.add(0)
+    result.meshes.add(#move mesh)
+    result.nodes.add(Prism.Node{mesh: 0})
+    result.roots.add(0)
+    return result
+}
 
+// A view renders on its own thread and returns frames of the requested size.
+#[Swag.TestTag("integration.renderer.opengl")]
+#test
+{
+    let view = expect Prism.View.open()
+    defer Prism.View.close(view)
+
+    var scene = triangleScene()
     var camera: Prism.OrbitCamera
     camera.fit(scene.bounds())
     view.setScene(#move scene)
@@ -31,4 +37,58 @@ using Core, Core.Math
     Swag.require(frame.pixelColor(20, 15).argb != Pixel.Argb.Black)
     Swag.require(frame.pixelColor(1, 1).argb == Pixel.Argb.Black)
     Swag.require(view.takeFrame().width == 0)
+}
+
+// Requests return at once with increasing serials, and only the frame of the latest one is
+// collected. A view without a scene shows its background, and an empty size is one pixel.
+#[Swag.TestTag("integration.renderer.opengl")]
+#test
+{
+    let view = expect Prism.View.open()
+    defer Prism.View.close(view)
+
+    var camera: Prism.OrbitCamera
+    let first  = view.request(camera, 16, 16, {1, 0, 0, 1})
+    let second = view.request(camera, 24, 12, {0, 0, 1, 1})
+    Swag.require(second == first + 1)
+
+    // The first request may already be drawn: wait for the frame of the second.
+    var frame: Pixel.Image
+    for 1000
+    {
+        frame = view.takeFrame()
+        if frame.width == 24
+        {
+            break
+        }
+
+        Threading.Thread.sleep(5_ms)
+    }
+
+    Swag.require(frame.width == 24 and frame.height == 12)
+    Swag.require(frame.pixelColor(12, 6).argb == Pixel.Argb.Blue)
+
+    let tiny = expect view.render(camera, 0, 0, {0, 0, 0, 1})
+    Swag.require(tiny.width == 1 and tiny.height == 1)
+}
+
+// A frame the device cannot allocate fails alone: the next frame renders normally.
+#[Swag.TestTag("integration.renderer.opengl")]
+#test
+{
+    let view = expect Prism.View.open()
+    defer Prism.View.close(view)
+
+    var scene = triangleScene()
+    var camera: Prism.OrbitCamera
+    camera.fit(scene.bounds())
+    view.setScene(#move scene)
+    discard expect view.render(camera, 40, 30, {0, 0, 0, 1})
+
+    var error: Swag.Error
+    discard catch view.render(camera, 1000000, 1, {0, 0, 0, 1}) into error
+    Swag.require(Utf8.startsWith(Errors.message(error.value()), "cannot render the scene: "))
+
+    let frame = expect view.render(camera, 40, 30, {0, 0, 0, 1})
+    Swag.require(frame.width == 40 and frame.pixelColor(20, 15).argb != Pixel.Argb.Black)
 }

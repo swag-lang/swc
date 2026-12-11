@@ -16,11 +16,12 @@ CPU work (simulation, animation, physics, audio, streaming) runs on every core. 
 follows these rules even while the engine is small:
 
 - Prism uses the parallelism of the language and its runtime (`parallel for`, `Swag.Task`,
-  `Swag.TaskGroup`, `Swag.Executor`) and never builds a scheduler, thread pool or job system of its
-  own. When the runtime falls short, the fix goes into `bin/runtime` under
-  [language.parallelism.md](language.parallelism.md), so every Swag program gains it.
-- A frame is a dependency graph of short jobs scheduled by the runtime task graph
-  (language.parallelism.017), and the render graph of passes is part of that same graph, not a
+  `Swag.TaskGroup`, `Swag.Executor`) through the task graph of `std/core`, and never builds a
+  scheduler, thread pool or job system of its own. When the runtime falls short, the fix goes into
+  `bin/runtime` under [language.parallelism.md](language.parallelism.md), so every Swag program
+  gains it.
+- A frame is a dependency graph of short jobs scheduled by `Core.Threading.TaskGraph`
+  (std.core.064), and the render graph of passes is part of that same graph, not a
   separate scheduler: CPU jobs such as culling or command recording and GPU passes are nodes with
   data edges. Nothing in Prism blocks a worker to wait for another job.
 - Rendering never reads the authored `Prism.Scene` while it changes. An extract step copies what
@@ -106,7 +107,7 @@ modern engine that the first slice must not prevent; they are not part of that s
   `Swag.Executor`. Shadows, depth prepasses and post-processing need
   ordered passes, resource lifetimes and barriers, and the CPU work feeding them (culling,
   sorting, recording) must spread over every core.
-- Next: express a frame as nodes of the runtime task graph (language.parallelism.017): CPU jobs
+- Next: express a frame as jobs of `Core.Threading.TaskGraph` (std.core.064): CPU jobs
   that read the render world and record command lists, and GPU passes that declare the targets and
   buffers they read and write. From those declarations derive the order of submission, the
   barriers through the device contract, and the reuse of memory for transient targets. Pin
@@ -114,7 +115,7 @@ modern engine that the first slice must not prevent; they are not part of that s
   of `Prism.View`.
 - Done when: the forward renderer and a shadow pass run as such a graph, adding a pass needs no
   manual barrier or lifetime code, and CPU recording time falls as workers are added.
-- Related: std.prism.014, std.prism.015, language.parallelism.017
+- Related: std.prism.014, std.prism.015, std.core.064
 
 ### std.prism.010 — Add a Vulkan device backend shared with the OpenGL GUI
 

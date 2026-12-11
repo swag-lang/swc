@@ -15,9 +15,10 @@ enum SoundTagReadFlags
     Picture         // Reads embedded picture data.
     OggComments     // Keeps the original text comments of the selected Ogg Vorbis or Opus stream.
     BroadcastWave   // Reads the fixed descriptive broadcast extension fields of a RIFF WAVE file.
+    FlacComments    // Keeps the original text comments of a native FLAC stream.
 }
 
-// One original key and value from an Ogg Vorbis or Opus comment packet.
+// One original key and value from a Vorbis comment block or packet.
 struct SoundTagComment
 {
     public
@@ -46,7 +47,12 @@ struct SoundTags
         // Ogg text comments in packet order, including repeated field names. Requested with
         // [[Audio.SoundTagReadFlags.OggComments]]. The array owns its names and values.
         oggComments:        Array!{SoundTagComment}
-        skippedOggComments: u32     // Text comments omitted for invalid text or size limits.
+        skippedOggComments: u32     // Ogg comments omitted for invalid text or size limits.
+
+        // Native FLAC text comments in block order, including repeated field names. Requested
+        // with [[Audio.SoundTagReadFlags.FlacComments]]. The array owns its names and values.
+        flacComments:        Array!{SoundTagComment}
+        skippedFlacComments: u32     // FLAC comments omitted for invalid text or size limits.
 
         // Original fields of a WAVE broadcast extension, requested with
         // [[Audio.SoundTagReadFlags.BroadcastWave]]. Inspect `present` before using the values.
@@ -62,11 +68,11 @@ struct SoundTags
     pictureKind: u8     // Picture type the tag gives `picture`; 3 is the front cover.
 }
 
-private const Id3HeaderSize        = 10_u64
-internal const TagSizeLimit        = 16 * 1024 * 1024_u64
-private const OggCommentLimit      = 64_u64
-private const OggCommentNameLimit  = 128_u64
-private const OggCommentValueLimit = 2048_u64
+private const Id3HeaderSize           = 10_u64
+internal const TagSizeLimit           = 16 * 1024 * 1024_u64
+private const SourceCommentLimit      = 64_u64
+private const SourceCommentNameLimit  = 128_u64
+private const SourceCommentValueLimit = 2048_u64
 
 internal enum VorbisCommentKind
 {
@@ -79,7 +85,7 @@ impl SoundTags
 {
     // Reports whether the file has no normalized descriptive text.
     //
-    // Embedded artwork, original Ogg comments and Broadcast Wave fields are independent of these fields.
+    // Embedded artwork, original source comments and Broadcast Wave fields are independent of these fields.
     mtd const isEmpty()->bool => .title.isEmpty() and
                                  .artist.isEmpty() and
                                  .album.isEmpty() and
@@ -103,10 +109,11 @@ impl SoundTags
 
     // Reads normalized tags and the optional fields selected in `flags`.
     //
-    // [[Audio.SoundTagReadFlags.OggComments]] retains up to 64 valid text fields from the
-    // selected Ogg Vorbis or Opus stream. It preserves their order, spelling and duplicates.
-    // Names are limited to 128 bytes and values to 2,048 UTF-8 bytes without nulls.
-    // Encoded picture comments are omitted from the text independently of artwork decoding.
+    // [[Audio.SoundTagReadFlags.OggComments]] or [[Audio.SoundTagReadFlags.FlacComments]]
+    // retains up to 64 valid text fields from the corresponding source. Their order, spelling
+    // and duplicates are preserved. Names are limited to 128 bytes and values to 2,048 UTF-8
+    // bytes without nulls. Encoded picture comments are omitted from the text independently
+    // of artwork decoding.
     //
     // [[Audio.SoundTagReadFlags.BroadcastWave]] reads the fixed descriptive fields of one
     // complete RIFF WAVE `bext` chunk. The source date and time are preserved as written.
@@ -195,7 +202,7 @@ impl SoundTags
                         return result
                     }
 
-                    if not decoded.decodeVorbisComment(comment.toSlice())
+                    if not decoded.decodeVorbisComment(comment.toSlice(), flags: flags)
                     {
                         return result
                     }
@@ -592,42 +599,13 @@ internal impl SoundTags
         .pictureKind      = kind
     }
 
-    private mtd readOggComment(name, value: string)
-    {
-        if Utf8.compare(name, "METADATA_BLOCK_PICTURE", .Latin1NoCase) == 0 or Utf8.compare(name, "COVERART", .Latin1NoCase) == 0
-        {
-            return
-        }
-
-        if .oggComments.count >= OggCommentLimit or
-           not name.count or
-           name.count > OggCommentNameLimit or
-           value.count > OggCommentValueLimit or
-           not Utf8.isValid(value) or
-           Utf8.contains(value, 0_u8)
-        {
-            .skippedOggComments += 1
-            return
-        }
-
-        for byte in name
-        {
-            if byte < 0x20 or byte > 0x7D
-            {
-                .skippedOggComments += 1
-                return
-            }
-        }
-
-        .oggComments.add({name: String.from(name), value: String.from(value)})
-    }
-
     // Reads common fields and optional artwork and text from the codec's comment payload.
     mtd decodeVorbisComment(block: [..] const u8, kind: VorbisCommentKind = .Flac, flags = SoundTagReadFlags.None)->bool
     {
-        let withPicture     = (flags & .Picture) != .None
-        let withOggComments = kind != .Flac and (flags & .OggComments) != .None
-        var offset          = 0_u64
+        let withPicture      = kind != .Flac and flags.has(.Picture)
+        let withOggComments  = kind != .Flac and flags.has(.OggComments)
+        let withFlacComments = kind == .Flac and flags.has(.FlacComments)
+        var offset           = 0_u64
         if offset + 4 > block.count
         {
             return false
@@ -676,9 +654,13 @@ internal impl SoundTags
             let key      = field[until equal]
             let rawValue = field[equal + 1 to]
             let value    = Latin1.trim(rawValue)
-            if withOggComments
+            if withOggComments and not addSourceComment(ref .oggComments, key, rawValue)
             {
-                .readOggComment(key, rawValue)
+                .skippedOggComments += 1
+            }
+            if withFlacComments and not addSourceComment(ref .flacComments, key, rawValue)
+            {
+                .skippedFlacComments += 1
             }
 
             if Utf8.compare(key, "TITLE", .Latin1NoCase) == 0
@@ -732,6 +714,36 @@ internal impl SoundTags
             return true     // Trailing bytes are opaque under RFC 7845.
         }
     }
+}
+
+// Retains one literal comment. Encoded pictures are handled separately from text omissions.
+private func addSourceComment(comments: *Array!{SoundTagComment}, name, value: string)->bool
+{
+    if Utf8.compare(name, "METADATA_BLOCK_PICTURE", .Latin1NoCase) == 0 or Utf8.compare(name, "COVERART", .Latin1NoCase) == 0
+    {
+        return true
+    }
+
+    if comments.count >= SourceCommentLimit or
+       not name.count or
+       name.count > SourceCommentNameLimit or
+       value.count > SourceCommentValueLimit or
+       not Utf8.isValid(value) or
+       Utf8.contains(value, 0_u8)
+    {
+        return false
+    }
+
+    for byte in name
+    {
+        if byte < 0x20 or byte > 0x7D
+        {
+            return false
+        }
+    }
+
+    comments.add({name: String.from(name), value: String.from(value)})
+    return true
 }
 
 // Returns the value of an ID3 text frame: its first string, in the encoding its first byte names.

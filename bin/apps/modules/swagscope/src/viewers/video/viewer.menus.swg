@@ -29,7 +29,7 @@ impl Panel
             .addItem(texts().cmd_CopyFrame, FrameAction.Copy, copyIcon, rightName: me.keyShortcutName("scope.video.copyFrame", Input.formatKeyShortcut(.Control, .C)), disabled: not me.canCopyFrame())
             .addItem(texts().cmd_SaveFrame, FrameAction.Save, theme.icon(.SaveAs, theme.metrics.menuPopup_IconSize), disabled: not me.canSaveFrame())
             .addSeparator()
-            .addItem(texts().cmd_InspectFrame, FrameAction.Inspect, theme.icon(.Information, theme.metrics.menuPopup_IconSize))
+            .addItem(texts().cmd_InspectFrame, FrameAction.Inspect, theme.icon(.Information, theme.metrics.menuPopup_IconSize), disabled: not me.hasFrame)
             .addItem(timeText, FrameAction.Time, copyIcon)
         }
 

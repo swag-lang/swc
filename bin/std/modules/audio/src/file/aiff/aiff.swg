@@ -1,5 +1,5 @@
 //! Format: Audio Interchange File Format and AIFF-C.
-//! Supported: Uncompressed signed 16- and 24-bit PCM, including AIFF-C NONE and sowt.
+//! Supported: Uncompressed signed 16- and 24-bit PCM, including AIFF-C NONE and sowt, and 16-bit twos.
 //! Not supported: Other sample widths, nonintegral rates, compression, markers, loops, and writing.
 //! Role: Validates the FORM, COMM, FVER, and SSND chunks and exposes the original PCM payload.
 //
@@ -80,8 +80,10 @@ private func readCommon(source: *ByteSource, bytes: u64, aifc: bool)->Common fai
         }
 
         let compression = header[18 until 22]
+        let bigEndian = compression == cast([..] const u8, "NONE") or
+                        (compression == cast([..] const u8, "twos") and result.bits == 16)
         littleEndian = compression == cast([..] const u8, "sowt")
-        if not littleEndian and compression != cast([..] const u8, "NONE")
+        if not littleEndian and not bigEndian
         {
             fail UnsupportedFormatError{"unsupported AIFF-C compression"}
         }

@@ -17,6 +17,30 @@ struct ImageReports
     answer:   Viewer.Continuation = .Next
 }
 
+func requireImageNavigationLensMatchesButtons(view: *Picture.Panel, theme: *Theme)
+{
+    var results = Testing.lensResults("Image")
+    var entries = Viewer.LensEntries.create(ref results, "Image", theme)
+    view.describeLens(ref entries)
+    var foundPrevious = false
+    var foundNext     = false
+    for ref entry in results.sections[0]!.entries
+    {
+        if entry.title == Picture.texts().ui_TipPrevious
+        {
+            Swag.require(entry.disabled == not view.previousButton.isEnabled())
+            foundPrevious = true
+        }
+        else if entry.title == Picture.texts().ui_TipNext
+        {
+            Swag.require(entry.disabled == not view.nextButton.isEnabled())
+            foundNext = true
+        }
+    }
+
+    Swag.require(foundPrevious and foundNext)
+}
+
 func countImageShown(wnd: *Wnd)
 {
     let reports = cast(*ImageReports, unwrap wnd.userData)
@@ -82,7 +106,7 @@ func completeImageViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWindo
         Swag.require(window.activeChoiceIndex < window.instances.count)
         Swag.require(window.choices[window.activeChoiceIndex].key == "image")
         let view = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
-        Swag.require(view.failureReason.isEmpty() and view.facts.width == "6" and view.facts.height == "4")
+        Swag.require(view.failure.kind == .None and view.facts.width == "6" and view.facts.height == "4")
         let picture = unwrap view.imageView.picture()
         let color   = picture.pixelColor(0, 0)
         Swag.require(color.r > 240 and color.g < 16 and color.b < 16)
@@ -116,7 +140,7 @@ func completeImageViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWindo
     var session = openTestViewer(Picture.viewerPlugin(), ref host.root, path)
     let view    = assume cast(*Picture.Panel, session.view)
     completeViewerBackgroundLoad(ref host, ref view.load)
-    Swag.require(view.failureReason.isEmpty() and view.facts.width == "3" and view.facts.height == "3")
+    Swag.require(view.failure.kind == .None and view.facts.width == "3" and view.facts.height == "3")
     let picture = unwrap view.imageView.picture()
     Swag.require(picture.pixelColor(1, 1) == Argb.Red and picture.pixelColor(2, 2).a == 0)
 
@@ -141,7 +165,7 @@ func completeImageViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWindo
     var session = openTestViewer(Picture.viewerPlugin(), ref host.root, path)
     let view = assume cast(*Picture.Panel, session.view)
     completeViewerBackgroundLoad(ref host, ref view.load)
-    Swag.require(view.failureReason.isEmpty())
+    Swag.require(view.failure.kind == .None)
     let picture   = unwrap view.imageView.picture()
     let raster    = expect Picture.loadViewerImage(path)
     let thumbnail = expect Picture.loadThumbnail(path, maxSide: 2)
@@ -215,7 +239,7 @@ func completeImageViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWindo
     Swag.require(window.activeChoiceIndex < window.instances.count)
     Swag.require(window.choices[window.activeChoiceIndex].key == "image")
     let view = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
-    Swag.require(view.failureReason.isEmpty() and view.facts.vector)
+    Swag.require(view.failure.kind == .None and view.facts.vector)
     Swag.require(view.facts.width == "128" and view.facts.height == "64")
 }
 
@@ -353,6 +377,8 @@ func orientedExifFixture(orientation: u32)->Image
         Swag.require(session.view != null)
         let view = assume cast(*Picture.Panel, session.view)
         completeViewerBackgroundLoad(ref host, ref view.load)
+        Swag.require(not view.previousButton.isEnabled() and not view.nextButton.isEnabled())
+        requireImageNavigationLensMatchesButtons(view, host.theme)
         view.imageView.setPaused(true)
         if view.imageView.movie.frameCount > 1
         {
@@ -408,6 +434,7 @@ func orientedExifFixture(orientation: u32)->Image
     var navigation: s32
     view.userData = ref navigation
     Swag.require(view.previousButton.isEnabled() and view.nextButton.isEnabled())
+    requireImageNavigationLensMatchesButtons(view, host.theme)
     Swag.require(view.previousButton.icon.isValid() and view.nextButton.icon.isValid())
     Swag.require(view.transformButton.arrowPosition == .RightUpward)
     Swag.require(view.playModeButton.parent == view.actions and view.playModeButton.arrowPosition == .RightUpward)
@@ -493,6 +520,19 @@ func orientedExifFixture(orientation: u32)->Image
     Swag.require((unwrap zoomRow(view, ref host, appStrings().cmd_ZoomOut, ref smallest)).disabled)
 }
 
+private struct ImageFailureCapture
+{
+    kind:   Viewer.FailureKind
+    detail: String
+}
+
+private func captureImageFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureDiagnostic)
+{
+    let captured = cast(*ImageFailureCapture, unwrap wnd.userData)
+    captured.kind   = diagnostic.kind
+    captured.detail = diagnostic.detail
+}
+
 // A decoder refusal crosses the viewer boundary as data; the viewer creates no competing error UI.
 #test
 {
@@ -503,14 +543,21 @@ func orientedExifFixture(orientation: u32)->Image
     var host: Gui.Testing.HeadlessHost
     host.setup(640, 420)
 
-    var result = openTestViewer(Picture.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root, actionParent: ref host.root, infoParent: ref host.root)
+    var result = openTestViewer(Picture.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root,
+                                actionParent: ref host.root, infoParent: ref host.root,
+                                services: {reportFailureDiagnostic: ref captureImageFailureDiagnostic})
     Swag.require(result.view != null and
                  result.actions == null and
                  result.info != null and
                  result.commands != null)
     let view = assume cast(*Picture.Panel, result.view)
+    var failure: ImageFailureCapture
+    view.userData = ref failure
     completeViewerBackgroundLoad(ref host, ref view.load)
-    Swag.require(not view.failureReason.isEmpty())
+    Swag.require(view.failure.kind == .InvalidContent)
+    Swag.require(not view.failure.detail.isEmpty(), view.failure.detail)
+    Swag.require(failure.kind == view.failure.kind)
+    Swag.require(failure.detail == view.failure.detail and not failure.detail.isEmpty())
 }
 
 // The application floats image navigation over the foot of the document and writes the zoom on

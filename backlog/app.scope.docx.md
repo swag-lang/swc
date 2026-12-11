@@ -54,18 +54,24 @@ lives in `app.scope.viewers.003`.
   On page 1 of the WG3 and WG4 reports, Writer shows a translucent anchored rectangle behind the
   title with four organization names. Scope shows two image notices and omits the fill and names in
   both reports. Each rectangle is authored as DrawingML with a VML fallback for the same object.
+  The 18F team charter’s final row in the “Our roles” table stores a 41.62 pt minimum height.
+  At 96 dpi, that row measures 75 px in Writer and 36 px in Scope, below the 55.49 px minimum
+  in the file. The reader currently sizes the row from content alone.
   [WG1 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG1_Demand_Report%204a_for%20open%20consultation.docx)
   [WG2 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG2_Data_Report_Stage%204a_for%20open%20consultation.docx)
   [WG5 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG5_Capacity_Report%204b_for%20open%20consultation.docx)
   [WG3 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG3_AI_Report%204b%20Report_For%20Open%20Consultation.docx)
-  [WG4 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG4_Methods_Report%204b_for%20open%20consultation.docx).
+  [WG4 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG4_Methods_Report%204b_for%20open%20consultation.docx)
+  [18F team charter](https://github.com/18F/handbook/blob/c220f93896b39e9e4ab0f486a1d5bf346ac06e3e/downloads/TEMPLATE_Team_charter.docx).
 - Next: infer conditions for tables that omit row qualifiers and match shared-border precedence,
-  conditional typography and vertical bands. Compare fitted wide tables. Start anchored drawing
+  conditional typography and vertical bands. Compare fitted wide tables. Apply bounded
+  `w:trHeight` minimums, including the team charter’s fractional twip value. Start anchored drawing
   coverage with a behind-text `wp:anchor` rectangle carrying `wps:txbx/w:txbxContent`.
   Honor its position, extent, fill opacity and text insets. Select one `mc:AlternateContent`
   branch so the four names appear once and the title keeps its normal text flow. Identify
   unsupported shapes, charts and embedded objects at their authored locations.
-- Done when: supported tables retain row/cell order, spans, widths, alignment and paint. Supported
+- Done when: supported tables retain row/cell order, spans, widths, alignment and paint. A row
+  with an authored minimum is at least that high and can still grow with its content. Supported
   inline and anchored drawings remain at their authored text locations, and unsupported structures
   have a visible local notice. Both report covers show a single translucent rectangle behind
   the title, all four organization names once and no omission notice for that rectangle.

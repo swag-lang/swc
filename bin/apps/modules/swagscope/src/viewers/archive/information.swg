@@ -85,7 +85,8 @@ func linkTargetText(target: string)->String
 }
 
 // Shows the recorded attributes and the byte range proved by successful extraction.
-func describeMember(sheet: *InfoSheet, member: *const ZipEntry, range: MemberRange, linkTarget: string = "")
+func describeMember(sheet: *InfoSheet, member: *const ZipEntry, range: MemberRange, linkTarget: string = "",
+                    debianVersion: string = "")
 {
     let strings        = appStrings()
     let archiveStrings = texts()
@@ -109,12 +110,23 @@ func describeMember(sheet: *InfoSheet, member: *const ZipEntry, range: MemberRan
     sheet.addReading(archiveStrings.ui_Unpacked, memberByteCount(member.uncompressedSize))
     let permissions = memberPermissions(member)
     sheet.addReading(archiveStrings.ui_Permissions, permissions.count ? permissions.toString() : archiveStrings.ui_NotRecorded)
-    if range.known
+    if member.isDebian
+    {
+        let end = member.dataOffset + member.uncompressedSize
+        sheet.addReading(archiveStrings.ui_DebianVersion, debianVersion)
+        sheet.addReading(archiveStrings.ui_SourceRange, Format.toString("[%, %)", member.dataOffset, end))
+        sheet.addNote(archiveStrings.ui_DebianReadOnly)
+        if member.path != "debian-binary"
+        {
+            sheet.addNote(Utf8.endsWith(member.path, ".tar.xz") ? archiveStrings.ui_DebianXz : archiveStrings.ui_DebianNested)
+        }
+    }
+    else if range.known
     {
         sheet.addReading(archiveStrings.ui_SourceRange, Format.toString("[%, %)", range.offset, range.offset + range.length))
     }
 
-    if not member.isTar
+    if not member.isTar and not member.isDebian
     {
         let crc = Format.toString("%{X08}", member.crc32)
         sheet.addReading("CRC-32", Format.toString("% %", crc.toString()[0 until 4], crc.toString()[4 to]))

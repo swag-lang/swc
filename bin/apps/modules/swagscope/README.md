@@ -571,8 +571,9 @@ Run a focused test with:
 tools/apps.bat dm test swagscope --test-file <plan>.swg
 ```
 
-`tools/apps.bat dm build swagscope` builds one executable containing all viewers and lets
-the workspace publisher place its standard-module runtime dependencies beside it.
+`tools/apps.bat build swagscope -bc release` builds one executable containing all viewers. The
+Linux Release executable uses system graphics and C libraries and can open the registered
+fixtures offline from a directory containing only the executable.
 
 `tools/apps.bat dm smoke swagscope` checks bounded startup of the shipped executable. Add
 `--run-arg=--review-viewers=<absolute-fixture-directory>` to open every plugin's registered fixture

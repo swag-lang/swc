@@ -4,7 +4,7 @@
 using Core, Core.Math
 
 // Returns the directory of the test fixtures.
-func fixtureDirectory()->String => unwrap Path.directoryName(testFixturePath("nodes.bin"))
+func fixtureDirectory()->String => unwrap Path.directoryName(testFixturePath("nodes.gltf"))
 
 // Returns a glTF document of version 2.0 with the top-level properties `properties`.
 func document(properties: string)->String => Format.toString(#raw """{"asset": {"version": "2.0"}, %}""", properties)

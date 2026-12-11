@@ -11,6 +11,7 @@ enum RecordedKind
     Texture
     Target
     Pipeline
+    Sampler
 }
 
 // A device that runs nothing: it hands out handles, checks every handle it is given, and keeps the
@@ -24,6 +25,8 @@ struct RecordingDevice
     pipelines:   Array!{RecordedPipeline}    // Every created pipeline, in creation order.
     textures:    Array!{RecordedTexture}     // Every created texture, in creation order.
     contents:    Array!{Array!{u8}}          // Bytes of each buffer, at index id - 1.
+    samplers:    Array!{Prism.SamplerDesc}   // Every created sampler, in creation order.
+    writes:      Array!{Prism.TextureView}   // Every texture view written, in order.
     submissions: u32                         // Number of submitted command lists.
     bufferQuota: u32 = Swag.U32.Max          // Buffers created before creation starts to fail.
 }
@@ -79,6 +82,28 @@ impl RecordingDevice
         .kinds[id - 1] = .Free
     }
 
+    // Returns the description of the texture named by `id`.
+    mtd const texture(id: u32)->Prism.TextureDesc
+    {
+        for texture in .textures where texture.id == id
+        {
+            return texture.desc
+        }
+
+        Swag.require(false, "no texture has this id")
+        return {}
+    }
+
+    // Requires `view` to name an existing level and face of a live texture, and returns its size.
+    mtd const viewSize(view: Prism.TextureView)->(u32, u32)
+    {
+        Swag.require(.owns(view.texture.id, .Texture), "an unknown texture is viewed")
+        let desc  = .texture(view.texture.id)
+        let faces = desc.dimension == .Cube ? 6_u32 : 1_u32
+        Swag.require(view.level < Math.max(desc.levels, 1) and view.face < faces, "a view names a missing level or face")
+        return (Math.max(desc.width >> view.level, 1), Math.max(desc.height >> view.level, 1))
+    }
+
     // Returns the number of resources created and not destroyed.
     mtd const liveCount()->u64
     {
@@ -116,10 +141,48 @@ impl Prism.IDevice for RecordingDevice
 
     mtd impl createTexture(desc: Prism.TextureDesc, pixels: [..] const u8)->Prism.TextureHandle fail
     {
-        Swag.require(pixels.count == cast(u64, desc.width) * desc.height * 4, "texture pixels do not match the size")
+        let faces = desc.dimension == .Cube ? 6_u64 : 1_u64
+        Swag.require(desc.dimension != .Cube or desc.width == desc.height, "a cube has faces that are not square")
+        Swag.require(pixels.count == 0 or pixels.count == cast(u64, desc.width) * desc.height * desc.format.bytesPerTexel() * faces,
+                     "texture pixels do not match the size")
+
+        // Levels are recorded resolved, as the device allocates them.
+        var full = 1_u32
+        while (Math.max(desc.width, desc.height) >> full) != 0
+        {
+            full += 1
+        }
+
+        var resolved = desc
+        resolved.levels = desc.levels ? Math.min(desc.levels, full) : (desc.mipmaps ? full : 1)
         let id = .add(.Texture)
-        .textures.add(RecordedTexture{id, desc})
+        .textures.add(RecordedTexture{id, resolved})
         return {id}
+    }
+
+    mtd impl writeTexture(view: Prism.TextureView, pixels: [..] const u8) fail
+    {
+        let (width, height) = .viewSize(view)
+        Swag.require(pixels.count == cast(u64, width) * height * .texture(view.texture.id).format.bytesPerTexel(), "written pixels do not match the level")
+        .writes.add(view)
+    }
+
+    mtd impl readTexture(view: Prism.TextureView)->Pixel.Image fail
+    {
+        let (width, height) = .viewSize(view)
+        return Pixel.Image.create(cast(s32, width), cast(s32, height), .RGBAF32)
+    }
+
+    mtd impl createSampler(desc: Prism.SamplerDesc)->Prism.SamplerHandle fail
+    {
+        Swag.require(desc.maxAnisotropy >= 1, "a sampler has an anisotropy below one")
+        .samplers.add(desc)
+        return {.add(.Sampler)}
+    }
+
+    mtd impl destroySampler(sampler: Prism.SamplerHandle)
+    {
+        .remove(sampler.id, .Sampler)
     }
 
     mtd impl destroyTexture(texture: Prism.TextureHandle)
@@ -170,6 +233,12 @@ impl Prism.IDevice for RecordingDevice
                 Swag.require(.owns(command.buffer.id, .Buffer), "an unknown buffer is bound")
             case .SetTexture:
                 Swag.require(.owns(command.texture.id, .Texture), "an unknown texture is bound")
+                Swag.require(command.sampler.id == 0 or .owns(command.sampler.id, .Sampler), "an unknown sampler is bound")
+            case .BeginTexturePass:
+                discard .viewSize({command.texture, command.level, command.face})
+                Swag.require(.texture(command.texture.id).renderable, "a pass draws into a texture that is not renderable")
+            case .GenerateMipmaps:
+                Swag.require(.owns(command.texture.id, .Texture), "the mips of an unknown texture are built")
             default:
                 Swag.require(command.kind != .BeginPass)
             }

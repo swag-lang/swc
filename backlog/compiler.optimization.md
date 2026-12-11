@@ -357,6 +357,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   resets and drops the string it holds aside after each insertion, because passing it to
   `compare` or to a user `<=>` counts as an escape. Ignoring the operator escape measured within
   noise on a 200k-string sort, so this alone does not justify the work.
+- Evidence. In a matched Release static-library import, an ordinary pointer load and
+  `Swag.atomicLoad` both export `BorrowSummary` with `writesNothing: true` and
+  `observesExternal: false`. Each caller still reloads a private global inside its loop after the
+  out-of-line call. An otherwise identical ordinary load with explicit `ReadOnly` lets LICM
+  hoist that load into the preheader. All three callers return 2,688. The imported borrow
+  summary needs a separate ordering fact before it can authorize the same motion.
 - Next: summarize reads/writes by parameter-derived/global region, capture, allocation/release,
   ambient-state access, callback effects, and return ranges/nullability/alignment/argument relations.
   Compute transitive facts over recursive components and serialize them with their body/configuration.
@@ -595,6 +601,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   112.4 ms with the same branch code. The selection code took 43.1 and 43.4 ms. Cachegrind
   reports 5.5M extra misses for the faster branch input. Keep unrolled PCs distinct and qualify
   prediction models against native measurements.
+- Evidence. A private native collector preserves two logical clone identities across a
+  512-byte relocation and matches independently reconstructed histories on all six particle
+  inputs. Its versioned sidecar rejects mismatched compiler, body, configuration, and schema.
+  Merged counters saturate on overflow. Across 13 pinned pairs, full collection costs 53.3% on
+  Periodic2 and 24.8% on Euler2. Sampling one in 16 whole calls with the ordinary branch PCs
+  held fixed costs 19.6% on Periodic2. The Euler2 difference falls within repeat variation.
+  The ordinary warm executable retains its bytes, modification time, and result.
 - Next: start with opt-in function/call/branch instrumentation in selected functions. Measure
   the cost of collecting bounded contiguous outcome windows before collecting full histories.
   A five-outcome histogram requires 256 bytes per site per thread with 32-bit counters.
@@ -724,6 +737,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   without profile data it also merged hot paths. Restricted to runs that call out, it matched
   nothing, because each failure branch calls its drops at its own source location, which a
   shared copy must keep for traces. The sharing has to be decided where the scope is lowered.
+- Evidence. A private two-owner Windows proof emits two independently unwindable helpers
+  for four sites. Code without a PDB shrinks from 2,286 to 2,184 bytes and `.pdata` grows by
+  24 bytes. All nine failure and four success paths preserve the error and drop order.
+  The PDB resolves four distinct caller PCs. An offline `.swagdbg` split at the return PCs
+  resolves the same lines without a PDB. The real `TrueType.parseCffFont` stays at 4,919 bytes
+  across 47 passing native tests. Its 16 failure arms depend on indirect return storage and
+  already-resolved recursive drops, which the proof excludes.
 - Next: share cleanup between sites only when the live actions match and every triggering source
   location remains visible in runtime stack traces. Check the cleanup and source-location records
   together. The runtime can report source locations even when full debug information is disabled.

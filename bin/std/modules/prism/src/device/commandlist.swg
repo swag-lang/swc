@@ -13,8 +13,11 @@ enum CommandKind
     SetIndexBuffer
     SetUniforms
     SetTexture
+    SetTargetTexture
     Draw
     DrawIndexed
+    BeginTexturePass
+    GenerateMipmaps
 }
 
 // One recorded command; only the fields of its kind are meaningful.
@@ -37,11 +40,16 @@ struct Command
     dataSize:    u64
     clearColor:  Vector4
     clearDepth:  f32
+    sampler:     SamplerHandle
+    level:       u32
+    face:        u32
+    keep:        bool       // Whether a pass keeps the content of its target instead of clearing it.
 }
 
 // Records GPU work for [[Prism.IDevice.submit]], independently of any backend.
 //
-// Draws happen between [[Prism.CommandList.beginPass]] and [[Prism.CommandList.endPass]]. Uniform
+// Draws happen between [[Prism.CommandList.beginPass]], or [[Prism.CommandList.beginTexturePass]],
+// and [[Prism.CommandList.endPass]]. Uniform
 // data is copied when recorded, so the source may change afterwards. A list can be submitted
 // several times and recorded again after [[Prism.CommandList.clear]].
 struct CommandList
@@ -68,7 +76,14 @@ impl CommandList
         .commands.add(Command{kind: .BeginPass, target: target, clearColor: clearColor, clearDepth: clearDepth})
     }
 
-    // Finishes the pass started by the last [[Prism.CommandList.beginPass]].
+    // Starts drawing into `target`, keeping the color and depth earlier passes left in it.
+    mtd resumePass(target: TargetHandle)
+    {
+        .commands.add(Command{kind: .BeginPass, target: target, keep: true})
+    }
+
+    // Finishes the pass started by the last [[Prism.CommandList.beginPass]],
+    // [[Prism.CommandList.resumePass]] or [[Prism.CommandList.beginTexturePass]].
     mtd endPass()
     {
         .commands.add(Command{kind: .EndPass})
@@ -103,13 +118,28 @@ impl CommandList
         .commands.add(Command{kind: .SetUniforms, slot: binding, dataOffset: dataOffset, dataSize: #sizeof(T)})
     }
 
-    // Binds `texture` to texture unit `unit` of following draws.
-    mtd setTexture(unit: u32, texture: TextureHandle)
+    // Binds `texture` to texture unit `unit` of following draws, read through `sampler`.
+    //
+    // The zero sampler reads the texture with its default state: trilinear filtering when it has
+    // mip levels, repeat wrapping for a 2D texture and clamping for a cube.
+    mtd setTexture(unit: u32, texture: TextureHandle, sampler: SamplerHandle = {})
     {
-        .commands.add(Command{kind: .SetTexture, slot: unit, texture: texture})
+        .commands.add(Command{kind: .SetTexture, slot: unit, texture: texture, sampler: sampler})
+    }
+
+    // Binds the color image of `target` to texture unit `unit` of following draws.
+    //
+    // `target` must be sampled and must not be the target of the current pass. Its texels are
+    // read with `texelFetch` or sampled with linear filtering, clamped at the edges, without mips.
+    mtd setTexture(unit: u32, target: TargetHandle)
+    {
+        .commands.add(Command{kind: .SetTargetTexture, slot: unit, target: target})
     }
 
     // Draws `vertexCount` vertices as triangles, starting at vertex `first`.
+    //
+    // A pipeline without vertex attributes draws from no buffer: its vertex shader builds each
+    // vertex from its index, as a full-screen pass does.
     mtd draw(vertexCount: u32, first: u32 = 0)
     {
         .commands.add(Command{kind: .Draw, count: vertexCount, first: first})
@@ -119,5 +149,25 @@ impl CommandList
     mtd drawIndexed(indexCount: u32, first: u32 = 0, baseVertex: s32 = 0)
     {
         .commands.add(Command{kind: .DrawIndexed, count: indexCount, first: first, baseVertex: baseVertex})
+    }
+}
+
+impl CommandList
+{
+    // Starts drawing into one level of one face of a renderable texture, after clearing it.
+    //
+    // The pass has no depth image, and the viewport covers the whole level. Draws of the pass
+    // must not sample the texture they draw into.
+    mtd beginTexturePass(view: TextureView, clearColor: Vector4)
+    {
+        .commands.add(Command{kind: .BeginTexturePass, texture: view.texture, level: view.level, face: view.face, clearColor: clearColor})
+    }
+
+    // Rebuilds every mip level of `texture` below the first by downsampling the first.
+    //
+    // Recorded outside a pass, after the passes that draw the first level.
+    mtd generateMipmaps(texture: TextureHandle)
+    {
+        .commands.add(Command{kind: .GenerateMipmaps, texture: texture})
     }
 }

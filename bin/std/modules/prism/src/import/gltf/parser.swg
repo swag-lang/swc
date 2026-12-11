@@ -71,37 +71,100 @@ private func isLocalFile(path: string)->bool
     return Path.isValidPathName(path)
 }
 
+// Extensions the importer reads itself, whatever decoders are registered.
+private const BuiltinExtensions: [18] string = [
+    "KHR_materials_emissive_strength",
+    "KHR_materials_ior",
+    "KHR_materials_specular",
+    "KHR_materials_clearcoat",
+    "KHR_materials_sheen",
+    "KHR_materials_transmission",
+    "KHR_materials_volume",
+    "KHR_materials_iridescence",
+    "KHR_materials_anisotropy",
+    "KHR_materials_dispersion",
+    "KHR_materials_diffuse_transmission",
+    "KHR_materials_unlit",
+    "KHR_materials_variants",
+    "KHR_texture_transform",
+    "KHR_lights_punctual",
+    "KHR_mesh_quantization",
+    "EXT_mesh_gpu_instancing",
+    "KHR_node_visibility"]
+
+// glTF sampler filter and wrap codes.
+private const FilterNearest              = 9728_u32
+private const FilterLinear               = 9729_u32
+private const FilterNearestMipmapNearest = 9984_u32
+private const FilterLinearMipmapNearest  = 9985_u32
+private const FilterNearestMipmapLinear  = 9986_u32
+private const FilterLinearMipmapLinear   = 9987_u32
+private const WrapClampToEdge            = 33071_u32
+private const WrapMirroredRepeat         = 33648_u32
+private const WrapRepeat                 = 10497_u32
+
+// How the image of a glTF image entry is decoded.
+private enum ImageDecoding
+{
+    Pixel       // By [[Pixel.Image.decode]].
+    Decoder     // By the registered decoder named by `imageExtensions[index]`.
+    Skipped     // Not at all: only a texture extension that cannot be read names it.
+}
+
 // Converts a decoded glTF document into a scene, validating every reference on the way.
 struct Parser
 {
-    document:      Document
-    options:       ImportOptions
-    baseDirectory: maybe string
-    binaryChunk:   maybe [..] const u8
-    loadedBytes:   u64     // Input bytes read so far, checked against `options.maxInputBytes`.
-    storage:       Array!{Array!{u8}}        // Owned bytes of decoded data URIs and external files.
-    buffers:       Array!{[..] const u8}     // Bytes of each buffer, trimmed to its declared length.
-    vertexCount:   u64
-    indexCount:    u64
+    document:          Document
+    options:           ImportOptions
+    baseDirectory:     maybe string
+    binaryChunk:       maybe [..] const u8
+    loadedBytes:       u64      // Input bytes read so far, checked against `options.maxInputBytes`.
+    decodedBytes:      u64      // Bytes of decompressed views and materialized accessors.
+    storage:           Array!{Array!{u8}}        // Owned bytes of decoded data URIs, external files and decoders.
+    buffers:           Array!{[..] const u8}     // Bytes of each buffer, trimmed to its declared length.
+    views:             Array!{[..] const u8}     // Bytes of each buffer view, decompressed when it was compressed.
+    accessorStorage:   Array!{u64}               // One more than the index in `storage` of an accessor built by the importer, else 0.
+    textureImages:     Array!{u32}               // Image read by each texture, or `NoImage`.
+    imageDecodings:    Array!{ImageDecoding}
+    imageExtensions:   Array!{u32}               // Index in `ImageExtensionNames` of the decoder of each image, for `ImageDecoding.Decoder`.
+    materialTexCoords: Array!{u32}               // Bit `n` is set when a material reads texture coordinate set `n`.
+    quantized:         bool     // Whether `KHR_mesh_quantization` widens the accepted attribute encodings.
+    vertexCount:       u64
+    indexCount:        u64
+    instanceCount:     u64
 }
 
 impl Parser
 {
     mtd run()->Scene fail
     {
-        try .checkAsset()
-        try .loadBuffers()
-        try .checkBufferViews()
-
         var result: #returntype
+        try .checkExtensions(ref result)
+        try .loadBuffers()
+        try .loadBufferViews()
+
+        .accessorStorage.resize(.document.accessors.count)
+
+        result.samplers  = try .importSamplers()
+        try .selectImageSources()
         result.images    = try .importImages()
+        result.textures  = try .importTextures()
         result.materials = try .importMaterials()
-        result.meshes    = try .importMeshes()
+        result.lights    = try .importLights()
+        result.cameras   = try .importCameras()
+        for variant in .document.extensions.KHR_materials_variants.variants
+        {
+            result.variants.add(variant.name)
+        }
+
+        result.meshes = try .importMeshes()
         try .importNodes(ref result)
         return result
     }
 
-    mtd checkAsset() fail
+    // Checks the version, refuses a required extension that cannot be read, and lists the
+    // optional ones that are not read.
+    mtd checkExtensions(scene: *Scene) fail
     {
         let asset = ref .document.asset
         if asset.version.isEmpty()
@@ -119,9 +182,24 @@ impl Parser
             fail unsupportedError("glTF minimum version % is not supported", asset.minVersion)
         }
 
-        for extension in .document.extensionsRequired
+        func isRead(extension: string)->bool
+        {
+            return Slice.contains(BuiltinExtensions, extension) or DecoderRegistry.canRead(extension)
+        }
+
+        for extension in .document.extensionsRequired where not isRead(deref extension)
         {
             fail unsupportedError("glTF required extension % is not supported", extension)
+        }
+
+        for extension in .document.extensionsUsed where not isRead(deref extension)
+        {
+            scene.ignoredExtensions.add(deref extension)
+        }
+
+        for extension in .document.extensionsUsed where deref extension == "KHR_mesh_quantization"
+        {
+            .quantized = true
         }
     }
 
@@ -191,13 +269,47 @@ impl Parser
         return .storage.backPtr().toSlice()
     }
 
+    // Counts `count` bytes produced by the importer or a decoder against the input limit, so a
+    // small file cannot request unbounded memory.
+    mtd countDecodedBytes(count: u64) fail
+    {
+        if count > .options.maxInputBytes or .decodedBytes > .options.maxInputBytes - count
+        {
+            fail limitError("glTF decoded data exceeds the limit of % bytes", .options.maxInputBytes)
+        }
+
+        .decodedBytes += count
+    }
+
+    // Keeps `bytes` alive as long as the parser, and returns them.
+    mtd keep(bytes: #move Array!{u8})->[..] const u8
+    {
+        .storage.add(#move bytes)
+        return .storage.backPtr().toSlice()
+    }
+
+    // Keeps `bytes` as the tightly packed elements of accessor `index`, and returns them.
+    mtd keepAccessor(index: u32, bytes: #move Array!{u8})->[..] const u8
+    {
+        .accessorStorage[index] = .storage.count + 1
+        return .keep(#move bytes)
+    }
+
     mtd loadBuffers() fail
     {
         for buffer, index in .document.buffers
         {
-            var bytes: [..] const u8
+            // A meshopt fallback buffer may have no data: only compressed views refer to it.
+            let isFallback = buffer.extensions.EXT_meshopt_compression.fallback or buffer.extensions.KHR_meshopt_compression.fallback
+            var bytes: [..] const u8 = ""
             if buffer.uri.isEmpty()
             {
+                if isFallback
+                {
+                    .buffers.add("")
+                    continue
+                }
+
                 if index != 0 or not .binaryChunk
                 {
                     fail invalidError("glTF buffer % has no URI and no GLB binary chunk", index)
@@ -219,58 +331,98 @@ impl Parser
         }
     }
 
-    mtd checkBufferViews() fail
+    // Returns `byteLength` bytes at `byteOffset` of buffer `buffer`, read by buffer view `view`.
+    mtd const bufferRange(buffer: u32, byteOffset, byteLength: u64, view: u64)->[..] const u8 fail
+    {
+        if buffer >= .buffers.count
+        {
+            fail invalidError("glTF buffer view % refers to missing buffer %", view, buffer)
+        }
+
+        let bytes = .buffers[buffer]
+        if byteOffset > bytes.count or byteLength > bytes.count - byteOffset
+        {
+            fail invalidError("glTF buffer view % extends past the end of buffer %", view, buffer)
+        }
+
+        return bytes[byteOffset until byteOffset + byteLength]
+    }
+
+    // Validates every buffer view, and decompresses those a registered decoder reads.
+    mtd loadBufferViews() fail
     {
         for view, index in .document.bufferViews
         {
-            if view.buffer >= .buffers.count
-            {
-                fail invalidError("glTF buffer view % refers to missing buffer %", index, view.buffer)
-            }
-
-            let size = .buffers[view.buffer].count
-            if view.byteOffset > size or view.byteLength > size - view.byteOffset
-            {
-                fail invalidError("glTF buffer view % extends past the end of buffer %", index, view.buffer)
-            }
-
             if view.byteStride and (view.byteStride < 4 or view.byteStride > 252 or view.byteStride % 4)
             {
                 fail invalidError("glTF buffer view % has an invalid byte stride of %", index, view.byteStride)
             }
+
+            var decoded = false
+            for name in BufferViewExtensionNames
+            {
+                let compressed = name == "EXT_meshopt_compression" ? ref view.extensions.EXT_meshopt_compression : ref view.extensions.KHR_meshopt_compression
+                if compressed.buffer == Missing
+                {
+                    continue
+                }
+
+                let decoder = DecoderRegistry.bufferViewDecoder(name)
+                if not decoder
+                {
+                    continue
+                }
+
+                let source = try .bufferRange(compressed.buffer, compressed.byteOffset, compressed.byteLength, index)
+                let size   = compressed.byteStride * compressed.count
+                if compressed.count and compressed.byteStride > Swag.U64.Max / compressed.count
+                {
+                    fail limitError("glTF buffer view % decompresses beyond the limit of % bytes", index, .options.maxInputBytes)
+                }
+
+                try .countDecodedBytes(size)
+                with var parameters: CompressedView
+                {
+                    .byteStride = compressed.byteStride
+                    .count      = compressed.count
+                    .mode       = compressed.mode
+                    .filter     = compressed.filter
+                }
+
+                var bytes = catch decoder.decodeView(source, parameters) as e
+                {
+                    fail invalidError("glTF buffer view % cannot be decompressed: %", index, Errors.message(e))
+                }
+
+                if bytes.count != size or size < view.byteLength
+                {
+                    fail invalidError("glTF buffer view % decompresses to % bytes instead of %", index, bytes.count, size)
+                }
+
+                .views.add(.keep(#move bytes)[until view.byteLength])
+                decoded = true
+                break
+            }
+
+            if not decoded
+            {
+                .views.add(try .bufferRange(view.buffer, view.byteOffset, view.byteLength, index))
+            }
         }
     }
 
-    mtd const bufferViewBytes(index: u32)->[..] const u8
-    {
-        let view = ref .document.bufferViews[index]
-        return .buffers[view.buffer][view.byteOffset until view.byteOffset + view.byteLength]
-    }
-
-    // Validates accessor `index`, referenced by `user`, and returns its elements in place.
-    mtd const accessor(index: u32, user: string)->AccessorData fail
+    // Validates accessor `index`, referenced by `user`, and returns its elements.
+    //
+    // An accessor with a buffer view and no sparse substitution is read in place. Any other one
+    // is built once, tightly packed: from zeros or its buffer view, then with its sparse values.
+    mtd accessor(index: u32, user: string)->AccessorData fail
     {
         if index >= .document.accessors.count
         {
             fail invalidError("glTF % refers to missing accessor %", user, index)
         }
 
-        let accessor = ref .document.accessors[index]
-        if accessor.sparse.count
-        {
-            fail unsupportedError("glTF accessor % is sparse, which is not supported", index)
-        }
-
-        if accessor.bufferView == Missing
-        {
-            fail unsupportedError("glTF accessor % has no buffer view, which is not supported", index)
-        }
-
-        if accessor.bufferView >= .document.bufferViews.count
-        {
-            fail invalidError("glTF accessor % refers to missing buffer view %", index, accessor.bufferView)
-        }
-
+        let accessor   = ref .document.accessors[index]
         let components = componentCount(accessor.kind)
         if not components
         {
@@ -284,33 +436,254 @@ impl Parser
         }
 
         let elementSize = cast(u64, components * size)
-        let byteStride  = .document.bufferViews[accessor.bufferView].byteStride
-        let stride      = byteStride ? byteStride : elementSize
-        if stride < elementSize
+        with var result = AccessorData{bytes: ""}
         {
-            fail invalidError("glTF accessor % has elements larger than the byte stride of buffer view %", index, accessor.bufferView)
-        }
-
-        // Each element takes at least one byte, so checking the count first keeps the end in range.
-        let bytes = .bufferViewBytes(accessor.bufferView)
-        if accessor.byteOffset > bytes.count or
-           accessor.count > bytes.count or
-           (accessor.count and accessor.byteOffset + stride * (accessor.count - 1) + elementSize > bytes.count)
-        {
-            fail invalidError("glTF accessor % reads past the end of buffer view %", index, accessor.bufferView)
-        }
-
-        with var result: #returntype
-        {
-            .bytes         = bytes[accessor.byteOffset until bytes.count]
-            .stride        = stride
             .count         = accessor.count
             .components    = components
             .componentType = accessor.componentType
             .normalized    = accessor.normalized
+            .stride        = elementSize
+        }
+
+        if .accessorStorage[index]
+        {
+            result.bytes = .storage[.accessorStorage[index] - 1].toSlice()
+            return result
+        }
+
+        if accessor.bufferView != Missing
+        {
+            if accessor.bufferView >= .views.count
+            {
+                fail invalidError("glTF accessor % refers to missing buffer view %", index, accessor.bufferView)
+            }
+
+            let byteStride = .document.bufferViews[accessor.bufferView].byteStride
+            let stride     = byteStride ? byteStride : elementSize
+            if stride < elementSize
+            {
+                fail invalidError("glTF accessor % has elements larger than the byte stride of buffer view %", index, accessor.bufferView)
+            }
+
+            // Each element takes at least one byte, so checking the count first keeps the end in range.
+            let bytes = .views[accessor.bufferView]
+            if accessor.byteOffset > bytes.count or
+               accessor.count > bytes.count or
+               (accessor.count and accessor.byteOffset + stride * (accessor.count - 1) + elementSize > bytes.count)
+            {
+                fail invalidError("glTF accessor % reads past the end of buffer view %", index, accessor.bufferView)
+            }
+
+            result.bytes  = bytes[accessor.byteOffset until bytes.count]
+            result.stride = stride
+            if not accessor.sparse.count
+            {
+                return result
+            }
+        }
+
+        // Build the elements: a packed copy of the buffer view, or zeros without one.
+        if accessor.count > .options.maxInputBytes / elementSize
+        {
+            fail limitError("glTF decoded data exceeds the limit of % bytes", .options.maxInputBytes)
+        }
+
+        try .countDecodedBytes(accessor.count * elementSize)
+        var built: Array!{u8}
+        built.resize(accessor.count * elementSize)
+        if accessor.bufferView != Missing
+        {
+            for element in accessor.count
+            {
+                Memory.copy(built.storage() + element * elementSize, result.bytes.buffer + element * result.stride, elementSize)
+            }
+        }
+
+        if accessor.sparse.count
+        {
+            try .substitute(index, ref built, elementSize)
+        }
+
+        result.bytes  = .keepAccessor(index, #move built)
+        result.stride = elementSize
+        return result
+    }
+
+    // Writes the sparse values of accessor `index` over its packed elements `built`.
+    mtd substitute(index: u32, built: *Array!{u8}, elementSize: u64) fail
+    {
+        let accessor = ref .document.accessors[index]
+        let sparse   = ref accessor.sparse
+        if sparse.count > accessor.count
+        {
+            fail invalidError("glTF accessor % has % sparse values for % elements", index, sparse.count, accessor.count)
+        }
+
+        let indexSize = componentSize(sparse.indices.componentType)
+        let isIndex   = sparse.indices.componentType == ComponentUnsignedByte or
+                        sparse.indices.componentType == ComponentUnsignedShort or
+                        sparse.indices.componentType == ComponentUnsignedInt
+        if not isIndex
+        {
+            fail invalidError("glTF accessor % has sparse indices that are not unsigned integers", index)
+        }
+
+        func sparseRange(views: Array!{[..] const u8}, view: u32, byteOffset, byteLength: u64, accessor: u32)->[..] const u8 fail
+        {
+            if view >= views.count
+            {
+                fail invalidError("glTF accessor % has sparse data in missing buffer view %", accessor, view)
+            }
+
+            let bytes = views[view]
+            if byteOffset > bytes.count or byteLength > bytes.count - byteOffset
+            {
+                fail invalidError("glTF accessor % reads sparse data past the end of buffer view %", accessor, view)
+            }
+
+            return bytes[byteOffset until byteOffset + byteLength]
+        }
+
+        let indices = try sparseRange(.views, sparse.indices.bufferView, sparse.indices.byteOffset, sparse.count * indexSize, index)
+        let values  = try sparseRange(.views, sparse.values.bufferView, sparse.values.byteOffset, sparse.count * elementSize, index)
+        let reader = AccessorData{bytes: indices, stride: indexSize, count: sparse.count, components: 1, componentType: sparse.indices.componentType}
+
+        // Indices strictly increase, so each element is substituted at most once.
+        var previous: u64
+        for position in sparse.count
+        {
+            let element = cast(u64, reader.index(position))
+            if element >= accessor.count or (position and element <= previous)
+            {
+                fail invalidError("glTF accessor % has the sparse index % out of order or range", index, element)
+            }
+
+            Memory.copy(built.storage() + element * elementSize, values.buffer + position * elementSize, elementSize)
+            previous = element
+        }
+    }
+
+    mtd importSamplers()->Array!{Sampler} fail
+    {
+        func wrap(code: u32, index: u64)->TextureWrap fail
+        {
+            switch code
+            {
+            case WrapRepeat:         return .Repeat
+            case WrapClampToEdge:    return .ClampToEdge
+            case WrapMirroredRepeat: return .MirroredRepeat
+            default:                 fail invalidError("glTF sampler % has the unknown wrap mode %", index, code)
+            }
+        }
+
+        var result: #returntype
+        for entry, index in .document.samplers
+        {
+            var sampler: Sampler
+            switch entry.magFilter
+            {
+            case 0, FilterLinear: break
+            case FilterNearest:   sampler.magFilter = .Nearest
+            default:              fail invalidError("glTF sampler % has the unknown magnification filter %", index, entry.magFilter)
+            }
+
+            switch entry.minFilter
+            {
+            case 0, FilterLinearMipmapLinear: break
+            case FilterLinear:               sampler.mipmapFilter = .None
+            case FilterLinearMipmapNearest:  sampler.mipmapFilter = .Nearest
+            case FilterNearestMipmapLinear:  sampler.minFilter = .Nearest
+            case FilterNearest:
+                sampler.minFilter    = .Nearest
+                sampler.mipmapFilter = .None
+            case FilterNearestMipmapNearest:
+                sampler.minFilter    = .Nearest
+                sampler.mipmapFilter = .Nearest
+            default:
+                fail invalidError("glTF sampler % has the unknown minification filter %", index, entry.minFilter)
+            }
+
+            sampler.wrapS = try wrap(entry.wrapS, index)
+            sampler.wrapT = try wrap(entry.wrapT, index)
+            result.add(sampler)
         }
 
         return result
+    }
+
+    // Chooses the image each texture reads and how each image is decoded.
+    //
+    // A texture extension that can be read wins over the core source, in the order of
+    // `ImageExtensionNames`. Only the images textures read are decoded, and images no texture
+    // names, so a fallback replaced by an extension source, or an optional format the importer
+    // cannot read, never costs a decode or fails the file.
+    mtd selectImageSources() fail
+    {
+        let images = .document.images.count
+        .imageDecodings.resize(images)
+        .imageExtensions.resize(images)
+
+        var named, read: Array!{bool}
+        named.resize(images)
+        read.resize(images)
+
+        // Validates that texture `texture` names an existing image `source`, and records it.
+        func name(named: *Array!{bool}, texture: u64, source: u32) fail
+        {
+            if source >= named.count
+            {
+                fail invalidError("glTF texture % refers to missing image %", texture, source)
+            }
+
+            named[source] = true
+        }
+
+        for texture, index in .document.textures
+        {
+            var image = NoImage
+            for extension, position in ImageExtensionNames
+            {
+                let source = sourceOf(texture.extensions, extension)
+                if source == Missing
+                {
+                    continue
+                }
+
+                try name(ref named, index, source)
+                if image != NoImage or not DecoderRegistry.canRead(extension)
+                {
+                    continue
+                }
+
+                image = source
+                if DecoderRegistry.imageDecoder(extension)
+                {
+                    .imageDecodings[source]  = .Decoder
+                    .imageExtensions[source] = cast(u32, position)
+                }
+            }
+
+            if texture.source != Missing
+            {
+                try name(ref named, index, texture.source)
+                if image == NoImage
+                {
+                    image = texture.source
+                }
+            }
+
+            if image != NoImage
+            {
+                read[image] = true
+            }
+
+            .textureImages.add(image)
+        }
+
+        for index in images where named[index] and not read[index]
+        {
+            .imageDecodings[index] = .Skipped
+        }
     }
 
     mtd importImages()->Array!{Pixel.Image} fail
@@ -325,28 +698,46 @@ impl Parser
 
         for image, index in .document.images
         {
-            var bytes: [..] const u8
+            if .imageDecodings[index] == .Skipped
+            {
+                result.add({})
+                continue
+            }
+
+            var bytes: [..] const u8 = ""
             if not image.uri.isEmpty()
             {
                 bytes = try .loadUri(image.uri, Format.toString("image %", index))
             }
             else if image.bufferView != Missing
             {
-                if image.bufferView >= .document.bufferViews.count
+                if image.bufferView >= .views.count
                 {
                     fail invalidError("glTF image % refers to missing buffer view %", index, image.bufferView)
                 }
 
-                bytes = .bufferViewBytes(image.bufferView)
+                bytes = .views[image.bufferView]
             }
             else
             {
                 fail invalidError("glTF image % has neither a URI nor a buffer view", index)
             }
 
-            var decoded = catch Pixel.Image.decode(bytes, imageOptions) as e
+            var decoded: Pixel.Image
+            if .imageDecodings[index] == .Decoder
             {
-                fail invalidError("glTF image % cannot be decoded: %", index, Errors.message(e))
+                let decoder = unwrap DecoderRegistry.imageDecoder(ImageExtensionNames[.imageExtensions[index]])
+                decoded = catch decoder.decodeImage(bytes, image.mimeType, imageOptions) as e
+                {
+                    fail invalidError("glTF image % cannot be decoded: %", index, Errors.message(e))
+                }
+            }
+            else
+            {
+                decoded = catch Pixel.Image.decode(bytes, imageOptions) as e
+                {
+                    fail invalidError("glTF image % cannot be decoded: %", index, Errors.message(e))
+                }
             }
 
             result.add(#move decoded)
@@ -355,34 +746,49 @@ impl Parser
         return result
     }
 
-    // Returns the index in `Scene.images` of the image that texture `index` shows, read with
-    // the coordinate set `texCoord`.
-    mtd const textureImage(index, texCoord: u32, user: string)->u32 fail
+    mtd importTextures()->Array!{Texture} fail
     {
-        if index == Missing
+        var result: #returntype
+        for entry, index in .document.textures
         {
-            return NoTexture
+            if entry.sampler != Missing and entry.sampler >= .document.samplers.count
+            {
+                fail invalidError("glTF texture % refers to missing sampler %", index, entry.sampler)
+            }
+
+            result.add(Texture{name: entry.name, image: .textureImages[index], sampler: entry.sampler})
         }
 
-        if index >= .document.textures.count
+        return result
+    }
+
+    // Returns the scene reference of `info`, read by `user`, and records its coordinate set.
+    mtd textureRef(info: TextureInfo, user: string, texCoordSets: *u32)->TextureRef fail
+    {
+        var result: #returntype
+        if info.index == Missing
         {
-            fail invalidError("glTF % refers to missing texture %", user, index)
+            return result
         }
 
-        // A texture whose image comes from an extension, or that reads another coordinate set
-        // than the one imported, is left out.
-        let source = .document.textures[index].source
-        if source == Missing or texCoord != 0
+        if info.index >= .document.textures.count
         {
-            return NoTexture
+            fail invalidError("glTF % refers to missing texture %", user, info.index)
         }
 
-        if source >= .document.images.count
+        let transform = ref info.extensions.KHR_texture_transform
+        result.texture  = info.index
+        result.texCoord = transform.texCoord != Missing ? transform.texCoord : info.texCoord
+        if result.texCoord >= MaxTexCoordSets
         {
-            fail invalidError("glTF texture % refers to missing image %", index, source)
+            fail unsupportedError("glTF % reads texture coordinate set %, beyond the % sets imported", user, result.texCoord, MaxTexCoordSets)
         }
 
-        return source
+        result.transform.offset   = try vector2(transform.offset, {0, 0}, user, "texture offset")
+        result.transform.scale    = try vector2(transform.scale, {1, 1}, user, "texture scale")
+        result.transform.rotation = Angle.fromRadians(transform.rotation)
+        deref texCoordSets |= 1 << result.texCoord
+        return result
     }
 
     mtd importMaterials()->Array!{Material} fail
@@ -390,45 +796,175 @@ impl Parser
         var result: #returntype
         for material, index in .document.materials
         {
-            let pbr                  = ref material.pbrMetallicRoughness
-            let baseColorMap         = ref pbr.baseColorTexture
-            let metallicRoughnessMap = ref pbr.metallicRoughnessTexture
-            let normalMap            = ref material.normalTexture
-            let occlusionMap         = ref material.occlusionTexture
-            let emissiveMap          = ref material.emissiveTexture
-            let user                 = Format.toString("material %", index)
+            let user       = Format.toString("material %", index)
+            let pbr        = ref material.pbrMetallicRoughness
+            let extensions = ref material.extensions
+            var sets: u32
             with var imported: Material
             {
-                .name                     = material.name
-                .metallic                 = pbr.metallicFactor
-                .roughness                = pbr.roughnessFactor
-                .normalScale              = normalMap.scale
-                .occlusionStrength        = occlusionMap.strength
-                .doubleSided              = material.doubleSided
-                .baseColorTexture         = try me.textureImage(baseColorMap.index, baseColorMap.texCoord, user)
-                .metallicRoughnessTexture = try me.textureImage(metallicRoughnessMap.index, metallicRoughnessMap.texCoord, user)
-                .normalTexture            = try me.textureImage(normalMap.index, normalMap.texCoord, user)
-                .occlusionTexture         = try me.textureImage(occlusionMap.index, occlusionMap.texCoord, user)
-                .emissiveTexture          = try me.textureImage(emissiveMap.index, emissiveMap.texCoord, user)
+                .name              = material.name
+                .metallic          = pbr.metallicFactor
+                .roughness         = pbr.roughnessFactor
+                .normalScale       = material.normalTexture.scale
+                .occlusionStrength = material.occlusionTexture.strength
+                .alphaCutoff       = material.alphaCutoff
+                .doubleSided       = material.doubleSided
+                .baseColor         = try vector4(pbr.baseColorFactor, {1, 1, 1, 1}, user, "base color factor")
+                .emissive          = try vector3(material.emissiveFactor, {0, 0, 0}, user, "emissive factor")
+                .setTexture(.BaseColor, try me.textureRef(pbr.baseColorTexture, user, ref sets))
+                .setTexture(.MetallicRoughness, try me.textureRef(pbr.metallicRoughnessTexture, user, ref sets))
+                .setTexture(.Normal, try me.textureRef(material.normalTexture, user, ref sets))
+                .setTexture(.Occlusion, try me.textureRef(material.occlusionTexture, user, ref sets))
+                .setTexture(.Emissive, try me.textureRef(material.emissiveTexture, user, ref sets))
             }
 
-            let baseColor = pbr.baseColorFactor
-            switch baseColor.count
+            switch material.alphaMode.toString()
             {
-            case 0:  break
-            case 4:  imported.baseColor = {baseColor[0], baseColor[1], baseColor[2], baseColor[3]}
-            default: fail invalidError("glTF material % base color factor needs 4 numbers", index)
+            case "", "OPAQUE": break
+            case "MASK":       imported.alphaMode = .Mask
+            case "BLEND":      imported.alphaMode = .Blend
+            default:           fail invalidError("glTF material % has the unknown alpha mode \"%\"", index, material.alphaMode)
             }
 
-            let emissive = material.emissiveFactor
-            switch emissive.count
-            {
-            case 0:  break
-            case 3:  imported.emissive = {emissive[0], emissive[1], emissive[2]}
-            default: fail invalidError("glTF material % emissive factor needs 3 numbers", index)
-            }
+            // Every extension's defaults leave the core look unchanged, so an absent extension
+            // reads as one with its defaults.
+            imported.unlit            = extensions.KHR_materials_unlit.present
+            imported.emissiveStrength = extensions.KHR_materials_emissive_strength.emissiveStrength
+            imported.ior              = extensions.KHR_materials_ior.ior
 
+            let specular = ref extensions.KHR_materials_specular
+            imported.specular.factor = specular.specularFactor
+            imported.specular.color  = try vector3(specular.specularColorFactor, {1, 1, 1}, user, "specular color factor")
+            imported.setTexture(.Specular, try .textureRef(specular.specularTexture, user, ref sets))
+            imported.setTexture(.SpecularColor, try .textureRef(specular.specularColorTexture, user, ref sets))
+
+            let clearcoat = ref extensions.KHR_materials_clearcoat
+            imported.clearcoat.factor      = clearcoat.clearcoatFactor
+            imported.clearcoat.roughness   = clearcoat.clearcoatRoughnessFactor
+            imported.clearcoat.normalScale = clearcoat.clearcoatNormalTexture.scale
+            imported.setTexture(.Clearcoat, try .textureRef(clearcoat.clearcoatTexture, user, ref sets))
+            imported.setTexture(.ClearcoatRoughness, try .textureRef(clearcoat.clearcoatRoughnessTexture, user, ref sets))
+            imported.setTexture(.ClearcoatNormal, try .textureRef(clearcoat.clearcoatNormalTexture, user, ref sets))
+
+            let sheen = ref extensions.KHR_materials_sheen
+            imported.sheen.color     = try vector3(sheen.sheenColorFactor, {0, 0, 0}, user, "sheen color factor")
+            imported.sheen.roughness = sheen.sheenRoughnessFactor
+            imported.setTexture(.SheenColor, try .textureRef(sheen.sheenColorTexture, user, ref sets))
+            imported.setTexture(.SheenRoughness, try .textureRef(sheen.sheenRoughnessTexture, user, ref sets))
+
+            let transmission = ref extensions.KHR_materials_transmission
+            imported.transmission = transmission.transmissionFactor
+            imported.setTexture(.Transmission, try .textureRef(transmission.transmissionTexture, user, ref sets))
+
+            let volume = ref extensions.KHR_materials_volume
+            imported.volume.thickness           = volume.thicknessFactor
+            imported.volume.attenuationDistance = volume.attenuationDistance
+            imported.volume.attenuationColor    = try vector3(volume.attenuationColor, {1, 1, 1}, user, "attenuation color")
+            imported.setTexture(.Thickness, try .textureRef(volume.thicknessTexture, user, ref sets))
+
+            let iridescence = ref extensions.KHR_materials_iridescence
+            imported.iridescence.factor           = iridescence.iridescenceFactor
+            imported.iridescence.ior              = iridescence.iridescenceIor
+            imported.iridescence.thicknessMinimum = iridescence.iridescenceThicknessMinimum
+            imported.iridescence.thicknessMaximum = iridescence.iridescenceThicknessMaximum
+            imported.setTexture(.Iridescence, try .textureRef(iridescence.iridescenceTexture, user, ref sets))
+            imported.setTexture(.IridescenceThickness, try .textureRef(iridescence.iridescenceThicknessTexture, user, ref sets))
+
+            let anisotropy = ref extensions.KHR_materials_anisotropy
+            imported.anisotropy.strength = anisotropy.anisotropyStrength
+            imported.anisotropy.rotation = Angle.fromRadians(anisotropy.anisotropyRotation)
+            imported.setTexture(.Anisotropy, try .textureRef(anisotropy.anisotropyTexture, user, ref sets))
+
+            imported.dispersion = extensions.KHR_materials_dispersion.dispersion
+
+            let diffuse = ref extensions.KHR_materials_diffuse_transmission
+            imported.diffuseTransmission.factor = diffuse.diffuseTransmissionFactor
+            imported.diffuseTransmission.color  = try vector3(diffuse.diffuseTransmissionColorFactor, {1, 1, 1}, user, "diffuse transmission color factor")
+            imported.setTexture(.DiffuseTransmission, try .textureRef(diffuse.diffuseTransmissionTexture, user, ref sets))
+            imported.setTexture(.DiffuseTransmissionColor, try .textureRef(diffuse.diffuseTransmissionColorTexture, user, ref sets))
+
+            .materialTexCoords.add(sets)
             result.add(#move imported)
+        }
+
+        return result
+    }
+
+    mtd const importLights()->Array!{Light} fail
+    {
+        var result: #returntype
+        for entry, index in .document.extensions.KHR_lights_punctual.lights
+        {
+            let user = Format.toString("light %", index)
+            with var light: Light
+            {
+                .name           = entry.name
+                .color          = try vector3(entry.color, {1, 1, 1}, user, "color")
+                .intensity      = entry.intensity
+                .range          = entry.range
+                .innerConeAngle = Angle.fromRadians(entry.spot.innerConeAngle)
+                .outerConeAngle = Angle.fromRadians(entry.spot.outerConeAngle)
+            }
+
+            switch entry.kind.toString()
+            {
+            case "directional": light.kind = .Directional
+            case "point":       light.kind = .Point
+            case "spot":        light.kind = .Spot
+            default:            fail invalidError("glTF light % has the unknown type \"%\"", index, entry.kind)
+            }
+
+            if entry.range < 0 or entry.intensity < 0
+            {
+                fail invalidError("glTF light % has a negative range or intensity", index)
+            }
+
+            result.add(#move light)
+        }
+
+        return result
+    }
+
+    mtd const importCameras()->Array!{Camera} fail
+    {
+        var result: #returntype
+        for entry, index in .document.cameras
+        {
+            var camera: Camera
+            camera.name = entry.name
+            switch entry.kind.toString()
+            {
+            case "perspective":
+                let perspective = ref entry.perspective
+                if perspective.yfov <= 0 or perspective.yfov >= Math.ConstF32.Pi or perspective.znear <= 0 or
+                   (perspective.zfar != 0 and perspective.zfar <= perspective.znear) or perspective.aspectRatio < 0
+                {
+                    fail invalidError("glTF camera % has an invalid perspective projection", index)
+                }
+
+                camera.verticalFov = Angle.fromRadians(perspective.yfov)
+                camera.aspect      = perspective.aspectRatio
+                camera.nearPlane   = perspective.znear
+                camera.farPlane    = perspective.zfar
+
+            case "orthographic":
+                let orthographic = ref entry.orthographic
+                if orthographic.xmag == 0 or orthographic.ymag == 0 or orthographic.znear < 0 or orthographic.zfar <= orthographic.znear
+                {
+                    fail invalidError("glTF camera % has an invalid orthographic projection", index)
+                }
+
+                camera.kind      = .Orthographic
+                camera.xMagnify  = orthographic.xmag
+                camera.yMagnify  = orthographic.ymag
+                camera.nearPlane = orthographic.znear
+                camera.farPlane  = orthographic.zfar
+
+            default:
+                fail invalidError("glTF camera % has the unknown type \"%\"", index, entry.kind)
+            }
+
+            result.add(#move camera)
         }
 
         return result
@@ -457,6 +993,101 @@ impl Parser
         return result
     }
 
+    // Decodes a compressed primitive with its registered decoder, and makes its accessors read
+    // the decoded arrays. Returns false when no decoder is registered: the accessors' own data,
+    // if any, is then read.
+    mtd decompressPrimitive(primitive: PrimitiveEntry, user: string)->bool fail
+    {
+        let compressed = ref primitive.extensions.KHR_draco_mesh_compression
+        if compressed.bufferView == Missing
+        {
+            return false
+        }
+
+        let decoder = DecoderRegistry.primitiveDecoder("KHR_draco_mesh_compression")
+        if not decoder
+        {
+            return false
+        }
+
+        if compressed.bufferView >= .views.count
+        {
+            fail invalidError("glTF % refers to missing buffer view %", user, compressed.bufferView)
+        }
+
+        // Pair each compressed attribute identifier with the accessor it fills.
+        var requests:  Array!{AttributeRequest}
+        var accessors: Array!{u32}
+        let semantics: [8] {id: u32, accessor: u32} = [
+            {compressed.attributes.position, primitive.attributes.position},
+            {compressed.attributes.normal, primitive.attributes.normal},
+            {compressed.attributes.tangent, primitive.attributes.tangent},
+            {compressed.attributes.texCoord0, primitive.attributes.texCoord0},
+            {compressed.attributes.texCoord1, primitive.attributes.texCoord1},
+            {compressed.attributes.texCoord2, primitive.attributes.texCoord2},
+            {compressed.attributes.texCoord3, primitive.attributes.texCoord3},
+            {compressed.attributes.color0, primitive.attributes.color0}]
+        for semantic in semantics where semantic.id != Missing and semantic.accessor != Missing
+        {
+            if semantic.accessor >= .document.accessors.count
+            {
+                fail invalidError("glTF % refers to missing accessor %", user, semantic.accessor)
+            }
+
+            let accessor = ref .document.accessors[semantic.accessor]
+            requests.add({semantic.id, componentCount(accessor.kind), accessor.componentType, accessor.count})
+            accessors.add(semantic.accessor)
+        }
+
+        var decoded = catch decoder.decodePrimitive(.views[compressed.bufferView], requests.toSlice()) as e
+        {
+            fail invalidError("glTF % cannot be decompressed: %", user, Errors.message(e))
+        }
+
+        if decoded.attributes.count != requests.count
+        {
+            fail invalidError("glTF % decompresses to % attributes instead of %", user, decoded.attributes.count, requests.count)
+        }
+
+        for ref bytes, position in decoded.attributes
+        {
+            let request = requests[position]
+            let size    = request.count * request.components * componentSize(request.componentType)
+            if bytes.count != size
+            {
+                fail invalidError("glTF % decompresses accessor % to % bytes instead of %", user, accessors[position], bytes.count, size)
+            }
+
+            try .countDecodedBytes(size)
+            discard .keepAccessor(accessors[position], #move deref bytes)
+        }
+
+        // The indices become an accessor of unsigned 32-bit scalars.
+        if primitive.indices != Missing
+        {
+            if primitive.indices >= .document.accessors.count
+            {
+                fail invalidError("glTF % refers to missing accessor %", user, primitive.indices)
+            }
+
+            let accessor = ref .document.accessors[primitive.indices]
+            if decoded.indices.count != accessor.count
+            {
+                fail invalidError("glTF % decompresses to % indices instead of %", user, decoded.indices.count, accessor.count)
+            }
+
+            var bytes: Array!{u8}
+            bytes.resize(decoded.indices.count * 4)
+            Memory.copy(bytes.storage(), decoded.indices.storage(), bytes.count)
+            try .countDecodedBytes(bytes.count)
+            accessor.componentType = ComponentUnsignedInt
+            accessor.kind          = "SCALAR"
+            discard .keepAccessor(primitive.indices, #move bytes)
+        }
+
+        return true
+    }
+
     mtd importPrimitive(primitive: PrimitiveEntry, user: string)->Primitive fail
     {
         var result: #returntype
@@ -473,9 +1104,37 @@ impl Parser
             fail invalidError("glTF % has no POSITION attribute", user)
         }
 
+        discard try .decompressPrimitive(primitive, user)
+
+        // Material variants, and the coordinate sets every material of the primitive reads.
+        var texCoordSets = primitive.material != Missing ? .materialTexCoords[primitive.material] : 0
+        let variantCount = .document.extensions.KHR_materials_variants.variants.count
+        for mapping in primitive.extensions.KHR_materials_variants.mappings
+        {
+            if mapping.material >= .document.materials.count
+            {
+                fail invalidError("glTF % maps a variant to missing material %", user, mapping.material)
+            }
+
+            texCoordSets |= .materialTexCoords[mapping.material]
+            for variant in mapping.variants
+            {
+                if variant >= variantCount
+                {
+                    fail invalidError("glTF % refers to missing material variant %", user, variant)
+                }
+
+                result.variants.add({variant, mapping.material})
+            }
+        }
+
+        // Quantized attributes, under KHR_mesh_quantization, are decoded to floats.
+        let quantizedIntegers = .quantized ? Encoding.Normalized | Encoding.Integer : Encoding.None
+        let quantizedSigned   = .quantized ? Encoding.Snorm8 | Encoding.Snorm16 : Encoding.None
+
         // Vertex attributes.
         let positions = try .accessor(attributes.position, user)
-        if positions.components != 3 or positions.componentType != ComponentFloat
+        if not positions.isShaped(3, .Float | quantizedIntegers)
         {
             fail invalidError("glTF accessor % holds POSITION values that are not float VEC3", attributes.position)
         }
@@ -490,41 +1149,39 @@ impl Parser
         result.positions.reserve(vertexCount)
         for vertex in vertexCount
         {
-            result.positions.add({positions.float(vertex, 0), positions.float(vertex, 1), positions.float(vertex, 2)})
+            result.positions.add(positions.vector3(vertex))
+        }
+
+        // Returns the elements of the attribute `accessor`, checked against the vertex count.
+        func attribute(parser: *Parser, accessor: u32, name, expected: string, components: u32, allowed: Encoding, vertexCount: u64, user: string)->AccessorData fail
+        {
+            let data = try parser.accessor(accessor, user)
+            if not data.isShaped(components, allowed)
+            {
+                fail invalidError("glTF accessor % holds % values that are not %", accessor, name, expected)
+            }
+
+            if data.count != vertexCount
+            {
+                fail invalidError("glTF % has % % values for % positions", user, data.count, name, vertexCount)
+            }
+
+            return data
         }
 
         if attributes.normal != Missing
         {
-            let normals = try .accessor(attributes.normal, user)
-            if normals.components != 3 or normals.componentType != ComponentFloat
-            {
-                fail invalidError("glTF accessor % holds NORMAL values that are not float VEC3", attributes.normal)
-            }
-
-            if normals.count != vertexCount
-            {
-                fail invalidError("glTF % has % normals for % positions", user, normals.count, vertexCount)
-            }
-
+            let normals = try attribute(me, attributes.normal, "NORMAL", "float VEC3", 3, .Float | quantizedSigned, vertexCount, user)
             result.normals.reserve(vertexCount)
             for vertex in vertexCount
             {
-                result.normals.add({normals.float(vertex, 0), normals.float(vertex, 1), normals.float(vertex, 2)})
+                result.normals.add(normals.vector3(vertex))
             }
         }
 
         if attributes.tangent != Missing
         {
-            let tangents = try .accessor(attributes.tangent, user)
-            if tangents.components != 4 or tangents.componentType != ComponentFloat
-            {
-                fail invalidError("glTF accessor % holds TANGENT values that are not float VEC4", attributes.tangent)
-            }
-
-            if tangents.count != vertexCount
-            {
-                fail invalidError("glTF % has % tangents for % positions", user, tangents.count, vertexCount)
-            }
+            let tangents = try attribute(me, attributes.tangent, "TANGENT", "float VEC4", 4, .Float | quantizedSigned, vertexCount, user)
 
             // Only the sign of W matters: a negative W gives -1, any other 1.
             result.tangents.reserve(vertexCount)
@@ -535,26 +1192,46 @@ impl Parser
             }
         }
 
-        if attributes.texCoord0 != Missing
+        // Set 0 is always read when present; other sets only when a material reads them.
+        let texCoordEncodings = Encoding.Float | Encoding.Unorm8 | Encoding.Unorm16 | quantizedIntegers
+        for set in MaxTexCoordSets
         {
-            let texCoords = try .accessor(attributes.texCoord0, user)
-            let isFloat   = texCoords.componentType == ComponentFloat
-            let isUnorm   = texCoords.normalized and
-                            (texCoords.componentType == ComponentUnsignedByte or texCoords.componentType == ComponentUnsignedShort)
-            if texCoords.components != 2 or not (isFloat or isUnorm)
+            let accessor = attributes.texCoord(set)
+            if accessor == Missing or (set != 0 and not (texCoordSets & (1 << set)))
             {
-                fail invalidError("glTF accessor % holds TEXCOORD_0 values that are not float or normalized VEC2", attributes.texCoord0)
+                continue
             }
 
-            if texCoords.count != vertexCount
-            {
-                fail invalidError("glTF % has % texture coordinates for % positions", user, texCoords.count, vertexCount)
-            }
-
-            result.texCoords.reserve(vertexCount)
+            let name      = Format.toString("TEXCOORD_%", set)
+            let texCoords = try attribute(me, accessor, name, "float or normalized VEC2", 2, texCoordEncodings, vertexCount, user)
+            result.texCoordSets.resize(set + 1)
+            let target = ref result.texCoordSets[set]
+            target.reserve(vertexCount)
             for vertex in vertexCount
             {
-                result.texCoords.add({texCoords.float(vertex, 0), texCoords.float(vertex, 1)})
+                target.add(texCoords.vector2(vertex))
+            }
+        }
+
+        if attributes.color0 != Missing
+        {
+            let colorEncodings = Encoding.Float | Encoding.Unorm8 | Encoding.Unorm16
+            let colors         = try .accessor(attributes.color0, user)
+            if not colors.isShaped(3, colorEncodings) and not colors.isShaped(4, colorEncodings)
+            {
+                fail invalidError("glTF accessor % holds COLOR_0 values that are not float or normalized VEC3 or VEC4", attributes.color0)
+            }
+
+            if colors.count != vertexCount
+            {
+                fail invalidError("glTF % has % COLOR_0 values for % positions", user, colors.count, vertexCount)
+            }
+
+            result.colors.reserve(vertexCount)
+            for vertex in vertexCount
+            {
+                let alpha = colors.components == 4 ? colors.float(vertex, 3) : 1
+                result.colors.add({colors.float(vertex, 0), colors.float(vertex, 1), colors.float(vertex, 2), alpha})
             }
         }
 
@@ -632,6 +1309,17 @@ impl Parser
             if node.mesh != Missing and node.mesh >= .document.meshes.count
             {
                 fail invalidError("glTF node % refers to missing mesh %", index, node.mesh)
+            }
+
+            if node.camera != Missing and node.camera >= scene.cameras.count
+            {
+                fail invalidError("glTF node % refers to missing camera %", index, node.camera)
+            }
+
+            let light = node.extensions.KHR_lights_punctual.light
+            if light != Missing and light >= scene.lights.count
+            {
+                fail invalidError("glTF node % refers to missing light %", index, light)
             }
 
             for child in node.children
@@ -763,13 +1451,16 @@ impl Parser
         }
     }
 
-    mtd const importNode(index: u32)->Node fail
+    mtd importNode(index: u32)->Node fail
     {
         let node = ref .document.nodes[index]
         with var result: #returntype
         {
             .name     = node.name
             .mesh     = node.mesh
+            .camera   = node.camera
+            .light    = node.extensions.KHR_lights_punctual.light
+            .visible  = node.extensions.KHR_node_visibility.visible
             .children = node.children
         }
 
@@ -792,27 +1483,134 @@ impl Parser
             fail invalidError("glTF node % matrix needs 16 numbers", index)
         }
 
-        switch node.translation.count
+        let user = Format.toString("node %", index)
+        result.translation = try vector3(node.translation, {0, 0, 0}, user, "translation")
+        result.scale       = try vector3(node.scale, {1, 1, 1}, user, "scale")
+        let rotation = try vector4(node.rotation, {0, 0, 0, 1}, user, "rotation")
+        result.rotation = {rotation.x, rotation.y, rotation.z, rotation.w}
+
+        result.instances = try .importInstances(index, user)
+        return result
+    }
+
+    // Reads the `EXT_mesh_gpu_instancing` placements of node `index`.
+    mtd importInstances(index: u32, user: string)->Array!{Transform3} fail
+    {
+        var result: #returntype
+        let attributes = ref .document.nodes[index].extensions.EXT_mesh_gpu_instancing.attributes
+        if attributes.translation == Missing and attributes.rotation == Missing and attributes.scale == Missing
         {
-        case 0:  break
-        case 3:  result.translation = {node.translation[0], node.translation[1], node.translation[2]}
-        default: fail invalidError("glTF node % translation needs 3 numbers", index)
+            return result
         }
 
-        switch node.rotation.count
+        if .document.nodes[index].mesh == Missing
         {
-        case 0:  break
-        case 4:  result.rotation = {node.rotation[0], node.rotation[1], node.rotation[2], node.rotation[3]}
-        default: fail invalidError("glTF node % rotation needs 4 numbers", index)
+            fail invalidError("glTF % has instances but no mesh", user)
         }
 
-        switch node.scale.count
+        // Instance attributes are float, or integers under KHR_mesh_quantization.
+        let quantizedIntegers = .quantized ? Encoding.Normalized | Encoding.Integer : Encoding.None
+        let rotationEncodings = Encoding.Float | Encoding.Snorm8 | Encoding.Snorm16
+        var count             = Swag.U64.Max
+        func read(parser: *Parser, accessor: u32, name: string, components: u32, allowed: Encoding, count: *u64, user: string)->AccessorData fail
         {
-        case 0:  break
-        case 3:  result.scale = {node.scale[0], node.scale[1], node.scale[2]}
-        default: fail invalidError("glTF node % scale needs 3 numbers", index)
+            if accessor == Missing
+            {
+                return AccessorData{bytes: ""}
+            }
+
+            let result = try parser.accessor(accessor, user)
+            if not result.isShaped(components, allowed)
+            {
+                fail invalidError("glTF accessor % holds instance % values of an invalid type", accessor, name)
+            }
+
+            if deref count != Swag.U64.Max and result.count != deref count
+            {
+                fail invalidError("glTF % has instance attributes of different counts", user)
+            }
+
+            deref count = result.count
+            return result
+        }
+
+        let translations = try read(me, attributes.translation, "TRANSLATION", 3, .Float | quantizedIntegers, ref count, user)
+        let rotations    = try read(me, attributes.rotation, "ROTATION", 4, rotationEncodings, ref count, user)
+        let scales       = try read(me, attributes.scale, "SCALE", 3, .Float | quantizedIntegers, ref count, user)
+
+        .instanceCount += count
+        if .instanceCount > .options.maxInstances
+        {
+            fail limitError("glTF scene exceeds the limit of % instances", .options.maxInstances)
+        }
+
+        result.reserve(count)
+        for instance in count
+        {
+            var placement = Transform3.Identity
+            if attributes.translation != Missing
+            {
+                placement.position = translations.vector3(instance)
+            }
+
+            if attributes.scale != Missing
+            {
+                placement.scale = scales.vector3(instance)
+            }
+
+            if attributes.rotation != Missing
+            {
+                let rotation = rotations.vector4(instance)
+                placement.rotation = {rotation.x, rotation.y, rotation.z, rotation.w}
+            }
+
+            result.add(placement)
         }
 
         return result
+    }
+}
+
+// Returns the image that texture extension `name` gives as a source, or `Missing`.
+private func sourceOf(extensions: TextureExtensions, name: string)->u32
+{
+    switch name
+    {
+    case "KHR_texture_basisu": return extensions.KHR_texture_basisu.source
+    case "EXT_texture_webp":   return extensions.EXT_texture_webp.source
+    case "EXT_texture_avif":   return extensions.EXT_texture_avif.source
+    case "MSFT_texture_dds":   return extensions.MSFT_texture_dds.source
+    default:                   return Missing
+    }
+}
+
+// Read a vector property of `user`: `fallback` when absent, its numbers when it has the arity.
+private func vector2(values: Array!{f32}, fallback: Vector2, user, property: string)->Vector2 fail
+{
+    switch values.count
+    {
+    case 0:  return fallback
+    case 2:  return {values[0], values[1]}
+    default: fail invalidError("glTF % % needs 2 numbers", user, property)
+    }
+}
+
+private func vector3(values: Array!{f32}, fallback: Vector3, user, property: string)->Vector3 fail
+{
+    switch values.count
+    {
+    case 0:  return fallback
+    case 3:  return {values[0], values[1], values[2]}
+    default: fail invalidError("glTF % % needs 3 numbers", user, property)
+    }
+}
+
+private func vector4(values: Array!{f32}, fallback: Vector4, user, property: string)->Vector4 fail
+{
+    switch values.count
+    {
+    case 0:  return fallback
+    case 4:  return {values[0], values[1], values[2], values[3]}
+    default: fail invalidError("glTF % % needs 4 numbers", user, property)
     }
 }

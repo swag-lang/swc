@@ -106,8 +106,8 @@ func materialNamed(scene: Scene, name: string)->u64
     for mesh in scene.meshes where mesh.name == "TopLeftMesh"
     {
         let primitive = ref mesh.primitives[0]
-        Swag.require(primitive.texCoords.count == primitive.positions.count)
-        for uv, index in primitive.texCoords
+        Swag.require(primitive.texCoords().count == primitive.positions.count)
+        for uv, index in primitive.texCoords()
         {
             // The texture's top left quarter: low u on the left, low v at the top.
             let position = primitive.positions[index]
@@ -156,10 +156,10 @@ func materialNamed(scene: Scene, name: string)->u64
     Swag.require(positive != 0 and negative != 0)
 
     let material = ref scene.materials[0]
-    Swag.require(material.baseColorTexture != NoTexture)
-    Swag.require(material.metallicRoughnessTexture != NoTexture)
-    Swag.require(material.normalTexture != NoTexture)
-    Swag.require(material.occlusionTexture != NoTexture)
+    for slot in [TextureSlot.BaseColor, TextureSlot.MetallicRoughness, TextureSlot.Normal, TextureSlot.Occlusion]
+    {
+        Swag.require(scene.imageOf(material.texture(slot)) != NoImage)
+    }
     Swag.require(material.doubleSided)
 }
 
@@ -176,5 +176,155 @@ func materialNamed(scene: Scene, name: string)->u64
     for normal in primitive.normals
     {
         Swag.require(Math.isEqualEpsilon(normal.length(), 1, Tolerance))
+    }
+}
+
+// A clear coat over a normal map whose coordinates are scaled by `KHR_texture_transform`.
+#test
+{
+    let scene = loadKhronos("clear-coat-car-paint")
+    requireCounts(scene, 1, 1, 1, 1, 3072)
+    Swag.require(scene.ignoredExtensions.isEmpty())
+
+    let material = ref scene.materials[0]
+    Swag.require(material.baseColor.isEqualEpsilon({0.7, 0, 0, 1}, Tolerance))
+    Swag.require(Math.isEqualEpsilon(material.clearcoat.factor, 1, Tolerance))
+    Swag.require(Math.isEqualEpsilon(material.clearcoat.roughness, 0, Tolerance))
+    Swag.require(Math.isEqualEpsilon(material.normalScale, 0.2, Tolerance))
+    Swag.require(material.features() == .Clearcoat | .TextureTransform)
+
+    let normal = material.texture(.Normal)
+    Swag.require(normal.texture == 0 and normal.texCoord == 0)
+    Swag.require(normal.transform.scale.isEqualEpsilon({3, 3}, Tolerance))
+    Swag.require(normal.transform.offset.isEqualEpsilon({0, 0}, Tolerance))
+    Swag.require(material.textureMask() == 1 << cast(u32, TextureSlot.Normal))
+
+    let sampler = scene.samplerOf(normal)
+    Swag.require(sampler.minFilter == .Linear and sampler.mipmapFilter == .Linear and sampler.magFilter == .Linear)
+}
+
+// Transmissive volumes of growing thickness and attenuation, one read from a thickness texture.
+#test
+{
+    let scene = loadKhronos("attenuation-test")
+    requireCounts(scene, 23, 18, 18, 3, 292)
+
+    let textured = ref scene.materials[materialNamed(scene, "R3_ThicknessTex_Mat")]
+    Swag.require(Math.isEqualEpsilon(textured.transmission, 1, Tolerance))
+    Swag.require(Math.isEqualEpsilon(textured.volume.thickness, 2, Tolerance))
+    Swag.require(Math.isEqualEpsilon(textured.volume.attenuationDistance, 1, Tolerance))
+    requireVector(textured.volume.attenuationColor, {0.1, 0.5, 0.9})
+    Swag.require(textured.texture(.Thickness).texture == 1)
+    Swag.require(textured.features() == .Transmission | .Volume)
+
+    let far = ref scene.materials[materialNamed(scene, "R5_Attenuation_1.5")]
+    Swag.require(Math.isEqualEpsilon(far.volume.attenuationDistance, 0.6666667, Tolerance))
+
+    let label = ref scene.materials[materialNamed(scene, "LabelMaterial")]
+    Swag.require(label.features() == .None and label.volume.attenuationDistance == Swag.F32.Inf)
+}
+
+// Emissive cubes whose strength goes beyond one.
+#test
+{
+    let scene = loadKhronos("emissive-strength-test")
+    requireCounts(scene, 6, 6, 6, 1, 90)
+    let strengths: [5] {name: string, strength: f32} = [{"Emit1", 1}, {"Emit2", 2}, {"Emit4", 4}, {"Emit8", 8}, {"Emit16", 16}]
+    for entry in strengths
+    {
+        let material = ref scene.materials[materialNamed(scene, entry.name)]
+        Swag.require(material.emissiveStrength == entry.strength)
+        requireVector(material.emissive, {0.1, 0.5, 0.9})
+    }
+}
+
+// Eight point lights placed by nodes, and an unlit label.
+#test
+{
+    let scene = loadKhronos("point-light-intensity-test")
+    requireCounts(scene, 15, 2, 3, 1, 1620)
+    Swag.require(scene.ignoredExtensions.isEmpty())
+    Swag.require(scene.lights.count == 8)
+    for light in scene.lights
+    {
+        Swag.require(light.kind == .Point and light.intensity == 1 and Math.isEqualEpsilon(light.range, 1.125, Tolerance))
+    }
+
+    Swag.require(scene.lights[1].name == "Light Red")
+    requireVector(scene.lights[1].color, {1, 0, 0})
+    requireVector(scene.lights[4].color, {0.5, 0.5, 0.5})
+
+    var placed = 0
+    for node in scene.nodes where node.light != NoLight
+    {
+        placed += 1
+        if node.name == "Light 1 - Red"
+        {
+            Swag.require(node.light == 1)
+        }
+    }
+
+    Swag.require(placed == 8)
+    Swag.require(scene.materials[materialNamed(scene, "Label Mat")].unlit)
+    Swag.require(scene.materials[materialNamed(scene, "Label Mat")].features() == .Unlit)
+    Swag.require(not scene.materials[materialNamed(scene, "Frame Material")].unlit)
+}
+
+// Spot lights under hidden nodes: a hidden node hides its descendants, and an extension the
+// importer does not read is listed.
+#test
+{
+    let scene = loadKhronos("light-visibility")
+    requireCounts(scene, 7, 1, 0, 0, 2)
+    Swag.require(scene.ignoredExtensions.count == 1 and scene.ignoredExtensions[0] == "KHR_animation_pointer")
+
+    Swag.require(scene.lights.count == 3)
+    let blue = scene.lights[2]
+    Swag.require(blue.kind == .Spot and blue.intensity == 6 and blue.range == 5)
+    requireVector(blue.color, {0, 0.125, 1})
+    Swag.require(Math.isEqualEpsilon(blue.innerConeAngle.radians, 0.65, Tolerance))
+    Swag.require(Math.isEqualEpsilon(blue.outerConeAngle.radians, 0.8, Tolerance))
+
+    let reached = scene.reachedNodes()
+    for node, index in scene.nodes
+    {
+        let hidden = node.name == "InvisibleLight" or Utf8.endsWith(node.name, "OfInvisibleShouldBeInvisible")
+        Swag.require(reached[index] == not hidden)
+        Swag.require(node.visible == (node.name != "InvisibleLight"))
+    }
+}
+
+// One cube drawn 125 times by `EXT_mesh_gpu_instancing`.
+#test
+{
+    let scene = loadKhronos("simple-instancing")
+    requireCounts(scene, 1, 1, 0, 0, 1500)
+    requireBounds(scene, {-1.6666671, -1.6666671, -1.6666671}, {12.7317074, 12.7317074, 12.7317074})
+
+    let instances = ref scene.nodes[0].instances
+    Swag.require(instances.count == 125 and scene.nodes[0].placementCount() == 125)
+    requireVector(instances[1].position, {0, 0, 2.5})
+    requireVector(instances[1].scale, {1, 1, 1.25})
+    Swag.require(Math.isEqualEpsilon(instances[1].rotation.z, 0.0496667, Tolerance))
+    Swag.require(Math.isEqualEpsilon(instances[1].rotation.w, 0.9987658, Tolerance))
+}
+
+// A mesh tinted by vertex colors next to a label without them.
+#test
+{
+    let scene = loadKhronos("vertex-color-test")
+    requireCounts(scene, 2, 2, 2, 2, 36)
+    for mesh in scene.meshes
+    {
+        let primitive = ref mesh.primitives[0]
+        if mesh.name == "VertexColorTestMesh"
+        {
+            Swag.require(primitive.colors.count == 48)
+            Swag.require(primitive.colors[0].isEqualEpsilon({0.5019608, 0.5019608, 0.5019608, 1}, Tolerance))
+        }
+        else
+        {
+            Swag.require(primitive.colors.isEmpty())
+        }
     }
 }

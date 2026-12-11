@@ -65,6 +65,7 @@ public struct ImportOptions
         maxVertices:    u64 = 64 * 1024 * 1024      // Vertices over all primitives.
         maxIndices:     u64 = 192 * 1024 * 1024     // Triangle indices over all primitives.
         maxNodes:       u64 = 16384     // Nodes in the hierarchy.
+        maxInstances:   u64 = 16 * 1024 * 1024      // Mesh instances over all instanced nodes.
         maxImagePixels: u64 = 128 * 1024 * 1024     // Pixels in one decoded texture image.
         maxImageBytes:  u64 = 512 * 1024 * 1024     // Bytes in one decoded texture image.
     }

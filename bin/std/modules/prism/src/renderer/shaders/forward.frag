@@ -8,15 +8,20 @@ layout(std140) uniform Frame
     vec4 lightColor;
     vec4 skyColor;
     vec4 groundColor;
+    vec4 exposure;      // Exposure scale in X, applied before the color is stored.
+};
+
+layout(std140) uniform Material
+{
+    vec4 baseColor;
+    vec4 emissive;
+    vec4 surface;     // Metallic, roughness, normal scale, occlusion strength.
 };
 
 layout(std140) uniform Draw
 {
     mat4 model;
     mat4 normalMatrix;
-    vec4 baseColor;
-    vec4 emissive;
-    vec4 surface;     // Metallic, roughness, normal scale, occlusion strength.
 };
 
 // Color maps are sRGB textures, decoded when sampled; the others hold linear data.
@@ -85,7 +90,7 @@ void main()
     color += ambient * ((1.0 - metallic) * albedo.rgb + f0) * occlusion;
     color += emissive.rgb * texture(emissiveMap, texCoord).rgb;
 
-    // Tone map, then encode for display: targets store sRGB values.
-    color    = color / (1.0 + color);
-    fragment = vec4(pow(color, vec3(1.0 / 2.2)), 1.0);
+    // The target holds linear, pre-exposed radiance; alpha marks the covered samples, which the
+    // output pass composites over the background.
+    fragment = vec4(color * exposure.x, 1.0);
 }

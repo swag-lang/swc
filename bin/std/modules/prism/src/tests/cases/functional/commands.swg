@@ -49,32 +49,37 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     let gpu: Prism.IDevice = device
     var renderer = expect Prism.Renderer.create(gpu)
     expect renderer.upload(scene)
+    var world: Prism.RenderWorld
+    world.extract(scene)
 
     var camera: Prism.OrbitCamera
     camera.fit(scene.bounds())
     let target = expect gpu.createTarget({width: 32, height: 24})
-    expect renderer.render(scene, camera, target, 32 / 24.0, background)
+    expect renderer.render(ref world, camera, target, background)
     Swag.require(device.commands[0].target.id == target.id)
     gpu.destroyTarget(target)
 }
 
-// A scene records one pass that clears to the background, sets the frame uniforms once, and
-// draws each placed primitive after binding everything it reads.
+// A scene records a forward pass into an HDR target, which sets the frame uniforms once and draws
+// each placed primitive after binding everything it reads, then an output pass that clears the
+// target to the background and maps the HDR target into it.
 #test
 {
     var device: RecordingDevice
     let scene = twoCubes()
     renderOnce(ref device, ref scene, {0.1, 0.2, 0.3, 1})
-    Swag.require(device.submissions == 1)
-    Swag.require(device.cullModes.count == 4)
-    for pipeline in device.pipelines
-    {
-        Swag.require(pipeline.frontFace == .CounterClockwise or pipeline.frontFace == .Clockwise)
-    }
+    Swag.require(device.submissions.count == 2)
+    Swag.require(device.cullModes.count == 5)
 
-    let commands = device.commands
+    let output = device.submissions[1].commands
+    Swag.require(output[0].kind == .BeginPass and output[0].clearColor.z == 0.3)
+    Swag.require(output[3].kind == .SetTargetTexture and output[3].target.id == device.submissions[0].commands[0].target.id)
+    Swag.require(output[4].kind == .Draw and output[4].count == 3)
+
+    let commands = device.submissions[0].commands
     Swag.require(commands.count > 2)
-    Swag.require(commands[0].kind == .BeginPass and commands[0].clearColor.z == 0.3)
+    Swag.require(commands[0].kind == .BeginPass and commands[0].clearColor.w == 0)
+    Swag.require(device.targetDescs[commands[0].target.id - 1].format == .Rgba16Float)
     Swag.require(commands[commands.count - 1].kind == .EndPass)
 
     var pipeline:      u32
@@ -129,15 +134,15 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     Swag.require(device.kinds.count > 0 and device.liveCount() == 0)
 }
 
-// An empty scene still records a pass that clears the target, and draws nothing.
+// An empty scene still clears the target to the background, and draws no primitive.
 #test
 {
     var device: RecordingDevice
     var scene:  Prism.Scene
     renderOnce(ref device, ref scene, {1, 1, 1, 1})
-    let commands = device.commands
-    Swag.require(commands[0].kind == .BeginPass and commands[commands.count - 1].kind == .EndPass)
-    for command in commands
+    let output = device.commands
+    Swag.require(output[0].kind == .BeginPass and output[0].clearColor.x == 1)
+    for command in device.submissions[0].commands
     {
         Swag.require(command.kind != .Draw and command.kind != .DrawIndexed)
     }

@@ -61,9 +61,19 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   reproduced it, so the race looks internal to sema of a generic method instantiated from an
   imported API that several modules share. A warm Swag Capture build hit the same `Array.opSet`
   diagnostic with `T = FileInfo`; a forced dependency rebuild and the following warm build passed.
-- Next: compare eligible retained dependency artifacts against a forced rebuild. The DevMode
-  `Sema::waitIdentifier` check names a body that waits on its own parameter. Preserve that report
-  and the import state on recurrence, then replay with controlled scheduler seeds.
+  On Linux, with Release and DevMode compilers, about 60 incremental Swag Capture and `gui`
+  rebuilds (editing `gui` and application sources and tests, retained `core`, 4 to 32 workers)
+  and 95 cycles of a reduced
+  three-module workspace (a library `Vec!{T}.opSet(arr: [..] const T) where ...` with the
+  aliasing self-call, a middle module storing `catch enumerate() orelse {}`, an application
+  test, editing each level) never reproduced it. Editing a `std` test source does not rebuild
+  that dependency, so the dependent compile is the only one that changes.
+- Next: the lookup fails only when the body walk lacks the parameter scope. Check whether any
+  second walk of a cloned impl block or method body (a cached generic run keyed by task
+  context, a paused walk resumed elsewhere) can re-enter the declaration without registering
+  its parameters. The DevMode `Sema::waitIdentifier` check names a body that waits on its own
+  parameter; preserve that report and the import state on recurrence, then replay with
+  controlled scheduler seeds.
 - Done when: the ordering is proved safe by construction or the race is reproduced and fixed
   with a regression case in the `workspace` suite covering retained and rebuilt dependencies.
 - Related: compiler.frontend.001, compiler.build.119.

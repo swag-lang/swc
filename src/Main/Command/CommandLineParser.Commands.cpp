@@ -261,7 +261,7 @@ void CommandLineParser::registerCommands()
         "Show the resolved command, environment, toolchain, and native artifact configuration, then exit");
     add(HelpOptionGroup::Development, "sema test build run smoke", "--optimizer-stats", nullptr,
         &cmdLine_->optimizerStats,
-        "Report per-pass time, analysis work, and observed optimizer budgets when compilation ends; bypass native function reuse");
+        "Report per-pass time, analysis work, and observed optimizer budgets when compilation ends, bypassing reuse of workspace artifacts and native functions");
     add(HelpOptionGroup::Development, "sema test build run smoke", "--guard-report", nullptr,
         &cmdLine_->guardReport,
         "Report, by safety class, the runtime guards that no compile-time proof removed from generated code when compilation ends; a configuration that emits no guards reports none; bypass native function reuse");

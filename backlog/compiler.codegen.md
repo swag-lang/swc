@@ -346,6 +346,12 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   the index is masked or dominated by an unsigned range check. The isolated native leaf is
   about twice as fast as the store-and-reload path. The Core control is neutral. Escaped
   storage and indexes without a range proof keep the memory path.
+- Evidence: a shared dynamic qword selector takes 123% and 142% of the indexed memory
+  time in the two- and four-word AES key-wrap controls. In DTS, selecting from a published
+  DCT pair in XMM takes 98–100% of the indexed scalar time over nine measurement pairs.
+  The 16 native DTS tests execute 521,984 scalar history conversions. Folding each load
+  into its conversion saves at most 0.38% of their instructions and reaches timing parity
+  in the isolated control.
 - Next: look for a measured consumer of the update and for profitable reads and writes at
   other widths. An AV1 palette experiment selects adjacent word thresholds with one XMM
   shuffle and removes 45,612 vector stack operations. With the selector folded into the

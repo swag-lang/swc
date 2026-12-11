@@ -939,7 +939,8 @@ public impl ImageReader
     // BC4U/ATI1 and BC5U/ATI2, and DXGI 71/72 (BC1), 74/75 (BC2), 77/78 (BC3), 80 (BC4),
     // 83 (BC5), and 98/99 (BC7) are exposed; 72, 75, 78, and 99 are sRGB variants. KTX2 exposes
     // BC1 through BC5 and BC7 levels, including Zstandard/ZLIB supercompression and available sRGB
-    // variants, and transcodes BasisLZ (ETC1S) images to BC7. Other formats, unsupported KTX2 supercompression, or ordinary image containers
+    // variants, and transcodes BasisLZ (ETC1S) images to BC7 and UASTC images to the block format
+    // [[Pixel.DecodeOptions.transcodeTarget]] selects. Other formats, unsupported KTX2 supercompression, or ordinary image containers
     // fail with [[Core.Errors.UnsupportedFormatError]].
     // KTX2 BC1 RGB/RGBA variants and DDS DXT1 alpha declarations are retained, along with alpha
     // association metadata. The payload allocation is checked against [[Pixel.DecodeOptions.maxRetainedBytes]].

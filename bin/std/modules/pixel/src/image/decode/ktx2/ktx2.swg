@@ -270,6 +270,11 @@ impl Decoder
         // Its compressed form is a BC7 transcode.
         if compression == 1
         {
+            if compressedTarget and options.transcodeTarget != .BC7
+            {
+                fail UnsupportedFormatError{"KTX2 BasisLZ textures transcode only to BC7"}
+            }
+
             let result = try Basisu.decodeKtx2(buffer, options, levelIndex, imageIndex, sourceTopDown, compressedTarget, compressedFrame)
             if compressedTarget and compressedReady
             {
@@ -386,15 +391,33 @@ impl Decoder
 
         if compressedTarget and compressedReady and compressedFrame
         {
-            // UASTC transcodes to BC7, each mode to the BC7 mode that keeps its weights.
+            // UASTC transcodes to the block format the options select: to BC7, each mode to the
+            // BC7 mode that keeps its weights; to ASTC, keeping its decoding exactly; to ETC2, by
+            // its ETC hints.
             if blocks == .UASTC
             {
                 let imageOffset = imageIndex * oneImageLength
-                let transcoded  = try Uastc.transcodeBlocksBc7(level[imageOffset until imageOffset + oneImageLength], oneImageLength / Uastc.BlockBytes)
+                let source      = level[imageOffset until imageOffset + oneImageLength]
+                let count       = oneImageLength / Uastc.BlockBytes
                 let isSrgb      = buffer[cast(u64, dfdOffset) + 4 + 10] == 2
                 let channels    = buffer[cast(u64, dfdOffset) + 4 + 24 + 3] & 0x0F
                 let hasAlpha    = channels == UastcChannelsRgba or channels == UastcChannelsRrrg or channels == UastcChannelsRg
-                try (deref compressedTarget).initialize(.BC7, deref compressedFrame, isSrgb, hasAlpha, alphaMode, sourceTopDown, transcoded.toSlice())
+                var transcoded: Array!{u8}
+                var format:     CompressedTextureFormat
+                switch options.transcodeTarget
+                {
+                case .BC7:
+                    transcoded = try Uastc.transcodeBlocksBc7(source, count)
+                    format     = .BC7
+                case .ASTC4x4:
+                    transcoded = try Uastc.transcodeBlocksAstc(source, count)
+                    format     = .ASTC4x4
+                case .ETC2:
+                    transcoded = try Uastc.transcodeBlocksEtc2(source, count, hasAlpha)
+                    format     = hasAlpha ? .ETC2RGBA : .ETC2RGB
+                }
+
+                try (deref compressedTarget).initialize(format, deref compressedFrame, isSrgb, hasAlpha, alphaMode, sourceTopDown, transcoded.toSlice())
                 deref compressedReady = true
             }
             else if canExtractBlocks

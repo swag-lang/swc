@@ -11,8 +11,9 @@ Reading and inspecting Excel workbooks in XLSX format.
 - Evidence: D4:D6 show their saved amounts at the authored width after Scope resolves Calibri to
   Carlito. Calc places the currency symbol at the accounting offset. Scope keeps it beside the
   amount. [Microsoft course workbook](https://github.com/microsoft/Data-Science-For-Beginners/blob/d3470eec12ded1616a7c662ec3825fc7818813f1/2-Working-With-Data/06-non-relational/CocaColaCo.xlsx).
-- Evidence: Scope preserves the Info sheet’s bitmap logo and black area, but clips the top and
-  bottom lines of wrapped italic cell B9 at its saved 37-point height. Calc shows the full text.
+- Evidence: the Info sheet’s italic B9 fits in two complete lines at its saved 37-point height
+  after Scope resolves Calibri to Carlito. Scope wraps before `visualization`; Calc wraps before
+  `pages`. The bitmap logo and black area remain visible in both readers.
   [Microsoft Power BI workbook, obviEnce ©](https://github.com/microsoft/powerbi-desktop-samples/blob/5b70f4219e748558394ecec59ba08c8fdd05e964/powerbi-service-samples/IT%20Spend%20Analysis%20Sample-no-PV.xlsx).
 - Next: preserve the fill and spacing tokens in accounting formats. Verify Normal-font width
   conversion and wrapped line metrics at saved widths and heights. Check more workbook locales,

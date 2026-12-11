@@ -82,6 +82,7 @@ struct HtmlValuePool
     strings:              Array!{String}
     gridTracks:           Array!{HtmlGridTrack}
     gridTemplates:        Array!{HtmlGridTemplate}
+    boxShadows:           Array!{HtmlBoxShadow}
     hoverVisibility:      Array!{HtmlHoverVisibility}
     hoverVisibilityRules: Array!{HtmlHoverVisibilityRule}
 }
@@ -94,6 +95,7 @@ impl HtmlValuePool
         .strings.clear()
         .gridTracks.clear()
         .gridTemplates.clear()
+        .boxShadows.clear()
         .hoverVisibility.clear()
         .hoverVisibilityRules.clear()
     }

@@ -46,11 +46,12 @@ are separate product capabilities.
 
 ### app.scope.viewers.002 — Paginate additional Scope formats
 
-- Evidence: the common Print command paginates PDF, source text and hexadecimal documents. Office,
-  Markdown, and HTML still submit a raster of their visible viewport. Scrolling changes what is
-  printed, and a page range cannot reach offscreen content.
-- Next: use the application-defined page source to paginate those viewers with their own
-  layout rules and offer their page ranges in the shared dialog.
+- Evidence: Print paginates PDF, source text and hexadecimal documents. An active XLSX or ODS
+  worksheet can print its visible saved values in labelled grid bands using the shared page ranges.
+  Workbook-authored print settings remain in app.scope.xlsx.028. Other Office, Markdown and HTML
+  still submit a raster of their visible viewport.
+- Next: use the application-defined page source for the remaining viewers and offer page ranges
+  with their own layout rules.
 - Done when: each of those viewers can preview and print a range spanning content beyond
   its current position, with the applicable actual-size and fit-to-page choices.
 - Related: std.gui.030, platform.portability.086

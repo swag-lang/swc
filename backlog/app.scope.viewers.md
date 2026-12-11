@@ -146,7 +146,10 @@ are separate product capabilities.
   selection, arrow navigation, copy and revision changes across font faces. The image surface
   exposes its file name, dimensions, current page or frame number and the available Lens actions.
   Shift plus the arrow keys pans the picture. Native tests cover zoom, panning, rotation and
-  page navigation.
+  page navigation. The MIDI piano roll exposes its note grid through the same semantic source in
+  the Par hauteur mode, with accessible note names and track, pitch, onset, duration and velocity.
+  Keyboard navigation selects notes and updates the focused note; a release test samples the
+  rendered selected note where two notes overlap.
 - Next: expose the semantic models through the platform bridge in platform.portability.048.
   Add models and keyboard fixtures for waveforms, piano rolls and video overlays.
 - Done when: each viewer has an accessibility fixture, all actions are keyboard reachable,

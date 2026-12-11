@@ -69,6 +69,7 @@ struct RollView
     lanes:          Array!{RollLane}
     laneOfTrack:    Array!{u32}     // Index in `lanes` of each track, or `Swag.U32.Max` for a track with no notes.
     selectedTrack:  u32      = Swag.U32.Max
+    selectedNote:   u64      = Swag.U64.Max
     zoom:           f32      = 1
     pitchZoom:      f32      = 1
     keyboardWidth:  f32      = KeyboardWidth
@@ -263,6 +264,7 @@ impl RollView
     mtd setMode(mode: RollMode)
     {
         .mode = mode
+        .selectedNote = Swag.U64.Max
         .refreshLayout()
         .scroll.setScrollPos(0, 0)
     }
@@ -413,6 +415,11 @@ impl RollView
     mtd setTrack(index: u32)
     {
         .selectedTrack = index
+        if .selectedNote < .document.notes.count and not .noteOnTrack(ref .document.notes[.selectedNote])
+        {
+            .selectedNote = Swag.U64.Max
+        }
+
         .refreshLayout()
     }
 
@@ -830,27 +837,35 @@ impl RollView
         for index in .firstNoteReaching(plotLeft, leftEdge, height) until .document.notes.count
         {
             let note = ref .document.notes[index]
-            if .selectedTrack != Swag.U32.Max and note.track != .selectedTrack
+            if not .noteOnTrack(note)
             {
                 continue
             }
 
-            let x = plotLeft + cast(f32, note.startTick) * .pixelsPerTick
-            if x > .scrollPos.x + .clientRect().width
+            let bounds = .noteBounds(note)
+            if bounds.x > .scrollPos.x + .clientRect().width
             {
                 break
             }
 
-            let width = note.isHit() ? height : Math.max(cast(f32, note.endTick - note.startTick) * .pixelsPerTick, 2)
-            if x + width < leftEdge
+            if bounds.right() < leftEdge
             {
                 continue
             }
 
-            let y        = .plotTop + cast(f32, .highKey - note.key) * .rowHeight + 1
             let strength = 0.58_f32 + cast(f32, note.track % 4) * 0.09
             let color    = Color.lerp(colors.view_Bk, alternate, strength)
-            painter.fillRoundRect(Math.Rectangle{x, y, width, height}, 2, 2, color)
+            painter.fillRoundRect(bounds, 2, 2, color)
+        }
+
+        // Paint a selected unison above its coincident neighbours.
+        if .selectedNote < .document.notes.count
+        {
+            let note = ref .document.notes[.selectedNote]
+            if .noteOnTrack(note)
+            {
+                painter.fillRoundRect(.noteBounds(note), 2, 2, colors.arc)
+            }
         }
     }
 
@@ -958,8 +973,19 @@ impl IWnd for RollView
         case .PageUp:                                              .scroll.setScrollPos(.scrollPos.x, .scrollPos.y - .clientRect().height)
         case .PageDown:                                            .scroll.setScrollPos(.scrollPos.x, .scrollPos.y + .clientRect().height)
         case .F:                                                   .zoomToFit()
-        case .Left:                                                .scroll.setScrollPos(.scrollPos.x - 96, .scrollPos.y)
-        case .Right:                                               .scroll.setScrollPos(.scrollPos.x + 96, .scrollPos.y)
+        case .Enter, .Return where evt.modifiers == .None and not .showsTrackLanes():
+            evt.accepted = .selectNote(.noteInViewport())
+
+        case .Escape where evt.modifiers == .None and .selectedNote != Swag.U64.Max:
+            .selectedNote = Swag.U64.Max
+            .invalidate()
+
+        case .Left where evt.modifiers == .None and .selectedNote != Swag.U64.Max:  .selectTimeNeighbour(-1)
+        case .Right where evt.modifiers == .None and .selectedNote != Swag.U64.Max: .selectTimeNeighbour(1)
+        case .Up where evt.modifiers == .None and .selectedNote != Swag.U64.Max:    .selectPitchNeighbour(1)
+        case .Down where evt.modifiers == .None and .selectedNote != Swag.U64.Max:  .selectPitchNeighbour(-1)
+        case .Left:  .scroll.setScrollPos(.scrollPos.x - 96, .scrollPos.y)
+        case .Right: .scroll.setScrollPos(.scrollPos.x + 96, .scrollPos.y)
         case .Home:                                                .scroll.setScrollPos(0, .scrollPos.y)
         case .End:                                                 .scroll.setScrollPos(.timelineWidth, .scrollPos.y)
         default:                                                   evt.accepted = false
@@ -975,6 +1001,16 @@ impl IWnd for RollView
             {
                 .setFocus()
                 .tempoRuler.selectAt(me, position.x)
+                return
+            }
+        }
+
+        if evt.kind == .Pressed and evt.button == .Left and not .showsTrackLanes()
+        {
+            let position = .surfaceToLocal(evt.surfacePos) + .scrollPos
+            if .selectNote(.noteAtPosition(position), reveal: false)
+            {
+                .setFocus()
                 return
             }
         }

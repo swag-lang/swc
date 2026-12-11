@@ -301,14 +301,36 @@ modern engine that the first slice must not prevent; they are not part of that s
 ### std.prism.024 — Stream resources by priority, with mipmaps and levels of detail
 
 - Evidence: import decodes every buffer and image before the first frame, the whole scene is
-  uploaded at once, and textures are decoded to RGBA8. The streaming tier uses Draco and meshopt
-  geometry and KTX2 BasisU textures, which Prism cannot read, and FlightHelmet and Sponza wait for
-  every texture before showing anything.
-- Next: read KTX2 and transcode BasisU to the device's block formats (BC7, ASTC, ETC2), decode
-  Draco and meshopt and quantized attributes, and load through background I/O jobs of the task
-  graph (std.core.064) whose priority comes from screen coverage and distance. Stream texture mips
-  from the smallest up and mesh levels of detail from the coarsest up, within a GPU memory budget
-  that evicts what is least visible. Show the scene as soon as its coarsest data is resident.
+  uploaded at once, and textures are decoded to RGBA8; FlightHelmet and Sponza wait for every
+  texture before showing anything. The decoders exist as standalone components:
+  `Prism.Meshopt` (`src/codec/meshopt.swg`) decodes every `KHR_`/`EXT_meshopt_compression`
+  bitstream and filter, bit-exact with the reference scalar decoder on BrainStem and
+  MeshoptCubeTest, at about 600 MB/s of output against 810 MB/s for the reference scalar C++
+  and 2.2 GB/s for its SIMD path. `std/pixel` decodes KTX2 UASTC (Zstandard or not) to RGBA8
+  for every level (`decode/basisu/uastc.swg` through `TextureBlocks`), 51 Mtexel/s with
+  Zstandard on FlightHelmet. Missing: BasisLZ/ETC1S (5 of the 15 FlightHelmet textures fail
+  with `UnsupportedFormatError`), transcoding to GPU block formats instead of RGBA8, and Draco.
+- Next: transcode UASTC directly to BC7 (mode-by-mode, as the reference transcoder does, with
+  RGBA8 kept as the fallback) and to ASTC 4x4 and ETC2 for other devices, behind one
+  `transcode(target block format)` entry next to `Uastc.decodeBlock`. Then ETC1S: read the
+  BasisLZ global data (endpoint and selector codebooks, Huffman tables, per-image slice
+  descriptors) from the KTX2 supercompression global data, decode slices to ETC1 blocks, and
+  transcode ETC1 to BC1/BC7. Speed up the meshopt attribute codec with the byte-shuffle group
+  decode of the reference SIMD path through `Math.Simd`. Then load through background I/O jobs
+  of the task graph (std.core.064) whose priority comes from screen coverage and distance,
+  stream texture mips from the smallest up and mesh levels of detail from the coarsest up,
+  within a GPU memory budget that evicts what is least visible, and show the scene as soon as
+  its coarsest data is resident.
+- Draco (`KHR_draco_mesh_compression`, Sponza and others of the streaming tier): port the
+  decoder of the Draco bitstream specification as its own `src/codec/draco/` family, not a
+  binding to the C++ library, so it runs in the task graph and stays bounds-checked. Order:
+  the decoder buffer and varint/rANS entropy decoders; sequential connectivity (used by small
+  meshes) then Edgebreaker with the valence and standard traversals; the attribute decoders
+  (sequential integer and quantized, normal octahedron prediction, parallelogram and
+  multi-parallelogram prediction, texture-coordinate portable prediction); dequantization into
+  the importer's vertex layout. Validate per mesh against the uncompressed glTF variant of each
+  sample model (positions within the quantization step, identical triangle sets up to vertex
+  order) and fuzz truncated streams like the meshopt tests.
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
   within a fixed time from its coarsest data whatever the scene size, and GPU memory stays within
   the configured budget while the camera moves through Sponza.

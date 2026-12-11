@@ -1,22 +1,21 @@
 # Swag Scope JSON Viewer Backlog
 
-This backlog covers the planned read-only structural viewer for JSON, JSON Lines and related input dialects.
+This backlog covers structural reading of JSON, JSON Lines and related input dialects.
 
-### app.scope.json.001 — JSON and JSON Lines have no semantic reader
+### app.scope.json.001 — Navigate JSON by path and read large files and JSON Lines
 
-- Evidence: `.json` opens in the Code viewer and `.jsonl` has no registered semantic surface, so
-  objects and arrays cannot be explored as a tree, properties cannot be addressed by JSON Pointer,
-  duplicate keys and malformed ranges are not summarized. [jless](https://github.com/PaulJuliusMartinez/jless#readme)
-  supports collapsible structured navigation and regex search, and [jq](https://jqlang.org/manual/v1.8/)
-  exposes streamed paths and errors for large inputs. In MDN's CSS Grid compatibility file,
-  Scope colors nested JSON source, while jless can collapse the `support` map and show the
-  remaining siblings in place. [Source](https://github.com/mdn/browser-compat-data/blob/main/css/properties/grid.json)
-- Next: build a bounded JSON token/range index and a synchronized virtual tree/source view, starting
-  with strict JSON and independently streamed JSON Lines.
-- Done when: tree nodes retain exact source byte ranges and original number/string spelling;
-  filter and JSON Pointer jump in both directions; malformed input publishes every safe partial
-  result plus precise damage; huge arrays and JSON Lines remain paged; and search covers keys
-  and values.
+- Evidence: the Code viewer can fold strict UTF-8 JSON, jump from a row to its source and copy
+  literal values and JSON Pointers for inputs up to 1 MiB and 8,192 values. Existing text search
+  does not address the tree. Repeated keys remain separate rows with the same pointer. Invalid
+  and larger documents remain readable as source, and JSON Lines has no structural view.
+  jless searches the tree, and jq exposes streamed paths and errors for large inputs.
+  [MDN CSS Grid data](https://github.com/mdn/browser-compat-data/blob/main/css/properties/grid.json),
+  [jless](https://github.com/PaulJuliusMartinez/jless#readme), [jq](https://jqlang.org/manual/v1.8/).
+- Next: make the tree filter keys and values and accept a JSON Pointer to reveal a row. Report
+  ambiguous pointers, then page the index for large JSON and independently framed JSON Lines.
+- Done when: path jumps and search preserve the exact source ranges and distinguish repeated
+  keys. Malformed input publishes safe partial results with precise damage, and large arrays
+  and JSON Lines remain pageable.
 - Related: app.scope.text.004, app.scope.viewers.004, app.scope.viewers.006
 
 ### app.scope.json.002 — Distinguish JSONC, JSON5 and JSON text sequences

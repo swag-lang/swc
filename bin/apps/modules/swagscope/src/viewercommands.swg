@@ -1124,9 +1124,10 @@ impl ViewerWindow
             icon   = .scopeIcon(.DocumentOutline)
             hidden = true
             toggle = true
-            if .currentSidePanelButton
+            if .currentSidePanelButton and .currentSidePanelButton.id == OutlineToggleId
             {
-                hidden  = .currentSidePanelButton.id != OutlineToggleId
+                name    = .currentSidePanelButton.toolTip
+                hidden  = false
                 checked = .currentSidePanelButton.isChecked
             }
 

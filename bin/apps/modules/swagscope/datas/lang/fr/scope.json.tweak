@@ -1,0 +1,8 @@
+ui_Structure   Structure JSON
+ui_Preparing   Lecture du JSON…
+ui_Pointer     Pointeur JSON
+ui_Root        Racine
+ui_CopyPointer Copier le pointeur JSON
+ui_CopyValue   Copier la valeur JSON
+ui_ByteLimit   La structure JSON est disponible pour les fichiers de 1 Mio au maximum.
+ui_Incomplete  Scope n’a pas pu lire le fichier JSON en entier.

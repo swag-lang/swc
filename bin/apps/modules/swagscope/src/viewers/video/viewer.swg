@@ -194,6 +194,7 @@ struct Panel
     // thread affinity. `openState` holds one of the `Open` states.
     openFileName:         String
     pendingVideo:         Reader
+    fileVersion:          File.Version     // Handed to the GUI with the opened reader.
     openFailure:          String
     openState:            u32
     openFinished:         bool
@@ -1662,6 +1663,7 @@ private func openViewerReader(view: *Panel)->bool
         return false
     }
 
+    view.fileVersion         = catch video.sourceVersion() orelse {}
     view.presentationCadence = distinctPresentationCadence(ref video)
     view.pendingVideo        = #move video
     Atomic.exchange(ref view.openState, OpenSucceeded)

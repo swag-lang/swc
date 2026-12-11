@@ -72,6 +72,8 @@ are separate product capabilities.
   with a different native version cannot inherit that position from the original file.
   PPTX, ODP and ODG restore the current page across viewport changes and resume it for the same
   file revision. A package changed during decoding cannot acquire a saved reading position.
+  Video applies its saved timeline position and playback speed after the decoder opens the
+  original native revision. A byte-identical replacement starts without that saved position.
   Other readers still use scroll pixels or child-index paths where logical addresses are absent.
 - Next: use stable logical positions where readers expose them. Keep per-viewer persisted fields
   explicit and preserve file identity and privacy checks.

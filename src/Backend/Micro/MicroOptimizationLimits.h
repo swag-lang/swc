@@ -454,6 +454,9 @@ namespace MicroOptimizationLimits
         // [analysis-budget] Bound backward register/frame equality proofs for a latch reload.
         inline constexpr uint32_t K_MAX_LATCH_RELOAD_VISITS = 256;
 
+        // [analysis-budget] Bound the shared-test proof and return path of a sunk spill reload.
+        inline constexpr uint32_t K_MAX_RETURN_RELOAD_WINDOW = 32;
+
         // [analysis-budget] Bound raw-bit copy tracing for an invariant spill source.
         inline constexpr uint32_t K_MAX_SPILL_SOURCE_LOOKBACK = 16;
 

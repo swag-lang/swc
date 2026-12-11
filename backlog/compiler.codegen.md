@@ -331,11 +331,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   guarded call or possibly aliasing store, when register and frame values agree on all other
   paths. On the matched Release DFA workload, the scan drops from 306.0 to 286.2 million
   instructions and from 69.1 to 49.4 million direct frame accesses at the same code size.
-  The 80 regexp cases pass in both modes and the three codec controls decode identically.
-  Before the in-place SAO change, the HEVC control added 6,818 cold `applySaoBlock` frame
-  loads, with a negligible change in whole-process instructions.
-- Next: inspect the three remaining reloads and the loop-carried position stores. Preserve
-  the proof for escaped frame homes and remeasure the codec controls with the current SAO.
+  With the current in-place SAO, the HEVC control adds 6,818 cold `applySaoBlock` frame loads
+  at both worker counts. Whole-process instruction changes are below 0.001%.
+- Evidence: a return-edge reload of `lastMatch` now runs only when the shared test exits the
+  scan. The matched workload drops further to 266.5 million instructions and 39.5 million direct
+  frame accesses, and its body shrinks by 17 bytes. All 80 regexp cases pass in each mode.
+  CABAC, CAVLC and HEVC match byte for byte with one and four workers, and the linked codec
+  controls retain their instruction sequences.
+- Next: inspect the three remaining latch reloads and the loop-carried position stores.
+  Renaming a short tag-arm temporary may leave the class pointer intact on the common path.
 - Done when: the hot back edge of the DFA scan has no frame loads, and the regexp kernel's time
   drops without regressing the codec consumers of compiler.codegen.007.
 - Related: compiler.codegen.007.

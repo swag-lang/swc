@@ -1631,6 +1631,139 @@ namespace
         return false;
     }
 
+    // Every predecessor of the return test must carry the same register and
+    // frame value. A load or store can seed that equality; an intervening
+    // register definition, call, or possibly overlapping write breaks it.
+    bool frameHomeAgreesAtReturnTest(const FrameRangeNormalizer& ranges, const MicroPhysLiveness& liveness, const FrameRef& slot, const MicroReg reg, const uint32_t loadIndex, const uint32_t testIndex)
+    {
+        const auto& cfg      = ranges.cfg;
+        const auto  refs     = cfg.instructionRefs();
+        const auto& operands = *ranges.context.operands;
+        const auto& storage  = *ranges.context.instructions;
+        const auto  depth    = ranges.entryStackOffset(loadIndex);
+        FlatKeySet                seen;
+        SmallVector<uint32_t, 16> pending;
+        pending.push_back(testIndex);
+        bool reachedLoad = false;
+        while (!pending.empty())
+        {
+            const uint32_t index = pending.back();
+            pending.pop_back();
+            if (!seen.insert(index))
+                continue;
+            if (seen.size() > MicroOptimizationLimits::PostRALoopHoist::K_MAX_RETURN_RELOAD_WINDOW || ranges.entryStackOffset(index) != depth)
+                return false;
+
+            const MicroInstr*        inst = storage.ptr(refs[index]);
+            const MicroInstrOperand* ops  = inst->ops(operands);
+            if (ops && inst->op == MicroInstrOpcode::LoadRegMem && ops[0].reg == reg && ops[1].reg == slot.base && ops[2].opBits == MicroOpBits::B64 && ops[3].valueU64 == slot.lo)
+            {
+                reachedLoad |= index == loadIndex;
+                continue;
+            }
+            if (ops && inst->op == MicroInstrOpcode::LoadMemReg && ops[0].reg == slot.base && ops[1].reg == reg && ops[2].opBits == MicroOpBits::B64 && ops[3].valueU64 == slot.lo)
+                continue;
+
+            const auto& useDef   = liveness.useDefs[index];
+            const auto& incoming = cfg.predecessors(index);
+            if (incoming.empty() || index == cfg.singleEntry() || useDef.isCall || useDef.definesReg(reg) || useDef.definesReg(slot.base) || MicroPassHelpers::isAtomicOrdering(*inst, ops))
+                return false;
+            if (MicroInstr::info(inst->op).flags.has(MicroInstrFlagsE::WritesMemory))
+            {
+                FrameRef written;
+                if (!frameWriteRange(written, *inst, ops, ranges.conv, ranges.reach.localBaseReg) || written.hi < written.lo || overlaps(slot, written))
+                    return false;
+            }
+            pending.append(incoming.data(), incoming.size());
+        }
+        return reachedLoad;
+    }
+
+    bool sinkReloadToReturnEdge(const NaturalLoop& loop, const FrameRangeNormalizer& ranges, const MicroPhysLiveness& liveness)
+    {
+        namespace Limits = MicroOptimizationLimits::PostRALoopHoist;
+        const auto& cfg = ranges.cfg;
+        if (!cfg.addressTakenLabelIndices().empty() || ranges.context.spillFrameEntryLo >= ranges.context.spillFrameEntryHi)
+            return false;
+
+        auto&       storage  = *ranges.context.instructions;
+        auto&       operands = *ranges.context.operands;
+        const auto  refs     = cfg.instructionRefs();
+        const auto  stack    = ranges.conv.stackPointer;
+        for (uint32_t index = loop.bodyBegin; index + 1 < loop.bodyEnd; ++index)
+        {
+            if (!loop.inBody[index] || !loop.inBody[index + 1])
+                continue;
+            const MicroInstr*        load = storage.ptr(refs[index]);
+            const MicroInstrOperand* ops  = load->op == MicroInstrOpcode::LoadRegMem ? load->ops(operands) : nullptr;
+            if (!ops || ops[1].reg != stack || ops[2].opBits != MicroOpBits::B64 || !ops[0].reg.isInt() || isFrameBaseRegister(ops[0].reg, ranges.conv) || ops[0].reg == ranges.reach.localBaseReg)
+                continue;
+
+            // Match the dedicated arm's load and jump into a shared test.
+            const uint32_t jumpIndex = index + 1;
+            const auto&    outgoing  = cfg.successors(jumpIndex);
+            const auto*    jump      = storage.ptr(refs[jumpIndex]);
+            if (jump->op != MicroInstrOpcode::JumpCond || jump->ops(operands)[0].cpuCond != MicroCond::Unconditional || outgoing.size() != 1)
+                continue;
+
+            const uint32_t join = outgoing.front();
+            if (cfg.predecessors(join).size() < 2)
+                continue;
+            uint32_t test = join;
+            while (test < loop.bodyEnd && test - join < Limits::K_MAX_RETURN_RELOAD_WINDOW && loop.inBody[test] && storage.ptr(refs[test])->op == MicroInstrOpcode::Label)
+                ++test;
+            if (test >= loop.bodyEnd || !loop.inBody[test])
+                continue;
+            const auto testOpcode = storage.ptr(refs[test])->op;
+            if (testOpcode != MicroInstrOpcode::CmpRegImm && testOpcode != MicroInstrOpcode::CmpRegReg && testOpcode != MicroInstrOpcode::TestRegImm && testOpcode != MicroInstrOpcode::TestRegReg)
+                continue;
+
+            const uint32_t branch   = test + 1;
+            const uint32_t retStart = branch + 1;
+            if (retStart >= refs.size() || !loop.inBody[branch] || loop.inBody[retStart])
+                continue;
+            const auto* branchInst = storage.ptr(refs[branch]);
+            if (branchInst->op != MicroInstrOpcode::JumpCond || branchInst->ops(operands)[0].cpuCond == MicroCond::Unconditional)
+                continue;
+            const auto& arms = cfg.successors(branch);
+            if (arms.size() != 2 || cfg.predecessors(retStart).size() != 1 || (arms[0] != retStart && arms[1] != retStart))
+                continue;
+            const uint32_t resume = arms[arms[0] == retStart ? 1 : 0];
+            const MicroReg reg    = ops[0].reg;
+            const uint64_t bit    = MicroPhysLiveness::maskOf(reg);
+            if (!loop.inBody[resume] || !bit || !(liveness.liveIn[retStart] & bit) || (liveness.liveIn[resume] & bit) || liveness.useDefs[test].usesReg(reg) || liveness.useDefs[branch].usesReg(reg))
+                continue;
+
+            // The new load is paid only on a straight path ending in return.
+            bool returns = false;
+            for (uint32_t at = retStart; at < refs.size() && at - retStart < Limits::K_MAX_RETURN_RELOAD_WINDOW; ++at)
+            {
+                const auto& next = cfg.successors(at);
+                if (loop.inBody[at] || liveness.useDefs[at].isCall)
+                    break;
+                if (storage.ptr(refs[at])->op == MicroInstrOpcode::Ret)
+                {
+                    returns = true;
+                    break;
+                }
+                if (next.size() != 1 || next.front() != at + 1)
+                    break;
+            }
+
+            const FrameRef slot{stack, ops[3].valueU64, ops[3].valueU64 + sizeof(uint64_t)};
+            if (!returns || !ranges.isPrivateSpill(slot, index) || ranges.entryStackOffset(index) != ranges.entryStackOffset(retStart) ||
+                !frameHomeAgreesAtReturnTest(ranges, liveness, slot, reg, index, test))
+                continue;
+
+            const std::array reload{ops[0], ops[1], ops[2], ops[3]};
+            storage.insertDerivedBefore(operands, refs[retStart], MicroInstrOpcode::LoadRegMem, reload);
+            storage.erase(refs[index]);
+            ranges.context.builder->invalidateControlFlowGraph();
+            return true;
+        }
+        return false;
+    }
+
     bool hoistRound(MicroPassContext& context, const CallConv& conv, FrameReachability& framePrivacy)
     {
         if (!context.builder->hasLabelReferences())
@@ -1751,7 +1884,7 @@ namespace
         // enclosing one is considered.
         std::ranges::sort(loops, [](const NaturalLoop* a, const NaturalLoop* b) { return a->bodySize < b->bodySize; });
         for (const auto* loop : loops)
-            if (moveLatchReloadToGuardedPath(*loop, ranges, liveness))
+            if (moveLatchReloadToGuardedPath(*loop, ranges, liveness) || sinkReloadToReturnEdge(*loop, ranges, liveness))
                 return true;
 
         struct Rewrite

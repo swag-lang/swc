@@ -298,10 +298,10 @@ namespace
             }
         }
 
-        auto&                            relocations   = context.builder->codeRelocations();
-        const size_t                     relocationEnd = relocations.size();
-        thread_local FlatKeyMap<size_t>  firstRelocation;
-        thread_local std::vector<size_t> nextRelocation;
+        auto&                                       relocations   = context.builder->codeRelocations();
+        const size_t                                relocationEnd = relocations.size();
+        thread_local TrackedClearFlatKeyMap<size_t> firstRelocation;
+        thread_local std::vector<size_t>            nextRelocation;
         firstRelocation.clear();
         nextRelocation.assign(relocationEnd, relocationEnd);
         // One compact chain per instruction, preserving relocation order and
@@ -339,8 +339,8 @@ namespace
             return (static_cast<uint64_t>(relocation.kind) << 56) ^ relocation.targetAddress;
         };
         // Relocation keys, and relocation keys by packed base register; only looked up.
-        thread_local FlatKey64Set         materializedPrivateGlobals;
-        thread_local FlatKeyMap<uint64_t> privateGlobalBases;
+        thread_local TrackedClearFlatKey64Set         materializedPrivateGlobals;
+        thread_local TrackedClearFlatKeyMap<uint64_t> privateGlobalBases;
         materializedPrivateGlobals.clear();
         privateGlobalBases.clear();
         for (const MicroRelocation& relocation : relocations)
@@ -391,7 +391,7 @@ namespace
         FlatKeySet immutableBases;
         MicroPassHelpers::collectImmutableStorageBases(immutableBases, context);
 
-        thread_local FlatKeySet             claimed; // instruction slot ids planned this round
+        thread_local TrackedClearFlatKeySet claimed; // instruction slot ids planned this round
         thread_local std::vector<HoistPlan> plans;
         thread_local std::vector<uint32_t>  bodyIndices;
         thread_local std::vector<MicroReg>  slotDefReg;
@@ -706,9 +706,9 @@ namespace
             };
             // The webs of every loop on this worker share one table: a register finds its web
             // through a flat index, and a web's slot list keeps its capacity for the next loop.
-            thread_local std::vector<RegWeb>  webs;
-            thread_local FlatKeyMap<uint32_t> webIndexByReg;
-            uint32_t                          webCount = 0;
+            thread_local std::vector<RegWeb>              webs;
+            thread_local TrackedClearFlatKeyMap<uint32_t> webIndexByReg;
+            uint32_t                                      webCount = 0;
             webIndexByReg.clear();
             const auto webFor = [&](const MicroReg reg) -> RegWeb& {
                 if (const uint32_t* index = webIndexByReg.find(reg.packed))
@@ -794,9 +794,9 @@ namespace
                 return dc && dc->count == web->defSlots.size() ? web : nullptr;
             };
 
-            FlatKeySet              hoistSet;
-            std::vector<uint32_t>   hoistOrder;
-            thread_local FlatKeySet banned; // registers by packed form
+            FlatKeySet                          hoistSet;
+            std::vector<uint32_t>               hoistOrder;
+            thread_local TrackedClearFlatKeySet banned; // registers by packed form
             banned.clear();
 
             // The value a use reads at slot i is hoisted when every earlier def
@@ -1179,9 +1179,9 @@ namespace
 
                 // Violations only feed the banned set, so the registers are read in the order
                 // their first definition was hoisted.
-                SmallVector<MicroReg>             violations;
-                SmallVector<MicroReg>             keptRegs;
-                thread_local FlatKeyMap<uint32_t> keptDefsOf;
+                SmallVector<MicroReg>                         violations;
+                SmallVector<MicroReg>                         keptRegs;
+                thread_local TrackedClearFlatKeyMap<uint32_t> keptDefsOf;
                 keptDefsOf.clear();
                 for (const uint32_t i : hoistOrder)
                 {

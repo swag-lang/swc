@@ -130,11 +130,11 @@ namespace InstructionCombine
 
         // The definitions of vector registers that lane rewrites read, which no other rule
         // of the sweep may drop; see claimLaneRewrite.
-        FlatKeySet laneSourcePins;
+        TrackedClearFlatKeySet laneSourcePins;
 
-        bool       loopSlotsReady = false;
-        bool       loopSlotsAll   = false;
-        FlatKeySet loopSlots;
+        bool                   loopSlotsReady = false;
+        bool                   loopSlotsAll   = false;
+        TrackedClearFlatKeySet loopSlots;
 
         // Whether the register is the base of storage the call cannot change: a value
         // parameter's incoming address. Collected on the first question.

@@ -87,6 +87,29 @@ SWC_TEST_BEGIN(FlatTables_TrackedClearFlatKeyMapAfterLargeAndSmallFills)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(FlatTables_TrackedClearFlatKeySetRefillsAfterClear)
+{
+    TrackedClearFlatKeySet set;
+    for (uint32_t key = 0; key < 2048; ++key)
+        set.insert(key);
+    if (set.size() != 2048 || set.insert(17))
+        return Result::Error;
+
+    // Clearing resets the recorded slots; a refill sees none of the earlier keys.
+    set.clear();
+    if (!set.empty() || set.contains(17))
+        return Result::Error;
+
+    for (uint32_t key = 1; key < 100; key += 2)
+        set.insert(key);
+    for (uint32_t key = 0; key < 2048; ++key)
+    {
+        if (set.contains(key) != (key < 100 && key % 2 == 1))
+            return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(FlatTables_FlatKeyMapClearAfterLargeAndSmallFills)
 {
     constexpr uint32_t   K_ALL_ONES = std::numeric_limits<uint32_t>::max();

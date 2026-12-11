@@ -1395,16 +1395,16 @@ impl MediaInfoData
 
 // Adds `value` to the figures of `sheet`, its trailing unit apart: "1920 × 1080 px" stands as
 // "1920 × 1080" with the faint unit "px".
-func addFigure(sheet: *InfoSheet, value: string)
+func addFigure(sheet: *InfoSheet, value: string, copyValue: string = "")
 {
     let space = Utf8.lastIndexOf(value, " ")
     if space != Swag.U64.Max and space + 1 < value.count and Latin1.isLetter(value[space + 1])
     {
-        sheet.addFact(value[0 until space], value[space + 1 to])
+        sheet.addFact(value[0 until space], value[space + 1 to], copyValue)
     }
     else
     {
-        sheet.addFact(value)
+        sheet.addFact(value, copyValue: copyValue)
     }
 }
 

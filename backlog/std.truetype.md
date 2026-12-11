@@ -13,10 +13,13 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
 
 ### std.truetype.002 — WOFF2 containers are rejected
 
-- Evidence: `parse.swg` rejects the `wOF2` tag, and no Brotli decoder exists in `bin/std`.
-- Next: add WOFF2 reconstruction and Brotli decompression as a separate format implementation.
-- Done when: WOFF2 fonts load through Face with glyph outlines, names, and metrics matching
-  reference sfnt reconstruction, and truncated Brotli data or invalid transforms fail cleanly.
+- Evidence: `Face` and `FontSource` normalize WOFF1 through `inflateWoff`. WOFF2 needs Brotli
+  and reconstruction of transformed `glyf`, `loca` and `hmtx` tables.
+  [FreeType WOFF2 loader](https://github.com/freetype/freetype/blob/master/src/sfnt/sfwoff2.c)
+- Next: add bounded Brotli decompression and WOFF2 directory and table reconstruction, then run
+  those bytes through the normal sfnt face, collection and metadata entry points.
+- Done when: standalone and collection fixtures match reference sfnt outlines, names and metrics,
+  and truncated Brotli data or invalid transforms fail cleanly.
 
 ### std.truetype.003 — No GSUB single-substitution processing
 
@@ -124,7 +127,7 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
   and metric variation remain unavailable.
 - Next: read `fvar` axes and apply `gvar` deltas to TrueType outlines for a named instance.
   Extend CFF2 blending to use the selected coordinates, including `avar` normalization and
-  `HVAR` metrics.
+  `HVAR` metrics. Apply `VVAR` and `MVAR` where a selected design changes vertical or global metrics.
 - Done when: default and non-default instances of representative TrueType and CFF2 variable
   fonts produce expected outlines and metrics across supported axes, with invalid variation
   tables rejected.
@@ -132,12 +135,12 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
 ### std.truetype.016 — Color glyph rendering is opt-in
 
 - Evidence: `Face.loadColorGlyph` composites ordered version-0 layers from `COLR` versions 0 and 1
-  with `CPAL` version-0 or version-1 colors. `loadChar` and `loadGlyph(..., .Render)` remain
-  grayscale operations, so a caller must choose the color path and palette explicitly.
+  with `CPAL` version-0 or version-1 colors. `loadChar` and `loadGlyph(..., .Render)` produce
+  grayscale glyphs, so a caller must select the color path and palette explicitly.
 - Next: integrate palette and color-glyph selection into a higher-level text or emoji drawing path.
 - Done when: the chosen text or emoji presentation is rendered in color automatically by that path,
   while ordinary monochrome glyph rendering remains available.
-- Related: std.truetype.017, std.truetype.018, std.truetype.019
+- Related: std.truetype.017, std.truetype.018, std.truetype.019, std.truetype.024
 
 ### std.truetype.017 — No `sbix` color bitmap strikes
 
@@ -164,15 +167,12 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
 ### std.truetype.021 — TrueType bytecode hinting
 
 - Evidence: `Face.hintVertical` is a vertical hinting heuristic, not the TrueType interpreter;
-  `fpgm`, `prep` and `cvt ` are not executed. At the display densities this renderer targets,
-  full bytecode hinting buys progressively less, so this stays last.
-- Next: none until a measured rendering defect at a target density justifies a bounded
-  interpreter.
-- Done when: a bounded TrueType bytecode interpreter executes fpgm, prep, and glyph
-  instructions for representative hinted fixtures with expected pixel outlines, and malformed
-  programs fail safely.
-
----
+  `fpgm`, `prep` and `cvt ` are not executed. FreeType exposes hinting and no-hinting load modes.
+  [FreeType glyph loading](https://github.com/freetype/freetype/blob/master/include/freetype/freetype.h)
+- Next: compare small hinted sizes against FreeType, measuring the prominent stems and advance
+  differences across Latin and CJK fixtures before choosing the interpreter scope.
+- Done when: a bounded interpreter covers the justified fixtures with expected pixel outlines
+  and advances and rejects malformed instruction data safely, or the measurements close the item.
 
 ### std.truetype.022 — Reduce high-ppem raster cost and evaluate multi-point MSDF
 
@@ -205,3 +205,61 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
 - Done when: Swag opens and renders the six original CJK fixture scenarios faster than
   the FreeType pathname probe while preserving independent face bytes and matching Swag
   glyph indices, advances, bitmap dimensions, and checksums.
+
+### std.truetype.024 — Interpret COLR v1 paint graphs
+
+- Evidence: `readColorGlyphLayers` reads the v0-compatible records of a COLR v1 table. It
+  does not traverse the v1 paint graph. FreeType exposes the paint root, transforms, nested
+  layers, composite modes and gradient stops to the renderer.
+  [FreeType color glyph API](https://github.com/freetype/freetype/blob/master/include/freetype/ftcolor.h)
+- Next: parse and validate glyph paint graphs, then decide which operations run in TrueType and
+  which are consumed by Pixel. Bound paint depth, node count and recursive glyph references.
+- Done when: a v1-only glyph with a transform, gradient and nested composite renders with the
+  intended palette and bounds, v0 fallback remains usable, and recursive paint data is rejected.
+- Related: std.truetype.015, std.truetype.016
+
+### std.truetype.025 — Resolve OpenType script, language and feature settings for shaping runs
+
+- Evidence: `gpos.swg` collects every lookup referenced by the `kern` feature in the feature
+  list. `Face` exposes no script or language selection, required features or user feature ranges.
+  HarfBuzz resolves script, language and feature tags as part of the OpenType shaping plan.
+  [HarfBuzz OpenType layout API](https://github.com/harfbuzz/harfbuzz/blob/main/src/hb-ot-layout.h)
+- Next: define the shaping input after the module boundary decision. Resolve ScriptList, LangSys
+  and required or optional feature lookups in font order for the requested run and feature ranges.
+- Done when: a font with distinct language features and a per-range ligature toggle matches
+  a HarfBuzz glyph-and-cluster trace, and missing script and language tags have defined fallback.
+- Related: std.truetype.003, std.truetype.006, std.truetype.008
+
+### std.truetype.026 — Read glyph classes, lookup filters and ligature carets from GDEF
+
+- Evidence: the face parser lacks a `GDEF` reader. HarfBuzz exposes glyph classes, mark
+  attachment information and ligature carets to shaping and caret clients.
+  [HarfBuzz OpenType layout API](https://github.com/harfbuzz/harfbuzz/blob/main/src/hb-ot-layout.h)
+- Next: read glyph and mark attachment classes, mark filtering sets and caret lists. Use the
+  classes and sets for lookup flags before expanding contextual shaping.
+- Done when: a lookup with ignored marks preserves mark clusters, a filtering-set fixture
+  retains the expected marks, and caret positions inside a ligature match reference output.
+- Related: std.truetype.006, std.truetype.007, std.truetype.009, std.truetype.025
+
+### std.truetype.027 — Apply single, cursive and contextual GPOS adjustments
+
+- Evidence: `gpos.swg` returns horizontal pair advance changes. HarfBuzz's OpenType shaping
+  pass applies positioning lookups to glyph runs and resolves attachment chains.
+  [HarfBuzz OpenType shaping](https://github.com/harfbuzz/harfbuzz/blob/main/src/hb-ot-shape.cc)
+- Next: expose the complete advance and placement values to shaped runs. Add single and cursive
+  positioning, then apply those and pair adjustments through contextual lookups.
+- Done when: fixtures match HarfBuzz offsets and advances for single adjustment, joined cursive
+  glyphs and contextual placement, including the second glyph's adjustment in a pair.
+- Related: std.truetype.009, std.truetype.012, std.truetype.025, std.truetype.026
+
+### std.truetype.028 — Shape vertical OpenType runs
+
+- Evidence: `Face.getVerticalMetrics` reads vertical advance and top side bearing from `vmtx`.
+  The module exposes no vertical run, glyph origins or `vert` feature application. HarfBuzz
+  shapes top-to-bottom runs with vertical glyph advances and origins.
+  [HarfBuzz OpenType shaping](https://github.com/harfbuzz/harfbuzz/blob/main/src/hb-ot-shape.cc)
+- Next: expose vertical origins including `VORG` for CFF faces and apply vertical substitutions
+  and positioning to a top-to-bottom shaping run.
+- Done when: a Japanese fixture positions vertical alternates and preserved clusters with
+  reference glyph IDs, origins and advances, including a face that lacks explicit vertical metrics.
+- Related: std.truetype.003, std.truetype.015, std.truetype.025, std.truetype.027

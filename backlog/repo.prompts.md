@@ -51,11 +51,11 @@ These rules apply to every campaign. A prompt that departs from one says so expl
 - Keep `SWC_BUILD_NUM` unchanged unless the prompt says otherwise. Isolate or clear caches when an
   older binary's artifacts would make validation unsafe. Keep logs, probes, and campaign state
   outside the checkout.
-- The backlog is a shrinking list of unresolved work, not a campaign diary. Add an entry only for a
+- The backlog records unresolved work. Add an entry only for a
   new, concrete, actionable issue not already recorded; update one only when new evidence changes
-  its next action; delete it as soon as its outcome is complete, disproved, or unwanted. Never
-  append findings, dates, validation history, or progress. Results belong in the campaign report and
-  Git history, and this file keeps only reusable instructions.
+  its next action; delete it as soon as its outcome is complete, disproved, or unwanted. Follow
+  [backlog numbering](README.md#entry-format) when appending entries. Record results in the
+  campaign report and Git history.
 
 ---
 
@@ -75,7 +75,8 @@ Execution order
    guidance in tools/README.md. Work in the main checkout on master. Record the starting
    commit, git status, existing local changes, and toolchain versions. Preserve local work.
    Keep logs outside the checkout and reuse valid incremental objects and caches.
-   Run tools\portability.bat once on Windows.
+   Run tools\portability.bat once on Windows to check for retired Swag-script launchers. Review
+   the dependency layers described in bin/PORTABILITY.md when a change touches native imports.
 
    For a local Windows session, including a resumed campaign, keep the unlocked desktop
    available throughout each validation phase. Run the long commands through

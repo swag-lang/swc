@@ -43,7 +43,7 @@ impl Panel
             let width  = Math.max(1, cast(s32, Math.round(.presentation.width * scale)))
             let height = Math.max(1, cast(s32, Math.round(.presentation.height * scale)))
             var style  = HtmlStyle.theme()
-            style.followTheme = page.simplified
+            style.followTheme = not page.usesFittedCanvas()
             let preview = HtmlView.createText(me, page.canvasHtml(.presentation.width, .presentation.height), style)
             preview.hide()
             defer preview.destroy()

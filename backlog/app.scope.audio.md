@@ -61,16 +61,17 @@ the professional listening and inspection surface; decoder and output-engine wor
   history remains bounded to the session, and invalid cue timing warns.
 - Related: std.audio.026
 
-### app.scope.audio.005 — Audio channels cannot be isolated, mixed, or compared
+### app.scope.audio.005 — Audio channels cannot be auditioned or mixed independently
 
-- Evidence: details report channel count, but the waveform and playback present one fixed mix. There
-  is no per-channel waveform, mute/solo, stereo L/R/M/S view, phase inversion, downmix policy, or
-  channel layout map. Audacity and FFmpeg show distinct left and right envelopes over 10.000–12.000
-  seconds of [Vibe Ace](https://raw.githubusercontent.com/librosa/data/6bdf74f2f0e5b1d3de450e52fe2a0b53e3d34a77/audio/Kevin_MacLeod_-_Vibe_Ace.hq.ogg),
-  where Scope only shows the mixed waveform.
-- Next: preserve per-channel waveform aggregates and add a diagnostic channel mixer that feeds only
-  the viewer voice.
-- Done when: named channels have separate colors/lanes, mute/solo and common L/R/M/S views are
+- Evidence: two-channel recordings can switch between combined and separate peak envelopes on
+  the same timeline. The native comparison on the published
+  [Vibe Ace](https://raw.githubusercontent.com/librosa/data/6bdf74f2f0e5b1d3de450e52fe2a0b53e3d34a77/audio/Kevin_MacLeod_-_Vibe_Ace.hq.ogg)
+  exposes the left and right channels also shown by Audacity. The voice still uses its source mix.
+  Missing controls include mute, solo, M/S, phase inversion, downmix policy, and a map of other
+  channel layouts. The waveform needs the zoom in app.scope.audio.003 for narrow intervals.
+- Next: extend channel envelopes to other declared layouts and add a diagnostic channel mixer
+  that feeds only the viewer voice.
+- Done when: surround layouts have named lanes, mute/solo and common L/R/M/S views are
   available, the active downmix matrix is inspectable, clipping from mixing is reported, and reset
   restores source layout.
 

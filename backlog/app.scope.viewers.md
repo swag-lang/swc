@@ -179,9 +179,11 @@ immediately, and coalesce elapsed-time updates independently of painting.
   First and last destinations in presentations, drawings and comic books share availability with
   their navigation keys. Sound exposes volume and restart, and HTML exposes Reader View for
   rebinding. MIDI exposes vertical zoom in the Piano Roll with the same bounds as the
-  keyboard and wheel. The commands are unavailable in Tracks view. Remaining compact-menu
+  keyboard and wheel. The commands are unavailable in Tracks view. Video Save Frame now shares
+  one paused-frame predicate across its named action, popup and save guard; a functional test
+  checks the popup row enabled while paused and disabled during playback. Other compact-menu
   and pointer actions still need common applicability.
-- Next: connect the remaining operations and their applicability to the named viewer actions.
+- Next: connect remaining compact-menu operations and their applicability to named actions.
 - Done when: every non-pointer-only action can be found and invoked by name, and the lens,
   compact controls, menus, and key handlers share its applicability and presentation.
 - Related: app.scope.hexa.016

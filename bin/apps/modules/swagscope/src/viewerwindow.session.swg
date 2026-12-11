@@ -107,6 +107,7 @@ impl ViewerWindow
         else
         {
             .readingState.capture(session, .choices[.activeChoiceIndex].key, .searchBox.text())
+            .readingState.liveReload = true
         }
 
         .readingState.captureSearchSettings(me)
@@ -279,11 +280,12 @@ impl ViewerWindow
             }
 
             // A save can temporarily remove the path. Keep the current document and retry.
-            if .reloading and not .choiceLoad.result.exists
+            if .reloading and (not .choiceLoad.result.exists or .choiceLoad.result.isDirectory)
             {
                 discard .choiceLoad.finish()
                 .pendingFile.clear()
                 .reloading = false
+                .fileWatch.availability = .Missing
                 .updateLoadingIndicator()
                 return
             }
@@ -1226,9 +1228,7 @@ impl ViewerWindow
     {
         .home.hide()
 
-        .fileWatch.current       = #move classified.metadata
-        .fileWatch.hasCandidate  = false
-        .fileWatch.ignorePending = .fileWatch.load.started
+        .fileWatch.reset(#move classified.metadata)
         if not .fileWatchTimer
         {
             .fileWatchTimer = .addTimer(250_ms)

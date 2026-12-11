@@ -130,4 +130,6 @@ validation flow.
 Everything this repository intends to do, and every lead it has recorded and not yet explained,
 lives in one file per domain under [backlog/](backlog/). Evidence, open decisions, and committed
 outcomes stay together so an entry can mature without moving or changing identity.
-[backlog/README.md](backlog/README.md) states which file a new entry goes in and how it is numbered.
+[backlog/README.md](backlog/README.md) defines ownership and numbering. Keep entries in each file
+in ascending numeric order, with new entries appended to the entry list using the next unused
+identifier after the highest one issued for that file.

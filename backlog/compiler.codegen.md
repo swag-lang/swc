@@ -141,29 +141,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   serialization, dispatch, lifecycle callbacks, rebased loading, and native/JIT behavior.
 - Related: compiler.build.120, compiler.codegen.030, compiler.optimization.119.
 
-### compiler.codegen.018 — Measure the runtime-symbol opt-out on Windows executables
-
-- Evidence: `--no-runtime-symbols` omits the `.swagdbg` runtime stack table independently of native
-  debugger information. ELF executable checks cover clean and incremental switches, file sizes
-  and panic output. A Release PE size comparison remains unmeasured; a Linux cross-target attempt
-  stopped at unresolved `TlsSetValue` without Windows API link inputs.
-- Next: build the same Release executable with and without the flag on a Windows link host, compare
-  file and `.swagdbg` sizes, then check default stack frames after incremental switches in both
-  directions.
-- Done when: the opt-out is measured on a Release PE as well as ELF, while the default retains runtime
-  frames.
-
-### compiler.codegen.019 — Verify the 256-bit SIMD module ABI and alignment
-
-- Evidence: `TypeInfoSimd` is emitted, and boxed 16- and 32-byte values report their expected
-  descriptor and size in a focused native and JIT check. `simd_boundary.swg` exercises only
-  16-byte values. A 32-byte shape currently has 16-byte alignment and uses unaligned moves.
-- Next: extend the workspace fixture with a non-inline exported function taking and returning a
-  32-byte vector. Measure whether 32-byte alignment pays for its padding.
-- Done when: the wide module-boundary case passes in native and JIT builds and an alignment
-  decision is documented.
-- Related: platform.portability.103, compiler.codegen.023.
-
 ### compiler.codegen.020 — 512-bit vectors and AVX-512 masks have no representation
 
 - Next: add 64-byte `#simd` shapes, ZMM register allocation, and explicit predicate-mask values
@@ -171,7 +148,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: arithmetic, comparison, masked load/store, calls, spills, constants, reflection,
   and cross-module use work behind feature gating, with the x86-64-v3 baseline selected on
   supported machines that lack the optional feature.
-- Related: platform.portability.103, compiler.codegen.019, std.core.043, std.core.044.
+- Related: platform.portability.103, std.core.043, std.core.044.
 
 ### compiler.codegen.021 — Packed integer division and modulo have no portable lowering
 
@@ -216,28 +193,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   emitted code, and distinguish a backend miscompile from caller-state or lifetime corruption.
 - Done when: a minimal compiler test reproduces and a backend fix passes, or a source-level cause
   disproves the compiler bug and this entry is removed.
-
-### compiler.codegen.026 — Call C functions from Swag code on Linux without saving xmm registers
-
-- Evidence: the Swag convention keeps xmm6 to xmm15, rsi and rdi nonvolatile on every target
-  (`setupX64RegisterFile` in `CallConv.cpp`, for Windows unwinding), while System V clobbers
-  them. A Swag-convention function on Linux that calls a C function therefore saves and restores
-  ten xmm registers and pushes rsi and rdi, whether it uses them or not: `__tlsGetPtr` does so
-  around `pthread_getspecific` (20 xmm moves, 3 pushes and 3 pops around an 18-instruction libc
-  call), and so does every runtime or std wrapper around a libc call.
-- Evidence: `try`, `catch` and `Swag.getContext()` no longer reach that path once a module has
-  looked up its context: native Linux code reads the glibc slot through `fs` at the distance
-  `__hostTlsThreadOffset` learns (`canReadContextThreadSlot`), and calls the runtime only on a
-  thread without a context or under a C library laid out otherwise.
-- Refused: a per-module "an error was ever raised" flag, because each module has its own data
-  segment while the context is shared, so a test in one module would miss a failure raised in
-  another.
-- Next: decide whether the Linux Swag convention treats xmm6 to xmm15 as volatile, then measure
-  the new spills across calls in float code (bench `nbody`, bench2 `particles`) against the saves
-  it removes from Swag wrappers around C calls.
-- Done when: a Swag function on Linux that calls a C function saves no register it does not use
-  itself, with bench, bench2 and bench3 flat.
-- Related: platform.portability.095.
 
 ### compiler.codegen.028 — Preserve dynamic fields when forwarding fresh aggregates
 

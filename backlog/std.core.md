@@ -11,28 +11,9 @@ owned by `bin/std/modules/core` together. [README.md](README.md) has the whole l
 
 
 Read [design-swag-bin-modules](../.agents/skills/design-swag-bin-modules/SKILL.md) before
-acting on an entry that proposes a boundary change. This file keeps the evidence and intended
-outcomes owned by `core` together.
+acting on an entry that proposes a boundary change.
 
 ## Entries
-
-### std.core.023 — No TAR container support
-
-- Next: add streaming TAR reading and writing, with the supported metadata and extension
-  variants stated.
-- Done when: a streaming TAR reader and writer round-trip regular files, directories, and the
-  declared metadata and extension variants, while malformed sizes and unsafe paths fail under
-  explicit limits.
-### std.core.024 — Time zones
-
-- Evidence: `time` handles UTC and local. There is no IANA zone database, no historical
-  offsets, and no DST rules for an arbitrary zone, so any application that schedules or displays
-  times across regions is stuck at the boundary.
-- Next: choose the zone-data source (platform database or embedded tzdata) and add a zone type
-  that converts UTC to and from civil time for a named zone.
-- Done when: a named IANA zone converts UTC and local civil times using historical offsets and
-  daylight-saving rules, and tests cover transitions, ambiguous times, missing times, and
-  unknown zones.
 
 ### std.core.019 — Unambiguous regular-expression captures replay the search
 
@@ -46,6 +27,21 @@ outcomes owned by `core` together.
   the existing fallback, and interleaved measurements show the cost of the second walk removed.
 - Related: std.core.020, std.core.030
 
+### std.core.020 — Unicode scripts and most derived properties are missing
+
+- Intent: `\p{...}` should name the scripts and the common derived properties, not only the
+  handful of general categories the Unicode tables in `core` happen to carry.
+- Where it stands: `\p{L}`, `\p{Ll}`, `\p{Lu}`, `\p{Lt}`, `\p{N}`, `\p{Nd}`, `\p{S}`,
+  `\p{Sm}` and `\p{Z}` work, negated by `\P`. `\p{Greek}`, `\p{Han}`, `\p{Alphabetic}` and
+  the rest fail to compile; `White_Space` is already supported. The engine itself needs nothing new: a property is a set of scalar
+  intervals, and the compiler already turns any such set into a UTF-8 automaton.
+- Next: the interval tables. `Unicode` ships general-category tables ported from Go;
+  scripts would be another table of the same shape, generated the same way, and the property
+  lookup in `RuneClass.unicodeProperty` is one more `switch` arm per table.
+- Done when: the script names of UAX #24 resolve, a test matches text in two scripts, and the
+  tables are generated rather than hand-written.
+- Related: std.core.019
+
 ### std.core.022 — No reusable ZIP reader and writer
 
 
@@ -57,23 +53,24 @@ outcomes owned by `core` together.
 - Done when: owning round-trip and malformed-container tests cover the shared reader/writer
   and Scope uses that contract without a private ZIP parser.
 
-### std.core.031 — Two atomic families, one of them Core's
+### std.core.023 — No TAR container support
 
-- Evidence: `Core.Atomic` (`thread/atomic.swg`) is a namespace of `#[Swag.Inline]` wrappers
-  over the `Swag.atom*` intrinsics, with about 220 uses in 26 files under `bin/`.
-  `Swag.AtomicValue!{T}` (`bin/runtime/atomic.swg`) owns atomic storage and exposes the same
-  operations as methods. The concurrency contract says one owner for each concurrency type
-  family; there are two, and the runtime one is named `AtomicValue` because `Atomic` is already
-  taken by the Core namespace in every file that writes `using Threading`.
-- Next: decide which one the language keeps. Storage that only its own operations reach is the
-  stronger contract, since it makes "no ordinary access beside an atomic one" checkable, so the
-  likely answer is the runtime type, with `Core.Atomic` migrating to it and the runtime type
-  taking the name `Atomic` once the namespace is gone. Count the call sites that atomically
-  access a field of a larger structure, because those need the field itself to become an
-  `AtomicValue` rather than a wrapper call on its address.
-- Done when: one atomic family remains, its name is not a workaround, and no consumer reaches
-  atomic storage through an ordinary pointer.
-- Related: language.parallelism.001, language.parallelism.015
+- Next: add streaming TAR reading and writing, with the supported metadata and extension
+  variants stated.
+- Done when: a streaming TAR reader and writer round-trip regular files, directories, and the
+  declared metadata and extension variants, while malformed sizes and unsafe paths fail under
+  explicit limits.
+
+### std.core.024 — Time zones
+
+- Evidence: `time` handles UTC and local. There is no IANA zone database, no historical
+  offsets, and no DST rules for an arbitrary zone, so any application that schedules or displays
+  times across regions is stuck at the boundary.
+- Next: choose the zone-data source (platform database or embedded tzdata) and add a zone type
+  that converts UTC to and from civil time for a named zone.
+- Done when: a named IANA zone converts UTC and local civil times using historical offsets and
+  daylight-saving rules, and tests cover transitions, ambiguous times, missing times, and
+  unknown zones.
 
 ### std.core.025 — A dependency graph of tasks is written by hand
 
@@ -115,20 +112,24 @@ outcomes owned by `core` together.
   with equal matching behavior or retained for a measured reason.
 - Related: std.core.019
 
-### std.core.020 — Unicode scripts and most derived properties are missing
+### std.core.031 — Two atomic families, one of them Core's
 
-- Intent: `\p{...}` should name the scripts and the common derived properties, not only the
-  handful of general categories the Unicode tables in `core` happen to carry.
-- Where it stands: `\p{L}`, `\p{Ll}`, `\p{Lu}`, `\p{Lt}`, `\p{N}`, `\p{Nd}`, `\p{S}`,
-  `\p{Sm}` and `\p{Z}` work, negated by `\P`. `\p{Greek}`, `\p{Han}`, `\p{Alphabetic}` and
-  the rest fail to compile; `White_Space` is already supported. The engine itself needs nothing new: a property is a set of scalar
-  intervals, and the compiler already turns any such set into a UTF-8 automaton.
-- Next: the interval tables. `Unicode` ships general-category tables ported from Go;
-  scripts would be another table of the same shape, generated the same way, and the property
-  lookup in `RuneClass.unicodeProperty` is one more `switch` arm per table.
-- Done when: the script names of UAX #24 resolve, a test matches text in two scripts, and the
-  tables are generated rather than hand-written.
-- Related: std.core.019
+- Evidence: `Core.Atomic` (`thread/atomic.swg`) is a namespace of `#[Swag.Inline]` wrappers
+  over the `Swag.atom*` intrinsics, with about 220 uses in 26 files under `bin/`.
+  `Swag.AtomicValue!{T}` (`bin/runtime/atomic.swg`) owns atomic storage and exposes the same
+  operations as methods. The concurrency contract says one owner for each concurrency type
+  family; there are two, and the runtime one is named `AtomicValue` because `Atomic` is already
+  taken by the Core namespace in every file that writes `using Threading`.
+- Next: decide which one the language keeps. Storage that only its own operations reach is the
+  stronger contract, since it makes "no ordinary access beside an atomic one" checkable, so the
+  likely answer is the runtime type, with `Core.Atomic` migrating to it and the runtime type
+  taking the name `Atomic` once the namespace is gone. Count the call sites that atomically
+  access a field of a larger structure, because those need the field itself to become an
+  `AtomicValue` rather than a wrapper call on its address.
+- Done when: one atomic family remains, its name is not a workaround, and no consumer reaches
+  atomic storage through an ordinary pointer.
+- Related: language.parallelism.001, language.parallelism.015
+
 ### std.core.036 — Move the regex program and syntax nodes to tagged unions after measuring
 
 - Evidence: `Regex.Inst` ([program.swg](../bin/std/modules/core/src/text/regexp/program.swg))
@@ -186,8 +187,6 @@ outcomes owned by `core` together.
   old destination on a failed replacement copy, same-file calls, and cross-filesystem moves.
 - Related: compiler.query.003. The `#[Swag.Named]` parameter attribute now exists for the source and destination roles.
 
----
-
 ### std.core.042 — Packed numeric lane conversion is incomplete
 
 - Next: complete signed and unsigned integer-to-float, the float-to-integer directions beyond
@@ -237,13 +236,12 @@ outcomes owned by `core` together.
   remains the default portable operation.
 - Related: platform.portability.103, std.pixel.040, std.pixel.043.
 
-### std.core.047 — Vector rounding and transcendental families remain incomplete
+### std.core.047 — Complete packed reciprocal and transcendental operations
 
-- Evidence: vector sqrt, floor, ceil, trunc, abs, min/max, mul-add, sign, copysign, saturate and
-  lerp already have public wrappers in `math/simd.swg`.
-- Next: add vector `round`, reciprocal/reciprocal-square-root policy, exp, log, pow, and the
-  trigonometric family with documented accuracy tiers instead of treating absent machine
-  instructions as a permanent reason to keep callers scalar.
+- Evidence: `math/simd.swg` already exposes packed `round` for `F32x4` and `F64x2`, alongside
+  sqrt, floor, ceil and truncation.
+- Next: specify packed reciprocal and reciprocal square root, then implement exp, log, pow and
+  the trigonometric family in the shapes that consumers can use, with documented accuracy tiers.
 - Done when: error bounds, exceptional values, determinism policy, and scalar/vector parity are
   tested, and benchmarks justify the chosen polynomial/table implementations.
 - Related: std.pixel.042, std.truetype.022, std.gui.pdf.044.
@@ -272,7 +270,7 @@ outcomes owned by `core` together.
   element/count/operator combination has supported packed semantics.
 - Done when: specialization is compile-time selected, unsupported shapes remain scalar, and
   generated-code tests prove no hidden conversion or temporary array.
-- Related: compiler.codegen.019, std.core.042.
+- Related: std.core.042.
 
 ### std.core.054 — SHA-1, SHA-256, and MD5 have no multi-buffer kernels
 
@@ -331,3 +329,25 @@ outcomes owned by `core` together.
   zero-timeout call as the one under test.
 - Done when: the test keeps checking that a zero-timeout `waitFor` reports a finished thread, and
   it no longer depends on how many yields the scheduler grants under load.
+
+### std.core.060 — Expose Unicode normalization and text boundaries
+
+- Evidence: `Core.Utf8` searches by byte, rune or simple case folding. It has no normalization
+  or general grapheme, word and sentence boundary iterator. [ICU boundary analysis](https://unicode-org.github.io/icu/userguide/boundaryanalysis/), [Unicode normalization](https://www.unicode.org/reports/tr15/)
+- Next: generate versioned Unicode data and expose explicit normalization and boundary iterators
+  over UTF-8. Define the byte-index and invalid-input rules and keep byte-exact search available.
+- Done when: official normalization and segmentation test data pass, and callers can map
+  boundaries to original byte offsets across combining marks, emoji sequences and line breaks.
+- Related: std.core.020
+
+### std.core.061 — Read dynamic JSON from bounded streams with source positions
+
+- Evidence: `Serialization.Read.Json.startRead` requires a contiguous input slice and populates
+  object-member ranges for typed reads. Scope's JSON and JSON Lines plan needs a reusable token
+  or event reader carrying byte ranges and per-record diagnostics. [Serde JSON streaming deserializer](https://docs.rs/serde_json/latest/serde_json/struct.StreamDeserializer.html)
+- Next: define an incremental reader over `ByteSource` with bounded nesting, token and record
+  sizes, source offsets, and an explicit duplicate-key and numeric-lexeme policy for inspection.
+- Done when: documents and JSON Lines can be traversed without retaining the whole source,
+  boundaries inside strings and numbers survive chunking, and an invalid record has a precise
+  position and a documented continuation rule.
+- Related: app.scope.json.001

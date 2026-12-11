@@ -35,6 +35,36 @@ using Core, Gui, Gui.Testing, Viewers
 
     let odp = expect Odp.load(scopeTestDataPath("viewer.poi-sample.odp"))
     Swag.require(odp.properties.title == "SlideShow Sample" and odp.properties.author == "Nick Burch", odp.properties.author)
+
+    let xlsx = expect Xlsx.Workbook.load(scopeTestDataPath("viewer.monthly-budget.xlsx"))
+    Swag.require(xlsx.properties.author == "Johannes" and xlsx.properties.application == "Microsoft Excel")
+
+    let ods = expect Ods.load(scopeTestDataPath("viewer.monthly-budget.ods"))
+    Swag.require(ods.properties.author == "Johannes" and ods.properties.application == "LibreOfficeDev/26.8.0.0.alpha0")
+}
+
+// A workbook keeps the properties it opened even if the package disappears before the
+// information sheet is first shown.
+#test
+{
+    let fileName = tempFilePath("scope-workbook-properties-", ".xlsx")
+    defer discard catch File.delete(fileName)
+    let bytes = expect File.readAllBytes(scopeTestDataPath("viewer.monthly-budget.xlsx"))
+    discard expect File.writeAllBytes(fileName, bytes.toSlice())
+
+    var host: HeadlessHost
+    let window = createFramedViewerWindow(ref host, light: false)
+    window.openFile(fileName, remember: false)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.choices[window.activeChoiceIndex].key == "xlsx")
+    Swag.require(not window.infoSheet.isLocallyVisible())
+
+    expect File.delete(fileName)
+    window.toggleInformation()
+    let text = window.infoSheet.text()
+    Swag.require(Utf8.contains(text, "Author\nJohannes") and
+                 Utf8.contains(text, "Created\n2016-06-02") and
+                 Utf8.contains(text, "Application\nMicrosoft Excel"), text)
 }
 
 // The information sheet of an opened office document gives what its package says of it.

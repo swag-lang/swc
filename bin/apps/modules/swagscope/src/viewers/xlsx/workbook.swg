@@ -13,7 +13,7 @@ private struct SheetReference
     dataBars:   Array!{DataBarSource}
 }
 
-// The readable cells of a spreadsheet, in workbook sheet order.
+// A spreadsheet and its document properties, with cells in workbook sheet order.
 struct Workbook
 {
     styles:         CellStyles
@@ -24,6 +24,7 @@ struct Workbook
     hiddenSheets:   u64
     cells:          u64
     omittedFormats: u64
+    properties:     Package.DocumentProperties
 }
 
 private func readSheets(source: string, relations: [..] const Package.Relationship)->Array!{SheetReference} fail
@@ -676,7 +677,8 @@ impl Workbook
         }
 
         result.bindSparklines(ref modelBudget)
-        result.formats = #move formats
+        result.formats    = #move formats
+        result.properties = Package.DocumentProperties.read(fileName, ref archive)
         return result
     }
 }

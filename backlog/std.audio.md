@@ -11,19 +11,6 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 
 ## Entries
 
-### std.audio.010 — Engine creation cost on the startup path
-
-- Evidence: `XAudio2DriverNative.createXAudio2` (`src/driver/xaudio2.swg`) does COM
-  initialization, `XAudio2Create`, mastering-voice creation, channel-mask query and
-  `X3DAudioInitialize` on the calling thread; it dominates the startup of
-  `bin/examples/scripts/flappy.swgs`, `invaders.swgs` and `pacman.swgs`. The X3DAudio
-  initialization it pays for is never used (platform.portability.063).
-- Next: measure engine creation in one of those scripts, then move device bring-up off the
-  calling thread so the first frame can draw while the engine comes up; this is backend-neutral.
-- Done when: engine creation no longer delays the first frame of those scripts, with the
-  measured cost recorded in the commit.
-- Related: platform.portability.063, platform.portability.065
-
 ### std.audio.001 — DTS Core advanced coding tools remain unsupported
 
 - Evidence: the decoder accepts scalar-coded 14- and 16-bit Core streams, reconstructs four-tap
@@ -36,21 +23,26 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Next: obtain a permissively redistributable stream that exercises the common Core tool set, or
   a reproducible encoder for one, then implement and validate each tool against that corpus.
 - Done when: representative Core streams using those tools decode with validated channel order
-  and bounded reference error, while unsupported extension substreams remain explicit.
+  and bounded reference error.
+- Related: std.audio.024
 
 ### std.audio.003 — Gain changes have no sample-based ramp
 
 - Evidence: `Voice.setVolumeDb` and `Bus.setVolume` write the gain straight to the backend,
   with no ramp owned by this module. A caller cannot request a timed fade or ducking envelope,
-  and an abrupt change on a nonzero sample can produce a discontinuity; this is a risk, not
-  evidence that every gain change audibly clicks.
+  and an abrupt gain change on a nonzero sample can introduce a discontinuity. Miniaudio exposes
+  frame-count fades. [Miniaudio engine API](https://github.com/mackron/miniaudio/blob/master/miniaudio.h)
 - Next: add a ramp duration to the gain setters and `fadeIn`/`fadeOut` on `Voice` and `Bus`,
   defining the ramp's interaction with batches, pause, seek, and bus routing.
 - Done when: gain changes interpolate over a requested frame count, verified sample by sample
-  with the no-sound backend.
+  with a deterministic mixer.
+- Related: std.audio.018
 
 ### std.audio.004 — No output-device enumeration
 
+- Evidence: `createEngine` takes a backend kind and exposes no device descriptor; miniaudio's
+  context enumerates playback and capture devices with IDs and format capabilities.
+  [Miniaudio device API](https://github.com/mackron/miniaudio/blob/master/miniaudio.h)
 - Next: enumerate output devices with stable session identifiers and enough capabilities for a
   caller to present a choice.
 - Done when: The public API enumerates output devices with stable session identifiers and enough
@@ -67,6 +59,9 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 
 ### std.audio.006 — Output-device loss is not reported or recovered
 
+- Evidence: the XAudio2 binding exposes engine callbacks, and the backend does not register one.
+  Miniaudio exposes device-stop, reroute and interruption notifications.
+  [Miniaudio device API](https://github.com/mackron/miniaudio/blob/master/miniaudio.h)
 - Next: handle the backend's critical-error signal, report the loss, and rebuild or fail over
   according to an explicit policy.
 - Done when: unplugging headphones or USB audio, or changing the default device, is reported
@@ -85,6 +80,19 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Next: expose an echo/delay effect independently of reverb and the general effects graph.
 - Done when: a voice or bus can enable and parameterize echo through the public API.
 - Related: platform.portability.064, std.audio.014
+
+### std.audio.010 — Engine creation cost on the startup path
+
+- Evidence: `XAudio2DriverNative.createXAudio2` (`src/driver/xaudio2.swg`) does COM
+  initialization, `XAudio2Create`, mastering-voice creation, channel-mask query and
+  `X3DAudioInitialize` on the calling thread. The Flappy, Invaders and Pacman scripts exercise
+  that startup path. The X3DAudio
+  handle it initializes is unused (platform.portability.063).
+- Next: measure engine creation in one of those scripts, then move device bring-up off the
+  calling thread so the first frame can draw while the engine comes up; this is backend-neutral.
+- Done when: engine creation no longer delays the first frame of those scripts, with the
+  measured cost recorded in the commit.
+- Related: platform.portability.063, platform.portability.065
 
 ### std.audio.011 — Audio capture input needs device lifecycle validation
 
@@ -117,7 +125,8 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 ### std.audio.014 — Effects graph
 
 - Evidence: buses route and scale gain but do not process; FMOD, Wwise, SoLoud and miniaudio
-  all expose a DSP or node graph where an effect can be inserted on a bus.
+  expose a DSP or node graph where an effect can be inserted on a bus.
+  [Miniaudio node graph](https://github.com/mackron/miniaudio/blob/master/miniaudio.h)
 - Next: sequence this after platform.portability.064: a per-voice filter answers most of the
   need, and an effects graph is a much larger commitment. Do not build the graph to get the
   filter.
@@ -157,4 +166,99 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   faster than single-core native FFmpeg with validation and PCM tolerances intact.
 - Related: app.scope.viewers.009.
 
----
+### std.audio.018 — Render engine mixes into an offline PCM destination
+
+- Evidence: `DriverKind.NoSound` advances voice state without producing samples. Miniaudio can
+  run the same engine graph without a device and pull explicitly sized PCM blocks.
+  [Miniaudio engine API](https://github.com/mackron/miniaudio/blob/master/miniaudio.h)
+- Next: define an offline mix clock and caller-owned PCM destination, then render the existing
+  voice, pan and bus routes through it at a fixed sample rate and channel layout.
+- Done when: equal schedules render equal samples across block sizes, nested routing matches the
+  asserted signal, and headless tests can inspect sample-level gain changes and playback boundaries.
+- Related: std.audio.003, std.audio.014
+
+### std.audio.019 — Schedule playback and bounded loops by sample frame
+
+- Evidence: `Voice.play` starts immediately and its loop flag repeats the complete source.
+  Miniaudio supports scheduled start and stop times and per-source loop points in PCM frames.
+  [Miniaudio engine and data source API](https://github.com/mackron/miniaudio/blob/master/miniaudio.h)
+- Next: define a shared engine-frame clock and validated loop endpoints, with progress and seek
+  semantics across a loop for contiguous PCM and independently indexed packets.
+- Done when: two voices can start on the same scheduled frame and a nonzero loop range repeats
+  without an extra or skipped sample across buffer boundaries; seek, pause and stop are deterministic.
+- Related: std.audio.003, std.audio.018
+
+### std.audio.020 — Read and write RF64 for long PCM recordings
+
+- Evidence: the WAVE reader and writer declare RF64 unsupported, and the writer is limited to
+  RIFF-size recordings. libsndfile supports RF64 as a distinct 64-bit WAVE format.
+  [libsndfile format list](https://github.com/libsndfile/libsndfile/blob/master/docs/formats.md)
+- Next: parse `ds64` sizes in the bounded PCM reader and prototype a writer that reserves the
+  header space necessary to publish a valid RF64 prefix before crossing the RIFF size limit.
+- Done when: an independently generated recording beyond 4 GiB opens and seeks without loading
+  the media into memory; a native long recording reopens after a flush or interruption and its
+  frame count and end samples agree with a reference reader.
+
+### std.audio.021 — Load AIFF and uncompressed AIFF-C
+
+- Evidence: `SoundFile` registers RIFF WAVE but no AIFF loader. libsndfile exposes AIFF PCM,
+  including byte order and sample width variants.
+  [libsndfile format list](https://github.com/libsndfile/libsndfile/blob/master/docs/formats.md)
+- Next: add bounded `FORM`, `COMM` and `SSND` parsing and stream the supported integer and
+  floating-point PCM variants through the existing conversion contract.
+- Done when: 16- and 24-bit AIFF and a little-endian AIFF-C fixture have reference-exact samples
+  and frame counts with direct seek, and malformed chunk sizes and unsupported codecs fail clearly.
+- Related: app.scope.audio.008
+
+### std.audio.022 — Decode HE-AAC spectral band replication and parametric stereo
+
+- Evidence: `Audio.Aac` and the indexed packet source handle AAC-LC. FFmpeg resolves explicit
+  and implicit spectral band replication and parametric stereo to the actual output rate and layout.
+  [FFmpeg AAC decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/aac/aacdec.c)
+- Next: preserve the MPEG-4 audio configuration through packet opening and add an HE-AAC v1
+  reference fixture before implementing extension reconstruction and HE-AAC v2 stereo.
+- Done when: ADTS and MP4 fixtures decode at the correct output rate and channel count, native
+  playback and seek preserve priming and duration, and sample error stays within a declared tolerance.
+
+### std.audio.023 — Assemble dependent E-AC-3 substreams
+
+- Evidence: `parseEac3Bsi` accepts only independent substreams, and the decoder supports up to 5.1. FFmpeg joins the
+  dependent substreams to the matching independent program and assigns their channels.
+  [FFmpeg E-AC-3 decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/eac3dec.c)
+- Next: group substreams into presentation units at the packet boundary, retaining program ID
+  and channel-map information. Implement dependent channels for one redistributable 7.1 fixture.
+- Done when: standalone and container playback produce the same declared channels and PCM as
+  the reference within tolerance, and corrupt or missing dependent data has explicit behavior.
+
+### std.audio.024 — Decode DTS-HD lossless extensions beyond the Core fallback
+
+- Evidence: DTS-HD packets expose their backward-compatible Core but omit the XLL substream.
+  FFmpeg reconstructs XLL channel sets and sample precision.
+  [FFmpeg DTS-HD XLL decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/dca_xll.c)
+- Next: identify whether an access unit carries a supported XLL asset and expose Core fallback
+  separately from lossless capability. Add one independent XLL fixture and compare native output.
+- Done when: a supported XLL stream reconstructs reference PCM with its channel order and bit
+  depth intact, and Core-only or unsupported streams report the actual decoded capability.
+- Related: std.audio.001
+
+### std.audio.025 — Read ALAC in indexed audio-only MP4
+
+- Evidence: `SoundFile` cannot load `.m4a` files directly and the MP4 packet path does not expose
+  ALAC. FFmpeg reads and decodes ALAC configuration, channel layouts and sample widths in MP4.
+  [FFmpeg ALAC decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/alac.c)
+- Next: agree on a shared audio-only ISO BMFF opening path and add native ALAC packet decoding
+  and configuration handling alongside existing AAC-LC tracks.
+- Done when: AAC-LC and ALAC `.m4a` files open through the sound entry point with bounded indexed
+  reads, ALAC output is sample-exact at 16 and 24 bits, and seek respects the container edits.
+- Related: app.scope.audio.008
+
+### std.audio.026 — Expose cue markers and authored loop ranges
+
+- Evidence: `SoundTags.read` exposes selected tags and artwork, and WAVE `SoundFile` exposes
+  the sample range. Neither publishes WAVE `cue ` points or `smpl` loops; libsndfile exposes cues
+  and instrument loop information. [libsndfile API](https://github.com/libsndfile/libsndfile/blob/master/include/sndfile.h)
+- Next: expose bounded sample-frame metadata for WAVE cues, labels and loops, then map AIFF
+  markers through the same contract once the loader is available.
+- Done when: generated WAVE cues and loop endpoints agree with reference offsets, metadata
+  outside decoded bounds is handled explicitly, and inspecting it never loads the entire payload.
+- Related: std.audio.019, std.audio.021, app.scope.audio.008

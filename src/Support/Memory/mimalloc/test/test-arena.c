@@ -336,6 +336,54 @@ static bool test_heap_visit_owned_os(bool mixed) {
   return result;
 }
 
+static void* abandoned_blocks[2];
+
+static bool allocate_abandoned_blocks(void) {
+  abandoned_blocks[0] = mi_heap_malloc(visit_heap, 16);
+  abandoned_blocks[1] = mi_heap_malloc(visit_heap, 16);
+  return (abandoned_blocks[0] != NULL && abandoned_blocks[1] != NULL);
+}
+
+static bool abandoned_record(const mi_heap_t* heap, const mi_heap_area_t* area, void* block, size_t block_size, void* arg) {
+  if (heap != visit_heap || area->used != 1) return false;
+  if (block != NULL && block != abandoned_blocks[1]) return false;
+  return block_record(heap, area, block, block_size, arg);
+}
+
+static bool test_heap_visit_abandoned_free(bool os_pages) {
+  const long disallow = mi_option_get(mi_option_disallow_arena_alloc);
+  const long guarded = mi_option_get(mi_option_guarded_sample_rate);
+  const long reclaim = mi_option_get(mi_option_page_reclaim_on_free);
+  mi_option_set(mi_option_disallow_arena_alloc, (os_pages ? 1 : 0));
+  mi_option_set(mi_option_guarded_sample_rate, 0);
+  mi_option_set(mi_option_page_reclaim_on_free, -1);
+  visit_heap = mi_heap_new();
+  bool result = (visit_heap != NULL && mi_run_on_thread(&allocate_abandoned_blocks));
+  if (result) {
+    mi_page_t* const page = mi_ptr_page(abandoned_blocks[1]);
+    result = (mi_ptr_page(abandoned_blocks[0]) == page && mi_page_is_abandoned(page) &&
+              (page->memid.memkind != MI_MEM_ARENA) == os_pages);
+    if (result) {
+      // Freeing one small block leaves a delayed free on the abandoned page.
+      mi_free(abandoned_blocks[0]);
+      block_visit_t areas = { 0, 0, false, false };
+      block_visit_t blocks = { 0, 0, false, false };
+      result = (!mi_page_is_owned(page) && mi_page_thread_free(page) != NULL &&
+                mi_heap_visit_blocks(visit_heap, false, &abandoned_record, &areas) &&
+                areas.areas == 1 && areas.blocks == 0 &&
+                !mi_page_is_owned(page) && mi_page_thread_free(page) == NULL &&
+                mi_heap_visit_abandoned_blocks(visit_heap, true, &abandoned_record, &blocks) &&
+                blocks.areas == 1 && blocks.blocks == 1);
+    }
+  }
+  if (visit_heap != NULL) { mi_heap_destroy(visit_heap); }
+  visit_heap = NULL;
+  mi_option_set(mi_option_disallow_arena_alloc, disallow);
+  mi_option_set(mi_option_guarded_sample_rate, guarded);
+  mi_option_set(mi_option_page_reclaim_on_free, reclaim);
+  return result;
+}
+
 static bool test_heap_page_count_os(void) {
   const long disallow = mi_option_get(mi_option_disallow_arena_alloc);
   const long guarded = mi_option_get(mi_option_guarded_sample_rate);
@@ -749,6 +797,8 @@ int main(void) {
   CHECK("heap-visit-stop", test_heap_visit_stop());
   CHECK("heap-visit-owned-os", test_heap_visit_owned_os(false));
   CHECK("heap-visit-owned-os-mixed", test_heap_visit_owned_os(true));
+  CHECK("heap-visit-abandoned-free-arena", test_heap_visit_abandoned_free(false));
+  CHECK("heap-visit-abandoned-free-os", test_heap_visit_abandoned_free(true));
   CHECK("heap-page-count-os", test_heap_page_count_os());
   CHECK("heap-visit-thread-exit", test_heap_visit_thread_exit());
   return print_test_summary();

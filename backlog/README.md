@@ -88,6 +88,7 @@ file. Do not add status, dates, or progress summaries to the index.
 | [std.gui.md](std.gui.md) | `std/gui` |
 | [std.gui.pdf.md](std.gui.pdf.md) | PDF engine and view in `std/gui` |
 | [std.net.md](std.net.md) | `std/net` |
+| [std.ogl.md](std.ogl.md) | `std/ogl` bindings and context dispatch |
 | [std.pixel.image.md](std.pixel.image.md) | Image codecs and SVG decoding in `std/pixel` |
 | [std.pixel.md](std.pixel.md) | `std/pixel` |
 | [std.screen.md](std.screen.md) | `std/screen` live acquisition |
@@ -99,6 +100,12 @@ file. Do not add status, dates, or progress summaries to the index.
 Every entry has a stable file-scoped identifier. Never renumber or reuse an identifier. A deleted
 identifier stays retired; a moved entry receives the next identifier in its destination file and
 all live links are updated.
+
+Keep the entry list in ascending order by numeric identifier. Append each new entry after the
+last entry in its destination file, before any closing reference section. Use the highest number
+ever issued for that file plus one, including retired numbers. Check Git history when allocating
+an identifier, especially after removing entries. This applies to design campaigns too. Keep the
+numbered campaign prompts in `repo.prompts.md` in ascending order and append new prompts at the end.
 
 ```markdown
 ### <scope>[.<subscope>...].NNN — Short unfinished outcome
@@ -117,5 +124,5 @@ sections.
 
 Search the whole backlog before adding an entry. Update an existing entry when the same work
 changes direction. Delete it when it is done, disproved, or dropped. The former repository
-backlog validator was retired with the Swag tool scripts; review identifiers, links, related
-entries, and this index against the contract above.
+backlog validator was retired with the Swag tool scripts; review numeric order, identifier
+uniqueness, links, related entries, and this index against the contract above.

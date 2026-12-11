@@ -14,28 +14,66 @@ The engine lives beside its widget inside `gui`. Application-level zoom and prin
 
 ## Entries
 
-### std.gui.markdown.012 — Diagram fences have no safe visual preview
+### std.gui.markdown.002 — Preserve nested Markdown block containers
 
-- Evidence: a diagram fence remains a code block. [Typora](https://support.typora.io/Draw-Diagrams-With-Markdown/)
-  renders supported diagram extensions, while also noting they are outside CommonMark and GFM.
-  Swag Scope cannot execute a JavaScript diagram engine or require a separately installed renderer.
-- Next: define one opt-in, bounded static diagram subset and implement its parser and layout in
-  Swag; preserve source text and an explicit diagnostic for unsupported constructs.
-- Done when: supported diagram fences render offline with selectable text and source mapping,
-  malformed or oversized diagrams fall back to readable code without blocking the document, and
-  the release still needs only the Swag Scope executable.
-- Related: app.scope.viewers.014
+- Evidence: `parseBlocks` builds flat `.List` and `.Quote` blocks and hoists fences from list
+  items. Their inline indentation handles nested list lines, while a list in a quote, a nested
+  quote and a second block in a list item lose their structure. [CommonMark container blocks](https://spec.commonmark.org/0.31.2/#container-blocks).
+- Next: give quotes and list items child blocks and carry parser state through streamed windows.
+- Done when: fixtures cover lists in quotes, fences and multiple paragraphs in list items, two
+  levels of quotes, lazy continuation and a container crossing a chunk boundary.
 
-### std.gui.markdown.005 — Resolve Markdown TOC, fragment and footnote links in place
+### std.gui.markdown.003 — Color fenced code through the shared lexer
 
-- Evidence: `[TOC]` renders as text, `#fragment` activation leaves through `sigLinkActivated`, and
-  footnote references have no local target. `Markdown.View.revealHeading` already reveals an
-  unloaded heading by source offset.
-- Next: assign stable heading and footnote anchors, then route local links through existing
-  reveal operations. Cover duplicate headings and targets beyond the resident window.
-- Done when: TOC, fragments and footnote references navigate to the correct targets in both
-  resident and streamed documents.
-- Related: app.scope.markdown.001
+- Evidence: `parseFence` retains the info string and the view labels code blocks. The view creates
+  an `InlineView` for them without calling the existing RichEdit lexers.
+- Next: map the first info-string word to a registered lexer and carry its spans through code
+  layout. Give soft wraps a visible treatment distinct from authored newlines.
+- Done when: supported fences color with the active theme, unknown languages stay readable,
+  wrapping preserves source selection, and a long fence remains responsive while loading.
+
+### std.gui.markdown.004 — Resolve streamed reference definitions document-wide
+
+- Evidence: `parseBlocks` pre-scans its current text and `View` calls it separately for each
+  streamed or revealed window. File-end link and image definitions are absent from earlier
+  windows. Footnote definitions currently produce a single rendered block from one source line.
+- Next: share a bounded definition index across file windows and retain full footnote bodies,
+  including nested blocks supported by std.gui.markdown.002.
+- Done when: forward, backward and out-of-window references resolve identically to an in-memory
+  view, first definitions win, and a distant multiline footnote remains readable after reveal.
+- Related: std.gui.markdown.005
+
+### std.gui.markdown.005 — Navigate Markdown TOC, fragment and footnote targets
+
+- Evidence: `parseBlocks` turns `[TOC]` into a chunk-local list of ATX heading labels without
+  activation targets. `revealHeading` already reaches unloaded headings by source offset. Footnote
+  markers are styled superscripts and `sigLinkActivated` remains the route for explicit links.
+- Next: build stable targets from the document-wide heading and footnote offsets, then route TOC
+  rows, same-document fragments and footnote backlinks through the existing reveal operations.
+- Done when: ATX and Setext headings, duplicate headings, repeated footnote references and targets
+  outside the resident window all navigate to the correct location and preserve the return point.
+- Related: std.gui.markdown.004, app.scope.markdown.001
+
+### std.gui.markdown.007 — Measure CommonMark and GFM conformance
+
+- Evidence: the functional suite exercises repository fixtures and specific extensions. The parser
+  has no automated comparison with the CommonMark and GFM examples. Indented code blocks and
+  delimiter flanking are concrete baseline gaps. [CommonMark examples](https://github.com/commonmark/commonmark-spec/blob/master/spec.txt) ·
+  [GFM specification](https://github.github.com/gfm/).
+- Next: run the versioned corpora over parsed blocks and inline semantics, then classify failures
+  by unsupported syntax or a deliberate viewer rule.
+- Done when: the corpus runs as a focused test, expected divergences have reasons, and accidental
+  changes in the supported cases fail the run.
+
+### std.gui.markdown.008 — Search rendered Markdown across resident windows
+
+- Evidence: `findText` already advances through every occurrence in resident blocks and wraps
+  forward. It has no backward operation or document-wide rendered count. Scope can reveal a
+  known source offset, which is a separate operation from finding rendered content.
+- Next: expose a document-wide rendered-match cursor and count through the existing occurrence
+  and reveal paths. Keep progress and cancellation explicit while indexing a streamed file.
+- Done when: forward and backward traversal cross both resident and unloaded blocks, repeated
+  matches in the same block remain individually addressable, and the host can report the count.
 
 ### std.gui.markdown.010 — No opt-in smart punctuation
 
@@ -55,78 +93,17 @@ The engine lives beside its widget inside `gui`. Application-level zoom and prin
   unknown names remain readable, and disabled mode preserves the authored text.
 - Related: std.gui.markdown.010
 
-### std.gui.markdown.002 — Block structure is flat: containers do not nest
+### std.gui.markdown.012 — Diagram fences have no safe visual preview
 
-
-The parser recognizes every leaf block but no container can hold one. A list inside a quote, a
-fence inside a quote, or a `> >` nested quote all degrade — the second `>` renders as literal
-text. A fence inside a list item is deliberately hoisted to a sibling block, which keeps it
-readable but loses its indentation and its ownership; a second paragraph of a list item loses the
-item's hanging indent entirely. Real documents — changelogs, RFCs, this repository's own backlog —
-are made of exactly these shapes. The outcome is a container-block tree (quote and list item own
-child blocks, rendered with inherited indent and the quote border spanning its children) while
-keeping the streamed, per-block visual pipeline as it is.
-
-- Intent: quotes and list items own child blocks instead of flattening or hoisting them
-- Next: give quote and list-item blocks child blocks while preserving the streamed visual pipeline
-  and revise the list-hoisting fixture.
-- Done when: a fixture with a list in a quote, a fence in a list item, a multi-paragraph item
-  and a two-level quote lays out with correct indentation and borders, and the existing
-  list-hoisting test is rewritten to the new stance
-
-### std.gui.markdown.003 — A code block has no syntax coloring
-
-
-The fence's language is shown as an uppercase label but never used: no syntax coloring, while the
-repository already colors Swag both in `DocMarkdown` and through the RichEdit lexer interface
-(`controls/richedit/lexerswag.swg`). Long lines also soft-wrap with nothing marking the wrap.
-Coloring is the visible half of parity with every competitor.
-
-- Intent: fenced code colors through the shared lexer interface
-- Next: color fenced code through the shared lexer interface and distinguish wrapped lines from
-  authored newlines.
-- Done when: a `swag` fence colors, an unknown language stays plain, and wrapped lines are
-  visually distinguishable from new lines
-
-### std.gui.markdown.004 — Reference and footnote definitions do not cross a streaming boundary
-
-
-`parseBlocks` collects definitions only from the chunk it is parsing, and the convention every
-real document follows — all `[name]: target` lines gathered at the end of the file — is exactly
-the layout streaming defeats: body reference links render as raw `[text][ref]` literals because
-their definitions have not been read yet. Resolution has to become document-wide in streamed
-mode: either a definition pre-scan when the file opens, or atoms that carry the reference name
-and resolve when the definition arrives. `revealFileOffset` windows have the same hole in both
-directions.
-
-- Intent: a streamed document resolves references wherever their definitions sit
-- Next: make streamed reference and footnote resolution document-wide, using a definition pre-scan
-  or deferred resolution.
-- Done when: a multi-chunk streamed fixture with end-of-file definitions renders every
-  reference link and footnote live, including after a reveal
-
-### std.gui.markdown.007 — No measured conformance stance
-
-
-Nobody can say which part of CommonMark the parser speaks. Run the CommonMark and GFM example
-corpora through `parseBlocks`/`renderInline`, record each case as passing or deviating by choice,
-and fix the cheap, high-frequency failures the sweep will surface — known already: indented code
-blocks do not exist, and the emphasis flanking rules are approximate. The recorded stance is the
-durable artifact; the fixes are the first harvest.
-
-- Intent: conformance is a measured number with a recorded stance, not a guess
-- Next: run the CommonMark and GFM example corpora through the parser and renderer and record every
-  deliberate deviation.
-- Done when: the corpus runs as a test and a stance file lists every deviation as deliberate
-
-### std.gui.markdown.008 — Find cannot walk its matches
-
-- Evidence: `findText` advances to occurrence zero in the next block. It cannot reach additional
-  hits in the same block, move backward or report a document-wide count.
-- Next: expose the occurrence counting and exact selection used by streamed `revealFileOffset`
-  as document-wide search state and connect it to Swag Scope's search panel.
-- Done when: forward and backward find step across and within blocks, and the host can report the
-  number of matches.
+- Evidence: a diagram fence remains a code block. [Typora](https://support.typora.io/Draw-Diagrams-With-Markdown/)
+  renders supported diagram extensions, while also noting they are outside CommonMark and GFM.
+  Swag Scope cannot execute a JavaScript diagram engine or require a separately installed renderer.
+- Next: define one opt-in, bounded static diagram subset and implement its parser and layout in
+  Swag; preserve source text and an explicit diagnostic for unsupported constructs.
+- Done when: supported diagram fences render offline with selectable text and source mapping,
+  malformed or oversized diagrams fall back to readable code without blocking the document, and
+  the release still needs only the Swag Scope executable.
+- Related: app.scope.viewers.014
 
 ### std.gui.markdown.013 — Inline runs travel as a private tag string
 
@@ -142,3 +119,26 @@ needs the intermediate text.
   that run list in one block kind first (paragraphs).
 - Done when: no inline element string is produced or parsed inside `controls/markdown`, and the
   `<<` escape is gone
+
+### std.gui.markdown.014 — Recognize CommonMark and GFM autolink boundaries
+
+- Evidence: `renderInline` recognizes angle-bracketed `http`, `https` and `mailto` targets and
+  bare HTTP(S) URLs. CommonMark also recognizes angle-bracketed email addresses, and GFM includes
+  eligible bare `www.` and email links. [CommonMark autolinks](https://spec.commonmark.org/0.31.2/#autolinks) ·
+  [cmark-gfm autolink scanner](https://github.com/github/cmark-gfm/blob/master/extensions/autolink.c).
+- Next: implement these autolink forms and punctuation boundaries in the existing inline
+  scanner, retaining the current link-activation policy.
+- Done when: email, `www.`, punctuation, balanced parentheses and invalid domain examples render
+  with correct targets and source spans. Code spans and escaped text keep their literal form.
+
+### std.gui.markdown.015 — Distinguish front matter from a leading thematic break
+
+- Evidence: whenever the first line is `---`, `parseBlocks` consumes everything until another
+  `---` or the end of the current text as metadata. An ordinary CommonMark document beginning
+  with a thematic break loses its body block structure, and a streamed metadata block can end
+  prematurely at a window boundary. [CommonMark thematic breaks](https://spec.commonmark.org/0.31.2/#thematic-breaks) ·
+  [Jekyll front matter contract](https://jekyllrb.com/docs/front-matter/).
+- Next: require a closed front-matter envelope and define how to validate or opt into its
+  contents. Preserve the start of the body when the opener is ambiguous or incomplete.
+- Done when: fixtures cover plain leading rules, closed metadata, a malformed or unclosed
+  envelope, and metadata extending across a file-read boundary.

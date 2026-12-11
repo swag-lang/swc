@@ -10,30 +10,6 @@ Evidence, investigations, and intended outcomes for the command stay together he
 
 ## Entries
 
-### compiler.command.format.002 — Format stdin to stdout
-
-- Evidence: `swc format` only reads paths and rewrites files in place, so an editor cannot
-  format an unsaved buffer without a filesystem round trip.
-- Next: add a standard-input mode that formats the buffer with the selected style and writes
-  the result to standard output, with a distinct exit status for unparsable input.
-- Done when: standard input can be formatted to standard output with the selected style,
-  without reading or writing a source path. Diagnostics and exit status distinguish invalid
-  input, and tests cover an unsaved buffer and an unchanged buffer.
-- Related: compiler.command.format.003
-
-### compiler.command.format.005 — Format source that is temporarily invalid
-
-- Evidence: a file that fails to parse is counted and skipped
-  ([FormatJob.cpp:36](../src/Format/FormatJob.cpp#L36)), so format-on-type cannot format
-  incomplete source.
-- Next: define the token-level recovery contract, stating which regions are formatted and
-  which are left intact and reported. Implement it without making a successful parse a
-  prerequisite.
-- Done when: incomplete source can be formatted without dropping or reinterpreting its tokens,
-  and unrecoverable regions remain intact with a reported limitation. Tests cover
-  representative format-on-type states while valid-source formatting remains stable.
-- Related: compiler.command.format.002, compiler.command.format.003
-
 ### compiler.command.format.001 — Add a CI check mode
 
 - Evidence: `--dry-run` suppresses writes and counts what would be rewritten. It has no
@@ -45,6 +21,18 @@ Evidence, investigations, and intended outcomes for the command stay together he
 - Done when: check mode leaves every input byte unchanged, exits unsuccessfully if any file
   differs, and lists those files including line-ending-only differences. An optional diff
   reports the proposed edits, with command-line regression coverage.
+
+### compiler.command.format.002 — Format stdin to stdout
+
+- Evidence: `swc format` only reads paths and rewrites files in place, so an editor cannot
+  format an unsaved buffer without a filesystem round trip.
+- Next: add a standard-input mode that formats the buffer with the selected style and writes
+  the result to standard output, with a distinct exit status for unparsable input. Accept a virtual
+  filename for the existing per-directory style cascade. [clang-format `--assume-filename`](https://clang.llvm.org/docs/ClangFormat.html).
+- Done when: standard input can be formatted to standard output with the selected style,
+  without reading or writing a source path. An unsaved buffer inherits the configuration
+  of its virtual path, and diagnostics and exit status distinguish invalid input.
+- Related: compiler.command.format.003.
 
 ### compiler.command.format.003 — Format a selected source range
 
@@ -72,3 +60,27 @@ Evidence, investigations, and intended outcomes for the command stay together he
   canonical continuation column.
 - Done when: a file whose bracket interiors were re-indented at random formats back to the
   committed answer, and `bin/` churn stays nil.
+
+### compiler.command.format.005 — Format source that is temporarily invalid
+
+- Evidence: a file that fails to parse is counted and skipped
+  ([FormatJob.cpp:36](../src/Format/FormatJob.cpp#L36)), so format-on-type cannot format
+  incomplete source.
+- Next: define the token-level recovery contract, stating which regions are formatted and
+  which are left intact and reported. Implement it without making a successful parse a
+  prerequisite.
+- Done when: incomplete source can be formatted without dropping or reinterpreting its tokens,
+  and unrecoverable regions remain intact with a reported limitation. Tests cover
+  representative format-on-type states while valid-source formatting remains stable.
+- Related: compiler.command.format.002, compiler.command.format.003
+
+### compiler.command.format.009 — Exclude generated and vendor paths from recursive formatting
+
+- Evidence: the formatter skips runtime resources and hidden paths, and permits explicit hidden
+  files. Recursive input has no ordered path exclusion rules for visible generated or vendor
+  directories. [clang-format supports a directory-relative ignore file](https://clang.llvm.org/docs/ClangFormat.html#clang-format-ignore).
+- Next: define cascading path exclusions for recursive `--directory` and `--module` input, with
+  nested rules, deterministic precedence and an explicit file override consistent with the hidden-path rule.
+- Done when: recursive check and rewrite select the same visible sources, per-directory exclusions
+  are testable without writing inputs, and explicit file formatting can still target an excluded copy.
+- Related: compiler.command.format.001.

@@ -16,6 +16,7 @@ struct ViewerInformation
     subjectLocation:     String
     archivePath:         String
     extracted:           String
+    extractedBudget:     Viewers.Archive.PreviewBudget
     retiredExtractions:  Array!{String}
     onlinePending:       bool
     extractionAttempted: bool
@@ -208,14 +209,15 @@ impl ViewerInformation
                not .extractionAttempted and
                .entry.archiveIndex < .archive.entries.count
             {
-                .extractionAttempted  = true
-                .preview.path         = .entry.path
-                .preview.archivePath  = .archivePath
-                .preview.entry        = .archive.entries[.entry.archiveIndex]
-                .preview.opening      = true
-                .preview.online       = false
-                .preview.durationHint = 0
-                .preview.privacy      = .window.privacy.policy(.archivePath)
+                .extractionAttempted   = true
+                .preview.path          = .entry.path
+                .preview.archivePath   = .archivePath
+                .preview.entry         = .archive.entries[.entry.archiveIndex]
+                .preview.archiveBudget = .window.explorer?.archiveBudgetFor(.archivePath) orelse {}
+                .preview.opening       = true
+                .preview.online        = false
+                .preview.durationHint  = 0
+                .preview.privacy       = .window.privacy.policy(.archivePath)
                 .preview.start(me)
             }
 
@@ -242,6 +244,11 @@ impl ViewerInformation
             if not viewer.retire()
             {
                 return
+            }
+
+            if .isArchive
+            {
+                .viewer.archiveBudget = .extractedBudget
             }
 
             catch viewer.open(file, .entry.name)
@@ -838,6 +845,7 @@ impl IWnd for ViewerInformation
                 {
                     .extractionFailure = .preview.error
                     .extracted         = .preview.temporary
+                    .extractedBudget   = .preview.archiveBudget
                     .preview.temporary.clear()
                     if not .extracted.isEmpty()
                     {

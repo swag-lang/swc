@@ -473,3 +473,92 @@ func writeZipFixture()->String
     Swag.require(extractErrorOutcome.value() is Swag.SystemError)
     Swag.require((expect File.readAllText(output)) == "keep existing file")
 }
+
+func openArchiveMember(host: *Testing.HeadlessHost, explorer: *Explorer, index: u64)
+{
+    explorer.grid.select(index)
+    explorer.activate(index)
+    for preview in explorer.previews where preview.started and preview.opening
+    {
+        preview.task.wait()
+    }
+
+    host.pump()
+}
+
+// Following nested archives in Explorer stops before writing one too many previews. Returning
+// to the parent restores its allowance, so a different member can still be opened.
+#test
+{
+    var report: [1] ZipFixtureEntry
+    report[0].name = "report.txt"
+    report[0].plain.add("Field report.")
+    report[0].packed = report[0].plain
+    var bytes = buildZipEntries(report[0 until report.count])
+    for Archive.PreviewBudget.MemberLimit
+    {
+        var entries: [2] ZipFixtureEntry
+        entries[0].name   = "inside.zip"
+        entries[0].plain  = #move bytes
+        entries[0].packed = entries[0].plain
+        entries[1]        = report[0]
+        bytes             = buildZipEntries(entries[0 until entries.count])
+    }
+
+    let root = Testing.tempFilePath("scope-archive-nested-", ".zip")
+    discard expect File.writeAllBytes(root, bytes.toSlice())
+    defer discard catch File.delete(root)
+
+    var host: Testing.HeadlessHost
+    host.setup(900, 600)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(root)
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    for level in 1 until Archive.PreviewBudget.MemberLimit + 1
+    {
+        Swag.require(explorer.listing.isArchive and explorer.entries[0].name == "inside.zip")
+        openArchiveMember(ref host, explorer, 0)
+        completeQueuedViewerFile(ref host, window)
+        completeExplorer(ref host, explorer)
+        Swag.require(explorer.archiveBudgetFor(explorer.listing.path).members == level)
+    }
+
+    Swag.require(explorer.entries.count == 1 and explorer.entries[0].name == "report.txt")
+    openArchiveMember(ref host, explorer, 0)
+    Swag.require(window.pendingFile.isEmpty())
+    Swag.require(explorer.status.text() == Archive.texts().ui_PreviewDepth)
+
+    explorer.goBack()
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.entries.count == 2 and explorer.entries[1].name == "report.txt")
+    openArchiveMember(ref host, explorer, 1)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.isArchivePreview())
+    Swag.require((expect File.readAllText(window.currentFile)) == "Field report.")
+}
+
+// A member that exactly fits can be materialized, and its child cannot exceed the remaining
+// byte budget. The boundary uses the real extractor with ordinary small entries.
+#test
+{
+    let source = writeZipFixture()
+    defer discard catch File.delete(source)
+    let archive = expect Archive.Zip.load(source)
+    let entry   = ref archive.entries[0]
+    let output  = Testing.tempFilePath("scope-preview-bytes-", ".json")
+    defer discard catch File.delete(output)
+    let parent = Archive.PreviewBudget{members: 1, unpackedBytes: Archive.PreviewBudget.ByteLimit - entry.uncompressedSize}
+    let child  = expect parent.extractEntry(source, entry, output)
+    Swag.require(child.unpackedBytes == Archive.PreviewBudget.ByteLimit)
+    Swag.require((expect File.readAllText(output)) == "{\"answer\": 42}\n")
+
+    let blocked = Testing.tempFilePath("scope-preview-over-budget-", ".json")
+    defer discard catch File.delete(blocked)
+    var error: Swag.Error
+    discard catch child.extractEntry(source, entry, blocked) into error
+    Swag.require(error.value() is Archive.PreviewLimit)
+    Swag.require(Archive.previewFailureText(error.value()) == Archive.texts().ui_PreviewBytes)
+    Swag.require(not File.exists(blocked))
+}

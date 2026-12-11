@@ -108,7 +108,8 @@ not the discovery.
 ### compiler.command.doc.012 — Code examples in documentation are rendered, never compiled
 
 - Evidence: every ```` ```swag ```` fence goes through `DocMarkdown::renderCodeBlock`, which
-  only syntax-colors it. Nothing compiles it, so examples such as the worked example in the
+  syntax-colors it and may link type and constant names. Nothing compiles it, so examples such
+  as the worked example in the
   `truetype` module header ([module.swg](../bin/std/modules/truetype/module.swg)) are
   unchecked.
 - Next: synthesize one `#test` per documentation example and compile and run it with the
@@ -116,5 +117,17 @@ not the discovery.
   diagnostic examples expected failures and executable examples behavioral checks.
 - Done when: every unmarked ```` ```swag ```` example in `bin/` compiles, behavioral examples
   run, and a broken example reports its location inside the documentation comment.
-- Elsewhere: rustdoc compiles and runs every example; Go compiles `Example` functions and
-  checks their output.
+- Elsewhere: [rustdoc tests executable code examples and recognizes explicit exceptions](https://doc.rust-lang.org/rustdoc/write-documentation/documentation-tests.html).
+  [Go compiles `Example` functions and checks declared output](https://pkg.go.dev/testing#hdr-Examples).
+
+### compiler.command.doc.013 — Diagnose unresolved explicit documentation references
+
+- Evidence: `DocMarkdown` renders a resolved `[[symbol]]` as a link and leaves an unresolved one
+  as text. It also emits relative page and fragment links without a destination check. [Rustdoc can
+  warn or fail the build for missing or ambiguous intra-doc links](https://doc.rust-lang.org/rustdoc/lints.html#broken_intra_doc_links).
+- Next: validate explicit symbol references and local destinations against the document set.
+  Distinguish missing, ambiguous and out-of-scope targets, and report the source document or comment.
+  Treat invocation-only file filters as a restricted check with a clear coverage report.
+- Done when: no-output validation can fail CI for a stale `[[symbol]]` or missing anchor, reports
+  the source location, and accepts valid cross-module targets without fetching external links.
+- Related: compiler.command.doc.002, compiler.command.doc.010.

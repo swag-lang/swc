@@ -23,6 +23,7 @@ struct ThumbnailFraming
 {
     private offsets: [2, 5] u8
     private valid:   bool
+    specimen:        bool
 }
 
 impl ThumbnailFraming
@@ -30,6 +31,16 @@ impl ThumbnailFraming
     private const Tag     = "scope.thumbnail.crop"
     private const Aspects = [1.0 / ExplorerGrid.TileAspect, 1.0 / ExplorerFilmTileAspect,
                              1.0 / ExplorerGrid.PosterAspect, 1.0_f32, ViewerHome.HeroWidth / ViewerHome.HeroHeight]
+
+    private func isSpecimen(image: *const Image)->bool
+    {
+        for ref record in image.metadata where record.isTag(cast([..] const u8, Viewers.Typeface.SpecimenThumbnailTag))
+        {
+            return cast(string, record.toSlice()) == "1"
+        }
+
+        return false
+    }
 
     func analyze(image: *const Image)->ThumbnailFraming
     {
@@ -53,7 +64,7 @@ impl ThumbnailFraming
 
     func labelImage(image: *Image)
     {
-        if not image.isValid() or (image.width == 1 and image.height == 1) or Swag.isCancelled()
+        if not image.isValid() or (image.width == 1 and image.height == 1) or Swag.isCancelled() or isSpecimen(image)
         {
             return
         }
@@ -83,6 +94,11 @@ impl ThumbnailFraming
     func fromImage(image: *const Image)->ThumbnailFraming
     {
         func digit(value: u8)->u8 => value <= '9' ? value - '0'_u8 : value - 'A'_u8 + 10
+
+        if isSpecimen(image)
+        {
+            return {specimen: true}
+        }
 
         for ref record in image.metadata where record.isTag(cast([..] const u8, Tag))
         {
@@ -130,6 +146,17 @@ impl ThumbnailFraming
 
     mtd const paint(host: *Wnd, painter: *Painter, texture: Texture, tile: Math.Rectangle, shape: ThumbnailShape, mode: Image.SmartCropMode)
     {
+        if .specimen
+        {
+            let width  = cast(f32, texture.width)
+            let height = cast(f32, texture.height)
+            let scale  = Math.min(tile.width / width, tile.height / height)
+            let frame  = Math.Rectangle{tile.horzCenter() - width * scale / 2, tile.vertCenter() - height * scale / 2,
+                                        width * scale, height * scale}
+            painter.drawTexture(frame, texture, host.themeColors().softText)
+            return
+        }
+
         var brush = Brush.createTexture(texture)
         brush.uvMode = .FillSubRect
         brush.uvRect = .crop(cast(f32, texture.width), cast(f32, texture.height), tile.width / tile.height, shape, mode)

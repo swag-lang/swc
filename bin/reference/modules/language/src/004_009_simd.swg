@@ -15,9 +15,12 @@ An operation that moves lanes treats a 32-byte vector as two 16-byte vectors sid
 by side: narrowing, interleaving, widening, aligning and byte permutes work within
 each half. Reductions, masks, lane shuffles and gathers cover the whole vector.
 
-Vectors have value semantics and align to 16 bytes. The Swag calling
-convention passes and returns a 16-byte vector in a register. A 32-byte
-vector uses indirect storage at function boundaries.
+Vectors have value semantics. Both widths align to 16 bytes, which limits
+padding when a wide vector is a struct field. Use '#[Swag.Align(32)]' on a
+field when its access pattern benefits from stricter alignment.
+
+The Swag calling convention passes and returns a 16-byte vector in a register.
+A 32-byte vector uses indirect storage at function boundaries.
 */
 #test
 {

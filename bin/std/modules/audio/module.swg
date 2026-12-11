@@ -3,6 +3,7 @@ Audio streams decoded sound through a process-wide audio engine. It loads PCM, f
 G.711 A-law and mu-law, and ADPCM WAVE. It also reads `.flac`, `.mp3`, `.aac`, `.ac3`, `.eac3`,
 `.dts`, `.ogg`, `.oga`, and `.opus` files directly.
 The Ogg reader plays Vorbis, Opus, and FLAC.
+[[Audio.SoundFile.tryDetectFormat]] identifies a supported sound format from a bounded prefix.
 Container readers can expose indexed AAC-LC, AC-3, E-AC-3, DTS Core, FLAC, Layer III, Vorbis, and
 Opus access units or scattered PCM chunks without copying their media payload. Opening a packet
 format walks its frame headers and the audio stays on disk. The compressed decoders are

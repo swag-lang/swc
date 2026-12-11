@@ -191,19 +191,16 @@ system enforcement for file, network, subprocess, CPU, and memory limits before 
 decoder. Exercise crash, timeout, cancellation, and invalid response handling with a test worker
 and open one ordinary file through the real decoder before enabling it in the application.
 
-### app.scope.viewers.013 — Three decoder families cannot claim files independently of their extension
+### app.scope.viewers.013 — Recognize more media from a bounded file prefix
 
-- Evidence: `choices` reads the head of a file once and lets a descriptor claim it from its own
-  bytes, and `html`, `code`, `pdf`, `font`, `midi`, `archive`, and `text` do. `image`, `video`,
-  and `sound` cannot: `Pixel.Image.decode`, `Video.Reader.open`, and `Audio.SoundFile.load` select
-  a codec from the filename extension alone.
-  A JPEG named `.dat` is therefore still offered as bytes only, and a viewer that claimed it from
-  its signature would then fail to open it.
-- Next: give the three decoder registries a content-based lookup, as a signature predicate declared
-  beside the extension list each codec already publishes plus one `decoderFor(bytes)` entry point
-  per module, then add the missing probes.
-- Done when: a raster image, a video container, and a sound file are each offered their own viewer through a copy renamed to an extension
-  nothing claims, and every viewer a probe offers can open the file it claimed.
+- Evidence: raster, video and sound registries can all route distinctive signatures without a
+  claimed extension. Video covers AVI and Y4M by content. Generic ISO-BMFF and EBML signatures
+  do not identify which supported tracks the file carries. Large audio headers can leave the
+  first usable packet outside the bounded prefix.
+- Next: compare the remaining extension-only formats and add bounded track-aware probes for
+  supported ISO-BMFF and EBML variants. Keep ambiguous input available through manual selection.
+- Done when: recognizable variants open through their offered viewer after renaming, and tests
+  verify that still images, audio-only files, and unrelated text do not claim a video reader.
 - Related: app.scope.image.001, std.video.047
 
 ### app.scope.viewers.014 — Verify the standalone Windows release

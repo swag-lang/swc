@@ -12,6 +12,17 @@ using Core, Core.Errors
 // what the walk peeks at each frame.
 private const HeaderBytes = 18_u64
 
+internal func matchesFileHeader(bytes: [..] const u8)->bool
+{
+    if bytes.count < 16
+    {
+        return false
+    }
+
+    let info = catch frameInfo(bytes[until Math.min(HeaderBytes, bytes.count)]) { return false }
+    return info.frameBytes > HeaderBytes
+}
+
 internal func openElementaryStream(path: string)->SoundFile fail
 {
     var source    = try ByteSource.openFile(path)

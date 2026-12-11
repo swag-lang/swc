@@ -77,7 +77,9 @@ python3 tools/render-benchmark/run.py compare before/results.json after/results.
 `--time-floor` (1 ms). It exits with 1 when any scene regressed; `--improvements` also lists the
 scenes that improved. Compare only results from the same machine, image size and manifest; it
 says so when the two runs gave Prism different options. Results without a metric, such as runs
-older than the covered FLIP, are compared on the metrics both have.
+older than the covered FLIP, are compared on the metrics both have. The image metrics of a scene
+flagged with a reference defect (below) print as `flagged` lines, which neither regress nor improve;
+`--include-reference-defects` judges them as any other. Its times are compared as usual.
 
 The tests of the metrics run with `python3 tools/render-benchmark/test_benchimage.py`.
 
@@ -140,6 +142,23 @@ Prism renders the same scene over black, then once more over white, and its colo
 come from the two frames in the same way: a transmissive surface shows the background it
 refracts in both renderers, and the part of the background that shows counts as uncovered. Both frames are composited over the manifest's
 `background` display color, `(0.05, 0.05, 0.06)`, before scoring.
+
+### Reference defects
+
+A scene whose reference image is wrong through a known defect of the pinned reference names it
+in its `referenceDefect` entry: a key of the manifest's top-level `referenceDefects`, which gives
+the defective `package`, the `versions` that have the defect and a `description`. The defect
+applies only while the `reference` entry pins one of those versions, so pinning a release that
+fixes it scores the scene again with no other change. The scene still renders and scores, and its
+result carries `reference_defect` (name and description); `run` prints `reference-defect=<name>`
+on its line, the report shows the description beside the scene, and the tier means of the image
+metrics leave the flagged scenes out (the summary's Flagged column counts them). Prism is never
+changed to match a flagged reference. The entries live outside `reference`, so flagging a scene
+does not change the cache key of any reference image.
+
+| Defect | Scenes | Description |
+| --- | --- | --- |
+| `skinned-normals` | RiggedFigure, BrainStem (glTF-Binary and glTF-Meshopt), CesiumMan | `@khronosgroup/gltf-viewer` 1.2.0 skips the model matrix for a skinned position, as glTF requires, but still multiplies the skinned normal by the mesh node's normal matrix, so normals turn twice under a rotated parent of the skinned mesh. With skin and animation stripped, RiggedFigure scores FLIP 0.0039 against 0.022 skinned. |
 
 ## Prism settings
 

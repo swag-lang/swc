@@ -349,10 +349,15 @@ modern engine that the first slice must not prevent; they are not part of that s
   | PointLightIntensityTest | 0.0120 | 0.073 | 0.995 | Point light falloff and colors match; errors on the small unlit labels' text and frame edges (filtering, aliasing). |
   | SpecularTest | 0.0120 | 0.072 | 0.990 | Specular spheres match closely; errors on label text and sphere edges (filtering, aliasing; std.prism.020 for the colored specular row). |
 
-  The skinned-normal defect of the reference inflates the animation tier's covered FLIP: three of
+  The skinned-normal defect of the reference inflated the animation tier's covered FLIP: three of
   its eight scenes (and BrainStem's Meshopt variant) cannot match without copying the defect.
-  Either pin a Sample Viewer release that fixes it or render those scenes with the defect
-  documented; do not change Prism to match.
+  `scenes.json` now flags those four variants with `referenceDefect: skinned-normals`, a defect
+  of the top-level `referenceDefects` that names the package and the versions that have it
+  (`@khronosgroup/gltf-viewer` 1.2.0, the vertex shader multiplying the skinned normal by the
+  mesh node's normal matrix). The scenes still render and score; the report shows the defect
+  beside them, the tier means leave them out, and `compare` lists their image changes as
+  `flagged` unless `--include-reference-defects`. Pinning a version the defect does not list
+  scores them again. Prism is not changed to match.
 - Evidence: the Sample Viewer has image-based lighting only, so it cannot judge global
   illumination. The manifest's `gi` entry adds fixtures that can: `sponza` reuses the pinned
   Sponza files under rigs the manifest owns (`noon` and `afternoon`, a 100000 lux punctual sun at
@@ -365,8 +370,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   fixtures"; baseline in std.prism.023). The direct light, which Prism computes as the reference
   does, agrees within 0.3 to 7 % under the sun and 4 to 17 % under the point light, which validates
   the conversion, the camera and the shadow maps.
-- Next: pin a Sample Viewer release without the skinned-normal defect, or mark the four affected
-  scenes in the manifest so their scores read as such. Compare frames at several animation times,
+- Next: pin a Sample Viewer release without the skinned-normal defect once one is published, and
+  drop the flag (the defect lapses by itself when the pinned version changes). Compare frames at several animation times,
   not only time zero, once the reference can be stepped the same way. Run the scenes with
   punctual lights a second time with Prism's shadows on, as their own measure, since the reference
   has none. Add Filament and Babylon.js as further references. Add the large published

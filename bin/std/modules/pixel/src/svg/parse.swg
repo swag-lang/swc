@@ -183,13 +183,13 @@ private struct SvgGradientBrush
 //
 // [[Pixel.Svg.Drawing.parse]] reads the SVG subset used by standalone artwork and the
 // standard themes: basic shapes and paths, groups, definitions, uses, symbols and their
-// viewports, clipping paths, start/mid/end markers, linear and centered radial gradients
+// viewports, clipping paths, start/mid/end markers, linear and radial gradients
 // with their inheritance chains and affine radial coordinates, repeating patterns, text runs with
 // letter and word spacing, bounded raster images, a Gaussian blur followed by offsets or a standalone drop
 // shadow, CSS Color 3 solid paints, opacity, path-length-calibrated stroke dashes, the
 // complete affine `transform` list, and simple element/class/id style rules.
 //
-// Masks, radial focal points, arbitrary font fallback and the remaining SVG filter
+// Masks, focal radii with an offset center, arbitrary font fallback and the remaining SVG filter
 // primitives are out of contract; a `font-family` list is reduced to serif, monospace or
 // the default face rather than resolved against installed fonts. Because vector geometry
 // is not rasterized at parse time, the same drawing renders sharply at any size.
@@ -5837,7 +5837,10 @@ private impl Parser
 
         case .Radial:
             var placement = gradient.transform
-            var center: Vector2
+            // An unstated focus component defaults to the final center, after inheritance.
+            let fx = gradient.specified.fx ? gradient.fx : gradient.cx
+            let fy = gradient.specified.fy ? gradient.fy : gradient.cy
+            var center, focus: Vector2
             var inner:  f32
             var outer:  f32
             if gradient.userSpace
@@ -5845,6 +5848,8 @@ private impl Parser
                 let viewportDiagonal = Math.sqrt(.drawing.width * .drawing.width + .drawing.height * .drawing.height) / Math.ConstF32.Sqrt2
                 center = {.gradientCoordinate(gradient.cx, 0, 0, .drawing.width, true),
                           .gradientCoordinate(gradient.cy, 0, 0, .drawing.height, true)}
+                focus = {.gradientCoordinate(fx, 0, 0, .drawing.width, true),
+                         .gradientCoordinate(fy, 0, 0, .drawing.height, true)}
                 inner = gradient.fr.isPercent ? gradient.fr.value * viewportDiagonal : gradient.fr.value
                 outer = gradient.r.isPercent ? gradient.r.value * viewportDiagonal : gradient.r.value
             }
@@ -5856,6 +5861,7 @@ private impl Parser
                 }
 
                 center = {gradient.cx.value, gradient.cy.value}
+                focus  = {fx.value, fy.value}
                 inner  = gradient.fr.value
                 outer  = gradient.r.value
                 placement.multiply(Math.Transform2{size.x, 0, 0, size.y, min.x, min.y})
@@ -5874,6 +5880,16 @@ private impl Parser
             result.gradientRadius0 = Math.max(inner, 0)
             result.gradientRadius1 = Math.max(outer, result.gradientRadius0)
             result.radialTransform = {inverse.m11, inverse.m21, inverse.m12, inverse.m22}
+            if result.gradientRadius0 == 0 and result.gradientRadius1 > 0 and focus != center
+            {
+                let x = (cast(f64, focus.x) - center.x) / result.gradientRadius1
+                let y = (cast(f64, focus.y) - center.y) / result.gradientRadius1
+                let normalized = Math.Vector3{cast(f32, x), cast(f32, y), cast(f32, 1 - (x * x + y * y))}
+                if Math.isFinite(normalized.x) and Math.isFinite(normalized.y) and Math.isFinite(normalized.z)
+                {
+                    result.radialFocus = normalized
+                }
+            }
         }
 
         return result

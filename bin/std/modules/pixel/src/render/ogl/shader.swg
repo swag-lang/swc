@@ -45,6 +45,7 @@ struct ShaderBase
     clipMaskMode:           ShaderParamHandle = InvalidShaderParamHandle
     clipMaskSize:           ShaderParamHandle = InvalidShaderParamHandle
     texturePixelBounds:     ShaderParamHandle = InvalidShaderParamHandle
+    internal radialFocus:   ShaderParamHandle = InvalidShaderParamHandle
 }
 
 // Describes the standard program without antialiasing coverage.

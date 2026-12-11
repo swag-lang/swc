@@ -43,7 +43,7 @@ func viewerPlugin()->Viewer.Plugin
 // narrower side insets leave more of the information band to the file details at small widths.
 private const InfoWidth              = Viewer.ZoomButtonWidth + 2 * 6.0
 private const SvgRasterLimit         = 2048.0
-private const SvgDisplayRenderer     = "svg-overview-v3"
+private const SvgDisplayRenderer     = "svg-overview-v4"
 private const ImageItemSelectorWidth = 272.0
 private const ImageItemSelectorLimit = 128
 private const ImageThumbnailWidth    = 32

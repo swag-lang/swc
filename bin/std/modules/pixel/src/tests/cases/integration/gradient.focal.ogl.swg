@@ -1,0 +1,27 @@
+#global if #command == Swag.CompilerCommand.Test and (#os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux)
+#global private
+
+using Core
+
+// Check the cone's transparency and the offset through the affine object-bounds matrix.
+#[Swag.TestTag("integration.renderer.opengl")]
+#test
+{
+    var ogl: RenderOgl
+    ogl.setOffscreen()
+    let renderer: IRenderer = ref ogl
+    var context = expect renderer.createContext(null, 192, 64)
+    defer renderer.deleteContext(ref context)
+    renderer.setCurrentContext(context)
+    renderer.init()
+
+    for source, index in [SvgFocalGradientProbe, SvgFocalAffineProbe]
+    {
+        let drawing = expect Svg.Drawing.parse(source)
+        let width   = cast(s32, drawing.width)
+        let height  = cast(s32, drawing.height)
+        let expected = drawing.rasterize(width, height, 1)
+        let actual   = drawing.rasterize(renderer, width, height, 1)
+        Testing.assertRenderersAgree(ref expected, ref actual, Format.toString("gradient.focal.ogl.%", index), {maxChannelDelta: 3})
+    }
+}

@@ -413,14 +413,14 @@ internal impl PdfView
             .zoomTimer = .addTimer(ZoomSettleInterval)
         }
 
-        // The document point under the pointer is what the reader is zooming around, and the
-        // laid-out column is not a uniform scaling of itself — its gaps and margins do not grow —
-        // so the anchor is kept as a place on a page rather than as a content coordinate.
+        // Keep a page point because the gaps and margins do not scale with the laid-out pages.
+        // A preset uses the reading corner; an interactive gesture can supply its own point.
+        let local = anchor ? deref anchor : Math.Point{PageMargin, PageMargin}
         var anchorPage  = 0_u64
         var anchorPoint = Math.Point{}
-        if anchor
+        if .hasDocument
         {
-            let hit = .documentPointAt(deref anchor)
+            let hit = .documentPointAt(local)
             anchorPage  = hit.pageIndex
             anchorPoint = hit.point
         }
@@ -429,11 +429,11 @@ internal impl PdfView
         .zoom     = Math.clamp(value, MinZoom, MaxZoom)
         .placeDocument()
 
-        if anchor
+        if .hasDocument
         {
             let rect  = .pageRect(anchorPage)
             let scale = .effectiveZoom()
-            .scrollDocumentPointTo(Math.Point{rect.x + anchorPoint.x * scale, rect.y + anchorPoint.y * scale}, deref anchor)
+            .scrollDocumentPointTo(Math.Point{rect.x + anchorPoint.x * scale, rect.y + anchorPoint.y * scale}, local)
         }
 
         .updateCurrentPage()
@@ -2092,7 +2092,7 @@ impl PdfView
         return Math.min(width / page.x, height / page.y)
     }
 
-    // Sets an explicit page scale and leaves fitted mode.
+    // Sets an explicit page scale, leaving fitted mode and keeping the reading corner in place.
     mtd setZoom(value: f32)
     {
         .applyZoom(value)

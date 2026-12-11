@@ -9,7 +9,7 @@ enum BrushType
     Texture            // A renderer-owned texture modulated by the brush tint.
     Hatch              // A repeating built-in monochrome pattern.
     LinearGradient     // A gradient along a line segment.
-    RadialGradient     // A gradient between two concentric radii.
+    RadialGradient     // A gradient between two circles.
     SweepGradient      // An angular gradient around a center.
 }
 
@@ -47,6 +47,8 @@ struct Brush
 {
     // Maps vectors relative to the radial center from path space to gradient space.
     internal radialTransform: Math.Vector4 = {1, 0, 0, 1}
+    // Focus offset in outer radii, followed by one minus its squared length.
+    internal radialFocus: Math.Vector3
 
     public
     {
@@ -124,6 +126,11 @@ impl Brush
 
         case .LinearGradient, .RadialGradient, .SweepGradient:
             if .color.a != 255
+            {
+                return false
+            }
+
+            if .type == .RadialGradient and (.radialFocus.x != 0 or .radialFocus.y != 0) and .radialFocus.z <= 0
             {
                 return false
             }

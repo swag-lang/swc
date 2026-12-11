@@ -154,11 +154,10 @@ impl ViewerWindow
 
             if .searchRegexOption and
                not .searchFilterMode and
-               not instance.collectMatches and
-               not instance.collectFileMatches
+               (instance.reportRegexSearch or (not instance.collectMatches and not instance.collectFileMatches))
             {
-                // This query is compiled by the worker. Keep the edit's validation result only
-                // while it still contains the exact pattern the worker rejected.
+                // The viewer or the file worker compiles this query within its own limits.
+                // Keep a rejection only while the edit still contains the rejected pattern.
                 return .searchRegexInvalid and .searchQuery == edit.text() ? .InvalidVisible : .Valid
             }
         }
@@ -372,7 +371,8 @@ impl ViewerWindow
             return
         }
 
-        if not .searchBox.isValid() and not (instance.prepareSearch and instance.view)
+        let ownsRegex = .searchRegexOption and instance.reportRegexSearch and instance.view
+        if not .searchBox.isValid() and not ownsRegex and not (instance.prepareSearch and instance.view)
         {
             .searchComplete = true
             return
@@ -432,13 +432,23 @@ impl ViewerWindow
         let instance = ref .instances[.activeChoiceIndex]
         var options  = .searchOptions()
         var expression: Parser.RegExp
-        if options.regularExpression
+        if options.regularExpression and not instance.reportRegexSearch
         {
             catch expression.compile(.searchQuery, ignoreCase: not options.matchCase) { return true }
             options.expression = ref expression
         }
 
         let complete = instance.collectMatches!(.searchQuery, options, ref .searchProgress, ref .searchMatches)
+        if complete and options.regularExpression and instance.reportRegexSearch
+        {
+            var report = instance.reportRegexSearch()
+            .searchRegexInvalid  = report.invalidPattern
+            .searchCancelled     = report.cancelled
+            .searchMatchesCapped = report.capped
+            .searchError         = #move report.error
+            discard .searchBox.revalidate()
+        }
+
         if .searchMatches.count > SearchMatchLimit
         {
             .searchMatches.resize(SearchMatchLimit)
@@ -846,6 +856,15 @@ impl ViewerWindow
         if not .searchTimer
         {
             return
+        }
+
+        if .searchRegexOption and .activeChoiceIndex < .instances.count
+        {
+            let instance = ref .instances[.activeChoiceIndex]
+            if instance.view and instance.reportRegexSearch and instance.clearSearch
+            {
+                instance.clearSearch()
+            }
         }
 
         .searchCancelled        = true

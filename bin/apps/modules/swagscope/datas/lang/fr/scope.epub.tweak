@@ -36,6 +36,7 @@ ui_Chapters          % chapitres
 ui_Search            Rechercher dans ce livre
 ui_SearchTip         Livre entier par défaut. Utilisez chapitre: texte ou livre: texte pour choisir la portée.
 ui_SearchIncomplete  Certains chapitres sont trop volumineux ou illisibles pour être recherchés.
+ui_SearchSourceLimit La recherche par expression régulière peut lire jusqu’à % dans les chapitres du livre.
 ui_ReadAloud "Lire la narration préenregistrée"
 ui_PauseReading "Mettre la narration en pause"
 ui_StopReading "Arrêter la lecture"

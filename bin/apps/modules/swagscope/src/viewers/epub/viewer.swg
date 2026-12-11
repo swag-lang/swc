@@ -110,7 +110,7 @@ private const SearchChapterLimit = 32 * 1024 * 1024_u64
 
 private struct SearchQuery
 {
-    text:        String
+    text:        string
     chapterOnly: bool
 }
 
@@ -118,31 +118,26 @@ private struct SearchQuery
 // `chapter:`/`book:` or their French aliases.
 private func parseSearchQuery(query: string)->SearchQuery
 {
-    var result: #returntype
     let typed = Latin1.trim(query)
     let colon = Utf8.indexOf(typed, ':'_rune)
     if colon == Swag.U64.Max
     {
-        result.text = String.from(query)
-        return result
+        return {text: query}
     }
 
-    let scopeName = Latin1.trim(typed[0 until colon])
+    let scopeName = Latin1.trim(typed[until colon])
+    let scoped    = Latin1.trim(typed[colon + 1 to])
     if Utf8.compare(scopeName, "chapter", .Latin1NoCase) == 0 or Utf8.compare(scopeName, "chapitre", .Latin1NoCase) == 0
     {
-        result.chapterOnly = true
-        result.text        = String.from(Latin1.trim(typed[colon + 1 to]))
-    }
-    else if Utf8.compare(scopeName, "book", .Latin1NoCase) == 0 or Utf8.compare(scopeName, "livre", .Latin1NoCase) == 0
-    {
-        result.text = String.from(Latin1.trim(typed[colon + 1 to]))
-    }
-    else
-    {
-        result.text = String.from(query)
+        return {text: scoped, chapterOnly: true}
     }
 
-    return result
+    if Utf8.compare(scopeName, "book", .Latin1NoCase) == 0 or Utf8.compare(scopeName, "livre", .Latin1NoCase) == 0
+    {
+        return {text: scoped}
+    }
+
+    return {text: query}
 }
 
 impl Panel
@@ -226,6 +221,7 @@ struct Panel
     resumePositionPending: bool
     canvasColor:           Color
     searchSkipped:         bool
+    regexSearch:           RegexSearch
 
     overlayReader:         Video.Reader
     overlaySoundFile:      SoundFile
@@ -828,77 +824,53 @@ private impl Panel
             return false
         }
 
-        if not deref progress
+        let first = not deref progress
+        if first
         {
             .searchSkipped = false
+            .regexSearch.clear()
         }
 
         let parsed = parseSearchQuery(query)
-        if not parsed.text.count
+        let count  = .book.chapters.count
+        let index  = parsed.chapterOnly ? .chapter : deref progress
+        if not parsed.text.count or index >= count
         {
-            deref progress = .book.chapters.count
+            deref progress = count
             return true
         }
 
-        var matchOptions = options
-
-        // The host compiles a regexp for the complete field value. Scope syntax has been removed
-        // from `parsed.text`, so let the shared collector compile the resulting search term.
-        if parsed.text.toString() != query
+        if options.regularExpression and first and not .regexSearch.start(parsed.text, options)
         {
-            matchOptions.expression = null
+            deref progress = count
+            return true
         }
 
-        if parsed.chapterOnly
+        deref progress = parsed.chapterOnly ? count : index + 1
+        let path     = Path.combine(.book.root, .book.chapters[index].path)
+        let complete = deref progress >= count
+        if options.regularExpression
         {
-            deref progress = .book.chapters.count
-            if .chapter >= .book.chapters.count
+            let canContinue = .regexSearch.collectChapter(path, index)
+            if complete or not canContinue
             {
+                .regexSearch.finish(matches)
+                deref progress = count
                 return true
             }
-
-            .collectChapterMatches(.chapter, parsed.text, matchOptions, matches)
-            return true
         }
-
-        if deref progress >= .book.chapters.count
+        else
         {
-            return true
+            .collectChapterMatches(path, index, parsed.text, options, matches)
         }
 
-        let index = deref progress
-        deref progress += 1
-        .collectChapterMatches(index, parsed.text, matchOptions, matches)
-        return deref progress >= .book.chapters.count
+        return complete
     }
 
-    mtd collectChapterMatches(index: u64, query: string, options: Viewer.SearchOptions, matches: *Array!{Viewer.SearchMatch})
+    mtd collectChapterMatches(path: string, index: u64, query: string, options: Viewer.SearchOptions, matches: *Array!{Viewer.SearchMatch})
     {
-        if index >= .book.chapters.count
-        {
-            return
-        }
-
-        let path   = Path.combine(.book.root, .book.chapters[index].path)
-        var stream = catch File.openReadLive(path)
-        {
-            .searchSkipped = true
-            return
-        }
-
-        let size = catch stream.size()
-        {
-            .searchSkipped = true
-            return
-        }
-
-        if size > SearchChapterLimit
-        {
-            .searchSkipped = true
-            return
-        }
-
-        let source = catch File.readAllText(path) { .searchSkipped = true; return; }
+        let bytes  = catch File.readAllBytes(path, SearchChapterLimit) { .searchSkipped = true; return; }
+        let source = catch chapterSearchText(bytes.toSlice()) { .searchSkipped = true; return; }
         Viewer.collectTextMatches(source, query, options, index, 0, 0, matches)
     }
 
@@ -917,7 +889,8 @@ private impl Panel
         let sameChapter = match.major == .chapter and .resource.isEmpty()
         let previous    = sameChapter ? .currentVisit() : ReadingVisit{}
         let path        = Path.combine(.book.root, .book.chapters[match.major].path)
-        let source      = catch File.readAllText(path) { return false; }
+        let bytes       = catch File.readAllBytes(path, SearchChapterLimit) { return false }
+        let source      = catch chapterSearchText(bytes.toSlice()) { return false }
         if not Viewer.isByteRangeInBounds(source.count, match.offset, match.length)
         {
             return false
@@ -1677,10 +1650,16 @@ func createViewer(host: Viewer.Host)
 
         .clear = func|view|()
         {
+            view.regexSearch.clear()
             if view.view
             {
                 view.view.clearSearch()
             }
+        }
+
+        .reportRegexSearch = func|view|()->Viewer.RegexSearchReport
+        {
+            return view.regexSearch.report
         }
 
         .describe      = func|view|(presentation) => view.describeSearch(presentation)

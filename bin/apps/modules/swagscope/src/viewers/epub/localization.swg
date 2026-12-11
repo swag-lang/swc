@@ -39,6 +39,7 @@ struct Texts
     ui_Search:              string = "Search this book"
     ui_SearchTip:           string = "Search the whole book by default. Use chapter: text or book: text to choose a scope."
     ui_SearchIncomplete:    string = "Some chapters are too large or unreadable to search."
+    ui_SearchSourceLimit:   string = "Regular expression search can read up to % from the book's chapters."
     ui_ReadAloud:           string = "Play Pre-Recorded Narration"
     ui_PauseReading:        string = "Pause Narration"
     ui_StopReading:         string = "Stop Reading"

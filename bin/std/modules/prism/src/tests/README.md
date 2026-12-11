@@ -61,6 +61,10 @@ feature; the extensions a model uses are named in its row.
 | `khronos/point-light-intensity-test.glb` | `KHR_lights_punctual` point lights, `KHR_materials_unlit` | Ed Mackey | CC0 1.0 | `025ea8e44840a88ded75fe0665f693a14558d345c2955b054aec4edbaa23a341` |
 | `khronos/simple-instancing.glb` | `EXT_mesh_gpu_instancing` | Marco Hutter | CC0 1.0 | `1c9425627481346a8c226118f7000db7cd7f80198e9f54331f8b664d16726f3f` |
 | `khronos/vertex-color-test.glb` | `COLOR_0` vertex colors | Ed Mackey, Analytical Graphics, Inc. | CC BY 4.0 | `58006bdcff8084339da0f6e24400160890638c16dbcb83c362ccaf150e8c6e10` |
+| `khronos/animated-morph-cube.glb` | Morph targets with position, normal and tangent offsets; a weights animation | Microsoft | CC0 1.0 | `214ee56160a50dbf22543a1d66dbf860986e87f0efac3d89feac1359d0e6aeab` |
+| `khronos/interpolation-test.glb` | `STEP`, `LINEAR` and `CUBICSPLINE` samplers of translation, rotation and scale | Khronos | CC0 1.0 | `a86eb331b4a083715e75fe19a1f747eac5692d5b9ff120f1eaa457c23ba72bca` |
+| `khronos/rigged-figure.glb` | A skin of 19 joints with inverse bind matrices, `JOINTS_0` and `WEIGHTS_0` | Cesium | CC BY 4.0 | `d6be85417d3e256861ee733eea6916093a7af7c79c16366181fd8abcaeb38cf5` |
+| `khronos/fox.glb` | Three named clips over one 24-joint skin | Model PixelMannen (CC0 1.0); rigging and animation tomkranis; glTF conversion @AsoboStudio and @scurest | CC0 1.0 and CC BY 4.0 | `d97044e701822bac5a62696459b27d7b375aada5de8574ed4362edbba94771f7` |
 
 Licenses: [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
 and [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). Each model's

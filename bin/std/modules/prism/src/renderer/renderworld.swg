@@ -171,11 +171,21 @@ struct RenderWorld
     generations:    Array!{u32}           // Generation of the handle naming each slot.
     freeSlots:      Array!{u32}
     liveCount:      u64
+    localBoxes:     Array!{WorldBox}        // Box of each instance in its own space: its mesh's, or the deformed one.
+
+    // Deformation of each slot, as a range of `deformation` (renderworld.deform.swg).
+    deformFirst:    Array!{u32}             // First element of the slot's range.
+    deformCapacity: Array!{u32}             // Elements the range holds.
+    jointCounts:    Array!{u32}             // Joint matrices of the slot, zero when not skinned.
+    weightCounts:   Array!{u32}             // Morph weights of the slot, zero when not morphed.
+    deformation:    Array!{Vector4}         // Joint matrices and morph weights of every slot.
 
     // Local boxes of the meshes the instances place.
     meshBoxes:      Array!{WorldBox}
     meshFirst:      Array!{u32}     // First primitive of each mesh, then the primitive count.
     primitiveBoxes: Array!{WorldBox}
+    targetFirst:    Array!{u32}             // First box of each mesh in `targetBoxes`, then their count.
+    targetBoxes:    Array!{Bounds}          // Box of the position offsets of each morph target.
 
     // Extraction state of the last extracted scene, indexed like its nodes, except `placements`
     // and `placementNodes`: the instances of each node that places a mesh, one per placement.
@@ -185,6 +195,7 @@ struct RenderWorld
     nodeParents:   Array!{u32}
     nodeWorlds:    Array!{Matrix4x4}
     nodeReached:   Array!{bool}
+    deformedNodes: Array!{u32}     // Nodes whose instance is deformed.
 }
 
 impl RenderWorld
@@ -200,6 +211,7 @@ impl RenderWorld
         // Mesh and primitive boxes, flattened mesh by mesh as the renderer uploads them.
         for mesh in scene.meshes
         {
+            .addTargetBoxes(mesh)
             .meshBoxes.add(WorldBox.from(mesh.bounds()))
             .meshFirst.add(cast(u32, .primitiveBoxes.count))
             for primitive in mesh.primitives
@@ -209,6 +221,7 @@ impl RenderWorld
         }
 
         .meshFirst.add(cast(u32, .primitiveBoxes.count))
+        .targetFirst.add(cast(u32, .targetBoxes.count))
 
         // Walk the hierarchy from the roots, parents before children.
         let nodeCount = scene.nodes.count
@@ -245,6 +258,9 @@ impl RenderWorld
                 pending.add(child)
             }
         }
+
+        // Skins read the world transforms of joints anywhere in the hierarchy.
+        .deformNodes(scene)
     }
 
     // Updates the instances of `nodes` and of every node under them after their local transforms
@@ -271,11 +287,20 @@ impl RenderWorld
             }
         }
 
+        .deformNodes(scene)
         return result
     }
 
     // Adds an instance placing mesh `mesh` of the extracted scene at `transform`.
-    mtd add(mesh: u32, transform: Matrix4x4)->InstanceHandle
+    mtd add(mesh: u32, transform: Matrix4x4)->InstanceHandle => .addDeformed(mesh, transform, 0, 0)
+
+    // Adds an instance placing mesh `mesh` at `transform`, deformed by `jointCount` joint matrices
+    // and `weightCount` morph weights.
+    //
+    // The joint matrices start as the identity and the weights as zero; set them with
+    // [[Prism.RenderWorld.setJointMatrices]] and [[Prism.RenderWorld.setMorphWeights]], and the box
+    // the deformation keeps the mesh in with [[Prism.RenderWorld.setLocalBounds]].
+    mtd addDeformed(mesh: u32, transform: Matrix4x4, jointCount, weightCount: u32)->InstanceHandle
     {
         Swag.assert(mesh < .meshBoxes.count, "the world does not know this mesh")
         var slot: u32
@@ -288,12 +313,20 @@ impl RenderWorld
             .meshes.add(mesh)
             .mirrored.add(false)
             .generations.add(0)
+            .localBoxes.add({})
+            .deformFirst.add(0)
+            .deformCapacity.add(0)
+            .jointCounts.add(0)
+            .weightCounts.add(0)
         }
         else
         {
             slot = .freeSlots.popBack()
             .meshes[slot] = mesh
         }
+
+        .localBoxes[slot] = .meshBoxes[mesh]
+        .reserveDeformation(slot, jointCount, weightCount)
 
         .generations[slot] += 1
         .liveCount         += 1
@@ -387,6 +420,15 @@ impl RenderWorld
         .generations.clear()
         .freeSlots.clear()
         .liveCount = 0
+        .localBoxes.clear()
+        .deformFirst.clear()
+        .deformCapacity.clear()
+        .jointCounts.clear()
+        .weightCounts.clear()
+        .deformation.clear()
+        .deformedNodes.clear()
+        .targetFirst.clear()
+        .targetBoxes.clear()
         .meshBoxes.clear()
         .meshFirst.clear()
         .primitiveBoxes.clear()
@@ -427,7 +469,7 @@ internal impl RenderWorld
 
             let firstPrimitive = .meshFirst[mesh]
             let endPrimitive   = .meshFirst[mesh + 1]
-            let testParts      = containment == .Partial and endPrimitive - firstPrimitive > 1
+            let testParts      = containment == .Partial and endPrimitive - firstPrimitive > 1 and not .isDeformed(slot)
             for primitive in firstPrimitive until endPrimitive
             {
                 if testParts and planes.classify(.primitiveBoxes[primitive].transformed(.transforms[slot])) == .Outside
@@ -469,7 +511,11 @@ private impl RenderWorld
             }
         }
 
-        let first = .nodePlacements[index]
+        // A skinned or morphed node deforms each of its placements: every one gets its own range
+        // of the deformation array, filled with the same pose.
+        let jointCount  = node.skin < scene.skins.count and scene.meshes[node.mesh].isSkinned() ? scene.skins[node.skin].joints.count : 0
+        let weightCount = scene.meshes[node.mesh].targetCount()
+        let first       = .nodePlacements[index]
         for placement in count
         {
             let transform = node.instances.isEmpty() ? world : node.instances[placement].toMatrix4x4().multiplied(world)
@@ -480,7 +526,11 @@ private impl RenderWorld
             }
             else
             {
-                .placements[first + placement] = .add(node.mesh, transform)
+                .placements[first + placement] = .addDeformed(node.mesh, transform, cast(u32, jointCount), cast(u32, weightCount))
+                if (jointCount or weightCount) and placement == 0
+                {
+                    .deformedNodes.add(index)
+                }
             }
         }
 
@@ -493,6 +543,6 @@ private impl RenderWorld
         .transforms[slot]     = transform
         .normalMatrices[slot] = transform.inverted().transposed()
         .mirrored[slot]       = transform.determinant() < 0
-        .boxes[slot]          = .meshBoxes[.meshes[slot]].transformed(transform)
+        .boxes[slot]          = .localBoxes[slot].transformed(transform)
     }
 }

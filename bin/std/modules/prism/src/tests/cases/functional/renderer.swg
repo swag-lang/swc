@@ -347,11 +347,13 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     var renderer = expect Renderer.create(ref device)
 
     // The baker's four passes, three samplers and BRDF table; the output, background and copy
-    // pipelines; two samplers; the four textures of the studio environment.
-    Swag.require(device.liveCount() == 8 + 3 + 2 + 4)
+    // pipelines; two samplers; the four textures of the studio environment; the empty shadow
+    // atlas and its comparison sampler.
+    Swag.require(device.liveCount() == 8 + 3 + 2 + 4 + 2)
 
-    // The scene color, then the depth and shading pipelines of the default material.
-    let fixed = device.liveCount() + 1 + 2
+    // The scene color, the depth and shading pipelines of the default material, then the light
+    // data.
+    let fixed = device.liveCount() + 1 + 2 + 1
 
     var three: Scene
     for 3
@@ -389,7 +391,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     place(ref scene, triangle(NoMaterial))
     expect renderer.upload(ref scene)
     let created = device.liveCount()
-    Swag.require(created == 17 + 2 + 4)
+    Swag.require(created == 19 + 2 + 4)
 
     device.bufferQuota = 3
     var error: Swag.Error
@@ -398,6 +400,8 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(device.liveCount() == created - 4)
 
     // The scene the renderer no longer holds is not drawn, even though its world places meshes.
+    // The frame still uploads its light data.
+    device.bufferQuota = 1
     let gpu: IDevice = ref device
     let target       = expect gpu.createTarget({width: 8, height: 8})
     defer gpu.destroyTarget(target)

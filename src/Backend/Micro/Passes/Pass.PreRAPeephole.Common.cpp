@@ -26,6 +26,17 @@ namespace PreRaPeephole
         return relocated.contains(ref.get());
     }
 
+    bool Context::isFrameDerived(const MicroReg reg)
+    {
+        if (!frameDerivedReady)
+        {
+            frameDerivedReady = true;
+            MicroPassHelpers::collectFrameDerivedRegs(frameDerived, *storage, *operands, stackPointer);
+        }
+
+        return frameDerived.contains(reg.packed);
+    }
+
     bool Context::claimAll(std::initializer_list<MicroInstrRef> refs)
     {
         for (const MicroInstrRef ref : refs)

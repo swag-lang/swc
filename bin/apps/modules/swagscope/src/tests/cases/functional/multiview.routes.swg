@@ -38,20 +38,22 @@ using Core, Gui, Audio
     Swag.require(workspace.activeDocument().runCommand(SceneCommands.OpenGrid) and host.autoHandled)
     Swag.require(workspace.scenes.count == 2 and workspace.scene() == scene)
 
-    let files = scopeTestFixturePath("cpp/sample.cpp;srt/sample.srt")
+    let gridFirst  = expect Path.absolute(scopeTestFixturePath("cpp/code-example.cpp"))
+    let gridSecond = expect Path.absolute(scopeTestFixturePath("cpp/field-station.cpp"))
+    let files      = Path.combine(unwrap Path.directoryName(gridFirst), "code-example.cpp;field-station.cpp")
     host.acceptModalFileDialog(files)
     Swag.require(workspace.activeDocument().runCommand(SceneCommands.OpenGrid) and host.autoHandled)
     openViews(ref host, workspace)
     let grid = unwrap workspace.scene()
     Swag.require(workspace.scenes.count == 3 and grid.layout == .Grid2)
-    Swag.require(grid.views.count == 2 and grid.views[0].path == second and grid.views[1].path == third)
+    Swag.require(grid.views.count == 2 and grid.views[0].path == gridFirst and grid.views[1].path == gridSecond)
 
     host.acceptModalFileDialog(first)
     Swag.require(workspace.activeDocument().runCommand(SceneCommands.CompareWith) and host.autoHandled)
     openViews(ref host, workspace)
     Swag.require(workspace.scenes.count == 4 and workspace.documentCount() == 2)
-    Swag.require(workspace.scene()!.compared and workspace.scene()!.views[0].path == second)
-    Swag.require(grid.layout == .Grid2 and grid.views[0].path == second and grid.views[1].path == third)
+    Swag.require(workspace.scene()!.compared and workspace.scene()!.views[0].path == gridFirst)
+    Swag.require(grid.layout == .Grid2 and grid.views[0].path == gridFirst and grid.views[1].path == gridSecond)
 }
 
 // Ctrl+O replaces the selected pane, including the sole visible pane of a maximized layout.
@@ -487,8 +489,8 @@ using Core, Gui, Audio
     Swag.require(not outline.isLocallyVisible())
 
     workspace.selectView(1)
-    Swag.require(outline.isLocallyVisible() and Utf8.contains(outline.toolTip, "pdf/document-outline.pdf"))
-    Swag.require(Utf8.contains(pdf.viewerCaptionButton.toolTip, "pdf/document-outline.pdf"))
+    Swag.require(outline.isLocallyVisible() and Utf8.contains(outline.toolTip, "document-outline.pdf"))
+    Swag.require(Utf8.contains(pdf.viewerCaptionButton.toolTip, "document-outline.pdf"))
     let foot = pdf.readingLine.surfaceRect()
     let left = pdf.documentArea().x
     host.clickWnd(outline)
@@ -502,7 +504,7 @@ using Core, Gui, Audio
 
     workspace.selectView(0)
     Swag.require(not outline.isLocallyVisible() and not info.isChecked)
-    Swag.require(Utf8.contains(info.toolTip, "png/sample.png"))
+    Swag.require(Utf8.contains(info.toolTip, "sample.png"))
     host.clickWnd(info)
     Swag.require(picture.infoSheet.isLocallyVisible() and not pdf.infoSheet.isLocallyVisible())
 

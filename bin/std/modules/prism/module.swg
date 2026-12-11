@@ -65,6 +65,7 @@ Importers and backends report malformed input and driver failures through `fail`
 #import("core")
 #import("pixel")
 #import("shader")
+#import("truetype")
 #import("vulkan")
 
 #run

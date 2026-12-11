@@ -20,6 +20,7 @@ Some redistributions are documented closer to the files they cover:
 - `std/modules/gui/src/theme/THIRDPARTY.md`: GUI theme fonts.
 - `std/modules/gui/src/tests/README.md`: sourced HTML and font fixtures; the headless host uses the GUI theme face.
 - `std/modules/pixel/src/tests/README.md`: SVG Web Platform Tests fixtures.
+- `std/modules/prism/src/debug/fonts/THIRDPARTY.md`: the font of Prism debug text.
 - `std/modules/prism/src/tests/README.md`: 3D scene fixtures.
 - `std/modules/truetype/src/tests/README.md`: real-world font parser fixtures.
 - `std/modules/video/src/tests/README.md`: video test fixtures.
@@ -159,8 +160,8 @@ Some redistributions are documented closer to the files they cover:
 - Licence: Apache-2.0
 - Copyright: Copyright (C) 2019-2026 Binomial LLC. All Rights Reserved.
 - Origin: <https://github.com/BinomialLLC/basis_universal>
-- Used by: the BasisLZ (ETC1S) bit stream, Huffman table, codebook and slice decoders in
-  `std/modules/pixel/src/image/decode/basisu/`.
+- Used by: the BasisLZ (ETC1S) bit stream, Huffman table, codebook and slice decoders, and the
+  UASTC to BC7 transcoder, in `std/modules/pixel/src/image/decode/basisu/`.
 
 "Basis Universal" is a trademark of Binomial LLC. The decoders are a port of the Basis Universal
 transcoder, distributed under the Apache License, Version 2.0, whose text is in

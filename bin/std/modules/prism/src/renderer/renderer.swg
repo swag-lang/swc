@@ -13,7 +13,7 @@ private struct GpuPrimitive
     material:    u32               // Index in `Renderer.materials`, never `NoMaterial`.
     key:         u64               // Shader key bits of the material and the vertex streams.
     center:      Vector3           // Center of the local box, for sorting transparent draws.
-    pipelines:   [12] u32          // Pipeline cache index by pass, mirroring and deformation, once resolved.
+    pipelines:   [16] u32          // Pipeline cache index by pass, mirroring and deformation, once resolved.
 }
 
 // What the passes bind for one material.
@@ -28,7 +28,7 @@ private struct GpuMaterial
 // Pipelines of one kept draw, as pipeline cache indices.
 private struct DrawPipelines
 {
-    depth:   u32      // In the depth prepass, for opaque and masked draws.
+    depth:   u32      // In the depth prepass for opaque and masked draws, in a shadow view for casters.
     shading: u32      // In the pass that shades it.
 }
 
@@ -53,6 +53,9 @@ private struct CachedEnvironment
 // the three alpha modes, and double-sided lighting. Surfaces are lit by an environment
 // prefiltered for image-based lighting: [[Prism.Renderer.setEnvironment]] bakes one from an HDR
 // image, and the renderer starts with a neutral studio ([[Prism.Environment.studioImage]]).
+// On a device with storage buffers, the world's punctual lights are assigned to clusters of the
+// view by a [[Prism.LightGrid]] and shaded with their shadows ([[Prism.ShadowSettings]]); a world
+// with lights is lit by them instead of the headlight.
 //
 // Each material compiles only the shader code it uses: a [[ShaderKey]] gathers its textures,
 // features and alpha mode, its primitive's vertex streams and the pass, and the renderer keeps
@@ -60,8 +63,9 @@ private struct CachedEnvironment
 //
 // A frame culls the instances of the world against the view frustum, splits the kept draws into
 // opaque and transparent ones, sorts the opaque draws by pipeline and material and the
-// transparent ones back to front, then runs a graph of passes: a depth prepass of the opaque and
-// masked draws, the forward pass that shades them (and draws the environment behind them when
+// transparent ones back to front, then runs a graph of passes: one per shadow view, drawing the
+// opaque and masked casters culled against it into the shadow atlas, a depth prepass of the opaque
+// and masked draws, the forward pass that shades them (and draws the environment behind them when
 // asked), caller overlays, a copy of the opaque scene for transmission, the transparent pass,
 // and the output pass that tone maps the linear, pre-exposed scene color with
 // [[Prism.RenderSettings.toneMapper]], encodes it as sRGB and composites it over the background.
@@ -92,9 +96,14 @@ struct Renderer
     multisample:        bool                     // Whether the resolved pipelines of `primitives` assume several samples.
     deformation:        DeformationResources     // Skinning and morphing data of the primitives and of the frame.
     graph:              RenderGraph
+    frames:             FrameRing                // Frames the GPU may still run, whose slot the overlays index.
+    overlayRecorders:   Array!{OverlayRecorder}  // Recorders of the passes the overlays declared.
+    lighting:           bool                     // Whether the device reads the light grid: frames shade punctual lights.
+    lightGrid:          LightGrid                // Lights of the current frame, by cluster.
+    shadows:            ShadowMaps               // Shadow views of the current frame and their atlas.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
-    drawItems:       Array!{DrawItem}
+    drawItems:       Array!{DrawItem}            // Draws the camera sees, then the casters of each shadow view.
     drawPipelines:   Array!{DrawPipelines}       // Pipelines of each kept draw, indexed like `drawItems`.
     drawKeys:        Array!{u64}                 // Opaque draws: pipeline, material, then index in `drawItems`.
     transparentKeys: Array!{u64}                 // Transparent draws: distance, farthest first, then index.
@@ -127,10 +136,10 @@ impl Renderer
     internal const CullBatch = 16384_u64
 
     // Pipelines of a primitive before any is resolved.
-    private const Unresolved: [12] u32 = [PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
-                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
-                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
-                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing]
+    private const Unresolved: [16] u32 = [PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing]
 
     // Settings of the default studio environment: its light is smooth, so a small cube and few
     // samples prefilter it without visible error, at a fraction of the Sample Viewer's cost.
@@ -139,7 +148,8 @@ impl Renderer
     // Creates a renderer on `device`: compiles its fixed passes and bakes the studio environment.
     func create(device: IDevice)->Renderer fail
     {
-        var result = Renderer{device: device, baker: try EnvironmentBaker.create(device)}
+        var result = Renderer{device: device, baker: try EnvironmentBaker.create(device), frames: FrameRing.create(2)}
+        result.lighting = device.features().storageBuffers
 
         let output = PipelineDesc{shaders: {cast(string, FullScreenShader), cast(string, ToneMapShader)},
                                   uniformBlocks: ToneMapPass.UniformBlocks,
@@ -169,6 +179,11 @@ impl Renderer
 
         result.defaultSampler = try device.createSampler({maxAnisotropy: 16})
         result.clampSampler   = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge})
+        if result.lighting
+        {
+            try result.lightGrid.prepare(device)
+        }
+
         try result.setEnvironment(Environment.studioImage(), StudioOptions)
         result.release()
         return result
@@ -176,6 +191,8 @@ impl Renderer
 
     mtd opDrop()
     {
+        // Resources of frames still running on the GPU are destroyed only once they complete.
+        catch .frames.waitIdle(.device)
         .release()
         .graph.release(.device)
         .pipelines.release(.device)
@@ -186,6 +203,8 @@ impl Renderer
         .device.destroySampler(.clampSampler)
         .device.destroyTexture(.transmissionCopy)
         .deformation.destroy(.device)
+        .lightGrid.release(.device)
+        .shadows.release(.device)
         for cached in .environments
         {
             Memory.delete(cached.environment)
@@ -395,9 +414,9 @@ impl Renderer
     // `world` must come from the scene last uploaded; instances placing a mesh the renderer does
     // not hold are skipped. `background` is a display color, shown as is where nothing is drawn
     // unless the settings show the environment there. The image fills the whole target, whose
-    // aspect ratio the projection follows. Each overlay is prepared, then recorded after the
-    // opaque scene, in order; see [[Prism.IRenderOverlay]]. Fails when a pipeline the frame
-    // needs does not compile, or when the device fails.
+    // aspect ratio the projection follows. Each overlay declares its passes after the opaque
+    // scene, in order; see [[Prism.IRenderOverlay]]. Fails when an overlay fails, when a
+    // pipeline the frame needs does not compile, or when the device fails.
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
         let targetDesc = try .device.targetDesc(target)
@@ -428,6 +447,18 @@ impl Renderer
         try .sortDraws(world, eye, forward)
         try .deformation.uploadFrame(.device, world)
 
+        // A world with punctual lights is lit by them alone; the headlight stands in for them in
+        // a world without any.
+        var shadowViews = 0_u64
+        if .lighting
+        {
+            shadowViews = try .prepareLights(world, camera, aspect, targetDesc.width, targetDesc.height)
+            if world.lightCount()
+            {
+                frame.lightColor = {}
+            }
+        }
+
         let transmits = .needsTransmission()
         if transmits
         {
@@ -436,15 +467,12 @@ impl Renderer
 
         frame.viewport = {cast(f32, targetDesc.width), cast(f32, targetDesc.height), transmits ? Math.log2(Math.max(.transmissionSize.x, .transmissionSize.y)) : 0, 0}
 
-        // Overlays are prepared before anything of the frame is recorded.
-        for overlay in overlays
-        {
-            try overlay.prepare(.device)
-        }
+        // The frame takes the slot of the oldest frame in flight, once the GPU has finished it.
+        let slot = try .frames.begin(.device)
 
         var depthPass       = DepthPrepass{renderer: me, world: world, frame: frame}
         var forwardPass     = ForwardPass{renderer: me, world: world, frame: frame}
-        var overlayPass     = OverlayPass{overlays: overlays}
+        var overlayContext: OverlayContext
         var copyPass        = TransmissionCopyPass{pipeline: .copyPipeline}
         var transparentPass = TransparentPass{renderer: me, world: world, frame: frame}
         var outputPass      = ToneMapPass{pipeline: .toneMapPipeline}
@@ -454,7 +482,7 @@ impl Renderer
         if overlays.count
         {
             let range = camera.depthRange()
-            with ref overlayPass.context
+            with ref overlayContext
             {
                 .viewProjection        = frame.viewProjection
                 .inverseViewProjection = frame.inverseViewProjection
@@ -464,6 +492,9 @@ impl Renderer
                 .exposure              = me.settings.exposure.scale
                 .width                 = targetDesc.width
                 .height                = targetDesc.height
+                .frameSlot             = slot
+                .framesInFlight        = me.frames.count()
+                .frameIndex            = me.frames.frameCount() - 1
             }
         }
 
@@ -473,36 +504,65 @@ impl Renderer
                                         format: .Rgba16Float,
                                         sampled: true}
 
-        // One recorder per declared pass, in order.
-        var recorders: [6] IRenderPass = [ref depthPass, ref forwardPass, ref outputPass, ref outputPass, ref outputPass, ref outputPass]
-        var passCount = 0_u64
+        // One recorder per declared pass, in order: the shadow views first, as the shading passes
+        // read the atlas they draw. The passes borrow this frame's locals, so their lists live in
+        // the frame.
+        var shadowPasses: Array!{ShadowPass}
+        for index in shadowViews
+        {
+            var shadowFrame = frame
+            shadowFrame.viewProjection = .shadows.views[index].viewProjection
+            shadowPasses.add(ShadowPass{renderer: me, world: world, view: ref .shadows.views[index], frame: shadowFrame})
+        }
+
+        var shadowRecorders: Array!{IRenderPass}
+        var recorders: Array!{IRenderPass}
+        .overlayRecorders.clear()
         with let graph = ref .graph
         {
             .begin()
             let sceneColor = .createTarget("scene color", sceneColorDesc)
             let display    = .importTarget("display", target)
 
+            // Shadows: each view draws its casters into its tile of the atlas.
+            var atlas: GraphResource
+            if shadowViews
+            {
+                atlas = .importTexture("shadow atlas", me.shadows.atlas)
+                for ref pass in shadowPasses
+                {
+                    pass.atlas = atlas
+                    .use(.addPass("shadow"), atlas, .DepthTarget)
+                    shadowRecorders.add(pass)
+                }
+            }
+
             // Opaque: visibility first, then shading of what stays visible.
             depthPass.color = sceneColor
             .write(.addPass("depth prepass"), sceneColor)
-            recorders[passCount] = ref depthPass
-            passCount += 1
+            recorders.add(ref depthPass)
 
             forwardPass.color = sceneColor
             let shaded = .addPass("forward")
             .read(shaded, sceneColor)
-            .write(shaded, sceneColor)
-            recorders[passCount] = ref forwardPass
-            passCount += 1
-
-            if overlays.count
+            if atlas.isValid()
             {
-                overlayPass.color = sceneColor
-                let drawn = .addPass("overlays")
-                .read(drawn, sceneColor)
-                .write(drawn, sceneColor)
-                recorders[passCount] = ref overlayPass
-                passCount += 1
+                .read(shaded, atlas)
+            }
+
+            .write(shaded, sceneColor)
+            recorders.add(ref forwardPass)
+
+            // Overlays declare their passes over the opaque scene, before anything is recorded.
+            var overlayGraph = OverlayGraph{graph: ref me.graph, color: sceneColor, recorders: ref me.overlayRecorders}
+            for overlay in overlays
+            {
+                try overlay.declare(me.device, ref overlayContext, ref overlayGraph)
+            }
+
+            for ref recorder in me.overlayRecorders
+            {
+                recorders.add(recorder)
             }
 
             // Transparent: what refracts reads a copy of the opaque scene, then everything is
@@ -515,8 +575,7 @@ impl Renderer
                 let copied = .addPass("transmission copy")
                 .read(copied, sceneColor)
                 .write(copied, copy)
-                recorders[passCount] = ref copyPass
-                passCount += 1
+                recorders.add(ref copyPass)
                 transparentPass.transmission = copy
             }
 
@@ -530,9 +589,13 @@ impl Renderer
                     .read(blended, transparentPass.transmission)
                 }
 
+                if atlas.isValid()
+                {
+                    .read(blended, atlas)
+                }
+
                 .write(blended, sceneColor)
-                recorders[passCount] = ref transparentPass
-                passCount += 1
+                recorders.add(ref transparentPass)
             }
 
             outputPass.sceneColor = sceneColor
@@ -540,11 +603,15 @@ impl Renderer
             let output = .addPass("output")
             .read(output, sceneColor)
             .write(output, display)
-            recorders[passCount] = ref outputPass
-            passCount += 1
+            recorders.add(ref outputPass)
         }
 
-        try .graph.execute(.device, recorders[0 until passCount])
+        shadowRecorders.add(recorders.toSlice())
+        try .graph.execute(.device, shadowRecorders.toSlice())
+        for ticket in .graph.submissions()
+        {
+            .frames.track(ticket)
+        }
     }
 }
 
@@ -619,8 +686,17 @@ private impl Renderer
     // Compiles the forward pipeline of `key`.
     mtd compile(key: ShaderKey)->PipelineHandle fail
     {
+        // The shading passes read the light grid from a storage buffer of the bindless table.
+        let pass   = key.pass()
+        let lights = .lighting and (pass == .Opaque or pass == .Transparent)
         var defines = String.from("#version 450\n")
+
         defines += cast(string, PreludeSource)
+        if lights
+        {
+            defines += "#define PRISM_LIGHTS\n"
+        }
+
         defines += shaderDefines(key)
 
         var vertex = defines
@@ -634,6 +710,11 @@ private impl Renderer
         var fragment = defines
         fragment += cast(string, BrdfSource)
         fragment += Environment.glslSource()
+        if lights
+        {
+            fragment += LightGrid.glslSource()
+        }
+
         fragment += cast(string, MaterialSource)
         fragment += cast(string, FragmentShader)
 
@@ -657,18 +738,31 @@ private impl Renderer
             attributeCount += 1
         }
 
-        let pass = key.pass()
-        var desc = PipelineDesc{shaders: {vertex, fragment},
-                                attributes: attributes[0 until attributeCount],
-                                uniformBlocks: ForwardPass.UniformBlocks,
-                                samplers: ForwardPass.Samplers,
-                                cullMode: key.has(ShaderKey.DoubleSidedBit) ? .None : .Back,
-                                frontFace: key.has(ShaderKey.MirroredBit) ? .Clockwise : .CounterClockwise,
-                                depthCompare: pass == .Opaque ? .Equal : .Less,
-                                depthWrite: pass == .Depth or (pass == .Transparent and key.alphaMode() != .Blend),
-                                colorWrite: pass != .Depth,
-                                alphaToCoverage: pass == .Depth and key.has(ShaderKey.MultisampleBit),
-                                blend: pass == .Transparent ? .Alpha : .Opaque}
+        // A shadow view draws both faces of its casters, so that open meshes and the back faces
+        // of closed ones cast, with the depth bias of the settings.
+        let shadow = pass == .Shadow
+        var desc   = PipelineDesc{shaders: {vertex, fragment},
+                                  attributes: attributes[0 until attributeCount],
+                                  uniformBlocks: ForwardPass.UniformBlocks,
+                                  samplers: ForwardPass.Samplers,
+                                  cullMode: shadow or key.has(ShaderKey.DoubleSidedBit) ? .None : .Back,
+                                  frontFace: key.has(ShaderKey.MirroredBit) ? .Clockwise : .CounterClockwise,
+                                  depthCompare: pass == .Opaque ? .Equal : .Less,
+                                  depthWrite: pass == .Depth or shadow or (pass == .Transparent and key.alphaMode() != .Blend),
+                                  colorWrite: pass != .Depth and not shadow,
+                                  alphaToCoverage: pass == .Depth and key.has(ShaderKey.MultisampleBit),
+                                  blend: pass == .Transparent ? .Alpha : .Opaque}
+        if lights
+        {
+            desc.pushConstantBytes = LightGrid.PushConstantBytes
+        }
+
+        if shadow
+        {
+            desc.attachments = {noColor: true, samples: 1}
+            desc.depthBias   = .settings.shadows.depthBias
+            desc.slopeBias   = .settings.shadows.slopeBias
+        }
         if key.has(ShaderKey.DeformedBit)
         {
             var storage: DeformedPipelineDesc
@@ -676,6 +770,64 @@ private impl Renderer
         }
 
         return try .device.createPipeline(desc)
+    }
+
+    // Builds the light grid of the frame, then plans and culls its shadow views within the budget
+    // of the settings, adds their casters to the draw lists, and uploads the light data. Returns
+    // the number of shadow views to draw.
+    mtd prepareLights(world: *const RenderWorld, camera: OrbitCamera, aspect: f32, width, height: u32)->u64 fail
+    {
+        let range = camera.depthRange()
+        var view: LightView
+        view.view       = camera.viewMatrix()
+        view.projection = camera.projectionMatrix(aspect)
+        view.nearPlane  = range.nearPlane
+        view.farPlane   = range.farPlane
+        view.width      = width
+        view.height     = height
+        view.exposure   = .settings.exposure.scale
+        .lightGrid.build(world, view)
+
+        var views = 0_u64
+        if .settings.shadows.enabled and world.lightCount()
+        {
+            try .shadows.prepare(.device, .settings.shadows)
+            .shadows.plan(ref .lightGrid, .settings.shadows, world.bounds())
+            .shadows.cull(world)
+            views = .shadows.viewCount
+            for index in views
+            {
+                try .addShadowDraws(world, ref .shadows.views[index])
+            }
+        }
+
+        try .lightGrid.upload(.device)
+        return views
+    }
+
+    // Adds the opaque and masked casters culled against `view` to the draw lists of the frame,
+    // with their shadow pipelines, and lists them in the view's keys, by pipeline and material.
+    // Deformed instances cast the shape the camera sees.
+    mtd addShadowDraws(world: *const RenderWorld, view: *ShadowView) fail
+    {
+        view.keys.clear()
+        for item in view.items where item.primitive < .primitives.count
+        {
+            let gpu = ref .primitives[item.primitive]
+            if .materials[gpu.material].transparent
+            {
+                continue
+            }
+
+            let deformed = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
+            let pipeline = try .pipelineFor(gpu, .Shadow, false, deformed)
+            let index    = cast(u64, .drawItems.count)
+            .drawItems.add(deref item)
+            .drawPipelines.add(DrawPipelines{pipeline, PipelineCache.Missing})
+            view.keys.add(((cast(u64, pipeline) & PipelineMask) << PipelineShift) | ((gpu.material & MaterialMask) << MaterialShift) | index)
+        }
+
+        Slice.sort(view.keys.toSlice())
     }
 
     // Reports whether a transparent draw of the frame refracts the opaque scene.
@@ -697,7 +849,9 @@ private impl Renderer
     // Makes the transmission copy match a scene color of `width` by `height`, with a full mip chain.
     mtd prepareTransmissionCopy(width, height: u32) fail
     {
-        if .transmissionCopy.isValid() and .transmissionSize.x == cast(f32, width) and .transmissionSize.y == cast(f32, height)
+        if .transmissionCopy.isValid() and
+           .transmissionSize.x == cast(f32, width) and
+           .transmissionSize.y == cast(f32, height)
         {
             return
         }
@@ -783,7 +937,9 @@ private impl Renderer
                 let depth   = try .pipelineFor(gpu, .Depth, mirrored, deformed)
                 let shading = try .pipelineFor(gpu, .Opaque, mirrored, deformed)
                 .drawPipelines.add(DrawPipelines{depth, shading})
-                .drawKeys.add(((cast(u64, shading) & PipelineMask) << PipelineShift) | ((material & MaterialMask) << MaterialShift) | kept)
+                .drawKeys.add(((cast(u64, shading) & PipelineMask) << PipelineShift) |
+                              ((material & MaterialMask) << MaterialShift) |
+                              kept)
             }
 
             kept += 1
@@ -860,7 +1016,7 @@ private func shaderDefines(key: ShaderKey)->String
                                                   "ANISOTROPY", "DIFFUSE_TRANSMISSION", "DIFFUSE_TRANSMISSION_COLOR"]
     const FeatureNames: [12] string = ["UNLIT", "IOR", "SPECULAR", "CLEARCOAT", "SHEEN", "TRANSMISSION", "VOLUME",
                                        "IRIDESCENCE", "ANISOTROPY", "DISPERSION", "DIFFUSE_TRANSMISSION", "TEXTURE_TRANSFORM"]
-    const PassNames: [3] string = ["PASS_DEPTH", "PASS_OPAQUE", "PASS_TRANSPARENT"]
+    const PassNames: [4] string = ["PASS_DEPTH", "PASS_OPAQUE", "PASS_TRANSPARENT", "PASS_DEPTH\n#define PASS_SHADOW"]
     const AlphaNames: [3] string = ["ALPHA_OPAQUE", "ALPHA_MASK", "ALPHA_BLEND"]
 
     var result: String

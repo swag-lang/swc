@@ -256,11 +256,12 @@ SWC_TEST_BEGIN(MemToReg_FoldedVectorReadKeepsSourceStores)
         independent.setOffset(0);
         packed.setOffset(8);
 
-        const MicroReg     sp    = CallConv::get(CallConvKind::Swag).stackPointer;
-        constexpr MicroReg frame = MicroReg::virtualIntReg(1);
-        constexpr MicroReg value = MicroReg::virtualIntReg(2);
-        constexpr MicroReg index = MicroReg::virtualIntReg(3);
-        constexpr MicroReg wide  = MicroReg::virtualFloatReg(1);
+        const MicroReg     sp     = CallConv::get(CallConvKind::Swag).stackPointer;
+        constexpr MicroReg frame  = MicroReg::virtualIntReg(1);
+        constexpr MicroReg value  = MicroReg::virtualIntReg(2);
+        constexpr MicroReg index  = MicroReg::virtualIntReg(3);
+        constexpr MicroReg source = MicroReg::virtualIntReg(4);
+        constexpr MicroReg wide   = MicroReg::virtualFloatReg(1);
         MicroBuilder       builder(ctx);
         builder.emitLoadAddressRegMem(frame, sp, 0, MicroOpBits::B64);
         builder.emitLoadMemImm(frame, 0, ApInt(42, 64), MicroOpBits::B64);
@@ -269,8 +270,10 @@ SWC_TEST_BEGIN(MemToReg_FoldedVectorReadKeepsSourceStores)
         const MicroInstrRef sourceStore = builder.instructions().lastInstructionRef();
         if (indexed)
         {
+            // An indexed read stays inside the object its base points at.
+            builder.emitLoadAddressRegMem(source, frame, 8, MicroOpBits::B64);
             builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
-            builder.emitVecUnaryAmcRegMem(wide, frame, index, 1, 8, MicroOpBits::B64, MicroOp::VecWidenLoU8, MicroOpBits::B128);
+            builder.emitVecUnaryAmcRegMem(wide, source, index, 1, 0, MicroOpBits::B64, MicroOp::VecWidenLoU8, MicroOpBits::B128);
         }
         else
             builder.emitVecUnaryRegMem(wide, frame, 8, MicroOp::VecWidenLoU8, MicroOpBits::B128);
@@ -283,6 +286,52 @@ SWC_TEST_BEGIN(MemToReg_FoldedVectorReadKeepsSourceStores)
         if (builder.instructions().ptr(independentStore)->op != MicroInstrOpcode::LoadRegImm)
             return Result::Error;
     }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// `flags[i - 1]` folds its constant into the displacement, `[flags + i*8 - 8]`, which
+// names the object before `flags`. The read still reaches `flags`, whose store stays.
+SWC_TEST_BEGIN(MemToReg_IndexedReadKeepsBaseObjectStores)
+{
+    SymbolFunction function(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+    SymbolVariable independent(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+    SymbolVariable flags(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+    for (SymbolVariable* local : {&independent, &flags})
+    {
+        local->setTypeRef(ctx.typeMgr().typeU64());
+        local->addExtraFlag(SymbolVariableFlagsE::CodeGenLocalStack);
+        local->setCodeGenLocalSize(8);
+        function.addLocalVariable(ctx, local);
+    }
+    independent.setOffset(0);
+    flags.setOffset(16);
+
+    const MicroReg     sp      = CallConv::get(CallConvKind::Swag).stackPointer;
+    constexpr MicroReg frame   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg value   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg index   = MicroReg::virtualIntReg(3);
+    constexpr MicroReg element = MicroReg::virtualIntReg(4);
+    constexpr MicroReg array   = MicroReg::virtualIntReg(5);
+    constexpr MicroReg first   = MicroReg::virtualIntReg(6);
+    MicroBuilder       builder(ctx);
+    builder.emitLoadAddressRegMem(frame, sp, 0, MicroOpBits::B64);
+    builder.emitLoadMemImm(frame, 0, ApInt(42, 64), MicroOpBits::B64);
+    const MicroInstrRef independentStore = builder.instructions().lastInstructionRef();
+    builder.emitLoadMemImm(frame, 16, ApInt(7, 64), MicroOpBits::B64);
+    const MicroInstrRef flagsStore = builder.instructions().lastInstructionRef();
+    builder.emitLoadAddressRegMem(array, frame, 16, MicroOpBits::B64);
+    builder.emitLoadRegImm(index, ApInt(1, 64), MicroOpBits::B64);
+    builder.emitLoadAmcRegMem(element, MicroOpBits::B64, array, index, 8, static_cast<uint64_t>(-8), MicroOpBits::B64);
+    builder.emitLoadRegMem(value, frame, 0, MicroOpBits::B64);
+    builder.emitLoadRegMem(first, frame, 16, MicroOpBits::B64);
+    builder.emitRet();
+
+    SWC_RESULT(runMemToRegPass(builder, &function, frame));
+    if (builder.instructions().ptr(flagsStore)->op != MicroInstrOpcode::LoadMemImm)
+        return Result::Error;
+    if (builder.instructions().ptr(independentStore)->op != MicroInstrOpcode::LoadRegImm)
+        return Result::Error;
     return Result::Continue;
 }
 SWC_TEST_END()

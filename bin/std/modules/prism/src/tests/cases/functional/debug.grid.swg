@@ -19,37 +19,92 @@ using Core, Core.Math
     Swag.require(settings.sanitized().majorEvery == 5)
 }
 
-// The constants carry the plane, the inverse projection the shader casts rays with, and a fade
-// distance that grows with the height of the camera.
-#test
+// Returns what the camera of the grid tests sees, 800 by 600 pixels.
+func gridContext(height: f32)->OverlayContext
 {
     var camera: OrbitCamera
     camera.pitch    = Angle.fromDegrees(30)
-    camera.distance = 10
-    let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1.5))
+    camera.distance = height * 2
+    var result: OverlayContext
+    result.viewProjection        = camera.viewMatrix().multiplied(camera.projectionMatrix(800.0 / 600.0))
+    result.inverseViewProjection = result.viewProjection.inverted()
+    result.eye                   = camera.position()
+    result.nearPlane             = camera.depthRange().nearPlane
+    result.width                 = 800
+    result.height                = 600
+    result.exposure              = 1
+    return result
+}
 
+// Writes the grid of `settings` seen from `context` into `frame`, and returns its line count.
+func gridLines(settings: DebugDraw.GridSettings, context: *const OverlayContext, frame: *DebugDraw.Frame)->u64
+{
+    frame.reset({})
+    var writer = frame.writer()
+    DebugDraw.writeGrid(ref writer, settings, context)
+    return frame.recordCount()
+}
+
+// The grid writes lines on its plane, the finer levels fading out nearer than the coarser ones,
+// a hidden grid writes nothing, and a higher camera reaches farther.
+#test
+{
     var settings: DebugDraw.GridSettings
-    settings.cellSize   = 0.25
-    settings.majorEvery = 4
-    settings.height     = -1
-    let uniforms = DebugDraw.gridUniforms(settings, viewProjection, camera.position(), exposure: 2)
-    Swag.require(uniforms.plane.x == -1 and
-                 uniforms.plane.y == 0.25 and
-                 uniforms.plane.z == 4 and
-                 uniforms.plane.w == 2)
+    settings.visible = true
+    settings.height  = -1
+    var frame: DebugDraw.Frame
+    let near  = gridContext(5)
+    let count = gridLines(settings, ref near, ref frame)
+    Swag.require(count > 100 and count < 20000 and frame.droppedCount() == 0)
 
-    let identity = viewProjection.multiplied(uniforms.inverseViewProjection)
-    let expected = Matrix4x4.createIdentity()
-    for row in 4
+    var fades: Array!{f32}
+    for i in frame.blockCount()
     {
-        for column in 4
+        let block = frame.block(i)
+        Swag.require(block.kind == .Line and block.style.depth == .Test and block.style.fadeDistance > 0)
+        for j in block.used
         {
-            Swag.require(Math.isEqualEpsilon(identity.m[row, column], expected.m[row, column], 1e-3))
+            let record = block.records[j]
+            Swag.require(record.a.y == -1 and record.b.y == -1)
         }
+
+        fades.addOnce(block.style.fadeDistance)
     }
 
-    let low  = DebugDraw.gridUniforms(settings, viewProjection, {0, 0, 0})
-    let high = DebugDraw.gridUniforms(settings, viewProjection, {0, 50, 0})
-    Swag.require(low.eye.w >= 0.25 * 4 * 4)
-    Swag.require(high.eye.w > low.eye.w)
+    // The minor lines crowd and fade out first; the coarser levels and the axes reach the fade of
+    // the whole grid, sixty heights away.
+    Swag.require(fades.count >= 2)
+    for fade in fades
+    {
+        Swag.require(fade <= (near.eye.y + 1) * DebugDraw.GridFadeHeights + 1e-3)
+    }
+
+    var grid: DebugDraw.Grid
+    grid.set(settings)
+    Swag.require(grid.get().height == -1)
+    settings.visible = false
+    grid.set(settings)
+    frame.reset({})
+    var writer = frame.writer()
+    let emitter: DebugDraw.IEmitter = ref grid
+    emitter.emit(ref near, ref writer)
+    Swag.require(frame.recordCount() == 0)
+
+    settings.visible = true
+    let high = gridContext(200)
+    var farFrame: DebugDraw.Frame
+    discard gridLines(settings, ref high, ref farFrame)
+    var reach, farReach: f32
+    discard gridLines(settings, ref near, ref frame)
+    for i in frame.blockCount()
+    {
+        reach = Math.max(reach, frame.block(i).style.fadeDistance)
+    }
+
+    for i in farFrame.blockCount()
+    {
+        farReach = Math.max(farReach, farFrame.block(i).style.fadeDistance)
+    }
+
+    Swag.require(farReach > reach)
 }

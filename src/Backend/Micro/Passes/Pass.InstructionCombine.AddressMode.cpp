@@ -993,6 +993,11 @@ namespace InstructionCombine
             {
                 if (defOps[2].opBits != MicroOpBits::B64 || !defOps[1].reg.isVirtualInt() || defOps[1].reg == reg)
                     continue;
+                // The address stays inside the object its base points at, and its displacement
+                // may carry a constant moved out of the index. A frame address displaced from
+                // its own base can point at another frame object than that base.
+                if (isFrameDerivedAddress(ctx, defOps[1].reg, def.instRef))
+                    continue;
                 constant = defOps[3].valueU64;
             }
             else

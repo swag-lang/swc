@@ -1,0 +1,50 @@
+#global public
+
+using Core
+
+// Queue of a device that runs submitted command lists, in submission order.
+//
+// Every device accepts the three kinds. A device without a separate compute or copy queue
+// ([[Prism.DeviceFeatures.asyncCompute]], [[Prism.DeviceFeatures.transferQueue]]) runs their
+// work on the graphics queue, still in submission order, so a program written for three queues
+// runs unchanged on one.
+enum QueueKind
+{
+    Graphics    // Draws, dispatches and copies.
+    Compute     // Dispatches and copies, beside the graphics work.
+    Transfer    // Copies only, such as streaming uploads, beside the graphics work.
+}
+
+// A point on the timeline of a queue, reached when the work of one submission is complete.
+//
+// The values of one queue increase with each submission. The zero ticket names no work and is
+// always complete. Vulkan backs a timeline with a timeline semaphore, Direct3D 12 with a fence,
+// and OpenGL with one fence sync object per submission.
+struct SubmitTicket
+{
+    public
+    {
+        queue: QueueKind     // Queue the work ran on.
+        value: u64           // Point on the queue's timeline, zero for no work.
+    }
+}
+
+impl SubmitTicket
+{
+    // Reports whether the ticket names submitted work.
+    mtd const isValid()->bool => .value != 0
+}
+
+// Describes one submission to [[Prism.IDevice.submit]].
+//
+// Slices are borrowed during the call. The lists run in order, after the work of every ticket of
+// `waits` is complete; a wait on the same queue is already satisfied by submission order.
+struct SubmitDesc
+{
+    public
+    {
+        queue: QueueKind = .Graphics                // Queue that runs the lists.
+        lists: [..] *const CommandList              // Lists to run, in order.
+        waits: [..] const SubmitTicket = []         // Work of other queues that must complete first.
+    }
+}

@@ -137,6 +137,18 @@ enum FrontFace
     Clockwise            // Faces wound clockwise on screen are front faces.
 }
 
+// How a pipeline compares the depth of a fragment with the depth already in the target.
+//
+// A depth prepass writes the depth of the opaque scene with `Less`; the shading pass that follows
+// draws the same triangles with `Equal` and writes no depth, so each sample is shaded once.
+enum CompareOp
+{
+    Less          // The fragment is kept when it is nearer.
+    LessEqual     // The fragment is kept when it is nearer or at the same depth.
+    Equal         // The fragment is kept at exactly the same depth.
+    Always        // The fragment is always kept.
+}
+
 // How a pipeline combines the colors it draws with those of the target.
 enum BlendMode
 {
@@ -246,15 +258,18 @@ struct PipelineDesc
 {
     public
     {
-        shaders:       ShaderSources                  // Shader stages.
-        attributes:    [..] const VertexAttribute = []     // Vertex inputs.
-        uniformBlocks: [..] const string = []         // Uniform block names, by binding.
-        samplers:      [..] const string = []         // Sampler names, by texture unit.
-        cullMode:      CullMode = .Back               // Faces discarded by the rasterizer.
-        frontFace:     FrontFace = .CounterClockwise  // Winding of front faces on screen.
-        depthTest:     bool = true                    // Whether fragments farther than the depth image are discarded.
-        depthWrite:    bool = true                    // Whether drawn fragments store their depth, when `depthTest` is set.
-        blend:         BlendMode = .Opaque            // How drawn colors combine with the target.
+        shaders:         ShaderSources                       // Shader stages.
+        attributes:      [..] const VertexAttribute = []     // Vertex inputs.
+        uniformBlocks:   [..] const string = []              // Uniform block names, by binding.
+        samplers:        [..] const string = []              // Sampler names, by texture unit.
+        cullMode:        CullMode = .Back                    // Faces discarded by the rasterizer.
+        frontFace:       FrontFace = .CounterClockwise       // Winding of front faces on screen.
+        depthTest:       bool = true                         // Whether fragments are tested against the depth image.
+        depthWrite:      bool = true                         // Whether drawn fragments store their depth, when `depthTest` is set.
+        depthCompare:    CompareOp = .Less                   // Test that keeps a fragment, when `depthTest` is set.
+        colorWrite:      bool = true                         // Whether drawn fragments store their color; off for a depth-only pass.
+        alphaToCoverage: bool                                // Whether fragment alpha selects the samples covered in a multisampled target.
+        blend:           BlendMode = .Opaque                 // How drawn colors combine with the target.
     }
 }
 

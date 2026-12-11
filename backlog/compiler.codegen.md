@@ -303,6 +303,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   12-picture sample with four workers, `applySaoBlock` executes 1.78 million fewer instructions
   over two passes. The one-worker whole-picture SAO kernels execute the same instructions.
   The decoded planes match for both worker counts on 12- and 90-picture streams.
+- Evidence: motion storage snapshots the block's motion before filling its grid cells, and
+  picture setup resets the motion grid with typed initialization. On the 12-picture single-worker
+  control over two passes, `storeMotion` executes 5.44 million fewer instructions and
+  `startPicture` 6.27 million fewer. The whole process saves 11.71 million instructions.
+  The 12- and 90-picture plane digests match with one and four workers.
 - Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
   blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
   directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse

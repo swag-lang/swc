@@ -67,6 +67,8 @@ ui_SearchRegexWorkLimit La recherche s’est arrêtée, car l’expression deman
 ui_SearchRangeUnavailable La plage d’octets sélectionnée n’est plus disponible
 ui_SearchResultOffset Position en octets
 ui_SearchResultText Texte trouvé
+ui_ShowSearchResultContext Afficher le contexte
+ui_HideSearchResultContext Masquer le contexte
 ui_SearchResultsUnavailable Relancez la recherche pour voir les résultats du fichier actuel.
 ui_DropTitle    Déposez un fichier pour l'afficher
 ui_Loading      Chargement…

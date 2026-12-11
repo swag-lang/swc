@@ -258,7 +258,8 @@ and open one ordinary file through the real decoder before enabling it in the ap
 - Evidence: Text and Code offer a virtual Search Results pane for completed file searches. It
   lists byte offsets and short excerpts beginning at visible matches. It verifies the source
   revision before showing excerpts, reveals an occurrence on activation, and cancels excerpt
-  loading when the pane closes.
+  loading when the pane closes. The selected match can expand up to 24 Unicode code points on
+  each side from its source line. The context reports clipping and does not outlive the file revision.
   [ripgrep result context](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md)
 - Next: add line numbers, bounded configurable context, a whole-file overview, and an optional
   matches-only projection over immutable source ranges.

@@ -1,0 +1,136 @@
+#global if #command == Swag.CompilerCommand.Test
+#global internal
+
+using Core
+
+// What a handle of a [[RecordingDevice]] names; `Free` once the resource is destroyed.
+enum RecordedKind
+{
+    Free
+    Buffer
+    Texture
+    Target
+    Pipeline
+}
+
+// A device that runs nothing: it hands out handles, checks every handle it is given, and keeps the
+// commands of the last submission, so the portable layer can be tested without a graphics driver.
+struct RecordingDevice
+{
+    kinds:       Array!{RecordedKind}        // Kind of the resource named by each id, at index id - 1.
+    commands:    Array!{Prism.Command}       // Commands of the last submission.
+    cullModes:   Array!{Prism.CullMode}      // Cull mode of each created pipeline, in creation order.
+    submissions: u32                         // Number of submitted command lists.
+}
+
+impl RecordingDevice
+{
+    // Returns the id of a new resource of `kind`.
+    mtd add(kind: RecordedKind)->u32
+    {
+        .kinds.add(kind)
+        return cast(u32, .kinds.count)
+    }
+
+    // Reports whether `id` names a live resource of `kind`.
+    mtd const owns(id: u32, kind: RecordedKind)->bool => id != 0 and id <= .kinds.count and .kinds[id - 1] == kind
+
+    // Forgets the live resource `id` of `kind`.
+    mtd remove(id: u32, kind: RecordedKind)
+    {
+        Swag.require(.owns(id, kind), "a resource the device does not own is destroyed")
+        .kinds[id - 1] = .Free
+    }
+
+    // Returns the number of resources created and not destroyed.
+    mtd const liveCount()->u64
+    {
+        var result = 0_u64
+        for kind in .kinds where kind != .Free
+        {
+            result += 1
+        }
+
+        return result
+    }
+}
+
+impl Prism.IDevice for RecordingDevice
+{
+    mtd impl createBuffer(_: Prism.BufferUsage, data: [..] const u8)->Prism.BufferHandle fail
+    {
+        Swag.require(data.count > 0, "an empty buffer is created")
+        return {.add(.Buffer)}
+    }
+
+    mtd impl destroyBuffer(buffer: Prism.BufferHandle)
+    {
+        .remove(buffer.id, .Buffer)
+    }
+
+    mtd impl createTexture(desc: Prism.TextureDesc, pixels: [..] const u8)->Prism.TextureHandle fail
+    {
+        Swag.require(pixels.count == cast(u64, desc.width) * desc.height * 4, "texture pixels do not match the size")
+        return {.add(.Texture)}
+    }
+
+    mtd impl destroyTexture(texture: Prism.TextureHandle)
+    {
+        .remove(texture.id, .Texture)
+    }
+
+    mtd impl createTarget(desc: Prism.TargetDesc)->Prism.TargetHandle fail
+    {
+        Swag.require(desc.width > 0 and desc.height > 0, "an empty target is created")
+        return {.add(.Target)}
+    }
+
+    mtd impl destroyTarget(target: Prism.TargetHandle)
+    {
+        .remove(target.id, .Target)
+    }
+
+    mtd impl createPipeline(desc: Prism.PipelineDesc)->Prism.PipelineHandle fail
+    {
+        Swag.require(desc.shaders.glslVertex.count > 0 and desc.shaders.glslFragment.count > 0, "a pipeline has no shader")
+        .cullModes.add(desc.cullMode)
+        return {.add(.Pipeline)}
+    }
+
+    mtd impl destroyPipeline(pipeline: Prism.PipelineHandle)
+    {
+        .remove(pipeline.id, .Pipeline)
+    }
+
+    mtd impl submit(list: *const Prism.CommandList) fail
+    {
+        .commands.clear()
+        for command in list.commands
+        {
+            switch command.kind
+            {
+            case .BeginPass:
+                Swag.require(.owns(command.target.id, .Target), "a pass names an unknown target")
+            case .SetPipeline:
+                Swag.require(.owns(command.pipeline.id, .Pipeline), "an unknown pipeline is bound")
+            case .SetVertexBuffer, .SetIndexBuffer:
+                Swag.require(.owns(command.buffer.id, .Buffer), "an unknown buffer is bound")
+            case .SetTexture:
+                Swag.require(.owns(command.texture.id, .Texture), "an unknown texture is bound")
+            default:
+                Swag.require(command.kind != .BeginPass)
+            }
+
+            .commands.add(command)
+        }
+
+        .submissions += 1
+    }
+
+    mtd impl readTarget(target: Prism.TargetHandle)->Pixel.Image fail
+    {
+        Swag.require(.owns(target.id, .Target), "an unknown target is read")
+        var result: #returntype
+        return result
+    }
+}

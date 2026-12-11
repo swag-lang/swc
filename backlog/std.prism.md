@@ -16,15 +16,6 @@ The first goal is narrow: Swag Scope opens a simple glTF scene and shows it, ren
 tracked in [app.scope.model.md](app.scope.model.md). Entries after std.prism.008 describe the
 modern engine that the first slice must not prevent; they are not part of that slice.
 
-### std.prism.002 — Test the device contract against a recording device
-
-- Evidence: `Prism.IDevice` and `Prism.CommandList` exist, but only the OpenGL backend exercises
-  them, so a portable change cannot be tested without a driver.
-- Next: add a recording stub that implements `Prism.IDevice` in the tests, and assert the command
-  stream the renderer records for a known scene (passes, pipelines, uniforms, draws).
-- Done when: renderer changes are covered by a functional test that needs no graphics driver.
-- Related: std.prism.008
-
 ### std.prism.003 — Validate the OpenGL device backend on Windows
 
 - Evidence: `Prism.OglDevice` renders into offscreen targets of a private OpenGL 3.3 context
@@ -33,7 +24,7 @@ modern engine that the first slice must not prevent; they are not part of that s
   Windows, where the context comes from a hidden WGL window.
 - Next: run the three integration tests on Windows and fix what differs.
 - Done when: the tests pass on Windows and Linux.
-- Related: std.prism.002, std.prism.004
+- Related: std.prism.004
 
 ### std.prism.004 — Hand rendered frames to `std/gui` without a CPU copy
 
@@ -89,7 +80,7 @@ modern engine that the first slice must not prevent; they are not part of that s
   Vulkan software driver once std.prism.010 exists. Record the choice and its precision limits.
 - Done when: a headless golden renders an imported sample to the same image on every test
   machine.
-- Related: std.prism.002, std.prism.007
+- Related: std.prism.007
 
 ### std.prism.009 — Schedule passes with a frame graph
 
@@ -100,7 +91,7 @@ modern engine that the first slice must not prevent; they are not part of that s
   targets.
 - Done when: the std.prism.007 renderer runs as a graph of passes, and adding a pass needs no
   manual barrier or resource lifetime code.
-- Related: std.prism.002, std.prism.007
+- Related: std.prism.007
 
 ### std.prism.010 — Add a Vulkan device backend shared with the OpenGL GUI
 
@@ -112,7 +103,7 @@ modern engine that the first slice must not prevent; they are not part of that s
   OpenGL GUI through `GL_EXT_memory_object` and `GL_EXT_semaphore`.
 - Done when: the same scenes render through Vulkan and OpenGL with no change above the device
   layer, and Scope shows the Vulkan result without a CPU copy.
-- Related: std.prism.002, std.prism.004
+- Related: std.prism.004
 
 ### std.prism.011 — Add a Direct3D 12 device backend
 
@@ -122,7 +113,7 @@ modern engine that the first slice must not prevent; they are not part of that s
   through `WGL_NV_DX_interop2`, or by moving the GUI to the same device.
 - Done when: the same scenes render through Direct3D 12 on Windows with no change above the
   device layer.
-- Related: std.prism.002, std.prism.010
+- Related: std.prism.010
 
 ### std.prism.012 — Render large scenes from the GPU
 

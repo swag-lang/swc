@@ -249,15 +249,18 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec3 view,
     return result * result;
 }
 
-// Returns how fully `cascade` covers `position`: one inside, falling to zero over the outer cell
-// of probes, so that the next cascade takes over smoothly.
+// Returns how fully `cascade` covers `position`. An inner cascade covers fully what lies a cell
+// inside its outer probes, and less toward them, so that the next cascade takes over smoothly;
+// the last one covers fully up to its outer probes, and less over one cell beyond them, where
+// the probes it holds still light a point.
 float probeCascadeCoverage(uint cascade, vec3 position)
 {
     float spacing = probeCascadeSpacing(cascade).x;
     vec3  low     = vec3(probeCascadeOrigin(cascade)) * spacing;
     vec3  high    = low + vec3(probeCounts().xyz - 1u) * spacing;
     vec3  inside  = min(position - low, high - position) / spacing;
-    return clamp(min(inside.x, min(inside.y, inside.z)), 0.0, 1.0);
+    float margin  = cascade + 1u == probeCounts().w ? 1.0 : 0.0;
+    return clamp(min(inside.x, min(inside.y, inside.z)) + margin, 0.0, 1.0);
 }
 
 vec4 sampleProbeIrradiance(vec3 position, vec3 normal, vec3 view)

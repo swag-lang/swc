@@ -1,6 +1,6 @@
 // The ray tracing scene of Prism.RayTracingScene, traced with ray queries: hits, their surface
-// and its simplified material, and the direct light reaching a point. Include it after
-// bindless.glsl compiled with PRISM_RAY_QUERY.
+// and its simplified material, and the direct light reaching a point. It follows the device
+// prelude of a stage compiled with rayQuery, which defines PRISM_RAY_QUERY.
 //
 // The top level holds one instance per primitive placed by an instance of the render world. The
 // custom index of an instance names its record in the instance table, two texels:
@@ -19,7 +19,9 @@
 //
 // The flags are RtMaterialMasked, RtMaterialBlend, RtMaterialDoubleSided and RtMaterialUnlit.
 // Lights are the records of a Prism.LightGrid: its header gives the first texel of the lights,
-// each four texels.
+// each six texels (lights.glsl). A sized light is traced as a point at its center: a sphere or a
+// tube as a point light, a rectangle or a disk as a point that emits along its normal in
+// proportion to its area. That is the far field of the shape, which a diffuse bounce tolerates.
 
 #ifndef PRISM_RAYTRACING_GLSL
 #define PRISM_RAYTRACING_GLSL
@@ -32,11 +34,19 @@ const uint RtMaterialUnlit       = 8u;
 const uint RtLightDirectional = 0u;
 const uint RtLightPoint       = 1u;
 const uint RtLightSpot        = 2u;
+const uint RtLightTube        = 3u;
+const uint RtLightRect        = 4u;
+const uint RtLightDisk        = 5u;
+const uint RtLightTexels      = 6u;
+
+PRISM_BUFFER(RtTexels) { uvec4 texels[]; } PRISM_BUFFER_INSTANCE(rtTexelBuffers);
+PRISM_BUFFER(RtWords) { uint words[]; } PRISM_BUFFER_INSTANCE(rtWordBuffers);
+PRISM_ACCELERATION_STRUCTURES(rtStructures);
 
 // What a ray tracing pass knows of the scene.
 struct RtScene
 {
-    uint  structure;          // Top level acceleration structure.
+    uint  structure;          // Top level acceleration structure, dynamically uniform.
     uint  instances;          // Instance table.
     uint  materials;          // Material table.
     uint  lights;             // Light data of a light grid, zero for none.
@@ -66,12 +76,12 @@ struct RtSurface
 
 uvec4 rtTexel(uint table, uint index)
 {
-    return prismTexels[nonuniformEXT(table)].texels[index];
+    return prismBuffer(rtTexelBuffers, table).texels[index];
 }
 
 uint rtWord(uint table, uint index)
 {
-    return prismWords[nonuniformEXT(table)].words[index];
+    return prismBuffer(rtWordBuffers, table).words[index];
 }
 
 // Returns the texture coordinates of the hit of `triangle` of the primitive of instance record
@@ -97,7 +107,7 @@ float rtAlpha(RtScene scene, uint material, vec2 uv)
     float alpha = uintBitsToFloat(rtTexel(scene.materials, base).w);
     uvec4 maps  = rtTexel(scene.materials, base + 3u);
     if (maps.x != 0u)
-        alpha *= prismSampleLod(maps.x, maps.y, uv, scene.textureLod).a;
+        alpha *= textureLod(prismTexture2D(rtMap, maps.x, maps.y), uv, scene.textureLod).a;
     return alpha;
 }
 
@@ -122,7 +132,7 @@ bool rtCandidateBlocks(RtScene scene, rayQueryEXT query)
 bool rtOccluded(RtScene scene, vec3 origin, vec3 direction, float tMax)
 {
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, prismAccelerationStructures[nonuniformEXT(scene.structure)],
+    rayQueryInitializeEXT(query, rtStructures[scene.structure],
                           gl_RayFlagsTerminateOnFirstHitEXT, 0xFFu, origin, 0.0, direction, tMax);
     while (rayQueryProceedEXT(query))
     {
@@ -138,7 +148,7 @@ bool rtOccluded(RtScene scene, vec3 origin, vec3 direction, float tMax)
 bool rtTraceSurface(RtScene scene, vec3 origin, vec3 direction, float tMin, float tMax, out RtSurface surface)
 {
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, prismAccelerationStructures[nonuniformEXT(scene.structure)], gl_RayFlagsNoneEXT, 0xFFu, origin, tMin, direction, tMax);
+    rayQueryInitializeEXT(query, rtStructures[scene.structure], gl_RayFlagsNoneEXT, 0xFFu, origin, tMin, direction, tMax);
     while (rayQueryProceedEXT(query))
     {
         if (rtCandidateBlocks(scene, query))
@@ -177,10 +187,10 @@ bool rtTraceSurface(RtScene scene, vec3 origin, vec3 direction, float tMin, floa
     uvec4 maps    = rtTexel(scene.materials, base + 3u);
     vec3  color   = factor.rgb;
     if (maps.x != 0u)
-        color *= prismSampleLod(maps.x, maps.y, uv, scene.textureLod).rgb;
+        color *= textureLod(prismTexture2D(rtMap, maps.x, maps.y), uv, scene.textureLod).rgb;
     vec3 emissive = glow.rgb;
     if (maps.z != 0u)
-        emissive *= prismSampleLod(maps.z, shading.z, uv, scene.textureLod).rgb;
+        emissive *= textureLod(prismTexture2D(rtMap, maps.z, shading.z), uv, scene.textureLod).rgb;
 
     surface.distance  = rayQueryGetIntersectionTEXT(query, true);
     surface.position  = origin + direction * surface.distance;
@@ -200,7 +210,7 @@ vec3 rtEnvironment(RtScene scene, vec3 direction)
     if (scene.environment == 0u)
         return vec3(0.0);
     vec3 d = scene.environmentRotation * direction;
-    return prismSampleCube(scene.environment, scene.environmentSampler, d, scene.environmentLod).rgb * scene.environmentIntensity;
+    return textureLod(prismTextureCube(rtEnvironmentMap, scene.environment, scene.environmentSampler), d, scene.environmentLod).rgb * scene.environmentIntensity;
 }
 
 // Returns an estimate of the irradiance the environment gives a surface of normal `normal`: pi
@@ -210,7 +220,7 @@ vec3 rtEnvironmentDiffuse(RtScene scene, vec3 normal)
     if (scene.environment == 0u)
         return vec3(0.0);
     vec3 d = scene.environmentRotation * normal;
-    return prismSampleCube(scene.environment, scene.environmentSampler, d, scene.environmentDiffuseLod).rgb * (scene.environmentIntensity * 3.14159265358979);
+    return textureLod(prismTextureCube(rtEnvironmentMap, scene.environment, scene.environmentSampler), d, scene.environmentDiffuseLod).rgb * (scene.environmentIntensity * 3.14159265358979);
 }
 
 // Returns the irradiance the lights of `scene` give a surface at `position` of normal `normal`,
@@ -227,17 +237,20 @@ vec3 rtDirectIrradiance(RtScene scene, vec3 position, vec3 normal)
     vec3  result = vec3(0.0);
     for (uint i = 0u; i < scene.lightCount; i++)
     {
-        uint  base     = first + i * 4u;
-        uvec4 t0       = rtTexel(scene.lights, base);
-        uvec4 t1       = rtTexel(scene.lights, base + 1u);
-        vec3  radiance = uintBitsToFloat(rtTexel(scene.lights, base + 2u).xyz);
-        vec2  spot     = uintBitsToFloat(rtTexel(scene.lights, base + 3u).xy);
-        vec3  lightDir = uintBitsToFloat(t1.xyz);
-        uint  kind     = t1.w;
+        uint  base      = first + i * RtLightTexels;
+        uvec4 t0        = rtTexel(scene.lights, base);
+        uvec4 t1        = rtTexel(scene.lights, base + 1u);
+        vec3  intensity = uintBitsToFloat(rtTexel(scene.lights, base + 2u).xyz);
+        vec2  spot      = uintBitsToFloat(rtTexel(scene.lights, base + 3u).xy);
+        vec4  axisX     = uintBitsToFloat(rtTexel(scene.lights, base + 4u));
+        vec4  axisY     = uintBitsToFloat(rtTexel(scene.lights, base + 5u));
+        vec3  lightDir  = uintBitsToFloat(t1.xyz);
+        uint  kind      = t1.w & 0xFFu;
+        bool  twoSided  = (t1.w & 0x100u) != 0u;
 
         vec3  toLight;
         float reach;
-        vec3  arriving = radiance;
+        vec3  arriving = intensity;
         if (kind == RtLightDirectional)
         {
             toLight = -lightDir;
@@ -252,12 +265,19 @@ vec3 rtDirectIrradiance(RtScene scene, vec3 position, vec3 normal)
             reach   = distance;
 
             // KHR_lights_punctual: the inverse square law windowed to zero at the range.
-            float d2          = max(distance * distance, 1e-8);
-            float attenuation = range <= 0.0 ? 1.0 / d2 : clamp(1.0 - pow(distance / range, 4.0), 0.0, 1.0) / d2;
+            float window      = range <= 0.0 ? 1.0 : clamp(1.0 - pow(distance / range, 4.0), 0.0, 1.0);
+            float attenuation = window / max(distance * distance, 1e-8);
             if (kind == RtLightSpot)
             {
                 float cone = clamp(dot(lightDir, -toLight) * spot.x + spot.y, 0.0, 1.0);
                 attenuation *= cone * cone;
+            }
+            else if (kind == RtLightRect || kind == RtLightDisk)
+            {
+                // The luminance of the shape times its area, seen from the side it faces.
+                float facing = dot(lightDir, -toLight);
+                float area   = kind == RtLightRect ? 4.0 * axisX.w * axisY.w : 3.14159265358979 * axisX.w * axisX.w;
+                attenuation *= area * (twoSided ? abs(facing) : max(facing, 0.0));
             }
 
             arriving *= attenuation;

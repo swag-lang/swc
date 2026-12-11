@@ -10,6 +10,7 @@ private struct GpuPrimitive
     extraStride: u32
     indices:     BufferHandle
     indexCount:  u32
+    vertexCount: u32
     material:    u32               // Index in `Renderer.materials`, never `NoMaterial`.
     key:         u64               // Shader key bits of the material and the vertex streams.
     center:      Vector3           // Center of the local box, for sorting transparent draws.
@@ -106,6 +107,7 @@ struct Renderer
     lightGrid:          LightGrid                // Lights of the current frame, by cluster.
     shadows:            ShadowMaps               // Shadow views of the current frame and their atlas.
     globalIllumination: GlobalIllumination       // Probe volume of the diffuse indirect light (std.prism.023).
+    rayScene:           RayTracingScene          // What rays see: the bottom levels of `primitives`, a top level per frame.
     frameProfiler:      FrameProfiler            // Measures the jobs and passes of each frame.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
@@ -257,6 +259,8 @@ impl Renderer
     // Releases the GPU copy of the uploaded scene.
     mtd release()
     {
+        .rayScene.release(.device)
+        .rayScene.materials.clear()
         for primitive in .primitives
         {
             .device.destroyBuffer(primitive.vertices)
@@ -361,12 +365,15 @@ impl Renderer
         {
             .materials.add(.gpuMaterial(scene, material))
             .materialTable.add(MaterialRecord.from(material))
+            .rayScene.materials.add(RayMaterialRecord.from(material, 0, 0, 0, 0))
         }
 
         .materials.add(.gpuMaterial(scene, {}))
         .materialTable.add(MaterialRecord.from({}))
+        .rayScene.materials.add(RayMaterialRecord.from({}, 0, 0, 0, 0))
         let defaultMaterial = cast(u32, scene.materials.count)
 
+        let traces = GlobalIllumination.isSupported(.device)
         for mesh in scene.meshes
         {
             .meshFirst.add(cast(u32, .primitives.count))
@@ -378,8 +385,20 @@ impl Renderer
                 let gpu = .primitives.backPtr()
                 gpu.pipelines = Unresolved
                 let vertices = buildVertices(primitive)
-                gpu.vertices = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, vertices.buffer), vertices.count * #sizeof(Vertex)))
-                gpu.indices  = try .device.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, primitive.indices.buffer), primitive.indices.count * #sizeof(u32)))
+                gpu.vertexCount = cast(u32, vertices.count)
+
+                // Where rays can be traced, hit shading reads the buffers and bottom levels are
+                // built from them.
+                var vertexDesc = BufferDesc{size: vertices.count * #sizeof(Vertex), usage: .Vertex}
+                var indexDesc  = BufferDesc{size: primitive.indices.count * #sizeof(u32), usage: .Index}
+                if traces
+                {
+                    vertexDesc.usage |= .Storage | .AccelerationInput
+                    indexDesc.usage |= .Storage | .AccelerationInput
+                }
+
+                gpu.vertices = try .device.createBuffer(vertexDesc, Swag.makeSlice(cast([*] const u8, vertices.buffer), vertices.count * #sizeof(Vertex)))
+                gpu.indices  = try .device.createBuffer(indexDesc, Swag.makeSlice(cast([*] const u8, primitive.indices.buffer), primitive.indices.count * #sizeof(u32)))
 
                 // Further coordinate sets and colors go to a second stream, only when present.
                 let (extras, extraSets, hasColors) = buildExtras(primitive)
@@ -485,6 +504,15 @@ impl Renderer
             }
         }
 
+        // Global illumination: what the rays of the probes see, once the lights are known.
+        var traces = false
+        if .globalIllumination.active
+        {
+            let tracing = profiler.beginJob("ray scene")
+            traces = try .prepareRayFrame(world)
+            profiler.endJob(tracing)
+        }
+
         let transmits = .needsTransmission()
         if transmits
         {
@@ -567,6 +595,22 @@ impl Renderer
                 }
             }
 
+            // Global illumination (std.prism.023): the ray tracing scene is built, then the probes
+            // the frame updates are traced, relocated and blended; shading reads the volume.
+            var probes: ProbeResources
+            if me.globalIllumination.active
+            {
+                if traces
+                {
+                    let top = me.rayScene.declare(graph, ref recorders)
+                    probes = me.globalIllumination.declare(graph, ref recorders, top)
+                }
+                else
+                {
+                    probes = me.globalIllumination.declareRead(graph)
+                }
+            }
+
             // Opaque: visibility first, then shading of what stays visible.
             depthPass.color = sceneColor
             .write(.addPass("depth prepass"), sceneColor)
@@ -578,6 +622,13 @@ impl Renderer
             if atlas.isValid()
             {
                 .read(shaded, atlas)
+            }
+
+            if probes.irradiance.isValid()
+            {
+                .read(shaded, probes.irradiance)
+                .read(shaded, probes.visibility)
+                .read(shaded, probes.data)
             }
 
             .write(shaded, sceneColor)
@@ -640,6 +691,7 @@ impl Renderer
         profiler.endJob(declaring)
 
         .graph.profiler = profiler
+        defer .rayScene.endFrame()
         try .graph.execute(.device, shadowRecorders.toSlice())
         for ticket in .graph.submissions()
         {
@@ -899,12 +951,12 @@ private impl Renderer
     // it. The shading passes read it, so their pipelines are resolved again when that changes.
     mtd prepareGlobalIllumination(eye: Vector3) fail
     {
-        let wanted = .settings.globalIllumination.enabled and .lighting
+        let wanted = .settings.globalIllumination.enabled and .lighting and GlobalIllumination.isSupported(.device)
         let before = .globalIllumination.active
         if wanted
         {
             try .globalIllumination.prepare(.device, .settings.globalIllumination)
-            try .globalIllumination.beginFrame(.device, .settings.globalIllumination, eye)
+            .globalIllumination.beginFrame(.settings.globalIllumination, eye)
         }
         else if before
         {
@@ -918,6 +970,50 @@ private impl Renderer
                 primitive.pipelines = Unresolved
             }
         }
+    }
+
+    // Makes the ray tracing scene hold the uploaded primitives, gathers the instances of `world`,
+    // and sends the constants of the probe volume, once the lights of the frame are known.
+    // Returns whether the frame has anything to trace.
+    mtd prepareRayFrame(world: *const RenderWorld)->bool fail
+    {
+        let scene = ref .rayScene
+        if not scene.isReady()
+        {
+            defer #fail scene.release(.device)
+            for primitive in .primitives
+            {
+                let material = .materials[primitive.material]
+                let record   = scene.materials[primitive.material]
+                let opaque   = (record.flags & (RayMaterialRecord.Masked | RayMaterialRecord.Blend)) == 0
+                try scene.addPrimitive(.device, primitive.vertices, primitive.vertexCount, primitive.indices, primitive.indexCount,
+                                       primitive.material, not material.transparent, opaque)
+            }
+
+            for material, index in .materials
+            {
+                let baseColor = cast(u32, TextureSlot.BaseColor)
+                let emissive  = cast(u32, TextureSlot.Emissive)
+                try scene.setMaterialMaps(.device, cast(u32, index), material.textures[baseColor], material.samplers[baseColor],
+                                          material.textures[emissive], material.samplers[emissive])
+            }
+
+            try scene.uploadMaterials(.device)
+        }
+
+        // Without an environment the rays would read no scene: nothing is traced.
+        var traced = try scene.prepareFrame(.device, world)
+        if let environment = .environment
+        {
+            try .globalIllumination.setScene(.device, scene, .lightGrid.descriptor, cast(u32, .lightGrid.lightCount()), environment, .clampSampler)
+        }
+        else
+        {
+            traced = false
+        }
+
+        try .globalIllumination.writeConstants(.device)
+        return traced
     }
 
     // Reports whether a transparent draw of the frame refracts the opaque scene.

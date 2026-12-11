@@ -6,41 +6,91 @@ using Core, Core.Math
 // Side of the rendered images: odd, so that the center pixel looks along the camera axis.
 const GiSize = 17_u32
 
-// A white rough dielectric floor of 20 meters at height zero.
-func whiteFloor()->Scene
+// Returns a rectangle of material `material` centered on `center`, spanning `u` and `v` from it
+// both ways, facing along `v` cross `u`.
+func giQuad(center, u, v: Vector3, material: u32)->Primitive
 {
     var result: #returntype
-    var floor:  Primitive
-    let corners: [4] Vector3 = [{-10, 0, -10}, {10, 0, -10}, {10, 0, 10}, {-10, 0, 10}]
+    result.material = material
+    let normal = v.cross(u).normalized()
+    let corners: [4] Vector3 = [center - u - v, center + u - v, center + u + v, center - u + v]
     for corner in corners
     {
-        floor.positions.add(corner)
-        floor.normals.add({0, 1, 0})
+        result.positions.add(corner)
+        result.normals.add(normal)
     }
 
     let indices: [6] u32 = [0, 2, 1, 0, 3, 2]
-    floor.indices.add(indices)
-    var mesh: Mesh
-    mesh.primitives.add(#move floor)
+    result.indices.add(indices)
+    return result
+}
+
+// A white rough dielectric floor of 20 meters at height zero, blended so that rays do not see it
+// and probes keep what a test writes into them.
+func blendedFloor()->Scene
+{
+    var result: #returntype
+    var mesh:   Mesh
+    mesh.primitives.add(giQuad({}, {10, 0, 0}, {0, 0, 10}, 0))
     result.meshes.add(#move mesh)
-    result.materials.add(Material{baseColor: {1, 1, 1, 1}, metallic: 0, roughness: 1})
+    result.materials.add(Material{baseColor: {1, 1, 1, 1}, metallic: 0, roughness: 1, alphaMode: .Blend})
     result.nodes.add(Node{mesh: 0})
     result.roots.add(0)
     return result
 }
 
-// A camera looking almost straight down at the origin, five meters above it.
-func giCamera()->OrbitCamera
+// A closed room of two meters a side, its floor at height zero: a white floor and back and front
+// walls, a red wall at x = -1, a green wall at x = 1, and a ceiling that glows white with
+// `glow` nits and reflects nothing. Every face looks inward; there is no light.
+func cornellRoom(glow: f32)->Scene
 {
     var result: #returntype
-    result.distance    = 5
+    var mesh:   Mesh
+    mesh.primitives.add(giQuad({0, 0, 0}, {1, 0, 0}, {0, 0, 1}, 0))
+    mesh.primitives.add(giQuad({0, 2, 0}, {0, 0, 1}, {1, 0, 0}, 3))
+    mesh.primitives.add(giQuad({-1, 1, 0}, {0, 0, 1}, {0, 1, 0}, 1))
+    mesh.primitives.add(giQuad({1, 1, 0}, {0, 1, 0}, {0, 0, 1}, 2))
+    mesh.primitives.add(giQuad({0, 1, -1}, {0, 1, 0}, {1, 0, 0}, 0))
+    mesh.primitives.add(giQuad({0, 1, 1}, {1, 0, 0}, {0, 1, 0}, 0))
+    result.meshes.add(#move mesh)
+    result.materials.add(Material{baseColor: {0.8, 0.8, 0.8, 1}, metallic: 0, roughness: 1})
+    result.materials.add(Material{baseColor: {0.8, 0.05, 0.05, 1}, metallic: 0, roughness: 1})
+    result.materials.add(Material{baseColor: {0.05, 0.8, 0.05, 1}, metallic: 0, roughness: 1})
+    result.materials.add(Material{baseColor: {0, 0, 0, 1}, metallic: 0, roughness: 1, emissive: {1, 1, 1}, emissiveStrength: glow})
+    result.nodes.add(Node{mesh: 0})
+    result.roots.add(0)
+    return result
+}
+
+// A white ground of 20 meters and a red wall of two meters at x = 1 facing -X, open to the sky.
+func redWallYard()->Scene
+{
+    var result: #returntype
+    var mesh:   Mesh
+    mesh.primitives.add(giQuad({}, {10, 0, 0}, {0, 0, 10}, 0))
+    mesh.primitives.add(giQuad({1, 1, 0}, {0, 1, 0}, {0, 0, 2}, 1))
+    result.meshes.add(#move mesh)
+    result.materials.add(Material{baseColor: {0.8, 0.8, 0.8, 1}, metallic: 0, roughness: 1})
+    result.materials.add(Material{baseColor: {0.9, 0.05, 0.05, 1}, metallic: 0, roughness: 1})
+    result.nodes.add(Node{mesh: 0})
+    result.roots.add(0)
+    return result
+}
+
+// A camera looking almost straight down at `target` from `distance` meters above it.
+func giCamera(target: Vector3 = {}, distance: f32 = 5)->OrbitCamera
+{
+    var result: #returntype
+    result.target      = target
+    result.distance    = distance
     result.pitch       = Angle.fromDegrees(89)
     result.sceneRadius = 12
     return result
 }
 
-// A renderer without environment light or headlight, whose probe volume covers the floor.
-func giRenderer(gpu: IDevice)->Renderer fail
+// A renderer without environment light or headlight, whose probe volume of `counts` probes
+// `spacing` apart updates every probe each frame.
+func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
 {
     var result = try Renderer.create(gpu)
     result.settings.toneMapper           = .Clamp
@@ -48,19 +98,22 @@ func giRenderer(gpu: IDevice)->Renderer fail
     with ref result.settings.globalIllumination
     {
         .enabled      = true
-        .probeCounts  = [8, 12, 8]
+        .probeCounts  = counts
+        .probeSpacing = spacing
         .cascades     = 1
         .raysPerProbe = 64
-        .rayBudget    = 64 * 64
+        .rayBudget    = counts[0] * counts[1] * counts[2] * 64
     }
 
     return result
 }
 
-// Returns the linear red value of the pixel at `x`, `y`, decoded from sRGB.
-func giRed(image: Pixel.Image, x, y: s32)->f32
+// Returns the linear value of `channel` of the pixel at `x`, `y`, decoded from sRGB.
+func giLinear(image: Pixel.Image, x, y: s32, channel: u32 = 0)->f32
 {
-    let code = cast(f32, image.pixelColor(x, y).r) / 255
+    let color = image.pixelColor(x, y)
+    let value = channel == 0 ? color.r : channel == 1 ? color.g : color.b
+    let code  = cast(f32, value) / 255
     return code <= 0.04045 ? code / 12.92 : Math.pow((code + 0.055) / 1.055, 2.4)
 }
 
@@ -101,16 +154,21 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
 }
 
 // Active probes of uniform irradiance E light a white Lambertian floor with E over pi; inactive
-// ones give no light, and the floor falls back to the environment, black here.
+// ones give no light, and the floor falls back to the environment, black here. The floor is
+// blended, so nothing is traced and the probes keep what the test wrote.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
 
-    let scene    = whiteFloor()
-    var renderer = expect giRenderer(gpu)
+    let scene    = blendedFloor()
+    var renderer = expect giRenderer(gpu, [8, 12, 8], 1)
     expect renderer.upload(scene)
     var world: RenderWorld
     world.extract(scene)
@@ -122,22 +180,124 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
     // Fresh probes give no light.
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
     Swag.require(renderer.globalIllumination.active)
-    Swag.require(giRed(expect gpu.readTarget(target), center, center) < 0.01)
+    Swag.require(giLinear(expect gpu.readTarget(target), center, center) < 0.01)
 
     fillProbes(gpu, ref renderer, .Active)
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
-    let lit = giRed(expect gpu.readTarget(target), center, center)
-    let dbg = expect gpu.readTarget(target)
-    let px = dbg.pixelColor(center, center)
-    Console.print("GI lit ", lit, " ", px.r, " ", px.g, " ", px.b, "\n")
+    let lit = giLinear(expect gpu.readTarget(target), center, center)
     Swag.require(Math.abs(lit - 1.5 / Math.ConstF32.Pi) < 0.02, "the probes do not light the floor with their irradiance")
 
     fillProbes(gpu, ref renderer, .Inactive)
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
-    Swag.require(giRed(expect gpu.readTarget(target), center, center) < 0.01)
+    Swag.require(giLinear(expect gpu.readTarget(target), center, center) < 0.01)
+    Swag.require(device.stats().stateMismatches == 0)
 
     // Turned off, the renderer frees the volume and shades as before.
     renderer.settings.globalIllumination.enabled = false
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
     Swag.require(not renderer.globalIllumination.data.isValid())
+}
+
+// A closed room lit only by its glowing ceiling: the probes trace it, so the floor receives the
+// light of the ceiling and of the walls, which tint the floor beside them. Without the glow, the
+// room stays black.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: GiSize, height: GiSize})
+    defer gpu.destroyTarget(target)
+
+    // Renders the room glowing with `glow` for `frames` frames, from 1.5 meters above its floor.
+    func renderRoom(gpu: IDevice, target: TargetHandle, glow: f32, frames: u32)->Pixel.Image fail
+    {
+        let scene    = cornellRoom(glow)
+        var renderer = try giRenderer(gpu, [5, 6, 5], 0.5)
+        try renderer.upload(scene)
+        var world: RenderWorld
+        world.extract(scene)
+        let camera = giCamera({0, 0, 0}, 1.5)
+        for frames
+        {
+            try renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        Swag.require(renderer.rayScene.instances.count == 6)
+        return try gpu.readTarget(target)
+    }
+
+    let center = cast(s32, GiSize / 2)
+    let dark   = expect renderRoom(gpu, target, 0, 4)
+    Swag.require(giLinear(dark, center, center) < 0.005, "the room without light is not black")
+
+    let lit   = expect renderRoom(gpu, target, 0.5, 8)
+    let floor = giLinear(lit, center, center)
+    Swag.require(floor > 0.1, "the glowing ceiling does not light the floor through the probes")
+
+    // The floor beside each colored wall takes its color: one side redder than green, the other
+    // greener than red. The image's X axis runs along the world's X or against it, whatever the
+    // camera's yaw; the sign only flips.
+    let side  = 2
+    let left  = giLinear(lit, side, center, 0) - giLinear(lit, side, center, 1)
+    let right = giLinear(lit, cast(s32, GiSize) - 1 - side, center, 0) - giLinear(lit, cast(s32, GiSize) - 1 - side, center, 1)
+    Swag.require(left * right < 0, "the colored walls do not bleed onto the floor")
+    Swag.require(device.stats().stateMismatches == 0)
+}
+
+// The sun moves from overhead to low in the west and lights a red wall it grazed before: the red
+// light the wall bounces onto the ground in front of it grows, and settles within a few frames.
+// The state of explicit barriers is not checked here: the shadow passes of a lit frame already
+// record one mismatch per frame without global illumination.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: GiSize, height: GiSize})
+    defer gpu.destroyTarget(target)
+
+    let scene    = redWallYard()
+    var renderer = expect giRenderer(gpu, [8, 8, 8], 1)
+    expect renderer.upload(scene)
+    var world: RenderWorld
+    world.extract(scene)
+    let sun = world.addLight(Light{kind: .Directional, intensity: 2}, Matrix4x4.createLookAt({}, {0.01, -1, 0}, {0, 0, 1}).inverted())
+
+    // The ground half a meter before the wall, at the center of the image.
+    let camera = giCamera({0.5, 0, 0}, 3)
+
+    // Returns the red light of the ground that the probes add to the direct light, after `frames`.
+    func bounced(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, camera: OrbitCamera, target: TargetHandle, frames: u32)->f32 fail
+    {
+        for frames
+        {
+            try renderer.render(world, camera, target, {0, 0, 0, 1})
+        }
+
+        let center = cast(s32, GiSize / 2)
+        let image  = try gpu.readTarget(target)
+        return giLinear(image, center, center, 0) - giLinear(image, center, center, 1)
+    }
+
+    let overhead = expect bounced(gpu, ref renderer, ref world, camera, target, 6)
+
+    // Low in the west, the sun shines along +X onto the face of the wall.
+    world.setLightTransform(sun, Matrix4x4.createLookAt({}, {1, -0.4, 0}, {0, 1, 0}).inverted())
+    let soon    = expect bounced(gpu, ref renderer, ref world, camera, target, 4)
+    let settled = expect bounced(gpu, ref renderer, ref world, camera, target, 8)
+    Swag.require(settled > overhead + 0.02, "the light the sunlit wall bounces does not reach the ground")
+    Swag.require(Math.abs(soon - settled) < 0.25 * (settled - overhead), "the bounced light does not follow the sun within four frames")
 }

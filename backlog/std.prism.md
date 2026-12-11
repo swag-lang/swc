@@ -102,20 +102,27 @@ modern engine that the first slice must not prevent; they are not part of that s
 
 ### std.prism.009 — Schedule the frame as one graph of CPU jobs and GPU passes
 
-- Evidence: `Prism.Renderer.render` records one forward pass on the calling thread, and
-  `Prism.View` runs it on a raw `Threading.Thread` that polls for requests instead of a runtime
-  `Swag.Executor`. Shadows, depth prepasses and post-processing need
-  ordered passes, resource lifetimes and barriers, and the CPU work feeding them (culling,
-  sorting, recording) must spread over every core.
-- Next: express a frame as jobs of `Core.Threading.TaskGraph` (std.core.064): CPU jobs
-  that read the render world and record command lists, and GPU passes that declare the targets and
-  buffers they read and write. From those declarations derive the order of submission, the
-  barriers through the device contract, and the reuse of memory for transient targets. Pin
-  submission nodes to the thread that owns the device, a `Swag.Executor` that replaces the thread
-  of `Prism.View`.
+- Evidence: `Prism.Renderer.render` runs a small render graph (`src/renderer/rendergraph.swg`,
+  internal): each frame declares transient and imported targets, then passes in order with the
+  targets they read and write. Execution drops passes whose output reaches no imported target,
+  gives transient targets physical targets from a pool kept between frames (two resources whose
+  lifetimes do not overlap share one; a target unused for three frames is destroyed), records each
+  live pass into its own `Prism.CommandList` through an internal `IRenderPass`, and submits the
+  lists in order. Today's frame is forward (multisampled RGBA16F scene color and depth), optional
+  caller overlays (`Prism.IRenderOverlay`, resumed into the same color and depth), then output
+  (tone map into the caller's target). Culling, sorting and recording still run on the calling
+  thread, except culling, which runs as `parallel for` batches above 32 768 instance slots, and
+  `Prism.View` still runs on a raw `Threading.Thread`. OpenGL needs no barriers, so the graph
+  emits none yet.
+- Next: run each pass's recording as a job of `Core.Threading.TaskGraph` (std.core.064), with
+  culling and sorting as jobs before them and submission pinned to the device thread, a
+  `Swag.Executor` replacing the thread of `Prism.View`. Derive barriers and layout transitions
+  from the declared accesses once a backend needs them (std.prism.010), with a barrier command in
+  the device contract. Add the shadow pass of std.prism.022 as a pass writing a depth target that
+  the forward pass reads, which needs depth-only targets in `Prism.TargetDesc`.
 - Done when: the forward renderer and a shadow pass run as such a graph, adding a pass needs no
   manual barrier or lifetime code, and CPU recording time falls as workers are added.
-- Related: std.prism.014, std.prism.015, std.core.064
+- Related: std.prism.014, std.prism.015, std.prism.022, std.prism.027, std.core.064
 
 ### std.prism.010 — Add a Vulkan device backend shared with the OpenGL GUI
 
@@ -178,18 +185,29 @@ modern engine that the first slice must not prevent; they are not part of that s
 
 ### std.prism.015 — Render from an extracted render world
 
-- Evidence: `Prism.Renderer` reads the authored `Prism.Scene` (node tree, recomputed world
-  transforms, materials) while it records, so the scene cannot change during a frame, and
-  `Prism.View` hands a whole scene over to its thread.
-- Next: define a render world of flat arrays (world transforms, bounds, mesh and material
-  references, draw keys) filled by an extract job from the scene, with stable handles so an
-  update of a few objects copies only those. Keep two or three render worlds in flight so the
-  next frame's simulation and extraction overlap the current frame's recording and the previous
-  frame's GPU work.
+- Evidence: `Prism.RenderWorld` (`src/renderer/renderworld.swg`) holds one slot per instance in
+  separate arrays (world transform, normal matrix, world box as center and half extents, mesh,
+  mirroring, generation), plus the local boxes of every mesh and primitive. `extract` fills it
+  from a `Prism.Scene` in root and child order; `refresh(scene, nodes)` recomputes only the moved
+  nodes and their descendants; `add`, `setTransform` and `remove` change single instances under
+  stable `Prism.InstanceHandle` values (slot and generation). The renderer draws only the world
+  and its own uploaded resources, never the scene. Culling tests instance boxes against the
+  frustum planes, then the primitive boxes of an instance that crosses a plane, so a single-node
+  building such as Sponza draws only its parts in view. On the sandbox (4 shared cores, heavily
+  loaded), a grid of 262 144 instances extracts in 82 ms, culls in 2.6 ms on one thread and
+  1.9 ms in parallel batches, and refreshing 64 moved nodes takes 0.1 ms.
+- Next: keep two or three worlds in flight: `Prism.View` extracts and renders on one thread, so a
+  scene that changes every frame still needs a hand-off of a filled world (or of a list of
+  changed instances) to the render thread without a lock. Record the slots changed since the last
+  frame in the world, so a GPU-resident copy of the instance arrays (std.prism.012) uploads only
+  those, and cull it with a compute pass there. Let streaming (std.prism.024) fill the world
+  through `add` and `remove` as cells load, and keep slot arrays compact when many instances
+  leave. Store normal matrices as 3 by 4 and boxes in their own cache lines once the GPU copy
+  exists.
 - Done when: a scene whose transforms change every frame renders without a lock between the
   thread that changes it and the renderer, and the extract cost grows with the number of changed
   objects, not the scene size.
-- Related: std.prism.009, std.prism.014
+- Related: std.prism.009, std.prism.012, std.prism.014, std.prism.024
 
 ### std.prism.016 — Honor glTF samplers
 
@@ -241,7 +259,7 @@ modern engine that the first slice must not prevent; they are not part of that s
 ### std.prism.019 — Shade like the reference glTF renderers
 
 - Evidence: the forward shader lights a surface with one key light and a sky and ground
-  hemisphere, with no exposure or tone mapping, and writes display values directly. The Compare*
+  hemisphere. The Compare*
   conformance scenes of the corpus look flat next to their reference images. The image-based
   lighting it needs exists beside it in `src/lighting/`: `Prism.EnvironmentBaker` turns an
   equirectangular radiance image (Radiance `.hdr` and OpenEXR already decode to float
@@ -261,11 +279,19 @@ modern engine that the first slice must not prevent; they are not part of that s
   thousands of lighting probes (std.prism.023) share the representation and its GPU projection,
   where a cube per probe would not fit. Very directional environments (an unclipped sun) can ring
   negative; the shader clamps at zero.
-- Next: have the forward pass of the render world (std.prism.015) render to an HDR
-  target, include `Environment.glslSource`, bind an environment and replace the hemisphere term by
-  `iblMetallicRoughness` times occlusion; draw the radiance cube as the background; add physical
-  camera exposure and the Khronos PBR Neutral tone mapper as the default, with ACES and AgX as
-  options. Then: the Charlie sheen table and prefiltered cube for KHR_materials_sheen
+- Progress: frames render in linear HDR. The forward pass writes pre-exposed radiance into a
+  multisampled RGBA16F scene color; the output pass resolves it, applies the tone mapper of
+  `Prism.RenderSettings` (the Khronos PBR Neutral reference by default, the Sample Viewer's ACES
+  Hill fit, or a plain clamp), encodes sRGB exactly, and composites over the display background
+  by coverage. `Prism.Exposure` derives its scale from EV100 or from aperture, shutter time and
+  ISO (saturation-based sensitivity, as Frostbite and Filament); a scale of one suits the current
+  relative light units. An OpenGL test checks the output against the reference formulas.
+- Next: have the forward pass include `Environment.glslSource`, bind an environment on the units
+  after the material maps (the slot is documented in `src/renderer/forwardpass.swg`) and replace
+  the hemisphere term by `iblMetallicRoughness` times occlusion; draw the radiance cube as the
+  background. Add AgX as a tone mapper option. Resolve the scene color with tone-mapped weights
+  (or a custom resolve) so bright edges do not alias, which a box resolve of HDR values does.
+  Then: the Charlie sheen table and prefiltered cube for KHR_materials_sheen
   (std.prism.020), extracting the sun of an HDR environment into a directional light instead of
   clamping radiance beyond the 16-bit float range, deringing the harmonics, and caching baked
   environments on disk (KTX2 with float cubes) so they are not baked on every load.
@@ -403,7 +429,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   at every zoom. It also fades with distance in camera heights and at grazing angles. The
   X and Z axis lines are colored. Swag Scope shows it from its options and the lens (G), with
   the cell size on a 1-2-5 series or following the scene radius, and the major spacing.
-- Next: wire the grid as an overlay pass once the render graph of std.prism.009 lands. Then add
+- Next: wire the grid through the overlay hook: implement `Prism.IRenderOverlay` with the grid
+  pipeline (`blend: .Alpha`, `depthWrite` as needed) and give it to `Prism.View.setOverlays`. Then add
   the next debug views on the same overlay: bounds, normals, wireframe, light volumes.
 - Done when: Swag Scope shows the grid over every benchmark scene, a test renders it through
   OpenGL and finds it hidden behind a model, and the renderer has no debug-specific code.

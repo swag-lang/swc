@@ -166,8 +166,11 @@ impl EnvironmentBaker
     private const IrradianceShader = #include("shaders/irradiance.frag")
     private const BrdfShader       = #include("shaders/brdf.frag")
 
-    // Largest value of a 16-bit float.
-    private const HalfMax = 65504.0
+    // Largest finite value of a 16-bit float, the radiance a 16-bit cube clamps to.
+    //
+    // Public because the default of [[Prism.EnvironmentBaker.recordEquirect]] names it, and a
+    // default argument is compiled where the method is called.
+    const HalfMax = 65504.0
 
     // Creates a baker on `device`: compiles its passes, then integrates the BRDF table.
     func create(device: IDevice, options: EnvironmentBakerOptions = {})->EnvironmentBaker fail

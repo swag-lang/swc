@@ -13,6 +13,21 @@ repository's licence.
 
 - SHA-256: `76b4133ee454c0ae2f2a8c6a8f941ea4b2504c3a46d2a0c78ade98fdf2d979c1`
 
+`viewer.eml` is an original fictional North Basin message with CRLF line endings and fixed
+`example.invalid` addresses and date. It combines a mixed multipart envelope with plain-text and
+HTML alternatives. The folded RFC 2047 subject decodes to `North Basin Réception`, and the
+quoted-printable ISO-8859-1 text starts with `Relevé du matin au bassin nord.`. The attachment's
+RFC 2231 filename decodes to `relevé.csv`. Its Base64 payload is the original ASCII text
+`site,reading\r\nNorth Basin,12.5\r\n`, where `\r\n` denotes CRLF bytes.
+`viewer.truncated.eml` is a byte-for-byte prefix ending after the first 17 Base64 characters, without
+an attachment line ending or a final mixed boundary. Both fixtures are covered by this
+repository's licence and carry no third-party content or private correspondence.
+
+| Fixture | SHA-256 |
+| --- | --- |
+| `viewer.eml` | `537273cfd2f5b2a3dd9806ed69ff79195b308b3a1c49d0730ce048a04d5c7a26` |
+| `viewer.truncated.eml` | `c700fdf23f963d15b4b14de67076019dba067822c323f3a0cfedbebc151c2789` |
+
 `viewer.ensemble.mid` is a generated Standard MIDI File format 1 score with four tracks: a
 conductor carrying tempo, meter and key metadata, plus piano, bass and percussion. Its notes and
 track labels are original test data; no musical composition is copied. The file is emitted from

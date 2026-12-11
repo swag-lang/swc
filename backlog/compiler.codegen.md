@@ -38,14 +38,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   use the frame for integer argument staging and spills. Their frame references account for
   14.2% and 15.7% of their executed instructions, respectively. Their direct frame accesses
   do not move SIMD values.
-- Evidence: H.264 `interpolateChroma` stores intermediate rows to the frame before the width
-  branch. The eight-sample path writes the same vectors directly, while the four-sample path
-  reloads their low dwords through `Simd.storeLow4`. In HEVC, SIMD frame accesses in
-  `interpolateLumaWindow` and `interpolateLumaBothCentered` are mainly tap staging around
-  parity calls. `filterLumaEdgeVerticalQuad` also uses an explicit transposition buffer.
-- Next: remove the redundant H.264 row stores or lower the low-lane extraction directly.
-  Compare moving immutable HEVC tap selection into the parity kernel against passing the
-  tap vectors, then remeasure frame references and decode time on the same streams.
+- Evidence: `interpolateChroma` now stores both row widths from the packed value. On the
+  paired H.264 CABAC and CAVLC streams this removes the measured SIMD frame references and
+  reduces its own executed instruction count by 4.24% and 4.38%. The decoded planes match.
+- Evidence: HEVC's SIMD frame accesses in `interpolateLumaWindow` and
+  `interpolateLumaBothCentered` are mainly tap staging around parity calls.
+  `filterLumaEdgeVerticalQuad` also uses an explicit transposition buffer.
+- Next: compare moving immutable HEVC tap selection into the parity kernel against passing the
+  tap vectors. Attribute the integer staging costs in `H264.mcChroma` and
+  `Hevc.Decoder.filterLumaEdge`, then remeasure on the same streams.
 - Done when: each retained change reduces executed work with byte-exact decoder output,
   or the remaining frame references are attributed to required storage or register pressure.
 - Related: compiler.codegen.023, compiler.codegen.033.
@@ -213,17 +214,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   its defining instruction and reduce the caller pressure to a native compiler regression.
 - Done when: a minimal compiler test reproduces and a backend fix passes, or the original
   failure has a source-level or historical explanation and this entry is removed.
-
-### compiler.codegen.028 — Verify direct JPEG XL squeeze-plane forwarding
-
-- Evidence: JPEG XL's `SqueezePlane` owns a dynamic `Array!{s32}` field. The decoder still names
-  the value before calling `Array.add` after direct forwarding once left `samples` invalid on
-  `libjxl-squeeze-rgb23.jxl`. Restoring `planes.add({width, height})` passes that fixture on Linux
-  Release. The original host's behavior remains unverified.
-- Next: retest the direct literal on Windows with the JPEG XL suite and exercise the sample
-  buffer's initialization and destruction through `Array.add`.
-- Done when: the direct literal preserves the sample buffer with the affected JPEG XL fixtures
-  on Linux and Windows, or a regression reproduces the original invalid storage and passes with a fix.
 
 ### compiler.codegen.030 — Evaluate compact enum and function reflection rows
 

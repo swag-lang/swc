@@ -103,8 +103,7 @@ being compiled by it.
   repair attempts, time to verified success and use of unchecked assertions or escape
   hatches. Use the results to rank migrations with compatibility costs, including generic
   delimiters, multidimensional array forms, conditional chains and control-body delimiters.
-- Related: compiler.query.002, compiler.command.test.001,
-  compiler.build.004.
+- Related: compiler.query.002, compiler.command.test.001.
 
 ### repo.tooling.014 — Report equivalent test campaign outcomes on both hosts
 

@@ -29,20 +29,9 @@ backends are the supported architecture. Refresh measurements before using them 
 - Done when: a body-only edit regenerates only the changed function and the functions whose
   code depends on it, for native and JIT builds, including debug and unwind metadata. Clean
   and warm builds produce byte-identical cache entries and reject compiler, target,
-  configuration, ABI, API and optimization changes. The compiler.build.004 edit-build
+  configuration, ABI, API and optimization changes. The `tools/edit-build-benchmark`
   workloads show a material win with no measurable clean-build regression.
-- Related: compiler.build.120, compiler.build.119, compiler.build.004, compiler.build.030.
-
-### compiler.build.004 — Detect regressions in the edit-build loop
-
-- Evidence: cold builds, no-op rebuilds and source edits exercise different dependency and
-  cache paths. Release can also spend time in optimization that a DevMode comparison misses.
-- Next: use the existing `Core` module for paired clean, unchanged and private-body-edit builds
-  in Release and DevMode. Stage the same sources and inputs for each compiler revision and
-  establish the comparison's noise floor with an unchanged-compiler control.
-- Done when: each build mode reports reproducible wall time and peak memory for the three
-  scenarios, with compiler identity and cache state recorded.
-- Related: compiler.build.119, compiler.build.005, compiler.build.007.
+- Related: compiler.build.120, compiler.build.119, compiler.build.030.
 
 ### compiler.build.005 — Set and enforce a compiler memory budget
 
@@ -61,7 +50,7 @@ backends are the supported architecture. Refresh measurements before using them 
   file filters reduce test execution while retaining whole-module compilation.
 - Done when: the campaign publishes host-normalized memory limits, every selected workload stays
   within them, and a regression report names the responsible subsystem.
-- Related: compiler.build.004, compiler.build.007.
+- Related: compiler.build.007.
 
 ### compiler.build.007 — Workspace front ends and code generation run serially
 
@@ -80,7 +69,7 @@ backends are the supported architecture. Refresh measurements before using them 
   work share a bounded concurrency policy. Logs, manifests, diagnostics and artifacts stay
   deterministic. Workspace tests cover a diamond graph, concurrent failures, cancellation
   and repeated deterministic builds.
-- Related: compiler.build.004, compiler.build.005.
+- Related: compiler.build.005.
 
 ### compiler.build.016 — Reuse an unchanged standalone script artifact
 
@@ -126,7 +115,7 @@ backends are the supported architecture. Refresh measurements before using them 
 - Done when: warm builds skip the corresponding runtime IR generation, fresh and reused paths
   preserve diagnostics and native/JIT behavior, and complete compilation remains faster after
   fingerprinting and reference fixups.
-- Related: compiler.build.003, compiler.build.004, compiler.build.121.
+- Related: compiler.build.003, compiler.build.121.
 
 ### compiler.build.041 — Reduce parallel dependency registration to a workspace-suite witness
 
@@ -164,9 +153,18 @@ backends are the supported architecture. Refresh measurements before using them 
 - Evidence: a publication racing a wait registration still falls back to `Sema::waitDone` and
   drains the client. Compiler-defined names, layouts completed after `setSemaCompleted`,
   new `using` visibility and abandoned lazy-body ownership also depend on a barrier wake.
-- Next: count rounds, re-parked jobs and lazy-body handoffs by wait kind on a standard module
-  using compiler.build.069. Give the dominant kind a publication it can recheck at registration,
-  such as a per-name generation for identifier waits.
+- Measured: `--dev-sched-stats` now splits barrier wakes and re-parks by wait kind and counts
+  rounds by cause. On 4-worker `core` and `gui` rebuilds (`-bc release`), every barrier wake
+  comes from the generic `changed` flag (14 of 27 rounds for `core`, 54 of 101 for `gui`, plus one
+  compiler-message round); no round is caused by lazy bodies, type-info generation or
+  compiler-defined names. Per build there are 47-117 barrier wakes. `Wait type completed`
+  (33-48) and `Wait symbol sema completed` (10-28) dominate, and nearly all re-park on the same
+  kind. `Wait symbol declared` wakes (1-43) never re-park. Identifier waits take 2-3 barrier
+  wakes per build, so a per-name generation alone saves little.
+- Next: find out whether a type-completed or sema-completed waiter still needs the `changed`
+  wake. Layouts completed after `setSemaCompleted` are the suspect. Publish that completion
+  through the symbol flag the waiter rechecks at registration, then let the `changed` round
+  skip keyed sleepers whose kind is rechecked.
 - Done when: forward identifier and type completion no longer require a barrier round for a
   representative module and the sema, C++ scheduler and std Release checks pass with both compilers.
 - Related: compiler.build.069, compiler.build.007
@@ -301,7 +299,7 @@ backends are the supported architecture. Refresh measurements before using them 
   return-borrow mask. Improve specialization identity in Micro listings before accepting reordered
   duplicates as equivalent. Exercise `SWC_DEBUG_MODE` when its inspection path next changes.
 - Done when: controlled comparisons bound any slowdown and quantify it against the memory saved.
-- Related: compiler.build.004, compiler.build.005, compiler.build.097.
+- Related: compiler.build.005, compiler.build.097.
 
 ### compiler.build.106 — Resolve nested functions in runtime startup code
 
@@ -345,7 +343,7 @@ backends are the supported architecture. Refresh measurements before using them 
   Adding, removing or renaming a file, or changing configuration or compiler version,
   invalidates the correct state. Editing one private function is measurably cheaper than a
   clean module rebuild, and equivalent-result tests cover both builds.
-- Related: compiler.build.120, compiler.build.004, compiler.build.003, compiler.build.016.
+- Related: compiler.build.120, compiler.build.003, compiler.build.016.
 
 ### compiler.build.120 — Replace generated dependency source with a reusable module interface
 
@@ -417,4 +415,4 @@ backends are the supported architecture. Refresh measurements before using them 
   source loading, lexing, parsing and semantic analysis still repeat for each instance.
 - Next: serialize the prelude through the ordinary module-interface mechanism and include source, compiler, target, and relevant configuration in its cache key.
 - Done when: warm module builds and script launches skip prelude lexing, parsing, and semantic analysis, while fresh and reused paths produce identical diagnostics and artifacts.
-- Related: compiler.build.120, compiler.build.004, compiler.build.016.
+- Related: compiler.build.120, compiler.build.016.

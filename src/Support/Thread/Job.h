@@ -91,6 +91,8 @@ struct JobRecord
 #if SWC_DEV_MODE
     // Moved back by a barrier wakeAll and not parked since; scheduler statistics only.
     bool wokenByBarrier = false;
+    // The wait the barrier moved it out of, so a re-park can be charged to that wait.
+    TaskStateKind barrierWakeKind = TaskStateKind::None;
 #endif
 
     // Dependency registration while Waiting (only set when registered in the wait registry).

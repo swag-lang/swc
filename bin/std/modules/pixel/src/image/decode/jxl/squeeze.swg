@@ -83,9 +83,7 @@ func describeSqueezed(planes: *Array!{SqueezePlane}, steps: [..] const SqueezeSt
     planes.reserve(SqueezePlaneLimit)
     for channels
     {
-        // Keep the plane named so Array.add copies its default sample array into a separate slot.
-        let plane = SqueezePlane{width, height}
-        planes.add(plane)
+        planes.add({width, height})
     }
 
     for step in steps

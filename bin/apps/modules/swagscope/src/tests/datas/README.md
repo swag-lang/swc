@@ -60,6 +60,13 @@ SHA-256: `1eef6b5925196899ed019384754d90caf352b70b8ffee5e4625a74338a86089a`.
 `text/plain` lines alongside inert HTML and SVG siblings. It verifies readable plain output without
 activating the richer MIME values. SHA-256: `90958817efa3fde71da9f79e9bc2137163620016d5e19d6e1762d9d99abe54ce`.
 
+`viewer.eml` is a repository-generated RFC 5322/MIME message with a folded subject, a
+quoted-printable plain-text body and an HTML alternative. Its CSV attachment has a UTF-8 encoded
+filename. The HTML has an external link and image at the reserved `example.invalid` domain.
+`viewer.truncated.eml` ends during the attachment's Base64 payload. The mail fixture test verifies
+that both open as selectable source in Text, where the link, image and attachment remain inert.
+The exact bytes and decoded values are documented in [THIRDPARTY.md](THIRDPARTY.md).
+
 `viewer.jar` is a valid generated Java package that exercises the Archive fallback; the viewer
 lists its package files without running its class. The matrix also contains representative ZIP,
 TAR/PAX and GZIP inputs, including damaged and bounded-preview cases. Other archive suffixes are

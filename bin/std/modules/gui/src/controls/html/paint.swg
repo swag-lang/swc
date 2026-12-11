@@ -15,6 +15,7 @@ struct HtmlPainter
     images:       maybe *HtmlImageCache
     renderer:     maybe IRenderer
     loadingWnd:   maybe *Wnd
+    hoverStyle:   maybe *const HtmlStyleResolver
 
     visible:              Math.Rectangle
     canvasVisible:        Math.Rectangle
@@ -24,9 +25,7 @@ struct HtmlPainter
     pageSlotX:            f32
     pageBottom:           f32
 
-    // The link under the pointer, and the colour it takes. A state pseudo-class would have to
-    // restyle the document to answer the pointer; lighting the run while it is painted costs one
-    // comparison per drawn item and no layout at all.
+    // The link under the pointer and the theme colour it takes when painted.
     hoverLink = HtmlNoNode
     hotLink: Color
 
@@ -693,7 +692,7 @@ impl HtmlPainter
                item.style != target.style
             {
                 let edgeStyle = .layout.constStyle(item.style)
-                if edgeStyle.visible
+                if .styleVisible(edgeStyle)
                 {
                     let padTop    = item.ascent * 0.28
                     let padBottom = item.descent * 0.4
@@ -718,14 +717,9 @@ impl HtmlPainter
                 continue
             }
 
-            let style = .layout.constStyle(item.style)
-            if not style.visible
-            {
-                continue
-            }
-
             // An atomic inline owns a real box, whose extent can be much taller than the font
             // metrics carried by its line item. Let paintBox prune it by that box's bounds.
+            let style = .layout.constStyle(item.style)
             if item.kind == .Atomic
             {
                 if item.box != HtmlNoNode
@@ -733,6 +727,11 @@ impl HtmlPainter
                     .paintBox(item.box, offset, alpha * style.opacity)
                 }
 
+                continue
+            }
+
+            if not .styleVisible(style)
+            {
                 continue
             }
 
@@ -1379,7 +1378,7 @@ impl HtmlPainter
     mtd paintBox(box: u32, parentOffset: Math.Point, alpha: f32)
     {
         let style = .layout.constStyle(.layout.constBox(box).style)
-        if not style.visible or style.display == .None
+        if style.display == .None
         {
             return
         }
@@ -1405,15 +1404,24 @@ impl HtmlPainter
             return
         }
 
-        .paintDecorations(rect, style, combined, box == .canvasBox)
+        // A visible descendant can override inherited visibility inside a hidden box.
+        let visible = .styleVisible(style)
+        if visible
+        {
+            .paintDecorations(rect, style, combined, box == .canvasBox)
+        }
 
         if .layout.constBox(box).kind == .Replaced
         {
-            .paintReplaced(box, rect, combined)
+            if visible
+            {
+                .paintReplaced(box, rect, combined)
+            }
+
             return
         }
 
-        if .layout.constBox(box).markerKind != .None
+        if visible and .layout.constBox(box).markerKind != .None
         {
             .paintMarker(box, offset, HtmlPainter.withAlpha(style.color, combined))
         }
@@ -1431,7 +1439,11 @@ impl HtmlPainter
             defer .painter.popClippingRect()
             inner.y -= .layout.constBox(box).scrollTop
             .paintContents(box, inner, combined)
-            .paintRegionScrollBar(box, clip, combined)
+            if visible
+            {
+                .paintRegionScrollBar(box, clip, combined)
+            }
+
             return
         }
 
@@ -1660,7 +1672,7 @@ impl HtmlPainter
     private mtd const scrollBarAtBox(box: u32, point: Math.Point, parentOffset: Math.Point)->HtmlRegionScrollBar
     {
         let style = .layout.constStyle(.layout.constBox(box).style)
-        if not style.visible or style.display == .None
+        if style.display == .None
         {
             return {}
         }
@@ -1683,7 +1695,7 @@ impl HtmlPainter
         clip.width  -= style.borderLeft.width + style.borderRight.width
         clip.height -= style.borderTop.width + style.borderBottom.width
         let result = .regionScrollBar(box, clip)
-        if result.box != HtmlNoNode and result.hit.contains(point)
+        if .styleVisible(style) and result.box != HtmlNoNode and result.hit.contains(point)
         {
             return result
         }
@@ -1786,7 +1798,7 @@ impl HtmlPainter
     private mtd const nodeAtBox(box: u32, point: Math.Point, parentOffset: Math.Point)->u32
     {
         let style = .layout.constStyle(.layout.constBox(box).style)
-        if not style.visible or style.display == .None
+        if style.display == .None
         {
             return HtmlNoNode
         }
@@ -1844,13 +1856,50 @@ impl HtmlPainter
             let frame = Math.Rectangle{item.x + inner.x, item.y + inner.y, item.width, item.ascent + item.descent}
             if frame.contains(point)
             {
-                return item.node
+                if .styleVisible(.layout.constStyle(item.style))
+                {
+                    return item.node
+                }
+
+                // The hidden run still occupies its surrounding inline element's hit area.
+                // Returning that ancestor also lets it match :hover without making the run a link.
+                let ancestor = .visibleInlineAncestor(item.node)
+                if ancestor != HtmlNoNode
+                {
+                    return ancestor
+                }
             }
         }
 
-        if rect.contains(point) and target.node != HtmlNoNode
+        if rect.contains(point) and target.node != HtmlNoNode and .styleVisible(style)
         {
             return target.node
+        }
+
+        return HtmlNoNode
+    }
+
+    private mtd const visibleInlineAncestor(node: u32)->u32
+    {
+        var walk = node
+        while walk != HtmlNoNode
+        {
+            walk = .layout.document.constNode(walk).parent
+            if walk == HtmlNoNode
+            {
+                break
+            }
+
+            let style = .layout.styleOfNode(walk)
+            if style.display != .Inline
+            {
+                break
+            }
+
+            if .styleVisible(style)
+            {
+                return walk
+            }
         }
 
         return HtmlNoNode
@@ -2000,7 +2049,7 @@ impl HtmlPainter
     private mtd textHitBox(box: u32, point: Math.Point, parentOffset: Math.Point, best: *HtmlTextHit)
     {
         let style = .layout.constStyle(.layout.constBox(box).style)
-        if not style.visible or style.display == .None
+        if style.display == .None
         {
             return
         }
@@ -2042,7 +2091,9 @@ impl HtmlPainter
                 continue
             }
 
-            if item.node == HtmlNoNode or item.sourceEnd <= item.sourceStart
+            if item.node == HtmlNoNode or
+               item.sourceEnd <= item.sourceStart or
+               not .styleVisible(.layout.constStyle(item.style))
             {
                 continue
             }
@@ -2152,7 +2203,9 @@ impl HtmlPainter
                 continue
             }
 
-            if not item.visible or item.node == HtmlNoNode
+            if not item.visible or
+               item.node == HtmlNoNode or
+               not .styleVisible(.layout.constStyle(item.style))
             {
                 continue
             }

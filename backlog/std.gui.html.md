@@ -341,3 +341,18 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Done when: vertical right-to-left and left-to-right columns match browser-checked CJK examples,
   and selection geometry and keyboard movement follow the displayed axes.
 - Related: std.gui.html.007, app.scope.epub.005
+
+### std.gui.html.036 — Resolve interaction selectors and keyboard link focus
+
+- Evidence: Scope and Chromium both reveal the GNU Bash manual's heading link through
+  `span:hover a.copiable-link` and preserve its layout and fragment. Scope applies `:hover`
+  to `visibility` at paint and hit-test time. Other hover declarations, `:active`, `:focus`,
+  `:focus-visible`, and `:focus-within` remain unsupported. The HTML view accepts viewport
+  focus and scroll commands, and links receive pointer activation.
+  [GNU Bash manual source package](https://deb.debian.org/debian/pool/main/b/bash/bash-doc_5.2.37-2_all.deb).
+  [Selectors Level 4](https://www.w3.org/TR/selectors-4/#useraction-pseudos).
+- Next: represent link focus and activation with keyboard traversal and a visible focus marker.
+  Apply the remaining interaction selectors with targeted restyling and preserve inherited
+  styles, layout, and hit targets when the pointer or focus moves.
+- Done when: visible links support keyboard focus and activation, hidden links stay out of the
+  tab order, and browser-checked hover and focus fixtures cover inherited paint and geometry.

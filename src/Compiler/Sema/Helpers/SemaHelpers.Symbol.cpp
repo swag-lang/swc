@@ -562,7 +562,7 @@ Result SemaHelpers::checkBinaryOperandTypes(Sema& sema, AstNodeRef nodeRef, Toke
                     break;
 
                 // The reciprocal and shift lowerings require a scalar constant.
-                legal = leftSimd && !rightSimd && vecType.payloadSimdLaneTypeRef() == sema.typeMgr().typeU16() &&
+                legal = leftSimd && !rightSimd && laneType.isInt() && laneType.payloadIntBits() == 16 &&
                         rightAliasType.isIntLike() && rightView.hasConstant();
                 if (legal && rightView.cst()->getIntLike().isZero())
                     return SemaError::raiseDivZero(sema, nodeRef, rightRef);

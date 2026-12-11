@@ -6,6 +6,59 @@ SWC_BEGIN_NAMESPACE();
 
 namespace Math
 {
+    struct SignedDivisionMagic
+    {
+        uint64_t multiplier = 0; // N-bit two's-complement pattern
+        uint32_t shift      = 0;
+    };
+
+    // Hacker's Delight figure 10-4, generalized to the operand width. Requires a
+    // positive non-power-of-two divisor.
+    inline SignedDivisionMagic computeSignedDivisionMagic(uint64_t divisor, uint32_t bits)
+    {
+        SWC_ASSERT(divisor >= 2 && !Math::isPowerOfTwo(divisor));
+        SWC_ASSERT(bits == 16 || bits == 32 || bits == 64);
+
+        const uint64_t twoNm1 = 1ull << (bits - 1);
+        const uint64_t maxU   = (bits == 64) ? ~0ull : (1ull << bits) - 1;
+
+        SWC_ASSERT(divisor < twoNm1);
+        const uint64_t anc = twoNm1 - 1 - (twoNm1 % divisor);
+        uint32_t       p   = bits - 1;
+        uint64_t       q1  = twoNm1 / anc;
+        uint64_t       r1  = twoNm1 - q1 * anc;
+        uint64_t       q2  = twoNm1 / divisor;
+        uint64_t       r2  = twoNm1 - q2 * divisor;
+        uint64_t       delta;
+
+        do
+        {
+            ++p;
+            q1 = 2 * q1;
+            r1 = 2 * r1;
+            if (r1 >= anc)
+            {
+                q1 += 1;
+                r1 -= anc;
+            }
+
+            q2 = 2 * q2;
+            r2 = 2 * r2;
+            if (r2 >= divisor)
+            {
+                q2 += 1;
+                r2 -= divisor;
+            }
+
+            delta = divisor - r2;
+        } while (q1 < delta || (q1 == delta && r1 == 0));
+
+        SignedDivisionMagic magic;
+        magic.multiplier = (q2 + 1) & maxU;
+        magic.shift      = p - bits;
+        return magic;
+    }
+
     struct UnsignedDivisionMagic
     {
         uint64_t multiplier = 0;

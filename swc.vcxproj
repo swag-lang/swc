@@ -872,7 +872,7 @@
         <ClInclude Include="src\Support\Math\Fold.h"/>
         <ClInclude Include="src\Support\Math\Hash.h"/>
         <ClInclude Include="src\Support\Math\Helpers.h"/>
-        <ClInclude Include="src\Support\Math\UnsignedDivisionMagic.h"/>
+        <ClInclude Include="src\Support\Math\DivisionMagic.h"/>
         <ClInclude Include="src\Support\Memory\Allocator.h"/>
         <ClInclude Include="src\Support\Memory\Arena.h"/>
         <ClInclude Include="src\Support\Memory\Heap.h"/>

@@ -360,18 +360,22 @@ namespace
         return Result::Continue;
     }
 
-    void foldUnsignedWordDivision(Sema& sema, TokenId op, const SemaNodeView& dividend, const SemaNodeView& divisor)
+    void foldWordDivision(Sema& sema, TokenId op, const SemaNodeView& dividend, const SemaNodeView& divisor, bool signedLanes)
     {
         const auto bytes = dividend.cst()->getArray();
         std::array<uint16_t, 16> values{};
         SWC_ASSERT(bytes.size() <= sizeof(values) && bytes.size() % sizeof(uint16_t) == 0);
         std::memcpy(values.data(), bytes.data(), bytes.size());
 
-        const auto divisorValue = static_cast<uint16_t>(divisor.cst()->getIntLike().as64());
+        const int32_t divisorValue = static_cast<int32_t>(divisor.cst()->getIntLike().asI64());
         SWC_ASSERT(divisorValue != 0);
         const std::span lanes{values.data(), bytes.size() / sizeof(uint16_t)};
         for (auto& lane : lanes)
-            lane = static_cast<uint16_t>(op == TokenId::SymPercent ? lane % divisorValue : lane / divisorValue);
+        {
+            // Widen first so Min / -1 can wrap when written back to the lane.
+            const int32_t value = signedLanes ? static_cast<int16_t>(lane) : lane;
+            lane = static_cast<uint16_t>(op == TokenId::SymPercent ? value % divisorValue : value / divisorValue);
+        }
 
         const ConstantRef result = ConstantHelpers::materializeStaticPayloadConstant(sema, dividend.typeRef(), std::as_bytes(lanes));
         SWC_ASSERT(result.isValid());
@@ -467,10 +471,12 @@ namespace
                 }
             }
 
-            if (leftAliasType.isSimd() && leftAliasType.payloadSimdLaneTypeRef() == sema.typeMgr().typeU16() &&
+            const TypeRef laneRef = leftAliasType.isSimd() ? leftAliasType.payloadSimdLaneTypeRef() : TypeRef::invalid();
+            const bool signedWords = laneRef == sema.typeMgr().typeS16();
+            if ((signedWords || laneRef == sema.typeMgr().typeU16()) &&
                 (op == TokenId::SymSlash || op == TokenId::SymPercent) && nodeLeftView.hasConstant() && nodeRightView.hasConstant())
             {
-                foldUnsignedWordDivision(sema, op, nodeLeftView, nodeRightView);
+                foldWordDivision(sema, op, nodeLeftView, nodeRightView, signedWords);
                 return Result::Continue;
             }
 

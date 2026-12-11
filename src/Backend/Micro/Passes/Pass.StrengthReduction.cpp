@@ -8,7 +8,7 @@
 #include "Backend/Micro/MicroSsaState.h"
 #include "Support/Math/ApInt.h"
 #include "Support/Math/Helpers.h"
-#include "Support/Math/UnsignedDivisionMagic.h"
+#include "Support/Math/DivisionMagic.h"
 #include "Support/Report/Assert.h"
 
 // Pre-RA strength reduction on virtual registers.
@@ -333,58 +333,6 @@ namespace
     ///////////////////////////////////////////
     // Division by constant -> multiply-high expansion.
 
-    struct SignedDivisionMagic
-    {
-        uint64_t multiplier = 0; // N-bit two's-complement pattern
-        uint32_t shift      = 0;
-    };
-
-    // Hacker's Delight figure 10-4, generalized to the operand width. Requires a
-    // non-power-of-two divisor >= 2 (negative divisors are not expanded).
-    SignedDivisionMagic computeSignedDivisionMagic(uint64_t divisor, uint32_t bits)
-    {
-        SWC_ASSERT(divisor >= 2 && !Math::isPowerOfTwo(divisor));
-        SWC_ASSERT(bits == 32 || bits == 64);
-
-        const uint64_t twoNm1 = 1ull << (bits - 1);
-        const uint64_t maxU   = (bits == 64) ? ~0ull : (1ull << bits) - 1;
-
-        const uint64_t anc = twoNm1 - 1 - (twoNm1 % divisor);
-        uint32_t       p   = bits - 1;
-        uint64_t       q1  = twoNm1 / anc;
-        uint64_t       r1  = twoNm1 - q1 * anc;
-        uint64_t       q2  = twoNm1 / divisor;
-        uint64_t       r2  = twoNm1 - q2 * divisor;
-        uint64_t       delta;
-
-        do
-        {
-            ++p;
-            q1 = 2 * q1;
-            r1 = 2 * r1;
-            if (r1 >= anc)
-            {
-                q1 += 1;
-                r1 -= anc;
-            }
-
-            q2 = 2 * q2;
-            r2 = 2 * r2;
-            if (r2 >= divisor)
-            {
-                q2 += 1;
-                r2 -= divisor;
-            }
-
-            delta = divisor - r2;
-        } while (q1 < delta || (q1 == delta && r1 == 0));
-
-        SignedDivisionMagic magic;
-        magic.multiplier = (q2 + 1) & maxU;
-        magic.shift      = p - bits;
-        return magic;
-    }
-
     // Inserts the replacement instructions right before the div/mod being expanded,
     // deriving their debug info from it.
     struct DivisionExpansionEmitter
@@ -629,7 +577,7 @@ namespace
         // dst = dst / C for a positive non-power-of-two signed constant:
         // t = mulhi_s(n, M); if M < 0 then t += n; t >>= shift (arithmetic);
         // q = t + (t >>u N-1). The dividend must be provided when M is negative.
-        void emitSignedDivideMagic(MicroReg dst, MicroReg dividendReg, const SignedDivisionMagic& magic) const
+        void emitSignedDivideMagic(MicroReg dst, MicroReg dividendReg, const Math::SignedDivisionMagic& magic) const
         {
             const uint32_t bits          = getNumBits(opBits);
             const bool     negativeMagic = (magic.multiplier >> (bits - 1)) & 1;
@@ -1927,7 +1875,7 @@ namespace
         if (Math::isPowerOfTwo(immediate))
             emitter.emitSignedDividePow2(dstReg, Math::integerLog2(immediate));
         else
-            emitter.emitSignedDivideMagic(dstReg, dividendReg, computeSignedDivisionMagic(immediate, bits));
+            emitter.emitSignedDivideMagic(dstReg, dividendReg, Math::computeSignedDivisionMagic(immediate, bits));
 
         if (isModulo)
             emitter.emitRemainderFromQuotient(dstReg, dividendReg, immediate);

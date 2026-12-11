@@ -109,17 +109,32 @@ are separate product capabilities.
   to source content.
 - Related: app.scope.image.003
 
-### app.scope.viewers.007 — Custom-painted viewers cannot expose a professional accessibility model
+### app.scope.viewers.007 — Expose a semantic model for custom-painted viewers
 
 - Evidence: image, waveform, piano-roll, font-map, video-overlay, and hexadecimal surfaces paint
   meaning without semantic children. The toolkit itself still has no accessibility bridge, so
   keyboard focus alone cannot describe values, ranges, selection, or playback state.
-- Next: specify the semantic tree and keyboard contract for every custom viewer while platform.portability.048 builds
-  the toolkit bridge, beginning with roles, names, values, bounds, and change notifications.
+- Next: implement the model below through the toolkit bridge in platform.portability.048. Start
+  with hexadecimal navigation. Exercise focus, viewport movement, range selection, and copying
+  against a bounded test file.
 - Done when: each viewer has an accessibility fixture, all actions are keyboard reachable,
   focus order is stable, animation and playback state are announced without flooding, and the
   shipped platform bridge exposes the same model.
 - Related: platform.portability.048, app.scope.hexa.014
+
+| Viewer surface | Semantic children and values | Keyboard operations to expose |
+| --- | --- | --- |
+| Image canvas | Graphic with file name and dimensions, plus separately named zoom and transform controls. For a sequence, report the current frame or page and total. | Pan and zoom, fit or restore size, visit another frame, invoke named transforms. |
+| Audio waveform | Timeline with duration, playhead and selected interval. Give visible markers their names and times. | Seek, change the selected interval, move to a marker, play or pause, adjust volume. |
+| MIDI piano roll | Grid of time and pitch with virtual note children. Each note exposes its track, pitch or drum name, onset, duration, and velocity. | Move by time and pitch, reach notes in a track, select a note, play or pause. |
+| Font character map | Grid of glyph cells with Unicode code point, name, and selected state. Name the active face separately. | Move by cell, row, or page, find a code point, copy the selected character, switch face. |
+| Video surface | Graphic with title and frame dimensions, alongside a timeline, transport controls, and a named caption track when present. | Play or pause, seek or step a frame, adjust volume, select captions, enter or exit full screen. |
+| Hexadecimal grid | Virtual rows keyed by file offset. Each byte exposes its offset, value, and displayed character through one cell. Provide the caret and selected byte interval. | Move by byte, row or page, extend the selection, go to an address, copy in the chosen format. |
+
+Expose visible children and keep the focused item addressable when it scrolls out of view. Derive
+each child's identity from its logical address and its bounds from the current layout. Use the same
+state and applicability as the named commands. Report focus, selection, and playback-state changes
+immediately, and coalesce elapsed-time updates independently of painting.
 
 ### app.scope.viewers.008 — Viewer commands need consistent discovery and state
 

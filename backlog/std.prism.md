@@ -468,13 +468,23 @@ modern engine that the first slice must not prevent; they are not part of that s
   BRDF table (256 texels, 512 samples, about 200 ms) and the studio (generated in 2 ms, prefiltered
   in 0.26 s, 0.6 s before), even when the caller sets another environment before the first frame.
   On a GPU each of these is a few milliseconds; the numbers order the work, not its absolute cost.
+- Progress: `Prism.ToneMapper.Agx` adds AgX (Sobotka's base transform, Wrensch's polynomial fit
+  of its sigmoid, default look), with a Vulkan test that a gray ramp from -8 to +3 stops maps
+  monotonically and that colors match a CPU reference. `Prism.RenderSettings.autoExposure`
+  meters the scene: a compute pass builds a 64-bin histogram of log2 luminance over a half-size
+  copy of the scene color, a one-thread pass averages it between the 10th and 90th percentiles
+  (Unreal's histogram exposure), clamps the result to an EV100 range, applies the compensation
+  and adapts toward it exponentially in time; the output pass reads the exposure from a buffer,
+  so nothing goes back to the CPU. Off by default: manual exposure stays the reference. A Vulkan
+  test checks the stored EV100 against a CPU meter of the same histogram for a uniform and a
+  split image, within 0.001 EV.
 - Next: cache baked environments on disk in a versioned container (specular, sheen and radiance
   cubes as 16-bit floats, harmonics), keyed by the hash of the image, the options, the device name
   and the filter shader sources, written once after a bake and read on the renderer's thread so that
   a known environment costs an upload; cache the BRDF table the same way (it depends only on its
   options and shaders); bake the studio lazily, at the first frame that has no environment, so that
   `Renderer.create` and a caller that sets its own environment never pay for it; apply the finer
-  footprint to the sheen cube. Add AgX as a tone mapper option. Resolve the scene color with
+  footprint to the sheen cube. Resolve the scene color with
   tone-mapped weights (or a custom resolve) so bright edges do not alias, which a box resolve of HDR
   values does. Extract the sun of an HDR environment into a directional light instead of clamping
   radiance beyond the 16-bit float range (which would also remove the sun aliasing above), and
@@ -529,8 +539,15 @@ modern engine that the first slice must not prevent; they are not part of that s
   ChronographWatch's glass is brighter and crisper than in the reference, 0.0115 (0.086); the
   bottles behind CommercialRefrigerator's door are blurred and offset differently, 0.0209 (0.124);
   the roughest column of TransmissionRoughnessTest is darker, 0.0118.
+- Progress: emissive strengths above the display range glow through
+  `Prism.RenderSettings.bloom`: the downsample chain of Jimenez 2014 (13 taps, the Karis average
+  left out so the chain keeps the mean) and a tent upsample, in compute over storage buffers,
+  mixed into the scene color as `color * (1 - k) + bloom * k`, which conserves energy. A Vulkan
+  test lights an 8 by 8 square in a 64 by 64 frame and checks that the chain keeps its mean
+  within 0.1 percent over four levels and that the displayed total stays within 2 percent.
+  Emissive surfaces also light the scene as area lights (std.prism.031).
 - Next: `KHR_materials_variants` switching from the viewer; volume thickness from the scene's depth
-  instead of the authored factor alone; bloom for emissive strengths above the display range.
+  instead of the authored factor alone.
 - Done when: every scene of the materials tier passes the image score of std.prism.018.
 - Related: std.prism.013, std.prism.019, std.prism.021, std.prism.028
 
@@ -675,6 +692,13 @@ modern engine that the first slice must not prevent; they are not part of that s
   arcades and galleries, which see little of it. At night it is 2 to 23 % of the reference: the
   point light does not bounce. The response error of the indirect light from `noon` to
   `afternoon` is 1.000 in all five views: Prism's indirect light does not follow the sun at all.
+- Progress: `Prism.RenderMode.PathTraced` is the reference the approximations are judged
+  against, and emissive surfaces light the raster frame through reservoir resampling, both over
+  a traced copy of the scene (std.prism.031). The emissive triangle list, its power alias table
+  and the light sampling functions of `src/renderer/shaders/raytrace.glsl`
+  (`traceSampleEmissive`, `traceEmissivePdf`) are the hook through which irradiance probes add
+  the bounce light of emissive surfaces: a probe ray that ends on a surface samples them as the
+  emissive lighting pass does.
 - Next: start with ground-truth ambient occlusion and screen-space reflections over the HDR
   pipeline, then add dynamic diffuse global illumination from a grid of irradiance probes updated
   each frame (by ray tracing where the device has it, signed distance fields otherwise), and
@@ -1176,3 +1200,71 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Done when: Prism renders the showcase scenes through Vulkan on lavapipe and a GPU with zero
   validation messages, and a shipped Swag Scope draws them with no shaderc installed.
 - Related: std.prism.010, std.prism.021, std.prism.029
+
+### std.prism.031 — Trace the scene for a reference image and for emissive lights
+
+- Evidence: the raster frame had no reference to judge its lighting against, and emissive
+  surfaces glowed without lighting anything.
+- Decision: `Prism.RayScene` (`src/renderer/rayscene.swg`) is the traced copy of an uploaded
+  scene, in storage buffers: one hierarchy per primitive over its triangles in object space,
+  built at upload by a binned surface area heuristic (12 bins, leaves of at most 4 items, depth
+  40), and one over the instances of the world, rebuilt by `prepareFrame`. Shaders walk both in
+  software (`src/renderer/shaders/raytrace.glsl`), so the passes run on any device with compute.
+  The device contract now has acceleration structures and ray queries; `traceClosest` and
+  `traceAny` become ray queries over structures built from the same per-primitive and
+  per-instance tables once the shared ray tracing scene of the world lighting lands, and the
+  software walk stays for devices without them.
+- Decision: the light list holds every emissive triangle of the world in world space, chosen by
+  power (area times the luminance of its radiance, an average of its emissive map at the corners
+  and center) through a Vose alias table (`Prism.AliasTable`, `src/lighting/aliastable.swg`),
+  then uniformly in area. The environment is chosen through an alias table of its luminance times
+  the sine of the polar angle on a 128 by 64 grid. Both carry the probability of each entry, which
+  multiple importance sampling needs.
+- Progress: `Prism.RenderMode.PathTraced` runs a progressive unidirectional path tracer in
+  compute (`src/renderer/pathtracer.swg`): the metallic-roughness core with base color,
+  metallic-roughness, normal and emissive maps, alpha cutoff, unlit and the specular factor;
+  GGX sampled by its visible normals (Heitz 2018) or the cosine; next event estimation of
+  emissive triangles, the environment and punctual lights; the power heuristic between light and
+  BRDF sampling; Russian roulette after three bounces. The average restarts when a hash of the
+  camera, transforms, meshes, lights, environment and settings changes, or when a scene is
+  uploaded; exposure, tone mapping, bloom and metered exposure apply after it. On lavapipe under
+  the validation layer: a white Lambertian and a white mirror sphere vanish in a uniform
+  environment (means 0.5025 and 0.5023 against 0.5, every pixel within 10 sRGB codes); inside a
+  closed box whose walls emit 0.1 and reflect half, the image is 0.2002 against
+  `Le / (1 - albedo)` = 0.2; in a Cornell box the floor and ceiling turn red near the red wall
+  and green near the green one.
+- Progress: `Prism.RenderSettings.emissiveLights` lights the opaque surfaces of the raster frame
+  with the emissive triangles by spatiotemporal reservoir resampling (ReSTIR DI, Bitterli et al.
+  2020; `src/renderer/restir.swg`, `src/renderer/shaders/restir.comp`). A first dispatch traces
+  the surface of each pixel center, streams 8 candidates chosen by power through a reservoir whose
+  target is the unshadowed contribution in area measure, drops the chosen sample when a shadow
+  ray finds it hidden, and merges the reservoir of the reprojected pixel of the previous frame
+  when its surface agrees, its count capped at 20 times the candidates. A second dispatch merges
+  four neighbors within 16 pixels whose surface agrees, shades the chosen sample through a shadow
+  ray and writes the radiance and the distance of the surface. The forward pass adds it where the
+  distance agrees with the fragment's, so samples of edge pixels that see another surface get
+  none. Merges weight reservoirs by their counts: biased where neighbors see different lights,
+  with the visibility of each kept sample bounding that bias to the edges of soft shadows. A
+  Vulkan test compares an emissive panel over a floor with the path traced direct light: blocks
+  of 4 by 4 pixels within 7.7 percent of the brightest block (limit 8), means 0.1431 against
+  0.1459. Functional tests check the alias table against the weights, the hierarchy's coverage
+  and containment, and that the reservoir estimator and a count-weighted merge stay unbiased.
+- Cost: lavapipe at 640 by 360 on a loaded four-core sandbox, a Cornell box with a sphere of
+  65536 triangles, one frame after five: the raster frame takes 24 ms on the GPU (depth prepass
+  8.6, forward 13.0, output 1.6); with emissive lights the emissive lighting pass takes 60 to 74
+  ms and the CPU side of the frame (instance hierarchy, light list, alias table) under 0.1 ms;
+  bloom over six levels 3.7 ms, its half-size source 4.5 ms, metering 0.85 ms. One path per pixel
+  of four bounces takes 305 ms. Building the hierarchies of the scene adds about 20 ms to its
+  upload. On a CPU rasterizer these compare passes with each other, not with a GPU.
+- Next: trace through ray queries when the device has them; analytic lights through the same
+  reservoirs, so punctual, sun and area lights share the candidates and the shadow rays instead
+  of shadow maps where that wins; demodulate the albedo and run the shading of the raster
+  material functions on the kept sample, since the pass evaluates the metallic-roughness core
+  where the forward pass evaluates every extension; write the radiance into a storage texture
+  and denoise it; reservoirs for transparent surfaces, which take no emissive light today; draw the overlays over the traced image; trace skinned and morphed meshes in their
+  current pose instead of their rest pose, every texture coordinate set instead of the first,
+  and blended surfaces as blended rather than opaque.
+- Done when: the raster frame of the reference ladder (std.prism.018) stays within an agreed
+  FLIP score of the path traced image, and a scene with thousands of emissive triangles lights
+  at interactive frame times on a mid-range GPU.
+- Related: std.prism.019, std.prism.020, std.prism.022, std.prism.023, std.prism.029

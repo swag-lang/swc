@@ -668,14 +668,18 @@ Result SemaHelpers::addCurrentFunctionLocalVariable(Sema& sema, SymbolVariable& 
         symVar.setInlineExpansion();
         for (const SemaInlinePayload* payload = inlinePayload; payload; payload = payload->parentInlinePayload)
         {
-            const auto it = std::ranges::find(payload->aliasIdentifiers, symVar.idRef());
-            if (it == payload->aliasIdentifiers.end())
+            const SemaInlineCodeData* codeData = payload->codeData;
+            if (!codeData)
                 continue;
 
-            const auto slot = static_cast<size_t>(it - payload->aliasIdentifiers.begin());
-            if (payload->aliasNameRefs[slot].isValid())
+            const auto it = std::ranges::find(codeData->aliasIdentifiers, symVar.idRef());
+            if (it == codeData->aliasIdentifiers.end())
+                continue;
+
+            const auto slot = static_cast<size_t>(it - codeData->aliasIdentifiers.begin());
+            if (codeData->aliasNameRefs[slot].isValid())
             {
-                symVar.setCallerNameRef(payload->aliasNameRefs[slot]);
+                symVar.setCallerNameRef(sema.ctx(), codeData->aliasNameRefs[slot]);
                 return Result::Continue;
             }
 

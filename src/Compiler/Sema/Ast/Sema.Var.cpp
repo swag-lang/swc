@@ -150,7 +150,7 @@ namespace
                 const auto [tlsIdOffset, tlsIdStorage] = ctx.compiler().globalZeroSegment().reserve<uint64_t>();
                 if (tlsIdStorage)
                     *tlsIdStorage = 0;
-                symVar.setThreadLocalStorage(tlsIdOffset, 0);
+                symVar.setThreadLocalStorage(ctx, tlsIdOffset, 0);
             }
 
             return Result::Continue;
@@ -248,7 +248,7 @@ namespace
             const auto [tlsIdOffset, tlsIdStorage] = ctx.compiler().globalZeroSegment().reserve<uint64_t>();
             if (tlsIdStorage)
                 *tlsIdStorage = 0;
-            symVar.setThreadLocalStorage(tlsIdOffset, size);
+            symVar.setThreadLocalStorage(ctx, tlsIdOffset, size);
         }
 
         return Result::Continue;
@@ -1208,7 +1208,7 @@ namespace
                     continue;
                 if (!isGlobalStorageVariable(*symVar))
                     continue;
-                symVar->setGlobalFunctionInit(globalFunctionInit);
+                symVar->setGlobalFunctionInit(sema.ctx(), globalFunctionInit);
                 sema.compiler().registerNativeGlobalFunctionInitTarget(globalFunctionInit);
             }
         }

@@ -372,16 +372,18 @@ IdentifierRef SemaHelpers::resolveCodeParamIdentifier(const Sema& sema, const ui
     // payload chain so forwarding a code value keeps the outermost rename.
     for (const auto* payload = inlinePayload; payload; payload = payload->parentInlinePayload)
     {
-        if (slot < payload->aliasIdentifiers.size() && payload->aliasIdentifiers[slot].isValid())
-            return payload->aliasIdentifiers[slot];
+        const SemaInlineCodeData* codeData = payload->codeData;
+        if (codeData && slot < codeData->aliasIdentifiers.size() && codeData->aliasIdentifiers[slot].isValid())
+            return codeData->aliasIdentifiers[slot];
     }
 
     // No rename anywhere in the chain: fall back to the declared '#code' parameter
     // name ('stmt: #code(v, dbl)' names slot 0 'v', slot 1 'dbl').
     for (const auto* payload = inlinePayload; payload; payload = payload->parentInlinePayload)
     {
-        if (slot < payload->codeParamNames.size() && payload->codeParamNames[slot].isValid())
-            return payload->codeParamNames[slot];
+        const SemaInlineCodeData* codeData = payload->codeData;
+        if (codeData && slot < codeData->codeParamNames.size() && codeData->codeParamNames[slot].isValid())
+            return codeData->codeParamNames[slot];
     }
 
     return IdentifierRef::invalid();
@@ -433,12 +435,15 @@ IdentifierRef SemaHelpers::ensureCurrentScopeUniqIdentifier(Sema& sema, const To
     const uint32_t slot = uniqSlotIndex(tokenId);
     if (auto* inlinePayload = mixinInlinePayloadForUniq(sema))
     {
-        const IdentifierRef done = inlinePayload->uniqIdentifiers[slot];
+        // Every mixin expansion owns code data.
+        SWC_ASSERT(inlinePayload->codeData != nullptr);
+        auto&               uniqIdentifiers = inlinePayload->codeData->uniqIdentifiers;
+        const IdentifierRef done            = uniqIdentifiers[slot];
         if (done.isValid())
             return done;
 
-        const IdentifierRef idRef            = getUniqueIdentifier(sema, std::format("__uniq{}", slot));
-        inlinePayload->uniqIdentifiers[slot] = idRef;
+        const IdentifierRef idRef = getUniqueIdentifier(sema, std::format("__uniq{}", slot));
+        uniqIdentifiers[slot]     = idRef;
         return idRef;
     }
 
@@ -466,7 +471,8 @@ IdentifierRef SemaHelpers::resolveUniqIdentifier(Sema& sema, const TokenId token
 
     if (const auto* inlinePayload = mixinInlinePayloadForNestedUniqUse(sema))
     {
-        const IdentifierRef idRef = inlinePayload->uniqIdentifiers[slot];
+        SWC_ASSERT(inlinePayload->codeData != nullptr);
+        const IdentifierRef idRef = inlinePayload->codeData->uniqIdentifiers[slot];
         if (idRef.isValid())
             return idRef;
     }

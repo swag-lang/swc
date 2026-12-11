@@ -891,6 +891,20 @@ namespace
     using AliasIdentifierArray = std::array<IdentifierRef, 10>;
     using AliasNameRefArray    = std::array<SourceCodeRef, 10>;
 
+    // An exact copy in the compiler arena: a published payload's lists never grow.
+    template<typename RANGE>
+    auto copyToArena(Sema& sema, const RANGE& values) -> std::span<const std::ranges::range_value_t<RANGE>>
+    {
+        using T = std::ranges::range_value_t<RANGE>;
+        if (std::ranges::empty(values))
+            return {};
+
+        const size_t count = std::ranges::size(values);
+        T*           data  = sema.compiler().allocateArray<T>(count);
+        std::ranges::copy(values, data);
+        return {data, count};
+    }
+
     struct DeclaredCodeParam
     {
         SourceCodeRef nameRef;
@@ -3311,11 +3325,7 @@ Result SemaInline::tryInlineCall(Sema& sema, AstNodeRef callRef, const SymbolFun
     inlinePayload->crossAstInline      = isCrossAstInline;
     inlinePayload->resultVar           = resultVar;
     inlinePayload->returnTypeRef       = returnTypeRef;
-    inlinePayload->aliasIdentifiers    = aliasIdentifiers;
-    inlinePayload->aliasNameRefs       = aliasNameRefs;
-
-    for (const AstNodeRef materializedBindingRef : materializedBindings)
-        inlinePayload->materializedArgRefs.push_back(materializedBindingRef);
+    inlinePayload->materializedArgRefs = copyToArena(sema, materializedBindings.span());
 
     if (isOrdinaryInline)
     {
@@ -3325,27 +3335,52 @@ Result SemaInline::tryInlineCall(Sema& sema, AstNodeRef callRef, const SymbolFun
             inlinePayload->narrowFactsBodyStartRef = rootChildren[materializedBindings.size()];
     }
 
-    if (!declaredCodeParams.empty())
-        inlinePayload->codeParamSourceAst = declAst;
-    for (uint32_t paramIndex = 0; paramIndex < declaredCodeParams.size(); ++paramIndex)
+    // Aliases exist only for declared '#code' parameters; '#uniq' names only in mixins.
+    if (!declaredCodeParams.empty() || isMixin)
     {
-        inlinePayload->codeParamNames.push_back(sema.idMgr().addIdentifier(sema.ctx(), declaredCodeParams[paramIndex].nameRef));
-        inlinePayload->codeParamTypeNodes.push_back(declaredCodeParams[paramIndex].typeRef);
-        if (declaredCodeParams[paramIndex].isVar && paramIndex < 32)
-            inlinePayload->codeParamVarMask |= 1u << paramIndex;
+        auto* codeData             = sema.compiler().allocate<SemaInlineCodeData>();
+        codeData->aliasIdentifiers = aliasIdentifiers;
+        codeData->aliasNameRefs    = aliasNameRefs;
+
+        if (!declaredCodeParams.empty())
+        {
+            const uint32_t numCodeParams = declaredCodeParams.size32();
+            auto*          names         = sema.compiler().allocateArray<IdentifierRef>(numCodeParams);
+            auto*          typeNodes     = sema.compiler().allocateArray<AstNodeRef>(numCodeParams);
+            for (uint32_t paramIndex = 0; paramIndex < numCodeParams; ++paramIndex)
+            {
+                names[paramIndex]     = sema.idMgr().addIdentifier(sema.ctx(), declaredCodeParams[paramIndex].nameRef);
+                typeNodes[paramIndex] = declaredCodeParams[paramIndex].typeRef;
+                if (declaredCodeParams[paramIndex].isVar && paramIndex < 32)
+                    codeData->codeParamVarMask |= 1u << paramIndex;
+            }
+
+            codeData->codeParamSourceAst = declAst;
+            codeData->codeParamNames     = {names, numCodeParams};
+            codeData->codeParamTypeNodes = {typeNodes, numCodeParams};
+        }
+
+        inlinePayload->codeData = codeData;
     }
 
     for (const SemaClone::ParamBinding& binding : bindings)
     {
         if (binding.sourceParam)
             binding.sourceParam->markInlineBound();
-        inlinePayload->argMappings.push_back(binding);
     }
 
-    for (SymbolVariable* bindingVar : frame.bindingVars())
-        inlinePayload->callerBindingVars.push_back(bindingVar);
-    for (TypeRef bindingType : frame.bindingTypes())
-        inlinePayload->callerBindingTypes.push_back(bindingType);
+    inlinePayload->argMappings = copyToArena(sema, bindings.span());
+
+    // A nested expansion often starts from its parent's binding stacks: share equal lists.
+    const SemaInlinePayload* parentPayload = inlinePayload->parentInlinePayload;
+    if (parentPayload && std::ranges::equal(parentPayload->callerBindingVars, frame.bindingVars()))
+        inlinePayload->callerBindingVars = parentPayload->callerBindingVars;
+    else
+        inlinePayload->callerBindingVars = copyToArena(sema, frame.bindingVars());
+    if (parentPayload && std::ranges::equal(parentPayload->callerBindingTypes, frame.bindingTypes()))
+        inlinePayload->callerBindingTypes = parentPayload->callerBindingTypes;
+    else
+        inlinePayload->callerBindingTypes = copyToArena(sema, frame.bindingTypes());
 
     setInlinePayloadRecursive(sema, inlineRootRef, inlinePayload);
 

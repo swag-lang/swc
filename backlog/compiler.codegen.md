@@ -156,9 +156,16 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   writes on the measured Linux CABAC and CAVLC inputs. Leaving the chroma QP table separate
   still adds frame references. Both native platform controls reproduce the complete table
   content and decode the fixture planes exactly.
-- Next: model the lifetime across the consumer's clamp call before keeping a base live for an
-  independent table. Compare with MSVC, include multiple shards and library artifacts, and
-  exercise signed displacement limits and JIT arena exhaustion in compiler output.
+- Evidence: the Zstandard Fast encoder reads four immutable tables in a straight-line group.
+  On the 1 MiB Rustdoc control it visits that group 125,918 times. After folding index
+  calculations in both controls, a single anchor reduces the group from 13 instructions and
+  68 bytes to 10 instructions and 64 bytes, saving 377,754 executed instructions with the
+  same frame accesses and compressed bytes. The ELF, rebased PE and near/far JIT models each
+  pass 9,540 table combinations. The compiler still emits four addresses when the source
+  groups the four arrays in a constant struct, including through an explicit reference.
+- Next: test one compiler-generated allocation for the four aligned Zstandard tables.
+  Count retained copies of their 448 bytes, and check linked and cached ELF/PE code, multiple
+  shards and JIT arena exhaustion. Measure a live base across the H.264 clamp call separately.
 - Done when: indexed reads of separate immutable arrays reuse one base without relying on source allocation spacing, pass JIT/native relocation checks, and eliminate repeated base materialization without extra spills.
 
 ### compiler.codegen.017 — Merge imported interface metadata and measure Windows descriptor unification

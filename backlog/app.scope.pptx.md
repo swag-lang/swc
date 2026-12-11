@@ -4,9 +4,10 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
 
 ### app.scope.pptx.002 — Complete PPTX group transforms and remaining slide geometry
 
-- Evidence: nested unrotated groups work with uniform scaling; canvas tests cover common
-  connectors. Rotated or non-uniform group transforms, custom geometry, unsupported graphic frames
-  and SmartArt remain simplified.
+- Evidence: nested unrotated groups work with uniform scaling. Filled, unstroked custom polygons
+  with one closed numeric contour use their authored path and group bounds. Rotated or non-uniform
+  groups, curves, named guides, stroked and multiple contours, unsupported graphic frames and
+  SmartArt remain simplified.
 - Next: add rotated-group and additional preset-geometry fixtures, preserving authored bounds
   and readable fallback for other shapes. Use the existing grouped and connector controls.
 - Done when: common grouped drawings and connectors preserve authored placement and appearance,
@@ -97,15 +98,15 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
   the intended slide/region, and searching in a large deck preserves cancellation and lazy loads.
 - Related: app.scope.pptx.005, app.scope.odp.002, app.scope.viewers.016
 
-### app.scope.pptx.013 — Render inherited master ornaments and additional background fills
+### app.scope.pptx.013 — Render remaining inherited background fills and master decorations
 
-- Evidence: Scope and Impress render the lecture's stretched, duotone theme bitmap. Scope
-  still omits the blue and gray grouped linear paths in the title layout. The layout explicitly
-  disables the master's separate ornament group. Cropped and tiled bitmap fills, other bitmap
-  effects, and gradient backgrounds remain outside the supported theme-fill path.
+- Evidence: the lecture's title layout renders its own blue and gray freeforms and suppresses
+  the master ornament group as authored. The blue silhouette overlaps Impress by 99.2% by
+  intersection over union. Cropped and tiled bitmap fills, additional bitmap effects, and
+  gradient backgrounds remain outside the supported theme-fill path.
   [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).
-- Next: draw closed linear custom paths inside supported groups and honor the layout's
-  master-shape visibility. Then compare a deck with a cropped or tiled theme background.
-- Done when: the lecture's first two slides preserve their content positions and supported
-  background styles, and an unavailable ornament stays local to the slide.
+- Next: compare a deck with a cropped or tiled inherited theme background and add its authored
+  fill geometry. Keep the lecture as a control for solid freeforms and master visibility.
+- Done when: supported inherited fills preserve their authored geometry and an unavailable
+  decoration stays local to the slide.
 - Related: app.scope.pptx.002, app.scope.pptx.004, app.scope.pptx.008

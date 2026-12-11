@@ -93,6 +93,19 @@ impl SlideTheme
         return (channel * value + 50_000) / 100_000
     }
 
+    mtd const transformLightness(color: string, amount: f32, additive = false)->String
+    {
+        if not Package.isRgbHex(color)
+        {
+            return {}
+        }
+
+        let rgb  = catch StrConv.toU32(Format.toString("0x%", color)) orelse 0
+        let hsl  = Color.fromArgb(0xFF000000 | rgb).toHsl()
+        let next = Color.fromHsl(hsl.h, hsl.s, additive ? hsl.l + amount : hsl.l * amount)
+        return Format.toString("%{X02}%{X02}%{X02}", next.r, next.g, next.b)
+    }
+
     // Resolves one DrawingML color element, including its ordered transforms.
     // Theme fills apply tint and shade in linear RGB, with 100% retaining the source color.
     // A theme style's placeholder selects its input RGB and enables the bounded fill effects.
@@ -184,12 +197,17 @@ impl SlideTheme
 
                 let amount = catch StrConv.toU32(token.attribute("val") orelse "") { return {} }
                 let factor = cast(f32, amount) / 100_000
-                let rgb    = catch StrConv.toU32(Format.toString("0x%", color)) orelse 0
-                let hsl    = Color.fromArgb(0xFF000000 | rgb).toHsl()
-                let next   = token.isElement("satMod") ?
-                             Color.fromHsl(hsl.h, hsl.s * factor, hsl.l) :
-                             Color.fromHsl(hsl.h, hsl.s, hsl.l * factor)
-                color = Format.toString("%{X02}%{X02}%{X02}", next.r, next.g, next.b)
+                if token.isElement("lumMod")
+                {
+                    color = .transformLightness(color, factor)
+                }
+                else
+                {
+                    let rgb  = catch StrConv.toU32(Format.toString("0x%", color)) orelse 0
+                    let hsl  = Color.fromArgb(0xFF000000 | rgb).toHsl()
+                    let next = Color.fromHsl(hsl.h, hsl.s * factor, hsl.l)
+                    color = Format.toString("%{X02}%{X02}%{X02}", next.r, next.g, next.b)
+                }
             }
             else if token.kind == .End and
                     (token.isElement("srgbClr") or token.isElement("schemeClr") or token.isElement("sysClr"))

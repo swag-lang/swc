@@ -231,6 +231,7 @@ and open one ordinary file through the real decoder before enabling it in the ap
 - Evidence: the Linux Release executable opens all registered viewer fixtures with only system
   libraries in an isolated offline run. The [Windows artifact audit](../tools/scope-release-audit.py)
   checks an otherwise empty staging directory and validates normal and delay-loaded PE imports.
+  Its staging command checks a temporary copy before creating a new release directory.
   A 27,330,560-byte Windows x64 Release at `f998fe45dc` passed this audit. Its sole
   `swagscope.exe` opened fixtures for all 26 registered readers under Wine 10 in an isolated
   network namespace with no prior Scope profile. The test used a virtual audio output.

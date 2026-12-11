@@ -15,6 +15,19 @@ func finishManualSubtitle(view: *Film.Panel)
     Swag.require(not view.subtitleLoad.started)
 }
 
+func videoCopyFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
+{
+    var results = Testing.lensResults("copy")
+    var entries = Viewer.LensEntries.create(ref results, "Video", theme)
+    view.describeLens(ref entries)
+    for ref entry in results.sections[0]!.entries where entry.title == Film.texts().cmd_CopyFrame
+    {
+        return entry.disabled
+    }
+
+    return false
+}
+
 // Absolute timestamps and relative seconds reject malformed, overflowing and out-of-range input.
 #test
 {
@@ -214,6 +227,52 @@ func finishManualSubtitle(view: *Film.Panel)
     var reading: ViewerReadingState
     reading.capture(ref window.instances[window.activeChoiceIndex], "video", "")
     Swag.require(reading.subtitleDelay == 0.3)
+}
+
+// Copy Frame shares its availability and guard across the popup, lens action and export path.
+#test
+{
+    Swag.require(Sound.acquireEngine(.NoSound))
+    defer Sound.releaseEngine()
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, videoMatroskaFixturePath(), true)
+    let view   = assume cast(*Film.Panel, window.currentView)
+    pinVideoFrame(view, 5)
+
+    Swag.require(view.canCopyFrame())
+    var menu = view.createFrameMenu(Viewer.timeText(view.currentSeconds()))
+    Swag.require(not menu.items[0]!.disabled)
+    menu.destroy()
+
+    var results = Testing.lensResults("copy")
+    var entries = Viewer.LensEntries.create(ref results, "Video", host.theme)
+    view.describeLens(ref entries)
+    var found = false
+    for ref entry in results.sections[0]!.entries where entry.title == Film.texts().cmd_CopyFrame
+    {
+        Swag.require(not entry.disabled)
+        found = true
+    }
+    Swag.require(found)
+
+    view.copyFrame()
+    Swag.require(view.frameExporting and not view.canCopyFrame())
+    Swag.require(videoCopyFrameLensDisabled(view, host.theme))
+    menu = view.createFrameMenu(Viewer.timeText(view.currentSeconds()))
+    Swag.require(menu.items[0]!.disabled)
+    menu.destroy()
+    view.frameExport.wait()
+    view.finishFrameExport()
+    Swag.require(not view.frameExporting)
+
+    view.hasFrame = false
+    Swag.require(not view.canCopyFrame())
+    Swag.require(videoCopyFrameLensDisabled(view, host.theme))
+    menu = view.createFrameMenu(Viewer.timeText(view.currentSeconds()))
+    Swag.require(menu.items[0]!.disabled)
+    menu.destroy()
+    view.copyFrame()
+    Swag.require(not view.frameExporting)
 }
 
 // The Save Frame popup row follows the same paused-frame state as the named action.

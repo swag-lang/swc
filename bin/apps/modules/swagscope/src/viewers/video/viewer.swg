@@ -1400,7 +1400,7 @@ private impl Panel
         entries.add(strings.cmd_GoToTime, .GoTo, func|view = me|() { view.promptGoToTime() }, disabled: not ready, defaultKey: {modifiers: .Control, key: .G}, bindId: "scope.video.goToTime")
         entries.add(strings.cmd_GoToFrame, .GoTo, func|view = me|() { view.promptGoToFrame() }, disabled: not frameReady, bindId: "scope.video.goToFrame")
         entries.add(Format.toString(texts.cmd_CopyTime, Viewer.timeText(.currentSeconds())), .Copy, func|view = me|() { Clipboard.setString(Viewer.timeText(view.currentSeconds())) }, disabled: not .hasFrame, bindId: "scope.video.copyTime")
-        entries.add(strings.cmd_CopyFrame, .Copy, func|view = me|() { view.copyFrame() }, disabled: not .hasFrame or .frameExporting, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.video.copyFrame")
+        entries.add(strings.cmd_CopyFrame, .Copy, func|view = me|() { view.copyFrame() }, disabled: not .canCopyFrame(), defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.video.copyFrame")
         entries.add(strings.cmd_SaveFrame, .SaveAs, func|view = me|() { view.promptSaveFrame() }, disabled: not .canSaveFrame(), bindId: "scope.video.saveFrame")
         entries.add(strings.cmd_InspectFrame, .Information, func|view = me|() { view.inspectDisplayedFrame() }, disabled: not .hasFrame, bindId: "scope.video.inspectFrame")
         entries.add(strings.cmd_LoopStart, .RepeatAll, func|view = me|() { view.setLoopStart() }, disabled: not .hasFrame, defaultKey: {modifiers: .None, key: .Oem4}, bindId: "scope.video.loopStart")

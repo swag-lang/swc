@@ -27,7 +27,8 @@ struct HtmlPainter
     pageBottom:             f32
 
     // The link under the pointer and the theme colour it takes when painted.
-    hoverLink = HtmlNoNode
+    hoverLink   = HtmlNoNode
+    focusedLink = HtmlNoNode
     hotLink: Color
 
     // The box whose background the canvas already carries, which it therefore does not paint.
@@ -748,6 +749,45 @@ impl HtmlPainter
         return false
     }
 
+    // Inline links share their containing box. Draw one ring for each visible line fragment.
+    private mtd paintFocusedLinkItems(target: *const HtmlBox, first, last: u64, offset: Math.Point)
+    {
+        if .focusedLink == HtmlNoNode or .layout.nodeBox.tryFind(.focusedLink)
+        {
+            return
+        }
+
+        var band: Math.Rectangle
+        for index in first until last
+        {
+            let item = ref target.items[index]
+            if not item.visible or
+               item.width <= 0 or
+               not .isInside(item.node, .focusedLink) or
+               not .styleVisible(.layout.constStyle(item.style))
+            {
+                continue
+            }
+
+            let area = Math.Rectangle{item.x + offset.x, item.y + offset.y, item.width, item.ascent + item.descent}
+            if band.isEmpty()
+            {
+                band = area
+            }
+            else if area.y >= band.bottom()
+            {
+                .layout.theme.drawFocusRing(.painter, band)
+                band = area
+            }
+            else
+            {
+                band.combine(area)
+            }
+        }
+
+        .layout.theme.drawFocusRing(.painter, band)
+    }
+
     // Draws the inline content of one box.
     private mtd paintItems(box: u32, offset: Math.Point, alpha: f32)
     {
@@ -867,6 +907,8 @@ impl HtmlPainter
 
             .paintDecorationLines(item, style, alpha, x, y)
         }
+
+        .paintFocusedLinkItems(target, range.first, range.last, offset)
     }
 
     // Paints a `linear-gradient()` over a box: the angle or side the function names, then its color
@@ -1489,6 +1531,10 @@ impl HtmlPainter
         {
             .paintBoxShadow(rect, style, combined)
             .paintDecorations(rect, style, combined, box == .canvasBox)
+            if .focusedLink != HtmlNoNode and target.node == .focusedLink
+            {
+                .layout.theme.drawFocusRing(.painter, rect)
+            }
         }
 
         if .layout.constBox(box).kind == .Replaced

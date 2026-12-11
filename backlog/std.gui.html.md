@@ -367,20 +367,26 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   and selection geometry and keyboard movement follow the displayed axes.
 - Related: std.gui.html.007, app.scope.epub.005
 
-### std.gui.html.036 — Resolve interaction selectors and keyboard link focus
+### std.gui.html.036 — Complete HTML interaction selectors and link focus
 
-- Evidence: Scope and Chromium both reveal the GNU Bash manual's heading link through
+- Evidence: Scope and Chromium reveal the GNU Bash manual's heading link through
   `span:hover a.copiable-link` and preserve its layout and fragment. Scope applies `:hover`
-  to `visibility` at paint and hit-test time. Other hover declarations, `:active`, `:focus`,
-  `:focus-visible`, and `:focus-within` remain unsupported. The HTML view accepts viewport
-  focus and scroll commands, and links receive pointer activation.
+  to `visibility` at paint and hit-test time.
   [GNU Bash manual source package](https://deb.debian.org/debian/pool/main/b/bash/bash-doc_5.2.37-2_all.deb).
+- Evidence: links with destinations in standalone HTML support Tab and Shift+Tab with a visible
+  focus indicator, and Enter follows the normal link path. The original Click Utilities page
+  traverses its two `echo()` occurrences in the same order as Chromium and opens the local API
+  section. The GUI regression covers `tabindex` order, hidden links, off-screen inline links,
+  exiting the document, and fragment activation. Chromium also highlights the destination via
+  Sphinx’s `dt:target` rule.
+  [Click documentation, `utils.html`](https://deb.debian.org/debian/pool/main/p/python-click/python-click-doc_8.2.0+0.really.8.1.8-1_all.deb).
+- Next: apply the remaining `:hover` declarations and add `:active`, `:focus`, `:focus-visible`,
+  and `:focus-within` with targeted restyling. Apply `:target` after fragment navigation.
+  Extend link focus to embedded HTML and reveal it within nested scrolling regions.
   [Selectors Level 4](https://www.w3.org/TR/selectors-4/#useraction-pseudos).
-- Next: represent link focus and activation with keyboard traversal and a visible focus marker.
-  Apply the remaining interaction selectors with targeted restyling and preserve inherited
-  styles, layout, and hit targets when the pointer or focus moves.
-- Done when: visible links support keyboard focus and activation, hidden links stay out of the
-  tab order, and browser-checked hover and focus fixtures cover inherited paint and geometry.
+- Done when: browser comparisons cover inherited paint and geometry when hover or focus moves,
+  and keyboard traversal reveals and activates links in embedded documents and clipped regions.
+- Related: std.gui.html.038
 
 ### std.gui.html.037 — Complete base URL handling for offline HTML
 

@@ -12,6 +12,24 @@ internal struct PageSource
     rotate:      s64
 }
 
+// Stores a page-local boundary in the PDF's bottom-left user coordinates.
+struct PageBox
+{
+    public
+    {
+        left:   f64 // Lower horizontal coordinate.
+        bottom: f64 // Lower vertical coordinate.
+        right:  f64 // Upper horizontal coordinate.
+        top:    f64 // Upper vertical coordinate.
+    }
+}
+
+impl PageBox
+{
+    // Returns true when the boundary has no area.
+    mtd const isEmpty()->bool => not (.left < .right and .bottom < .top)
+}
+
 // Stores the PDF page's source boxes and displayed dimensions.
 struct PageGeometry
 {
@@ -21,6 +39,9 @@ struct PageGeometry
         cropBox:     Math.Rectangle // Explicit or inherited CropBox in the same coordinates when hasCropBox is true.
         hasCropBox:  bool           // Whether the page contains or inherits a valid CropBox.
         displaySize: Math.Point     // Width and height in points after intersecting the boxes and applying page rotation.
+        bleedBox:    PageBox        // Page-local BleedBox, or an empty boundary when absent or invalid.
+        trimBox:     PageBox        // Page-local TrimBox, or an empty boundary when absent or invalid.
+        artBox:      PageBox        // Page-local ArtBox, or an empty boundary when absent or invalid.
     }
 }
 
@@ -207,12 +228,53 @@ impl Reader
 
     // Returns the source boxes and displayed dimensions of the page at zero-based `index`.
     //
-    // The query reads only the page attributes and keeps the authored box coordinates. An
-    // out-of-range index reports [[Core.Errors.BadParameterError]].
+    // The query reads only the page attributes and keeps the authored box coordinates.
+    // The MediaBox and CropBox may be inherited. BleedBox, TrimBox, and ArtBox are page-local
+    // and stay empty when the page has no valid entry. An out-of-range index reports
+    // [[Core.Errors.BadParameterError]].
     mtd pageGeometry(index: u64)->PageGeometry fail
     {
         let region = try .pageRegion(index)
-        return {mediaBox: region.mediaBox, cropBox: region.cropBox, hasCropBox: region.hasCropBox, displaySize: region.displayedSize()}
+        let pageId = .sources[index].objectId
+        return {mediaBox: region.mediaBox,
+                cropBox: region.cropBox,
+                hasCropBox: region.hasCropBox,
+                displaySize: region.displayedSize(),
+                bleedBox: .optionalPageBox(pageId, "BleedBox"),
+                trimBox: .optionalPageBox(pageId, "TrimBox"),
+                artBox: .optionalPageBox(pageId, "ArtBox")}
+    }
+
+    private mtd optionalPageBox(pageId: u32, name: string)->PageBox
+    {
+        let boxId = .parser.dict(pageId, name)
+        if boxId == InvalidNode or
+           .parser.nodes[boxId].kind != .Array or
+           .parser.nodes[boxId].values.count != 4
+        {
+            return {}
+        }
+
+        var points: [4] f64
+        for item, index in .parser.nodes[boxId].values
+        {
+            let id = .parser.resolve(item)
+            if id == InvalidNode or (.parser.nodes[id].kind != .Integer and .parser.nodes[id].kind != .Real)
+            {
+                return {}
+            }
+
+            points[index] = .parser.number(id)
+            if not Math.isFinite(points[index])
+            {
+                return {}
+            }
+        }
+
+        return {left: Math.min(points[0], points[2]),
+                bottom: Math.min(points[1], points[3]),
+                right: Math.max(points[0], points[2]),
+                top: Math.max(points[1], points[3])}
     }
 
     private mtd pageRegion(index: u64)->PageRegion fail

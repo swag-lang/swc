@@ -372,6 +372,7 @@ private func taskEntry(node: *WorkNode)
 // A helped child is a separate computation, even when its caller is handling or unwinding an
 // error. Park the caller's error frame and hide its pending-failure marker from child defers.
 // Completion restores the caller before the scheduler publishes the task as done.
+#[Swag.NoDoc]
 internal func runTaskBody(body: func||())
 {
     // Ordinary descendant joins consume no error frames and need no error-stack bookkeeping.

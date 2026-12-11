@@ -586,7 +586,12 @@ void NativeArtifactBuilder::queryPaths(NativeArtifactPaths& outPaths, const uint
     outPaths.objectPaths.reserve(numObjects);
     const Utf8 objectExt = objectExtension();
     for (uint32_t i = 0; i < numObjects; ++i)
-        outPaths.objectPaths.push_back(outPaths.buildDir / std::format("{}_{:02}{}", outPaths.name, i, objectExt).c_str());
+        outPaths.objectPaths.push_back(objectPath(outPaths, i, objectExt));
+}
+
+fs::path NativeArtifactBuilder::objectPath(const NativeArtifactPaths& paths, const uint32_t index, const Utf8& objectExt)
+{
+    return paths.buildDir / std::format("{}_{:02}{}", paths.name, index, objectExt).c_str();
 }
 
 Utf8 NativeArtifactBuilder::artifactExtension() const
@@ -955,50 +960,53 @@ Result NativeArtifactBuilder::partitionArchiveObjects() const
     builder_->objectDescriptions.resize(numObjects);
 
     NativeArtifactPaths paths;
-    queryPaths(paths, numObjects);
-
-    for (uint32_t i = 0; i < numObjects; ++i)
-    {
-        builder_->objectDescriptions[i].index                = i;
-        builder_->objectDescriptions[i].includeData          = i == 0;
-        builder_->objectDescriptions[i].splitRDataReferences = true;
-        builder_->objectDescriptions[i].objPath              = std::move(paths.objectPaths[i]);
-    }
-
-    for (size_t i = 0; i < functionCount; ++i)
-    {
-        NativeFunctionInfo& info     = builder_->functionInfos[i];
-        const uint32_t      objIndex = static_cast<uint32_t>(i + 1);
-        info.jobIndex                = objIndex;
-        builder_->objectDescriptions[objIndex].functions.push_back(&info);
-    }
+    queryPaths(paths);
+    const Utf8 objectExt = objectExtension();
 
     // Multiple objects can relocate to the same allocation. Format its symbol once
     // here, when assigning the allocation to its archive member.
-    const uint32_t scopeHash   = builder_->scopedSymbolNames().scopeHash;
-    auto&          allocations = builder_->rdataAllocations;
-    uint32_t       objIndex    = static_cast<uint32_t>(functionCount + 1);
-    for (uint32_t allocationIndex = 0; allocationIndex < allocations.size(); ++allocationIndex)
-    {
-        NativeRDataAllocationMapEntry& allocation = allocations[allocationIndex];
-        allocation.symbolName                     = nativeScopedRDataAllocationSymbol(scopeHash, allocation.emittedOffset, allocation.kind, allocation.identity);
+    const uint32_t scopeHash       = builder_->scopedSymbolNames().scopeHash;
+    auto&          allocations     = builder_->rdataAllocations;
+    const size_t   firstAllocation = functionCount + 1;
 
-        if (allocationIndex % batchSize == 0)
+    // A module has tens of thousands of members, which kept the driver busy while the pool idled.
+    // Each index owns its description, function and allocations, so the result does not depend on
+    // scheduling.
+    JobManager& jobMgr = builder_->ctx().global().jobMgr();
+    jobMgr.parallelForIndexed(builder_->ctx(), numObjects, JobKind::NativeObj, builder_->compiler().jobClientId(), [&](TaskContext&, const uint32_t i) {
+        NativeObjDescription& description = builder_->objectDescriptions[i];
+        description.index                 = i;
+        description.includeData           = i == 0;
+        description.splitRDataReferences  = true;
+        description.objPath               = objectPath(paths, i, objectExt);
+        if (i == 0)
+            return;
+
+        if (i < firstAllocation)
         {
-            NativeObjDescription& description = builder_->objectDescriptions[objIndex++];
-            description.rdataAllocationIndex  = allocationIndex;
-            description.rdataAllocationCount  = static_cast<uint16_t>(std::min<size_t>(batchSize, allocations.size() - allocationIndex));
+            NativeFunctionInfo& info = builder_->functionInfos[i - 1];
+            info.jobIndex            = i;
+            description.functions.push_back(&info);
+            return;
         }
-    }
+
+        const auto allocationIndex       = static_cast<uint32_t>((i - firstAllocation) * batchSize);
+        const auto allocationCount       = static_cast<uint32_t>(std::min<size_t>(batchSize, allocations.size() - allocationIndex));
+        description.rdataAllocationIndex = allocationIndex;
+        description.rdataAllocationCount = static_cast<uint16_t>(allocationCount);
+        for (uint32_t index = allocationIndex; index < allocationIndex + allocationCount; ++index)
+        {
+            NativeRDataAllocationMapEntry& allocation = allocations[index];
+            allocation.symbolName                     = nativeScopedRDataAllocationSymbol(scopeHash, allocation.emittedOffset, allocation.kind, allocation.identity);
+        }
+    });
 
     // Code relocations resolve allocations through the per-shard lookup tables.
-    for (auto& mappings : builder_->rdataAllocationMap)
-    {
-        for (NativeRDataAllocationMapEntry& mapping : mappings)
+    auto& allocationMap = builder_->rdataAllocationMap;
+    jobMgr.parallelForIndexed(builder_->ctx(), static_cast<uint32_t>(allocationMap.size()), JobKind::NativeObj, builder_->compiler().jobClientId(), [&](TaskContext&, const uint32_t shard) {
+        for (NativeRDataAllocationMapEntry& mapping : allocationMap[shard])
             mapping.symbolName = nativeScopedRDataAllocationSymbol(scopeHash, mapping.emittedOffset, mapping.kind, mapping.identity);
-    }
-
-    SWC_ASSERT(objIndex == numObjects);
+    });
 
     return Result::Continue;
 }

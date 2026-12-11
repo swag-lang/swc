@@ -67,16 +67,16 @@ namespace
         uint32_t entryEnd = 0;
     };
 
-    // A base register as a constant offset from a root that holds one value
-    // for the whole call: the stack pointer, or a register defined once in the
-    // entry block. Each hop is a single definition: a full-width copy or an
-    // address with a constant displacement.
+    // A base register as a constant offset from a stable stack pointer or an
+    // entry value. Each hop is one full-width copy or constant-displacement
+    // address. When SP moves, a single entry capture provides its own root.
     bool resolveRoot(const FunctionInfo& fn, MicroReg& outRoot, uint64_t& outOffset, MicroReg reg)
     {
-        uint64_t offset = 0;
+        const MicroReg sp     = fn.context->encoder->stackPointerReg();
+        uint64_t       offset = 0;
         for (uint32_t hop = 0; hop < K_MAX_ROOT_HOP; ++hop)
         {
-            if (reg == fn.context->encoder->stackPointerReg())
+            if (reg == sp)
             {
                 // Distinct snapshots of a moving stack pointer are not one root.
                 const RegDefs* stackDef = fn.defs.find(reg.packed);
@@ -98,9 +98,14 @@ namespace
                 return false;
             if (inst->op == MicroInstrOpcode::LoadAddrRegMem && ops[2].opBits == MicroOpBits::B64 && !ops[1].reg.isInstructionPointer())
             {
-                offset += ops[3].valueU64;
-                reg = ops[1].reg;
-                continue;
+                const RegDefs* stackDef = ops[1].reg == sp ? fn.defs.find(sp.packed) : nullptr;
+                if (!stackDef || !stackDef->count)
+                {
+                    offset += ops[3].valueU64;
+                    reg = ops[1].reg;
+                    continue;
+                }
+                // Keep this captured value distinct from every other SP snapshot.
             }
             if (inst->op == MicroInstrOpcode::LoadRegReg && ops[2].opBits == MicroOpBits::B64 && ops[1].reg.isInt() && ops[1].reg.isVirtual())
             {

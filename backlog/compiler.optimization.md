@@ -94,6 +94,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   invalidate its earlier private-frame proof. MemToReg now reconciles direct SP
   accesses with the captured frame using shared CFG displacement facts when SP moves.
   PostRALoopHoist still owns a separate frame-object reachability model.
+- Evidence: LoopLoadForward can now prove disjoint ranges derived from one entry capture of
+  a moving stack pointer. In the reconstructed Linux Release Levenshtein workload it
+  forwards the previous row's overlapping read across the disjoint current-row store.
+  This reduces the inner cell from 18 to 15 instructions and two row reads to one. The
+  complete workload falls from 224.4M to 201.2M executed instructions and from 50.8M to
+  44.7M data references, with checksum 67441. Carrying the word adds 16 bytes of frame
+  and introduces a reload of the dictionary offset at subsequent row entries.
 - Next: reconcile the post-allocation object model with the shared proof without
   losing byte-range precision, including stable frame-derived pointer offsets
   and moving-SP paths, then use disjoint spaces in forwarding and value

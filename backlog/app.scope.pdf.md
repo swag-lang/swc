@@ -16,19 +16,15 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   navigation working across a page it could only partly decode.
 - Related: std.gui.pdf.002
 
-### app.scope.pdf.003 — Put PDF page links and search reveals in navigation history
+### app.scope.pdf.003 — Keep PDF search reveals in history and expose inert link targets
 
-- Evidence: the outline, thumbnail gallery and page-label jumps record `PdfView.readingPosition`.
-  `Panel.revealMatch` calls `revealTextMatch` directly. `Reader.loadPageLinks` exposes annotations,
-  but the app does not expose their navigation. Clicking the visible Introduction link inside
-  its annotation rectangle on page 2 of the Gnuplot 6 manual leaves the Scope view on page 2.
-  The annotation names page 23, which contains that heading in the Poppler render.
-  [Gnuplot 6.0.2 documentation package](https://deb.debian.org/debian/pool/main/g/gnuplot/gnuplot-doc_6.0.2+dfsg1-1_all.deb).
-- Next: route local annotation hits and search reveals through the same navigation contract as
-  `PdfDocument.Panel.showBookmark`. Report unresolved destinations and disclose external targets
-  before opening them.
-- Done when: Back/Forward restores the page point and the relevant zoom and selection after a
-  link or search jump, and invalid or blocked targets can be inspected without running actions.
+- Evidence: `Panel.revealMatch` calls `revealTextMatch` directly. History captures page point
+  and zoom but lacks a text selection snapshot. The link click path accepts resolved local
+  destinations and gives no explanation for unresolved, URI or unsupported annotations.
+- Next: record successfully revealed matches in the same history as explicit page jumps and add
+  a passive way to inspect unresolved and nonlocal link targets.
+- Done when: Back/Forward restores page point, zoom and relevant selection after search and link
+  jumps, and invalid or blocked targets can be inspected without running actions.
 
 ### app.scope.pdf.004 — PDF pages cannot be rotated or viewed with box and geometry overlays
 

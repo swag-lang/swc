@@ -366,7 +366,7 @@ impl PdfPageCache
             .readerReady = true
         }
 
-        var page = catch .reader.loadPage(.loadIndex) as e
+        var page = catch .reader.loadPage(.loadIndex, includeLinks: true) as e
         {
             .loadFailure = Errors.message(e)
             return

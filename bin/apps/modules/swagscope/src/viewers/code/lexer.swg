@@ -807,34 +807,26 @@ private impl GenericLexer
     }
 }
 
+// Returns the base syntax colors shared by the code viewer and Markdown fences.
+func genericSyntaxColors()->[GenericLexer.Style.count] Color
+{
+    return [Color{}, Color.fromArgb(0xFF6A9955), Color.fromArgb(0xFF569CD6), Color.fromArgb(0xFF4EC9B0),
+            Color.fromArgb(0xFFCE9178), Color.fromArgb(0xFFB5CEA8), Color.fromArgb(0xFFDCDCAA), Color.fromArgb(0xFFC586C0)]
+}
+
 impl IRichEditLexer for GenericLexer
 {
     mtd impl setup(_: *RichEditCtrl) {}
 
     mtd impl setupTheme(ed: *RichEditCtrl)
     {
-        let ground       = ed.themeColors().richEdit_Bk
-        var comment      = Color.fromArgb(0xFF6A9955)
-        var keyword      = Color.fromArgb(0xFF569CD6)
-        var type         = Color.fromArgb(0xFF4EC9B0)
-        var stringColor  = Color.fromArgb(0xFFCE9178)
-        var number       = Color.fromArgb(0xFFB5CEA8)
-        var function     = Color.fromArgb(0xFFDCDCAA)
-        var preprocessor = Color.fromArgb(0xFFC586C0)
-        comment.ensureContrast(ground, 4.5)
-        keyword.ensureContrast(ground, 4.5)
-        type.ensureContrast(ground, 4.5)
-        stringColor.ensureContrast(ground, 4.5)
-        number.ensureContrast(ground, 4.5)
-        function.ensureContrast(ground, 4.5)
-        preprocessor.ensureContrast(ground, 4.5)
-        ed.styles[cast(u64, Style.Comment)].colFg      = comment
-        ed.styles[cast(u64, Style.Keyword)].colFg      = keyword
-        ed.styles[cast(u64, Style.Type)].colFg         = type
-        ed.styles[cast(u64, Style.String)].colFg       = stringColor
-        ed.styles[cast(u64, Style.Number)].colFg       = number
-        ed.styles[cast(u64, Style.Function)].colFg     = function
-        ed.styles[cast(u64, Style.Preprocessor)].colFg = preprocessor
+        let ground = ed.themeColors().richEdit_Bk
+        var colors = genericSyntaxColors()
+        for ref color, style in colors where style != cast(u64, Style.Default)
+        {
+            color.ensureContrast(ground, 4.5)
+            ed.styles[style].colFg = deref color
+        }
     }
 
     mtd impl insertRune(_: *RichEditCtrl, _: rune)->bool => false

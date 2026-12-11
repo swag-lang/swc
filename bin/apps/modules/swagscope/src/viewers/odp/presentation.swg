@@ -157,6 +157,7 @@ private impl Reader
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
+        let isPath = root.isElement("path")
         result.hidden = root.attribute("placeholder") == "true" or root.attribute("visibility") == "hidden"
         result.placeholderKind = root.attribute("class") orelse ""
         let x      = Odf.canvasPoints(root.attribute("x") orelse "0pt")
@@ -429,7 +430,8 @@ private impl Reader
                 not root.isElement("regular-polygon") and
                 not root.isElement("line") and
                 not root.isElement("connector") and
-                not root.isElement("polygon")
+                not root.isElement("polygon") and
+                not isPath
         {
             result.unsupported = true
         }
@@ -454,6 +456,7 @@ private impl Reader
            not root.isElement("polygon") and
            not root.isElement("regular-polygon") and
            not root.isElement("custom-shape") and
+           not isPath and
            result.html.isEmpty()
         {
             result.html = texts().ui_ObjectOmitted
@@ -585,7 +588,41 @@ private impl Reader
             }
         }
 
-        if not .textPreview and not paths.isEmpty()
+        if isPath and not result.unsupported
+        {
+            if not .textPreview and result.positioned and plainText.isEmpty()
+            {
+                let imageDescription = description.isEmpty() ? Pptx.texts().ui_ImageDescription : description.toString()
+                let rule  = root.attribute("svg:fill-rule") orelse paint.pathRule.toString()
+                let image = drawPathImage(root.attribute("svg:d") orelse "",
+                                          root.attribute("svg:viewBox") orelse "",
+                                          result.bounds,
+                                          result.fill.toString(),
+                                          result.line.toString(),
+                                          rule,
+                                          result.lineWidth,
+                                          imageDescription)
+                if image.html.count
+                {
+                    result.picture     = true
+                    result.html        = image.html
+                    result.pathPadding = image.padding
+                    result.fill.clear()
+                    result.line.clear()
+                }
+            }
+
+            if not result.picture
+            {
+                result.unsupported = true
+                if plainText.isEmpty()
+                {
+                    result.html = texts().ui_ObjectOmitted
+                }
+            }
+        }
+
+        if not isPath and not .textPreview and not paths.isEmpty()
         {
             result.picture = true
             result.html.clear()

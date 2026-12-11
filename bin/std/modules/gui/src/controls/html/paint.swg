@@ -416,7 +416,7 @@ impl HtmlPainter
         var values:  HtmlValuePool
         var context: HtmlLengthContext
         context.fontSize       = style.fontSize
-        context.rootFontSize   = .layout.defaults.fontSize
+        context.rootFontSize   = .layout.rootFontSize
         context.viewportWidth  = .layout.viewport.x
         context.viewportHeight = .layout.viewport.y
         context.hasBasis       = true

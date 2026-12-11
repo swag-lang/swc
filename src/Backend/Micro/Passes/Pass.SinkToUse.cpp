@@ -302,6 +302,139 @@ namespace
         return true;
     }
 
+    // Recreate a two-LEA return address on a successful loop exit when the
+    // original base and index already survive the call on failure.
+    bool sinkIndexedReturnAddress(MicroPassContext& context)
+    {
+        auto& storage  = *context.instructions;
+        auto& operands = *context.operands;
+        if (!context.builder->hasLabelReferences())
+            return false;
+
+        const auto& conv = CallConv::get(context.callConvKind);
+        FlatKeySet indexedDefinitions;
+        MicroSsaState localSsa;
+        const MicroSsaState* ssa = nullptr;
+        for (auto it = storage.view().begin(), end = storage.view().end(); it != end; ++it)
+        {
+            if (it->op == MicroInstrOpcode::LoadAddrAmcRegMem)
+                indexedDefinitions.insert(it->ops(operands)[0].reg.packed);
+            if (it->op != MicroInstrOpcode::LoadRegReg)
+                continue;
+            const auto* copy = it->ops(operands);
+            if (copy[0].reg != conv.intReturn || !copy[1].reg.isVirtualInt() || copy[2].opBits != MicroOpBits::B64 ||
+                !indexedDefinitions.contains(copy[1].reg.packed))
+                continue;
+
+            const MicroInstrRef next = storage.findNextInstructionRef(it.current);
+            const MicroInstr*   tail = storage.ptr(next);
+            if (tail && tail->op == MicroInstrOpcode::OpBinaryRegImm &&
+                tail->ops(operands)[0].reg == conv.stackPointer &&
+                tail->ops(operands)[2].microOp == MicroOp::Add)
+                tail = storage.ptr(storage.findNextInstructionRef(next));
+            if (!tail || tail->op != MicroInstrOpcode::Ret)
+                continue;
+
+            const auto& cfg   = context.builder->controlFlowGraph();
+            const auto  entry = cfg.singleEntry();
+            if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness() ||
+                !cfg.supportsDeadCodeLiveness() || entry == MicroControlFlowGraph::K_NO_INDEX)
+                return false;
+            if (!ssa)
+                ssa = MicroSsaState::ensureFor(context, localSsa);
+            if (!ssa || !ssa->isValid())
+                return false;
+
+            const auto address = ssa->reachingDef(copy[1].reg, it.current);
+            if (!address.inst || address.inst->op != MicroInstrOpcode::LoadAddrAmcRegMem)
+                continue;
+            const auto* value = ssa->valueInfo(address.valueId);
+            if (!value || ssa->transitiveInstructionUseCount(address.valueId, 2) != 1 ||
+                !std::ranges::any_of(value->uses, [&](const MicroSsaState::UseSite& use) {
+                    return !use.isPhi() && use.instRef == it.current;
+                }))
+                continue;
+            const auto*    addressOps = address.inst->ops(operands);
+            const MicroReg base       = addressOps[1].reg;
+            if (!base.isVirtualInt() || !addressOps[2].reg.isVirtualInt() ||
+                addressOps[3].opBits != MicroOpBits::B64 || addressOps[4].opBits != MicroOpBits::B64)
+                continue;
+
+            const auto index = ssa->reachingDef(addressOps[2].reg, address.instRef);
+            if (!index.inst || index.inst->op != MicroInstrOpcode::LoadAddrAmcRegMem)
+                continue;
+            const auto*    indexOps = index.inst->ops(operands);
+            const MicroReg source   = indexOps[1].reg;
+            if (!source.isVirtualInt() || source != indexOps[2].reg ||
+                indexOps[3].opBits != MicroOpBits::B64 || indexOps[4].opBits != MicroOpBits::B64 ||
+                !ssa->sameValueAt(base, address.instRef, it.current) || !ssa->sameValueAt(source, index.instRef, it.current))
+                continue;
+
+            const auto addressIndex = cfg.indexOf(address.instRef);
+            const auto copyIndex    = cfg.indexOf(it.current);
+            if (addressIndex >= copyIndex || copyIndex - addressIndex > K_MAX_SINK_DISTANCE)
+                continue;
+
+            MicroPassHelpers::MicroDomTree dom;
+            if (!ssa->copyInstructionDominators(dom, cfg))
+                dom = MicroPassHelpers::computeInstructionDominators(cfg, entry);
+            const auto loops = MicroPassHelpers::findNaturalLoops(cfg, dom);
+            bool callInExitedLoop = false;
+            for (const auto& loop : loops | std::views::values)
+            {
+                if (!loop.inBody[addressIndex] || loop.inBody[copyIndex])
+                    continue;
+                for (uint32_t j = addressIndex + 1; j < copyIndex; ++j)
+                {
+                    if (!loop.inBody[j])
+                        continue;
+                    const auto* inst = storage.ptr(cfg.instructionRefs()[j]);
+                    if (MicroInstr::info(inst->op).flags.has(MicroInstrFlagsE::IsCallInstruction))
+                    {
+                        callInExitedLoop = true;
+                        break;
+                    }
+                }
+                if (callInExitedLoop)
+                    break;
+            }
+            if (!callInExitedLoop)
+                continue;
+
+            bool inputsAreLive = true;
+            for (uint32_t j = addressIndex + 1; j < copyIndex && inputsAreLive; ++j)
+            {
+                const auto ref  = cfg.instructionRefs()[j];
+                const auto* inst = storage.ptr(ref);
+                if (MicroInstr::info(inst->op).flags.has(MicroInstrFlagsE::IsCallInstruction))
+                    inputsAreLive = MicroPassHelpers::isRegisterLiveAfterInstruction(context, ref, base) &&
+                                    MicroPassHelpers::isRegisterLiveAfterInstruction(context, ref, source);
+            }
+            if (!inputsAreLive)
+                continue;
+
+            if (std::ranges::any_of(context.builder->codeRelocations(), [&](const MicroRelocation& relocation) {
+                    return relocation.instructionRef == address.instRef || relocation.instructionRef == index.instRef;
+                }))
+                continue;
+
+            std::array<MicroInstrOperand, 8> scaled{};
+            std::array<MicroInstrOperand, 8> formed{};
+            std::ranges::copy(std::span(indexOps, index.inst->numOperands), scaled.begin());
+            std::ranges::copy(std::span(addressOps, address.inst->numOperands), formed.begin());
+            scaled[0].reg = conv.intReturn;
+            formed[0].reg = conv.intReturn;
+            formed[2].reg = conv.intReturn;
+            storage.insertDerivedBefore(operands, it.current, MicroInstrOpcode::LoadAddrAmcRegMem, scaled);
+            storage.insertDerivedBefore(operands, it.current, MicroInstrOpcode::LoadAddrAmcRegMem, formed);
+            storage.erase(it.current);
+            storage.erase(address.instRef);
+            MicroPassHelpers::invalidateCfgAndSsa(context);
+            return true;
+        }
+        return false;
+    }
+
     bool sinkRound(MicroPassContext& context)
     {
         MicroStorage&        storage  = *context.instructions;
@@ -669,6 +802,7 @@ Result MicroSinkToUsePass::run(MicroPassContext& context)
     if (context.optimizerStats)
         context.optimizerStats->observeBudget("sink-to-use-rounds", rounds, K_MAX_ROUNDS, stopped, stopped && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
 
+    changedAny |= sinkIndexedReturnAddress(context);
     changedAny |= sinkCopiesIntoColdTargets(context);
     changedAny |= hoistCopiesAcrossCalls(context);
     if (changedAny)

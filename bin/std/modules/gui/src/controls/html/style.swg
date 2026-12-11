@@ -589,6 +589,13 @@ enum HtmlProperty
     Content
 }
 
+enum HtmlFontShorthandPhase
+{
+    All
+    SizeOnly
+    Remaining
+}
+
 // Resolves a declaration name to the property it sets.
 func htmlPropertyFromName(name: string)->HtmlProperty
 {
@@ -1118,7 +1125,7 @@ impl HtmlComputedStyle
     // Applies the `font` shorthand: `[style weight] size[/line-height] family-list`. A system
     // keyword (`caption`, `menu`, ...) names a host font and leaves the style untouched, and a
     // text without a recognizable size is not this grammar at all.
-    private mtd fontShorthand(value: string, context: *HtmlDeclarationContext)
+    private mtd fontShorthand(value: string, context: *HtmlDeclarationContext, phase: HtmlFontShorthandPhase)
     {
         let parts = htmlSplitValue(value)
 
@@ -1165,6 +1172,19 @@ impl HtmlComputedStyle
             return
         }
 
+        let sizeText = parts[sizeIndex].toString()
+        let slash    = Utf8.indexOf(sizeText, '/'_rune)
+        if phase != .Remaining
+        {
+            let size = slash == Swag.U64.Max ? sizeText : Latin1.trim(sizeText[0 until slash])
+            .applyDeclaration(.FontSize, size, context)
+        }
+
+        if phase == .SizeOnly
+        {
+            return
+        }
+
         // The shorthand resets every longhand it can set before its parts write over them.
         .italic     = false
         .fontWeight = 400
@@ -1193,17 +1213,13 @@ impl HtmlComputedStyle
             }
         }
 
-        let sizeText    = parts[sizeIndex].toString()
         var familyStart = sizeIndex + 1
-        let slash       = Utf8.indexOf(sizeText, '/'_rune)
         if slash != Swag.U64.Max
         {
-            .applyDeclaration(.FontSize, Latin1.trim(sizeText[0 until slash]), context)
             .applyDeclaration(.LineHeight, Latin1.trim(sizeText[slash + 1 to]), context)
         }
         else
         {
-            .applyDeclaration(.FontSize, sizeText, context)
             if familyStart + 1 < parts.count and parts[familyStart].toString() == "/"
             {
                 .applyDeclaration(.LineHeight, parts[familyStart + 1].toString(), context)
@@ -1383,6 +1399,10 @@ impl HtmlComputedStyle
         case .Color:
             .color = initial ? context.defaults.text : from.color
 
+        case .FontSize:
+            .fontSize = initial or not parent ? context.defaults.fontSize : from.fontSize
+            context.length.fontSize = .fontSize
+
         case .FontWeight:
             .fontWeight = initial ? 400 : from.fontWeight
 
@@ -1415,7 +1435,7 @@ impl HtmlComputedStyle
         return true
     }
 
-    mtd applyDeclaration(property: HtmlProperty, value: string, context: *HtmlDeclarationContext)
+    mtd applyDeclaration(property: HtmlProperty, value: string, context: *HtmlDeclarationContext, fontPhase = HtmlFontShorthandPhase.All)
     {
         if .applyWideKeyword(property, value, context)
         {
@@ -1524,11 +1544,16 @@ impl HtmlComputedStyle
             .visible = value != "hidden" and value != "collapse"
 
         case .FontSize:
-            let parsed = .length(value, context)
+            let parent      = context.parent
+            let parentSize  = parent ? parent.fontSize : context.defaults.fontSize
+            var sizeContext = context.length
+            sizeContext.fontSize = parentSize
+            sizeContext.basis    = parentSize
+            sizeContext.hasBasis = true
+            let parsed = htmlParseLength(context.pool, value, sizeContext)
             if parsed.matched and parsed.length.kind != .Auto
             {
-                .fontSize = Math.max(parsed.length.resolve(context.pool, context.length, context.length.fontSize), 1)
-                context.length.fontSize = .fontSize
+                .fontSize = Math.max(parsed.length.resolve(context.pool, sizeContext, parentSize), 1)
             }
             else
             {
@@ -1541,12 +1566,12 @@ impl HtmlComputedStyle
                 case "large":    .fontSize = context.defaults.fontSize * 1.125
                 case "x-large":  .fontSize = context.defaults.fontSize * 1.5
                 case "xx-large": .fontSize = context.defaults.fontSize * 2
-                case "smaller":  .fontSize = context.length.fontSize * 0.83
-                case "larger":   .fontSize = context.length.fontSize * 1.2
+                case "smaller":  .fontSize = parentSize * 0.83
+                case "larger":   .fontSize = parentSize * 1.2
                 }
-
-                context.length.fontSize = .fontSize
             }
+
+            context.length.fontSize = .fontSize
 
         case .FontWeight:
             switch value
@@ -1634,7 +1659,7 @@ impl HtmlComputedStyle
             }
 
         case .Font:
-            .fontShorthand(value, context)
+            .fontShorthand(value, context, fontPhase)
 
         case .TextAlign:
             switch value

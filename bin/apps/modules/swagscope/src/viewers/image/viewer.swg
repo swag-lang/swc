@@ -116,7 +116,8 @@ struct ViewerContent
     information: MediaInfoData
 }
 
-private struct EarlyPictureReadyEvent
+// A decoded preview that the GUI can show while the final image is still loading.
+struct EarlyPictureReadyEvent
 {
     using base: Event
     image:      Image
@@ -713,6 +714,7 @@ struct Panel
     lastCompletedLoops:          u32      // Playback cycles observed by the latest frame refresh.
     handedOff:                   bool     // The host was told the animation has run its cycle, and answered that it moves on.
     load:                        Viewer.BackgroundLoad!{ViewerContent}
+    loadPhase:                   u32      // Updated atomically by the opening worker.
     waitingForPicture:           bool     // A new picture has not replaced the one retained while loading.
     failureReason:               String
     shownItem:                   String                   // What the summary last said of the item in view.
@@ -1635,9 +1637,25 @@ private impl IWnd for Panel
 
 private impl Panel
 {
+    mtd setLoadPhase(phase: Viewer.LoadingPhase)
+    {
+        Atomic.set(ref .loadPhase, cast(u32, phase))
+    }
+
+    mtd loadingProgress()->Viewer.LoadingProgress
+    {
+        switch Atomic.get(ref .loadPhase)
+        {
+        case cast(u32, Viewer.LoadingPhase.ReadingImagePreview): return {phase: .ReadingImagePreview}
+        case cast(u32, Viewer.LoadingPhase.DecodingImage):       return {phase: .DecodingImage}
+        default:                                                return {}
+        }
+    }
+
     mtd startContentLoad(fileName: string)
     {
         .waitingForPicture = true
+        .setLoadPhase(.Opening)
         let client  = .imageView.paddedClientRect()
         let density = .surface ? .surface.dpiScale : 1
         var size    = Math.Point{client.width * density, client.height * density}
@@ -1649,11 +1667,14 @@ private impl Panel
 
         let raw = Raw.matchesFileName(fileName)
         let jp2 = Jp2.matchesFileName(fileName)
+        .load.fileName = fileName
         if not raw and not jp2 and not Video.Heif.matchesFileName(fileName)
         {
-            let load = ref .load
-            load.fileName = fileName
-            load.start(func|load, size|()->ViewerContent fail => try loadViewerContentWithProgress(load.fileName, {}, size), me)
+            .load.start(func|view = me, size|()->ViewerContent fail
+            {
+                view.setLoadPhase(.DecodingImage)
+                return try loadViewerContentWithProgress(view.load.fileName, {}, size)
+            }, me)
             return
         }
 
@@ -1676,7 +1697,6 @@ private impl Panel
             return false
         }
 
-        .load.fileName = fileName
         .load.start(func|view, app, raw, jp2, size|()->ViewerContent fail
         {
             let publish = func|view, app|(image: *Image, orientation: u32)
@@ -1695,6 +1715,7 @@ private impl Panel
 
             let name = view.load.fileName.toString()
             var image: Image
+            view.setLoadPhase(.ReadingImagePreview)
             catch
             {
                 if raw
@@ -1724,6 +1745,7 @@ private impl Panel
                 publish(ref image, 1)
             }
 
+            view.setLoadPhase(.DecodingImage)
             if raw
             {
                 return try loadViewerContentWithProgress(name, {minFullPixels: 4_000_000, onReady: publish}, size)
@@ -2161,5 +2183,6 @@ func createViewer(host: Viewer.Host)
 
     var lifecycle = Viewer.loadLifecycle(view)
     lifecycle.needsLoadingOverlay = func|view|()->bool => view.load.isPending() and view.waitingForPicture
+    lifecycle.readLoadingProgress = func|view|()->Viewer.LoadingProgress => view.loadingProgress()
     host.setLifecycle(lifecycle)
 }

@@ -63,8 +63,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   The zstd sequence loop has call-bearing exits and its `ReverseBits` frame address escapes.
   Emulating promotion saved only 2.2% of decoded instructions there. Revisit that loop only
   with per-object escape extents and stronger gain.
-- Next: inspect other hot source-object slots and mixed-width spills. Prove reuse per call-delimited
-  path, including aliases, exits, seed and write-back.
+- Evidence: when Zstandard Huffman blocks contain fewer than 2,048 literals, keeping the first
+  `ReverseBits.remaining` dword in a local scalar removes about 1.1 million instructions on each
+  of two byte-exact 1 MiB short-block inputs. The default 128 KiB path is unchanged. Extending
+  the existing call-free loop promotion to exact frame dwords leaves `decodeFour` unchanged.
+  The indexed output and refill pointers lack disjoint provenance after reader initialization.
+- Next: prove disjointness for the carried dword through initialization and one inner loop,
+  then check overlapping widths and seed/write-back on each exit.
 - Done when: current codec dumps and measured workloads justify any extension and tests cover
   aliases, exit paths and frame references.
 - Related: std.video.005, compiler.codegen.005, compiler.optimization.020.
@@ -120,23 +125,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: independent webs expose the intended hoisting and forwarding without
   worsening the affected hot paths through additional transfers or spill traffic.
 - Related: compiler.codegen.006.
-
-### compiler.codegen.011 — Retain the probe mask without increasing spills
-
-- Evidence: a post-allocation rule (`PostRALoopHoist`) moves a folded bitwise memory operand
-  into an idle, already saved register when the base is stable, the loop has no memory
-  writes and only `ReadOnly` direct calls. A collision step can keep its mask across
-  `memcmp` when the entry and repeated reads have a common base. Establishing the base
-  equivalence across different address expressions remains open. On collision-free input,
-  keeping the mask in a register can add entry work with zero repeated reads saved.
-- Rejected: indiscriminately hoisting invariant fields across read-only calls and inlining
-  map initialization only to expose the mask constant. Both approaches added spills,
-  frame reloads or jumps.
-- Next: find a real map lookup where retaining the mask across a read-only comparison can
-  remove a repeated load. Inspect dependencies, register and frame traffic, and emitted
-  layout against a preserved compiler. Include collision-free queries as a control.
-- Done when: a general rule improves executed probe work in a representative map lookup
-  without increasing spill traffic, or evidence rules out the remaining opportunity.
 
 ### compiler.codegen.012 — Reuse one relocation base for indexed constant arrays
 
@@ -203,8 +191,12 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   lowering uses shifts or unsigned multiply-high and corrective arithmetic. Tests sweep every
   dividend for ten divisors on 128- and 256-bit vectors. Both execution modes also pass the
   language reference and SIMD suites with Release and DevMode compilers.
-- Next: define the signed, wider-lane and variable-divisor contracts. Compare their candidate
-  sequences or fallbacks with scalar code before selecting a lowering.
+- Evidence: constant scalar divisors also work for signed 16-bit SIMD lanes. Quotients truncate
+  toward zero, nonzero remainders keep the dividend sign, and `Min / -1` wraps to `Min`.
+  The packed quotient for sixteen lanes divided by −7 uses 11 Micro instructions including
+  argument and result transfers. The scalar control uses 73, including sixteen divisions.
+- Next: lower runtime scalar word divisors and compare against scalar code. Define wider-lane
+  and per-lane divisor behavior with measured candidate sequences or explicit fallbacks.
 - Done when: signed/unsigned lanes, zero divisors, `Min / -1`, constant and variable divisors,
   constant folding, and runtime execution have one documented contract and the cost model declines
   transformations that would lose to scalar code.
@@ -311,6 +303,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   12-picture sample with four workers, `applySaoBlock` executes 1.78 million fewer instructions
   over two passes. The one-worker whole-picture SAO kernels execute the same instructions.
   The decoded planes match for both worker counts on 12- and 90-picture streams.
+- Evidence: motion storage snapshots the block's motion before filling its grid cells, and
+  picture setup resets the motion grid with typed initialization. On the 12-picture single-worker
+  control over two passes, `storeMotion` executes 5.44 million fewer instructions and
+  `startPicture` 6.27 million fewer. The whole process saves 11.71 million instructions.
+  The 12- and 90-picture plane digests match with one and four workers.
 - Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
   blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
   directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse

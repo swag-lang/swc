@@ -330,9 +330,13 @@ struct AppStrings
     ui_SearchResultsUnavailable:       string = "Search again to see matches in the current file."         // Results whose source version is no longer available.
     ui_DropTitle:                      string = "Drop a file to view it"                                   // Invitation shown while no file is open.
     ui_Loading:                        string = "Loading…"                                                 // Status while a requested file is opening.
+    ui_ComputingSha256:                string = "Calculating…"                                             // Status while the file hash is being calculated.
+    ui_SourceChangedForSha256:         string = "The file changed during calculation. Reopen it and try again." // Reason an observed revision has no hash.
     ui_CopyingDocument:                string = "Copying the file…"                                        // Status while the reader copies its source.
     ui_IndexingDocument:               string = "Reading document structure…"                             // Status while the reader indexes the document.
     ui_ReadingFirstPage:               string = "Reading the first page…"                                 // Status while the reader decodes the first page.
+    ui_ReadingImagePreview:            string = "Reading image preview…"                                  // Status while the reader looks for a small preview.
+    ui_DecodingImage:                  string = "Decoding the image…"                                     // Status while the reader decodes the picture.
     home_Invite:                       string = "Drop a file or a folder to look at it"                    // Invitation beside the home actions, with or without recent files.
     home_VacantInvite:                 string = "Choose what this cell shows"                              // Faint sentence above the two direct actions of an empty cell in a tiled tab.
     home_Continue:                     string = "Continue"                                                 // Section label of the home card when the last file can be taken up again.
@@ -405,6 +409,9 @@ struct AppStrings
     cmd_FindNext:             string = "Next Match"                 // Command moving to the next occurrence.
     cmd_FindPrevious:         string = "Previous Match"             // Command moving to the previous occurrence.
     cmd_Information:          string = "Information"                // Command showing the sheet of readings about the open file.
+    cmd_ComputeSha256:        string = "Calculate SHA-256"          // Command calculating the hash of the open file.
+    cmd_CancelSha256:         string = "Cancel SHA-256 Calculation" // Command stopping a calculation in progress.
+    cmd_CopySha256:           string = "Copy SHA-256"               // Command copying the complete hash to the clipboard.
     cmd_FullScreen:           string = "Full Screen"                // Command filling the monitor with the document.
     cmd_EditLocation:         string = "Type a Location"            // Command turning the explored path into a field.
     cmd_SearchResults:        string = "Search Results"             // Command opening the complete result list for the current text query.

@@ -28,11 +28,12 @@ Reading and inspecting OpenDocument text documents.
 ### app.scope.odt.003 — Preserve complex Writer tables and drawing anchors
 
 - Evidence: repeated cells/rows, basic cell styles and bounded raster images are represented.
-  The reader flags column/row spans as simplified and omits embedded objects. In the
-  ministry guide’s licence table, border rules stretch outside the centered reading column
-  in Scope. Writer confines the table to the page body. [Source guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/4.0/libo_general_presentation_generale_v4.odt).
-- Next: isolate the licence table’s authored width and border bounds. Add cases for spanning
-  cells, repeated headings and paragraph-anchored shapes with wrapping text.
+  The thin rules in the ministry guide’s licence table stay inside Scope's reading column,
+  as they do within Writer's page body. Scope still sizes the table from the reading column.
+  The reader flags column/row spans as simplified and omits embedded objects.
+  [Source guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/4.0/libo_general_presentation_generale_v4.odt).
+- Next: apply authored table widths and alignment. Add cases for spanning cells, repeated
+  headings and paragraph-anchored shapes with wrapping text.
 - Done when: cells, repeated headings and drawing bounds follow the source, nested content
   stays in reading order and unsupported objects receive an explicit local marker.
 - Related: app.scope.odg.001, app.scope.viewers.009

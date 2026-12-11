@@ -673,12 +673,14 @@ impl Decoder
         let blocksX = cast(u32, nPbW) >> MinBlockLog2
         let blocksY = cast(u32, nPbH) >> MinBlockLog2
         let origin  = .blockIndex(xPb, yPb)
+        let stride  = cast(u64, .gridWidth)
+        let value   = deref motion
         for row in blocksY
         {
-            let line = origin + cast(u64, row) * cast(u64, .gridWidth)
+            let line = origin + cast(u64, row) * stride
             for column in blocksX
             {
-                .motion[line + cast(u64, column)] = deref motion
+                .motion[line + cast(u64, column)] = value
             }
         }
     }

@@ -28,6 +28,21 @@ using Swag, Core
     }
 }
 
+// Small solid paths take the tessellated fallback and still honor their explicit winding rule.
+#test
+{
+    const Rings = "M2 2L14 2 14 14 2 14Z M5 5L11 5 11 11 5 11Z"
+    for rule in ["nonzero", "evenodd"]
+    {
+        let source  = Format.toString("<svg viewBox='0 0 16 16'><path fill='#6aaed6' fill-rule='%' stroke='#1a4f7a' d='%'/></svg>", rule, Rings)
+        let drawing = expect Svg.Drawing.parse(source)
+        let image   = drawing.rasterize(16, 16, 1)
+        Swag.require(image.pixelColor(0, 0).a == 0)
+        Swag.require(image.pixelColor(3, 3) == Color.fromArgb(0xFF6AAED6))
+        Swag.require(image.pixelColor(8, 8).a == (rule == "evenodd" ? 0 : 255))
+    }
+}
+
 // A compound fill with stroke keeps the nesting and placement of spatially separated contours.
 #test
 {

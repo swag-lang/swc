@@ -143,6 +143,7 @@ struct SlideShape
     star5:                   bool
     star4:                   bool
     clipPolygon:             String
+    pathPadding:             f32
     flowChartExtract:        bool
     centered:                bool
     bottomed:                bool

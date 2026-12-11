@@ -19,6 +19,7 @@ struct HtmlLayout
     images: maybe *HtmlImageCache
 
     defaults:     HtmlStyleDefaults
+    rootFontSize: f32
     styles:       Array!{HtmlComputedStyle}
     nodeStyles:   Array!{u32}
     boxes:        Array!{HtmlBox}
@@ -369,7 +370,7 @@ impl HtmlLayout
     {
         var result: #returntype
         result.fontSize       = .styles[styleIndex].fontSize
-        result.rootFontSize   = .defaults.fontSize
+        result.rootFontSize   = .rootFontSize
         result.chRatio        = .defaults.chFor(.styles[styleIndex].fontFamily)
         result.viewportWidth  = .viewport.x
         result.viewportHeight = .viewport.y
@@ -425,11 +426,12 @@ impl HtmlLayout
     // Builds the whole box tree from a styled document.
     mtd build(document: *HtmlDocument, resolver: *HtmlStyleResolver, theme: *Theme, images: maybe *HtmlImageCache)
     {
-        .document = document
-        .theme    = theme
-        .images   = images
-        .defaults = resolver.defaults
-        .pool     = resolver.pool
+        .document     = document
+        .theme        = theme
+        .images       = images
+        .defaults     = resolver.defaults
+        .rootFontSize = resolver.rootFontSize
+        .pool         = resolver.pool
         resolver.styles.reserve(resolver.styles.count + resolver.pseudos.count + 1)
         .styles     = #move resolver.styles
         .nodeStyles = #move resolver.nodeStyles

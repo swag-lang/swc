@@ -19,6 +19,8 @@ enum LoadingPhase
     CopyingDocument      // The source is being copied into a readable snapshot.
     IndexingDocument     // The document structure is being read.
     ReadingFirstPage     // The first page is being decoded.
+    ReadingImagePreview  // An early preview is being read.
+    DecodingImage        // The image is being decoded.
 }
 
 // The current opening phase and its known progress.

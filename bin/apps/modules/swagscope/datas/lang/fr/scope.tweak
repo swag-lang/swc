@@ -70,9 +70,13 @@ ui_SearchResultText Texte trouvé
 ui_SearchResultsUnavailable Relancez la recherche pour voir les résultats du fichier actuel.
 ui_DropTitle    Déposez un fichier pour l'afficher
 ui_Loading      Chargement…
+ui_ComputingSha256 Calcul en cours…
+ui_SourceChangedForSha256 Le fichier a changé pendant le calcul. Rouvrez-le puis réessayez.
 ui_CopyingDocument Copie du fichier…
 ui_IndexingDocument Lecture de la structure…
 ui_ReadingFirstPage Lecture de la première page…
+ui_ReadingImagePreview Lecture de l’aperçu de l’image…
+ui_DecodingImage Décodage de l’image…
 ui_Unsupported  Aucune visionneuse ne peut afficher ce fichier.
 ui_OpenStopped  Le fichier n'a pas pu être affiché.
 ui_ViewerError  Cette visionneuse n'a pas pu décoder le fichier.
@@ -207,6 +211,9 @@ cmd_Find Rechercher dans le document
 cmd_FindNext Occurrence suivante
 cmd_FindPrevious Occurrence précédente
 cmd_Information Informations
+cmd_ComputeSha256 Calculer SHA-256
+cmd_CancelSha256 Annuler le calcul SHA-256
+cmd_CopySha256 Copier SHA-256
 cmd_FullScreen Plein écran
 cmd_EditLocation Saisir un emplacement
 cmd_SearchResults Résultats de recherche

@@ -34,6 +34,7 @@ struct ViewerInformation
     settings:            String
     loadedSettings:      String
     loadedPath:          String
+    digest:              ViewerFileDigest
     picture:             Texture
     refreshing:          bool
     includeAction:       bool
@@ -350,6 +351,11 @@ impl ViewerInformation
     mtd stop()
     {
         .preview.task.cancel()
+        if .digest.load.started
+        {
+            .forgetDigest()
+        }
+
         .needsRetirement = .viewer != null
         .request()
     }
@@ -783,6 +789,7 @@ impl ViewerInformation
         }
 
         addSheetReading(sheet, strings.explore_Modified, entry.modified, mono: true)
+        .describeDigest(sheet)
     }
 
     // Films and recordings keep the same two pages even while online enrichment is off or pending.
@@ -887,6 +894,11 @@ impl IWnd for ViewerInformation
 {
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
+        if .finishDigest(evt)
+        {
+            return
+        }
+
         if .preview.claim(evt)
         {
             .preview.wait()

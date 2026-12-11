@@ -258,6 +258,8 @@ class RadianceTest(unittest.TestCase):
         self.assertAlmostEqual(benchimage.relative_error(reference, reference * 1.5), 0.5)
         self.assertAlmostEqual(benchimage.energy_ratio(reference, reference * 0.25), 0.25)
         self.assertAlmostEqual(benchimage.log_rmse(reference, reference * 2), 1.0)
+        # A dark component is measured against the light of the whole view.
+        self.assertAlmostEqual(benchimage.relative_error(reference * 0, reference * 0.1, scale=reference), 0.1)
 
     def test_gi_score_of_identical_views(self):
         generator = np.random.default_rng(2)

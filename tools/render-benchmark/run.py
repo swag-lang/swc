@@ -880,7 +880,7 @@ def gi_score(prism, reference):
                "rel": benchimage.relative_error(*full), "logrmse": benchimage.log_rmse(*full),
                "ratio": benchimage.energy_ratio(*full),
                "direct_flip": float(benchimage.flip(*direct_display).mean()),
-               "direct_rel": benchimage.relative_error(*direct),
+               "direct_rel": benchimage.relative_error(*direct, scale=full[0]),
                "indirect_rel": benchimage.relative_error(*indirect),
                "indirect_ratio": benchimage.energy_ratio(*indirect)}
     return {key: round(value, 5) for key, value in metrics.items()}, errors

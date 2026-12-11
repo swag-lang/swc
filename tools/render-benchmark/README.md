@@ -259,7 +259,9 @@ less than the light:
 - **Log RMSE**, the root mean square difference of log2 luminance, in stops;
 - **Energy**, the ratio of the mean luminances, above one when Prism is too bright;
 - **Direct FLIP** and **Direct rel.**, the same on the direct light alone, which checks the
-  conversion, the camera, the shadows and the BRDF rather than the global illumination;
+  conversion, the camera, the shadows and the BRDF rather than the global illumination. The
+  direct error is divided by the mean luminance of the full reference, since a view can have no
+  direct light at all;
 - **Indirect rel.** and **Indirect energy**, on the full light minus the direct light: the sky and
   every bounce, what a real-time global illumination must supply;
 - **Response**, per pair of `responses` and camera, the relative error of the change of indirect

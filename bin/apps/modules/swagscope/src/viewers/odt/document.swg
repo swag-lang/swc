@@ -251,6 +251,45 @@ private impl Reader
         .document.html += "\">"
     }
 
+    mtd startCell(token: *const Package.Token) fail
+    {
+        .finishParagraph()
+        let repeated = try .repeated(token, "number-columns-repeated")
+        .cells.add(repeated)
+        let properties  = .styles.lookup(token.attribute("style-name") orelse "", .Cell)
+        let columns     = catch StrConv.toU32(token.attribute("number-columns-spanned") orelse "1") orelse 0
+        let rows        = catch StrConv.toU32(token.attribute("number-rows-spanned") orelse "1") orelse 0
+        let spanning    = columns > 1 or rows > 1
+        let repeatedRow = not .rows.isEmpty() and .rows.back().count > 1
+
+        // The reading layout supports up to 64 slots per span. Repeating a merge origin needs
+        // a separate placement rule because cloning its markup can overlap adjoining cells.
+        let supported = columns and
+                        columns <= 64 and
+                        rows and
+                        rows <= 64 and
+                        (not spanning or repeated.count == 1) and
+                        (rows <= 1 or not repeatedRow)
+        .document.simplified = .document.simplified or properties.limited or not supported
+        .document.html       += "<td"
+        if supported
+        {
+            if columns > 1
+            {
+                .document.html += Format.toString(" colspan=\"%\"", columns)
+            }
+
+            if rows > 1
+            {
+                .document.html += Format.toString(" rowspan=\"%\"", rows)
+            }
+        }
+
+        .document.html += " style=\""
+        Package.appendHtmlEscaped(ref .document.html, properties.cellCss)
+        .document.html += "\">"
+    }
+
     mtd repeated(token: *const Package.Token, attribute: string)->Repeated fail
     {
         var result: #returntype
@@ -508,16 +547,13 @@ private impl Reader
                     }
                     else if token.isElement("table-cell")
                     {
-                        .finishParagraph()
-                        .cells.add(try .repeated(ref token, "number-columns-repeated"))
-                        let properties = .styles.lookup(token.attribute("style-name") orelse "", .Cell)
-                        .document.html += "<td style=\""
-                        Package.appendHtmlEscaped(ref .document.html, properties.cellCss)
-                        .document.html       += "\">"
-                        .document.simplified = .document.simplified or
-                                               properties.limited or
-                                               (token.attribute("number-columns-spanned") orelse "1") != "1" or
-                                               (token.attribute("number-rows-spanned") orelse "1") != "1"
+                        try .startCell(ref token)
+                    }
+                    else if token.isElement("covered-table-cell")
+                    {
+                        // The spanning origin represents the occupied slot. Covered cells may
+                        // retain saved content for later editing, which is hidden in Writer.
+                        skip = depth
                     }
                     else if token.isElement("list")
                     {

@@ -27,15 +27,17 @@ Reading and inspecting OpenDocument text documents.
 
 ### app.scope.odt.003 — Preserve complex Writer tables and drawing anchors
 
-- Evidence: repeated cells/rows, basic cell styles and bounded raster images are represented.
-  The thin rules in the ministry guide’s licence table stay inside Scope's reading column,
-  as they do within Writer's page body. Scope applies declared table widths and horizontal
-  offsets. In the same guide, the conditions table below the licence is indented by its
-  declared 1.386 cm margin. The reader flags column/row spans as simplified and omits
-  embedded objects.
-  [Source guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/4.0/libo_general_presentation_generale_v4.odt).
-- Next: add cases for spanning cells, repeated headings, inherited columns and
+- Evidence: Scope preserves repeated cells and rows, basic cell styles, declared widths and
+  horizontal offsets. It keeps bounded horizontal and vertical merges and omits covered cells from
+  the reading flow. In the Extensions guide, the support title centers across its two columns,
+  and the Draw guide uses a six-row merge for its map explanation. The licence table in the
+  general guide keeps its thin rules within the reading column and the conditions table retains
+  its 1.386 cm indent. Embedded objects and parts of the Draw guide’s vector illustration remain
+  unavailable. [Extensions guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/6.3/libo_extensions_6.3.odt)
+  [Draw guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_draw_version_7.2.odt)
+  [General guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/4.0/libo_general_presentation_generale_v4.odt).
+- Next: cover repeat-and-merge combinations, repeated headings, inherited columns and
   paragraph-anchored shapes with wrapping text.
-- Done when: cells, repeated headings and drawing bounds follow the source, nested content
+- Done when: cell geometry, repeated headings and drawing bounds follow the source, nested content
   stays in reading order and unsupported objects receive an explicit local marker.
 - Related: app.scope.odg.001, app.scope.viewers.009

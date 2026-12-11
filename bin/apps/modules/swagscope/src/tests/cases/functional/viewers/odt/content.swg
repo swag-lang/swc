@@ -67,6 +67,46 @@ using Core, Gui, Viewers
     Swag.require(panel.view != null)
 }
 
+// Writer merge origins own their rows and columns, including placeholders with hidden contents.
+#test
+{
+    const Source = """
+        <table:table>
+          <table:table-row>
+            <table:table-cell table:number-rows-spanned="2"><text:p>Vertical label</text:p></table:table-cell>
+            <table:table-cell table:number-columns-spanned="2"><text:p>Heading across columns</text:p></table:table-cell>
+            <table:covered-table-cell><text:p>Hidden horizontal content</text:p></table:covered-table-cell>
+          </table:table-row>
+          <table:table-row>
+            <table:covered-table-cell><text:p>Hidden vertical content</text:p></table:covered-table-cell>
+            <table:table-cell><text:p>First body cell</text:p></table:table-cell>
+            <table:table-cell><text:p>Second body cell</text:p></table:table-cell>
+          </table:table-row>
+        </table:table><text:p>After the merged table</text:p>"""
+    let path = odtTestPackage(Source)
+    defer discard catch File.delete(path)
+    let document = expect Odt.Document.load(path)
+    Swag.require(not document.simplified and document.paragraphs == 5 and document.tables == 1, document.html)
+    Swag.require(Utf8.contains(document.html, "<td rowspan=\"2\" style=\"\">"), document.html)
+    Swag.require(Utf8.contains(document.html, "<td colspan=\"2\" style=\"\">"), document.html)
+    Swag.require(not Utf8.contains(document.html, "Hidden ") and Utf8.contains(document.html, "After the merged table"), document.html)
+}
+
+// Unsupported merge extents still leave readable cells and a layout notice.
+#test
+{
+    const Source = """
+        <table:table><table:table-row table:number-rows-repeated="2">
+          <table:table-cell table:number-columns-spanned="65"><text:p>Oversized</text:p></table:table-cell>
+          <table:table-cell table:number-rows-spanned="2"><text:p>Repeated merge</text:p></table:table-cell>
+        </table:table-row></table:table>"""
+    let path = odtTestPackage(Source)
+    defer discard catch File.delete(path)
+    let document = expect Odt.Document.load(path)
+    Swag.require(document.simplified and document.paragraphs == 4, document.html)
+    Swag.require(not Utf8.contains(document.html, "colspan") and not Utf8.contains(document.html, "rowspan"), document.html)
+}
+
 // Unsupported pictures remain explicit and cannot read a URL or a path outside the package.
 #test
 {

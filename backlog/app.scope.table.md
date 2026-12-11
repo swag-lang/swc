@@ -61,21 +61,24 @@ fixed-width records. Spreadsheet document viewers have separate
   bound, export can stream the full range, and long cells preserve exact text and quoting.
 - Related: app.scope.table.001, app.scope.table.003
 
-### app.scope.table.006 — Table exploration has no summaries, grouping, or duplicate analysis
+### app.scope.table.006 — Extend frequency reports into table exploration
 
-- Evidence: the foot sums one quantity column, and the information sheet profiles the first 48
-  columns over every row, counted once on the GUI thread the first time it asks: each column's
-  kind, its empty cells and, for quantities, their range and mean. Distinct and error counts,
-  distributions, top values, duplicate rows and lightweight groups are absent, and the profile
-  is not cancellable. [VisiData](https://github.com/saulpw/visidata#readme) demonstrates an
-  explorable frequency table over the selected data. On the New York Times state time series,
-  Scope displays the source rows and column types. The VisiData frequency sheet summarizes
-  `state` as distinct values, counts, percentages, and bars with a route back to matching rows.
-  [Dataset](https://github.com/nytimes/covid-19-data/blob/master/us-states.csv)
-- Next: build cancellable per-column sketches over the row stream, followed by exact calculations
-  on demand for one column or filtered subset.
-- Done when: statistics state sampled versus exact scope, memory remains bounded for high
-  cardinality, duplicate/group results link back to source rows, and analysis can be cancelled.
+- Evidence: the Column Frequencies lens reports exact counts and percentages for one column
+  over all analyzed source rows, including empty cells, and a value reveals its first source
+  row after sorting. The scope names its row count. The scan stops at 100,000 rows or 2 MiB of
+  examined text. A column above 2,048 distinct values stops with an explicit limit message;
+  a complete ranking displays up to 100 values. On the New York Times state time series, Scope
+  finds 56 distinct `state` values in 61,942 rows. Washington has 1,158 occurrences (1.87%),
+  matching VisiData. VisiData also shows histogram bars and can open every matching row.
+  [Dataset](https://github.com/nytimes/covid-19-data/blob/master/us-states.csv) ·
+  [VisiData](https://github.com/saulpw/visidata#readme).
+- Evidence: the information sheet still computes its column profiles on the GUI thread. Larger
+  distributions, exact error counts by source scope, duplicate rows and lightweight grouping
+  remain unavailable.
+- Next: move larger profiles into cancellable analysis, support filtered scopes, and add
+  distributions and duplicate/group reports with navigation to every matching source row.
+- Done when: each report states whether its scope is exact or sampled, high cardinality remains
+  bounded, matching source rows are reachable, and long analysis can be cancelled.
 
 ### app.scope.table.007 — Table navigation has no stable row identity or direct cell address
 

@@ -27,6 +27,13 @@ struct Texts
     ui_CopyRowsNames:   string = "Copy Rows with Column Names"     // The same, after a line of column names.
     ui_CopyColumn:      string = "Copy Column %"      // Lens command copying the values of the column the table is sorted on.
     ui_GoToRow:         string = "Go to Row %"        // Lens row moving the table to the row typed after a colon, as the row readout counts it.
+    ui_ColumnFrequencies:    string = "Column Frequencies"
+    ui_FrequencyScope:       string = "% of % source rows analyzed"
+    ui_FrequencyDistinct:    string = "Distinct values · %"
+    ui_FrequencyTooMany:     string = "More than % distinct values"
+    ui_FrequencyDisplayed:   string = "Showing the % most frequent values"
+    ui_FrequencyCountShare:  string = "% · % %"
+    ui_FrequencyEmpty:       string = "(Empty cell)"
     err_TooLarge:       string = "the tabular viewer accepts files up to 32 MiB"
     err_TooManyColumns: string = "the tabular viewer accepts up to 256 columns"
     err_UnclosedQuote:  string = "a quoted field reaches the end of the file"

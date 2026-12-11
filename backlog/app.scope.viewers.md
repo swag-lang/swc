@@ -97,9 +97,11 @@ are separate product capabilities.
 - Evidence: `ViewerFileWatch` uses native identity to detect replacement. A background probe
   distinguishes a regular file it cannot open for reading from a missing target. The current view
   remains usable through temporary loss of access, and polling reloads when the source returns.
-  An increase in size alone remains growth and does not establish an append.
-- Next: verify append-only growth from the previous source revision. Let viewers declare reload,
-  append-following, or labelled snapshot behavior.
+  For a local UTF-8 log up to 1 MiB, the watcher can verify growth against a SHA-256 of every
+  previous byte. Follow Log advances from the tail after a verified append. Scrolling away keeps
+  the reading position on reload. A rewrite with a larger size remains ordinary growth.
+- Next: let other viewers declare reload, append-following, or labelled snapshot behavior. Extend
+  following beyond the current log bound via a revision-aware streaming cursor.
 - Done when: atomic replacement, append, truncation, deletion and permission loss are
   distinguished, reload preserves a valid logical position, and each reader states whether
   live following is supported.

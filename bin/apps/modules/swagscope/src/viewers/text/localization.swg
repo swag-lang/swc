@@ -19,6 +19,9 @@ struct Texts
     ui_LogUnavailable:          string = "Log navigation is unavailable for this source."
     ui_LogChanged:              string = "The log changed. Reopen it to navigate the current events."
     ui_LogNoMatch:              string = "No matching log event in that direction."
+    ui_FollowLog:               string = "Follow Log"
+    ui_LogFollowHint:           string = "Stay at the end as new lines are appended."
+    ui_LogFollowLimit:          string = "Log following needs a local UTF-8 file up to 1 MiB."
     ui_Name:                    string = "Basic Text"                                                                             // Name of this viewer in the viewer selector.
     ui_Wrap:                    string = "Wrap Long Lines"                                                                        // Option folding long lines into the view; Ctrl+Shift+W also switches it.
     ui_Numbers:                 string = "Line Numbers"                                                                           // Option numbering the lines in a gutter.

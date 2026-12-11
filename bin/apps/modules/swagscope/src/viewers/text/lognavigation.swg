@@ -63,6 +63,32 @@ private func indexLog(fileName, identity: string, start, size: u64)->LogDocument
 
 impl Panel
 {
+    internal mtd const canFollowLog()->bool => Path.hasExtension(.fileName, ".log") and
+                                               .encoding == .Utf8 and
+                                               .fileSize <= ViewerFileWatch.AppendVerificationLimit and
+                                               not .fileIdentity.isEmpty()
+
+    internal mtd followsLogTail()->bool
+    {
+        return .followLog and
+               .residentEnd == .fileSize and
+               not .pendingSeek and
+               .editor.isSelectionEmpty() and
+               .editor.scrollPosition().y + .editor.paddedClientRect().height >= .editor.scrollableClientRect().height - 1
+    }
+
+    private mtd toggleLogFollow()
+    {
+        if .canFollowLog()
+        {
+            .followLog = not .followLog
+            if .followLog
+            {
+                .seekFileEnd()
+            }
+        }
+    }
+
     private mtd logAvailability()->string
     {
         if .fileSize > LogByteLimit
@@ -99,6 +125,18 @@ impl Panel
 
         let text        = texts()
         let unavailable = .logAvailability()
+        let follows     = .canFollowLog()
+        if let row = entries.add(text.ui_FollowLog,
+                                 .GoTo,
+                                 func|view = me|() { view.toggleLogFollow() },
+                                 checked: .followLog and follows,
+                                 disabled: not follows,
+                                 bindId: "scope.text.log.follow")
+        {
+            row.detail     = follows ? text.ui_LogFollowHint : text.ui_LogFollowLimit
+            row.monoDetail = false
+        }
+
         let commands: [4] Command = [{text.ui_NextLogEvent, "scope.text.log.nextEvent", true, false},
                                      {text.ui_PreviousLogEvent, "scope.text.log.previousEvent", false, false},
                                      {text.ui_NextLogError, "scope.text.log.nextError", true, true},
@@ -108,9 +146,7 @@ impl Panel
             let forward = command.forward
             let errors  = command.errorsOnly
             let icon    = forward ? ThemeIcons.ChevronRight : ThemeIcons.ChevronLeft
-            if let row = entries.add(command.title, icon,
-                                     func|view = me, forward, errors|() { view.navigateLog(forward, errors) },
-                                     disabled: unavailable.count != 0, bindId: command.id)
+            if let row = entries.add(command.title, icon, func|view = me, forward, errors|() { view.navigateLog(forward, errors) }, disabled: unavailable.count != 0, bindId: command.id)
             {
                 row.detail     = unavailable
                 row.monoDetail = false
@@ -197,7 +233,7 @@ impl Panel
             return
         }
 
-        let raw  = index.document.eventText(event)
+        let raw = index.document.eventText(event)
         var end = Math.min(Math.min(Utf8.indexOf(raw, "\n"), raw.count), LogHeadingLimit)
         if end and raw[end - 1] == '\r'
         {

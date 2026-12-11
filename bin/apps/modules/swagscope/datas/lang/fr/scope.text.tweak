@@ -25,6 +25,9 @@ ui_BookmarkLine Ligne %
 ui_BookmarkOffset Octet %
 ui_BookmarkStale Fichier modifié
 ui_NextLogEvent Événement suivant du journal
+ui_FollowLog Suivre le journal
+ui_LogFollowHint Restez à la fin du journal quand de nouvelles lignes sont ajoutées.
+ui_LogFollowLimit Le suivi nécessite un fichier local UTF-8 de 1 Mio au maximum.
 ui_PreviousLogEvent Événement précédent du journal
 ui_NextLogError Erreur suivante du journal
 ui_PreviousLogError Erreur précédente du journal

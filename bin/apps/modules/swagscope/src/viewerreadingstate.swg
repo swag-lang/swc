@@ -18,9 +18,13 @@ struct ViewerReadingState
     query:        String
     fileIdentity: String
     #[Serialization.NoSerialize]
-    useSavedViewer:         bool
+    useSavedViewer: bool
     #[Serialization.NoSerialize]
-    liveReload:             bool
+    liveReload: bool
+    #[Serialization.NoSerialize]
+    followLog: bool
+    #[Serialization.NoSerialize]
+    logAppendVersion:       File.Version
     hasSearchSettings:      bool
     searchMatchCase:        bool
     searchWholeWord:        bool
@@ -41,7 +45,7 @@ struct ViewerReadingState
     pdfZoomMode:            PdfZoomMode
     pdfLayout:              PdfPageLayout
     page:                   u64
-    pdfPositionPage:        u64 = Swag.U64.Max
+    pdfPositionPage:        u64  = Swag.U64.Max
     pdfPositionPoint:       Math.Point
     comicRightToLeft:       bool
     seconds:                f64
@@ -57,11 +61,11 @@ struct ViewerReadingState
     epubLineFraction:       f32
     epubAtStart:            bool
     epubPaged:              bool
-    hexTopByte:             u64 = Swag.U64.Max     // First byte of the top visible row.
+    hexTopByte:             u64  = Swag.U64.Max     // First byte of the top visible row.
     hexCaret:               u64
     hexScrollX:             f32
-    htmlSourceOffset:       u64 = Swag.U64.Max
-    htmlTextOffset:         u64 = Swag.U64.Max
+    htmlSourceOffset:       u64  = Swag.U64.Max
+    htmlTextOffset:         u64  = Swag.U64.Max
     htmlLineFraction:       f32
     htmlAtStart:            bool
 
@@ -156,9 +160,11 @@ impl ViewerReadingState
     // Records what `session` shows, under the viewer `key` and the active `search`, before a reload.
     mtd capture(session: *ViewerSession, key, search: string)
     {
-        .viewer     = key
-        .query      = search
-        .liveReload = false
+        .viewer           = key
+        .query            = search
+        .liveReload       = false
+        .followLog        = false
+        .logAppendVersion = {}
         .fileIdentity.clear()
         .epubChapter         = Swag.U64.Max
         .epubSourceOffset    = Swag.U64.Max
@@ -186,8 +192,9 @@ impl ViewerReadingState
         switch session.view
         {
         case Viewers.PlainText.Panel as view:
-            .zoom     = view.zoomPercent
-            .wrapping = view.wrapping
+            .zoom      = view.zoomPercent
+            .wrapping  = view.wrapping
+            .followLog = view.followLog
             for bookmark in view.bookmarks
             {
                 .textBookmarks.add(bookmark)
@@ -216,7 +223,7 @@ impl ViewerReadingState
             .htmlAtStart      = position.isAtStart()
 
         case Viewers.PdfDocument.Panel as view:
-            let position      = view.pdfView.readingPosition()
+            let position = view.pdfView.readingPosition()
             .fileIdentity     = view.fileIdentity
             .pdfZoom          = view.pdfView.zoom
             .pdfZoomMode      = view.pdfView.zoomMode
@@ -403,10 +410,11 @@ impl ViewerReadingState
         view.pdfView.setPageLayout(.pdfLayout)
         view.pdfView.setZoom(.pdfZoom)
         view.pdfView.setZoomMode(.pdfZoomMode)
-        if sameContent and view.pdfView.restoreReadingPosition({pageIndex: .pdfPositionPage,
-                                                              point: .pdfPositionPoint,
-                                                              zoomMode: .pdfZoomMode,
-                                                              zoom: .pdfZoom})
+        if sameContent and
+           view.pdfView.restoreReadingPosition({pageIndex: .pdfPositionPage,
+                                                point: .pdfPositionPoint,
+                                                zoomMode: .pdfZoomMode,
+                                                zoom: .pdfZoom})
         {
             return
         }
@@ -473,11 +481,14 @@ impl ViewerReadingState
         // Reapplying an unreachable position interrupts the viewer's own seek and scroll
         // animation on every watch tick, so a shorter replacement can never finish loading.
         .contentSettingsApplied = true
-        var restoreScrolls = .viewer != "pdf" and .viewer != "comic" and .viewer != "hex" and
+        var restoreScrolls = .viewer != "pdf" and
+                             .viewer != "comic" and
+                             .viewer != "hex" and
                              (.viewer != "epub" or .epubSourceOffset == Swag.U64.Max)
         switch session.view
         {
         case Viewers.Html.Panel as view:
+
             // Live reloads preserve the visible viewport on the same file. A durable position
             // belongs to the exact source revision and follows the line after layout changes.
             let matches = .liveReload ? .sourceVersion.sameFile(view.fileVersion) : .matchesFileVersion(view.fileVersion)
@@ -501,6 +512,13 @@ impl ViewerReadingState
         case Viewers.PlainText.Panel as view:
             view.restoreBookmarks(.textBookmarks.toSlice(), .textBookmarkIdentity)
             view.bookmarksPersistable = .textBookmarksPersistable
+            view.followLog = .liveReload and .followLog and view.canFollowLog()
+            let appended = viewerFileIdentity(.logAppendVersion)
+            if view.followLog and not appended.isEmpty() and view.fileIdentity == appended
+            {
+                restoreScrolls = false
+                view.seekFileEnd()
+            }
 
         case Viewers.Picture.Panel as view:
             if .imageMirrored
@@ -611,8 +629,10 @@ func viewerFileIdentityMatches(fileName, saved, current: string)->bool
 {
     return current.count and
            (saved == current or
-            (saved.count and not Utf8.startsWith(saved, FileVersionPrefix) and
-             saved == legacyViewerFileIdentity(fileName) and current == viewerFileIdentity(fileName)))
+            (saved.count and
+             not Utf8.startsWith(saved, FileVersionPrefix) and
+             saved == legacyViewerFileIdentity(fileName) and
+             current == viewerFileIdentity(fileName)))
 }
 
 func legacyViewerFileIdentity(fileName: string)->String

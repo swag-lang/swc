@@ -585,10 +585,24 @@ impl IWnd for ViewerWindow
                 return
             }
 
-            switch .fileWatch.poll(.currentFile)
+            var text: maybe *Viewers.PlainText.Panel
+            if .currentView is Viewers.PlainText.Panel as view
             {
+                text = view
+            }
+
+            let log = text?.canFollowLog() orelse false
+            switch .fileWatch.poll(.currentFile, verifyAppend: log)
+            {
+            case .Appended:
+                let tail    = text?.followsLogTail() orelse false
+                let version = .fileWatch.candidate.version
+                .reloadCurrentFile()
+                .readingState.logAppendVersion = tail ? version : File.Version{}
+
             case .Modified, .Grew, .Shrank, .Replaced, .Restored:
                 .reloadCurrentFile()
+
             default:
                 break
             }

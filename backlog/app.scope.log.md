@@ -17,12 +17,13 @@ structured fields, and timelines across local logs.
 
 ### app.scope.log.002 — Live logs cannot follow append, truncation, or rotation
 
-- Evidence: opening a log snapshots its current size. Services can append, truncate in place,
-  atomically replace, or rotate and recreate a path. Treating those events alike can lose records
-  or join unrelated files.
+- Evidence: Follow Log in the Lens seeks to the tail of a local UTF-8 log up to 1 MiB. It advances
+  after a verified append when the reader is still at the tail. Prefix verification compares every
+  prior byte from the same file identity. In-place rewrites, replacement and permission loss keep
+  the normal file-watch behavior. Scrolling away keeps the current reading position.
   [lnav](https://github.com/tstack/lnav#readme) follows both new lines and renamed sources.
-- Next: specialize the host replacement contract with a log cursor carrying file identity, byte
-  offset, decoder state, and whether the reader has scrolled away from the tail.
+- Next: extend following using a log cursor with file identity, byte offset and decoder state.
+  Label truncation and rotation in the reader and qualify the transition between sources.
 - Done when: append resumes on an encoding boundary, manual scrolling pauses auto-follow,
   truncation and replacement are labelled, rotated predecessors can remain available by explicit
   policy, duplicate/omitted byte ranges are reported, and an idle or hot log stays within fixed CPU

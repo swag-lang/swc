@@ -44,6 +44,7 @@ private:
 
     Utf8   artifactExtension() const;
     Utf8   objectExtension() const;
+    static fs::path objectPath(const NativeArtifactPaths& paths, uint32_t index, const Utf8& objectExt);
     Result createDirectories(const fs::path& path) const;
     Utf8   automaticWorkDirName(const Utf8& name) const;
 

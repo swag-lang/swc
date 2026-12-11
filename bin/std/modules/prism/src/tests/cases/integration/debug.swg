@@ -1,0 +1,133 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+const DebugSize = 64_u32
+
+// Returns the pixel where `point` shows from `camera` in a square image of side DebugSize.
+func pixelOf(camera: OrbitCamera, point: Vector3)->(s32, s32)
+{
+    let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    let ndc = viewProjection.transformPoint(point)
+    return (cast(s32, (ndc.x + 1) * 0.5 * DebugSize), cast(s32, (1 - ndc.y) * 0.5 * DebugSize))
+}
+
+// A scene of one triangle out of view, so that the overlay alone covers the image.
+func outOfView()->Scene
+{
+    var result:    #returntype
+    let corners:   [3] Vector3 = [{40, 40, 40}, {41, 40, 40}, {40, 41, 40}]
+    var primitive: Primitive
+    primitive.positions.add(corners)
+    let indices: [3] u32 = [0, 1, 2]
+    primitive.indices.add(indices)
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+    result.meshes.add(#move mesh)
+    result.nodes.add(Node{mesh: 0})
+    result.roots.add(0)
+    return result
+}
+
+// The debug overlay draws a solid shape from the shape buffer and a line from its records over
+// the scene, through the buffer table and push constants of the device, on black elsewhere.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    var scene    = outOfView()
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.toneMapper = .Clamp
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: DebugSize, height: DebugSize})
+    defer gpu.destroyTarget(target)
+
+    var camera: OrbitCamera
+    camera.distance    = 8
+    camera.sceneRadius = 10
+
+    let overlay = Memory.new!{DebugDraw.Overlay}()
+    let drawn: IRenderOverlay = overlay
+    defer
+    {
+        drawn.release(gpu)
+        Memory.delete(overlay)
+    }
+
+    let frame  = overlay.begin()
+    var writer = frame.writer()
+    writer.shape(DebugDraw.Shape.Box, Matrix4x4.createScale({0.5, 0.5, 0.5}), {1, 0, 0, 1}, .Solid)
+    writer.line({-3, 2, 0}, {3, 2, 0}, {0, 1, 0, 1}, 3)
+    overlay.publish()
+
+    let overlays: [1] IRenderOverlay = [drawn]
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    let image = expect gpu.readTarget(target)
+
+    let (boxX, boxY) = pixelOf(camera, {0, 0, 0})
+    let box = image.pixelColor(boxX, boxY)
+    Swag.require(box.r > 60 and box.g < 8 and box.b < 8, "the solid box is not drawn")
+
+    let (lineX, lineY) = pixelOf(camera, {1.5, 2, 0})
+    let line = image.pixelColor(lineX, lineY)
+    Swag.require(line.g > 60 and line.r < 8 and line.b < 8, "the line is not drawn")
+
+    let corner = image.pixelColor(2, cast(s32, DebugSize) - 3)
+    Swag.require(corner.r == 0 and corner.g == 0 and corner.b == 0)
+}
+
+// A batch uploads once to device memory and draws in every frame until hidden.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    var scene    = outOfView()
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.toneMapper = .Clamp
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: DebugSize, height: DebugSize})
+    defer gpu.destroyTarget(target)
+
+    var camera: OrbitCamera
+    camera.distance    = 8
+    camera.sceneRadius = 10
+
+    let overlay = Memory.new!{DebugDraw.Overlay}()
+    let drawn: IRenderOverlay = overlay
+    defer
+    {
+        drawn.release(gpu)
+        Memory.delete(overlay)
+    }
+
+    var frame: DebugDraw.Frame
+    frame.reset({})
+    var writer = frame.writer()
+    writer.line({-3, -2, 0}, {3, -2, 0}, {0, 0, 1, 1}, 3)
+    let batch = overlay.addBatch(ref frame)
+
+    let overlays: [1] IRenderOverlay = [drawn]
+    let (lineX, lineY) = pixelOf(camera, {1.5, -2, 0})
+    for 2
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+        let line = (expect gpu.readTarget(target)).pixelColor(lineX, lineY)
+        Swag.require(line.b > 60 and line.r < 8 and line.g < 8, "the batch is not drawn")
+    }
+
+    overlay.showBatch(batch, false)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    let hidden = (expect gpu.readTarget(target)).pixelColor(lineX, lineY)
+    Swag.require(hidden.b == 0, "a hidden batch is drawn")
+}

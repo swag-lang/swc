@@ -654,6 +654,20 @@ modern engine that the first slice must not prevent; they are not part of that s
   deferred destruction, and batches drawn with no frame. A stress test fills a batch of 4
   million lines with 8 writers: the frame that uploads it takes 81 ms on the recording device,
   the next ones 0.4 ms and 250 KB of indirect arguments.
+- Decision: blocks are culled on the GPU. Each block keeps, as it is written, the box around the
+  anchors of its records (or the origins of its shapes), how far its records reach on screen in
+  pixels, and the largest scale of its shapes; the shape buffer carries each shape's radius. A
+  compute pass, one dispatch for the frame and one per batch, one invocation per block, writes
+  every indirect argument into a device buffer of the frame slot, with no instance for a block
+  whose grown box lies wholly past one side of the view (each side a half-space of the clip
+  coordinates, moved out by the pixel reach) or behind the clip depth. Blocks placed on the view
+  are never culled. The draws read that buffer, so the CPU writes no argument for the batches: a
+  frame that only draws batches uploads nothing. A device without compute pipelines keeps the
+  CPU-written arguments and draws every block; `Overlay.setCulling(false)` does the same.
+- Progress: step 4, culling. `cull.comp` compiles to SPIR-V for Vulkan 1.2; tests cover the block
+  bounds, the shape radii, the culling pass, its dispatches and the draws reading its output,
+  the bounds in the upload, and the fallback without compute. The culling shader has not run:
+  only its declaration through the render graph is tested.
 - Progress: step 5, Swag Scope (app.scope.model.004). The model viewer writes the bounds of
   each placed mesh and of the scene, the vertex normals (at most 65536, one vertex out of every
   so many) and the wireframe (one registered shape a primitive of a placed mesh) into three
@@ -667,12 +681,13 @@ modern engine that the first slice must not prevent; they are not part of that s
   which `OverlayContext` does not carry yet. The glyph shader samples the atlas without mipmaps,
   so text far below 9 pixels may shimmer; measure it on the GPU first. A registered mesh uploads
   the whole shape buffer again; past a few large meshes, append them in place instead. A batch
-  has no transform of its own yet, so geometry that moves as one is written again. Step 4: GPU
-  culling of blocks in a compute pass before the draws, which would also replace the arguments
-  batches write each frame, and icons. `Overlay.addBatch` adds a batch shown, so Swag Scope hides
-  its views with `showBatch` right after; a visibility argument would close that gap.
-  The per-record write cost and the single-threaded upload copy are the first things to measure
-  again at scale.
+  has no transform of its own yet, so geometry that moves as one is written again. Run the
+  culling shader on the Vulkan backend and test it against blocks inside, across and outside the
+  view; cull per shape instance as well when blocks of shapes spread wide. Icons (screen-space
+  images from an atlas) are not done yet. `Overlay.addBatch` adds a batch shown, so
+  Swag Scope hides its views with `showBatch` right after; a visibility argument would close that
+  gap. The per-record write cost and the single-threaded upload
+  copy are the first things to measure again at scale.
 - Done when: Swag Scope shows the grid and its debug views through Vulkan, a test renders debug
   lines over a model and checks coverage and depth, and the renderer has no debug-specific code.
 - Related: std.prism.009, std.prism.026, std.prism.029, std.prism.030, app.scope.model.008

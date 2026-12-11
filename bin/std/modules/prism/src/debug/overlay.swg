@@ -57,22 +57,25 @@ struct Overlay
 {
     mutex:     Swag.Mutex     // Guards the frame exchange, the budget, the emitters and the stats.
     frames:    [3] Frame
-    writing:   u32 = 0     // Frame of the producer.
-    published: u32 = 1     // Frame last published.
-    reading:   u32 = 2     // Frame of the device thread.
-    fresh:     bool        // Whether the published frame is newer than the one read.
+    writing:   u32  = 0     // Frame of the producer.
+    published: u32  = 1     // Frame last published.
+    reading:   u32  = 2     // Frame of the device thread.
+    fresh:     bool         // Whether the published frame is newer than the one read.
     budget:    Budget
     emitters:  Array!{IEmitter}
     lastStats: Stats
     shapes:    Array!{maybe *ShapeGeometry}     // Registered shapes, from [[BuiltinShapes]]; null once released.
-    shapesSeq: u32     // Changes of the registered shapes.
+    shapesSeq: u32                              // Changes of the registered shapes.
     batches:   Array!{maybe *RetainedBatch}     // By identifier, from one; null once removed.
     removed:   Array!{*RetainedBatch}           // Batches removed since the last frame declared.
+    culling:   bool = true                      // Whether blocks outside the view are skipped on the GPU.
 
     // Owned by the device thread.
     active:    Array!{IEmitter}     // Emitters of the frame being declared.
     slots:     [FrameRing.MaxFramesInFlight] UploadSlot
     drawer:    DrawRecorder
+    culler:    CullRecorder
+    cull:      bool     // Whether the frame being declared culls its blocks.
     font:      FontResources
     library:   ShapeBuffer
     retired:   Array!{ShapeBuffer}        // Shape buffers the frames in flight may still read.
@@ -81,6 +84,7 @@ struct Overlay
     layout:    PackedLayout               // Blocks of the frame being declared.
     created:   bool                       // Whether the pipelines were created.
     supported: bool                       // Whether the device can draw them.
+    cullable:  bool                       // Whether the device can run the culling pass.
 }
 
 impl Overlay
@@ -208,9 +212,9 @@ impl Overlay
         batch.stats = frameStats(frame)
         if blocks
         {
-            batch.data.resize(blocks * (UploadSlot.BlockBytes + UploadSlot.StyleBytes))
+            batch.data.resize(RetainedBatch.byteCount(blocks))
             let data = unwrap batch.data.buffer
-            batch.stats.bytes = packFrame(frame, ref batch.layout, data, data + blocks * UploadSlot.BlockBytes)
+            batch.stats.bytes = packFrame(frame, ref batch.layout, data, data + RetainedBatch.stylesOffset(blocks), data + RetainedBatch.boundsOffset(blocks))
         }
 
         Sync.scopedLock(ref .mutex)
@@ -249,6 +253,14 @@ impl Overlay
         {
             retained.visible = visible
         }
+    }
+
+    // Turns the culling of blocks on the GPU on or off, from the next frame on; it is on unless
+    // turned off, on a device with compute pipelines.
+    mtd setCulling(enabled: bool)
+    {
+        Sync.scopedLock(ref .mutex)
+        .culling = enabled
     }
 
     // Returns what the last frame drawn held.
@@ -312,32 +324,54 @@ impl IRenderOverlay for Overlay
 
         let blocks = frame.blockCount()
         let slot   = ref .slots[context.frameSlot]
-        try slot.reserve(device, blocks, argBlocks)
-        stats.bytes += packFrame(frame, ref .layout, slot.data.buffer, slot.data.buffer + slot.stylesOffset())
-        stats.bytes += cast(u64, argBlocks) * UploadSlot.StyleBytes
+        let cull   = .cull and .cullable
+        try slot.reserve(device, blocks, cull ? 0 : argBlocks)
+        stats.bytes += packFrame(frame, ref .layout, slot.data.buffer, slot.data.buffer + slot.stylesOffset(), slot.data.buffer + slot.boundsOffset())
 
         // The frame draws first in each group, then the batches in the order they were added.
+        // Without the culling pass, the arguments are written here and every block is drawn.
         let args   = slot.data.buffer + slot.argsOffset()
         let ranges = .library.ranges.toSlice()
         .drawer.sources.clear()
+        .culler.dispatches.clear()
         .drawer.sources.add(DrawSource{slot.records.index, slot.styles.index, .layout.groups, 0})
-        writeArgs(ref .layout, ranges, args)
+        .culler.dispatches.add(CullDispatch{slot.bounds.index, blocks, 0})
+        if not cull
+        {
+            writeArgs(ref .layout, ranges, args)
+        }
+
         var base = blocks
         for batch in .drawn where batch.blockCount()
         {
             .drawer.sources.add(DrawSource{batch.records.index, batch.styles.index, batch.layout.groups, base})
-            writeArgs(ref batch.layout, ranges, args + cast(u64, base) * UploadSlot.StyleBytes)
+            .culler.dispatches.add(CullDispatch{batch.bounds.index, batch.blockCount(), base})
+            if not cull
+            {
+                writeArgs(ref batch.layout, ranges, args + cast(u64, base) * UploadSlot.StyleBytes)
+            }
+
             base += batch.blockCount()
         }
 
-        try slot.flush(device, blocks, argBlocks)
+        if cull
+        {
+            try slot.reserveCulled(device, argBlocks)
+        }
+        else
+        {
+            stats.bytes += cast(u64, argBlocks) * UploadSlot.StyleBytes
+        }
 
+        try slot.flush(device, blocks, cull ? 0 : argBlocks)
+
+        let clip = clipDepth(context)
         with ref .drawer
         {
-            .buffer              = slot.buffer
-            .argsOffset          = slot.argsOffset()
+            .buffer              = cull ? slot.culled : slot.buffer
+            .argsOffset          = cull ? 0 : slot.argsOffset()
             .push.viewProjection = context.viewProjection
-            .push.eye            = {context.eye.x, context.eye.y, context.eye.z, clipDepth(context)}
+            .push.eye            = {context.eye.x, context.eye.y, context.eye.z, clip}
             .push.viewport       = {cast(f32, context.width), cast(f32, context.height), 1, 1 / Math.max(context.exposure, 1e-6)}
             .push.edges          = me.library.edges.index
             .push.vertices       = me.library.vertices.index
@@ -348,13 +382,44 @@ impl IRenderOverlay for Overlay
 
         let buffer = graph.importBuffer("debug draw", slot.buffer)
         let shapes = graph.importBuffer("debug shapes", .library.buffer)
-        let pass   = graph.addDraw("debug draw", ref .drawer)
-        graph.use(pass, buffer, .StorageRead)
-        graph.use(pass, buffer, .IndirectArgument)
-        graph.use(pass, shapes, .StorageRead)
+        var stored: Array!{OverlayBuffer}
         for batch in .drawn where batch.buffer.isValid()
         {
-            graph.use(pass, graph.importBuffer("debug batch", batch.buffer), .StorageRead)
+            stored.add(graph.importBuffer("debug batch", batch.buffer))
+        }
+
+        // The culling pass reads the bounds of every block and writes the arguments the draws read.
+        var output: OverlayBuffer
+        if cull
+        {
+            output = graph.importBuffer("debug draw arguments", slot.culled)
+            with ref .culler
+            {
+                .push.viewProjection = context.viewProjection
+                .push.viewport       = {cast(f32, context.width), cast(f32, context.height), clip, 0}
+                .push.ranges         = me.library.table.index
+                .push.args           = slot.culledTable.index
+                .push.shapes         = cast(u32, me.library.ranges.count)
+            }
+
+            let pass = graph.addCompute("debug draw culling", ref .culler)
+            graph.use(pass, buffer, .StorageRead)
+            graph.use(pass, shapes, .StorageRead)
+            for one in stored
+            {
+                graph.use(pass, one, .StorageRead)
+            }
+
+            graph.use(pass, output, .StorageWrite)
+        }
+
+        let pass = graph.addDraw("debug draw", ref .drawer)
+        graph.use(pass, buffer, .StorageRead)
+        graph.use(pass, cull ? output : buffer, .IndirectArgument)
+        graph.use(pass, shapes, .StorageRead)
+        for one in stored
+        {
+            graph.use(pass, one, .StorageRead)
         }
     }
 
@@ -363,6 +428,12 @@ impl IRenderOverlay for Overlay
         for pipeline in .drawer.pipelines
         {
             device.destroyPipeline(pipeline)
+        }
+
+        if .culler.pipeline.isValid()
+        {
+            device.destroyPipeline(.culler.pipeline)
+            .culler.pipeline = {}
         }
 
         for ref slot in .slots
@@ -471,6 +542,63 @@ const DrawOrder: [KindCount] RecordKind = [.Solid, .Line, .Wire, .Point, .Rect, 
 #[Swag.NoDoc]
 const HiddenAlpha: f32 = 0.3
 
+// The push constants of the culling shader.
+#[Swag.NoDoc]
+struct CullPush
+{
+    viewProjection: Matrix4x4
+    viewport:       Vector4     // Width, height, view depth where segments are clipped, unused.
+    bounds:         u32         // Buffer descriptor of the block bounds.
+    ranges:         u32         // Buffer descriptor of the shape ranges.
+    args:           u32         // Buffer descriptor of the arguments written.
+    count:          u32         // Blocks.
+    first:          u32         // First argument written.
+    shapes:         u32         // Shape ranges.
+    pad0:           u32
+    pad1:           u32
+}
+
+#assert(#sizeof(CullPush) == 112)
+
+// The blocks of a frame or a batch the culling pass writes the arguments of.
+#[Swag.NoDoc]
+struct CullDispatch
+{
+    bounds: u32     // Buffer descriptor of their bounds.
+    count:  u32
+    first:  u32     // First argument.
+}
+
+// Invocations of the culling shader in a group.
+#[Swag.NoDoc]
+const CullGroupSize = 64_u32
+
+// Records the culling pass: a dispatch a frame or a batch, an invocation a block.
+#[Swag.NoDoc]
+struct CullRecorder
+{
+    pipeline:   PipelineHandle
+    dispatches: Array!{CullDispatch}
+    push:       CullPush
+}
+
+impl IOverlayRecorder for CullRecorder
+{
+    mtd impl record(commands: *CommandList)
+    {
+        commands.setPipeline(.pipeline)
+        for dispatch in .dispatches where dispatch.count
+        {
+            var push = .push
+            push.bounds = dispatch.bounds
+            push.count  = dispatch.count
+            push.first  = dispatch.first
+            commands.setPushConstants(push)
+            commands.dispatch((dispatch.count + CullGroupSize - 1) / CullGroupSize)
+        }
+    }
+}
+
 // Records and block styles drawn from, as storage descriptors, with their groups of blocks and
 // where their indirect arguments start in the upload buffer, in entries.
 #[Swag.NoDoc]
@@ -553,6 +681,12 @@ struct UploadSlot
     argCount: u32              // Indirect arguments the buffer holds, for the frame and the batches.
     records:  Descriptor       // The records, as storage.
     styles:   Descriptor       // The block styles, as storage.
+    bounds:   Descriptor       // The block bounds, as storage.
+
+    // The indirect arguments the culling pass writes, in device memory.
+    culled:      BufferHandle
+    culledTable: Descriptor     // As storage.
+    culledCount: u32            // Indirect arguments it holds.
 }
 
 impl UploadSlot
@@ -563,17 +697,23 @@ impl UploadSlot
     // Bytes of the style and of the indirect arguments of one block.
     const StyleBytes = 16_u64
 
+    // Bytes of the bounds of one block.
+    const BoundsBytes = 48_u64
+
     // Offset of the block styles.
     mtd const stylesOffset()->u64 => cast(u64, .capacity) * BlockBytes
 
-    // Offset of the indirect arguments, aligned for a storage descriptor after the styles.
-    mtd const argsOffset()->u64 => .stylesOffset() + ((cast(u64, .capacity) * StyleBytes + 255) & ~255_u64)
+    // Offset of the block bounds, aligned for a storage descriptor after the styles.
+    mtd const boundsOffset()->u64 => .stylesOffset() + alignStorage(cast(u64, .capacity) * StyleBytes)
+
+    // Offset of the indirect arguments, aligned after the bounds.
+    mtd const argsOffset()->u64 => .boundsOffset() + alignStorage(cast(u64, .capacity) * BoundsBytes)
 
     // Makes room for `blocks` blocks of records and `args` indirect arguments; the GPU has
     // finished with the slot.
     mtd reserve(device: IDevice, blocks, args: u32) fail
     {
-        if blocks <= .capacity and args <= .argCount
+        if .buffer.isValid() and blocks <= .capacity and args <= .argCount
         {
             return
         }
@@ -584,9 +724,9 @@ impl UploadSlot
             return result + result / 2
         }
 
-        let capacity = blocks > .capacity ? grow(blocks) : .capacity
-        let argCount = args > .argCount ? grow(args) : .argCount
-        .release(device)
+        let capacity = blocks > .capacity or not .capacity ? grow(blocks) : .capacity
+        let argCount = args > .argCount or not .argCount ? grow(args) : .argCount
+        .releaseUpload(device)
         .capacity = capacity
         .argCount = argCount
         let size = .argsOffset() + cast(u64, .argCount) * StyleBytes
@@ -594,6 +734,23 @@ impl UploadSlot
         .data    = try device.mapBuffer(.buffer)
         .records = try device.createBufferDescriptor(.buffer, 0, .stylesOffset())
         .styles  = try device.createBufferDescriptor(.buffer, .stylesOffset(), cast(u64, .capacity) * StyleBytes)
+        .bounds  = try device.createBufferDescriptor(.buffer, .boundsOffset(), cast(u64, .capacity) * BoundsBytes)
+    }
+
+    // Makes room for `args` indirect arguments written by the culling pass; the GPU has finished
+    // with the slot.
+    mtd reserveCulled(device: IDevice, args: u32) fail
+    {
+        if args <= .culledCount
+        {
+            return
+        }
+
+        .releaseCulled(device)
+        .culledCount = Math.max(args, 16)
+        .culledCount += .culledCount / 2
+        .culled      = try device.createBuffer(BufferDesc{size: cast(u64, .culledCount) * StyleBytes, usage: .Storage | .Indirect}, [])
+        .culledTable = try device.createBufferDescriptor(.culled, 0, cast(u64, .culledCount) * StyleBytes)
     }
 
     // Makes the writes for `blocks` blocks of records and `args` indirect arguments visible to
@@ -604,12 +761,22 @@ impl UploadSlot
         {
             try device.flushBuffer(.buffer, 0, cast(u64, blocks) * BlockBytes)
             try device.flushBuffer(.buffer, .stylesOffset(), cast(u64, blocks) * StyleBytes)
+            try device.flushBuffer(.buffer, .boundsOffset(), cast(u64, blocks) * BoundsBytes)
         }
 
-        try device.flushBuffer(.buffer, .argsOffset(), cast(u64, args) * StyleBytes)
+        if args
+        {
+            try device.flushBuffer(.buffer, .argsOffset(), cast(u64, args) * StyleBytes)
+        }
     }
 
     mtd release(device: IDevice)
+    {
+        .releaseUpload(device)
+        .releaseCulled(device)
+    }
+
+    mtd releaseUpload(device: IDevice)
     {
         if not .buffer.isValid()
         {
@@ -618,8 +785,25 @@ impl UploadSlot
 
         device.destroyDescriptor(.records)
         device.destroyDescriptor(.styles)
+        device.destroyDescriptor(.bounds)
         device.destroyBuffer(.buffer)
-        deref me = {}
+        .buffer   = {}
+        .data     = []
+        .capacity = 0
+        .argCount = 0
+    }
+
+    mtd releaseCulled(device: IDevice)
+    {
+        if not .culled.isValid()
+        {
+            return
+        }
+
+        device.destroyDescriptor(.culledTable)
+        device.destroyBuffer(.culled)
+        .culled      = {}
+        .culledCount = 0
     }
 }
 
@@ -652,6 +836,7 @@ private impl Overlay
         }
 
         .removed.clear()
+        .cull = .culling
         return .budget
     }
 
@@ -671,7 +856,8 @@ private impl Overlay
         }
     }
 
-    const Prelude = #include("shaders/debug.glsl")
+    const Prelude    = #include("shaders/debug.glsl")
+    const CullShader = #include("shaders/cull.comp")
 
     // Vertex and fragment shaders of each kind of record.
     const VertexShaders:   [KindCount] string = [#include("shaders/lines.vert"), #include("shaders/points.vert"), #include("shaders/rects.vert"), #include("shaders/glyphs.vert"), #include("shaders/wire.vert"), #include("shaders/solid.vert")]
@@ -689,6 +875,11 @@ private impl Overlay
         }
 
         try .font.create(device)
+        .cullable = features.compute
+        if .cullable
+        {
+            .culler.pipeline = try device.createComputePipeline({shaders: {glslCompute: CullShader}, pushConstantBytes: cast(u32, #sizeof(CullPush))})
+        }
 
         for kind in KindCount
         {
@@ -893,6 +1084,7 @@ struct ShapeRange
     edgeCount:   u32
     firstVertex: u32
     vertexCount: u32     // Corners of its faces, three a triangle.
+    radius:      f32     // Farthest point from its origin.
 }
 
 // The edges and faces of every shape, gathered for the device.
@@ -910,29 +1102,37 @@ impl ShapePacking
     // Appends the edges and faces of `geometry`, as the next shape.
     mtd add(geometry: *const ShapeGeometry)
     {
-        .ranges.add(ShapeRange{firstEdge: cast(u32, .edges.count / 2),
-                               edgeCount: cast(u32, geometry.edges.count / 2),
-                               firstVertex: cast(u32, .vertices.count),
-                               vertexCount: cast(u32, geometry.triangles.count)})
+        var radius: f32 = 0
         for point in geometry.edges
         {
             .edges.add(Vector4{point.x, point.y, point.z, 1})
+            radius = Math.max(radius, point.length())
         }
 
         for point in geometry.triangles
         {
             .vertices.add(Vector4{point.x, point.y, point.z, 1})
+            radius = Math.max(radius, point.length())
         }
+
+        .ranges.add(ShapeRange{firstEdge: cast(u32, (.edges.count - geometry.edges.count) / 2),
+                               edgeCount: cast(u32, geometry.edges.count / 2),
+                               firstVertex: cast(u32, .vertices.count - geometry.triangles.count),
+                               vertexCount: cast(u32, geometry.triangles.count),
+                               radius: radius})
     }
 }
 
-// The shapes on the device: their edges, then their faces, in one storage buffer.
+// The shapes on the device: their edges, their faces, then where each shape lies in them, in one
+// storage buffer. Each range is two `uvec4`: its first edge, edges, first vertex and vertices;
+// then its radius.
 #[Swag.NoDoc]
 struct ShapeBuffer
 {
     buffer:   BufferHandle
     edges:    Descriptor             // The ends of the edges, as storage.
     vertices: Descriptor             // The corners of the faces, as storage.
+    table:    Descriptor             // The ranges, as storage.
     ranges:   Array!{ShapeRange}     // By shape.
     sequence: u32                    // Change of the registered shapes it holds.
     frame:    u64                    // Frame it was replaced in.
@@ -946,8 +1146,10 @@ impl ShapeBuffer
         let edgeBytes   = cast(u64, Math.max(packing.edges.count, 1)) * #sizeof(Vector4)
         let vertexStart = (edgeBytes + 255) & ~255_u64
         let vertexBytes = cast(u64, Math.max(packing.vertices.count, 1)) * #sizeof(Vector4)
+        let tableStart  = alignStorage(vertexStart + vertexBytes)
+        let tableBytes  = cast(u64, Math.max(packing.ranges.count, 1)) * 32
         var bytes: Array!{u8}
-        bytes.resize(vertexStart + vertexBytes)
+        bytes.resize(tableStart + tableBytes)
         let target = unwrap bytes.buffer
         if packing.edges.count
         {
@@ -959,12 +1161,19 @@ impl ShapeBuffer
             Memory.copy(target + vertexStart, unwrap packing.vertices.buffer, cast(u64, packing.vertices.count) * #sizeof(Vector4))
         }
 
+        for range, i in packing.ranges
+        {
+            let entry: [8] u32 = [range.firstEdge, range.edgeCount, range.firstVertex, range.vertexCount, cast #bit (u32, range.radius), 0, 0, 0]
+            Memory.copy(target + tableStart + i * 32, ref entry[0], 32)
+        }
+
         var result: ShapeBuffer
         result.sequence = packing.sequence
         result.ranges   = #move packing.ranges
         result.buffer   = try device.createBuffer(BufferDesc{size: bytes.count, usage: .Storage}, bytes.toSlice())
         result.edges    = try device.createBufferDescriptor(result.buffer, 0, edgeBytes)
         result.vertices = try device.createBufferDescriptor(result.buffer, vertexStart, vertexBytes)
+        result.table    = try device.createBufferDescriptor(result.buffer, tableStart, tableBytes)
         return result
     }
 
@@ -977,6 +1186,7 @@ impl ShapeBuffer
 
         device.destroyDescriptor(.edges)
         device.destroyDescriptor(.vertices)
+        device.destroyDescriptor(.table)
         device.destroyBuffer(.buffer)
         deref me = {}
     }

@@ -184,7 +184,7 @@ using Core, Core.Math
 }
 
 // Eight writers fill a batch of four million lines, which uploads once: the frames after the
-// first write only its indirect arguments.
+// first upload nothing, the culling pass writing the indirect arguments.
 #[Swag.TestTag("stress")]
 #test
 {
@@ -256,5 +256,5 @@ using Core, Core.Math
     Console.printf("debug draw batch of % lines: % ms to write and add with % writers, % ms for the frame that uploads it, % ms for the next, % bytes written\n", Jobs * Lines, added, Jobs, uploaded, next, stats.bytes)
     Swag.require(stats.lines == Jobs * Lines and
                  stats.batches == 1 and
-                 stats.bytes == cast(u64, stats.blocks) * 16)
+                 stats.bytes == 0)
 }

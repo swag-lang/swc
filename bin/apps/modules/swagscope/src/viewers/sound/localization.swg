@@ -24,6 +24,8 @@ struct Texts
     ui_Go:                 string = "Go"                             // Primary action accepting a valid time.
     ui_TimeHelp:           string = "Enter mm:ss or hh:mm:ss, or +30 / -10 seconds."
     ui_TimeError:          string = "Enter a time within this recording: mm:ss, hh:mm:ss, or a signed number of seconds."
+    cmd_GoToSampleFrame:   string = "Go to Sample Frame…"
+    ui_SampleFrameHelp:    string = "Enter a decoded sample frame from 0 to % at % Hz. Each frame contains one sample per channel."
     cmd_Faster:            string = "Play Faster"                      // Lens command moving playback one rate up; the pitch rises with it.
     cmd_Slower:            string = "Play Slower"                      // Lens command moving playback one rate down.
     cmd_LoopStart:         string = "Start Loop Here"                  // Lens command marking where the looped passage starts.

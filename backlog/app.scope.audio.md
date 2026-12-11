@@ -34,14 +34,17 @@ the professional listening and inspection surface; decoder and output-engine wor
 
 - Evidence: **Inspect Waveform Range** accepts start and end source times, reports the visible
   bounds and span, and applies the same window to the combined or separate stereo envelopes.
-  The window stays fixed during playback and uses the existing 4,096-column cache. A linked scene
-  takes over the axis while linked. The time jump accepts source time and has no sample-frame address.
+  The window stays fixed during playback and uses the existing 4,096-column cache. **Go to Sample
+  Frame** seeks by the zero-based decoded sample frame on a local voice and shows the current
+  frame when reopened. Scope and Audacity locate sample frame 480123 at 48 kHz on the published
+  *Voices Around a Fire*. A linked scene uses its shared time axis.
+  [Published WAV](https://raw.githubusercontent.com/mdn/shared-assets/9c53b4017b49dc4fdadba1cdd764943ede9ce4a9/audio/voices-around-a-fire.wav)
   With the published recording [Vibe Ace](https://raw.githubusercontent.com/librosa/data/6bdf74f2f0e5b1d3de450e52fe2a0b53e3d34a77/audio/Kevin_MacLeod_-_Vibe_Ace.hq.ogg),
   Scope and Audacity can both expand 10.000–12.000 seconds and show the transient near 11.6 seconds.
   Scope uses about 133 cached peak bins for that interval. Audacity can zoom further to the
   surrounding samples.
 - Next: build multiresolution min/max/RMS waveform tiles with a bounded cache and visible-range
-  prioritization. Extend the time jump with sample and frame addresses.
+  prioritization, then present individual samples when zoom and decoder coverage allow it.
 - Done when: zoom reaches individual samples where the decoder permits, pan and overview stay
   synchronized, sample and frame jumps work, detail refines asynchronously, and memory is
   independent of recording duration.

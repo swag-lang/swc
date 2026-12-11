@@ -290,6 +290,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     let first = unwrap ScenePlayer.from(scene.views[0].document).sound
     let other = unwrap ScenePlayer.from(scene.views[1].document).sound
     workspace.setSceneLink(MediaCommands.Linked, true)
+    Swag.require(not first.canGoToSampleFrame() and not first.goToSampleFrame(0))
     first.timeline.setValueWithoutGesture(0.25)
     first.timeline.sigEndChange.call(first.timeline)
     Swag.require(Math.abs(other.playbackPosition() - 0.25) < 0.02)
@@ -309,6 +310,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     first.optionsButton.sigPressed.call(first.optionsButton)
     Swag.require(scene.views[0].document!.playMode == .Repeat)
     workspace.closeView(1)
+    Swag.require(first.canGoToSampleFrame())
     Swag.require(not first.compactTransport and first.playModeButton.isLocallyVisible())
     Swag.require(first.timeline.position.bottom() <= first.playButton.position.y)
 }

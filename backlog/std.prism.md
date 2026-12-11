@@ -495,8 +495,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   (`decode/basisu/uastc.bc7.swg`, a port of the reference transcoder): each of the 19 modes becomes
   the BC7 mode that keeps its weights, with p-bits picked per endpoint. Random blocks of every mode
   decode within 42 to 55 dB of the UASTC texels and the FlightHelmet normal crop within 53 dB; a
-  2048x2048 texture of random blocks takes about 54 ms (77 Mtexel/s, one thread), against 28 ms to
-  decode it to RGBA8. The ETC1S global codebooks are decoded again for each
+  2048x2048 texture of random blocks takes about 16 ms (260 Mtexel/s, one thread), against 17 ms
+  to decode it to RGBA8, with table-driven p-bit searches, indices packed as one word, and the
+  fused rounding of the release build reproduced exactly so every configuration writes the same
+  blocks. The ETC1S global codebooks are decoded again for each
   image read; cache them per file when mip streaming needs it. `Prism.Draco` (`src/codec/draco/`)
   is a native port of Draco 2.2 mesh decoding: sequential and Edgebreaker connectivity
   (standard and valence traversals, attribute seams), rANS and tagged/raw symbol coding, and

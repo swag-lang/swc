@@ -223,6 +223,35 @@ func isValidBlock(block: [*] const u8)->bool
     }
 }
 
+// Base-3 digits of each packed trit value and base-5 digits of each packed quint value, three
+// bits per digit, the first digit lowest.
+const TritDigits:  [256] u16 = #run
+{
+    return packedDigits(3, 5)
+}
+
+const QuintDigits: [256] u16 = #run
+{
+    return packedDigits(5, 3)
+}
+
+// Returns the first `count` digits in base `radix` of every byte, three bits per digit.
+func packedDigits(radix, count: u32)->[256] u16
+{
+    var result: [256] u16
+    for value in 256
+    {
+        var digits = cast(u32, value)
+        for i in count
+        {
+            result[value] |= cast(u16, (digits % radix) << (i * 3))
+            digits /= radix
+        }
+    }
+
+    return result
+}
+
 // The fields of one block, with its endpoints unquantized to 8 bits.
 struct Unpacked
 {
@@ -232,12 +261,45 @@ struct Unpacked
     color:         u32             // RGBA8 color of a solid block.
     endpoints:     [24] u8         // Low and high value of each component, component by component, subset by subset.
     weights:       [32] u8         // One weight per texel, two interleaved planes in a dual-plane mode.
+    packedWeights: [2] u64         // The same weights at the mode's precision each, the first one lowest.
     subsetOf:      [*] const u8    // Subset of each texel.
 }
 
 // Unpacks a block checked with [[isValidBlock]].
 #[Swag.Safety(.Overflow | .BoundCheck, false)]
 func unpack(block: [*] const u8)->Unpacked
+{
+    var result: #returntype = unpackPacked(block)
+    if result.mode == SolidMode
+    {
+        return result
+    }
+
+    let weightBits = cast(u32, ModeWeightBits[result.mode])
+    let count      = result.planeSelector < 4 ? 32_u32 : 16_u32
+    let mask       = (1_u64 << weightBits) - 1
+    let packed     = result.packedWeights
+    if count * weightBits <= 64
+    {
+        for i in count
+        {
+            result.weights[i] = cast(u8, (packed[0] >> (i * weightBits)) & mask)
+        }
+    }
+    else
+    {
+        for i in count
+        {
+            result.weights[i] = cast(u8, bitsAt(packed[0], packed[1], i * weightBits, weightBits))
+        }
+    }
+
+    return result
+}
+
+// Unpacks a block checked with [[isValidBlock]], leaving its weights only in `packedWeights`.
+#[Swag.Safety(.Overflow | .BoundCheck, false)]
+func unpackPacked(block: [*] const u8)->Unpacked
 {
     var result = Unpacked{subsetOf: ZeroPattern.buffer}
     let low  = deref cast(*const u64, block)
@@ -286,108 +348,102 @@ func unpack(block: [*] const u8)->Unpacked
         planes               = 2
     }
 
-    // Endpoints in bounded integer sequence encoding: packed trits or quints first, then the plain bits.
+    // Endpoints in bounded integer sequence encoding: packed trits or quints first, then the plain
+    // bits. The digits of every packed bundle are gathered first, three bits per value.
     let components = cast(u32, ModeComponents[mode])
     let valueCount = components * 2 * subsets
     let plainBits  = cast(u32, ModeEndpointBits[mode])
     let radix      = cast(u32, ModeEndpointRadix[mode])
-    var packed: [8] u32
-    var packedCount, bundleSize: u32
+    var digits     = 0_u64
     if radix
     {
-        bundleSize  = radix == 3 ? 5 : 3
-        packedCount = (valueCount + bundleSize - 1) / bundleSize
-        for i in packedCount
+        let bundleSize = radix == 3 ? 5_u32 : 3_u32
+        let table      = radix == 3 ? cast([*] const u16, TritDigits.buffer) : cast([*] const u16, QuintDigits.buffer)
+        var first      = 0_u32
+        while first < valueCount
         {
-            var width = radix == 3 ? 8_u32 : 7_u32
-            if i == packedCount - 1
+            var width     = radix == 3 ? 8_u32 : 7_u32
+            let remaining = valueCount - first
+            if radix == 3
             {
-                let remaining = valueCount - i * bundleSize
-                if radix == 3
+                switch remaining
                 {
-                    switch remaining
-                    {
-                    case 1: width = 2
-                    case 2: width = 4
-                    case 3: width = 5
-                    case 4: width = 7
-                    }
+                case 1: width = 2
+                case 2: width = 4
+                case 3: width = 5
+                case 4: width = 7
                 }
-                else
+            }
+            else
+            {
+                switch remaining
                 {
-                    switch remaining
-                    {
-                    case 1: width = 3
-                    case 2: width = 5
-                    }
+                case 1: width = 3
+                case 2: width = 5
                 }
             }
 
-            packed[i] = cast(u32, bitsAt(low, high, bit, width))
-            bit       += width
+            digits |= cast(u64, table[bitsAt(low, high, bit, width)]) << (first * 3)
+            bit    += width
+            first  += bundleSize
         }
     }
 
+    // The plain bits of every value fit in 64 bits.
     let unquantized = cast([*] const u8, EndpointValues.buffer) + ModeEndpointTable[mode]
-    var digits      = 0_u32
-    var remaining   = 0_u32
-    var nextPacked  = 0_u32
+    let plain       = bitsAt(low, high, bit, valueCount * plainBits)
+    let plainMask   = (1_u64 << plainBits) - 1
+    bit += valueCount * plainBits
     for i in valueCount
     {
-        var value = cast(u32, bitsAt(low, high, bit, plainBits))
-        bit += plainBits
-        if radix
-        {
-            if not remaining
-            {
-                digits     = packed[nextPacked]
-                nextPacked += 1
-                remaining  = bundleSize
-            }
-
-            value     |= (digits % radix) << plainBits
-            digits    /= radix
-            remaining -= 1
-        }
-
+        let value = ((plain >> (i * plainBits)) & plainMask) | (((digits >> (i * 3)) & 7) << plainBits)
         result.endpoints[i] = unquantized[value]
     }
 
-    // Subset of each texel and the anchors whose weights drop their top bit.
-    var anchors: [3] u32
-    let isPartitioned = subsets > 1
+    // Subset of each texel, and the anchor texels whose weights drop their top bit.
+    var anchors = 1_u32
     if subsets == 3
     {
+        let table = Anchors3.buffer + pattern * 3
         result.subsetOf = cast([*] const u8, Patterns3.buffer) + pattern * 16
-        for s in 3
-        {
-            anchors[s] = Anchors3[pattern * 3 + s]
-        }
+        anchors         = (1_u32 << table[0]) | (1_u32 << table[1]) | (1_u32 << table[2])
     }
     else if subsets == 2
     {
-        let table = mode == 7 ? cast([*] const u8, Anchors2Mode7.buffer) : cast([*] const u8, Anchors2.buffer)
+        let table = (mode == 7 ? cast([*] const u8, Anchors2Mode7.buffer) : cast([*] const u8, Anchors2.buffer)) + pattern * 2
         result.subsetOf = (mode == 7 ? cast([*] const u8, Patterns2Mode7.buffer) : cast([*] const u8, Patterns2.buffer)) + pattern * 16
-        anchors[0]      = table[pattern * 2]
-        anchors[1]      = table[pattern * 2 + 1]
+        anchors         = (1_u32 << table[0]) | (1_u32 << table[1])
     }
-
-    // Weights, one per texel and plane, interleaved by plane.
-    let weightBits = cast(u32, ModeWeightBits[mode])
-    for i in 16 * planes
+    else if planes == 2
     {
-        let texel    = i / planes
-        var isAnchor = texel == 0
-        if isPartitioned
-        {
-            isAnchor = texel == anchors[0] or texel == anchors[1] or (subsets == 3 and texel == anchors[2])
-        }
-
-        let width = isAnchor ? weightBits - 1 : weightBits
-        result.weights[i] = cast(u8, bitsAt(low, high, bit, width))
-        bit               += width
+        // Both weights of the first texel.
+        anchors = 3
     }
 
+    // Weights, one per texel and plane, interleaved by plane. Only the weights of mode 18 need
+    // more than 64 bits, with its single anchor at the start.
+    let weightBits = cast(u32, ModeWeightBits[mode])
+    let storedBits = 16 * planes * weightBits - Swag.countOnes(anchors)
+    if storedBits > 64
+    {
+        let first = bitsAt(low, high, bit, 64)
+        let below = (1_u64 << (weightBits - 1)) - 1
+        result.packedWeights[0] = (first & below) | ((first & ~below) << 1)
+        result.packedWeights[1] = bitsAt(low, high, bit + 63, storedBits - 63)
+        return result
+    }
+
+    // An anchor weight is stored without its top bit, which is zero.
+    var weights = bitsAt(low, high, bit, storedBits)
+    while anchors
+    {
+        let top   = Swag.trailingZeros(anchors) * weightBits + weightBits - 1
+        let below = (1_u64 << top) - 1
+        weights = (weights & below) | ((weights & ~below) << 1)
+        anchors &= anchors - 1
+    }
+
+    result.packedWeights[0] = weights
     return result
 }
 

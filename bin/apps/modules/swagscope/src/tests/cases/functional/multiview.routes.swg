@@ -148,14 +148,19 @@ using Core, Gui, Audio
     host.surface.surfaceToScreen(ref right)
     host.surface.surfaceToScreen(ref empty)
     Swag.require(host.dragFilesOver(left, [path]) == .Copy and workspace.dropView == 0)
+    let highlight = unwrap workspace.dropHighlight
+    Swag.require(highlight.isLocallyVisible() and highlight.position == workspace.dropRect(scene, 0))
     Swag.require(host.dragFilesOver(right, [path]) == .Copy and workspace.dropView == 1)
+    Swag.require(highlight.position == workspace.dropRect(scene, 1))
     Swag.require(workspace.activeDocument() == original)
     Swag.require(host.dragFilesOver(empty, [path]) == .Copy and workspace.dropView == 3)
+    Swag.require(highlight.position == workspace.gridCellRect(scene, 3))
     Swag.require(workspace.activeDocument() == original and scene.views.count == 3)
     Swag.require(scene.views[1].path == second)
     Swag.require(host.dragFilesOver(right, [path]) == .Copy and workspace.dropView == 1)
     host.cancelDrag()
     Swag.require(workspace.dropView == Swag.U64.Max and scene.views[1].path == second)
+    Swag.require(not highlight.isLocallyVisible())
 
     Swag.require(host.dropFiles(right, [path]) == .Copy)
     openViews(ref host, workspace)
@@ -193,6 +198,39 @@ using Core, Gui, Audio
     Swag.require(workspace.scenes.count == 3)
     host.click(close)
     Swag.require(workspace.scenes.count == 2)
+}
+
+// An Explorer drag leaves its own listing alone and highlights the accepting peer cell.
+#test
+{
+    let folder = Testing.tempFilePath("scope-internal-drop-", "")
+    expect Directory.create(folder)
+    defer discard catch Directory.delete(folder, recurse: true)
+    let file = Path.combine(folder, "dragged.txt")
+    discard expect File.writeAllText(file, "The file dragged from Explorer.")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    workspace.openScene([folder, scopeTestDataPath("comprehensive.txt")], .SideBySide)
+    openViews(ref host, workspace)
+    let scene    = unwrap workspace.scene()
+    let source   = unwrap scene.views[0].document
+    let explorer = unwrap source.explorer
+    completeExplorer(ref host, explorer)
+    workspace.selectView(0)
+    explorer.draggingFile = true
+
+    var own = explorer.surfaceRect().center()
+    var peer = workspace.localToSurface(workspace.viewRect(scene, 1).center())
+    host.surface.surfaceToScreen(ref own)
+    host.surface.surfaceToScreen(ref peer)
+    let highlight = unwrap workspace.dropHighlight
+    Swag.require(host.dragFilesOver(own, [file.toString()]) == .None and not highlight.isLocallyVisible())
+    Swag.require(host.dragFilesOver(peer, [file.toString()]) == .Copy and highlight.isLocallyVisible())
+    Swag.require(highlight.position == workspace.dropRect(scene, 1))
+    host.cancelDrag()
+    Swag.require(not highlight.isLocallyVisible())
 }
 
 // The active cell is marked on itself: an Arc rule along its own top edge, flush with the

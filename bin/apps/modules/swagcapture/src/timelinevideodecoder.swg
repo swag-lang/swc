@@ -69,7 +69,7 @@ impl TimelineVideoDecoder
     {
         Sync.scopedLock(ref .lock)
         .generation += 1
-        .path       = Capture.mediaPathOf(capture.file, .Video)
+        .path       = capture.mediaFile()
         .firstFrame = frame
         .nextFrame  = frame
         .frameCount = capture.frames!.frameCount()
@@ -123,6 +123,18 @@ impl TimelineVideoDecoder
 
         .wake.signal()
         .released.wait()
+    }
+
+    mtd forgetPrivateFrames()
+    {
+        .stop()
+        .releaseReader()
+        Sync.scopedLock(ref .lock)
+        .path.clear()
+        for ref slot in .slots
+        {
+            deref slot = {}
+        }
     }
 
     // Returns whether a picture could not be decoded since the last request.

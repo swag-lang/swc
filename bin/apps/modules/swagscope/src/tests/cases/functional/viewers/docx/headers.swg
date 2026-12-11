@@ -1,7 +1,7 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Core, Viewers
+using Core, Gui, Viewers
 
 // Header and footer paragraphs preserve text order while escaping markup and retaining line breaks.
 #test
@@ -44,6 +44,54 @@ using Core, Viewers
     Swag.require(header.html == "<p>{{SWAGSCOPE_PAGE}}</p>" and not header.limited)
 }
 
+// Margin-relative tab positions use the page content box, even in a narrower view.
+#test
+{
+    let footer = expect Docx.HeaderFooterReader.parse("""<w:ftr><w:p><w:pPr><w:ind w:left="360" w:right="720"/></w:pPr><w:r><w:ptab w:alignment="center" w:relativeTo="margin" w:leader="none"/><w:t>Centered footer</w:t><w:ptab w:alignment="right" w:relativeTo="margin" w:leader="none"/><w:t>Page marker</w:t></w:r></w:p></w:ftr>""")
+    Swag.require(not footer.limited)
+    let html = Format.toString("""<html><body style="margin:0"><div style="padding-left:32px;padding-right:64px"><div style="display:flex;justify-content:space-between"><span>Left edge</span><span>Right edge</span></div><footer>%</footer></div></body></html>""", footer.html)
+    var host: Testing.HeadlessHost
+    host.setup(720, 360)
+    let view = HtmlView.createText(ref host.root, html)
+
+    func findBounds(view: *HtmlView, text: string)->Math.Rectangle
+    {
+        Swag.require(view.findText(text), text)
+        var result: #returntype
+        Swag.require(view.searchMatchRect(ref result), text)
+        return result
+    }
+
+    var previousMarginWidth: f32
+    for width in [720.0_f32, 420.0_f32]
+    {
+        view.resize(width, 360)
+        view.applyLayout()
+        let leftEdge    = findBounds(view, "Left edge")
+        let rightEdge   = findBounds(view, "Right edge")
+        let center      = findBounds(view, "Centered footer")
+        let page        = findBounds(view, "Page marker")
+        let midpoint    = (leftEdge.x + rightEdge.right()) * 0.5
+        let marginWidth = rightEdge.right() - leftEdge.x
+        if previousMarginWidth > 0
+        {
+            Swag.require(previousMarginWidth - marginWidth > 100)
+        }
+
+        Swag.require(Math.abs(center.horzCenter() - midpoint) < 1)
+        Swag.require(Math.abs(page.right() - rightEdge.right()) < 1)
+        Swag.require(Math.abs(page.y - center.y) < 1)
+        previousMarginWidth = marginWidth
+    }
+}
+
+// Unsupported position references and page-number formats keep readable cached content.
+#test
+{
+    let footer = expect Docx.HeaderFooterReader.parse("""<w:ftr><w:p><w:r><w:t>Title</w:t><w:ptab w:alignment="center" w:relativeTo="indent" w:leader="none"/></w:r><w:fldSimple w:instr=" PAGE \\* roman "><w:r><w:t>iv</w:t></w:r></w:fldSimple></w:p></w:ftr>""")
+    Swag.require(footer.html == "<p>Title&emsp;iv</p>" and footer.limited, footer.html)
+}
+
 // The package relationship IDs connect section references to their bounded header/footer parts.
 #test
 {
@@ -69,7 +117,7 @@ using Core, Viewers
     entries[2].plain.add("""<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Section heading </w:t></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>99</w:t></w:r></w:fldSimple><w:r><w:t> of </w:t></w:r><w:fldSimple w:instr="NUMPAGES"><w:r><w:t>99</w:t></w:r></w:fldSimple></w:p></w:hdr>""")
     entries[2].packed = entries[2].plain
     entries[3].name   = "word/footer1.xml"
-    entries[3].plain.add("""<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Classified</w:t></w:r></w:p></w:ftr>""")
+    entries[3].plain.add("""<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:ptab w:alignment="center" w:relativeTo="margin" w:leader="none"/><w:t>Classified</w:t><w:ptab w:alignment="right" w:relativeTo="margin" w:leader="none"/><w:fldChar w:fldCharType="begin"/><w:instrText> PAGE   \\* Arabic   \\* MERGEFORMAT </w:instrText><w:fldChar w:fldCharType="separate"/><w:t>99</w:t><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>""")
     entries[3].packed = entries[3].plain
     let path = Gui.Testing.tempFilePath("scope-word-page-headers-", ".docx")
     defer discard catch File.delete(path)
@@ -78,10 +126,10 @@ using Core, Viewers
     let html         = document.html
     let firstHeader  = Utf8.indexOf(html, "<header><p>Section heading 1 of 2</p></header>")
     let firstBody    = Utf8.indexOf(html, "First page")
-    let firstFooter  = Utf8.indexOf(html, "<footer><p>Classified</p></footer>")
+    let firstFooter  = Utf8.indexOf(html, "<span style=\"text-align:center;\">Classified</span><span style=\"text-align:right;\">1</span></p></footer>")
     let secondHeader = Utf8.indexOf(html[firstFooter to], "<header><p>Section heading 2 of 2</p></header>")
     let secondBody   = Utf8.indexOf(html, "Second page")
-    let secondFooter = Utf8.indexOf(html[secondBody to], "<footer><p>Classified</p></footer>")
+    let secondFooter = Utf8.indexOf(html[secondBody to], "<span style=\"text-align:center;\">Classified</span><span style=\"text-align:right;\">2</span></p></footer>")
     Swag.require(firstHeader < firstBody and firstBody < firstFooter, html)
     Swag.require(secondHeader != Swag.U64.Max and secondHeader + firstFooter < secondBody, html)
     Swag.require(secondFooter != Swag.U64.Max, html)
@@ -107,7 +155,7 @@ using Core, Viewers
         let text     = texts[index]
         if isFooter
         {
-            entries[index + 2].plain.add(Format.toString("<w:ftr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:p><w:r><w:t>%</w:t></w:r><w:fldSimple w:instr=\"PAGE\"><w:r><w:t>99</w:t></w:r></w:fldSimple></w:p></w:ftr>", text))
+            entries[index + 2].plain.add(Format.toString("""<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:ptab w:alignment="center" w:relativeTo="margin" w:leader="none"/><w:t>%</w:t><w:ptab w:alignment="right" w:relativeTo="margin" w:leader="none"/></w:r><w:fldSimple w:instr="PAGE"><w:r><w:t>99</w:t></w:r></w:fldSimple></w:p></w:ftr>""", text))
         }
         else
         {
@@ -122,13 +170,13 @@ using Core, Viewers
     discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
     let document = expect Docx.Document.load(path)
     Swag.require(Utf8.contains(document.html, "<header><p>First header</p></header>") and
-                 Utf8.contains(document.html, "<footer><p>First page 1</p></footer>"),
+                 Utf8.contains(document.html, "<span style=\"text-align:center;\">First page </span><span style=\"text-align:right;\">1</span></p></footer>"),
                  document.html)
     Swag.require(Utf8.contains(document.html, "<header><p>Even header</p></header>") and
-                 Utf8.contains(document.html, "<footer><p>Even page 2</p></footer>"),
+                 Utf8.contains(document.html, "<span style=\"text-align:center;\">Even page </span><span style=\"text-align:right;\">2</span></p></footer>"),
                  document.html)
     Swag.require(Utf8.contains(document.html, "<header><p>Next section header</p></header>") and
-                 Utf8.contains(document.html, "<footer><p>Next section page 9</p></footer>"),
+                 Utf8.contains(document.html, "<span style=\"text-align:center;\">Next section page </span><span style=\"text-align:right;\">9</span></p></footer>"),
                  document.html)
     Swag.require(not document.pageElementsSimplified)
 }

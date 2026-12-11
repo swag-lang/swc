@@ -22,6 +22,7 @@ struct Texts
     cmd_Speed:                 string = "Speed…"                                                  // Lens command opening the speeds on their chip.
     cmd_LoadSubtitles:         string = "Load Subtitles…"
     cmd_GoToTime:              string = "Go to Time…"
+    cmd_GoToFrame:             string = "Go to Frame…"
     ui_TipTime:                string = "Go to Time… (Ctrl G)"
     cmd_CopyFrame:             string = "Copy Frame"
     cmd_SaveFrame:             string = "Save Frame…"
@@ -34,6 +35,7 @@ struct Texts
     ui_Go:                     string = "Go"
     ui_TimeHelp:               string = "Enter mm:ss or hh:mm:ss, or +30 / -10 seconds."
     ui_TimeError:              string = "Enter a time within this video: mm:ss, hh:mm:ss, or a signed number of seconds."
+    ui_FrameRange:             string = "Enter a frame number from 1 to % in presentation order."
     ui_SubtitleLoadFailed:     string = "The subtitle file could not be loaded."
     ui_FrameCopyFailed:        string = "The picture could not be copied."
     ui_FrameSaveFailed:        string = "The frame could not be saved."

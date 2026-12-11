@@ -1,7 +1,7 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Core
+using Core, Pixel
 
 // A local linked sheet keeps its own media condition when the view changes size. A nested
 // @media rule needs both conditions, even when the same sheet is linked with different media.
@@ -72,4 +72,68 @@ a.copiable-link { visibility: hidden }
     let after = view.layout.constBox(view.boxOfNode(view.elementById("after")))
     Swag.require(not view.layout.styleOfNode(copy).visible)
     Swag.require(after.content.width == 72)
+}
+
+// Generated text uses CSS escape and newline rules, even for private-use and invalid scalars.
+#test
+{
+    let cases: [7] { source: string, expected: string } = [
+        {"'\\f104\\f105'",                  "\uF104\uF105"},
+        {"\"\\000041B\\42\r\nC\\1F642\"",   "ABBC\U0001F642"},
+        {"\"A\\\r\nB\\\nC\\\rD\\\u000CE\"", "ABCDE"},
+        {"\"\\0\\D800\\110000\"",           "\uFFFD\uFFFD\uFFFD"},
+        {"'\\é\\\\' \"&amp;\"",             "é\\&amp;"},
+        {"'End\\",                          "End"},
+        {"''",                              ""}]
+    for sample in cases
+    {
+        let decoded = htmlDecodeCssText(sample.source)
+        Swag.require(decoded.valid and decoded.text == sample.expected)
+    }
+
+    Swag.require(not htmlDecodeCssText("'broken\n'").valid)
+    Swag.require(not htmlDecodeCssText("'broken\r'").valid)
+    Swag.require(not htmlDecodeCssText("'broken\u000C'").valid)
+}
+
+// A quote escaped inside a string cannot expose its semicolon, brace or comment to the parser.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(480, 160)
+    let escaped = HtmlView.createText(ref host.root, """
+<style>
+#label::before { content: "\\45 scaped\\\";}/*text*/! &amp;" !important; color: red }
+#label::before { content: "wrong" }
+#bad::before { content: "bad
+; color: red }
+#after { width: 72px }
+</style>
+<p id="label"></p><p id="bad"></p><div id="after"></div>
+""")
+    let literal = HtmlView.createText(ref host.root, """
+<style>
+#label::before { content: 'Escaped";}/*text*/! &amp;'; color: red }
+#after { width: 72px }
+</style>
+<p id="label"></p><p id="bad"></p><div id="after"></div>
+""")
+    for view in [escaped, literal]
+    {
+        view.resize(480, 160)
+        view.applyLayout()
+        view.rebuild()
+    }
+
+    let label  = escaped.elementById("label")
+    let pseudo = unwrap escaped.resolver.pseudoStyle(label, .Before)
+    Swag.require(escaped.pool.text(pseudo.content) == "Escaped\";}/*text*/! &amp;")
+    Swag.require(escaped.resolver.pseudoStyle(escaped.elementById("bad"), .Before) == null)
+    let actual    = host.render(escaped)
+    let reference = host.render(literal)
+    Swag.require(actual.isValid() and reference.isValid())
+    let actualPixels    = unwrap actual.pixels.buffer
+    let referencePixels = unwrap reference.pixels.buffer
+    Swag.require(actual.pixels.count == reference.pixels.count and
+                 not Swag.memcmp(actualPixels, referencePixels, actual.pixels.count))
 }

@@ -180,6 +180,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   It costs `Slice.parsePartitions` three instructions and two memory operations. Shared
   addresses stay outside the single-use rule, including the context-array base at
   Slice + 0x98 that feeds four copies in `residualCabac`.
+- Evidence: rebuilding the late CABAC context address directly from Slice and its dynamic
+  index removes the common-base store/reload in all six Linux `residualCabac` variants.
+  Aggregate explicit stack operands fall from 119 to 110. Nonpadding code grows by 46
+  bytes and padding shrinks by 45, for one extra byte overall. All 37 native H.264 tests
+  agree with the baseline. An added pointer-value use gives each shared base a fifth use
+  that cannot be folded as an address.
 - Next: attribute `parsePartitions`' new spill choice, and consider shared-base substitution
   only when every use preserves the base and removing the address does not extend pressure.
   Keep the late stage so array promotion/vectorization retain their input shape.
@@ -231,6 +237,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   (`.output/...` or `/tmp/swag-0/dep/...` today). Optional imported bodies never emit diagnostics.
   The JIT keeps calling canonical symbols, and importing a body never replays module setup or
   compile-time side effects.
+- Evidence: scratch ELF and COFF links can consume pinned archive bytes in their original
+  search order. Generated producer and consumer objects resolve the selected symbol and
+  its read-only data after the mirror moves. The COFF control rejects both mixed API/archive
+  generations with preserved sizes and timestamps. Publication and warm caller invalidation
+  still need a production boundary.
 - Next: record a joint publication identity for the API body and its static artifact. The
   current API capture and native mirror have independent freshness stamps. Confirm that the
   linker consumes the artifact whose identity authorized the body, even if a rebuild replaces
@@ -728,9 +739,16 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   never-taken branch control regressed from 39.0 to 46.4 ms with the same code shape. The pass
   already keeps the branch for a provably loop-invariant condition. Whole-struct selects would
   add writes on paths where an original field was only read.
-- Next: use branch bias from compiler.optimization.120 when available, and choose a deterministic
-  unprofiled policy. Preserve the current memory proof and compare a random-phase loop, a
-  predictable clamp, an invariant condition and the same function on different data.
+  A matched Release ELF control replaced the selects with conditional arithmetic in the same
+  two-way unrolled loop. Clustered and shuffled inputs had the same values and a 50% taken
+  fraction at each branch site. Across 11 interleaved pairs on one Xeon Platinum 8573C core,
+  median CPU times for select and branch were 46.8 and 123.1 ms on shuffled input, and 47.0
+  and 30.9 ms on clustered input. Cachegrind modeled 8.44M branch mispredictions on shuffled
+  input and 4.99K on clustered input. The identical-code invariant control took 31.7 ms in
+  both artifacts. The runtime order changes predictability at a fixed taken fraction.
+- Next: use branch predictability from compiler.optimization.120 when available. Evaluate
+  an unprofiled rule where analysis can prove predictability. Preserve the memory proof
+  and compare shuffled and clustered input, a predictable clamp, and an invariant condition.
 - Done when: profitable measured paths use the select, predictable controls keep the branch, and
   no transformation changes which fields are stored.
 - Related: compiler.optimization.120, compiler.optimization.138.
@@ -768,10 +786,17 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   No general scheduling rule was found while looking at it: the gain needs the next pair's head
   hoisted across the previous pair's FMAs within the register budget, which the existing
   list scheduling does not model. The entry stays open on the Next below.
-- Next: give Micro a block scheduling step that starts each divider chain as soon as its inputs
-  allow, within the block's register budget. Check it on bench, bench2 and bench3 before
-  extending it. If it does not pay, delete this entry: the step is then at its divider bound
-  under exact rounding.
+- Evidence: current Linux Release `nbody` has one scalar square-root/divide chain per
+  inner-loop block. A matched two-way unroll with head scheduling takes 5.1% less CPU
+  than that loop, with identical energy and all 280 state bytes. Scheduling accounts
+  for 1.7% against the same unroll. The fully expanded control gains 5.3% over the
+  control with only register renaming, but grows the 267-byte loop to 2,505 bytes. The matched
+  two-way `spectral` control is within timing noise. An overlapping memory range prevents
+  the move in the dependence control.
+- Next: find an independently profitable way to expose two divider chains in one block,
+  then start the next chain as its inputs allow within the register budget. Measure
+  scheduling against the same unroll and preserve the original rounding. If no bounded
+  combination pays, close the investigation at the measured divider bound.
 - Done when: `nbody` gains the measured 3% with bench, bench2 and bench3 controls flat, or the
   entry is deleted as above.
 
@@ -809,6 +834,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: on current Linux Release, `Atod.shortNumber` puts all five padding regions after a
   return or jump. Eight million mixed exponent-form parses still produce the same checksum with
   those bytes replaced by traps. Regions with no preceding barrier can still execute padding.
+- Evidence: a Levenshtein pair-preheader control has three executed padding instructions
+  per row. Replacing them by a jump to the same loop address removes 2.32M instructions
+  and keeps checksum 67441. In 90 interleaved pinned pairs the CPU medians were 19.20 and
+  19.14 ms, with 41 wins for the jump. This did not establish a timing gain.
 - Next: reproduce the back-edge padding in the aoc2019 scan and compare block placement that
   keeps the padding off the executed path. Check other targets for remaining fall-through entries
   to `Atod.shortNumber` before measuring their cost with hardware counters.
@@ -875,9 +904,16 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   block behind the table that the table and the jump are retargeted to) ran 5% to 45% slower
   than the fallback (predictable opcodes, ms: 340/433/520 against 325/331/355): it splits
   around the dispatch and reloads a spilled value at the end of every case.
-- Next: reduce one such loop (`switch code[pc]` in a `while`, 46 cases mixing add, xor, shift
-  and memory operations over N variables) and compare the walk's split placement with the local
-  scan's loop residency, before the walk is given computed jumps again.
+- Evidence: in the current Linux reproducer, only the 46-case loops with 11 and 12 live
+  values fall back. The first rejected computed-jump edge reloads a spill home into `rcx`
+  in each. For the otherwise identical 10-value loop, forcing local allocation raises
+  executed instructions from 85,725 to 110,498 and explicit stack operands from 2 to
+  27,082 per 4,096 iterations. On a 31-case branch tree with 11 live values, local allocation
+  lowers instruction count but increases stack traffic. All allocator pairs agree on their
+  checksum. The computed-jump limit and spill placement need separate controls.
+- Next: trace why the interval walk places the carried `rcx` value at a spill home at
+  the 11-value dispatch. Compare a resident value or an edge reload on the same 46-case
+  loop before extending interval allocation to computed jumps with moves.
 - Done when: the interval walk allocates a function whose computed jump needs edge moves, and
   is no slower than the local allocator on such a loop.
 

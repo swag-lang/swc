@@ -20,20 +20,19 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
   returns exactly to 1x.
 - Related: app.scope.audio.001
 
-### app.scope.video.002 — Exact frame addresses and decode boundaries are not exposed
+### app.scope.video.002 — Frame timing and decode boundaries are not inspectable
 
-- Evidence: Left/Right seek by ten seconds, Ctrl+Left/Right step one frame and pause playback when
-  needed. The clickable time and Ctrl+G accept absolute timestamps or signed seconds through
-  presentation-time seeking. A reader cannot address a presentation frame/index or inspect
-  keyframe versus decoded-frame boundaries.
-  In the [published Big Buck Bunny excerpt](https://raw.githubusercontent.com/mediaelement/mediaelement-files/4d21a042353022326071acb0251ab75cd6bae114/big_buck_bunny.mp4),
-  a paused jump to 13.250 seconds displays FFmpeg's matching frame. FFprobe identifies it as
-  a non-key P-frame and the 319th in presentation order. Scope does not show either fact.
-- Next: add a numeric frame address and expose keyframe/preroll information where the container
-  provides it, preserving source-time interpretation for variable-frame-rate streams.
-- Done when: previous/next frame reaches the exact display order, numeric time and frame jumps
-  validate their interpretation, variable-frame-rate content never invents a constant mapping, and
-  the current PTS/DTS/keyframe state is inspectable.
+- Evidence: the clickable clock accepts source time, Ctrl+Left/Right step through pictures in
+  presentation order, and Go to Frame accepts a one-based picture number when the reader knows
+  the frame count. The transport does not show the current PTS, DTS, picture type or keyframe
+  status. FFprobe identifies frame 319 at 13.250 s as a non-key P-frame in the
+  [published Big Buck Bunny excerpt](https://raw.githubusercontent.com/mediaelement/mediaelement-files/4d21a042353022326071acb0251ab75cd6bae114/big_buck_bunny.mp4).
+- Next: expose the displayed picture's source timestamps, keyframe and preroll information where
+  the container provides them. Expose exact frame addressing for progressively indexed files
+  once their known presentation ranges can be distinguished from estimated positions.
+- Done when: the current PTS/DTS, picture type and keyframe state are inspectable wherever
+  available, preroll is distinguishable from the displayed frame, and any frame addresses
+  offered before complete indexing use verified presentation ranks.
 
 ### app.scope.video.003 — Set and inspect exact video A/B range endpoints
 

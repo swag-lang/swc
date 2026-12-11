@@ -5,6 +5,11 @@ impl Capture
 {
     mtd copyAll() fail
     {
+        if .isPrivate()
+        {
+            return
+        }
+
         Cursor.activateWait()
         if .media == .Video
         {
@@ -24,6 +29,11 @@ impl Capture
     // among them also goes as a bitmap for other applications.
     mtd copy()
     {
+        if .isPrivate()
+        {
+            return
+        }
+
         var payload: CaptureClipboardForms
 
         var imgDone = false
@@ -47,6 +57,11 @@ impl Capture
 
     mtd cut()
     {
+        if .isPrivate()
+        {
+            return
+        }
+
         .copy()
         .pushUndo(.newUndo(.DeleteSelection))
     }

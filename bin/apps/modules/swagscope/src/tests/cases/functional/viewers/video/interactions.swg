@@ -78,6 +78,61 @@ func finishManualSubtitle(view: *Film.Panel)
     Swag.require(host.autoHandled and view.playing)
 }
 
+// Frame addresses read the visible picture, reject invalid ranks and jump without changing playback state.
+#test
+{
+    let file = expect videoPreviewFile("scope-frame-interactions.y4m", 16)
+    defer catch File.delete(file)
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, file, false)
+    let view   = assume cast(*Film.Panel, window.currentView)
+    waitForVideoFrame(view)
+    if view.playing
+    {
+        view.togglePlayback()
+    }
+
+    view.seekSeconds(0.5)
+    waitForVideoFrame(view)
+
+    let dialog = view.createFrameDialog()
+    Swag.require(dialog.text() == "3" and view.frameIndex == 2)
+    for input in ["", "+1", "-1", "0", "17", "2.5", "00:02", "18446744073709551616"]
+    {
+        dialog.setText(input)
+        Swag.require(dialog.edit!.revalidate() == .InvalidVisible)
+        Swag.require(not dialog.validateResult!(dialog, Dialog.BtnOk))
+        Swag.require(view.frameIndex == 2 and view.previousSeek < 0 and not view.playing)
+    }
+
+    dialog.setText(" 16 ")
+    Swag.require(dialog.edit!.revalidate() == .Valid)
+    Swag.require(dialog.validateResult!(dialog, Dialog.BtnOk))
+    waitForVideoFrame(view)
+    Swag.require(view.frameIndex == 15 and view.elapsed == 3.75 and not view.playing)
+    Swag.require(view.previousSeek == 0.5)
+    dialog.surface!.destroy()
+
+    view.undoSeek()
+    waitForVideoFrame(view)
+    Swag.require(view.frameIndex == 2 and view.previousSeek < 0 and not view.playing)
+
+    window.lens.open(">Go to Frame")
+    host.finishAnimations()
+    let command = unwrap window.lens.chosenEntry()
+    Swag.require(command.bindId == "scope.video.goToFrame" and not command.disabled)
+    window.lens.close()
+    host.finishAnimations()
+
+    view.togglePlayback()
+    let playing = view.createFrameDialog()
+    playing.setText("1")
+    Swag.require(playing.validateResult!(playing, Dialog.BtnOk))
+    waitForVideoFrame(view)
+    Swag.require(view.frameIndex == 0 and view.playing)
+    playing.surface!.destroy()
+}
+
 // A subtitle dropped over the picture is attached to the movie; a bad replacement leaves it intact.
 #test
 {

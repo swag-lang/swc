@@ -45,7 +45,7 @@ func makeNamedFontFile(family, style, typographicFamily, typographicStyle: strin
         }
     }
 
-    var bytes      = expect File.readAllBytes(getTestFixturePath("segoe-ui.ttf"))
+    var bytes      = expect File.readAllBytes(getTestFixturePath("segoeui.ttf"))
     let tableCount = cast(u32, bytes[4]) << 8 | bytes[5]
     var foundNames, foundWeight: bool
     for table in tableCount

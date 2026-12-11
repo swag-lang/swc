@@ -4,7 +4,7 @@ using Swag, Core
 
 private func rasterTextLengthFixture()->Image
 {
-    let fontPath = getTestFixturePath("segoe-ui.ttf")
+    let fontPath = getTestFixturePath("segoeui.ttf")
     let options  = Svg.ParseOptions{fontFileName: fontPath.toString()}
     let source   = expect File.readAllText(getTestFixturePath("svg.text.length.svg"))
     let drawing  = expect Svg.Drawing.parse(source, options)

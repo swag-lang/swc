@@ -18,7 +18,7 @@ using Swag, Core
 // Comments and instructions leave continuous character data in a text run or tspan.
 #test
 {
-    let fontPath = getTestFixturePath("segoe-ui.ttf")
+    let fontPath = getTestFixturePath("segoeui.ttf")
     let options  = Svg.ParseOptions{fontFileName: fontPath.toString()}
     let source   = expect File.readAllText(getTestFixturePath("svg.xml.inline.svg"))
     let control  = expect File.readAllText(getTestFixturePath("svg.xml.inline.control.svg"))

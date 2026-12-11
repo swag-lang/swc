@@ -9,7 +9,7 @@ using Swag, Core
 // first. See [[Testing.assertGolden]].
 private func makeEffectTestFont(cache: *FontCache, size: u32, mode: FontRenderMode)->*Font
 {
-    let face = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
+    let face = expect TypeFace.load(getTestFixturePath("segoeui.ttf"))
     return cache.createFont(face, size, mode)
 }
 

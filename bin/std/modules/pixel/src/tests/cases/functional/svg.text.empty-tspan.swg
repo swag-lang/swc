@@ -5,7 +5,7 @@ using Swag, Core
 // An empty span has no characters whose placement or paint it can change.
 #test
 {
-    let fontPath = getTestFixturePath("segoe-ui.ttf")
+    let fontPath = getTestFixturePath("segoeui.ttf")
     let options  = Svg.ParseOptions{fontFileName: fontPath.toString()}
     let source   = expect File.readAllText(getTestFixturePath("svg.text.empty-tspan.svg"))
     let control  = expect File.readAllText(getTestFixturePath("svg.text.empty-tspan.control.svg"))

@@ -10,8 +10,10 @@ private const MaxVertexSlots = 8_u32
 
 private struct OglBuffer
 {
-    name:   GLuint
-    target: GLenum
+    name:    GLuint
+    target:  GLenum
+    size:    u64        // Bytes held.
+    texture: GLuint     // Buffer texture viewing a `Texels` buffer as RGBA32UI texels.
 }
 
 private struct OglTarget
@@ -37,6 +39,8 @@ private struct OglPipeline
     depthTest:  bool
     depthWrite: bool
     blend:      BlendMode
+    depthBias:  f32
+    slopeBias:  f32
 }
 
 // One texture and the shape it was created with.
@@ -78,7 +82,9 @@ struct OglDevice
     pipelines:     Array!{OglPipeline}
     samplers:      Array!{GLuint}
     texturePass:   GLuint     // Framebuffer of texture passes, attached to one view per pass.
+    depthPass:     GLuint     // Framebuffer of depth passes, attached to one depth view per pass.
     maxAnisotropy: f32        // Largest anisotropy the driver filters, one without the extension.
+    maxTexels:     s32        // Largest number of texels of a buffer texture.
 }
 
 impl OglDevice
@@ -109,6 +115,8 @@ impl OglDevice
         // Cube maps filter across face edges, as Vulkan and Direct3D always do.
         glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS)
         glGenFramebuffers(1, ref result.texturePass)
+        glGenFramebuffers(1, ref result.depthPass)
+        glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, ref result.maxTexels)
         result.maxAnisotropy = 1
         if hasExtension("GL_ARB_texture_filter_anisotropic") or hasExtension("GL_EXT_texture_filter_anisotropic")
         {
@@ -160,6 +168,7 @@ impl OglDevice
         }
 
         glDeleteFramebuffers(1, ref .texturePass)
+        glDeleteFramebuffers(1, ref .depthPass)
         glDeleteBuffers(1, ref .uniforms)
         glDeleteVertexArrays(1, ref .vertexArray)
         gpu.deleteContext(ref .context)
@@ -261,6 +270,7 @@ private impl OglDevice
         case .Rgba16Float: return (GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT)
         case .Rgba32Float: return (GL_RGBA32F, GL_RGBA, GL_FLOAT)
         case .Rg16Float:   return (GL_RG16F, GL_RG, GL_HALF_FLOAT)
+        case .Depth32Float: return (GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT)
         }
     }
 
@@ -387,12 +397,35 @@ impl IDevice for OglDevice
 {
     mtd impl createBuffer(usage: BufferUsage, data: [..] const u8)->BufferHandle fail
     {
+        // OpenGL 3.3 reads shader records through a buffer texture; a later backend binds the
+        // same buffer as a storage or structured buffer.
+        let texels = usage == .Texels
+        if texels and (data.count % 16 != 0 or data.count / 16 > cast(u64, Math.max(.maxTexels, 0)))
+        {
+            fail Errors.BadParameterError{"a texel buffer holds whole 16-byte texels, within the driver's buffer texture size"}
+        }
+
         let id = allocate(ref .buffers, func(b: *const OglBuffer)->bool => b.name == 0)
         let buffer = ref .buffers[id - 1]
-        buffer.target = usage == .Index ? GL_ELEMENT_ARRAY_BUFFER : GL_ARRAY_BUFFER
+        switch usage
+        {
+        case .Vertex: buffer.target = GL_ARRAY_BUFFER
+        case .Index:  buffer.target = GL_ELEMENT_ARRAY_BUFFER
+        case .Texels: buffer.target = GL_TEXTURE_BUFFER
+        }
+
+        buffer.size = data.count
         glGenBuffers(1, ref buffer.name)
         glBindBuffer(buffer.target, buffer.name)
-        glBufferData(buffer.target, cast(GLsizeiptr, data.count), data.buffer, GL_STATIC_DRAW)
+        glBufferData(buffer.target, cast(GLsizeiptr, data.count), data.buffer, texels ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW)
+        if texels
+        {
+            glGenTextures(1, ref buffer.texture)
+            glBindTexture(GL_TEXTURE_BUFFER, buffer.texture)
+            glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32UI, buffer.name)
+            glBindTexture(GL_TEXTURE_BUFFER, 0)
+        }
+
         return {id}
     }
 
@@ -400,7 +433,27 @@ impl IDevice for OglDevice
     {
         let owned = catch .buffer(buffer) { return; }
         glDeleteBuffers(1, ref owned.name)
+        if owned.texture
+        {
+            glDeleteTextures(1, ref owned.texture)
+        }
+
         deref owned = {}
+    }
+
+    mtd impl writeBuffer(buffer: BufferHandle, offset: u64, data: [..] const u8) fail
+    {
+        let owned = try .buffer(buffer)
+        if offset > owned.size or data.count > owned.size - offset
+        {
+            fail Errors.BadParameterError{"the written range passes the end of the buffer"}
+        }
+
+        if data.count
+        {
+            glBindBuffer(owned.target, owned.name)
+            glBufferSubData(owned.target, cast(GLintptr, offset), cast(GLsizeiptr, data.count), data.buffer)
+        }
     }
 
     mtd impl createTexture(desc: TextureDesc, pixels: [..] const u8)->TextureHandle fail
@@ -460,7 +513,7 @@ impl IDevice for OglDevice
         glTexParameteri(texture.target, GL_TEXTURE_WRAP_R, wrap)
         glTexParameteri(texture.target, GL_TEXTURE_MAG_FILTER, cast(GLint, GL_LINEAR))
         glTexParameteri(texture.target, GL_TEXTURE_MIN_FILTER, minFilter(.Linear, levels > 1 ? .Linear : .None))
-        if desc.mipmaps and pixels.count and levels > 1
+        if desc.mipmaps and pixels.count and levels > 1 and desc.format != .Depth32Float
         {
             glGenerateMipmap(texture.target)
         }
@@ -495,7 +548,24 @@ impl IDevice for OglDevice
         // OpenGL returns the first row first; Pixel.Image stores the bottom row first.
         var result = Pixel.Image.create(width, height, .RGBAF32)
         glBindTexture(texture.target, texture.name)
-        glGetTexImage(faceTarget(texture, view.face), cast(GLint, view.level), GL_RGBA, GL_FLOAT, result.pixels.storage())
+        if texture.format == .Depth32Float
+        {
+            // Depth goes to red, as for the other formats without green, blue and alpha.
+            var depths: Array!{f32}
+            depths.resize(cast(u64, width) * cast(u64, height))
+            glGetTexImage(faceTarget(texture, view.face), cast(GLint, view.level), GL_DEPTH_COMPONENT, GL_FLOAT, depths.storage())
+            let texels = cast([*] f32, result.pixels.storage())
+            for depth, index in depths
+            {
+                texels[index * 4]     = depth
+                texels[index * 4 + 3] = 1
+            }
+        }
+        else
+        {
+            glGetTexImage(faceTarget(texture, view.face), cast(GLint, view.level), GL_RGBA, GL_FLOAT, result.pixels.storage())
+        }
+
         result.flip()
         return result
     }
@@ -513,6 +583,12 @@ impl IDevice for OglDevice
         if .maxAnisotropy > 1
         {
             glSamplerParameterf(deref name, GL_TEXTURE_MAX_ANISOTROPY, Math.clamp(desc.maxAnisotropy, 1, .maxAnisotropy))
+        }
+
+        if desc.compare == .LessEqual
+        {
+            glSamplerParameteri(deref name, GL_TEXTURE_COMPARE_MODE, cast(GLint, GL_COMPARE_REF_TO_TEXTURE))
+            glSamplerParameteri(deref name, GL_TEXTURE_COMPARE_FUNC, cast(GLint, GL_LEQUAL))
         }
 
         return {id}
@@ -692,6 +768,8 @@ impl IDevice for OglDevice
             .depthTest  = desc.depthTest
             .depthWrite = desc.depthWrite
             .blend      = desc.blend
+            .depthBias  = desc.depthBias
+            .slopeBias  = desc.slopeBias
             .attributes.clear()
             .attributes.add(desc.attributes)
         }
@@ -747,6 +825,7 @@ impl IDevice for OglDevice
                 }
 
                 pass = null
+                glDisable(GL_SCISSOR_TEST)
                 glBindFramebuffer(GL_FRAMEBUFFER, 0)
 
             case .SetPipeline:
@@ -772,6 +851,16 @@ impl IDevice for OglDevice
 
                 glFrontFace(pipeline.frontFace == .Clockwise ? GL_CW : GL_CCW)
                 glDepthMask(pipeline.depthWrite ? GL_TRUE : GL_FALSE)
+                if pipeline.depthBias != 0 or pipeline.slopeBias != 0
+                {
+                    glEnable(GL_POLYGON_OFFSET_FILL)
+                    glPolygonOffset(pipeline.slopeBias, pipeline.depthBias)
+                }
+                else
+                {
+                    glDisable(GL_POLYGON_OFFSET_FILL)
+                }
+
                 if pipeline.blend == .Alpha
                 {
                     glEnable(GL_BLEND)
@@ -853,6 +942,54 @@ impl IDevice for OglDevice
                 glViewport(0, 0, width, height)
                 glClearColor(command.clearColor.x, command.clearColor.y, command.clearColor.z, command.clearColor.w)
                 glClear(GL_COLOR_BUFFER_BIT)
+
+            case .SetBuffer:
+                let buffer = try .buffer(command.buffer)
+                if not buffer.texture
+                {
+                    fail Errors.BadParameterError{"the command list binds a buffer that is not a texel buffer"}
+                }
+
+                glActiveTexture(GL_TEXTURE0 + command.slot)
+                glBindTexture(GL_TEXTURE_BUFFER, buffer.texture)
+                glBindSampler(command.slot, 0)
+
+            case .BeginDepthPass:
+                let (texture, width, height) = try .textureView({command.texture, command.level, command.face})
+                if not texture.renderable or texture.format != .Depth32Float
+                {
+                    fail Errors.BadParameterError{"a depth pass draws into a texture that is not a renderable depth texture"}
+                }
+
+                let region = command.region
+                let right  = region.width ? region.x + region.width : cast(u32, width)
+                let top    = region.height ? region.y + region.height : cast(u32, height)
+                if right > cast(u32, width) or top > cast(u32, height)
+                {
+                    fail Errors.BadParameterError{"a depth pass region passes the edge of its level"}
+                }
+
+                glBindFramebuffer(GL_FRAMEBUFFER, .depthPass)
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, faceTarget(texture, command.face), texture.name, cast(GLint, command.level))
+                glDrawBuffer(GL_NONE)
+                glReadBuffer(GL_NONE)
+                if glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE
+                {
+                    glBindFramebuffer(GL_FRAMEBUFFER, 0)
+                    fail Swag.SystemError{"the OpenGL driver cannot render to this depth texture"}
+                }
+
+                // Rows of a level go up from the first one, so the region maps directly.
+                let x = cast(GLint, region.x)
+                let y = cast(GLint, region.y)
+                let w = cast(GLsizei, right - region.x)
+                let h = cast(GLsizei, top - region.y)
+                glViewport(x, y, w, h)
+                glScissor(x, y, w, h)
+                glEnable(GL_SCISSOR_TEST)
+                glDepthMask(GL_TRUE)
+                glClearDepth(command.clearDepth)
+                glClear(GL_DEPTH_BUFFER_BIT)
 
             case .GenerateMipmaps:
                 let texture = try .texture(command.texture)

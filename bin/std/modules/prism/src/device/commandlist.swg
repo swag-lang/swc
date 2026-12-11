@@ -18,6 +18,8 @@ enum CommandKind
     DrawIndexed
     BeginTexturePass
     GenerateMipmaps
+    SetBuffer
+    BeginDepthPass
 }
 
 // One recorded command; only the fields of its kind are meaningful.
@@ -44,6 +46,7 @@ struct Command
     level:       u32
     face:        u32
     keep:        bool       // Whether a pass keeps the content of its target instead of clearing it.
+    region:      PassRegion
 }
 
 // Records GPU work for [[Prism.IDevice.submit]], independently of any backend.
@@ -136,6 +139,15 @@ impl CommandList
         .commands.add(Command{kind: .SetTargetTexture, slot: unit, target: target})
     }
 
+    // Binds the `Texels` buffer `buffer` to texture unit `unit` of following draws.
+    //
+    // The pipeline lists the shader's buffer at that unit among its samplers. GLSL 3.30 reads it
+    // as a `usamplerBuffer` with `texelFetch`, one texel of four 32-bit words per index.
+    mtd setBuffer(unit: u32, buffer: BufferHandle)
+    {
+        .commands.add(Command{kind: .SetBuffer, slot: unit, buffer: buffer})
+    }
+
     // Draws `vertexCount` vertices as triangles, starting at vertex `first`.
     //
     // A pipeline without vertex attributes draws from no buffer: its vertex shader builds each
@@ -161,6 +173,16 @@ impl CommandList
     mtd beginTexturePass(view: TextureView, clearColor: Vector4)
     {
         .commands.add(Command{kind: .BeginTexturePass, texture: view.texture, level: view.level, face: view.face, clearColor: clearColor})
+    }
+
+    // Starts drawing depth only into `region` of one level of a renderable `Depth32Float`
+    // texture, after clearing that region to `clearDepth`.
+    //
+    // Draws of the pass write no color and are clipped to the region, which shadow atlases use to
+    // draw several views into one texture.
+    mtd beginDepthPass(view: TextureView, region: PassRegion = {}, clearDepth: f32 = 1)
+    {
+        .commands.add(Command{kind: .BeginDepthPass, texture: view.texture, level: view.level, face: view.face, region: region, clearDepth: clearDepth})
     }
 
     // Rebuilds every mip level of `texture` below the first by downsampling the first.

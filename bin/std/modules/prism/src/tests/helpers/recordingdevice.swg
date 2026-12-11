@@ -167,6 +167,14 @@ impl Prism.IDevice for RecordingDevice
         .remove(buffer.id, .Buffer)
     }
 
+    mtd impl writeBuffer(buffer: Prism.BufferHandle, offset: u64, data: [..] const u8) fail
+    {
+        Swag.require(.owns(buffer.id, .Buffer), "an unknown buffer is written")
+        let content = ref .contents[buffer.id - 1]
+        Swag.require(offset + data.count <= content.count, "a write passes the end of a buffer")
+        Memory.copy(content.storage() + offset, data.buffer, data.count)
+    }
+
     mtd impl createTexture(desc: Prism.TextureDesc, pixels: [..] const u8)->Prism.TextureHandle fail
     {
         let faces = desc.dimension == .Cube ? 6_u64 : 1_u64
@@ -277,7 +285,7 @@ impl Prism.IDevice for RecordingDevice
                 Swag.require(command.target.id != pass.id, "a pass reads the target it draws into")
             case .SetPipeline:
                 Swag.require(.owns(command.pipeline.id, .Pipeline), "an unknown pipeline is bound")
-            case .SetVertexBuffer, .SetIndexBuffer:
+            case .SetVertexBuffer, .SetIndexBuffer, .SetBuffer:
                 Swag.require(.owns(command.buffer.id, .Buffer), "an unknown buffer is bound")
             case .SetTexture:
                 Swag.require(.owns(command.texture.id, .Texture), "an unknown texture is bound")
@@ -285,6 +293,10 @@ impl Prism.IDevice for RecordingDevice
             case .BeginTexturePass:
                 discard .viewSize({command.texture, command.level, command.face})
                 Swag.require(.texture(command.texture.id).renderable, "a pass draws into a texture that is not renderable")
+            case .BeginDepthPass:
+                discard .viewSize({command.texture, command.level, command.face})
+                Swag.require(.texture(command.texture.id).renderable, "a depth pass draws into a texture that is not renderable")
+                Swag.require(.texture(command.texture.id).format == .Depth32Float, "a depth pass draws into a color texture")
             case .GenerateMipmaps:
                 Swag.require(.owns(command.texture.id, .Texture), "the mips of an unknown texture are built")
             default:

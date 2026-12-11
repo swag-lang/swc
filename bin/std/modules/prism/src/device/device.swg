@@ -43,6 +43,7 @@ enum BufferUsage
 {
     Vertex      // Per-vertex attributes, bound with [[Prism.CommandList.setVertexBuffer]].
     Index       // Vertex indices, bound with [[Prism.CommandList.setIndexBuffer]].
+    Texels      // Records shaders read as texels of four 32-bit words, bound with [[Prism.CommandList.setBuffer]].
 }
 
 // Width of one vertex index.
@@ -63,6 +64,7 @@ enum TextureFormat
     Rgba16Float     // Red, green, blue and alpha as 16-bit floats.
     Rgba32Float     // Red, green, blue and alpha as 32-bit floats.
     Rg16Float       // Red and green as 16-bit floats; blue reads as zero and alpha as one.
+    Depth32Float    // Depth as a 32-bit float, drawn by depth passes and read through comparison samplers.
 }
 
 impl TextureFormat
@@ -72,7 +74,7 @@ impl TextureFormat
     {
         switch me
         {
-        case .Rgba8, .Rgba8Srgb, .Rg16Float:
+        case .Rgba8, .Rgba8Srgb, .Rg16Float, .Depth32Float:
             return 4
         case .Rgba16Float:
             return 8
@@ -102,6 +104,17 @@ enum FilterMode
 {
     Nearest     // The nearest texel.
     Linear      // A bilinear blend of the four nearest texels.
+}
+
+// Comparison a sampler makes between a reference depth and a depth texel.
+//
+// A comparison sampler returns one where the comparison holds and zero elsewhere, and its linear
+// filter blends those results across the nearest texels, the hardware percentage-closer filter
+// that shadow maps use.
+enum CompareMode
+{
+    None            // Sampling returns the texel itself.
+    LessEqual       // One where the reference depth is less than or equal to the texel.
 }
 
 // Filter between mip levels.
@@ -147,7 +160,8 @@ enum BlendMode
 // Describes the pixels of a texture created by [[Prism.IDevice.createTexture]].
 //
 // A cube texture has square faces: `width` and `height` are equal. Level `i` of a texture is
-// `width >> i` by `height >> i` texels, never less than one.
+// `width >> i` by `height >> i` texels, never less than one. A `Depth32Float` texture is drawn by
+// [[Prism.CommandList.beginDepthPass]] when it is renderable; the device builds no mips for it.
 struct TextureDesc
 {
     public
@@ -158,7 +172,7 @@ struct TextureDesc
         mipmaps:    bool = true                     // Whether the device builds and samples a mip chain.
         dimension:  TextureDimension = .Texture2D   // Plain image or cube.
         levels:     u32                             // Mip levels; zero means the full chain with `mipmaps`, one level without.
-        renderable: bool                            // Whether passes may draw into it with [[Prism.CommandList.beginTexturePass]].
+        renderable: bool                            // Whether passes may draw into it with [[Prism.CommandList.beginTexturePass]] or [[Prism.CommandList.beginDepthPass]].
     }
 }
 
@@ -177,6 +191,21 @@ struct TextureView
     }
 }
 
+// A rectangle of texels of a level that a depth pass draws into; the zero value covers the level.
+//
+// `x` and `y` count from the first texel of the level, the first row being the one of texture
+// coordinate `t` zero.
+struct PassRegion
+{
+    public
+    {
+        x:      u32     // First column.
+        y:      u32     // First row.
+        width:  u32     // Columns, zero for the whole level.
+        height: u32     // Rows, zero for the whole level.
+    }
+}
+
 // Describes how a shader reads a texture, through [[Prism.IDevice.createSampler]].
 //
 // The defaults tile the texture and filter it trilinearly. `maxAnisotropy` above one asks for
@@ -192,6 +221,7 @@ struct SamplerDesc
         minFilter:     FilterMode = .Linear       // Filter when a pixel covers several texels.
         mipFilter:     MipFilterMode = .Linear    // Filter between mip levels.
         maxAnisotropy: f32 = 1                    // Largest anisotropy ratio filtered, one or more.
+        compare:       CompareMode = .None        // Depth comparison of a sampler reading a depth texture.
     }
 }
 
@@ -255,6 +285,8 @@ struct PipelineDesc
         depthTest:     bool = true                    // Whether fragments farther than the depth image are discarded.
         depthWrite:    bool = true                    // Whether drawn fragments store their depth, when `depthTest` is set.
         blend:         BlendMode = .Opaque            // How drawn colors combine with the target.
+        depthBias:     f32                            // Constant added to drawn depths, in units of the smallest depth step.
+        slopeBias:     f32                            // Factor of the depth slope of a triangle added to its depths.
     }
 }
 
@@ -269,10 +301,18 @@ struct PipelineDesc
 interface IDevice
 {
     // Creates a buffer holding a copy of `data`.
+    //
+    // A `Texels` buffer holds a whole number of 16-byte texels; the device fails when it cannot
+    // hold that many.
     mtd createBuffer(usage: BufferUsage, data: [..] const u8)->BufferHandle fail
 
     // Releases a buffer.
     mtd destroyBuffer(buffer: BufferHandle)
+
+    // Replaces `data.count` bytes of `buffer` from byte `offset` with `data`.
+    //
+    // Following submissions read the new bytes. Fails when the range passes the end of the buffer.
+    mtd writeBuffer(buffer: BufferHandle, offset: u64, data: [..] const u8) fail
 
     // Creates a texture from tightly packed rows of `desc.width` texels, first row at the top.
     //

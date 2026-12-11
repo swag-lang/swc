@@ -31,7 +31,7 @@ func exrAddAttribute(result: *ConcatBuffer, name, type: string, payload: [..] co
     result.addBytes(payload)
 }
 
-func exrZipFixture(width: u32, packed: [..] const u8, extraName = "", rowsPerBlock = 1_u32, blocks = 1_u32, alternate: maybe [..] const u8 = null, compressionMode = 0_u8, height = 0_u32, pLinear = false)->ConcatBuffer
+func exrZipFixture(width: u32, packed: [..] const u8, extraName = "", rowsPerBlock = 1_u32, blocks = 1_u32, alternate: maybe [..] const u8 = null, compressionMode = 0_u8, height = 0_u32, pLinear = false, withDepth = false)->ConcatBuffer
 {
     var channels: ConcatBuffer
     exrAddText(ref channels, "Y")
@@ -39,6 +39,15 @@ func exrZipFixture(width: u32, packed: [..] const u8, extraName = "", rowsPerBlo
     exrAddU32(ref channels, pLinear ? 1 : 0)
     exrAddU32(ref channels, 1)
     exrAddU32(ref channels, 1)
+    if withDepth
+    {
+        exrAddText(ref channels, "Z")
+        exrAddU32(ref channels, 2)     // FLOAT depth plane.
+        exrAddU32(ref channels, 0)
+        exrAddU32(ref channels, 1)
+        exrAddU32(ref channels, 1)
+    }
+
     channels.addNative(0_u8)
 
     let inferred = rowsPerBlock == 32 ? 4_u8 : (rowsPerBlock == 16 ? 3_u8 : 2_u8)
@@ -364,6 +373,32 @@ func exrUnalignedFloatFixture(names: [..] const string, width = 1_u32)->ConcatBu
     exrAddU32(ref result, cast(u32, samples.count()))
     result.addBytes(unwrap samples.toSlice())
     return result
+}
+
+// PXR24 restarts prediction for every row and channel, including a stored FLOAT depth plane.
+#test
+{
+    const Packed: [48] u8 = [0x78, 0x9c, 0xb3, 0x61, 0xa9, 0x71, 0xb1, 0x01, 0x62, 0x06, 0x28, 0xb0,
+                             0x6f, 0xa8, 0x3f, 0x08, 0xc2, 0x0d, 0x0d, 0x0c, 0x0c, 0x20, 0x0c, 0x07,
+                             0x7b, 0x5a, 0xfe, 0x1c, 0x01, 0x62, 0x38, 0xdf, 0xbe, 0xb1, 0xfe, 0x00,
+                             0x10, 0x33, 0x40, 0x94, 0xc1, 0x55, 0x02, 0x00, 0x01, 0x37, 0x11, 0xf9]
+    const Gray: [16] u16 = [0x3C00, 0x4000, 0xBC00, 0, 0x3C00, 0x4000, 0xBC00, 0,
+                           0, 0xBC00, 0x4000, 0x3C00, 0, 0xBC00, 0x4000, 0x3C00]
+    const Depth: [16] u32 = [0x3F80_0000, 0xC000_0000, 0x3F00_0000, 0, 0x3F80_0000, 0xC000_0000, 0x3F00_0000, 0,
+                            0, 0x3F00_0000, 0xC000_0000, 0x3F80_0000, 0, 0x3F00_0000, 0xC000_0000, 0x3F80_0000]
+    const Channels: [2] Exr.Channel = [{name: "Y", pixelType: 1}, {name: "Z", pixelType: 2}]
+    var scratch: Exr.ScanlineScratch
+    expect Exr.decodePxr24(Packed, 96, 8, 2, Channels, ref scratch)
+    let fixture = exrZipFixture(8, Packed, rowsPerBlock: 16, compressionMode: Exr.Pxr24Compression, height: 2, withDepth: true)
+    let image   = expect Image.decode("pxr24-depth.exr", nnBytes(fixture.toSlice()))
+    assertImage(image, 8, 2, .GrayF16)
+    for row in 2_u64
+    {
+        let scanline = scratch.reordered.storage() + row * 48
+        Swag.require(Memory.compare(ref Gray[row * 8], scanline, 16) == 0)
+        Swag.require(Memory.compare(ref Depth[row * 8], scanline + 16, 32) == 0)
+        Swag.require(Memory.compare(ref Gray[(1 - row) * 8], image.pixels.storage() + row * 16, 16) == 0)
+    }
 }
 
 // B44A combines a differential block and constant blocks at the right and bottom image edges.

@@ -42,6 +42,7 @@ The survey continues tomorrow.
     }
 
     Swag.require(results.timer == null and results.snippets.count == 4)
+    Swag.require(results.lineNumbers.count == 4)
     host.keyPress(.Down)
     host.keyPress(.Return)
     Swag.require(window.searchCountLabel.text() == "2/4" and results.list.isLineSelected(1))

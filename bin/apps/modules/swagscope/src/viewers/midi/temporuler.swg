@@ -45,7 +45,12 @@ impl TempoRuler
     {
         let tempo = ref roll.document.tempos[.selected]
         let bpm   = 60_000_000.0 / cast(f64, tempo.microsPerQuarter)
-        return Format.toString(texts().ui_TempoMark, bpm, tempo.tick)
+        if tempo.elapsedSeconds < 0
+        {
+            return Format.toString(texts().ui_TempoMark, bpm, tempo.tick)
+        }
+
+        return Format.toString(texts().ui_TimedTempoMark, bpm, tempo.tick, tempo.elapsedSeconds)
     }
 
     mtd xAtTick(roll: *RollView, tick: u64)->f64 => cast(f64, roll.plotLeft()) + cast(f64, tick) * cast(f64, roll.pixelsPerTick)

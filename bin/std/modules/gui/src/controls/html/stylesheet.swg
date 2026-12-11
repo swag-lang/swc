@@ -50,6 +50,7 @@ enum HtmlPseudoClass
     Disabled
     Nth
     NthOfType
+    Hover
     Never
 }
 
@@ -110,6 +111,7 @@ struct HtmlRule
     media = HtmlNoNode
     specificity: u32
     order:       u32
+    hover:       bool
 }
 
 // What the surroundings answer when a media query asks.
@@ -135,15 +137,16 @@ struct HtmlMediaCondition
 // costs a handful of comparisons per element instead of a thousand.
 struct HtmlStyleSheet
 {
-    blocks:     Array!{HtmlDeclarationBlock}
-    rules:      Array!{HtmlRule}
-    subParts:   Array!{HtmlSelectorPart}
-    media:      Array!{HtmlMediaCondition}
-    idIndex:    HashTable!{String, Array!{u32}}
-    classIndex: HashTable!{String, Array!{u32}}
-    tagIndex:   HashTable!{String, Array!{u32}}
-    universal:  Array!{u32}
-    order:      u32
+    blocks:             Array!{HtmlDeclarationBlock}
+    rules:              Array!{HtmlRule}
+    subParts:           Array!{HtmlSelectorPart}
+    media:              Array!{HtmlMediaCondition}
+    idIndex:            HashTable!{String, Array!{u32}}
+    classIndex:         HashTable!{String, Array!{u32}}
+    tagIndex:           HashTable!{String, Array!{u32}}
+    universal:          Array!{u32}
+    order:              u32
+    hasHoverVisibility: bool
 
     // Lifetime count used to verify that cached source sheets are not parsed again.
     parseCount: u64
@@ -154,8 +157,10 @@ struct HtmlMatchContext
 {
     late document: *HtmlDocument
 
-    target:  String
-    mediaOn: Array!{bool}
+    target:      String
+    mediaOn:     Array!{bool}
+    hoverNode:   u32 = HtmlNoNode
+    assumeHover: bool
 
     elementIndex:    Array!{u32}
     elementCount:    Array!{u32}
@@ -167,6 +172,27 @@ struct HtmlMatchContext
 
 impl HtmlMatchContext
 {
+    mtd const isHovered(element: u32)->bool
+    {
+        if .assumeHover
+        {
+            return true
+        }
+
+        var node = .hoverNode
+        while node != HtmlNoNode
+        {
+            if node == element
+            {
+                return true
+            }
+
+            node = .document.constNode(node).parent
+        }
+
+        return false
+    }
+
     // Records sibling relationships once so structural pseudo-classes do not repeatedly scan a
     // large parent's children. Stored previous-element indices are offset by one, leaving zero as
     // the sentinel for nodes without a previous element.
@@ -306,6 +332,7 @@ impl HtmlStyleSheet
         .tagIndex.clear()
         .universal.clear()
         .order = 0
+        .hasHoverVisibility = false
     }
 
     // Registers a rule under the most selective key its subject offers.
@@ -471,6 +498,11 @@ impl HtmlStyleSheet
         let document = context.document
         let pseudo   = part.pseudo
         if pseudo.has(.Never)
+        {
+            return false
+        }
+
+        if pseudo.has(.Hover) and not context.isHovered(element)
         {
             return false
         }
@@ -987,6 +1019,16 @@ impl HtmlStyleSheet
             for ref part in rule.parts
             {
                 part.addSpecificity(ref rule.specificity)
+                rule.hover = rule.hover or part.pseudo.has(.Hover)
+            }
+
+            if rule.hover
+            {
+                for declaration in declarations.declarations where declaration.property == .Visibility
+                {
+                    .hasHoverVisibility = true
+                    break
+                }
             }
 
             let index = cast(u32, .rules.count)
@@ -1337,11 +1379,10 @@ impl HtmlStyleSheet
         case "disabled":
             part.pseudo.add(.Disabled)
 
-        // A pointer or keyboard state would have to restyle the document on every mouse move to
-        // be honoured, and a document of twenty thousand elements cannot pay that per frame. The
-        // viewer answers the pointer where it costs nothing instead: it lights the link under it
-        // while painting, and it changes the cursor.
-        case "hover", "focus", "focus-visible", "focus-within", "active":
+        case "hover":
+            part.pseudo.add(.Hover)
+
+        case "focus", "focus-visible", "focus-within", "active":
             part.pseudo.add(.Never)
 
         case "before":

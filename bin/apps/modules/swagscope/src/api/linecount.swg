@@ -172,7 +172,7 @@ impl LineCounter
             var previousCr = false
             while at < count
             {
-                let marker = encodedLineBreak(buffer, at, unit, feedIndex)
+                let marker = encodedLineBreak(buffer.toSlice(), at, unit, feedIndex)
                 if marker == '\r' or (marker == '\n' and not previousCr)
                 {
                     sampledLineBreaks += 1
@@ -282,7 +282,7 @@ impl LineCounter
             var index = 0_u64
             while index < count and result.line < target
             {
-                let marker = encodedLineBreak(buffer, index, unit, feedIndex)
+                let marker = encodedLineBreak(buffer.toSlice(), index, unit, feedIndex)
                 if pendingCr
                 {
                     if marker == '\n'
@@ -342,7 +342,7 @@ impl LineCounter
                     return result
                 }
 
-                pairedWithLf = lookaheadCount == unit and encodedLineBreak(lookahead, 0, unit, feedIndex) == '\n'
+                pairedWithLf = lookaheadCount == unit and encodedLineBreak(lookahead.toSlice(), 0, unit, feedIndex) == '\n'
             }
 
             if not pairedWithLf
@@ -356,8 +356,110 @@ impl LineCounter
     }
 }
 
+// Records the exact prefix visited by a line-number batch. A CR stays unresolved until the
+// following encoded unit is known, including when a batch stops between CR and LF.
+internal struct LineNumberCursor
+{
+    offset:    u64
+    line:      u64 = 1
+    pendingCr: bool
+}
+
+internal struct LineNumberBatch
+{
+    cursor:  LineNumberCursor
+    numbers: Array!{u64}
+}
+
+private impl LineNumberCursor
+{
+    mtd count(bytes: [..] const u8, start, end, unit, markerIndex: u64)
+    {
+        while .offset < end
+        {
+            let marker = encodedLineBreak(bytes, .offset - start, unit, markerIndex)
+            if marker == '\n' or .pendingCr
+            {
+                .line += 1
+            }
+
+            .pendingCr = marker == '\r'
+            .offset    += unit
+        }
+    }
+}
+
+// Numbers sorted, unit-aligned offsets from an already counted prefix. It visits no more than
+// the byte budget, plus one encoded unit of lookahead per read. An incomplete batch returns the
+// updated cursor and only the line numbers it reached.
+internal func readLineNumbers(source: *File.FileStream,
+                              size: u64,
+                              encoding: Text.Encoding,
+                              offsets: [..] const u64,
+                              cursor: LineNumberCursor,
+                              byteBudget: u64)->LineNumberBatch fail
+{
+    var result: #returntype
+    result.cursor = cursor
+    if not offsets.count
+    {
+        return result
+    }
+
+    let unit     = Text.unitSize(encoding)
+    let markerAt = encoding == .Utf16Be or encoding == .Utf32Be ? unit - 1 : 0
+    let fileEnd  = size - size % unit
+    let last     = offsets[offsets.count - 1]
+    let budget   = byteBudget - byteBudget % unit
+    if not budget or cursor.offset % unit or offsets[0] < cursor.offset or last < offsets[0] or last > fileEnd or last % unit
+    {
+        fail Errors.InvalidFormatError{}
+    }
+
+    const ChunkBytes = 64 * 1024_u64
+    let scanEnd = cursor.offset + Math.min(last - cursor.offset, budget)
+    var bytes: Array!{u8}
+    bytes.resize(ChunkBytes + unit)
+    var index: u64
+    while index < offsets.count and not Swag.isCancelled()
+    {
+        let start = result.cursor.offset
+        let end   = start + Math.min(scanEnd - start, ChunkBytes)
+        let piece = bytes.toSlice()[until end - start + Math.min(fileEnd - end, unit)]
+        if piece.count and not (try source.readExactAt(start, piece))
+        {
+            fail Errors.InvalidFormatError{}
+        }
+
+        while index < offsets.count and offsets[index] <= end
+        {
+            let target = offsets[index]
+            if target < result.cursor.offset or target % unit
+            {
+                fail Errors.InvalidFormatError{}
+            }
+
+            result.cursor.count(piece, start, target, unit, markerAt)
+
+            // Bytes in a CRLF pair still belong to the preceding line. At EOF or before any
+            // other encoded unit the pending CR has already started the next line.
+            let paired = target < fileEnd and encodedLineBreak(piece, target - start, unit, markerAt) == '\n'
+            result.numbers.add(result.cursor.line + (result.cursor.pendingCr and not paired ? 1 : 0))
+            index += 1
+        }
+
+        result.cursor.count(piece, start, end, unit, markerAt)
+        if end == scanEnd
+        {
+            break
+        }
+    }
+
+    return result
+}
+
 // Returns the ASCII CR or LF marker in one encoded text unit, or zero for any other unit.
-private func encodedLineBreak(bytes: Array!{u8}, at, unit, markerIndex: u64)->u8
+private func encodedLineBreak(bytes: [..] const u8, at, unit, markerIndex: u64)->u8
 {
     let marker = bytes[at + markerIndex]
     if marker != '\r' and marker != '\n'

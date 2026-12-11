@@ -258,6 +258,7 @@ struct HtmlComputedStyle
     listStyleType:           HtmlListStyleType = .Disc
     listStyleInside:         bool
     visible                      = true
+    hoverVisibility:         u32 = HtmlNoNode
     cursorPointer:           bool
     textDecoration               = HtmlTextDecoration.None
     textDecorationColor:     Color
@@ -383,6 +384,7 @@ impl HtmlComputedStyle
             .listStyleType           = parent.listStyleType
             .listStyleInside         = parent.listStyleInside
             .visible                 = parent.visible
+            .hoverVisibility         = parent.hoverVisibility
             .cursorPointer           = parent.cursorPointer
             .textDecoration          = parent.textDecoration
             .textDecorationColor     = parent.textDecorationColor
@@ -1570,7 +1572,11 @@ impl HtmlComputedStyle
             .clipPath = value == "none" ? HtmlNoNode : context.pool.addString(value)
 
         case .Visibility:
-            .visible = value != "hidden" and value != "collapse"
+            switch value
+            {
+            case "hidden", "collapse": .visible = false
+            case "visible", "initial": .visible = true
+            }
 
         case .FontSize:
             let parent      = context.parent

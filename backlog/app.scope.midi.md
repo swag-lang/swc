@@ -62,16 +62,19 @@ and a zoomable piano roll. The Binary viewer owns structured chunk and event byt
 ### app.scope.midi.006 — Meter, key, markers and lyrics lack navigable timeline lanes
 
 - Evidence: the optional tempo ruler locates each authored tempo event by its tick and shows
-  fractional BPM. It does not show elapsed time or the active tempo between events. The information
-  sheet summarizes the meter and key. Scale highlighting follows key changes in the pitch grid,
-  but readers cannot identify or select those changes. The bar grid uses the first time signature,
-  and lyrics, markers and cue points have no visible lanes.
-  In [Bernd Krüger's edition of Bach BWV 846](https://raw.githubusercontent.com/cheriell/ClassicalPianoMIDI-dataset/505aef5e7539ac56cdb4cbc72d08a98bfaf7a208/midis/Bach/bach_846.mid),
-  Mido identifies the tempo change at tick 480 as occurring at 0.810811 s.
-- Next: show elapsed time and active tempo alongside authored marks. Add selectable meter, key,
+  fractional BPM and elapsed source time for a selected mark in SMF formats 0 and 1. Active
+  tempo between events and elapsed times for independent format-2 sequences remain open.
+  The information sheet summarizes meter and key. Scale highlighting follows key changes in
+  the pitch grid. Readers still need selectable key-change marks, a bar grid that follows
+  meter changes, and lanes for lyrics, markers and cue points.
+  Mido and Scope both identify the tempo change at tick 480 in Bernd Krüger's edition of Bach
+  BWV 846 as occurring at 0.810811 s.
+  [Published MIDI](https://raw.githubusercontent.com/cheriell/ClassicalPianoMIDI-dataset/505aef5e7539ac56cdb4cbc72d08a98bfaf7a208/midis/Bach/bach_846.mid)
+- Next: show the active tempo between authored marks. Add selectable meter, key,
   marker, cue and lyric lanes that share the roll's tick scale.
-- Done when: changes are positioned and selectable, bar numbering follows meter changes,
-  lyrics preserve syllable and source order, and lane visibility can be configured independently.
+- Done when: the active tempo is available between changes, changes are positioned and selectable,
+  bar numbering follows meter changes, lyrics preserve syllable and source order, and lane
+  visibility can be configured independently.
 
 ### app.scope.midi.007 — Tracks and channels cannot be muted, soloed, regrouped, or understood
 

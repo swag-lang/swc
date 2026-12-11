@@ -5,6 +5,7 @@ using Core, Gui, Pixel
 private struct SearchResultSamples
 {
     snippets: Array!{String}
+    lines:    Viewer.LineNumberBatch
     before:   String
     match:    String
     after:    String
@@ -23,6 +24,14 @@ struct ViewerSearchResults
 
     contextIndex = Swag.U32.Max
     contextReady: bool
+
+    lineNumbers:    Array!{u64}
+    lineCursor:     Viewer.LineNumberCursor
+    lineOffsets:    Array!{u64}
+    discardOffsets: bool
+    loadLineFirst:  u64
+    loadLineEnd:    u64
+    loadLineCursor: Viewer.LineNumberCursor
 
     load:         Swag.Task!{SearchResultSamples}
     loadMatches:  Array!{Viewer.SearchMatch}
@@ -51,6 +60,7 @@ impl ViewerSearchResults
     private const ContextLines = 3_u32
 
     const ContextCommand = "scope.search.results.context"
+    const LineReadBudget = 4 * 1024 * 1024_u64
 
     func create(window: *ViewerWindow)->*ViewerSearchResults
     {
@@ -67,6 +77,7 @@ impl ViewerSearchResults
             .scrollWnd.updateFlags(.DisableHorizontal)
             .header.form = .Transparent
             .header.updateFlags(remove: .Clickable | .Separators)
+            .addColumn(appStrings().ui_SearchResultLine, align: .Right)
             .addColumn(appStrings().ui_SearchResultOffset, align: .Right)
             .addColumn(appStrings().ui_SearchResultText)
             .onFillVirtualLine = func(list, line, index)
@@ -139,8 +150,9 @@ impl ViewerSearchResults
     mtd retranslate()
     {
         let texts = appStrings()
-        .list.header.itemAt(0).name.set(texts.ui_SearchResultOffset)
-        .list.header.itemAt(1).name.set(texts.ui_SearchResultText)
+        .list.header.itemAt(0).name.set(texts.ui_SearchResultLine)
+        .list.header.itemAt(1).name.set(texts.ui_SearchResultOffset)
+        .list.header.itemAt(2).name.set(texts.ui_SearchResultText)
         .list.setEmptyText(.unavailable ? texts.ui_SearchResultsUnavailable : texts.ui_NoMatch)
         .list.header.invalidate()
         if .needsContext()
@@ -168,9 +180,11 @@ impl ViewerSearchResults
         .setPosition(rect)
         let metrics = .themeMetrics()
         let width   = .list.listView.paddedClientRect().width
+        let line    = Math.min(width * 0.24, metrics.list_LineHeight * 3)
         let offset  = Math.min(width * 0.4, metrics.list_LineHeight * 4)
-        .list.setColumnWidth(0, offset)
-        .list.setColumnWidth(1, Math.max(0, width - offset))
+        .list.setColumnWidth(0, line)
+        .list.setColumnWidth(1, offset)
+        .list.setColumnWidth(2, Math.max(0, width - line - offset))
         .schedule()
     }
 
@@ -325,21 +339,28 @@ impl ViewerSearchResults
             return
         }
 
-        let offset    = Format.toString("%", .window.searchMatches[index].offset)
-        with let item = line.setItem(0, offset)
+        let number = index < .lineNumbers.count ? Format.toString("%", .lineNumbers[index]) : String.from("…")
+        let offset = Format.toString("%", .window.searchMatches[index].offset)
+        .setLocationCell(line, 0, number)
+        .setLocationCell(line, 1, offset)
+
+        if index >= .first and index - .first < .snippets.count
+        {
+            line.setItem(2, .snippets[index - .first])
+        }
+        else
+        {
+            line.setItem(2, "…")
+        }
+    }
+
+    private mtd setLocationCell(line: *ListLine, column: u32, text: string)
+    {
+        with let item = line.setItem(column, text)
         {
             .mono      = true
             .colorFg   = me.themeColors().faintText
             .horzAlign = .Right
-        }
-
-        if index >= .first and index - .first < .snippets.count
-        {
-            line.setItem(1, .snippets[index - .first])
-        }
-        else
-        {
-            line.setItem(1, "…")
         }
     }
 
@@ -348,7 +369,17 @@ impl ViewerSearchResults
         .publishLoad = false
         .load.cancel()
         .snippets.clear()
-        .first = Swag.U32.Max
+        .first       = Swag.U32.Max
+        .lineNumbers = {}
+        .lineCursor  = {}
+
+        // A cancelled worker still borrows its snapshot until take retires it.
+        .discardOffsets = .load.isPending() or .load.isDone()
+        if not .discardOffsets
+        {
+            .lineOffsets = {}
+        }
+
         .clearContext()
         .list.setVirtualCount(0)
         .schedule()
@@ -373,6 +404,7 @@ impl ViewerSearchResults
         if .load.isPending() or
            .load.isDone() or
            .needsContext() or
+           rows.end > .lineNumbers.count or
            (rows.end > rows.first and not .coversRows(rows.first, rows.end))
         {
             // The owning window still receives timer events after the pane is hidden.
@@ -420,6 +452,12 @@ impl ViewerSearchResults
             var samples = catch .load.take() into failure orelse {}
             .loadMatches.clear()
             .loadPath.clear()
+            if .discardOffsets
+            {
+                .lineOffsets    = {}
+                .discardOffsets = false
+            }
+
             if .publishLoad
             {
                 .publishLoad = false
@@ -440,13 +478,27 @@ impl ViewerSearchResults
                 {
                     .showContext(ref samples)
                 }
+
+                if .loadLineFirst < .loadLineEnd
+                {
+                    .lineCursor = samples.lines.cursor
+                    if not samples.lines.numbers.isEmpty()
+                    {
+                        .lineNumbers.add(samples.lines.numbers.toSlice())
+                        .list.listView.invalidate()
+                    }
+                }
             }
         }
 
         let rows        = .visibleRows()
         let loadRows    = rows.end > rows.first and not .coversRows(rows.first, rows.end)
         let loadContext = .needsContext()
-        if not loadRows and not loadContext
+
+        // The user can read or activate a result while its line number is being counted.
+        // Excerpts and a newly requested context go first, even for a distant result.
+        let loadLines = not loadRows and not loadContext and rows.end > .lineNumbers.count
+        if not loadRows and not loadContext and not loadLines
         {
             return
         }
@@ -456,6 +508,8 @@ impl ViewerSearchResults
         .loadVersion      = .version
         .loadEncoding     = .window.searchEncoding
         .loadContextIndex = Swag.U32.Max
+        .loadLineFirst    = 0
+        .loadLineEnd      = 0
         .publishLoad      = true
         if loadRows
         {
@@ -468,11 +522,35 @@ impl ViewerSearchResults
             .loadContext      = .window.searchMatches[.contextIndex]
         }
 
+        if loadLines
+        {
+            if .lineOffsets.isEmpty()
+            {
+                // Capture only offsets, once for this result set, at the same cap as Find.
+                .lineOffsets.resize(.window.searchMatches.count)
+                for match, index in .window.searchMatches
+                {
+                    .lineOffsets[index] = match.offset
+                }
+            }
+
+            .loadLineFirst  = .lineNumbers.count
+            .loadLineEnd    = rows.end
+            .loadLineCursor = .lineCursor
+        }
+
         let pane = me
         .load.submit(func|pane|()->SearchResultSamples fail
         {
             let context = pane.loadContextIndex != Swag.U32.Max ? ref pane.loadContext : null
-            return try readSamples(pane.loadPath, pane.loadVersion, pane.loadEncoding, pane.loadMatches.toSlice(), context)
+            let offsets = pane.lineOffsets.toSlice()[pane.loadLineFirst until pane.loadLineEnd]
+            return try readSamples(pane.loadPath,
+                                   pane.loadVersion,
+                                   pane.loadEncoding,
+                                   pane.loadMatches.toSlice(),
+                                   context,
+                                   offsets,
+                                   pane.loadLineCursor)
         },
                      priority: .Background)
         .schedule()
@@ -482,7 +560,9 @@ impl ViewerSearchResults
                              version: File.Version,
                              encoding: Text.Encoding,
                              matches: [..] const Viewer.SearchMatch,
-                             context: maybe *const Viewer.SearchMatch)->SearchResultSamples fail
+                             context: maybe *const Viewer.SearchMatch,
+                             lineOffsets: [..] const u64,
+                             lineCursor: Viewer.LineNumberCursor)->SearchResultSamples fail
     {
         var result: #returntype
         if Swag.isCancelled()
@@ -514,6 +594,11 @@ impl ViewerSearchResults
         if context and not Swag.isCancelled()
         {
             try readContext(ref source, version.size(), encoding, deref context, ref result)
+        }
+
+        if lineOffsets.count and not Swag.isCancelled()
+        {
+            result.lines = try Viewer.readLineNumbers(ref source, version.size(), encoding, lineOffsets, lineCursor, LineReadBudget)
         }
 
         if not version.sameVersion(try File.version(path))

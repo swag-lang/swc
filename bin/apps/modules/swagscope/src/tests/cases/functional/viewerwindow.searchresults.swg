@@ -151,6 +151,7 @@ func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults)
     discard host.render(window)
     Swag.require(pane.position.height > collapsedHeight and pane.contextLabel.position.y >= pane.list.position.bottom())
     Swag.require(pane.contextLabel.text() == "<café🎵> anchor βeta")
+    Swag.require(pane.lineNumbers.count == 3 and pane.lineNumbers[1] == 2)
     Swag.require(pane.list.focusIndex == 1 and pane.list.listView.hasFocus() and window.searchIndex == 0)
     Swag.require(window.searchMatches[1].offset == 2 + Viewer.sourceByteCount(Prefix, .Utf16Le))
 
@@ -245,4 +246,174 @@ func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults)
     completeResultRows(ref host, pane)
     Swag.require(pane.unavailable and not pane.contextReady and not pane.contextLabel.isLocallyVisible())
     Swag.require(pane.contextLabel.text().count == 0 and pane.snippets.isEmpty() and pane.list.lineCount() == 0)
+}
+
+// Whole-file numbering keeps CR, LF and CRLF consistent across source encodings and read
+// budgets. A cut between CR and LF must not count twice, and EOF can start the last empty line.
+#test
+{
+    const Prefixes = ["", "a", "a\r", "a\r", "a\rb\r", "a\rb\r\n", "a\rb\r\nc\n", "a\rb\r\nc\né\r"]
+    const Expected = [1_u64, 1, 2, 2, 2, 3, 4, 5]
+    for encoding in [Text.Encoding.Utf8, .Utf16Le, .Utf16Be, .Utf32Le, .Utf32Be, .Windows1252]
+    {
+        let path = tempFilePath("scope-search-line-breaks-", ".txt")
+        defer discard catch File.delete(path)
+        let bytes = expect Text.encode(Prefixes[Prefixes.count - 1], encoding, includeBom: true)
+        expect File.writeAllBytes(path, bytes.toSlice())
+
+        var offsets: Array!{u64}
+        for prefix in Prefixes
+        {
+            let prefixBytes = expect Text.encode(prefix, encoding, includeBom: true)
+            offsets.add(prefixBytes.count)
+        }
+
+        var source = expect File.open(path, .Open, .Read, .ReadWrite | .Delete)
+        let first  = expect Viewer.readLineNumbers(ref source, bytes.count, encoding, offsets.toSlice(), {}, offsets[4])
+        Swag.require(first.cursor.offset == offsets[4] and first.cursor.pendingCr)
+        Swag.require(first.numbers.count == 5 and first.numbers[4] == 2)
+
+        var cursor  = first.cursor
+        var numbers = first.numbers
+        for 32 where numbers.count < offsets.count
+        {
+            let batch = expect Viewer.readLineNumbers(ref source, bytes.count, encoding, offsets.toSlice()[numbers.count to], cursor, 2 * Text.unitSize(encoding))
+            Swag.require(batch.cursor.offset > cursor.offset and batch.cursor.offset - cursor.offset <= 2 * Text.unitSize(encoding))
+            cursor = batch.cursor
+            numbers.add(batch.numbers.toSlice())
+        }
+
+        Swag.require(numbers.count == Expected.count and cursor.offset == bytes.count)
+        for expected, index in Expected
+        {
+            Swag.require(numbers[index] == expected)
+        }
+    }
+}
+
+// Scrolling forward numbers additional UTF-32 rows. Scrolling back reuses those answers
+// even though visible snippets come from a different batch.
+#test
+{
+    let path = tempFilePath("scope-search-numbered-batches-", ".txt")
+    defer discard catch File.delete(path)
+    var source: String
+    for index in 48
+    {
+        source += "Ċč needle needle"
+        if index + 1 < 48
+        {
+            switch index % 3
+            {
+            case 0: source += "\r"
+            case 1: source += "\r\n"
+            case 2: source += "\n"
+            }
+        }
+    }
+
+    let bytes = expect Text.encode(source, .Utf32Le, includeBom: true)
+    expect File.writeAllBytes(path, bytes.toSlice())
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true)
+    window.showSearch()
+    window.searchBox.setText("needle")
+    completeViewerSearch(ref host, window)
+    Swag.require(window.searchMatches.count == 96)
+    let pane = window.searchResults
+    Swag.require(pane.lineOffsets.isEmpty() and pane.lineNumbers.isEmpty())
+
+    window.sendCommandEvent(ViewerCommands.SearchResults)
+    completeResultRows(ref host, pane)
+    Swag.require(pane.snippets.count and pane.lineNumbers.count < window.searchMatches.count)
+    Swag.require(pane.lineNumbers[0] == 1 and pane.lineNumbers[1] == 1 and pane.lineNumbers[2] == 2)
+
+    pane.list.ensureVisibleLine(95)
+    completeResultRows(ref host, pane)
+    Swag.require(pane.lineNumbers.count == 96 and pane.lineNumbers[94] == 48 and pane.lineNumbers[95] == 48)
+    let furthest = pane.lineCursor.offset
+    Swag.require(furthest == window.searchMatches[95].offset)
+
+    pane.list.ensureVisibleLine(0)
+    completeResultRows(ref host, pane)
+    Swag.require(pane.first == 0 and pane.lineNumbers[0] == 1 and pane.lineCursor.offset == furthest)
+}
+
+// A distant result can show its snippet before its line number. Closing cancels the numbered
+// prefix, and a replacement during a renewed scan invalidates that version's entire index.
+#[Swag.TestTag("stress")]
+#test
+{
+    let path        = tempFilePath("scope-search-numbered-distant-", ".txt")
+    let replacement = tempFilePath("scope-search-numbered-replacement-", ".txt")
+    defer discard catch File.delete(path)
+    defer discard catch File.delete(replacement)
+    const Far = 8 * ViewerSearchResults.LineReadBudget
+    var file = expect File.open(path, .CreateNew, .Write, .Read)
+    for 512
+    {
+        expect file.writeAll(cast([..] const u8, "Text for the UTF-8 probe.\n"))
+    }
+
+    discard expect file.seek(.Begin, Far)
+    expect file.writeAll(cast([..] const u8, "needle"))
+    file.close()
+    discard expect File.writeAllText(replacement, "replaced\n")
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true)
+    Swag.require(window.currentView is Viewers.PlainText.Panel)
+    window.showSearch()
+
+    // Use a completed result index so this test isolates on-demand file numbering.
+    window.searchMatches.add({offset: Far, length: 6})
+    window.searchComplete        = true
+    window.searchResults.version = window.fileWatch.current.version
+
+    window.sendCommandEvent(ViewerCommands.SearchResults)
+    let pane = window.searchResults
+    for 4_096 where pane.snippets.isEmpty()
+    {
+        host.fireTimer(pane.timer)
+        if pane.snippets.isEmpty()
+        {
+            Threading.Thread.sleep(1_ms)
+        }
+    }
+
+    Swag.require(pane.snippets.count == 1 and pane.snippets[0] == "needle")
+    Swag.require(pane.lineNumbers.isEmpty() and pane.loadLineEnd == 1)
+    for 4_096 where pane.lineCursor.offset == 0
+    {
+        host.fireTimer(pane.timer)
+        if pane.lineCursor.offset == 0
+        {
+            Threading.Thread.sleep(1_ms)
+        }
+    }
+
+    Swag.require(pane.lineCursor.offset == ViewerSearchResults.LineReadBudget and pane.lineNumbers.isEmpty())
+    Swag.require(pane.load.isPending() or pane.load.isDone())
+
+    window.sendCommandEvent(ViewerCommands.SearchResults)
+    completeResultRows(ref host, pane)
+    Swag.require(pane.lineOffsets.isEmpty() and pane.lineNumbers.isEmpty() and pane.lineCursor.offset == 0)
+    Swag.require(not pane.load.isPending() and not pane.load.isDone())
+
+    window.sendCommandEvent(ViewerCommands.SearchResults)
+    for 4_096 where pane.snippets.isEmpty()
+    {
+        host.fireTimer(pane.timer)
+        if pane.snippets.isEmpty()
+        {
+            Threading.Thread.sleep(1_ms)
+        }
+    }
+
+    Swag.require(pane.snippets.count == 1 and pane.lineNumbers.isEmpty())
+    expect File.move(path, replacement)
+    completeResultRows(ref host, pane)
+    Swag.require(pane.unavailable and pane.snippets.isEmpty() and pane.list.lineCount() == 0)
+    Swag.require(pane.lineOffsets.isEmpty() and pane.lineNumbers.isEmpty())
 }

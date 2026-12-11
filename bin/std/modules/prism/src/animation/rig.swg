@@ -14,8 +14,18 @@ internal struct RigMesh
     targetFirst: u32     // First target box in `targetBoxes`.
     bounds:      Bounds  // Rest box of the mesh, in its own space.
     tightBoxes:  bool    // Whether `jointBoxes` bound its skinned vertices joint by joint.
-    placement:   u32     // Index among the placements of the node, see [[Prism.Node.instances]].
-    transform:   Matrix4x4     // Placement relative to the node, applied before the node's world transform.
+    item:        u32     // Index of the placement in the rig's items.
+}
+
+// Something a node of an [[Prism.AnimationRig]] places in a render world, and that the pose moves:
+// a placement of a mesh or a light.
+internal struct RigItem
+{
+    node:      u32              // Index of the node in the scene.
+    kind:      NodeItemKind
+    source:    u32              // Index in the rig's `meshes` for an instance, in its `lights` for a light.
+    placement: u32              // Index among the placements of the node, see [[Prism.Node.instances]].
+    offset:    Matrix4x4        // Placement relative to the node, applied before the node's world transform.
 }
 
 // A joint hierarchy of an [[Prism.AnimationRig]].
@@ -31,6 +41,10 @@ internal struct RigSkin
 // it keeps no pointer into the scene. Each [[Prism.AnimationInstance]] borrows a rig and owns only
 // its pose, so a thousand characters made from one model share one rig. The clips of the rig
 // are the scene's [[Prism.Scene.animations]], with the same indices.
+//
+// The pose moves everything the nodes place in a render world through one list of items: each
+// placement of a mesh, and the light of every node shown that places one, so an animated light
+// follows its node as a mesh does.
 //
 // Culling boxes of skinned meshes are bounded joint by joint: the rig stores, for every joint,
 // the box of the vertices it moves in the joint's own space, so the box of a posed mesh is the
@@ -51,6 +65,8 @@ struct AnimationRig
     clips:          Array!{Animation}
     durations:      Array!{f32}           // Length of each clip.
     meshes:         Array!{RigMesh}
+    lights:         Array!{Light}         // Lights the nodes place, in the order of their items.
+    items:          Array!{RigItem}       // What the nodes place: mesh placements, then lights.
     skins:          Array!{RigSkin}
     jointBoxes:     Array!{WorldBox}      // Joint-space box of the vertices each joint moves.
     targetBoxes:    Array!{Bounds}        // Box of the position offsets of each morph target.
@@ -127,6 +143,7 @@ impl AnimationRig
             result.addMesh(scene, index)
         }
 
+        result.addLights(scene)
         return result
     }
 
@@ -225,9 +242,34 @@ private impl AnimationRig
         for placement in node.placementCount()
         {
             var copy = entry
-            copy.placement = cast(u32, placement)
-            copy.transform = node.instances.isEmpty() ? Matrix4x4.createIdentity() : node.instances[placement].toMatrix4x4()
+            copy.item = cast(u32, .items.count)
+            .items.add(RigItem{node:      entry.node,
+                               kind:      .Instance,
+                               source:    cast(u32, .meshes.count),
+                               placement: cast(u32, placement),
+                               offset:    node.instances.isEmpty() ? Matrix4x4.createIdentity() : node.instances[placement].toMatrix4x4()})
             .meshes.add(copy)
+        }
+    }
+
+    // Records the light of every node that places one and is shown, as a render world extracts
+    // them: a hidden node places no light, and neither do the nodes under it.
+    mtd addLights(scene: *const Scene)
+    {
+        var shown: Array!{bool}
+        shown.resize(scene.nodes.count)
+        for index in .order
+        {
+            let node   = ref scene.nodes[index]
+            let parent = .parents[index]
+            shown[index] = node.visible and (parent == Swag.U32.Max or shown[parent])
+            if not shown[index] or node.light >= scene.lights.count
+            {
+                continue
+            }
+
+            .items.add(RigItem{node: index, kind: .Light, source: cast(u32, .lights.count), offset: Matrix4x4.createIdentity()})
+            .lights.add(scene.lights[node.light])
         }
     }
 }

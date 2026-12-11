@@ -81,8 +81,11 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 - Evidence: glTF carries node, skin, and morph target animations that a static view does not
   show.
-- Next: add a timeline with play, pause, seek, loop, and clip selection, driven by `prism`
-  skinning and morph evaluation.
+- Progress: the viewer plays the first clip of a scene in a loop as soon as it shows, through
+  `Prism.View.setAnimation`; the options sheet pauses and resumes it and picks another clip by
+  name.
+- Next: add a timeline with seek and loop control, and list every clip with its duration in the
+  inspector.
 - Done when: animated fixtures play at their authored timing, seek exactly, and the inspector
   lists every clip with its duration.
 - Related: app.scope.model.001

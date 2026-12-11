@@ -450,7 +450,8 @@ namespace
 
         ~DataSegmentRestoreGuard()
         {
-            if (!compiler)
+            // Work started by an abandoned frame may still read these globals.
+            if (!compiler || compiler->retainsJitStateUntilExit())
                 return;
 
             if (!snapshot.globalZero.empty())
@@ -466,7 +467,7 @@ namespace
         TestBody,
     };
 
-    bool runJitTestFunction(TaskContext& ctx, bool& abandoned, const SymbolFunction& function, JitTestCallKind kind)
+    bool submitJitTestFunction(TaskContext& ctx, bool& abandoned, const SymbolFunction& function, JitTestCallKind kind)
     {
         abandoned = false;
         if (!function.jitEntryAddress())
@@ -504,6 +505,16 @@ namespace
         }
 
         return Stats::getNumErrors() == errorsBefore;
+    }
+
+    bool runJitTestFunction(TaskContext& ctx, bool& abandoned, const SymbolFunction& function, JitTestCallKind kind)
+    {
+        const bool succeeded = submitJitTestFunction(ctx, abandoned, function, kind);
+        // Nothing can join work that the abandoned frame started: its code and globals must
+        // outlive the test run, the snapshot restore and the compiler instance.
+        if (abandoned)
+            ctx.compiler().retainJitStateUntilExit();
+        return succeeded;
     }
 
     struct JitTestDropGuard

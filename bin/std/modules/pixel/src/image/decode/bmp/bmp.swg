@@ -62,6 +62,39 @@ struct FileHeader
     bfOffBits:   u32
 }
 
+// The file signature also begins ordinary words. Read enough of the DIB header to recognize a
+// bitmap without needing its palette or pixels.
+internal func hasBitmapHeader(bytes: [..] const u8)->bool
+{
+    const FileHeaderSize = #sizeof(FileHeader)
+    if bytes.count < FileHeaderSize + #sizeof(CoreHeader)
+    {
+        return false
+    }
+
+    let fileHeader = cast(*const FileHeader, bytes.buffer)
+    if fileHeader.bfType != BMP_SIGNATURE
+    {
+        return false
+    }
+
+    let dib  = bytes.buffer + FileHeaderSize
+    let size = deref cast(*const u32, dib)
+    if size == #sizeof(CoreHeader)
+    {
+        let header = cast(*const CoreHeader, dib)
+        return header.bcWidth != 0 and header.bcHeight != 0 and header.bcPlanes == 1
+    }
+
+    if size < #sizeof(Header) or bytes.count < FileHeaderSize + #sizeof(Header)
+    {
+        return false
+    }
+
+    let header = cast(*const Header, dib)
+    return header.biWidth > 0 and header.biHeight != 0 and header.biPlanes == 1
+}
+
 struct Mask
 {
     value: u32

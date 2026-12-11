@@ -81,6 +81,8 @@ using Core, Gui, Pixel
 
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView is Viewers.Hex.Panel)
+    let hex = assume cast(*Viewers.Hex.Panel, window.currentView)
+    hex.grid.moveCaret(hex.grid.lastOffset(), false)
 
     var previewed = false
     host.app.sigFrame += func|host = ref host, ref previewed|(app)
@@ -109,8 +111,17 @@ using Core, Gui, Pixel
                 Swag.require(host.clickModalButton("gui.print.preview"))
 
             case title == tr.print_Preview:
-                previewed = true
-                Swag.require(host.clickModalButton(Dialog.BtnCancel))
+                if not previewed
+                {
+                    previewed = true
+                    let next  = unwrap dlg.childById("gui.print.preview.next")
+                    let count = assume cast(*Label, unwrap dlg.childById("gui.print.preview.count"))
+                    Swag.require(next.isEnabled())
+                    let before = String.from(count.text())
+                    host.clickWnd(next)
+                    Swag.require(count.text() != before)
+                    Swag.require(host.clickModalButton(Dialog.BtnCancel))
+                }
 
             default:
                 Swag.require(false, title)
@@ -121,4 +132,24 @@ using Core, Gui, Pixel
     host.shortcut(.P, .Control)
     host.app.sigFrame.clear()
     Swag.require(previewed)
+}
+
+// Page boundaries follow absolute file offsets and include the short final row.
+#test
+{
+    let path = Testing.tempFilePath("scope-print-hex-", ".bin")
+    defer discard catch File.delete(path)
+    var bytes: [803] u8
+    bytes[800] = 'A'_u8
+    bytes[802] = 'Z'_u8
+    discard expect File.writeAllBytes(path, bytes)
+
+    var input = Viewers.Hex.PrintPages{fileName: path, fileSize: bytes.count}
+    let pages: Gui.Print.IPageSource = ref input
+    Swag.require(pages.pageCount() == 2)
+    let first = expect input.readPage(0)
+    let last  = expect input.readPage(1)
+    Swag.require(first.items.count == 50 and last.items.count == 1)
+    let line = last.items[0].textValue()
+    Swag.require(Utf8.startsWith(line, "00000320  41 00 5A ") and Utf8.endsWith(line, "A.Z"), line)
 }

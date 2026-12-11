@@ -406,8 +406,12 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
 {
     var source = Image.create(2, 2, .RGBA8)
     source.fill(Argb.Red)
-    var png     = expect source.encode("signature.png")
-    let bytes   = nnBytes(png.toSlice())
+    var png        = expect source.encode("signature.png")
+    let bytes      = nnBytes(png.toSlice())
+    var format     = ImageFormat{"", ""}
+    let recognized = Image.tryDetectFormat(bytes[until 8], ref format)
+    Swag.require(recognized and format.matches("picture.png"))
+    Swag.require(not Image.tryDetectFormat(bytes[until 7]))
     let decoded = expect Image.decode("misleading.bmp", bytes)
     Swag.require(decoded.pixelColor(0, 0).argb == 0xFFFF0000)
     var reader = expect ImageReader.decode("misleading.bmp", bytes)
@@ -429,10 +433,15 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     Image.registerDecoder!{ImageReaderSpecificSignatureDecoder}()
 
     const BroadOnly: [4] u8 = ['S', 'I', 'G', 'A']
+    var format     = ImageFormat{"", ""}
+    let recognized = Image.tryDetectFormat(BroadOnly, ref format)
+    Swag.require(recognized and format.matches("picture.sigbroad"))
     let decoded = expect Image.decode("wrong.bmp", nnBytes(BroadOnly))
     Swag.require(decoded.pixelColor(0, 0).argb == 0xFFFF0000)
 
     const Ambiguous: [4] u8 = ['S', 'I', 'G', 'B']
+    let recognizedAmbiguous = Image.tryDetectFormat(Ambiguous, ref format)
+    Swag.require(not recognizedAmbiguous and format.matches("picture.sigbroad"))
     let hinted = expect Image.decode("tied.sigspecific", nnBytes(Ambiguous))
     Swag.require(hinted.pixelColor(0, 0).argb == 0xFF008000)
 
@@ -440,6 +449,28 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     var image:   #decltype(expect Image.decode("tied.unknown", nnBytes(Ambiguous)))
     catch { image = try Image.decode("tied.unknown", nnBytes(Ambiguous)) } into failure
     Swag.require(failure.value() is InvalidFormatError)
+}
+
+// Two-character signatures alone do not claim ordinary text with the same beginning.
+#test
+{
+    var source = Image.create(2, 2, .RGBA8)
+    source.fill(Argb.Red)
+    let bmp    = expect source.encode("signature.bmp")
+    var format = ImageFormat{"", ""}
+    let bitmap = Image.tryDetectFormat(nnBytes(bmp.toSlice()), ref format)
+    Swag.require(bitmap and format.matches("picture.bmp"))
+
+    let pixmap = Image.tryDetectFormat("P3\n# red sample\n1 1\n255\n255 0 0\n", ref format)
+    Swag.require(pixmap and format.matches("picture.ppm"))
+    let anymap = Image.tryDetectFormat("P7\nWIDTH 1\nHEIGHT 1\nDEPTH 1\nMAXVAL 255\nENDHDR\n.", ref format)
+    Swag.require(anymap and format.matches("picture.pam"))
+    Swag.require(not Image.tryDetectFormat("BM was the original label on this folder."))
+    Swag.require(not Image.tryDetectFormat("P3 describes the third practice."))
+    Swag.require(not Image.tryDetectFormat("P3 1 2 copies are in the folder."))
+    Swag.require(not Image.tryDetectFormat("P7 WIDTH lists the page width.\n"))
+    Swag.require(not Image.tryDetectFormat("P3\n1"))
+    Swag.require(not Image.tryDetectFormat(""))
 }
 
 // A reader rejects a decoder whose pixel output differs from its indexed frame.

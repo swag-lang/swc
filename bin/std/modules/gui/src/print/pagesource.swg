@@ -1,0 +1,20 @@
+#global public
+#global namespace Print
+
+using Core, Pixel
+
+// Supplies independently renderable pages to the shared print dialog. The dialog borrows the
+// source for the modal call and invokes its methods serially on background work. Keep page counts
+// and dimensions stable until that call returns.
+interface IPageSource
+{
+    // Returns the number of pages in document order.
+    mtd pageCount()->u64
+
+    // Returns the dimensions of the zero-based page in points (1/72 inch).
+    mtd pageSize(index: u64)->Math.Point fail
+
+    // Rasterizes the given page region in points at `scale` output pixels per point. Long operations
+    // should yield to cancellation when [[Swag.isCancelled]] reports it.
+    mtd renderPage(index: u64, scale: f32, region: Math.Rectangle)->Image fail
+}

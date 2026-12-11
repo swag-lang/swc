@@ -63,6 +63,7 @@ struct Program
     slotCount:       u32                    // Number of capture slots, two per group.
     minLength:       u32                    // Shortest match, in bytes.
     anchoredStart:   bool                   // Whether every match must start at the beginning of the subject.
+    expansionSteps:  u64                    // Remaining work allowed during program construction.
     hasBackref:      bool                   // Whether a backreference appears, which only the backtracker can run.
     hasAssert:       bool                   // Whether any zero-width assertion appears.
     hasWordAssert:   bool                   // Whether a word boundary appears, which reads the scalar values around a position.
@@ -81,24 +82,28 @@ impl Program
     // The reverse form matches the same language read backwards; it exists so a search can
     // find where a match starts once the forward pass has found where it ends. It carries no
     // capture slots, since nothing reads captures from it.
-    func compile(ast: *const Ast, reverse: bool, rootNode = NoNode)->Program fail
+    func compile(ast: *const Ast,
+                 reverse: bool,
+                 rootNode = NoNode,
+                 expansionSteps = Swag.U64.Max)->Program fail
     {
         var result: #returntype
 
         let entry = rootNode == NoNode ? ast.root : rootNode
 
-        result.reverse      = reverse
-        result.captureCount = ast.captureCount
-        result.slotCount    = 2 * (ast.captureCount + 1)
-        result.hasBackref   = ast.hasBackref
-        result.ignoreCase   = ast.ignoreCase
+        result.expansionSteps = expansionSteps
+        result.reverse        = reverse
+        result.captureCount   = ast.captureCount
+        result.slotCount      = 2 * (ast.captureCount + 1)
+        result.hasBackref     = ast.hasBackref
+        result.ignoreCase     = ast.ignoreCase
 
-        result.matchPc = result.addInst({kind: .Match})
+        result.matchPc = try result.addInst({kind: .Match})
 
         var tail = result.matchPc
         if not reverse
         {
-            tail = result.addInst({kind: .Save, slot: 1, next: tail})
+            tail = try result.addInst({kind: .Save, slot: 1, next: tail})
         }
 
         let body = try result.emit(ast, entry, tail)
@@ -106,13 +111,13 @@ impl Program
         result.start = body
         if not reverse
         {
-            result.start = result.addInst({kind: .Save, slot: 0, next: body})
+            result.start = try result.addInst({kind: .Save, slot: 0, next: body})
         }
 
         // The unanchored entry prefers entering the pattern over consuming one more byte,
         // which is what makes a search find the leftmost match rather than any match.
-        let skip    = result.addInst({kind: .Split, next: result.start})
-        let anyByte = result.addInst({kind: .ByteRange, lo: 0, hi: 0xFF, next: skip})
+        let skip    = try result.addInst({kind: .Split, next: result.start})
+        let anyByte = try result.addInst({kind: .ByteRange, lo: 0, hi: 0xFF, next: skip})
         result.insts[skip].alt = anyByte
         result.startUnanchored = skip
 
@@ -123,13 +128,24 @@ impl Program
         return result
     }
 
-    mtd addInst(inst: Inst)->u32
+    mtd chargeExpansion() fail
     {
+        if not .expansionSteps
+        {
+            fail OverflowError{"regular expression exceeds the expansion budget"}
+        }
+
+        .expansionSteps -= 1
+    }
+
+    mtd addInst(inst: Inst)->u32 fail
+    {
+        try .chargeExpansion()
         .insts.add(inst)
         return cast(u32, .insts.count) - 1
     }
 
-    mtd emitByteRange(lo, hi: u8, next: u32)->u32 => .addInst({kind: .ByteRange, lo: lo, hi: hi, next: next})
+    mtd emitByteRange(lo, hi: u8, next: u32)->u32 fail => try .addInst({kind: .ByteRange, lo: lo, hi: hi, next: next})
 
     // Emits the automaton for one node, continuing at 'next' once the node has matched.
     //
@@ -138,6 +154,7 @@ impl Program
     // two repetition forms that need a cycle are the only exception.
     mtd emit(ast: *const Ast, node: u32, next: u32)->u32 fail
     {
+        try .chargeExpansion()
         let current = ast.nodes[node]
 
         switch current.kind
@@ -146,10 +163,10 @@ impl Program
             return next
 
         case .Literal:
-            return .emitLiteral(current.value, next)
+            return try .emitLiteral(current.value, next)
 
         case .Class:
-            return .emitClass(ref ast.classes[current.classIndex], next)
+            return try .emitClass(ref ast.classes[current.classIndex], next)
 
         case .Assert:
 
@@ -163,10 +180,10 @@ impl Program
                 .hasWordAssert = true
             }
 
-            return .addInst({kind: .Assert, assertion: kind, next: next})
+            return try .addInst({kind: .Assert, assertion: kind, next: next})
 
         case .Backref:
-            return .addInst({kind: .Backref, slot: current.reference, next: next})
+            return try .addInst({kind: .Backref, slot: current.reference, next: next})
 
         case .Group:
             let child = ast.kids[current.first]
@@ -175,9 +192,9 @@ impl Program
                 return try .emit(ast, child, next)
             }
 
-            let close = .addInst({kind: .Save, slot: 2 * current.capture + 1, next: next})
+            let close = try .addInst({kind: .Save, slot: 2 * current.capture + 1, next: next})
             let inner = try .emit(ast, child, close)
-            return .addInst({kind: .Save, slot: 2 * current.capture, next: inner})
+            return try .addInst({kind: .Save, slot: 2 * current.capture, next: inner})
 
         case .Concat:
             var tail = next
@@ -205,7 +222,7 @@ impl Program
             for var i = current.count - 1; i > 0; i -= 1
             {
                 let branch = try .emit(ast, ast.kids[current.first + i - 1], next)
-                entry = .addInst({kind: .Split, next: branch, alt: entry})
+                entry = try .addInst({kind: .Split, next: branch, alt: entry})
             }
 
             return entry
@@ -216,7 +233,7 @@ impl Program
     }
 
     // Emits one scalar value as the bytes of its UTF-8 encoding.
-    mtd emitLiteral(value: rune, next: u32)->u32
+    mtd emitLiteral(value: rune, next: u32)->u32 fail
     {
         var buffer: [4] u8
         let count = Utf8.encodeRune(buffer, value)
@@ -226,14 +243,14 @@ impl Program
         {
             for var i = 0_u32; i < count; i += 1
             {
-                pc = .emitByteRange(buffer[i], buffer[i], pc)
+                pc = try .emitByteRange(buffer[i], buffer[i], pc)
             }
         }
         else
         {
             for var i = count; i > 0; i -= 1
             {
-                pc = .emitByteRange(buffer[i - 1], buffer[i - 1], pc)
+                pc = try .emitByteRange(buffer[i - 1], buffer[i - 1], pc)
             }
         }
 
@@ -245,7 +262,7 @@ impl Program
     // The one-byte sequences — the ASCII part of the class — are not part of that alternation:
     // they become one set instruction, so that reading a byte against them costs one bit test
     // whatever the class looks like.
-    mtd emitClass(value: *const RuneClass, next: u32)->u32
+    mtd emitClass(value: *const RuneClass, next: u32)->u32 fail
     {
         var sequences: Array!{ByteSequence}
         for ref r in value.ranges
@@ -256,7 +273,7 @@ impl Program
         if sequences.isEmpty()
         {
             // A class matching nothing: a byte range that no byte satisfies.
-            return .addInst({kind: .ByteRange, lo: 1, hi: 0, next: next})
+            return try .addInst({kind: .ByteRange, lo: 1, hi: 0, next: next})
         }
 
         var single: ByteBitmap
@@ -281,11 +298,11 @@ impl Program
         var entry = NoNode
         if not longer.isEmpty()
         {
-            entry = .emitSequence(longer.back(), next)
+            entry = try .emitSequence(longer.back(), next)
             for var i = longer.count - 1; i > 0; i -= 1
             {
-                let branch = .emitSequence(longer[i - 1], next)
-                entry = .addInst({kind: .Split, next: branch, alt: entry})
+                let branch = try .emitSequence(longer[i - 1], next)
+                entry = try .addInst({kind: .Split, next: branch, alt: entry})
             }
         }
 
@@ -298,12 +315,12 @@ impl Program
         var ascii = NoNode
         if singles == 1 and sequences.count == 1
         {
-            ascii = .emitSequence(sequences[0], next)
+            ascii = try .emitSequence(sequences[0], next)
         }
         else
         {
             .byteSets.add(single)
-            ascii = .addInst({kind: .ByteSet, slot: cast(u32, .byteSets.count) - 1, next: next})
+            ascii = try .addInst({kind: .ByteSet, slot: cast(u32, .byteSets.count) - 1, next: next})
         }
 
         if entry == NoNode
@@ -311,24 +328,24 @@ impl Program
             return ascii
         }
 
-        return .addInst({kind: .Split, next: ascii, alt: entry})
+        return try .addInst({kind: .Split, next: ascii, alt: entry})
     }
 
-    mtd emitSequence(sequence: ByteSequence, next: u32)->u32
+    mtd emitSequence(sequence: ByteSequence, next: u32)->u32 fail
     {
         var pc = next
         if .reverse
         {
             for var i = 0_u32; i < sequence.count; i += 1
             {
-                pc = .emitByteRange(sequence.lo[i], sequence.hi[i], pc)
+                pc = try .emitByteRange(sequence.lo[i], sequence.hi[i], pc)
             }
         }
         else
         {
             for var i = sequence.count; i > 0; i -= 1
             {
-                pc = .emitByteRange(sequence.lo[i - 1], sequence.hi[i - 1], pc)
+                pc = try .emitByteRange(sequence.lo[i - 1], sequence.hi[i - 1], pc)
             }
         }
 
@@ -345,7 +362,7 @@ impl Program
 
         if current.minCount == 0 and current.maxCount == RepeatInfinite
         {
-            let split = .addInst({kind: .Split})
+            let split = try .addInst({kind: .Split})
             let body  = try .emit(ast, child, split)
             .setSplit(split, body, next, greedy)
             return split
@@ -354,7 +371,7 @@ impl Program
         if current.maxCount == RepeatInfinite
         {
             // One or more, preceded by the copies the low bound requires.
-            let split = .addInst({kind: .Split})
+            let split = try .addInst({kind: .Split})
             let body  = try .emit(ast, child, split)
             .setSplit(split, body, next, greedy)
 
@@ -373,7 +390,7 @@ impl Program
         for var i = current.minCount; i < current.maxCount; i += 1
         {
             let body  = try .emit(ast, child, tail)
-            let split = .addInst({kind: .Split})
+            let split = try .addInst({kind: .Split})
             .setSplit(split, body, next, greedy)
             tail = split
         }

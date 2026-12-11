@@ -131,6 +131,7 @@ struct ViewerWindow
     smokeTimer:              maybe *Timer
     searchEncoding:          Text.Encoding
     searchStream:            File.FileStream
+    fileRegex:               FileRegexSearch
     searchQuery:             String
     searchToolTip:           String
     searchError:             String
@@ -155,6 +156,7 @@ struct ViewerWindow
     searchMatchCaseOption:   bool
     searchWholeWordOption:   bool
     searchRegexOption:       bool
+    searchRegexInvalid:      bool
     searchFilterMode:        bool
     pendingFile:             String
     pendingEmpty:            String

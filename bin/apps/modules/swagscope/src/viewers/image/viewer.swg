@@ -9,6 +9,8 @@ using Core, Core.Errors, Pixel, Gui
     Video.Avif.registerImageDecoder()
 }
 
+private func pluginProbe(content: Viewer.ProbeContent)->bool => Image.tryDetectFormat(content.head)
+
 // Describes the picture viewer to the host.
 //
 // It offers itself for SVG and SVGZ, and uses the imaging module's registry to pick up
@@ -23,6 +25,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Image)
         .create       = ref createViewer
+        .probe        = ref pluginProbe
         .thumbnail    = ref loadThumbnail
         .smokeFixture = "sample.svg"
     }
@@ -353,10 +356,32 @@ private func loadRegionalPicture(fileName: string, size: Math.Point, content: *V
     content.regional = #move reader
 }
 
+// Associates an unrecognized name with the canonical extension of the detected raster format.
+private func pictureExtension(fileName: string)->String
+{
+    let extension = Path.lowercaseExtension(fileName)
+    if isSvgExtension(extension) or Image.canLoad(fileName)
+    {
+        return extension
+    }
+
+    var stream = catch File.openReadLive(fileName) { return extension }
+    var head: [Viewer.ProbeHeadSize] u8
+    let size   = catch stream.read(head) { return extension }
+    var format = ImageFormat{"", ""}
+    if Image.tryDetectFormat(head[until size], ref format)
+    {
+        let end = Math.min(Utf8.indexOf(format.extensions, ";"), format.extensions.count)
+        return String.from(format.extensions[until end])
+    }
+
+    return extension
+}
+
 private func loadViewerContentWithProgress(fileName: string, progress: Raw.SensorPreviewProgress, overviewSize: Math.Point = {})->ViewerContent fail
 {
     var result: #returntype
-    let extension = String.toLower(Path.extension(fileName))
+    let extension = pictureExtension(fileName)
     result.information.add(.Image, group: true)
     result.information.add(.Format, String.toUpper(extension.toString()[Math.min(extension.count, 1) to]))
     if isSvgExtension(extension)
@@ -390,9 +415,10 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
     }
     else
     {
-        let raw   = Raw.matchesFileName(fileName)
-        let heif  = Video.Heif.matchesFileName(fileName)
-        let still = heif or Jpg.matchesFileName(fileName) or Jp2.matchesFileName(fileName)
+        let formatName = Format.toString("image%", extension)
+        let raw        = Raw.matchesFileName(formatName)
+        let heif       = Video.Heif.matchesFileName(formatName)
+        let still      = heif or Jpg.matchesFileName(formatName) or Jp2.matchesFileName(formatName)
         var originalMetadata: Array!{ImageMetadata}
 
         if isRegionalExtension(extension)

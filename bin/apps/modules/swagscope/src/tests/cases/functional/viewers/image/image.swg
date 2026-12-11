@@ -59,6 +59,58 @@ func completeImageViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWindo
     Swag.require(image.width == 128 and image.height == 64)
 }
 
+// Real raster content opens through the viewer even after its recognized extension is removed.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(640, 420)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    var source = Image.create(6, 4, .RGBA8)
+    source.fill(Argb.Red)
+    for extension in [".jpg", ".png"]
+    {
+        let path  = Testing.tempFilePath("scope-image-signature-", ".dat")
+        let bytes = expect source.encode(Format.toString("picture%", extension))
+        discard expect File.writeAllBytes(path, bytes)
+        defer discard catch File.delete(path)
+
+        let choices = window.index.choices(path)
+        Swag.require(not choices.isEmpty() and choices[0].key == "image")
+        window.openFile(path, remember: false)
+        completeImageViewerWindow(ref host, window)
+        Swag.require(window.activeChoiceIndex < window.instances.count)
+        Swag.require(window.choices[window.activeChoiceIndex].key == "image")
+        let view = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
+        Swag.require(view.failureReason.isEmpty() and view.facts.width == "6" and view.facts.height == "4")
+        let picture = unwrap view.imageView.picture()
+        let color   = picture.pixelColor(0, 0)
+        Swag.require(color.r > 240 and color.g < 16 and color.b < 16)
+        let format = String.toUpper(extension[1 to])
+        Swag.require(view.information.rows[1].field == .Format and view.information.rows[1].value == format)
+        window.closeFile()
+        host.pump()
+    }
+}
+
+// Brief image-like prefixes do not offer the picture viewer for ordinary text.
+#test
+{
+    let path = Testing.tempFilePath("scope-image-text-prefix-", ".dat")
+    defer discard catch File.delete(path)
+    let index = createViewerPluginRegistry()
+    for note in ["BM was the original label.", "P3 is the parking level."]
+    {
+        discard expect File.writeAllText(path, note)
+        let choices = index.choices(path)
+        Swag.require(not choices.isEmpty() and choices[0].key == PlainText.ViewerKey)
+        for choice in choices
+        {
+            Swag.require(choice.key != "image")
+        }
+    }
+}
+
 // SVGZ opens as vectors and yields the same pixels as the equivalent uncompressed document.
 #test
 {

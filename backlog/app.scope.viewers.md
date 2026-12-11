@@ -57,9 +57,9 @@ are separate product capabilities.
 
 ### app.scope.viewers.002 — Paginate additional Scope formats
 
-- Evidence: the common Print command paginates PDF and source text documents. Office, Markdown,
-  HTML, and hexadecimal views still submit a raster of their visible viewport. Scrolling
-  changes what is printed, and a page range cannot reach offscreen content.
+- Evidence: the common Print command paginates PDF, source text and hexadecimal documents. Office,
+  Markdown, and HTML still submit a raster of their visible viewport. Scrolling changes what is
+  printed, and a page range cannot reach offscreen content.
 - Next: use the application-defined page source to paginate those viewers with their own
   layout rules and offer their page ranges in the shared dialog.
 - Done when: each of those viewers can preview and print a range spanning content beyond
@@ -170,15 +170,26 @@ immediately, and coalesce elapsed-time updates independently of painting.
   A malformed image, font, document, archive, or media stream therefore reaches its decoder in the
   process that owns the window, history, clipboard access, and ordinary user token. Read-only and
   offline prevent intentional document actions, but they do not contain a parser defect.
-- Next: define a brokered open/render/report contract over host-owned read-only ranges, then move one
-  high-risk decoder family into a disposable mode of the same executable with CPU, memory, time,
-  file, network, process, and write limits before generalizing the boundary.
+- Next: implement the contract below for one raster decoder family in a disposable mode of the
+  same executable. Reuse it for desktop previews when the isolation tests pass.
 - Done when: decoder crash, hang, resource exhaustion, and malformed output cannot terminate or
   corrupt the main window; the worker cannot open arbitrary paths, write, use the network, or spawn
   processes; results are versioned and size-checked; cancellation kills only the affected job; and
   failure leaves the file available through bounded hexadecimal inspection.
 - Related: app.scope.viewers.004, app.scope.viewers.009, platform.portability.040,
   platform.portability.072
+
+The host opens the source and grants reads by offset and length against that open file. It passes
+the format hint, source length, and resource limits to the worker. Requests carry a protocol version
+and a job ID. A render request names the page or frame, region, and maximum output dimensions.
+The worker reports metadata, a bounded raster, or a typed outcome tied to that job ID.
+
+Validate ranges, message sizes, dimensions, and pixel stride before allocating or publishing data.
+Retire the job on cancellation, timeout, or process exit, and discard late messages. The worker
+gets no window, clipboard, history, writable path, or ambient file authority. Require operating
+system enforcement for file, network, subprocess, CPU, and memory limits before starting the
+decoder. Exercise crash, timeout, cancellation, and invalid response handling with a test worker
+and open one ordinary file through the real decoder before enabling it in the application.
 
 ### app.scope.viewers.013 — Three decoder families cannot claim files independently of their extension
 
@@ -235,21 +246,16 @@ immediately, and coalesce elapsed-time updates independently of painting.
   overlapping matches remain unambiguous; context can be expanded locally; and closing the pane
   releases its index without changing the file.
 
-### app.scope.viewers.017 — Regular-expression search has no declared resource budget
+### app.scope.viewers.017 — Bound regular-expression search in viewer-owned content
 
-- Evidence: the generic file path reads chunks on timers but retains the complete source before
-  evaluating a regular expression on the GUI thread. This preserves cross-chunk matches and
-  document anchors at the cost of unbounded source retention. `Viewer.collectTextMatches` already
-  skips zero-width matches and returns non-overlapping spans. `Parser.RegExp` has bounded DFA
-  caches and a step budget. Scope caps retained results and can cancel between reads. It has no
-  whole-query memory budget or cancellation during evaluation, and cannot distinguish engine
-  exhaustion from no match.
-- Next: move evaluation behind a cancellable, budgeted query operation, retaining the existing
-  anchor and nonzero-span semantics, and add adversarial plus boundary-spanning fixtures.
-- Done when: regex compilation and matching have explicit time, memory, stack, and result
-  limits; cancellation meets a measured latency; zero-length and overlapping matches advance
-  deterministically; boundary-spanning results are correct or the documented maximum look-behind
-  is enforced; and exhaustion is reported separately from no match.
+- Evidence: generic file search runs on a cancellable worker with limits for the source, pattern,
+  engine work, and results. Viewer-owned searches over rendered pages, metadata, or comparison
+  rows, and Explorer's filename filter, still use separate evaluation paths.
+- Next: apply bounded evaluation to the viewer-owned paths and measure cancellation from the
+  user's request through file I/O, engine shutdown, and status publication.
+- Done when: each search path declares its memory, work, stack, and result limits. Replacement
+  cancels obsolete queries within the measured latency, nonzero spans advance deterministically,
+  and resource exhaustion has its own status.
 - Related: app.scope.viewers.016, app.scope.viewers.004, app.scope.viewers.009
 
 ### app.scope.viewers.020 — Bound sibling and retained container previews and expose member provenance

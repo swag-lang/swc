@@ -283,6 +283,12 @@ void PagedStore::fill(const std::byte value) const
     }
 }
 
+void PagedStore::retainPagesUntilExit() noexcept
+{
+    for (const std::unique_ptr<Page>& page : pagesStorage_)
+        page->retained = true;
+}
+
 std::pair<SpanRef, uint32_t> PagedStore::writeChunkRaw(const uint8_t* src, uint32_t elemSize, uint32_t elemAlign, uint32_t remaining, uint32_t totalElems)
 {
     SWC_ASSERT(elemSize > 0);
@@ -579,6 +585,8 @@ PagedStore::Page::Page(uint32_t pageSize, uint32_t pageIndex, bool proximity) :
 
 PagedStore::Page::~Page()
 {
+    if (retained)
+        return;
     if (proximitySize)
         Os::freeProximityMemory(storage, proximitySize);
     else

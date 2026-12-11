@@ -68,6 +68,32 @@ enum ViewSwitch: u8
 // Switches of the inspection drawings, in the order the options and the lens list them.
 const InspectionSwitches: [?] ViewSwitch = [.Grid, .Bounds, .Normals, .Wireframe, .Statistics, .FrameRate]
 
+// A page of the options sheet. The first page links to each one with a summary of its state, so
+// a new option joins the page it belongs to and the first page keeps its length.
+enum OptionsPage: u8
+{
+    Light
+    Grid
+    Overlays
+    Performance
+    Animation
+}
+
+// Pages of the options sheet, in the order the first page links to them.
+const OptionsPages: [?] OptionsPage = [.Light, .Grid, .Overlays, .Performance, .Animation]
+
+// Returns the page of the options sheet that holds the toggle of `option`.
+func pageOf(option: ViewSwitch)->OptionsPage
+{
+    switch option
+    {
+    case .EnvironmentBackground:        return .Light
+    case .Grid: return .Grid
+    case .Bounds, .Normals, .Wireframe: return .Overlays
+    case .Statistics, .FrameRate:       return .Performance
+    }
+}
+
 impl ViewerSettings
 {
     // Reports whether `option` is on.
@@ -135,6 +161,34 @@ func switchWording(option: ViewSwitch)->SwitchWording
     case .Statistics: return {strings.ui_Statistics, strings.cmd_ShowStatistics, strings.cmd_HideStatistics, .Histogram, .None, "scope.model.statistics"}
     case .FrameRate:  return {strings.ui_FrameRate, strings.cmd_ShowFrameRate, strings.cmd_HideFrameRate, .PlaybackSpeed, .None, "scope.model.frameRate"}
     }
+}
+
+// How a page of the options sheet is named on the first page.
+struct PageWording
+{
+    label: string
+    icon:  ThemeIcons
+}
+
+// Returns the wording of the page `option` in the current language.
+func pageWording(option: OptionsPage)->PageWording
+{
+    let strings = texts()
+    switch option
+    {
+    case .Light:       return {strings.ui_Light, .Appearance}
+    case .Grid:        return {strings.ui_Grid, .Grid}
+    case .Overlays:    return {strings.ui_Overlays, .Eye}
+    case .Performance: return {strings.ui_Performance, .PlaybackSpeed}
+    case .Animation:   return {strings.ui_Animation, .Play}
+    }
+}
+
+// Returns an exposure compensation of `stops` as the options write it.
+func exposureText(stops: f32)->String
+{
+    let strings = texts()
+    return Format.toString(stops > 0 ? strings.ui_ExposureRaised : strings.ui_ExposureStops, stops)
 }
 
 var g_ViewerSettings: ViewerSettings
@@ -421,9 +475,85 @@ impl ModelView
 
     mtd describeOptions(page: *OptionSheet.Page)
     {
-        .describeLightOptions(page)
-        .describeInspectionOptions(page)
-        .describeAnimationOptions(page)
+        let size = themeRowIconSize(.themeMetrics())
+        for option in OptionsPages
+        {
+            if option == .Animation and .clipNames.isEmpty()
+            {
+                continue
+            }
+
+            let wording = pageWording(option)
+            page.addLink(wording.label,
+                         .pageSummary(option),
+                         func|view = me, option|(opened) { view.describePage(opened, option) },
+                         icon: .theme().icon(wording.icon, size))
+        }
+    }
+
+    // Fills the page `option` of the options sheet.
+    mtd describePage(page: *OptionSheet.Page, option: OptionsPage)
+    {
+        switch option
+        {
+        case .Light:     .describeLightOptions(page)
+        case .Grid:      .describeGridOptions(page)
+        case .Animation: .describeAnimationOptions(page)
+        default:         .addSwitchRows(page, option)
+        }
+    }
+
+    // Returns the state of the page `option`, written after its link on the first page.
+    mtd pageSummary(option: OptionsPage)->String
+    {
+        let strings = texts()
+        switch option
+        {
+        case .Light:
+            return exposureText(g_ViewerSettings.exposureStops)
+
+        case .Grid:
+            return g_ViewerSettings.gridVisible ? .gridCellText() : String.from(strings.ui_Off)
+
+        case .Animation:
+            return .clipLabel(.player.clip)
+
+        default:
+            var count: u32
+            var last:  ViewSwitch
+            for each in InspectionSwitches where pageOf(each) == option and g_ViewerSettings.isOn(each)
+            {
+                count += 1
+                last  = each
+            }
+
+            switch count
+            {
+            case 0:  return String.from(strings.ui_Off)
+            case 1:  return String.from(switchWording(last).label)
+            default: return Format.toString(strings.ui_SwitchesOn, count)
+            }
+        }
+    }
+
+    // Adds the toggles of the page `option`, in the order the lens lists them.
+    mtd addSwitchRows(page: *OptionSheet.Page, option: OptionsPage)
+    {
+        for each in InspectionSwitches where pageOf(each) == option
+        {
+            .addSwitchRow(page, each)
+        }
+    }
+
+    // Returns the size of a grid cell as the options write it.
+    mtd gridCellText()->String
+    {
+        if g_ViewerSettings.gridCellSize > 0
+        {
+            return Format.toString("%", .gridCellSize())
+        }
+
+        return String.from(texts().ui_GridCellAuto)
     }
 
     // Adds the background, exposure and environment rotation to the options.
@@ -432,35 +562,28 @@ impl ModelView
         let strings  = texts()
         let stops    = g_ViewerSettings.exposureStops
         let rotation = g_ViewerSettings.environmentRotation
-        page.addHeading(strings.ui_Light)
         .addSwitchRow(page, .EnvironmentBackground)
         page.addStepper(strings.ui_Exposure,
-                        Format.toString(stops > 0 ? strings.ui_ExposureRaised : strings.ui_ExposureStops, stops),
+                        exposureText(stops),
                         func|view = me|(step) { view.stepExposure(step) },
                         stops > -ExposureMax,
                         stops < ExposureMax)
         page.addStepper(strings.ui_EnvironmentRotation, Format.toString(strings.ui_Degrees, rotation), func|view = me|(step) { view.stepEnvironmentRotation(step) })
     }
 
-    // Adds the grid with its cell and major cell, then the other inspection drawings.
-    mtd describeInspectionOptions(page: *OptionSheet.Page)
+    // Adds the grid with its cell and major cell to the options.
+    mtd describeGridOptions(page: *OptionSheet.Page)
     {
         let strings   = texts()
-        let cellText  = g_ViewerSettings.gridCellSize > 0 ? Format.toString("%", .gridCellSize()) : String.from(strings.ui_GridCellAuto)
         let cellStep  = cast(s32, nearestStep(CellSizes, g_ViewerSettings.gridCellSize))
         let majorStep = cast(s32, nearestStep(MajorSteps, g_ViewerSettings.gridMajorEvery))
-        page.addHeading(strings.ui_Inspection)
-        .addSwitchRow(page, .Grid)
-        page.addStepper(strings.ui_GridCellSize, cellText, func|view = me|(step) { view.stepGridCellSize(step) }, cellStep > 0, cellStep + 1 < CellSizes.count)
+        .addSwitchRows(page, .Grid)
+        page.addStepper(strings.ui_GridCellSize, .gridCellText(), func|view = me|(step) { view.stepGridCellSize(step) }, cellStep > 0, cellStep + 1 < CellSizes.count)
         page.addStepper(strings.ui_GridMajorEvery,
                         Format.toString("%", g_ViewerSettings.gridMajorEvery),
                         func|view = me|(step) { view.stepGridMajor(step) },
                         majorStep > 0,
                         majorStep + 1 < MajorSteps.count)
-        for option in InspectionSwitches where option != .Grid
-        {
-            .addSwitchRow(page, option)
-        }
     }
 
     // Adds the toggle of `option` to the options.
@@ -736,7 +859,6 @@ impl ModelView
         }
 
         let strings = texts()
-        page.addHeading(strings.ui_Animation)
         page.addToggle(strings.ui_Play, not .player.paused, func|view = me|(on) { view.setAnimationPlaying(on) })
         page.addLink(strings.ui_Clip, .clipLabel(.player.clip), func|view = me|(clips) { view.describeClips(clips) })
     }

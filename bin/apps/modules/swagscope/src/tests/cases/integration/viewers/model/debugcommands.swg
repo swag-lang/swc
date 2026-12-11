@@ -21,8 +21,9 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 }
 
 // The scene opens with its inspection drawings written and hidden; each lens row shows its
-// drawing, then reads as the command that hides it, and asks for a new frame. The options group
-// the light, then the inspection drawings, the grid steppers beside the grid.
+// drawing, then reads as the command that hides it, and asks for a new frame. The first page of
+// the options links to the light, the grid, the overlays and the performance drawings, each
+// summarized, and each page holds its own rows.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -61,21 +62,54 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     var page: OptionSheet.Page
     view.describeOptions(ref page)
     let rows = page.rows.toSlice()
-    Swag.require(rows.count >= 13)
-    Swag.require(rows[0].kind == .Heading and rows[0].label.text == strings.ui_Light)
-    Swag.require(rows[1].kind == .Toggle and
-                 rows[1].checked and
-                 rows[2].kind == .Stepper and
-                 rows[3].kind == .Stepper)
-    Swag.require(rows[4].kind == .Heading and rows[4].label.text == strings.ui_Inspection)
-    Swag.require(rows[5].label.text == strings.ui_Grid and rows[6].kind == .Stepper and rows[7].kind == .Stepper)
-    Swag.require(rows[8].label.text == strings.ui_Bounds and
-                 rows[9].label.text == strings.ui_Normals and
-                 rows[9].checked)
-    Swag.require(rows[10].label.text == strings.ui_Wireframe and
-                 rows[11].label.text == strings.ui_Statistics and
-                 not rows[11].checked)
-    Swag.require(rows[12].label.text == strings.ui_FrameRate and not rows[12].checked)
+    Swag.require(rows.count >= 4)
+    for row in rows
+    {
+        Swag.require(row.kind == .Link)
+    }
+
+    Swag.require(rows[0].label.text == strings.ui_Light and
+                 rows[0].value.text == Viewers.Model.exposureText(Viewers.Model.g_ViewerSettings.exposureStops))
+    Swag.require(rows[1].label.text == strings.ui_Grid)
+    Swag.require(rows[2].label.text == strings.ui_Overlays and rows[2].value.text == Format.toString(strings.ui_SwitchesOn, 2))
+    Swag.require(rows[3].label.text == strings.ui_Performance and rows[3].value.text == strings.ui_Off)
+
+    var light: OptionSheet.Page
+    rows[0].buildLink(ref light)
+    let lightRows = light.rows.toSlice()
+    Swag.require(lightRows.count == 3 and
+                 lightRows[0].kind == .Toggle and
+                 lightRows[0].checked and
+                 lightRows[1].kind == .Stepper and
+                 lightRows[2].kind == .Stepper)
+
+    var grid: OptionSheet.Page
+    rows[1].buildLink(ref grid)
+    let gridRows = grid.rows.toSlice()
+    Swag.require(gridRows.count == 3 and
+                 gridRows[0].label.text == strings.ui_Grid and
+                 gridRows[1].kind == .Stepper and
+                 gridRows[2].kind == .Stepper)
+
+    var overlays: OptionSheet.Page
+    rows[2].buildLink(ref overlays)
+    let overlayRows = overlays.rows.toSlice()
+    Swag.require(overlayRows.count == 3 and
+                 overlayRows[0].label.text == strings.ui_Bounds and
+                 not overlayRows[0].checked and
+                 overlayRows[1].label.text == strings.ui_Normals and
+                 overlayRows[1].checked and
+                 overlayRows[2].label.text == strings.ui_Wireframe and
+                 overlayRows[2].checked)
+
+    var performance: OptionSheet.Page
+    rows[3].buildLink(ref performance)
+    let performanceRows = performance.rows.toSlice()
+    Swag.require(performanceRows.count == 2 and
+                 performanceRows[0].label.text == strings.ui_Statistics and
+                 not performanceRows[0].checked and
+                 performanceRows[1].label.text == strings.ui_FrameRate and
+                 not performanceRows[1].checked)
 
     // The frame rate joins the statistics in the text of the view.
     discard runModelLensRow(ref host, view, strings.cmd_ShowFrameRate)

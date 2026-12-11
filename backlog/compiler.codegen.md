@@ -93,6 +93,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   `decodeFour` executes about 1.35 million fewer instructions and makes 1.92–1.93 million
   fewer frame accesses at the same code size. The default 128 KiB path and `decodePairs`
   retain their measured instruction counts.
+- Evidence: post-allocation folding turns adjacent dword loads, subtracts and stores into a
+  single update to a known local slot when the result register is dead. On the two short-block
+  inputs this removes 4.17–4.19 million decoder instructions with exact output and identical
+  `decodePairs` counts. Five real-data short-block inputs also execute fewer instructions.
+  Native timings, including the immediate reload control, overlap the repeated baseline.
 - Next: prove disjointness for the carried dword through initialization and one inner loop,
   retaining four independent lookup chains. A uniform-table specialization uses 67% of
   baseline CPU time on the 32-symbol control, but none of 4,341 `decodeFour` calls across

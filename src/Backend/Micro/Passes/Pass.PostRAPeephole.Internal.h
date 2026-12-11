@@ -101,7 +101,7 @@ namespace PostRaPeephole
     bool isRedundantFallthroughJumpToNextLabel(const Context& ctx, MicroInstrRef ref, const MicroInstr& inst, const MicroInstrOperand* ops);
 
     bool tryEraseTrivial(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
-    bool tryFoldDeadScalarIncrement(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
+    bool tryFoldDeadScalarMemoryUpdate(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryErasePrivateFrameReloadAfterBranch(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool forwardPrivateFrameReloads(Context& ctx);
     bool reuseLocalStoresForSpillReloads(MicroPassContext& context);

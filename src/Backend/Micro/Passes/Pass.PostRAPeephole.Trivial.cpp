@@ -458,24 +458,101 @@ namespace PostRaPeephole
         return true;
     }
 
-    // Register allocation may leave a load/add/store for a loop-local field
-    // that pre-RA combine deliberately kept scalar. Once the assigned result
-    // register is dead, an x64 memory increment avoids both the reload and
-    // the store without changing register allocation or the add's flags.
-    bool tryFoldDeadScalarIncrement(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
+    static bool isDwordUpdateResultDead(const Context& ctx, const MicroInstrRef storeRef, const MicroReg result)
+    {
+        if (!ctx.builder)
+            return false;
+        const auto& cfg = ctx.builder->controlFlowGraph();
+        const auto  refs = cfg.instructionRefs();
+        const uint32_t storeIndex = cfg.indexOf(storeRef);
+        if (storeIndex == MicroControlFlowGraph::K_NO_INDEX)
+            return false;
+
+        // Register liveness treats a narrow definition as a kill. Because the
+        // erased dword write also supplies the preserved bits, stop only at a
+        // complete definition on each reachable path.
+        SmallVector<uint32_t, K_MAX_LIVENESS_WINDOW> pending, visited;
+        for (const uint32_t successor : cfg.successors(storeIndex))
+            pending.push_back(successor);
+        while (!pending.empty())
+        {
+            const uint32_t index = pending.back();
+            pending.pop_back();
+            if (std::ranges::find(visited, index) != visited.end())
+                continue;
+            if (index >= refs.size() || visited.size() == K_MAX_LIVENESS_WINDOW)
+                return false;
+            visited.push_back(index);
+
+            const MicroInstr* inst = ctx.instruction(refs[index]);
+            if (!inst)
+                return false;
+            const auto touch = MicroPassHelpers::regTouch(*inst, *ctx.operands, result, ctx.encoder);
+            if (touch.use)
+                return false;
+            if (touch.def)
+            {
+                const auto* ops = inst->ops(*ctx.operands);
+                if (!ops || MicroPassHelpers::integerResultBits(*inst, ops) < 32)
+                    return false;
+                continue;
+            }
+
+            for (const uint32_t successor : cfg.successors(index))
+                pending.push_back(successor);
+        }
+        return true;
+    }
+
+    // The assigned register can be discarded when a memory operand preserves
+    // the update, its width and its flags.
+    bool tryFoldDeadScalarMemoryUpdate(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
         const MicroInstrOperand* load = loadInst.ops(*ctx.operands);
         if (!load || !load[0].reg.isInt() || !load[1].reg.isInt() || load[0].reg == load[1].reg)
             return false;
 
-        const MicroInstrRef      addRef  = ctx.nextRef(loadRef);
-        const MicroInstr*        addInst = ctx.instruction(addRef);
-        const MicroInstrOperand* add     = addInst && addInst->op == MicroInstrOpcode::OpBinaryRegImm ? addInst->ops(*ctx.operands) : nullptr;
-        if (!add || add[0].reg != load[0].reg || add[1].opBits != load[2].opBits ||
-            add[2].microOp != MicroOp::Add || add[3].hasWideImmediateValue() || add[3].valueU64 != 1)
+        const MicroInstrRef      updateRef  = ctx.nextRef(loadRef);
+        const MicroInstr*        updateInst = ctx.instruction(updateRef);
+        if (!updateInst || (updateInst->op != MicroInstrOpcode::OpBinaryRegReg && updateInst->op != MicroInstrOpcode::OpBinaryRegImm))
             return false;
 
-        const MicroInstrRef      storeRef  = ctx.nextRef(addRef);
+        const MicroInstrOperand* update = updateInst->ops(*ctx.operands);
+        if (!update || update[0].reg != load[0].reg)
+            return false;
+
+        const bool subtract = updateInst->op == MicroInstrOpcode::OpBinaryRegReg;
+        if (subtract)
+        {
+            if (load[2].opBits != MicroOpBits::B32 || update[2].opBits != MicroOpBits::B32 ||
+                update[3].microOp != MicroOp::Subtract || !update[1].reg.isInt() ||
+                update[1].reg == load[0].reg || update[1].reg == load[1].reg)
+                return false;
+
+            const uint64_t          displacement = load[3].valueU64;
+            const MicroPassContext& pass         = *ctx.passContext;
+            if (load[1].reg != ctx.stackPointer || !pass.localStackBaseFolded ||
+                displacement > INT32_MAX || (displacement & 3) || displacement < pass.localStackBaseSpOffset)
+                return false;
+
+            // Recover the source-local offset from the stable stack pointer.
+            const uint64_t offset  = displacement - pass.localStackBaseSpOffset;
+            const auto     objects = MicroPassHelpers::frameObjects(pass);
+            auto           object  = std::ranges::upper_bound(objects, offset, {}, &MicroFrameObject::offset);
+            if (object == objects.begin())
+                return false;
+            --object;
+            const uint64_t width = getNumBytes(MicroOpBits::B32);
+            if (object->size < width || offset - object->offset > object->size - width)
+                return false;
+        }
+        else if (update[1].opBits != load[2].opBits ||
+                 update[2].microOp != MicroOp::Add || update[3].hasWideImmediateValue() || update[3].valueU64 != 1)
+            return false;
+
+        // Exact adjacency also excludes labels, branches and volatile
+        // operations. SUB on the same width produces the same flags.
+        const MicroInstrRef      storeRef  = ctx.nextRef(updateRef);
         const MicroInstr*        storeInst = ctx.instruction(storeRef);
         const MicroInstrOperand* store     = storeInst && storeInst->op == MicroInstrOpcode::LoadMemReg ? storeInst->ops(*ctx.operands) : nullptr;
         if (!store || store[0].reg != load[1].reg || store[1].reg != load[0].reg ||
@@ -483,21 +560,39 @@ namespace PostRaPeephole
             !ctx.isRegDeadAfter(load[0].reg, ctx.instructionIndex + 2))
             return false;
 
-        MicroInstrOperand folded[5];
+        if (subtract && !isDwordUpdateResultDead(ctx, storeRef, load[0].reg))
+            return false;
+        if (subtract && std::ranges::any_of(ctx.builder->codeRelocations(), [&](const MicroRelocation& reloc) {
+                return reloc.instructionRef == loadRef || reloc.instructionRef == updateRef || reloc.instructionRef == storeRef;
+            }))
+            return false;
+
+        MicroInstrOperand folded[5]{};
         folded[0].reg      = load[1].reg;
-        folded[1].opBits   = load[2].opBits;
-        folded[2].microOp  = MicroOp::Add;
-        folded[3].valueU64 = load[3].valueU64;
-        folded[4].valueU64 = 1;
+        if (subtract)
+        {
+            folded[1].reg      = update[1].reg;
+            folded[2].opBits   = MicroOpBits::B32;
+            folded[3].microOp  = MicroOp::Subtract;
+            folded[4].valueU64 = load[3].valueU64;
+        }
+        else
+        {
+            folded[1].opBits   = load[2].opBits;
+            folded[2].microOp  = MicroOp::Add;
+            folded[3].valueU64 = load[3].valueU64;
+            folded[4].valueU64 = 1;
+        }
+
         MicroInstr probe;
-        probe.op          = MicroInstrOpcode::OpBinaryMemImm;
+        probe.op          = subtract ? MicroInstrOpcode::OpBinaryMemReg : MicroInstrOpcode::OpBinaryMemImm;
         probe.numOperands = 5;
         MicroConformanceIssue issue;
         if ((ctx.encoder && ctx.encoder->queryConformanceIssue(issue, probe, folded)) ||
-            !ctx.claimAll({loadRef, addRef, storeRef}))
+            !ctx.claimAll({loadRef, updateRef, storeRef}))
             return false;
 
-        ctx.emitRewrite(addRef, probe.op, folded, true);
+        ctx.emitRewrite(updateRef, probe.op, folded, true);
         ctx.emitErase(loadRef);
         ctx.emitErase(storeRef);
         return true;

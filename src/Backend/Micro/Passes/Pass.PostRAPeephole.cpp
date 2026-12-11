@@ -1526,7 +1526,7 @@ namespace
         r.add(MicroInstrOpcode::LoadRegImm, tryCanonicalizeZeroToClear);
         r.add(MicroInstrOpcode::LoadRegMem, tryLoadIntoFirstFloatConsumer);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldLoadIntoTest);
-        r.add(MicroInstrOpcode::LoadRegMem, tryFoldDeadScalarIncrement);
+        r.add(MicroInstrOpcode::LoadRegMem, tryFoldDeadScalarMemoryUpdate);
         r.add(MicroInstrOpcode::LoadRegMem, tryErasePrivateFrameReloadAfterBranch);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldLoadIntoNarrowExtract);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldLoadIntoBinary);

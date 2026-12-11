@@ -122,6 +122,16 @@ struct Texts
     dicom_InspectionStopped:    string = "Data set inspection stops at this element."             // Notice for an element outside the supported layout.
     dicom_UndefinedLength:      string = "Data set inspection stops at an element of undefined length." // Notice before nested content.
     dicom_PixelPayload:         string = "Declared pixel payload"                                 // Detail naming the byte span, independent of image decoding.
+
+    xps_Pages:                 string = "Fixed document pages"                                                // Group listing the declared page order.
+    xps_PageNumber:            string = "Page %"     // One page's number in document order.
+    xps_PageUnits:             string = "units at 96 per inch"                                                // Fixed-page coordinates use device-independent units.
+    xps_InvalidPackage:        string = "The fixed-document package is damaged or uses unsupported markup."
+    xps_InvalidPage:           string = "This fixed page could not be read."
+    xps_InspectionLimit:       string = "Fixed-document inspection reached its size limit."
+    xps_OmittedPreview:        string = "This page uses drawing operations or resources outside the preview subset."
+    xps_PreviewLimit:          string = "Previews are limited to the first % pages."
+
     rep_Empty:       string = "empty file"                                       // Summary of a file with no bytes.
 
     pe_DosHeader:      string = "DOS header"                                             // Group of the leading DOS header.

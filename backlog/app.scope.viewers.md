@@ -388,16 +388,14 @@ outside that scope. Qualify `.msg` through [app.scope.binary.016](app.scope.bina
 and defer archived HTML resource behavior to [app.scope.html.004](app.scope.html.md).
 
 The XPS and OpenXPS fixtures have two authored pages with different dimensions and vector
-fills. Their declared reading order reverses the physical ZIP member order. Scope opens both
-as Archive and verifies the page records through the package. Show page count, fit and
-navigation with authored page sizes,
-static paths and locally resolved images and glyphs. Preserve selectable text where Unicode text
-is available. Report missing local fonts, unsupported markup and external relationships at the
-affected page. Keep resources local and leave printing, signing and conversion outside the first
-reader. DjVu has a single-page JB2 fixture and a bundled DJVM fixture with that page followed by
-an IW44 color page. Both are covered by native Hex tests for dimensions, page order and chunk
-offsets, with decoding verified separately using DjVuLibre. Start with inspection of those
-records. Keep external files and indirect bundles outside the first slice.
+fills. Their declared reading order reverses the physical ZIP member order. Archive opens by
+default. Binary shows authored page order and dimensions and previews supported filled polygons
+on the first two pages. It names omissions for individual pages and reports malformed or external
+relationships. Next, add fitted page navigation, local images and glyphs, and selectable text
+when Unicode text is available. DjVu has a single-page JB2 fixture and a bundled DJVM fixture
+with that page followed by an IW44 color page. Native Hex tests cover dimensions, page order
+and chunk offsets, with decoding verified separately using DjVuLibre. Start with inspection of
+those records. Keep external files and indirect bundles outside the first slice.
 
 Two original DICOM Part 10 fixtures carry the same generated 32 x 48 grayscale frame in
 Explicit VR Little Endian and Deflated Explicit VR Little Endian. Binary shows file metadata,

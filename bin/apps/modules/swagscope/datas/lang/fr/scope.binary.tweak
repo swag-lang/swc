@@ -110,6 +110,14 @@ dicom_InspectionLimit L’inspection DICOM a atteint sa limite de taille.
 dicom_InspectionStopped L’inspection du jeu de données s’arrête à cet élément.
 dicom_UndefinedLength L’inspection du jeu de données s’arrête à un élément de longueur indéfinie.
 dicom_PixelPayload Données de pixels déclarées
+xps_Pages Pages du document à mise en page fixe
+xps_PageNumber Page %
+xps_PageUnits unités à raison de 96 par pouce
+xps_InvalidPackage Le paquet à mise en page fixe est endommagé ou contient des éléments non pris en charge.
+xps_InvalidPage Impossible de lire cette page à mise en page fixe.
+xps_InspectionLimit L’inspection du document à mise en page fixe a atteint sa limite de taille.
+xps_OmittedPreview Cette page contient des dessins ou des ressources que l’aperçu ne prend pas en charge.
+xps_PreviewLimit Les aperçus sont limités aux % premières pages.
 rep_Empty         fichier vide
 
 pe_DosHeader      En-tête DOS

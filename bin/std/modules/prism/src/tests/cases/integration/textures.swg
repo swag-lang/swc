@@ -4,13 +4,13 @@
 using Core, Core.Math
 
 const FullScreenVertex = """
-    #version 330 core
-    void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }
+    #version 450
+    void main() { gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, 0.0, 1.0); }
     """
 
 // Writes the face index in red, the level size in green and the fragment row in blue.
 const FaceFragment = """
-    #version 330 core
+    #version 450
     layout(std140) uniform Paint { vec4 color; };
     out vec4 fragment;
     void main() { fragment = vec4(color.x, color.y, gl_FragCoord.y, 1.0); }
@@ -18,18 +18,18 @@ const FaceFragment = """
 
 // Reads one texture at a texture coordinate given per fragment column.
 const SampleFragment = """
-    #version 330 core
+    #version 450
     uniform sampler2D image;
     out vec4 fragment;
     void main() { fragment = textureLod(image, vec2((gl_FragCoord.x - 0.5) * 0.5 - 0.25, 0.5), 0.0); }
     """
 
 // A 2D float texture reads back what was written, level by level, first row first.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect OglDevice.open()
-    defer OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: IDevice = device
 
     let texture = expect gpu.createTexture({width: 4, height: 2, format: .Rgba32Float, levels: 2}, [])
@@ -67,11 +67,11 @@ const SampleFragment = """
 }
 
 // Texture passes draw into every face and level of a renderable cube, which then builds its mips.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect OglDevice.open()
-    defer OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: IDevice = device
 
     let cube = expect gpu.createTexture({width: 8, height: 8, format: .Rgba16Float, dimension: .Cube, renderable: true}, [])
@@ -132,11 +132,11 @@ const SampleFragment = """
 }
 
 // A sampler sets the wrap mode and filter of the texture it is bound with.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect OglDevice.open()
-    defer OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: IDevice = device
 
     // A two-texel row, 0 then 1, sampled at u = -0.25, 0.25, 0.75 and 1.25 by four columns.

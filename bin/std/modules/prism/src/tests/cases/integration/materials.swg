@@ -91,11 +91,11 @@ func whiteFurnace()->Pixel.Image
 // a dielectric exactly, since its diffuse and specular lobes split the same radiance, and a
 // smooth metal up to the energy single scattering loses. Both match an unlit white surface,
 // which shows the environment's radiance unchanged.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect Prism.OglDevice.open()
-    defer Prism.OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
 
     var renderer = expect Prism.Renderer.create(gpu)
@@ -121,11 +121,11 @@ func whiteFurnace()->Pixel.Image
 
 // A masked surface is cut out where its alpha is below the cutoff and fully opaque elsewhere,
 // with alpha to coverage under multisampling as with the cutoff test without it.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect Prism.OglDevice.open()
-    defer Prism.OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
 
     var renderer = expect Prism.Renderer.create(gpu)
@@ -151,11 +151,11 @@ func whiteFurnace()->Pixel.Image
 // A blended surface covers the background in proportion to its alpha. The output pass mixes
 // the scene's coverage over the background color after tone mapping, so half a white surface
 // over black shows at half the display value of a whole one.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect Prism.OglDevice.open()
-    defer Prism.OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
 
     var renderer = expect Prism.Renderer.create(gpu)
@@ -171,11 +171,11 @@ func whiteFurnace()->Pixel.Image
 
 // A texture transform and a second coordinate set both move where texels land: an offset of
 // half the image swaps the two texels, and so does reading the mirrored set.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect Prism.OglDevice.open()
-    defer Prism.OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
 
     var renderer = expect Prism.Renderer.create(gpu)
@@ -202,11 +202,11 @@ func whiteFurnace()->Pixel.Image
 }
 
 // Vertex colors multiply the base color.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect Prism.OglDevice.open()
-    defer Prism.OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
 
     var renderer = expect Prism.Renderer.create(gpu)

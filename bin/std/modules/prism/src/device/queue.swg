@@ -18,8 +18,7 @@ enum QueueKind
 // A point on the timeline of a queue, reached when the work of one submission is complete.
 //
 // The values of one queue increase with each submission. The zero ticket names no work and is
-// always complete. Vulkan backs a timeline with a timeline semaphore, Direct3D 12 with a fence,
-// and OpenGL with one fence sync object per submission.
+// always complete. Vulkan backs a timeline with a timeline semaphore, Direct3D 12 with a fence.
 struct SubmitTicket
 {
     public

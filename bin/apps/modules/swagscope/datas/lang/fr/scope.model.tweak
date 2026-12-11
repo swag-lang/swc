@@ -4,15 +4,15 @@ ui_Name     Modèle 3D
 ui_Identity % triangles, % maillages, % nœuds
 ui_Grid           Grille
 ui_GridCellSize   Case de la grille
-ui_GridCellAuto   Auto (%)
-ui_GridMajorEvery Cases par grande case
+ui_GridCellAuto   Auto
+ui_GridMajorEvery Grande case
 cmd_ShowGrid      Afficher la grille
 cmd_HideGrid      Masquer la grille
 ui_EnvironmentBackground Environnement en fond
 ui_Exposure       Exposition
 ui_ExposureStops  % IL
 ui_ExposureRaised +% IL
-ui_EnvironmentRotation Rotation de l'environnement
+ui_EnvironmentRotation Rotation
 ui_Degrees        %°
 ui_Animation      Animation
 ui_Clip           Séquence

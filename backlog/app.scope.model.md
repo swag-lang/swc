@@ -16,14 +16,14 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   and `.glb` files in the background, renders them with `Prism.View` on a worker thread at the
   display density, frames the scene with an orbit camera that turns on a left drag and dollies on
   the wheel, and reports node, mesh and triangle counts in localized strings.
-  `tests/cases/functional/viewers/model/viewer.swg` (tag `integration.renderer.opengl`) checks the
+  `tests/cases/functional/viewers/model/viewer.swg` (tag `integration.renderer.vulkan`) checks the
   counts and rendered pixels of `tests/datas/viewer.glb`, and the located failure of a malformed
   file, on Linux only.
-- Next: run that test and the Scope smoke on Windows, where the render context comes from a hidden
-  WGL window (std.prism.003), and fix what differs.
+- Next: run that test and the Scope smoke on Windows, with the Vulkan loader of the system, and fix
+  what differs.
 - Done when: the viewer test passes on Windows and Linux, and a glTF file opened from the Explorer
   on Windows shows its scene.
-- Related: std.prism.003, std.prism.004, std.prism.006
+- Related: std.prism.004, std.prism.006, std.prism.030
 
 ### app.scope.model.002 — Navigate the camera with pointer, keyboard, and standard views
 

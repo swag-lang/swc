@@ -408,7 +408,7 @@ impl ModelView
     mtd describeInspectionOptions(page: *OptionSheet.Page)
     {
         let strings   = texts()
-        let cellText  = g_ViewerSettings.gridCellSize > 0 ? Format.toString("%", .gridCellSize()) : Format.toString(strings.ui_GridCellAuto, .gridCellSize())
+        let cellText  = g_ViewerSettings.gridCellSize > 0 ? Format.toString("%", .gridCellSize()) : String.from(strings.ui_GridCellAuto)
         let cellStep  = cast(s32, nearestStep(CellSizes, g_ViewerSettings.gridCellSize))
         let majorStep = cast(s32, nearestStep(MajorSteps, g_ViewerSettings.gridMajorEvery))
         page.addHeading(strings.ui_Inspection)

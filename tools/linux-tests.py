@@ -260,6 +260,10 @@ def main():
     if any(tag.startswith('integration.renderer.vulkan') for tag in args.test_tag) and lavapipe.exists() \
             and not environment.get('VK_ICD_FILENAMES') and not environment.get('VK_DRIVER_FILES'):
         environment['VK_DRIVER_FILES'] = str(lavapipe)
+    # Devices that Prism opens for itself, as a View does, run under the validation layer too, and
+    # stop the test on any message.
+    if any(tag.startswith('integration.renderer.vulkan') for tag in args.test_tag) and 'SWAG_PRISM_VALIDATION' not in environment:
+        environment['SWAG_PRISM_VALIDATION'] = '1'
     if environment.get('SWAG_GOLDEN_CONTINUE') == '1':
         parser.error('SWAG_GOLDEN_CONTINUE=1 hides golden failures; unset it before running tests')
     if args.suite == 'all':

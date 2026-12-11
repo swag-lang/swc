@@ -59,10 +59,10 @@ struct RecordingDevice
     lenient:        bool                          // Whether a state violation is recorded instead of failing the test.
     violations:     Array!{string}                // State violations seen while lenient.
     waited:         u32                           // Waits that had to block.
-    featureSet:     Prism.DeviceFeatures = {name: "recording", shaderLanguage: .Spirv, bindless: .Native, compute: true,
+    featureSet:     Prism.DeviceFeatures = {name: "recording", compute: true,
                                             storageBuffers: true, indirect: true, timestamps: true, asyncCompute: true,
                                             transferQueue: true, maxPushConstantBytes: 128, maxBindlessTextures: 1024,
-                                            maxBindlessSamplers: 64, maxBindlessBuffers: 1024, maxDescriptorSlots: 16}
+                                            maxBindlessSamplers: 64, maxBindlessBuffers: 1024}
     cullModes:      Array!{Prism.CullMode}        // Cull mode of each created pipeline, in creation order.
     pipelines:      Array!{RecordedPipeline}      // Every created pipeline, in creation order.
     textures:       Array!{RecordedTexture}       // Every created texture, in creation order.
@@ -119,7 +119,10 @@ struct RecordedPipeline
     slots:           Array!{RecordedSlot}    // Where it reads descriptor indices.
 }
 
-// Where a pipeline of a [[RecordingDevice]] reads one descriptor index.
+// Where a pipeline of a [[RecordingDevice]] reads one descriptor index from its push constants.
+//
+// A shader names its indices in its own push constant block, so the device cannot know them; a
+// test declares them with [[RecordingDevice.declareSlots]].
 struct RecordedSlot
 {
     kind:          Prism.DescriptorKind
@@ -264,6 +267,15 @@ impl RecordingDevice
         {
             .check(queue == barrier.fromQueue, "a queue releases a resource it does not own")
             held.pending = cast(u32, barrier.toQueue) + 1
+        }
+    }
+
+    // Declares where `pipeline` reads descriptor indices from its push constants.
+    mtd declareSlots(pipeline: Prism.PipelineHandle, slots: [..] const RecordedSlot)
+    {
+        for ref recorded in .pipelines where recorded.id == pipeline.id
+        {
+            recorded.slots.add(slots)
         }
     }
 
@@ -595,6 +607,19 @@ impl Prism.IDevice for RecordingDevice
         .flushes += 1
     }
 
+    mtd impl writeBuffer(buffer: Prism.BufferHandle, offset: u64, data: [..] const u8) fail
+    {
+        Swag.require(.owns(buffer.id, .Buffer), "an unknown buffer is written")
+        Swag.require(.bufferDescs[buffer.id - 1].memory == .Device and offset + data.count <= .bufferDescs[buffer.id - 1].size, "the written range is not device memory")
+        let bytes = ref .contents[buffer.id - 1]
+        if bytes.count < offset + data.count
+        {
+            bytes.resize(offset + data.count)
+        }
+
+        Memory.copy((unwrap bytes.buffer) + offset, data.buffer, data.count)
+    }
+
     mtd impl invalidateBuffer(buffer: Prism.BufferHandle, offset, size: u64) fail
     {
         Swag.require(.owns(buffer.id, .Buffer), "an unknown buffer is invalidated")
@@ -614,14 +639,9 @@ impl Prism.IDevice for RecordingDevice
             fail Swag.SystemError{"the recording device has no compute"}
         }
 
-        Swag.require(desc.shaders.glslCompute.count > 0 or desc.shaders.spirvCompute.count > 0, "a compute pipeline has no shader")
+        Swag.require(desc.shaders.glslCompute.count > 0, "a compute pipeline has no shader")
         let id = .add(.Pipeline)
         var recorded = RecordedPipeline{id: id, compute: true}
-        for slot in desc.descriptorSlots
-        {
-            recorded.slots.add(RecordedSlot{slot.kind, slot.offset, slot.samplerOffset})
-        }
-
         .pipelines.add(#move recorded)
         return {id}
     }
@@ -820,11 +840,6 @@ impl Prism.IDevice for RecordingDevice
                                         depthWrite: desc.depthWrite, blend: desc.blend, depthCompare: desc.depthCompare,
                                         colorWrite: desc.colorWrite, alphaToCoverage: desc.alphaToCoverage,
                                         fragment: String.from(desc.shaders.glslFragment)}
-        for slot in desc.descriptorSlots
-        {
-            recorded.slots.add(RecordedSlot{slot.kind, slot.offset, slot.samplerOffset})
-        }
-
         .pipelines.add(#move recorded)
         return {id}
     }

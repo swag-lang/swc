@@ -23,7 +23,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 // The scene opens with its inspection drawings written and hidden; each lens row shows its
 // drawing, then reads as the command that hides it, and asks for a new frame. The options group
 // the light, then the inspection drawings, the grid steppers beside the grid.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     let saved = Viewers.Model.g_ViewerSettings

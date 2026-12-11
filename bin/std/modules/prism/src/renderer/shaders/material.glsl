@@ -762,10 +762,13 @@ void applyOcclusion(inout MaterialInfo m, Surface s, vec3 v)
     if (dot(ambient.xyz, ambient.xyz) > 0.0)
     {
         // A bent normal comes with a visibility cone: the specular occlusion is the share of the
-        // lobe inside it (ground-truth specular occlusion) rather than a guess from the visibility.
+        // lobe inside it (ground-truth specular occlusion) rather than a guess from the visibility,
+        // relative to the share the open hemisphere leaves, which the prefiltered light already has.
+        vec3  r    = reflect(-v, m.n);
+        float open = specularOcclusion(m.n, 1.0, r, m.alphaRoughness);
         m.bentNormal        = normalize(ambient.xyz);
         m.ambientVisibility = clamp(ambient.w, 0.0, 1.0);
-        m.specularOcclusion *= specularOcclusion(m.bentNormal, m.ambientVisibility, reflect(-v, m.n), m.alphaRoughness);
+        m.specularOcclusion *= clamp(specularOcclusion(m.bentNormal, m.ambientVisibility, r, m.alphaRoughness) / max(open, 1e-4), 0.0, 1.0);
     }
     else if (ambient.w < 1.0)
     {

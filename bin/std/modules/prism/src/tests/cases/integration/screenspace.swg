@@ -145,6 +145,48 @@ func renderFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const P
     Swag.require(corner < open * 0.8, "the corner is occluded")
 }
 
+// The shading reads the ambient occlusion through its one input: the lit corner of a floor and a
+// wall darkens, and the lit open floor keeps its color, against the same frame without it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {0.8, 0.8, 0.8, 1}, roughness: 0.9})
+    let boxes: [2] ScreenTestBox = [{{-4, -0.2, -4}, {4, 0, 4}}, {{-4, 0, -1.2}, {4, 2, -1}}]
+    addBoxes(ref scene, boxes, 0)
+
+    var camera: Prism.OrbitCamera
+    camera.target      = {0, 0.3, 0}
+    camera.distance    = 4
+    camera.pitch       = Angle.fromDegrees(30)
+    camera.sceneRadius = 5
+
+    var corner, open: [2] f32
+    for enabled in 2
+    {
+        var renderer = expect Prism.Renderer.create(gpu)
+        renderer.settings.screenSpace.enabled = enabled == 1
+        expect renderer.upload(ref scene)
+        var world: Prism.RenderWorld
+        world.extract(ref scene)
+        let image = renderFrames(gpu, ref renderer, ref world, camera, 96, 64, 3)
+        corner[enabled] = meanRed(image, pixelOf(camera, {0, 0.03, -0.97}, 96, 64))
+        open[enabled]   = meanRed(image, pixelOf(camera, {0, 0, 1.2}, 96, 64))
+    }
+
+    Console.printf("screen-space shading: corner % then %, open floor % then %\n", corner[0], corner[1], open[0], open[1])
+    Swag.require(corner[1] < corner[0] * 0.9, "the occlusion darkens the lit corner")
+    Swag.require(Math.abs(open[1] - open[0]) <= open[0] * 0.03, "the open floor keeps its light")
+}
+
 // A mirror floor reflects an emissive cube above it: the reflection view shows its red light
 // where the mirror image of the cube is seen, and nothing on the floor beside it.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -242,4 +284,63 @@ func renderFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const P
     Console.printf("screen-space motion: cube % %, floor % %\n", moved.r, moved.g, still.r, still.g)
     Swag.require(moved.r > 150, "the cube moves toward +X")
     Swag.require(Math.abs(cast(s32, still.r) - 128) <= 3 and Math.abs(cast(s32, still.g) - 128) <= 3, "the floor does not move")
+}
+
+// Every screen-space pass of a frame is timed on the GPU, and the frame prints what each costs,
+// with ambient occlusion, reflections and diffuse light at half resolution, against the same
+// frame without them.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {0.8, 0.8, 0.8, 1}, metallic: 0.5, roughness: 0.3})
+    scene.materials.add(Prism.Material{baseColor: {0, 0, 0, 1}, emissive: {1, 0.2, 0}, emissiveStrength: 4})
+    let room: [3] ScreenTestBox = [{{-4, -0.2, -4}, {4, 0, 4}}, {{-4, 0, -1.2}, {4, 2, -1}}, {{-2.2, 0, -1}, {-2, 2, 2}}]
+    let cube: [1] ScreenTestBox = [{{-0.4, 0.6, -0.4}, {0.4, 1.4, 0.4}}]
+    addBoxes(ref scene, room, 0)
+    addBoxes(ref scene, cube, 1)
+
+    var camera: Prism.OrbitCamera
+    camera.target      = {0, 0.5, 0}
+    camera.distance    = 4
+    camera.pitch       = Angle.fromDegrees(25)
+    camera.sceneRadius = 5
+
+    const Names: [14] string = ["g-buffer", "hierarchical depth", "ambient occlusion", "ambient occlusion blur", "ambient occlusion history",
+                                "reflection trace", "reflection resolve", "reflections", "diffuse trace", "diffuse resolve", "diffuse blur",
+                                "indirect diffuse", "lit scene copy", "forward"]
+    var gpuMs: [2] f64
+    for enabled in 2
+    {
+        var renderer = expect Prism.Renderer.create(gpu)
+        renderer.settings.screenSpace.enabled         = enabled == 1
+        renderer.settings.screenSpace.diffuse.enabled = true
+        expect renderer.upload(ref scene)
+        var world: Prism.RenderWorld
+        world.extract(ref scene)
+        discard renderFrames(gpu, ref renderer, ref world, camera, 320, 180, 12)
+
+        let stats = renderer.frameStats()
+        Swag.require(stats.gpuTimed and stats.passesMs <= stats.gpuMs)
+        gpuMs[enabled] = stats.recentGpu.median
+        if enabled
+        {
+            for name in Names
+            {
+                let ms = stats.passMs(name)
+                Swag.require(ms > 0, "a screen-space pass is timed")
+                Console.printf("screen-space cost at 320x180: % % ms\n", name, ms)
+            }
+        }
+    }
+
+    Console.printf("screen-space cost at 320x180: frame GPU median % ms without, % ms with\n", gpuMs[0], gpuMs[1])
 }

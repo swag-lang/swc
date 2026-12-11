@@ -118,9 +118,12 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   31.1 million but raises instructions from 141.3 to 142.9 million. The extra save and restore
   run 399,448 times each in CAVLC. Both streams decode to identical planes. The walkers mainly
   pressure call-carried values and have no implicit RAX/RDX multiplication in the sampled code.
-- Next: repeat the residual comparison in the original Windows ABI and inspect call-carried
-  interval choices. Check the promoted string's implicit multiply separately. Preserve the full
-  register pool and packed promotion while correcting local allocation costs.
+- Evidence: in the Windows Video DLL, keeping the full pool reduces static frame operands
+  from 46 to 43 in CABAC and from 54 to 47 in CAVLC. It keeps the CAVLC scale pointer in R15
+  across two calls. The two builds decode both streams to the Linux reference bytes under
+  Wine. Seven native timing pairs per stream vary too much to distinguish the builds.
+- Next: retain the full pool and check targeted call-carried intervals separately from the
+  promoted string's implicit multiply. Preserve packed promotion when adjusting local costs.
 - Done when: these local increases are removed or explained by a necessary tradeoff.
 
 ### compiler.codegen.009 — General value-web normalization still extends live ranges too far

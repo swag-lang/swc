@@ -5,8 +5,7 @@ using Core, Core.Errors, Pixel, Gui, Viewers
 
 func midiViewerFixturePath()->String => scopeTestDataPath("viewer.mid")
 
-// Writes small, deterministic SMF matrix fixtures from raw event bytes. They use only note-on,
-// note-off and End-of-Track, so the corpus has no third-party source or licensing dependency.
+// Writes small, deterministic SMF matrix fixtures from authored event bytes.
 private func appendMidiU32(bytes: *Array!{u8}, value: u32)
 {
     bytes.add(cast(u8, value >> 24))
@@ -27,8 +26,9 @@ private func appendMidiTrack(bytes: *Array!{u8}, events: [..] const u8)
 
 private func writeMidiMatrixFixture(format, division: u16)->String
 {
-    // One C4 note lasts exactly 1,000 ticks in each sequence.
-    const Events: [13] u8 = [0, 0x90, 60, 100, 0x87, 0x68, 0x80, 60, 0, 0, 0xFF, 0x2F, 0]
+    // One C4 note lasts exactly 1,000 ticks before the first authored tempo in each sequence.
+    const Events: [20] u8 = [0, 0x90, 60, 100, 0x87, 0x68, 0x80, 60, 0,
+                             0, 0xFF, 0x51, 3, 0x0F, 0x42, 0x40, 0, 0xFF, 0x2F, 0]
     let tracks = format == 0 ? 1_u16 : 2_u16
     var bytes: Array!{u8}
     bytes.add(cast([..] const u8, "MThd"))
@@ -70,9 +70,14 @@ private func requireMidiFormatFailure(fileName: string)
         Swag.require(ppqn.tracks.count == (format == 0 ? 1 : 2))
         Swag.require(ppqn.notes.count == ppqn.tracks.count)
         Swag.require(Math.abs(ppqn.durationSeconds - 0.5) < 0.00001, Format.toString("format % PPQN: %", format, ppqn.durationSeconds))
+        Swag.require(ppqn.tempos.count == ppqn.tracks.count)
+        for tempo in ppqn.tempos
+        {
+            Swag.require(tempo.tick == 1000 and tempo.elapsedSeconds == (format == 2 ? -1 : 0.5))
+        }
 
         const SmpteDivisions:  [4] u16 = [0xE828, 0xE728, 0xE328, 0xE228]
-        const ExpectedSeconds: [4] f64 = [1.0416666667, 1.0, 0.8341675, 0.8333333333]
+        const ExpectedSeconds: [4] f64 = [1.0416666667, 1.0, 0.8341666667, 0.8333333333]
         for division, index in SmpteDivisions
         {
             let smpteFile = writeMidiMatrixFixture(format, division)
@@ -82,6 +87,12 @@ private func requireMidiFormatFailure(fileName: string)
             Swag.require(smpte.tracks.count == (format == 0 ? 1 : 2))
             Swag.require(Math.abs(smpte.durationSeconds - ExpectedSeconds[index]) < 0.00001,
                          Format.toString("format % SMPTE division %{X4}: %", format, division, smpte.durationSeconds))
+            Swag.require(smpte.tempos.count == smpte.tracks.count)
+            for tempo in smpte.tempos
+            {
+                let expected = format == 2 ? -1 : ExpectedSeconds[index]
+                Swag.require(tempo.tick == 1000 and Math.isEqualEpsilon(tempo.elapsedSeconds, expected, 0.00000001))
+            }
         }
     }
 }
@@ -363,7 +374,7 @@ private func requireMidiFormatFailure(fileName: string)
     Swag.require(drum.isHit() and not piano.isHit())
 }
 
-// Tempo marks follow authored ticks, display fractional BPM and preserve the score duration.
+// Tempo marks follow authored ticks, show fractional BPM and source time, and preserve the score duration.
 #test
 {
     var bytes: Array!{u8}
@@ -391,7 +402,7 @@ private func requireMidiFormatFailure(fileName: string)
     let show = unwrap window.lens.chosenEntry()
     Swag.require(show.bindId == "scope.midi.tempoMarks")
     window.lens.runChosen()
-    Swag.require(roll.tempoRuler.visible and roll.tempoRuler.reading(roll) == "74.000 BPM · Tick 0")
+    Swag.require(roll.tempoRuler.visible and roll.tempoRuler.reading(roll) == "74.000 BPM · Tick 0 · 0.000000 s")
     Swag.require(roll.tempoRulerRect().height > 0 and roll.tempoRulerRect().bottom() == roll.laneRect(0).y)
 
     window.lens.open(">Next Tempo Mark")
@@ -399,7 +410,7 @@ private func requireMidiFormatFailure(fileName: string)
     Swag.require(next.bindId == "scope.midi.nextTempoMark" and not next.disabled)
     window.lens.runChosen()
     Swag.require(roll.document.tempos[roll.tempoRuler.selected].tick == 480)
-    Swag.require(roll.tempoRuler.reading(roll) == "75.500 BPM · Tick 480")
+    Swag.require(roll.tempoRuler.reading(roll) == "75.500 BPM · Tick 480 · 0.810811 s")
     let expectedX = cast(f64, roll.plotLeft()) + 480 * cast(f64, roll.pixelsPerTick)
     Swag.require(roll.tempoRuler.xAtTick(roll, 480) == expectedX)
 
@@ -407,6 +418,7 @@ private func requireMidiFormatFailure(fileName: string)
     Swag.require(roll.tempoRulerRect().bottom() == roll.plotTop)
     roll.tempoRuler.selectAt(roll, cast(f32, roll.tempoRuler.xAtTick(roll, 600)))
     Swag.require(roll.tempoRuler.selected == 2 and not roll.tempoRuler.canStep(roll, true))
+    Swag.require(Math.isEqualEpsilon(roll.document.tempos[2].elapsedSeconds, 1.0094865, 0.00000001))
     Swag.require(host.render(ref host.root).isValid())
     roll.tempoRuler.toggle(roll)
     Swag.require(not roll.tempoRuler.visible and roll.tempoRulerRect().height == 0)

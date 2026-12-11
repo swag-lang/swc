@@ -34,6 +34,7 @@ struct Texts
     cmd_NextTempoMark:       string = "Next Tempo Mark"
     ui_Tempo:                string = "Tempo"
     ui_TempoMark:            string = "%{f3} BPM · Tick %"
+    ui_TimedTempoMark:       string = "%{f3} BPM · Tick % · %{f6} s"
     ui_NoNotes:              string = "No note events"
     ui_OneTrack:             string = "1 track"
     ui_Tracks:               string = "% tracks"

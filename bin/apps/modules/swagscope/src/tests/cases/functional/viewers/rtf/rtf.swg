@@ -3,6 +3,14 @@
 
 using Core, Gui, Gui.Testing, Viewers
 
+func loadRtfBytes(source: string)->Rtf.Document fail
+{
+    let path = tempFilePath("scope-rtf-", ".rtf")
+    defer discard catch File.delete(path)
+    discard try File.writeAllBytes(path, cast([..] const u8, source))
+    return try Rtf.Document.load(path)
+}
+
 // RTF identifiers have the full signed 32-bit range.
 #test
 {
@@ -85,6 +93,33 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(Utf8.contains(document.html, "Visible body."))
     Swag.require(not Utf8.contains(document.html, "Hidden destination"))
     Swag.require(not Utf8.contains(document.html, "{}xx"))
+}
+
+// Cocoa's backslashed line endings delimit paragraphs, including empty ones.
+#test
+{
+    let document = expect loadRtfBytes("{\\rtf1 First\\\n\\\r\nSecond\r\n line\\\rThird{\\*\\unknown Hidden\\\n\\\r\n} final.}")
+    Swag.require(document.paragraphs == 4)
+    Swag.require(Utf8.contains(document.html, "<p>First</p><p><br></p><p>Second line</p><p>Third final.</p>"))
+}
+
+// A single terminal NUL may follow the closed root group and its trailing whitespace.
+#test
+{
+    let document = expect loadRtfBytes("{\\rtf1 License\\par Body.}\r\n\0")
+    Swag.require(document.paragraphs == 2)
+    Swag.require(Utf8.contains(document.html, "<p>License</p><p>Body.</p>"))
+}
+
+// A terminator neither closes a group nor permits a trailing suffix.
+#test
+{
+    for source in ["{\\rtf1 Body.\0", "{\\rtf1 Body.}\0\0", "{\\rtf1 Body.}\0\r\n", "{\\rtf1 Body.}\0junk"]
+    {
+        var loadError: Swag.Error
+        discard catch loadRtfBytes(source) into loadError
+        Swag.require(loadError.value() is Errors.InvalidFormatError)
+    }
 }
 
 // A truncated group is rejected rather than quietly displaying an incomplete document.

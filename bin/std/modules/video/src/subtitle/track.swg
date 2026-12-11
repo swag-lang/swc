@@ -25,6 +25,14 @@ struct Cue
 
     textOffset: u64
     textLength: u64
+    firstVoice: u64
+    voiceCount: u64
+}
+
+private struct VoiceAnnotation
+{
+    offset: u64
+    length: u64
 }
 
 impl Cue
@@ -58,8 +66,8 @@ impl Presentation
 
 // Owns one ordered subtitle track.
 //
-// A track stores plain UTF-8 cue text. Container or file styling is deliberately reduced to text;
-// presentation belongs to the player and can therefore be changed without decoding again.
+// A track stores plain UTF-8 cue text and separate WebVTT voice annotations. Presentation text
+// can be used independently of authored voice annotations.
 struct Track
 {
     public readonly
@@ -73,6 +81,7 @@ struct Track
     internal
     {
         textStorage:         String
+        voiceAnnotations:    Array!{VoiceAnnotation}
         allocationAllocator: maybe IAllocator
         discardedCues:       u64
     }
@@ -118,15 +127,76 @@ private func parseTimestamp(text: string)->f64 fail
     return hours * 3_600 + minutes * 60 + seconds
 }
 
-private func stripSubtitleMarkup(result: *String, text: string)
+private func webVttTagSpace(value: u8)->bool => value <= ' ' and Latin1.isSpace(value)
+
+private func webVttVoiceAnnotation(tag: string)->String
+{
+    var result: #returntype
+    if tag.count < 2 or tag[0] != 'v'
+    {
+        return result
+    }
+
+    // A voice tag may carry classes before its annotation, as in <v.narration Narrator>.
+    var at = 1_u64
+    if tag[at] == '.'
+    {
+        while at < tag.count and not webVttTagSpace(tag[at])
+        {
+            at += 1
+        }
+    }
+
+    if at == tag.count or not webVttTagSpace(tag[at])
+    {
+        return result
+    }
+
+    var space = false
+    for value in tag[at to]
+    {
+        if webVttTagSpace(value)
+        {
+            space = not result.isEmpty()
+            continue
+        }
+
+        if space
+        {
+            result.append(' '_u8)
+            space = false
+        }
+
+        result.append(value)
+    }
+
+    // Decode the common references once, with ampersand last. Unknown references stay readable.
+    result.replace("&lt;", "<")
+    result.replace("&gt;", ">")
+    result.replace("&nbsp;", "\u00A0")
+    result.replace("&lrm;", "\u200E")
+    result.replace("&rlm;", "\u200F")
+    result.replace("&quot;", "\"")
+    result.replace("&apos;", "'")
+    result.replace("&amp;", "&")
+    return result
+}
+
+private func stripSubtitleMarkup(result: *String, text: string, voices: maybe *Array!{String} = null)
 {
     result.clear()
     var insideTag, insideOverride: bool
-    var index = 0_u64
+    var tagStart = 0_u64
+    var index    = 0_u64
     while index < text.count
     {
         if text[index] == '<'
         {
+            if voices and not insideTag
+            {
+                tagStart = index + 1
+            }
+
             insideTag = true
             index     += 1
             continue
@@ -136,6 +206,15 @@ private func stripSubtitleMarkup(result: *String, text: string)
         {
             if text[index] == '>'
             {
+                if voices and not insideOverride
+                {
+                    var annotation = webVttVoiceAnnotation(text[tagStart until index])
+                    if not annotation.isEmpty()
+                    {
+                        voices.add(#move annotation)
+                    }
+                }
+
                 insideTag = false
             }
 
@@ -268,7 +347,7 @@ private func cueTimeLine(line: string)->{startSeconds, endSeconds: f64} fail
     return {startSeconds: start, endSeconds: end}
 }
 
-private func joinCueLines(result: *String, lines: [..] const string, first, last: u64)
+private func joinCueLines(result: *String, lines: [..] const string, first, last: u64, voices: maybe *Array!{String} = null)
 {
     result.clear()
     var joined: String
@@ -282,7 +361,7 @@ private func joinCueLines(result: *String, lines: [..] const string, first, last
         joined += lines[index]
     }
 
-    stripSubtitleMarkup(result, joined.toString())
+    stripSubtitleMarkup(result, joined.toString(), voices)
 }
 
 private func decodeSubRip(track: *Track, source: string) fail
@@ -404,11 +483,12 @@ private func decodeWebVtt(track: *Track, source: string) fail
             continue
         }
 
-        var text: String
-        joinCueLines(ref text, lines.toSlice(), timeAt + 1, blockEnd)
+        var text:   String
+        var voices: Array!{String}
+        joinCueLines(ref text, lines.toSlice(), timeAt + 1, blockEnd, ref voices)
         if text.length
         {
-            track.addCue(times.startSeconds, times.endSeconds, text.toString())
+            track.appendCue(times.startSeconds, times.endSeconds, text.toString(), voices.toSlice())
         }
         else
         {
@@ -738,6 +818,30 @@ impl Track
         return .textStorage.toString()[cue.textOffset until cue.textOffset + cue.textLength]
     }
 
+    // Returns the number of WebVTT voice annotations on one cue, in source order.
+    //
+    // Each non-empty voice start tag contributes an entry, including repeated names. Returns
+    // zero for cues without voice annotations and for indices outside the track.
+    #[Swag.NoInline]
+    mtd const cueVoiceCount(index: u64)->u64 => index < .cues.count ? .cues[index].voiceCount : 0
+
+    // Borrows the UTF-8 annotation of one WebVTT voice start tag.
+    //
+    // The returned view remains valid until the track is modified or destroyed. Outside the
+    // cue or annotation range, returns an empty view. Use [[Video.Subtitle.Track.cueVoiceCount]]
+    // to enumerate annotations separately from the cue's plain text.
+    #[Swag.NoInline]
+    mtd const cueVoice(index, voiceIndex: u64)->string
+    {
+        if index >= .cues.count or voiceIndex >= .cues[index].voiceCount
+        {
+            return ""
+        }
+
+        let annotation = .voiceAnnotations[.cues[index].firstVoice + voiceIndex]
+        return .textStorage.toString()[annotation.offset until annotation.offset + annotation.length]
+    }
+
     // Copies one cue's text into caller-owned storage.
     #[Swag.NoInline]
     mtd const copyCueContent(index: u64, result: *String)
@@ -847,6 +951,7 @@ impl Track
         result.language.clear()
         result.cues.clear()
         result.textStorage.clear()
+        result.voiceAnnotations.clear()
         result.discardedCues = 0
         result.textStorage.reserve(17)
         result.format = try inferFormat(fileName, source)
@@ -917,11 +1022,12 @@ impl Track
         let allocator   = unwrap (Swag.getContext().defaultAllocator orelse Swag.getContext().allocator)
         with let result = Memory.new!{Track}(allocator)
         {
-            .allocationAllocator   = allocator
-            .name.allocator        = allocator
-            .language.allocator    = allocator
-            .cues.allocator        = allocator
-            .textStorage.allocator = allocator
+            .allocationAllocator        = allocator
+            .name.allocator             = allocator
+            .language.allocator         = allocator
+            .cues.allocator             = allocator
+            .textStorage.allocator      = allocator
+            .voiceAnnotations.allocator = allocator
         }
 
         defer #fail Memory.delete(result, allocator)
@@ -950,6 +1056,12 @@ impl Track
     // [[Video.Subtitle.Track.sortCues]] after appending container cues that are not already ordered.
     mtd addCue(startSeconds, endSeconds: f64, text: string)
     {
+        let noVoices = Array!{String}{}
+        .appendCue(startSeconds, endSeconds, text, noVoices.toSlice())
+    }
+
+    private mtd appendCue(startSeconds, endSeconds: f64, text: string, voices: [..] const String)
+    {
         if not text.count or
            not Math.isFinite(startSeconds) or
            not Math.isFinite(endSeconds) or
@@ -965,7 +1077,14 @@ impl Track
         cue.endSeconds   = endSeconds
         cue.textOffset   = .textStorage.length
         cue.textLength   = text.count
+        cue.firstVoice   = .voiceAnnotations.count
+        cue.voiceCount   = voices.count
         .textStorage     += text
+        for ref voice in voices
+        {
+            .voiceAnnotations.add(VoiceAnnotation{.textStorage.length, voice.length})
+            .textStorage += voice.toString()
+        }
     }
 
     // Appends one UTF-8 cue payload supplied by a container.

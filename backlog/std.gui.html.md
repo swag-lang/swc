@@ -316,17 +316,17 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   retain their pixels, and unsupported or missing mask sources have a documented result.
 - Related: std.gui.html.010
 
-### std.gui.html.030 — Respect media conditions on linked style sheets
+### std.gui.html.030 — Add a print media context for HTML output
 
-- Evidence: Scope hides the title strip and chapter arrows of the Rust 1.90.0 ownership chapter.
-  Chromium shows those controls with JavaScript disabled and hides them when the existing
-  `media="print"` link is applied to screen. `HtmlView.appendStyleSheets` passes only `href` to
-  its external sheet parser. [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
-- Next: preserve each stylesheet link's media predicate and combine it with the sheet's own rules
-  using the document viewport's current media state.
-- Done when: a local print-only stylesheet can change print layout while leaving screen navigation
-  intact, and supported width and theme conditions re-evaluate after a relevant view change.
-- Related: std.gui.html.026, app.scope.html.007
+- Evidence: `HtmlMediaState` describes only an interactive screen, so callers cannot request a
+  print layout. The Rust ownership chapter ships separate local print rules to remove screen
+  navigation and adapt the page to paper.
+  [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
+- Next: resolve authored rules for a print medium and its page dimensions through an HTML print
+  or export path without changing the open screen layout.
+- Done when: a document's local `media="print"` sheet and `@media print` rules apply to its print
+  layout and the same document keeps its screen navigation in the interactive view.
+- Related: std.gui.html.026
 
 ### std.gui.html.031 — Lay out logical CSS box margins and padding
 
@@ -352,12 +352,15 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Done when: font, offset, box and `calc()` values agree with the reference at authored root
   sizes and still scale with viewer zoom.
 
-### std.gui.html.033 — Preserve the first CSS rule after a legacy style wrapper
+### std.gui.html.034 — Decode CSS escapes in generated text
 
-- Evidence: Scope shows a large `¶` beside the Bash 5.2 manual heading at rest. Chromium hides it.
-  The first stylesheet rule hides `.copiable-link` and immediately follows the top-level `<!--`
-  token emitted by Texinfo. `HtmlStyleSheet.parseRules` includes that token in the selector.
-  [Bash 5.2 documentation package](https://deb.debian.org/debian/pool/main/b/bash/bash-doc_5.2.37-2_all.deb).
-- Next: consume top-level CSS CDO and CDC tokens as delimiters before parsing ordinary rules.
-- Done when: a wrapped sheet applies the same first and last rules as an unwrapped sheet, and
-  the manual’s heading link stays hidden at rest while adjacent rules still apply.
+- Evidence: the Rust Book ownership chapter displays literal `\f104` and `\f105` strings in the
+  previous and next chapter links. Chromium resolves these Font Awesome escapes to code points.
+  The `content` declaration sends quoted CSS strings through `htmlDecodeText`, which handles
+  HTML character references but leaves CSS escapes intact.
+  [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
+- Next: use CSS string decoding for quoted `content`, including hexadecimal escapes, escaped
+  characters and line continuations.
+- Done when: generated text contains the decoded code points, quoted HTML references retain
+  their literal characters, and invalid escapes follow CSS Syntax recovery.
+- Related: std.gui.html.027

@@ -18,11 +18,8 @@ The read-only reader for Jupyter notebooks and their stored outputs.
 ### app.scope.notebook.002 — Inspect notebook metadata and stored MIME alternatives
 
 - Evidence: `Document` keeps the major format version and selected kernel/language fields.
-  `MimeData` retains only `text/plain`; the generated reader emits a generic rich-output omission
-  even for a `display_data` or `execute_result` containing only plain text. In the published
-  *Hands-On Machine Learning* notebook, Scope shows that notice beneath the plain numeric
-  results of cells 23 and 24, whose stored bundles contain only `text/plain`.
-  [Chapter 2 notebook](https://github.com/ageron/handson-ml3/blob/ef1c9f5ab11083584635b9b3a7846f49c58a6084/02_end_to_end_machine_learning_project.ipynb) ·
+  The reader distinguishes plain-only outputs from bundles with omitted representations.
+  The notice for a mixed or rich bundle still gives no list of MIME types.
   [Jupyter notebook format](https://nbformat.readthedocs.io/en/latest/format_description.html)
   defines minor versions, cell IDs, custom metadata, per-output MIME bundles and attachments.
 - Next: retain bounded notebook/cell/output metadata and the names of each stored MIME member.

@@ -95,45 +95,54 @@ internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
     }
 }
 
-// Text and Code tab widths round-trip independently through window state.
+// Text and Code layout preferences round-trip independently through window state.
 #test
 {
     let previousTextWidth = PlainText.defaultTabWidth()
     let previousCodeWidth = Code.defaultTabWidth()
+    let previousMonospace = PlainText.defaultMonospace()
     defer PlainText.setDefaultTabWidth(previousTextWidth)
     defer Code.setDefaultTabWidth(previousCodeWidth)
+    defer PlainText.setDefaultMonospace(previousMonospace)
     var host: Testing.HeadlessHost
     host.setup(880, 560)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
 
     PlainText.setDefaultTabWidth(2)
     Code.setDefaultTabWidth(8)
+    PlainText.setDefaultMonospace(true)
     let saved = saveViewerState(window)
     PlainText.setDefaultTabWidth(4)
     Code.setDefaultTabWidth(4)
+    PlainText.setDefaultMonospace(false)
 
     var reopenedHost: Testing.HeadlessHost
     reopenedHost.setup(880, 560)
     let reopened = ViewerWindow.create(ref reopenedHost.surfaceWnd, createViewerPluginRegistry())
     loadViewerState(reopened, saved.toSlice())
-    Swag.require(reopened.textTabWidth == 2 and reopened.codeTabWidth == 8)
-    Swag.require(PlainText.defaultTabWidth() == 2 and Code.defaultTabWidth() == 8)
+    Swag.require(reopened.textTabWidth == 2 and reopened.codeTabWidth == 8 and reopened.textMonospace)
+    Swag.require(PlainText.defaultTabWidth() == 2 and Code.defaultTabWidth() == 8 and PlainText.defaultMonospace())
 }
 
-// Damaged stored tab widths are reset to the supported four-space default.
+// Damaged stored tab widths and an older state without the font choice use the defaults.
 #test
 {
     let previousTextWidth = PlainText.defaultTabWidth()
     let previousCodeWidth = Code.defaultTabWidth()
+    let previousMonospace = PlainText.defaultMonospace()
     defer PlainText.setDefaultTabWidth(previousTextWidth)
     defer Code.setDefaultTabWidth(previousCodeWidth)
+    defer PlainText.setDefaultMonospace(previousMonospace)
     var host: Testing.HeadlessHost
     host.setup(880, 560)
     let window  = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let damaged = saveViewerTabWidthState(3, 16)
+    PlainText.setDefaultMonospace(true)
     loadViewerState(window, damaged.toSlice())
-    Swag.require(window.textTabWidth == 4 and window.codeTabWidth == 4)
-    Swag.require(PlainText.defaultTabWidth() == 4 and Code.defaultTabWidth() == 4)
+    Swag.require(window.textTabWidth == 4 and window.codeTabWidth == 4 and not window.textMonospace)
+    Swag.require(PlainText.defaultTabWidth() == 4 and
+                 Code.defaultTabWidth() == 4 and
+                 not PlainText.defaultMonospace())
 }
 
 // MIDI label and keyboard-width choices round-trip with the main window and sanitize old state.

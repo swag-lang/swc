@@ -5,6 +5,7 @@ ui_Wrap      Retour à la ligne
 ui_Numbers   Numéros de ligne
 ui_Blanks    Afficher les espaces
 ui_TabWidth  Largeur des tabulations
+ui_Monospace Police monospace
 ui_Encoding  Encodage des caractères
 ui_ZoomMenu Zoom…
 ui_Back     Retour dans le texte

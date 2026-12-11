@@ -14,6 +14,16 @@ private var g_Blanks: bool
 // Width of a tab stop in basic text, in spaces. The choice follows the reader from file to file.
 private var g_TabWidth: s32 = 4
 
+// Whether basic text uses its fixed-width reading face.
+private var g_Monospace: bool
+
+internal func defaultMonospace()->bool => g_Monospace
+
+internal func setDefaultMonospace(enabled: bool)
+{
+    g_Monospace = enabled
+}
+
 internal func defaultTabWidth()->s32 => g_TabWidth
 
 internal func setDefaultTabWidth(width: s32)
@@ -157,6 +167,7 @@ struct Panel
     wrapping:                      bool = true
     lineNumbers:                   bool
     blanks:                        bool
+    monospace:                     bool
     tabWidth:                      s32  = 4
     windowLine:                    u64     // Number of the resident window's first line, or zero when it is not counted.
     lines:                         Viewer.LineCounter
@@ -1484,6 +1495,20 @@ impl Panel
         .updateWrap()
     }
 
+    mtd setMonospace(enabled: bool)
+    {
+        if enabled == .monospace
+        {
+            return
+        }
+
+        .monospace  = enabled
+        g_Monospace = enabled
+        .applyMeasure()
+        .updateEstimatedHeight()
+        .scheduleMore()
+    }
+
     mtd setZoom(percent: u32, remember = true)
     {
         .zoomPercent = Viewer.clampZoom(percent)
@@ -1497,15 +1522,20 @@ impl Panel
         .updateEstimatedHeight()
     }
 
-    // Sets the text in the reading face at the zoom in force, on its lines, in its column.
+    // A fixed-width reading needs the wider source column to keep ordinary tables intact.
+    private mtd const readingColumn()->f32
+        => (.monospace ? Viewer.CodeColumn : Viewer.ProseColumn) * cast(f32, .zoomPercent) / 100
+
+    // Sets the text in the chosen reading face at the zoom in force.
     mtd applyMeasure()
     {
         let scale = cast(f32, .zoomPercent) / 100
         let size  = cast(u32, Math.max(Math.round(cast(f32, Viewer.ProseFontSize) * scale), 1))
-        let font  = .theme().createDefaultFont(size)
+        let theme = .theme()
+        let font  = .monospace ? theme.createDefaultFontFs(size) : theme.createDefaultFont(size)
         .editor.style.setFont(font, .Regular)
         Viewer.setLinePitch(.editor, font, size, Viewer.ProsePitch)
-        Viewer.centerColumn(.editor, Viewer.ProseColumn * scale)
+        Viewer.centerColumn(.editor, .readingColumn())
     }
 
     mtd showZoomMenu()
@@ -1668,6 +1698,7 @@ impl Panel
         result.contentStart     = probed.contentStart
         result.lineNumbers      = g_LineNumbers
         result.blanks           = g_Blanks
+        result.monospace        = g_Monospace
         result.tabWidth         = g_TabWidth
         result.fileIdentity     = viewerFileIdentity(host.fileName())
         result.bookmarkIdentity = result.fileIdentity
@@ -1823,6 +1854,7 @@ impl Panel
             entries.add(Viewer.tabWidthRowText(strings.ui_TabWidth, width), .Whitespace, func|view = me, width|() { view.setTabWidth(width) }, checked: .tabWidth == width, bindId: Format.toString("scope.text.tabWidth.%", width))
         }
 
+        entries.add(strings.ui_Monospace, .Appearance, func|view = me|() { view.setMonospace(not view.monospace) }, checked: .monospace, bindId: "scope.text.monospace")
         describeEncodingCommands(me, entries, "scope.text")
 
         entries.addZoom(.In, .zoomPercent, func|view = me, percent = Viewer.zoomTarget(.In, me.zoomPercent)|() { view.setZoom(percent) })
@@ -1832,15 +1864,19 @@ impl Panel
         entries.add(appStrings().cmd_Options, .Settings, func|view = me|() { view.showOptions() }, bindId: "scope.text.options")
     }
 
-    // Opens how the text is laid out and decoded: wrapping, line numbers, tab stops, and the
-    // encoding.
+    // Opens the text presentation and encoding choices.
     mtd showOptions()
     {
         let sheet = OptionSheet.View.create(.optionsButton, func|view = me|(page) { view.describeOptions(page) }, owner: me)
         sheet.doModal(.optionsButton, autoDestroy: true)
     }
 
-    mtd describeOptions(page: *OptionSheet.Page) => describeReadingOptions(me, page)
+    mtd describeOptions(page: *OptionSheet.Page)
+    {
+        describeReadingOptions(me, page)
+        let icon = .theme().icon(.Appearance, themeRowIconSize(.themeMetrics()))
+        page.addToggle(texts().ui_Monospace, .monospace, func|view = me|(enabled) { view.setMonospace(enabled) }, icon: icon)
+    }
 
     // Creates the options and the zoom of the text on the line of readings.
     private mtd createReadingControls(host: Viewer.Host)
@@ -1883,7 +1919,7 @@ impl Panel
             {
                 if evt is ResizeEvent
                 {
-                    Viewer.centerColumn(view.editor, Viewer.ProseColumn * cast(f32, view.zoomPercent) / 100)
+                    Viewer.centerColumn(view.editor, view.readingColumn())
                 }
 
                 return false

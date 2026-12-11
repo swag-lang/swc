@@ -58,6 +58,14 @@ func subtitleViewerFixturePath()->String => scopeTestDataPath("viewer.srt")
     Swag.require(view.track!.cueContent(0) == "Good morning from North Basin; the boardwalk is clear today.")
     Swag.require(view.track.cueContent(9) == "Labels match the field sheet. Thanks; mark this station complete.")
     Swag.require(Utf8.contains(view.track.cueContent(11), "field office café"))
+    Swag.require(view.sheet.voiceText(0) == "Mara" and
+                 view.sheet.voiceText(9) == "Ilya · Mara" and
+                 view.sheet.voiceText(1).isEmpty())
+    let first = ref view.sheet.rows[0]
+    let plain = ref view.sheet.rows[1]
+    Swag.require(first.wordsTop == plain.wordsTop + Captions.CueSheet.WordsLeading)
+    let match = view.sheet.matchRect(Captions.CueMatch{0, 0, 4})
+    Swag.require(match.y == first.top + Captions.CueSheet.RowPadding + first.wordsTop and not match.isEmpty())
 
     view.revealTime(32)
     Swag.require(view.currentCue == 6 and view.timeButton.text() == "0:30")
@@ -141,7 +149,7 @@ func subtitleViewerFixturePath()->String => scopeTestDataPath("viewer.srt")
     defer discard catch File.delete(fileName)
     var source: String
     source += "WEBVTT\n\nbroken-id\n00:00:xx.000 --> 00:00:03.000\nBroken\n\n"
-    source += "cue-west-bank\n00:00:01.000 --> 00:00:02.500 align:start\n<b>Morning</b> report\n"
+    source += "cue-west-bank\n00:00:01.000 --> 00:00:02.500 align:start\n<v Narrator><b>Morning</b> report</v>\n"
     discard expect File.writeAllText(fileName, source)
     let destination = Gui.Testing.tempFilePath("scope-cues-normalized-", ".srt")
     defer discard catch File.delete(destination)
@@ -152,12 +160,14 @@ func subtitleViewerFixturePath()->String => scopeTestDataPath("viewer.srt")
     var result     = openTestViewer(Captions.viewerPlugin(), ref host.root, fileName)
     let view       = assume cast(*Captions.Panel, result.view)
     let normalized = "1\n00:00:01,000 --> 00:00:02,500\nMorning report\n\n"
+    Swag.require(view.sheet.voiceText(0) == "Narrator")
     Swag.require((expect view.normalizedTranscript()) == normalized)
     let loss = view.normalizationLossSummary()
     Swag.require(Utf8.contains(loss, "WebVTT") and
                  Utf8.contains(loss, "SubRip") and
-                 Utf8.contains(loss, "records: 1") and
-                 Utf8.contains(loss, "identifiers"),
+                 Utf8.contains(loss, "skipped 1 malformed or empty cue records") and
+                 Utf8.contains(loss, "identifiers") and
+                 Utf8.contains(loss, "voice annotations"),
                  loss)
     expect view.exportNormalizedTranscriptTo(destination)
     Swag.require((expect File.readAllText(destination)) == normalized)
@@ -165,7 +175,7 @@ func subtitleViewerFixturePath()->String => scopeTestDataPath("viewer.srt")
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
     let frenchLoss = view.normalizationLossSummary()
-    Swag.require(Utf8.contains(frenchLoss, "identifiants") and Utf8.contains(frenchLoss, "enregistrements malformés ou vides ignorés par l’analyse : 1"), frenchLoss)
+    Swag.require(Utf8.contains(frenchLoss, "identifiants") and Utf8.contains(frenchLoss, "a ignoré 1 entrées malformées ou vides"), frenchLoss)
 }
 
 // Go-to-time reads the time as the lens does, from the start of the track and without an end: it

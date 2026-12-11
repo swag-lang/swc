@@ -111,3 +111,54 @@ func laidOutHeight(host: *Testing.HeadlessHost, editor: *RichEditCtrl)->f32
     Swag.require(wrapped <= logical * 3, Format.toString("wrapped % logical % cell %", wrapped, logical, cell.width))
     Swag.require(view.editor.marginLeft <= cell.width * 0.25)
 }
+
+// A reading option aligns equal source columns across rows containing different-width letters.
+#test
+{
+    const Column = 32_u64
+    const Source = "    Release         Derived     Year        Owner\n    0.9.0 thru 1.2              1991-1995   CWI\n"
+    let fileName = Testing.tempFilePath("scope-fixed-columns-", ".txt")
+    defer discard catch File.delete(fileName)
+    discard expect File.writeAllText(fileName, Source)
+
+    let previous = PlainText.defaultMonospace()
+    defer PlainText.setDefaultMonospace(previous)
+    PlainText.setDefaultMonospace(false)
+    var host: Testing.HeadlessHost
+    host.setup(1000, 520)
+    defer host.shutdown()
+    let session = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName)
+    let view    = assume cast(*PlainText.Panel, session.view)
+    view.resize(1000, 520)
+    view.applyLayout()
+    completeTextReads(ref host, view)
+
+    let editor = view.editor
+    let first  = editor.cursorFromLogicalPosition(0, Column)
+    let second = editor.cursorFromLogicalPosition(1, Column)
+    Swag.require(not view.monospace and view.wrapping)
+    Swag.require(Math.abs(editor.cursorDisplayPosition(first).x - editor.cursorDisplayPosition(second).x) > 1)
+    editor.setSelection(first, editor.cursorFromLogicalPosition(0, Column + 4))
+    Swag.require(editor.selectedText() == "Year")
+
+    host.activateOptionRowWhenShown(PlainText.texts().ui_Monospace)
+    view.showOptions()
+    Swag.require(host.autoHandled and view.monospace and view.wrapping)
+    discard host.render(view)
+    let heading = editor.cursorDisplayPosition(editor.cursorFromLogicalPosition(0, Column))
+    let year    = editor.cursorDisplayPosition(editor.cursorFromLogicalPosition(1, Column))
+    Swag.require(Math.abs(heading.x - year.x) < 0.1 and heading.y < year.y)
+    Swag.require(editor.selectedText() == "Year")
+
+    var results = Testing.lensResults("monospace")
+    var entries = Viewer.LensEntries.create(ref results, "Text", host.theme)
+    view.describeLens(ref entries)
+    for ref entry in results.sections[0]!.entries where entry.title == PlainText.texts().ui_Monospace
+    {
+        Swag.require(entry.checked)
+        entry.run!()
+    }
+
+    Swag.require(not view.monospace and view.wrapping and not PlainText.defaultMonospace())
+    Swag.require(editor.selectedText() == "Year")
+}

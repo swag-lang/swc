@@ -42,9 +42,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   to 75,297 bytes and isolated one-worker DevMode emission CPU from 2,592 to 797 ms.
   The helper takes 595 ms. The 140 Sony A7 IV tiles match an independent decoder,
   and the distinct-table fixture verifies the other specialization.
-- Next: repeat the complete 16-worker profile with both Bayer splits. Before them, Canon
-  Bayer had the longest job (18.792 s), followed by Sony Bayer at 18.203 s and 16.989 s.
-  Sixteen jobs exceeded one tenth of Pixel module time on that run.
+- Evidence: the combined 16-worker trace closes all 12,099 Pixel jobs and 15,934 worker
+  slices in 61 s of displayed module time. The longest job drops from 18.792 to 9.871 s.
+  The longest Canon and Sony Bayer bodies take 5.930 and 6.095 s. Total active slices for
+  their bodies and new helpers fall from 48.352 to 19.902 s and from 35.192 to 15.878 s,
+  respectively. Jobs exceeding one tenth of module time fall from sixteen to nine.
+  Both runs use the same four-CPU quota and have no new memory limit events.
+- Next: reduce the seven remaining `RenderCpu.drawTextureSpan` jobs above one tenth of Pixel
+  module time, then measure OpenEXR `Part.decode` (8.478 s) and DNG `reconstructRgbRow`
+  (8.189 s including both slices) under the same trace.
 - Done when: at 16 workers no individual `bin/std` code-generation job takes more than a tenth
   of its module wall time, and the affected codec fixtures show no measurable slowdown.
 - Related: compiler.build.069

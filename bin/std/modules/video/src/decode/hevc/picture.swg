@@ -348,7 +348,9 @@ impl Decoder
             frame.extendRows(0, frame.height)
         }
 
-        frame.extendBorders()
+        // The first published rows already carried the top padding. Later lanes can read it
+        // now, and only the bottom padding has to wait until the whole picture is final.
+        frame.extendBorders(includeTop: not .extendedLines)
         frame.publishProgress(frame.progressComplete())
         .current = null
         return frame

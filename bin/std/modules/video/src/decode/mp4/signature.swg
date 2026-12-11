@@ -1,0 +1,157 @@
+//! Format: ISO Base Media File Format (MP4/M4V/MOV) prefix recognition.
+//! Supported: A complete file-type box and an in-prefix movie with a supported video track.
+//! Role: This file identifies video tracks from the registry's bounded memory prefix.
+#global namespace Mp4
+#global internal
+
+using Core, Core.Errors
+
+// Finds one child without inspecting unrelated box payloads.
+private func findSignatureChild(source: *ByteSource, parent: Box, kind: u32)->Box fail
+{
+    var result: #returntype
+    if not parent.kind
+    {
+        return result
+    }
+
+    try source.seek(parent.data)
+    while source.position() < parent.end
+    {
+        let box = try readBox(source, parent.end)
+        if box.kind == kind
+        {
+            if result.kind
+            {
+                fail InvalidFormatError{}
+            }
+
+            result = box
+        }
+
+        try source.seek(box.end)
+    }
+
+    return result
+}
+
+private func hasVideoTrackSignature(source: *ByteSource, box: Box)->bool fail
+{
+    let media   = try findSignatureChild(source, box, MediaId)
+    let handler = try findSignatureChild(source, media, HandlerId)
+    if not handler.kind
+    {
+        return false
+    }
+
+    var track: Track
+    try source.seek(handler.data)
+    try track.parseHandler(source, handler.end)
+    if track.handler != VideoHandlerId
+    {
+        return false
+    }
+
+    let trackHeader = try findSignatureChild(source, box, TrackHeaderId)
+    let mediaHeader = try findSignatureChild(source, media, MediaHeaderId)
+    let info        = try findSignatureChild(source, media, MediaInfoId)
+    let table       = try findSignatureChild(source, info, SampleTableId)
+    let description = try findSignatureChild(source, table, SampleDescriptionId)
+    if not trackHeader.kind or not mediaHeader.kind or not description.kind or info.data < handler.data
+    {
+        return false
+    }
+
+    try source.seek(trackHeader.data)
+    try track.parseTrackHeader(source, trackHeader.end)
+    try source.seek(mediaHeader.data)
+    try track.parseMediaHeader(source, mediaHeader.end)
+
+    // The full decoder uses the first sample description. Without sample tables the signature
+    // is unambiguous only when that single visual entry accounts for the complete box.
+    const VisualSampleEntrySize = 78_u64
+    if not track.id or description.end - description.data < FullBoxSize + 4
+    {
+        return false
+    }
+
+    try source.seek(description.data)
+    if (try source.readBigEndian!{u32}()) != 0 or (try source.readBigEndian!{u32}()) != 1
+    {
+        return false
+    }
+
+    let entry = try readBox(source, description.end)
+    if entry.end != description.end or entry.end - entry.data < VisualSampleEntrySize
+    {
+        return false
+    }
+
+    try source.seek(description.data)
+    try track.parseSampleDescription(source, description.end)
+    const AvcConfigurationSize = 7_u64
+    const HevcConfigurationSize = 23_u64
+    return track.isJpeg or
+           (track.isAvc and track.videoConfig.count >= AvcConfigurationSize and track.videoConfig[0] == 1) or
+           (track.isHevc and track.videoConfig.count >= HevcConfigurationSize and track.videoConfig[0] == 1)
+}
+
+private func hasMovieSignature(source: *ByteSource, movie: Box)->bool fail
+{
+    var found = false
+    while source.position() < movie.end
+    {
+        let box = try readBox(source, movie.end)
+        if box.kind == TrackId and try hasVideoTrackSignature(source, box)
+        {
+            found = true
+        }
+
+        try source.seek(box.end)
+    }
+
+    return found
+}
+
+private func hasVideoSignature(bytes: [..] const u8)->bool fail
+{
+    if bytes.count < 16 or not Utf8.startsWith(bytes[4 to], "ftyp")
+    {
+        return false
+    }
+
+    var source = ByteSource.openMemory(bytes)
+    let fileType = try readBox(ref source, bytes.count)
+    let brandBytes = fileType.end - fileType.data
+    if brandBytes < 8 or brandBytes % 4 or Heif.hasAvifBrand(bytes) or Heif.hasHeifBrand(bytes)
+    {
+        return false
+    }
+
+    try source.seek(fileType.end)
+    while source.position() < bytes.count
+    {
+        let start = source.position()
+        let box   = try readBox(ref source, bytes.count)
+        if box.kind == MovieId
+        {
+            // A size of zero means "through end of file". The prefix alone cannot establish
+            // that an open-ended movie is complete.
+            if not (bytes[start] or bytes[start + 1] or bytes[start + 2] or bytes[start + 3])
+            {
+                return false
+            }
+
+            return try hasMovieSignature(ref source, box)
+        }
+
+        try source.seek(box.end)
+    }
+
+    return false
+}
+
+impl IVideoSignatureProbe for Decoder
+{
+    mtd impl matchesSignature(bytes: [..] const u8)->bool => catch hasVideoSignature(bytes) orelse false
+}

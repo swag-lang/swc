@@ -345,15 +345,15 @@ modern engine that the first slice must not prevent; they are not part of that s
   times without it), and the rest is the image-based lighting and the depth prepass. Sponza moved
   within the noise (283 against 266 ms in the quieter run). On a GPU anisotropy is close to
   free; the numbers are recorded to compare later changes, not to tune for llvmpipe.
-- Progress: where the device compiles SPIR-V, the renderer defines `PRISM_ADVANCED_LIGHTING`:
-  specular antialiasing widens roughness by the screen-space variance of the normal
-  (Tokuyoshi and Kaplanyan 2021) for the base and clearcoat lobes, direct GGX light is
-  compensated for multiple scattering with the directional albedo of the split-sum table
-  (Fdez-Aguera 2019, as the environment already is), and specular occlusion follows Lagarde's
-  approximation from the ambient occlusion. A stage that defines `PRISM_AMBIENT_OCCLUSION` and
+- Progress: direct and image-based light take three terms beyond the Sample Viewer: specular
+  antialiasing widens roughness by the screen-space variance of the normal (Tokuyoshi and
+  Kaplanyan 2021) for the base and clearcoat lobes, direct GGX light is compensated for
+  multiple scattering with the directional albedo of the split-sum table (Fdez-Aguera 2019, as
+  the environment already is), and specular occlusion follows Lagarde's approximation from the
+  ambient occlusion. A stage that defines `PRISM_AMBIENT_OCCLUSION` and
   `ambientOcclusion(Surface)` hands in a bent normal and visibility (the hook for a later GTAO
   pass); without it the material's occlusion texture is the visibility and the normal the bent
-  normal. The OpenGL path keeps its current frames.
+  normal.
 - Next: add AgX as a tone mapper option. Resolve the scene color with tone-mapped weights (or a
   custom resolve) so bright edges do not alias, which a box resolve of HDR values does. Extract
   the sun of an HDR environment into a directional light instead of clamping radiance beyond the
@@ -456,9 +456,9 @@ modern engine that the first slice must not prevent; they are not part of that s
   (sphere point and spot lights, tubes, disks), `length`, `width`, `height`, `twoSided` and the
   sun's `angularDiameter`; `KHR_lights_punctual` still imports size-less lights unchanged.
   Intensity keeps the glTF units where glTF has them (lux for the sun, candela for point and spot
-  lights) and extends them coherently: tubes in candela seen broadside (power 4 pi I), rect and
-  disk lights in nits (power pi L A per lit side). `Light.power`, `setPower` and `luminance`
-  convert. Sized lights are shaded with the Linearly Transformed Cosines of Heitz et al. (2016):
+  lights) and extends them coherently: tubes in candela averaged over all directions (power
+  4 pi I, as a point light), rect and disk lights in nits (power pi L A per lit side).
+  `Light.power`, `setPower` and `luminance` convert. Sized lights are shaded with the Linearly Transformed Cosines of Heitz et al. (2016):
   rect polygons and disk ellipses exactly up to the fit, a sphere as its silhouette disk, a tube
   as a billboard rect facing the point, clipped at the horizon through the equivalent sphere of
   their vector form factor; the sun through a representative point on its cone with an
@@ -486,11 +486,14 @@ modern engine that the first slice must not prevent; they are not part of that s
   cluster bounds of sized and one-sided lights against the points they reach, the LTC table
   against brute-force GGX over rectangles (within 10% in five configurations from normal to
   grazing), the polygon, ellipse and sphere form factors against brute-force cosine integrals,
-  the depth-to-distance round trip and the penumbra sizes. The new shading runs where the device
-  compiles SPIR-V (`PRISM_LIGHTS` with the LTC table); every lighting shader variant compiles to
-  SPIR-V with `glslangValidator --target-env vulkan1.3`. The OpenGL path compiles the same light
-  loop and draws size-less lights as before, but no frame of an area light has been looked at
-  on a GPU yet.
+  the depth-to-distance round trip and the penumbra sizes. On lavapipe with the validation layer
+  (`tests/cases/integration/lights.swg`), a rect and a disk light over the white rough ground
+  match the brute-force integral of the Sample Viewer's BRDF over their surface within 1%, a
+  one-sided rect facing away leaves it black and a two-sided one lights it alike, a sphere light
+  gives exactly the point light at its center, and a 2 m tube its line within 8%. The penumbra
+  of a sun of 8 degrees measures 0.19 m from 10% to 90% against 0.20 m by geometry, and that of a
+  sphere light of 30 cm through its cube views 0.16 m against 0.21 m (16 taps narrow it); point
+  sources stay within a pixel.
 - Next: run the lighting-tier and Sponza-with-sun scenes on Vulkan, then build the clusters in
   a compute pass with the CPU build as its reference, keep one light buffer per frame in flight,
   blend cascades, cache static shadow views, and put the bias in the shader key. Import IES

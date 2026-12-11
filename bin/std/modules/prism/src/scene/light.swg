@@ -34,11 +34,12 @@ enum LightKind
 // | --- | --- | --- |
 // | `Directional` | lux (lm/m²), the illuminance at normal incidence | `angularDiameter` |
 // | `Point`, `Spot` | candela (lm/sr), the luminous intensity | `radius` |
-// | `Tube` | candela, the luminous intensity of the tube seen as a point | `radius`, `length` |
+// | `Tube` | candela, the mean luminous intensity over all directions, as a point light of the same flux | `radius`, `length` |
 // | `Rect`, `Disk` | nit (cd/m²), the luminance of the emitting face | `width` and `height`, or `radius` |
 //
 // A sized point, spot or tube light spreads the same intensity over its surface, so it lights a
-// far surface like its punctual counterpart. An area light emits the same luminance from every
+// far surface like its punctual counterpart; seen broadside, a thin tube shows `4 / pi` times
+// its intensity, and end on, almost none. An area light emits the same luminance from every
 // point of its face, toward -Z only unless `twoSided`; its brightness grows with its area.
 // [[Prism.Light.power]] and [[Prism.Light.setPower]] convert from and to the luminous flux in
 // lumens of a lamp's specification.

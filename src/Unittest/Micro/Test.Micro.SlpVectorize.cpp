@@ -168,6 +168,94 @@ SWC_TEST_BEGIN(SlpVectorize_ReusesExactTupleBeyondTreeDepth)
 }
 SWC_TEST_END()
 
+namespace
+{
+    void emitSqrtGroup(MicroBuilder& builder, MicroReg root, uint32_t outputOffset, uint32_t depth, uint32_t firstRegister)
+    {
+        for (uint32_t lane = 0; lane < 4; ++lane)
+        {
+            const MicroReg value = MicroReg::virtualFloatReg(firstRegister + lane);
+            builder.emitLoadRegMem(value, root, 0x40 + lane * 4, MicroOpBits::B32);
+            for (uint32_t stage = 0; stage < depth; ++stage)
+                builder.emitOpBinaryRegReg(value, value, MicroOp::FloatSqrt, MicroOpBits::B32);
+            builder.emitLoadMemReg(root, outputOffset + lane * 4, value, MicroOpBits::B32);
+        }
+    }
+}
+
+SWC_TEST_BEGIN(SlpVectorize_PlanBudgetCountsUnwindAndStore)
+{
+    for (const uint32_t cap : {5u, 6u})
+    {
+        MicroBuilder             builder(ctx);
+        X64Encoder               encoder(ctx);
+        Runtime::BuildCfgBackend config{};
+        config.optimLevel                                  = Runtime::BuildCfgBackendOptimLevel::O2;
+        config.vectorize                                   = true;
+        config.optimizer.vectorization.maxPlanInstructions = cap;
+        builder.setBackendBuildCfg(config);
+        emitSqrtGroup(builder, encoder.stackPointerReg(), 0x80, 4, 1);
+        builder.emitRet();
+
+        MicroSlpVectorizePass       slp;
+        MicroPassManager            manager;
+        MicroOptimizerFunctionStats profile;
+        MicroPassContext            passContext;
+        manager.addStartPass(slp);
+        passContext.optimizerStats = &profile;
+        SWC_RESULT(builder.runPasses(manager, &encoder, passContext));
+
+        const auto budget = std::ranges::find(profile.budgets, "slp-plan-instructions", &MicroOptimizerBudgetStats::name);
+        if (budget == profile.budgets.end() || budget->minLimit != cap || budget->peakWork != 6 || budget->stopped != (cap == 5))
+            return Result::Error;
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::StoreVecMemReg) != (cap == 6 ? 1u : 0u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(SlpVectorize_PlanBudgetRollbackKeepsOtherSeeds)
+{
+    MicroBuilder             builder(ctx);
+    X64Encoder               encoder(ctx);
+    Runtime::BuildCfgBackend config{};
+    config.optimLevel                                  = Runtime::BuildCfgBackendOptimLevel::O2;
+    config.vectorize                                   = true;
+    config.optimizer.vectorization.maxPlanInstructions = 6;
+    builder.setBackendBuildCfg(config);
+
+    // Keep the first group, reject the long middle chain, and reuse the first
+    // group's input and first sqrt in the last group without reusing stale memo entries.
+    const MicroReg sp = encoder.stackPointerReg();
+    emitSqrtGroup(builder, sp, 0x80, 1, 1);
+    emitSqrtGroup(builder, sp, 0xA0, 8, 5);
+    emitSqrtGroup(builder, sp, 0xC0, 2, 9);
+    builder.emitRet();
+
+    MicroSlpVectorizePass       slp;
+    MicroPassManager            manager;
+    MicroOptimizerFunctionStats profile;
+    MicroPassContext            passContext;
+    manager.addStartPass(slp);
+    passContext.optimizerStats = &profile;
+    SWC_RESULT(builder.runPasses(manager, &encoder, passContext));
+
+    const auto budget = std::ranges::find(profile.budgets, "slp-plan-instructions", &MicroOptimizerBudgetStats::name);
+    if (budget == profile.budgets.end() || budget->stopped != 1 || budget->peakWork != 7)
+        return Result::Error;
+    if (profile.passes.front().failedSeeds != 1 || profile.passes.front().treeMemoHits < 2)
+        return Result::Error;
+
+    std::vector<uint64_t> stores;
+    for (const MicroInstr& instruction : builder.instructions().view())
+        if (instruction.op == MicroInstrOpcode::StoreVecMemReg)
+            stores.push_back(instruction.ops(builder.operands())[3].valueU64);
+    if (stores != std::vector<uint64_t>{0x80, 0xC0})
+        return Result::Error;
+}
+SWC_TEST_END()
+
 // Variant 6 puts an atomic exchange between the two stores: another thread may observe the
 // first one before it, so the second never moves above it.
 SWC_TEST_BEGIN(SlpVectorize_ZeroStoresKeepObservableBoundaries)

@@ -51,18 +51,23 @@ namespace
         return offset;
     }
 
-    void appendSymbol(ByteArray& table, uint32_t name, uint8_t info, uint16_t section, uint64_t value)
+    void appendSymbol(ByteArray& table, uint32_t name, uint8_t info, uint16_t section, uint64_t value, uint64_t size)
     {
         table.appendLe32(name);
         table.pushBack(std::byte{info});
         table.pushBack(std::byte{0}); // STV_DEFAULT
         table.appendLe16(section);
         table.appendLe64(value);
-        table.appendLe64(0);
+        table.appendLe64(size);
     }
 }
 
 bool buildElfObject(ByteArray& outBytes, Diagnostic& outDiag, const LinkImage& image)
+{
+    return buildElfObject(outBytes, outDiag, image, {});
+}
+
+bool buildElfObject(ByteArray& outBytes, Diagnostic& outDiag, const LinkImage& image, const ElfFunctionSizes& functionSizes)
 {
     outBytes.clear();
     if (image.sections.size() >= K_RESERVED_SECTION / 2 - 5)
@@ -167,7 +172,16 @@ bool buildElfObject(ByteArray& outBytes, Diagnostic& outDiag, const LinkImage& i
                 continue;
             symbolIndices.emplace(name, static_cast<uint32_t>(symbols.bytes.size() / 24));
             const uint8_t type = section.flags.has(LinkSectionFlagsE::Code) ? 2 : 1;
-            appendSymbol(symbols.bytes, appendString(strings.bytes, name.view()), (local ? 0 : 0x10) | type, static_cast<uint16_t>(symbol->sectionIndex + 1), symbol->value);
+            uint64_t size = 0;
+            if (!functionSizes.empty() && section.flags.has(LinkSectionFlagsE::Code))
+            {
+                const auto found = functionSizes.find(symbol->name.view());
+                if (found != functionSizes.end())
+                    size = found->second;
+                if (size > section.virtualSize() - symbol->value)
+                    return objectError(outDiag, "a function extends beyond its section");
+            }
+            appendSymbol(symbols.bytes, appendString(strings.bytes, name.view()), (local ? 0 : 0x10) | type, static_cast<uint16_t>(symbol->sectionIndex + 1), symbol->value, size);
             if (local)
                 ++symbols.info;
         }
@@ -175,7 +189,7 @@ bool buildElfObject(ByteArray& outBytes, Diagnostic& outDiag, const LinkImage& i
     for (const Utf8& name : undefined)
     {
         symbolIndices.emplace(name, static_cast<uint32_t>(symbols.bytes.size() / 24));
-        appendSymbol(symbols.bytes, appendString(strings.bytes, name.view()), 0x10, 0, 0);
+        appendSymbol(symbols.bytes, appendString(strings.bytes, name.view()), 0x10, 0, 0, 0);
     }
 
     const uint32_t symbolsIndex = static_cast<uint32_t>(sections.size());

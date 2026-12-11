@@ -954,6 +954,32 @@ namespace
             return *value;
         }
 
+        size_t size() const { return entries.size(); }
+
+        void truncate(size_t count)
+        {
+            SWC_ASSERT(count <= entries.size());
+            if (count == entries.size())
+                return;
+
+            entries.resize(count);
+            std::ranges::fill(buckets, Bucket{});
+            bucketCount = 0;
+            for (size_t index = 0; index < count; ++index)
+            {
+                Entry&         entry  = entries[index];
+                const uint64_t hash   = entry.key.hash();
+                Bucket&        bucket = bucketForInsert(hash);
+                entry.previous        = bucket.head;
+                if (!bucket.head)
+                {
+                    bucket.hash = hash;
+                    ++bucketCount;
+                }
+                bucket.head = index + 1;
+            }
+        }
+
     private:
         template<bool checkExisting>
         void insert(const TupleKey& key, const uint64_t hash, const V& value)
@@ -1032,7 +1058,7 @@ namespace
     {
         std::vector<PlanInstr> loads;
         std::vector<PlanInstr> ops;
-        std::vector<PlanInstr> stores;
+        size_t                 storeCount = 0;
 
         uint32_t nextPlanReg   = 0;
         uint32_t arithmeticOps = 0;
@@ -1044,7 +1070,39 @@ namespace
         // group, so one materialized splat feeds all of its vector uses.
         FlatKeyMap<uint32_t, uint64_t> splatRegs;
 
-        size_t totalInstrs() const { return loads.size() + ops.size() + stores.size(); }
+        struct Checkpoint
+        {
+            size_t   loadCount;
+            size_t   opCount;
+            size_t   tupleCount;
+            size_t   sortedTupleCount;
+            uint32_t nextPlanReg;
+            uint32_t arithmeticOps;
+        };
+
+        size_t totalInstrs() const { return loads.size() + ops.size() + storeCount; }
+
+        Checkpoint checkpoint() const
+        {
+            return {loads.size(), ops.size(), tupleRegs.size(), firstTupleBySortedKey.size(), nextPlanReg, arithmeticOps};
+        }
+
+        void restore(const Checkpoint& saved)
+        {
+            loads.resize(saved.loadCount);
+            if (ops.size() != saved.opCount)
+            {
+                ops.resize(saved.opCount);
+                splatRegs.clear();
+                for (const PlanInstr& op : ops)
+                    if (op.kind == PlanInstr::Kind::LoadSplat)
+                        splatRegs.emplace(op.imm, op.dst);
+            }
+            tupleRegs.truncate(saved.tupleCount);
+            firstTupleBySortedKey.truncate(saved.sortedTupleCount);
+            nextPlanReg   = saved.nextPlanReg;
+            arithmeticOps = saved.arithmeticOps;
+        }
     };
 
     TupleKey sortedKeyOf(const TupleKey& key)
@@ -1100,6 +1158,28 @@ namespace
         {
         }
 
+        uint32_t buildSeed(const TupleKey& tuple)
+        {
+            planExhausted_ = false;
+            // Every retained seed emits one store after its operands are placed.
+            if (!reserveInstruction())
+                return K_INVALID_ID;
+
+            const VectorPlan::Checkpoint saved = plan_->checkpoint();
+            ++plan_->storeCount;
+            const uint32_t reg = build(tuple, 0);
+            if (reg == K_INVALID_ID)
+            {
+                --plan_->storeCount;
+                // A budget stop must not occupy the space a later seed could use.
+                // Ordinary shape failures can still leave reusable partial trees.
+                if (planExhausted_)
+                    plan_->restore(saved);
+            }
+            return reg;
+        }
+
+    private:
         // Returns the plan register holding the vector whose lane i is
         // tuple.ids[i], or K_INVALID_ID when the tuple cannot be vectorized.
         uint32_t build(const TupleKey& tuple, uint32_t depth)
@@ -1120,16 +1200,6 @@ namespace
                     *budgetStop_ = {.budget = "tree depth", .work = depth, .limit = maxTreeDepth_};
                 return K_INVALID_ID;
             }
-            const size_t planInstructions = plan_->totalInstrs();
-            if (stats_)
-                stats_->observeBudget("slp-plan-instructions", planInstructions, maxPlanInstructions_, planInstructions > maxPlanInstructions_);
-            if (planInstructions > maxPlanInstructions_)
-            {
-                if (budgetStop_)
-                    *budgetStop_ = {.budget = "plan instructions", .work = planInstructions, .limit = maxPlanInstructions_};
-                return K_INVALID_ID;
-            }
-
             if (memoReg)
             {
                 if (stats_ && stats_->activePass)
@@ -1157,7 +1227,8 @@ namespace
                     if (stable)
                     {
                         const uint32_t dstReg = allocReg();
-                        plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::GatherPair, .dst = dstReg, .scalarReg = left->reg, .scalarReg2 = right->reg, .scalarDefinition = left->definition, .scalarPosition = left->position, .scalarDefinition2 = right->definition, .scalarPosition2 = right->position});
+                        if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::GatherPair, .dst = dstReg, .scalarReg = left->reg, .scalarReg2 = right->reg, .scalarDefinition = left->definition, .scalarPosition = left->position, .scalarDefinition2 = right->definition, .scalarPosition2 = right->position}))
+                            return K_INVALID_ID;
                         const TupleKey sorted = sortedKeyOf(tuple);
                         remember(tuple, tupleHash, sorted, sorted.hash(), dstReg);
                         return dstReg;
@@ -1169,7 +1240,8 @@ namespace
             if (available && std::ranges::all_of(std::span(tuple.ids.data(), scan_->shape.count()), [&](uint32_t id) { return id == tuple.ids[0]; }))
             {
                 const uint32_t dstReg = allocReg();
-                plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::Broadcast, .dst = dstReg, .scalarReg = available->reg, .scalarDefinition = available->definition, .scalarPosition = available->position});
+                if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::Broadcast, .dst = dstReg, .scalarReg = available->reg, .scalarDefinition = available->definition, .scalarPosition = available->position}))
+                    return K_INVALID_ID;
                 const TupleKey sorted = sortedKeyOf(tuple);
                 remember(tuple, tupleHash, sorted, sorted.hash(), dstReg);
                 return dstReg;
@@ -1185,7 +1257,8 @@ namespace
                 {
                     const uint32_t srcReg = plan_->tupleRegs.at(*firstTuple);
                     const uint32_t dstReg = allocReg();
-                    plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::Shuffle, .dst = dstReg, .src = srcReg, .imm = control});
+                    if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::Shuffle, .dst = dstReg, .src = srcReg, .imm = control}))
+                        return K_INVALID_ID;
                     // This sorted class already has its first tuple.
                     plan_->tupleRegs.emplaceAbsent(tuple, tupleHash, dstReg);
                     return dstReg;
@@ -1208,7 +1281,8 @@ namespace
                     if (n0.loadEpoch == 0 && std::ranges::all_of(std::span(tuple.ids.data(), scan_->shape.count()), [&](uint32_t id) { return id == tuple.ids[0]; }))
                     {
                         const uint32_t dstReg = allocReg();
-                        plan_->loads.push_back(PlanInstr{.kind = PlanInstr::Kind::LoadBroadcast, .dst = dstReg, .rootKey = n0.loadRootKey, .baseOffset = n0.loadOffset});
+                        if (!append(plan_->loads, PlanInstr{.kind = PlanInstr::Kind::LoadBroadcast, .dst = dstReg, .rootKey = n0.loadRootKey, .baseOffset = n0.loadOffset}))
+                            return K_INVALID_ID;
                         remember(tuple, tupleHash, sorted, sortedHash, dstReg);
                         return dstReg;
                     }
@@ -1237,7 +1311,8 @@ namespace
                             return K_INVALID_ID;
                     }
                     const uint32_t dstReg = allocReg();
-                    plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::VecUnary, .dst = dstReg, .src = inputReg, .op = vecOp});
+                    if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::VecUnary, .dst = dstReg, .src = inputReg, .op = vecOp}))
+                        return K_INVALID_ID;
                     plan_->arithmeticOps++;
                     remember(tuple, tupleHash, sorted, sortedHash, dstReg);
                     return dstReg;
@@ -1305,12 +1380,15 @@ namespace
                     const uint32_t dstReg = allocReg();
                     if (nonDestructive_)
                     {
-                        plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegReg, .dst = dstReg, .src = lhsReg, .src2 = rhsReg, .op = vecOp});
+                        if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegReg, .dst = dstReg, .src = lhsReg, .src2 = rhsReg, .op = vecOp}))
+                            return K_INVALID_ID;
                     }
                     else
                     {
-                        plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::Copy, .dst = dstReg, .src = lhsReg});
-                        plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegReg, .dst = dstReg, .src = rhsReg, .op = vecOp});
+                        if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::Copy, .dst = dstReg, .src = lhsReg}))
+                            return K_INVALID_ID;
+                        if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegReg, .dst = dstReg, .src = rhsReg, .op = vecOp}))
+                            return K_INVALID_ID;
                     }
                     plan_->arithmeticOps++;
                     remember(tuple, tupleHash, sorted, sortedHash, dstReg);
@@ -1360,19 +1438,23 @@ namespace
                             else
                             {
                                 splatReg = allocReg();
+                                if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::LoadSplat, .dst = splatReg, .imm = splatValue}))
+                                    return K_INVALID_ID;
                                 plan_->splatRegs.emplace(splatValue, splatReg);
-                                plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::LoadSplat, .dst = splatReg, .imm = splatValue});
                             }
 
                             const uint32_t dstReg = allocReg();
                             if (nonDestructive_)
                             {
-                                plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegReg, .dst = dstReg, .src = lhsReg, .src2 = splatReg, .op = vecOp});
+                                if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegReg, .dst = dstReg, .src = lhsReg, .src2 = splatReg, .op = vecOp}))
+                                    return K_INVALID_ID;
                             }
                             else
                             {
-                                plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::Copy, .dst = dstReg, .src = lhsReg});
-                                plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegReg, .dst = dstReg, .src = splatReg, .op = vecOp});
+                                if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::Copy, .dst = dstReg, .src = lhsReg}))
+                                    return K_INVALID_ID;
+                                if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegReg, .dst = dstReg, .src = splatReg, .op = vecOp}))
+                                    return K_INVALID_ID;
                             }
                             plan_->arithmeticOps++;
                             remember(tuple, tupleHash, sorted, sortedHash, dstReg);
@@ -1382,7 +1464,8 @@ namespace
                         case LaneOp::FloatRound:
                         {
                             const uint32_t dstReg = allocReg();
-                            plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegImm, .dst = dstReg, .src = lhsReg, .op = MicroOp::VecRoundF32, .imm = n0.imm});
+                            if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegImm, .dst = dstReg, .src = lhsReg, .op = MicroOp::VecRoundF32, .imm = n0.imm}))
+                                return K_INVALID_ID;
                             plan_->arithmeticOps++;
                             remember(tuple, tupleHash, sorted, sortedHash, dstReg);
                             return dstReg;
@@ -1393,7 +1476,8 @@ namespace
                         {
                             const MicroOp  shiftOp = n0.op == LaneOp::ShiftLeft ? MicroOp::VecShiftLeft32 : MicroOp::VecShiftRight32;
                             const uint32_t dstReg  = allocReg();
-                            emitShift(dstReg, lhsReg, shiftOp, n0.imm);
+                            if (!emitShift(dstReg, lhsReg, shiftOp, n0.imm))
+                                return K_INVALID_ID;
                             plan_->arithmeticOps++;
                             remember(tuple, tupleHash, sorted, sortedHash, dstReg);
                             return dstReg;
@@ -1404,7 +1488,8 @@ namespace
                             if (canLoadMask_ && n0.imm > 0 && n0.imm < 32 && n0.imm % 8 == 0)
                             {
                                 const uint32_t dstReg = allocReg();
-                                plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::RotateBytes, .dst = dstReg, .src = lhsReg, .imm = n0.imm});
+                                if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::RotateBytes, .dst = dstReg, .src = lhsReg, .imm = n0.imm}))
+                                    return K_INVALID_ID;
                                 plan_->arithmeticOps++;
                                 remember(tuple, tupleHash, sorted, sortedHash, dstReg);
                                 return dstReg;
@@ -1415,8 +1500,10 @@ namespace
                                 // Each shuffle preserves the half it does not touch.
                                 const uint32_t lowReg  = allocReg();
                                 const uint32_t highReg = allocReg();
-                                plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegImm, .dst = lowReg, .src = lhsReg, .op = MicroOp::VecShuffleLow16, .imm = 0xB1});
-                                plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegImm, .dst = highReg, .src = lowReg, .op = MicroOp::VecShuffleHigh16, .imm = 0xB1});
+                                if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegImm, .dst = lowReg, .src = lhsReg, .op = MicroOp::VecShuffleLow16, .imm = 0xB1}))
+                                    return K_INVALID_ID;
+                                if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegImm, .dst = highReg, .src = lowReg, .op = MicroOp::VecShuffleHigh16, .imm = 0xB1}))
+                                    return K_INVALID_ID;
                                 plan_->arithmeticOps += 2;
                                 remember(tuple, tupleHash, sorted, sortedHash, highReg);
                                 return highReg;
@@ -1428,17 +1515,21 @@ namespace
                             // giving a stack home rather than a register.
                             const uint32_t leftReg  = allocReg();
                             const uint32_t rightReg = allocReg();
-                            emitShift(leftReg, lhsReg, MicroOp::VecShiftLeft32, n0.imm);
-                            emitShift(rightReg, lhsReg, MicroOp::VecShiftRight32, 32 - n0.imm);
+                            if (!emitShift(leftReg, lhsReg, MicroOp::VecShiftLeft32, n0.imm))
+                                return K_INVALID_ID;
+                            if (!emitShift(rightReg, lhsReg, MicroOp::VecShiftRight32, 32 - n0.imm))
+                                return K_INVALID_ID;
                             if (nonDestructive_)
                             {
                                 const uint32_t orReg = allocReg();
-                                plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegReg, .dst = orReg, .src = leftReg, .src2 = rightReg, .op = MicroOp::VecOr});
+                                if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegReg, .dst = orReg, .src = leftReg, .src2 = rightReg, .op = MicroOp::VecOr}))
+                                    return K_INVALID_ID;
                                 plan_->arithmeticOps += 3;
                                 remember(tuple, tupleHash, sorted, sortedHash, orReg);
                                 return orReg;
                             }
-                            plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegReg, .dst = leftReg, .src = rightReg, .op = MicroOp::VecOr});
+                            if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegReg, .dst = leftReg, .src = rightReg, .op = MicroOp::VecOr}))
+                                return K_INVALID_ID;
                             plan_->arithmeticOps += 3;
                             remember(tuple, tupleHash, sorted, sortedHash, leftReg);
                             return leftReg;
@@ -1464,8 +1555,9 @@ namespace
                     else
                     {
                         splatReg = allocReg();
+                        if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::LoadSplat, .dst = splatReg, .imm = splatValue}))
+                            return K_INVALID_ID;
                         plan_->splatRegs.emplace(splatValue, splatReg);
-                        plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::LoadSplat, .dst = splatReg, .imm = splatValue});
                     }
                     remember(tuple, tupleHash, sorted, sortedHash, splatReg);
                     return splatReg;
@@ -1485,7 +1577,8 @@ namespace
                         if (!left.isVirtualFloat() || !right.isVirtualFloat())
                             return K_INVALID_ID;
                         const uint32_t dstReg = allocReg();
-                        plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::GatherPair, .dst = dstReg, .scalarReg = left, .scalarReg2 = right});
+                        if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::GatherPair, .dst = dstReg, .scalarReg = left, .scalarReg2 = right}))
+                            return K_INVALID_ID;
                         remember(tuple, tupleHash, sorted, sortedHash, dstReg);
                         return dstReg;
                     }
@@ -1500,7 +1593,8 @@ namespace
                         const uint32_t dstReg = allocReg();
                         MicroReg       scalar;
                         scalar.packed = *packedReg;
-                        plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::Broadcast, .dst = dstReg, .scalarReg = scalar});
+                        if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::Broadcast, .dst = dstReg, .scalarReg = scalar}))
+                            return K_INVALID_ID;
                         remember(tuple, tupleHash, sorted, sortedHash, dstReg);
                         return dstReg;
                     }
@@ -1511,19 +1605,38 @@ namespace
             return K_INVALID_ID;
         }
 
-    private:
         uint32_t allocReg() const { return plan_->nextPlanReg++; }
 
+        bool reserveInstruction()
+        {
+            const size_t work    = plan_->totalInstrs() + 1;
+            const bool   stopped = work > maxPlanInstructions_;
+            if (stats_)
+                stats_->observeBudget("slp-plan-instructions", work, maxPlanInstructions_, stopped);
+            if (stopped)
+            {
+                planExhausted_ = true;
+                if (budgetStop_)
+                    *budgetStop_ = {.budget = "plan instructions", .work = work, .limit = maxPlanInstructions_};
+            }
+            return !stopped;
+        }
+
+        bool append(std::vector<PlanInstr>& instructions, const PlanInstr& instruction)
+        {
+            if (!reserveInstruction())
+                return false;
+            instructions.push_back(instruction);
+            return true;
+        }
+
         // A shift by an immediate, in whichever form the target offers.
-        void emitShift(uint32_t dstReg, uint32_t srcReg, MicroOp shiftOp, uint64_t imm) const
+        bool emitShift(uint32_t dstReg, uint32_t srcReg, MicroOp shiftOp, uint64_t imm)
         {
             if (nonDestructive_)
-            {
-                plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegImm, .dst = dstReg, .src = srcReg, .op = shiftOp, .imm = imm});
-                return;
-            }
-            plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::Copy, .dst = dstReg, .src = srcReg});
-            plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegImm, .dst = dstReg, .op = shiftOp, .imm = imm});
+                return append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegImm, .dst = dstReg, .src = srcReg, .op = shiftOp, .imm = imm});
+            return append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::Copy, .dst = dstReg, .src = srcReg}) &&
+                   append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegImm, .dst = dstReg, .op = shiftOp, .imm = imm});
         }
 
         void remember(const TupleKey& tuple, const uint64_t tupleHash, const TupleKey& sorted, const uint64_t sortedHash, uint32_t reg) const
@@ -1532,7 +1645,7 @@ namespace
             plan_->firstTupleBySortedKey.try_emplace(sorted, sortedHash, tuple);
         }
 
-        uint32_t buildLoad(const TupleKey& tuple, const uint64_t tupleHash, const TupleKey& sortedTuple, const uint64_t sortedTupleHash) const
+        uint32_t buildLoad(const TupleKey& tuple, const uint64_t tupleHash, const TupleKey& sortedTuple, const uint64_t sortedTupleHash)
         {
             // Lane loads of block-entry memory covering one contiguous chunk,
             // in any lane order.
@@ -1573,7 +1686,8 @@ namespace
             else
             {
                 straightReg = allocReg();
-                plan_->loads.push_back(PlanInstr{.kind = PlanInstr::Kind::LoadVec, .dst = straightReg, .rootKey = first.loadRootKey, .baseOffset = sorted[0]});
+                if (!append(plan_->loads, PlanInstr{.kind = PlanInstr::Kind::LoadVec, .dst = straightReg, .rootKey = first.loadRootKey, .baseOffset = sorted[0]}))
+                    return K_INVALID_ID;
                 const TupleKey straightSorted = sortedKeyOf(straight);
                 remember(straight, straightHash, straightSorted, straightSorted.hash(), straightReg);
             }
@@ -1586,7 +1700,8 @@ namespace
                 return K_INVALID_ID;
 
             const uint32_t dstReg = allocReg();
-            plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::Shuffle, .dst = dstReg, .src = straightReg, .imm = control});
+            if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::Shuffle, .dst = dstReg, .src = straightReg, .imm = control}))
+                return K_INVALID_ID;
             remember(tuple, tupleHash, sortedTuple, sortedTupleHash, dstReg);
             return dstReg;
         }
@@ -1599,6 +1714,7 @@ namespace
         uint32_t                     maxPlanInstructions_;
         MicroOptimizerFunctionStats* stats_;
         TreeBudgetStop*              budgetStop_ = nullptr;
+        bool                         planExhausted_ = false;
     };
 
     // ------------------------------------------------------------------
@@ -2381,7 +2497,7 @@ namespace
                 continue;
             if (fn.remarks)
                 budgetStop = {};
-            group.planReg = builder.build(group.tuple, 0);
+            group.planReg = builder.buildSeed(group.tuple);
             if (fn.remarks && group.planReg == K_INVALID_ID && !budgetStop.budget.empty())
                 recordRemark(fn, seedSource(scan, group), OptimizerRemarks::Kind::Budget, std::format("{} {} exceeds {}", budgetStop.budget, budgetStop.work, budgetStop.limit));
             if (fn.context->optimizerStats && fn.context->optimizerStats->activePass)

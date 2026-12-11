@@ -12,10 +12,16 @@ Result NativeObjFileWriterElf::buildObjectFile(ByteArray& outBytes, const Native
     outBytes.clear();
     LinkImage image;
     SWC_RESULT(NativeImageBuilder::buildObject(image, *builder_, description));
+    ElfFunctionSizes functionSizes;
+    functionSizes.reserve(description.functions.size() + (description.startup ? 1u : 0u));
+    if (description.startup)
+        functionSizes.emplace(description.startup->symbolName.view(), description.startup->code.bytes.size());
+
     std::vector<SymbolTable::Entry> symbols;
     symbols.reserve(description.functions.size());
     for (const NativeFunctionInfo* function : description.functions)
     {
+        functionSizes.emplace(function->symbolName.view(), function->machineCode->bytes.size());
         if (function->exported && !function->exportName.empty())
             image.exports.push_back({.name = function->exportName, .symbolName = function->symbolName});
         SymbolTable::Entry entry;
@@ -24,7 +30,7 @@ Result NativeObjFileWriterElf::buildObjectFile(ByteArray& outBytes, const Native
     }
     ELFSymbolTable::appendObject(image, symbols);
     Diagnostic diagnostic;
-    if (!buildElfObject(outBytes, diagnostic, image))
+    if (!buildElfObject(outBytes, diagnostic, image, functionSizes))
         return builder_->reportError(diagnostic);
     return Result::Continue;
 }

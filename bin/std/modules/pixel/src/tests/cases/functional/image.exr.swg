@@ -89,7 +89,7 @@ struct ExrFixtureLevel
     levelX, levelY: u32
 }
 
-func exrTiledFixture(width, height, tileWidth, tileHeight: u32, samples: [..] const u16, xMin = 0_s32, yMin = 0_s32, mode = 0_u8, tableOffset: maybe *u64 = null, lowerLevels: [..] const ExrFixtureLevel = [])->ConcatBuffer
+func exrTiledFixture(width, height, tileWidth, tileHeight: u32, samples: [..] const u16, xMin = 0_s32, yMin = 0_s32, mode = 0_u8, tableOffset: maybe *u64 = null, lowerLevels: [..] const ExrFixtureLevel = [], display: maybe *const Exr.Window = null)->ConcatBuffer
 {
     var channels: ConcatBuffer
     exrAddText(ref channels, "Y")
@@ -115,6 +115,17 @@ func exrTiledFixture(width, height, tileWidth, tileHeight: u32, samples: [..] co
     exrAddAttribute(ref header, "channels", "chlist", unwrap channels.toSlice())
     exrAddAttribute(ref header, "compression", "compression", compression)
     exrAddAttribute(ref header, "dataWindow", "box2i", unwrap dataWindow.toSlice())
+    if display
+    {
+        var window: ConcatBuffer
+        for coordinate in [display.xMin, display.yMin, display.xMax, display.yMax]
+        {
+            exrAddU32(ref window, cast #bit(u32, coordinate))
+        }
+
+        exrAddAttribute(ref header, "displayWindow", "box2i", unwrap window.toSlice())
+    }
+
     exrAddAttribute(ref header, "tiles", "tiledesc", unwrap tileDescription.toSlice())
     header.addNative(0_u8)
 
@@ -461,6 +472,53 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
     let image = expect Image.decode("tiled-rgb.exr", nnBytes(bytes.toSlice()))
     assertImage(image, 5, 2, .RGBF16)
     Swag.require(Memory.compare(ref Expected[0], image.pixels.storage(), Expected.count * 2) == 0)
+}
+
+// Display projection crops samples outside the canvas and pads missing rows and columns.
+#test
+{
+    const Samples: [4] u16 = [0x3C00, 0x4000, 0x4200, 0x4400]
+    const Projected: [9] u16 = [0, 0, 0, 0, 0, 0, 0, 0x3C00, 0x4000]
+    let display = Exr.Window{0, 0, 2, 2}
+    let fixture = exrTiledFixture(2, 2, 2, 1, Samples, xMin: 1, yMin: -1, display: ref display)
+    let bytes   = nnBytes(fixture.toSlice())
+    let raw     = expect Image.decode("offset.exr", bytes, {maxPixels: 4})
+    assertImage(raw, 2, 2, .GrayF16)
+    Swag.require(Memory.compare(ref Samples[0], raw.pixels.storage(), Samples.count * 2) == 0)
+
+    var reader    = expect ImageReader.decode("offset.exr", bytes, {useExrDisplayWindow: true})
+    let frame     = ref reader.info.frames[0]
+    let projected = expect reader.read(0)
+    Swag.require(frame.x == 0 and frame.y == 0 and frame.width == 3 and frame.height == 3)
+    assertImage(projected, 3, 3, .GrayF16)
+    Swag.require(Memory.compare(ref Projected[0], projected.pixels.storage(), Projected.count * 2) == 0)
+    var windows: Exr.Windows
+    for image in [raw, projected]
+    {
+        Swag.require(Exr.readWindows(image.metadata.toSlice(), ref windows))
+        Swag.require(windows.data.xMin == 1 and windows.data.yMin == -1 and windows.data.xMax == 2 and windows.data.yMax == 0)
+        Swag.require(windows.display.xMin == 0 and windows.display.yMin == 0 and windows.display.xMax == 2 and windows.display.yMax == 2)
+    }
+
+    let geometry = expect Image.decode("offset.exr", bytes, {useExrDisplayWindow: true, decodePixels: false, decodeMetadata: false})
+    Swag.require(geometry.width == 3 and geometry.height == 3 and geometry.pixels.isEmpty() and geometry.metadata.isEmpty())
+    var outcome: Swag.Error
+    discard catch Image.decode("offset.exr", bytes, {useExrDisplayWindow: true, maxPixels: 4}) into outcome
+    Swag.require(outcome.value() is Errors.UnsupportedFormatError)
+}
+
+// A display window with the same dimensions can have a different origin and no overlapping data.
+#test
+{
+    const Samples: [4] u16 = [0x3C00, 0x4000, 0x4200, 0x4400]
+    let display = Exr.Window{-2, -2, -1, -1}
+    let fixture = exrTiledFixture(2, 2, 2, 1, Samples, display: ref display)
+    let image   = expect Image.decode("disjoint.exr", nnBytes(fixture.toSlice()), {useExrDisplayWindow: true})
+    assertImage(image, 2, 2, .GrayF16)
+    for byte in image.pixels
+    {
+        Swag.require(byte == 0)
+    }
 }
 
 // Both multiresolution layouts decode the level-zero tiles and account for every lower-level offset.

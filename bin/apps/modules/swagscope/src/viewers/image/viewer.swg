@@ -163,7 +163,8 @@ private func loadItemThumbnail(fileName: string, index: u32)->Image fail
     {
         var reader = try ImageReader.load(fileName, {maxPixels: 4 * 1024 * 1024,
                                                      maxDecodedBytes: 16 * 1024 * 1024,
-                                                     maxInputBytes: 128 * 1024 * 1024})
+                                                     maxInputBytes: 128 * 1024 * 1024,
+                                                     useExrDisplayWindow: true})
         if Swag.isCancelled()
         {
             return Image{}
@@ -200,7 +201,7 @@ func loadViewerImage(fileName: string)->Image fail
     {
         var file   = try File.MappedFile.open(fileName)
         let region = try file.mapAll()
-        var image  = try Image.decode(fileName, region.bytes())
+        var image  = try Image.decode(fileName, region.bytes(), {useExrDisplayWindow: true})
         image.orient(Exif.orientationOf(image.metadata.toSlice()))
         return image
     }
@@ -498,7 +499,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
         }
         else
         {
-            try result.movie.load(fileName)
+            try result.movie.load(fileName, {useExrDisplayWindow: true})
             try result.movie.prepareCache()
             if result.movie.frameCount == 1
             {

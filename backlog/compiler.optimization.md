@@ -626,10 +626,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: the COFF per-function cache now verifies that every relocation target belongs to
   its saved member. A warm Windows rebuild had reused offsets into discarded read-only data
   and returned `inf` for a finite sum. Old self-contained cache entries remain eligible.
-- Next: extend the emitted-reference reachability boundary to incremental objects and library
-  binding. Cached functions without an in-memory relocation stream still retain their semantic
-  dependency sets. Global initialization scans also root every recorded constant/function target,
-  even when its allocation is not emitted. Recover precise roots without dropping initializer
+- Evidence. The ELF cache now follows self-contained member relocations and preserves
+  only the final native roots of a warm executable. The regression fixture keeps 182
+  functions on both builds and reuses the unaffected caller immediately, with identical
+  output. The old warm build emitted an additional function that the caller had inlined.
+- Next: extend precise emitted-reference reachability to remaining library and data roots.
+  Global initialization scans root every recorded constant/function target even when its
+  allocation is not emitted. Recover precise roots without dropping initializer
   effects, exports, address uses, callback registrations, interface tables, runtime type
   information, TLS, or explicitly retained symbols.
 - Expansion: omit unreachable bodies, data, and metadata edges; remove initialization only when
@@ -688,6 +691,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: a line-fitted function and its loop start on 64-byte boundaries in linked Linux
   executables on both a cold build and an unchanged-function cache hit, even when the addresses
   move between links. Grouping and hot/cold layout still need their own metadata.
+- Evidence. ELF function definitions and aliases now retain their exact code lengths
+  across objects and relinks. The 804-byte leaf and 24-byte caller keep the same final
+  bytes and unwind ranges on cold, warm, and provider-relinked builds. In a fixed-size
+  Atod layout control across four instruction-address phases, adding 64 KiB to the direct
+  call displacement leaves both simulated instruction-cache miss counts equal in every
+  near/far pair. Native CPU timings do not establish an ordering benefit.
 - Next: retain the metadata needed to order functions by measured call locality, with a
   deterministic fallback. Compare shifted builds on both sides to account for address-sensitive
   variance.
@@ -780,6 +789,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: two earlier probes reached no pre-RA/post-RA stops and often changed code in the
   final pre-prologue sweeps. Reducing SLP depth from 512 to 32 doubles a supported deep chain's Micro
   instructions. Timing controls remain too noisy to select a replacement default or O3 multiplier.
+- Evidence. Every appended SLP plan instruction now counts against the cap, including
+  recursive unwind and stores. An exhausted seed releases its pending work. A 192-deep
+  fixture needs 194 instructions, stops at 193, and matches the default artifact at 194.
+  With the default cap, the four deep cases and 32 representative cases retain their
+  original code. The representative fixture reaches 52 instructions. Paired compile
+  timings did not establish a better default.
 - Next: use `--optimizer-remarks` to identify SLP rejection reasons and record sweep details
   to measure late useful rewrites. Count retained instructions and failed
   exploration separately. Measure selected policies on a quiet machine, keeping convergence

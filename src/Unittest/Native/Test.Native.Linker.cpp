@@ -880,6 +880,67 @@ func mix(input: u64)->u64
 }
 SWC_TEST_END()
 
+#if defined(__linux__)
+SWC_FILESYSTEM_TEST_BEGIN(Linker_IncrementalFunctionDropsInlinedCalleeDependency)
+{
+    const LinkerTestDirectory directory("incremental_liveness");
+    // The source edge to inlinedArithmetic is absent from mix's self-contained object.
+    constexpr std::string_view source = R"(#[Swag.Inline]
+func inlinedArithmetic(input: u64)->u64 => input * 3 + 7
+
+#[Swag.NoInline]
+func mix(input: u64)->u64
+{
+    var value = inlinedArithmetic(input)
+    value ^= value >> 1
+    value ^= value << 12
+    value ^= value >> 2
+    value ^= value << 13
+    value ^= value >> 3
+    value ^= value << 14
+    value ^= value >> 4
+    value ^= value << 15
+    value ^= value >> 5
+    value ^= value << 16
+    value ^= value >> 6
+    value ^= value << 17
+    value ^= value >> 7
+    value ^= value << 18
+    value ^= value >> 8
+    value ^= value << 19
+    value ^= value >> 9
+    value ^= value << 20
+    value ^= value >> 10
+    value ^= value << 21
+    value ^= value >> 11
+    value ^= value << 22
+    value ^= value >> 12
+    value ^= value << 23
+    value ^= value >> 13
+    value ^= value << 24
+    value ^= value >> 14
+    value ^= value << 25
+    return value
+}
+
+#main
+{
+    let value = mix(42)
+    Swag.require(value == 6728167611048831021_u64)
+    Swag.print("liveness ", value, "\n")
+}
+)";
+    SWC_RESULT(directory.write("liveness.swg", source));
+    const std::vector<Utf8> args = {
+        "run", "-bc", "release", "-f", Utf8(directory.path() / "liveness.swg"),
+        "--out-dir", Utf8(directory.path() / "output"),
+        "--work-dir", Utf8(directory.path() / "work"), "--num-cores", "1"};
+    SWC_RESULT(runCompiler(args, ExitCode::Success, "liveness 6728167611048831021"));
+    SWC_RESULT(runCompiler(args, ExitCode::Success, "1 unchanged function"));
+}
+SWC_TEST_END()
+#endif
+
 SWC_FILESYSTEM_TEST_BEGIN(Linker_CompilerConfigurationUsesHostContextForForeignTarget)
 {
     const LinkerTestDirectory  testDir("cross_target_context");
@@ -2320,6 +2381,48 @@ SWC_TEST_BEGIN(ELFArchive_IndexesDefinitionsAndPreservesMembers)
     std::memcpy(bytes.data() + 8, "/SYM64/", 7);
     Archive unsupported;
     if (unsupported.load(diagnostic, std::move(bytes)))
+        return Result::Error;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(ELFObject_PreservesFunctionExtentsAndAliases)
+{
+    LinkImage   image;
+    LinkSection code;
+    code.name  = ".text";
+    code.flags = LinkSectionFlagsE::Code | LinkSectionFlagsE::Read | LinkSectionFlagsE::Execute;
+    NativeTest::emit(code.bytes, {0x90, 0x90, 0xb8, 42, 0, 0, 0, 0xc3});
+    image.sections.push_back(std::move(code));
+    image.symbols.push_back({.name = "answer", .value = 2});
+    image.exports.push_back({.name = "public_answer", .symbolName = "answer"});
+    ByteArray  object;
+    Diagnostic diagnostic;
+    if (!buildElfObject(object, diagnostic, image, {{"answer", 6}}))
+        return Result::Error;
+
+    const auto hasExtents = [](const ELF::File& file) {
+        const auto answer = std::ranges::find(file.symbols, "answer", &ELF::Symbol::name);
+        const auto alias  = std::ranges::find(file.symbols, "public_answer", &ELF::Symbol::name);
+        return answer != file.symbols.end() && alias != file.symbols.end() &&
+               answer->type() == 2 && answer->size == 6 &&
+               alias->type() == answer->type() && alias->size == answer->size &&
+               alias->section == answer->section && alias->value == answer->value;
+    };
+    ELF::File input;
+    Utf8 error;
+    if (!input.read(error, object.span()) || !hasExtents(input))
+        return Result::Error;
+
+    LinkJob job;
+    job.output = LinkJob::Output::SharedLibrary;
+    job.outputPath = "function-extents.so";
+    job.archiveMembers.resize(1);
+    job.archiveMembers.front().bytes = std::move(object);
+    ByteArray shared;
+    ELF::File output;
+    if (!buildElfImage(shared, error, job) || !output.read(error, shared.span()) || !hasExtents(output))
+        return Result::Error;
+    if (buildElfObject(object, diagnostic, image, {{"answer", 7}}) || !object.empty())
         return Result::Error;
 }
 SWC_TEST_END()

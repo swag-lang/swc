@@ -320,3 +320,33 @@ of simplicity when every useful helper needs an unchecked contract.
 - Done when: an out-of-order acquisition between two ranked locks is rejected at compile time
   with both acquisition sites, across direct calls.
 - Related: language.parallelism.001, language.design.071.
+
+### language.parallelism.017 — No dependency graph to schedule a frame of work
+
+- Evidence: `bin/runtime` offers `Swag.Task`, `Swag.TaskGroup`, `parallel for` and dedicated
+  `Swag.Executor` threads, but no node can start when other nodes finish. A real-time frame, such
+  as the one `std/prism` renders and the simulation a game engine would run beside it, is a large
+  directed acyclic graph of short CPU jobs (animation, culling, command recording, physics,
+  streaming) whose edges are data dependencies, rebuilt or replayed every frame within a few
+  milliseconds. Expressing it with tasks and joins blocks workers on waits and allocates per node.
+  The table above already lists the dependency graph as an unanswered workload.
+- Proposed contract: a graph owns typed nodes and explicit edges. Each node keeps an atomic count
+  of unfinished predecessors and is submitted to the pool by the predecessor that brings it to
+  zero, so no worker waits on an edge. A built graph can be run again without allocation, with
+  per-run inputs, so a frame replays the same shape. A node can be a `parallel for` over a range,
+  can add nodes and edges to the running graph before its successors are released, can be pinned
+  to a dedicated executor (a GPU submission or an audio thread), and has a priority so work on the
+  critical path of the frame runs first. Cycles are rejected when an edge is added. Several runs
+  of one graph, or of graphs for consecutive frames, may overlap when their inputs allow.
+- Constraint: `std/prism` and later engine modules build on this graph and the existing
+  `parallel for`, tasks and executors; none of them keeps a scheduler of its own.
+- Next: prototype the graph in `bin/runtime` over the current pool, measure the cost of a node
+  and of an edge against `TaskGroup` on a synthetic frame of a few thousand jobs, and decide with
+  language.parallelism.006 whether the sharded ready list or per-worker deques with stealing are
+  needed first, since a frame graph is the fine-grained case that the locked ready stack handles
+  worst.
+- Done when: a frame of several thousand dependent jobs replays with no allocation, no worker
+  blocked on an edge, and a scheduling overhead small enough to fit a 2 ms budget on every worker
+  count, and `std/prism` schedules its frame through it (std.prism.009).
+- Related: language.parallelism.001, language.parallelism.003, language.parallelism.006,
+  std.prism.009

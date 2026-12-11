@@ -10,6 +10,32 @@ only that contract: shaders as backend-neutral assets, frame and pass scheduling
 the scene, and import. A new backend must not require a change above the device layer. A portable
 feature must not reach past the contract to a backend.
 
+Performance and parallelism are design constraints from the first line, not later
+optimizations. The long-term target is a game engine, where rendering is one part of a frame whose
+CPU work (simulation, animation, physics, audio, streaming) runs on every core. Prism therefore
+follows these rules even while the engine is small:
+
+- Prism uses the parallelism of the language and its runtime (`parallel for`, `Swag.Task`,
+  `Swag.TaskGroup`, `Swag.Executor`) and never builds a scheduler, thread pool or job system of its
+  own. When the runtime falls short, the fix goes into `bin/runtime` under
+  [language.parallelism.md](language.parallelism.md), so every Swag program gains it.
+- A frame is a dependency graph of short jobs scheduled by the runtime task graph
+  (language.parallelism.017), and the render graph of passes is part of that same graph, not a
+  separate scheduler: CPU jobs such as culling or command recording and GPU passes are nodes with
+  data edges. Nothing in Prism blocks a worker to wait for another job.
+- Rendering never reads the authored `Prism.Scene` while it changes. An extract step copies what
+  a frame needs into a render world laid out for iteration (arrays of transforms, bounds, draw
+  keys), so simulation of frame N can run while frame N - 1 is recorded and frame N - 2 is on the
+  GPU (std.prism.015).
+- Commands are recorded in parallel into independent `Prism.CommandList` values, one per job, and
+  only submission is serialized, on the thread that owns the device (std.prism.014). The command
+  list is backend-neutral data so that this holds for OpenGL, whose context is single-threaded, as
+  well as for Vulkan and Direct3D 12.
+- The steady state of a frame allocates nothing: per-frame memory comes from frame arenas and
+  rings reset when the GPU has finished with the frame.
+- Every phase is measured: a frame reports the time of its jobs and passes, and a change to a hot
+  path is kept only if it wins in a measurement.
+
 The first goal is narrow: Swag Scope opens a simple glTF scene and shows it, rendered by
 `prism` through its OpenGL backend. The proof of concept reads each frame back and hands it to
 `std/gui` as an image; std.prism.004 removes that copy. The viewer side is
@@ -73,16 +99,20 @@ modern engine that the first slice must not prevent; they are not part of that s
   machine.
 - Related: std.prism.010
 
-### std.prism.009 — Schedule passes with a frame graph
+### std.prism.009 — Schedule the frame as one graph of CPU jobs and GPU passes
 
-- Evidence: a single forward pass needs no scheduling, but shadows, depth prepasses, and
-  post-processing need resource lifetimes and barriers that hand-written code gets wrong.
-- Next: add a portable frame graph in which each pass declares its reads and writes. The graph
-  orders passes, derives barriers through the device contract, and reuses memory for transient
-  targets.
-- Done when: the forward renderer runs as a graph of passes, and adding a pass needs no manual
-  barrier or resource lifetime code.
-- Related: std.prism.012
+- Evidence: `Prism.Renderer.render` records one forward pass on the calling thread, and
+  `Prism.View` runs it on a dedicated thread. Shadows, depth prepasses and post-processing need
+  ordered passes, resource lifetimes and barriers, and the CPU work feeding them (culling,
+  sorting, recording) must spread over every core.
+- Next: express a frame as nodes of the runtime task graph (language.parallelism.017): CPU jobs
+  that read the render world and record command lists, and GPU passes that declare the targets and
+  buffers they read and write. From those declarations derive the order of submission, the
+  barriers through the device contract, and the reuse of memory for transient targets. Pin
+  submission nodes to the thread that owns the device.
+- Done when: the forward renderer and a shadow pass run as such a graph, adding a pass needs no
+  manual barrier or lifetime code, and CPU recording time falls as workers are added.
+- Related: std.prism.014, std.prism.015, language.parallelism.017
 
 ### std.prism.010 — Add a Vulkan device backend shared with the OpenGL GUI
 
@@ -129,3 +159,31 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Done when: a fixture with an opaque, a masked and a blended primitive and one with vertex
   colors render with the expected coverage and colors in an OpenGL integration test.
 - Related: std.prism.006, std.prism.009
+
+### std.prism.014 — Record draw commands in parallel
+
+- Evidence: `Prism.Renderer.render` walks every node and records every draw into one
+  `Prism.CommandList` on one thread. `CommandList` is plain backend-neutral data, so lists can
+  already be recorded anywhere and submitted later.
+- Next: split rendering into extract, prepare and record phases. Cull and sort draws into a
+  draw list, then record ranges of it into separate command lists from parallel jobs, and submit
+  them in order on the device thread. Copy uniform data into one per-frame ring instead of one
+  copy per command list.
+- Done when: recording a scene of 100 000 draws scales with the number of workers, and the
+  submitted result is identical to single-threaded recording.
+- Related: std.prism.009, std.prism.012, std.prism.015
+
+### std.prism.015 — Render from an extracted render world
+
+- Evidence: `Prism.Renderer` reads the authored `Prism.Scene` (node tree, recomputed world
+  transforms, materials) while it records, so the scene cannot change during a frame, and
+  `Prism.View` hands a whole scene over to its thread.
+- Next: define a render world of flat arrays (world transforms, bounds, mesh and material
+  references, draw keys) filled by an extract job from the scene, with stable handles so an
+  update of a few objects copies only those. Keep two or three render worlds in flight so the
+  next frame's simulation and extraction overlap the current frame's recording and the previous
+  frame's GPU work.
+- Done when: a scene whose transforms change every frame renders without a lock between the
+  thread that changes it and the renderer, and the extract cost grows with the number of changed
+  objects, not the scene size.
+- Related: std.prism.009, std.prism.014

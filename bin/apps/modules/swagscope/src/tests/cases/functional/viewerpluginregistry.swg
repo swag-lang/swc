@@ -51,6 +51,8 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     Swag.require(choiceName(ref registry, ref picture[0]) == "Image")
     Swag.require(choiceName(ref registry, ref picture[1]) == "Binary")
     Swag.require(choiceName(ref registry, ref picture[2]) == "Hexadecimal")
+    Swag.require(picture[0].source == .Extension and picture[0].selector == ".png")
+    Swag.require(picture[1].source == .Fallback and picture[2].source == .Fallback)
 
     let unknown = registry.choices(textFile)
     Swag.require(unknown.count == 3)
@@ -136,7 +138,9 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
 
     let html = registry.choices("page.html")
     Swag.require(choiceName(ref registry, ref html[0]) == "HTML" and choiceName(ref registry, ref html[1]) == "Code")
-    Swag.require(choiceName(ref registry, ref registry.choices("Makefile")[0]) == "Code")
+    let makefile = registry.choices("Makefile")
+    Swag.require(choiceName(ref registry, ref makefile[0]) == "Code")
+    Swag.require(makefile[0].source == .FileName and makefile[0].selector == "makefile")
     Swag.require(choiceName(ref registry, ref registry.choices("Dockerfile")[0]) == "Code")
     Swag.require(choiceName(ref registry, ref registry.choices("CMakeLists.txt")[0]) == "Code")
     Swag.require(choiceName(ref registry, ref registry.choices(".gitignore")[0]) == "Code")
@@ -231,7 +235,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
         defer discard catch File.delete(renamed)
         expect File.duplicate(renamed, viewerRegistryFixturePath(fixture))
         let choices = registry.choices(renamed)
-        Swag.require(choices[0].key == Keys[index])
+        Swag.require(choices[0].key == Keys[index] and choices[0].source == .Content)
         for _, pluginIndex in registry.plugins
         {
             var offered = false

@@ -174,6 +174,14 @@ modern engine that the first slice must not prevent; they are not part of that s
   copy per command list.
 - Done when: recording a scene of 100 000 draws scales with the number of workers, and the
   submitted result is identical to single-threaded recording.
+- Evidence: recording now runs per pass in parallel jobs (`RenderGraph.execute`), but the device
+  translates the lists of one submission on the submitting thread, one `VkCommandBuffer` per list
+  from one command pool per queue. After the encoder stopped writing a descriptor set per draw
+  (std.prism.029), `submit` is 119 ms median on NodePerformanceTest against 14 ms of recording.
+- Next: translate the lists of a submission in parallel jobs of the task graph, each into its own
+  command buffer from a command pool per worker. The device state the encoder mutates must first
+  become per job: transient memory and descriptor pools per worker, and the resource state record
+  updated by explicit barriers in list order before or after the parallel part.
 - Related: std.prism.009, std.prism.012, std.prism.015
 
 ### std.prism.015 — Render from an extracted render world
@@ -381,14 +389,14 @@ modern engine that the first slice must not prevent; they are not part of that s
 
 ### std.prism.019 — Shade like the reference glTF renderers
 
-- Evidence: the forward shader lit a surface with one key light and a sky and ground hemisphere,
-  and the Compare* conformance scenes looked flat next to their reference images. The
-  image-based lighting it needs exists in `src/lighting/`: `Prism.EnvironmentBaker` turns an
-  equirectangular radiance image into a `Prism.Environment` through the device contract, with no
-  compute shader: a radiance cube with its mips, a GGX-prefiltered specular cube (the Sample
-  Viewer's defaults of 256 texels, 16-texel last level and 1024 samples), and the split-sum BRDF
-  table. `Prism.Environment.glslSource` holds the Sample Viewer's `getDiffuseLight`,
-  `getIBLRadianceGGX` and `getIBLGGXFresnel` with Fdez-Aguera multiple-scattering compensation.
+- Evidence: the forward shader lit a surface with one key light and a sky and ground hemisphere, and
+  the Compare* conformance scenes looked flat next to their reference images. The image-based
+  lighting it needs exists in `src/lighting/`: `Prism.EnvironmentBaker` turns an equirectangular
+  radiance image into a `Prism.Environment` through the device contract, with no compute shader: a
+  radiance cube with its mips, a GGX-prefiltered specular cube (the Sample Viewer's 256 texels and
+  16-texel last level), and the split-sum BRDF table. `Prism.Environment.glslSource` holds the
+  Sample Viewer's `getDiffuseLight`, `getIBLRadianceGGX` and `getIBLGGXFresnel` with Fdez-Aguera
+  multiple-scattering compensation.
 - Decision: diffuse light is nine spherical-harmonic coefficients (bands 0 to 2, convolved with
   the clamped cosine over pi) in a 9 by 1 float texture, not the Sample Viewer's Lambertian cube.
   Irradiance is low-frequency, so L2 harmonics keep its average error near one percent
@@ -441,6 +449,25 @@ modern engine that the first slice must not prevent; they are not part of that s
   3 codes on flat diffuse faces, the L2 harmonics against the viewer's Lambertian cube;
   NodePerformanceTest 0.0137 (IoU 0.84) is sub-pixel geometry, where the box resolve of HDR
   samples weighs bright samples more than the reference's resolve of display values.
+- Decision: the specular cube is prefiltered by filtered importance sampling (Colbert and
+  Krivanek) whose samples read the radiance mip one level finer than their footprint, with 256
+  samples per texel on the sharpest filtered level and twice as many on each rougher one (the
+  studio takes 128). Reading the mip of the full footprint, as the Sample Viewer does with 1024
+  samples on every level, blurs the lobe by a bias that only falls as 1 / samples. Against the
+  converged integral (16384 samples), RMS error per level from roughness 0.25 to 1 on
+  Cannon_Exterior: 0.56/0.78/1.24/1.96% before, 0.54/0.42/0.36/0.33% now; studio
+  1.25/1.73/2.79/4.67/8.48% before, 1.20/0.96/0.79/0.68/0.61% now. Two levels finer is better
+  still on smooth panoramas (0.45% to 0.18% with 128 samples) but lets a small bright sun alias
+  between samples (8% to 37% on a synthetic 1.8-degree sun of radiance 2000, against 2% to 32%
+  before and 3% to 9% at one level finer). DamagedHelmet renders within 1/255 of the previous
+  bake under Cannon_Exterior and 6/255 under the studio (mean FLIP 0.0003 and 0.001).
+- Cost: baking on lavapipe (4 shared cores), each step submitted and waited for: Cannon_Exterior
+  (1024 by 512, 256-texel cubes) loads in 5 ms, uploads and draws its radiance cube with mips in
+  35 ms, prefilters its specular cube in 1.1 s (2.5 to 2.75 s with the former 1024 samples), its
+  sheen cube in 55 ms and its harmonics in 3 ms. Opening a `Prism.Renderer` costs the baker's
+  BRDF table (256 texels, 512 samples, about 200 ms) and the studio (generated in 2 ms, prefiltered
+  in 0.26 s, 0.6 s before), even when the caller sets another environment before the first frame.
+  On a GPU each of these is a few milliseconds; the numbers order the work, not its absolute cost.
 - Progress: `Prism.ToneMapper.Agx` adds AgX (Sobotka's base transform, Wrensch's polynomial fit
   of its sigmoid, default look), with a Vulkan test that a gray ramp from -8 to +3 stops maps
   monotonically and that colors match a CPU reference. `Prism.RenderSettings.autoExposure`
@@ -451,12 +478,18 @@ modern engine that the first slice must not prevent; they are not part of that s
   so nothing goes back to the CPU. Off by default: manual exposure stays the reference. A Vulkan
   test checks the stored EV100 against a CPU meter of the same histogram for a uniform and a
   split image, within 0.001 EV.
-- Next: resolve the scene color with tone-mapped weights (or a
-  custom resolve) so bright edges do not alias, which a box resolve of HDR values does. Extract
-  the sun of an HDR environment into a directional light instead of clamping radiance beyond the
-  16-bit float range, dering the harmonics, and cache baked environments on disk (KTX2 with float
-  cubes) so they are not baked on every load. Score the Compare* and assets tiers against the
-  Sample Viewer under its own environment once std.prism.018 can render it.
+- Next: cache baked environments on disk in a versioned container (specular, sheen and radiance
+  cubes as 16-bit floats, harmonics), keyed by the hash of the image, the options, the device name
+  and the filter shader sources, written once after a bake and read on the renderer's thread so that
+  a known environment costs an upload; cache the BRDF table the same way (it depends only on its
+  options and shaders); bake the studio lazily, at the first frame that has no environment, so that
+  `Renderer.create` and a caller that sets its own environment never pay for it; apply the finer
+  footprint to the sheen cube. Resolve the scene color with
+  tone-mapped weights (or a custom resolve) so bright edges do not alias, which a box resolve of HDR
+  values does. Extract the sun of an HDR environment into a directional light instead of clamping
+  radiance beyond the 16-bit float range (which would also remove the sun aliasing above), and
+  dering the harmonics. Score the Compare* and assets tiers against the Sample Viewer under its own
+  environment once std.prism.018 can render it.
 - Done when: the Compare* scenes and the assets tier match the glTF Sample Viewer under the same
   environment within an agreed FLIP score.
 - Related: std.prism.018, std.prism.020, std.prism.023, std.prism.028
@@ -1176,6 +1209,27 @@ modern engine that the first slice must not prevent; they are not part of that s
   structure needs `nullDescriptor`; shaders must not read it.
 - Limit: an imported resource first used on a queue other than graphics is treated as shared;
   the graph emits no ownership transfer for it.
+- Evidence (encoding cost): on NodePerformanceTest (10 000 draws, 10 000 materials, one shadowed
+  light, 640x360, lavapipe) the `submit` job took 453 ms median per frame while recording the
+  passes took 14 ms. gdb samples of the submit thread sat in `vkAllocateDescriptorSets` (an `mmap`
+  per set on lavapipe) and in the allocations of `vkCmd*` calls: every draw of every pass
+  allocated and wrote a set-1 descriptor set (29 writes in the forward pass), and bound its
+  vertex buffer once per attribute and its index buffer again.
+- Outcome (encoding cost): set-1 uniform blocks are `UNIFORM_BUFFER_DYNAMIC`, so a set is written
+  only when a texture unit, the set layout or a block size changes, and a draw that only moves
+  its uniform data rebinds the same set with other offsets; the encoder records pipeline, vertex
+  buffer and index buffer binds only when they change. `VulkanDeviceStats` counts draws, binds
+  and set writes, and `tests/cases/integration/encoding.swg` checks that N draws of one material
+  write one set and bind each buffer once, and that four times the draws add no set write or bind.
+  `submit` on NodePerformanceTest went from 453 ms to 119 ms median (frame 2.86 s to 1.77 s),
+  Sponza from 5.9 ms to 0.55 ms (frame 417 ms to 174 ms), DamagedHelmet from 0.13 ms to 0.10 ms;
+  frames are identical. Command (release prismbench, `VK_DRIVER_FILES` set to lavapipe):
+  `prismbench <scene> out.png 640 360 20`.
+- Remaining encoding cost: the forward pass still writes one set per material (10 000 per frame on
+  NodePerformanceTest), and every draw still binds set 1 for its `Draw` block. Both go when the
+  forward, prepass and shadow pipelines read their material record and transforms from storage
+  buffers of the tables by indices in push constants, and their maps through `prismTexture2D`
+  (the step named in Next below).
 - Next: write the lighting passes against this contract (std.prism.023). Move the forward,
   background, tone mapping and environment passes from `setUniforms` and `setTexture` to push
   constants and the tables, then remove the name-bound blocks and samplers,

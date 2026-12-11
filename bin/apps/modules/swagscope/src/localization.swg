@@ -326,6 +326,7 @@ struct AppStrings
     ui_SearchRegexSourceLimit:         string = "Regular expression search supports files up to %."        // The entire subject would exceed the retained input budget.
     ui_SearchRegexWorkLimit:           string = "The search stopped because the expression took too much work." // The matcher ran out of steps or working space.
     ui_SearchRangeUnavailable:         string = "The selected byte range is no longer available"           // Error when a captured search range cannot be read completely.
+    ui_SearchResultLine:               string = "Line"                                                   // One-based source line column in the file search results.
     ui_SearchResultOffset:             string = "Byte Offset"                                            // Byte position column in the file search results.
     ui_SearchResultText:               string = "Matched Text"                                           // Source excerpt column in the file search results.
     ui_ShowSearchResultContext:        string = "Show Context"                                           // Reveals the text around the selected match.

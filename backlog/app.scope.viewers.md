@@ -269,12 +269,13 @@ and open one ordinary file through the real decoder before enabling it in the ap
 ### app.scope.viewers.016 — Whole-file search has no inspectable result set or context projection
 
 - Evidence: Text and Code offer a virtual Search Results pane for completed file searches. It
-  lists byte offsets and short excerpts beginning at visible matches. It verifies the source
-  revision before showing excerpts, reveals an occurrence on activation, and cancels excerpt
-  loading when the pane closes. The selected match can expand up to 24 Unicode code points on
-  each side from its source line. The context reports clipping and does not outlive the file revision.
+  lists source line numbers, byte offsets and short excerpts beginning at visible matches. It
+  counts lines on a worker only as far as requested rows need, in chunks of up to 4 MiB,
+  with CR, LF and CRLF handled in the file encoding. It checks the source revision, reveals
+  occurrences on activation and cancels loading when the pane closes. The selected match
+  can expand up to 24 Unicode code points on each side on the same line and reports clipping.
   [ripgrep result context](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md)
-- Next: add line numbers, bounded configurable context, a whole-file overview, and an optional
+- Next: add bounded configurable context, a whole-file overview, and an optional
   matches-only projection over immutable source ranges.
 - Done when: results show line, byte offset, matched text, and bounded before/after context;
   activating a row reveals the source; the overview represents the whole file; duplicate or

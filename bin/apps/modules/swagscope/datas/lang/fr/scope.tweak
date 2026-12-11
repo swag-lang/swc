@@ -66,6 +66,7 @@ ui_SearchRegexPatternLimit Cette expression régulière est trop volumineuse.
 ui_SearchRegexSourceLimit La recherche par expression régulière accepte les fichiers jusqu’à %.
 ui_SearchRegexWorkLimit La recherche s’est arrêtée, car l’expression demandait trop de calculs.
 ui_SearchRangeUnavailable La plage d’octets sélectionnée n’est plus disponible
+ui_SearchResultLine Ligne
 ui_SearchResultOffset Position en octets
 ui_SearchResultText Texte trouvé
 ui_ShowSearchResultContext Afficher le contexte

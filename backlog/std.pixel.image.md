@@ -326,9 +326,11 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.069 — Select OpenEXR channel groups and preserve data-window metadata
 
-- Evidence: the OpenEXR reader accepts RGB, RGBA and Y with exact recognized channel names.
-  It cannot expose named groups such as normal or depth, UINT channels or subsampled data.
-  OpenEXR exposes channel lists and data/display windows separately.
+- Evidence: Pixel reads the unqualified RGB, RGBA or Y channels of the default view in
+  single-part multiview files. On the published photos `LosPadres.exr` and `Fog.exr`, every default-view
+  half-float sample matches libOpenEXR. Named view and AOV selection, UINT and subsampled
+  channels, and public data/display-window metadata remain unavailable.
+  [OpenEXR multiview originals](https://github.com/AcademySoftwareFoundation/openexr-images/tree/e38ffb0790f62f05a6f083a6fa4cac150b3b7452/MultiView)
   [OpenEXR header API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfHeader.h)
 - Next: publish the channel descriptors and windows independently of the display projection,
   then read selected floating-point channel groups and UINT channels into typed buffers.

@@ -133,9 +133,10 @@ are separate product capabilities.
 
 ### app.scope.viewers.009 — Complete the cross-viewer content and resource matrix
 
-- Evidence: the existing fixture matrix checks first-viewer selection and image decoding. The
+- Evidence: the fixture matrix checks first-viewer selection and image decoding. The native Office
+  journey checks visible content and navigation in Word, Excel, PowerPoint, Draw and PDF.
+  The FileSamples `.erf` contains raw RGB bytes. Use an authentic Epson R-D1 fixture for ERF.
   [FileSamples mirror](https://github.com/Shin-Aska/image-extension-dataset/tree/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/files)
-  includes a mislabeled `.erf` with raw RGB bytes; use the authentic Epson R-D1 fixture for ERF.
 - Next: map fixtures to content assertions, resource ceilings, interaction, accessibility,
   themes/DPI and visual states. Start with the weakest document readers, then archive and media
   variants. For DOCX, include generated and Word-authored input, supported and disclosed-unsupported

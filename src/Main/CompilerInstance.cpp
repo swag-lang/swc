@@ -63,6 +63,9 @@ struct CompilerInstance::PerThreadData
     Runtime::Context          runtimeContext{};
     ModuleApiPerThreadData    moduleApi;
     GeneratedSourceThreadData generatedSource;
+
+    // Interned snapshots, keyed by hash. 'arena' owns them and outlives this index.
+    std::unordered_multimap<uint32_t, const AttributeList*> attributeLists;
 };
 
 bool CompilerInstance::dbgDevStop      = false;
@@ -488,6 +491,22 @@ const ModuleApiPerThreadData& CompilerInstance::moduleApiPerThreadData(const siz
 Arena& CompilerInstance::threadArena()
 {
     return perThreadData_[JobManager::threadIndex()].arena;
+}
+
+const AttributeList* CompilerInstance::internAttributes(const AttributeList& attrs)
+{
+    PerThreadData& data      = perThreadData_[JobManager::threadIndex()];
+    const uint32_t hash      = attrs.hash();
+    const auto [first, last] = data.attributeLists.equal_range(hash);
+    for (auto it = first; it != last; ++it)
+    {
+        if (*it->second == attrs)
+            return it->second;
+    }
+
+    AttributeList* snapshot = data.arena.make<AttributeList>(attrs);
+    data.attributeLists.emplace(hash, snapshot);
+    return snapshot;
 }
 
 ModuleApiPerThreadData& CompilerInstance::threadModuleApiData()

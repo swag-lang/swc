@@ -2,6 +2,7 @@
 
 #if SWC_HAS_UNITTEST
 
+#include "Compiler/Sema/Core/AttributeList.h"
 #include "Compiler/Sema/Symbol/IdentifierManager.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
 #include "Compiler/Sema/Symbol/SymbolMap.h"
@@ -402,6 +403,30 @@ SWC_TEST_BEGIN(SymbolMap_ConcurrentUsingPublicationPreservesSnapshots)
     for (const auto& imported : imports)
         if (!unique.contains(imported.get()))
             return Result::Error;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(Symbol_EqualAttributeListsShareOneSnapshot)
+{
+    auto* first  = Symbol::make<SymbolVariable>(ctx, nullptr, TokenRef::invalid(), ctx.idMgr().addIdentifier("shared_attributes_first"), SymbolFlagsE::Zero);
+    auto* second = Symbol::make<SymbolVariable>(ctx, nullptr, TokenRef::invalid(), ctx.idMgr().addIdentifier("shared_attributes_second"), SymbolFlagsE::Zero);
+
+    AttributeList scope;
+    scope.addRtFlag(RtAttributeFlagsE::NoDoc);
+    first->setAttributes(ctx, scope);
+    second->setAttributes(ctx, scope);
+    if (first->attributesIfAny() != second->attributesIfAny())
+        return Result::Error;
+
+    // A nested override publishes its own snapshot and leaves the shared one untouched.
+    scope.addRuntimeSafetyOverride(Runtime::SafetyWhat::Overflow, false);
+    second->setAttributes(ctx, scope);
+    if (first->attributesIfAny() == second->attributesIfAny())
+        return Result::Error;
+    if (first->attributes().hasRuntimeSafetyOverrides() || !second->attributes().hasRuntimeSafetyOverrides())
+        return Result::Error;
+    if (!first->attributes().hasRtFlag(RtAttributeFlagsE::NoDoc) || second->attributes() != scope)
+        return Result::Error;
 }
 SWC_TEST_END()
 

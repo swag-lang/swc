@@ -1,11 +1,13 @@
 #pragma once
 #include "Backend/ABI/CallConvKind.h"
 #include "Backend/RuntimeSafety.h"
+#include "Compiler/Lexer/SourceCodeRange.h"
 #include "Compiler/Sema/Helpers/SemaSafety.h"
 #include "Support/Core/Flags.h"
 #include "Support/Core/RefTypes.h"
 #include "Support/Core/SmallVector.h"
 #include "Support/Core/Utf8.h"
+#include "Support/Math/Hash.h"
 #include "Support/Report/WarningPolicy.h"
 
 SWC_BEGIN_NAMESPACE();
@@ -182,6 +184,29 @@ struct AttributeList
                !foreignCallConvKind.has_value() &&
                !declaredCallConvKind.has_value() &&
                generatedOperators.none();
+    }
+
+    // Hashes the fields that tell lists apart in practice. Every hashed field takes part
+    // in equality, so equal lists always hash alike.
+    uint32_t hash() const
+    {
+        uint32_t h = Math::hashCombine(Math::hash(static_cast<uint32_t>(attributes.size())), rtFlags.get());
+        for (const AttributeInstance& attribute : attributes)
+        {
+            h = Math::hashCombine(h, static_cast<uint64_t>(reinterpret_cast<uintptr_t>(attribute.symbol)));
+            for (const AttributeParamInstance& param : attribute.params)
+            {
+                h = Math::hashCombine(h, param.nameIdRef.get());
+                h = Math::hashCombine(h, param.valueCstRef.get());
+            }
+        }
+
+        h = Math::hashCombine(h, static_cast<uint32_t>(runtimeSafetyOverrideMask_) << 16 | runtimeSafetyEnabledMask_);
+        h = Math::hashCombine(h, static_cast<uint32_t>(sanityOverrideMask_) << 16 | sanityEnabledMask_);
+        h = Math::hashCombine(h, returnBorrowsParamsMask ^ storesParamsMask ^ freesParamsMask);
+        if (hasForeign)
+            h = Math::hashCombine(h, Math::hash(foreignFunctionName));
+        return h;
     }
 
     bool hasRtFlag(RtAttributeFlags fl) const { return rtFlags.has(fl); }

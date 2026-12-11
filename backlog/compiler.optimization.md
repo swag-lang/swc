@@ -688,6 +688,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: a line-fitted function and its loop start on 64-byte boundaries in linked Linux
   executables on both a cold build and an unchanged-function cache hit, even when the addresses
   move between links. Grouping and hot/cold layout still need their own metadata.
+- Evidence. ELF function definitions and aliases now retain their exact code lengths
+  across objects and relinks. The 804-byte leaf and 24-byte caller keep the same final
+  bytes and unwind ranges on cold, warm, and provider-relinked builds. In a fixed-size
+  Atod layout control across four instruction-address phases, adding 64 KiB to the direct
+  call displacement leaves both simulated instruction-cache miss counts equal in every
+  near/far pair. Native CPU timings do not establish an ordering benefit.
 - Next: retain the metadata needed to order functions by measured call locality, with a
   deterministic fallback. Compare shifted builds on both sides to account for address-sensitive
   variance.

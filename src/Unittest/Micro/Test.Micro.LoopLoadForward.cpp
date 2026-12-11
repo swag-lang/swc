@@ -211,6 +211,66 @@ SWC_TEST_BEGIN(LoopLoadForward_UsesOneMovingStackSnapshot)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(LoopLoadForward_UsesCarriedLaneDirectlyInAnAdjacentAdd)
+{
+    for (const bool interveningUse : {false, true})
+    {
+        MicroBuilder   builder(ctx);
+        X64Encoder     encoder(ctx);
+        const MicroReg base     = MicroReg::virtualIntReg(1);
+        const MicroReg index    = MicroReg::virtualIntReg(2);
+        const MicroReg current  = MicroReg::virtualFloatReg(1);
+        const MicroReg next     = MicroReg::virtualFloatReg(2);
+        const MicroReg observed = MicroReg::virtualFloatReg(3);
+        const auto     header   = builder.createLabel();
+        builder.emitLoadRegReg(base, MicroReg::intReg(2), MicroOpBits::B64);
+        builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitLoadRegImm(observed, ApInt(0, 64), MicroOpBits::B64);
+        builder.placeLabel(header);
+        builder.emitLoadAmcRegMem(current, MicroOpBits::B64, base, index, 8, 0, MicroOpBits::B64);
+        if (interveningUse)
+            builder.emitOpBinaryRegReg(observed, current, MicroOp::FloatAdd, MicroOpBits::B64);
+        builder.emitLoadAmcRegMem(next, MicroOpBits::B64, base, index, 8, 8, MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(current, next, MicroOp::FloatAdd, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegImm(index, ApInt(10, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+        builder.emitRet();
+
+        bool changed = false;
+        SWC_RESULT(runLoopLoadForward(changed, ctx, builder, encoder));
+        const LoadCounts counts = countLoads(builder);
+        if (!changed || counts.beforeLoop != 1 || counts.inLoop != 1)
+            return Result::Error;
+
+        MicroReg carried;
+        bool     fused   = false;
+        bool     copied  = false;
+        bool     updated = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::LoadAmcRegMem && !carried.isValid())
+                carried = ops[0].reg;
+            if (inst.op == MicroInstrOpcode::LoadRegReg && ops[1].reg == carried && ops[0].reg == current)
+                copied = true;
+            if (inst.op == MicroInstrOpcode::LoadRegReg && ops[0].reg == carried && ops[1].reg == next)
+                updated = true;
+            if (inst.op == MicroInstrOpcode::OpBinaryRegRegReg)
+            {
+                if (updated || ops[0].reg != current || ops[1].reg != carried || ops[2].reg != next ||
+                    ops[3].opBits != MicroOpBits::B64 || ops[4].microOp != MicroOp::FloatAdd)
+                    return Result::Error;
+                fused = true;
+            }
+        }
+        if (!updated || fused == interveningUse || copied != interveningUse)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(LoopLoadForward_CarriesStructLanesOfTheNextElement)
 {
     // `s += p[i].x * p[i + 1].x` over 24-byte elements of a pointer that

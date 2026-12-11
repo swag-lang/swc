@@ -417,6 +417,7 @@ namespace
         MicroInstrRef consumerRef = MicroInstrRef::invalid();
         // The copy goes before this instruction: the consumer or the producer.
         MicroInstrRef insertRef = MicroInstrRef::invalid();
+        MicroInstrRef addRef    = MicroInstrRef::invalid();
         MicroReg      dst;
     };
 
@@ -502,6 +503,27 @@ namespace
         return maxCount;
     }
 
+    // A scalar add immediately after the next-element load can use the old
+    // carried value directly if nothing has used or changed the consumer yet.
+    MicroInstrRef carryAdd(const Loop& loop, const Forward& forward, MicroReg producerValue)
+    {
+        const Access&  consumer = forward.consumer;
+        const uint32_t addPos   = forward.producer + 1;
+        if (forward.beforeProducer || !consumer.value.isVirtualFloat() || !producerValue.isVirtualFloat() ||
+            (consumer.bits != MicroOpBits::B32 && consumer.bits != MicroOpBits::B64) || addPos >= loop.insts.size())
+            return MicroInstrRef::invalid();
+        const MicroInstrOpcode producerOp = loop.insts[forward.producer]->op;
+        if (producerOp != MicroInstrOpcode::LoadRegMem && producerOp != MicroInstrOpcode::LoadAmcRegMem)
+            return MicroInstrRef::invalid();
+        if (loop.insts[addPos]->op != MicroInstrOpcode::OpBinaryRegReg)
+            return MicroInstrRef::invalid();
+        const MicroInstrOperand* addOps = loop.ops[addPos];
+        if (addOps[0].reg != consumer.value || addOps[1].reg != producerValue || addOps[2].opBits != consumer.bits || addOps[3].microOp != MicroOp::FloatAdd ||
+            !isUntouchedBetween(loop, consumer.value, consumer.pos + 1, addPos))
+            return MicroInstrRef::invalid();
+        return loop.refs[addPos];
+    }
+
     bool planLoop(LoopPlan& out, FunctionInfo& fn, const Loop& loop)
     {
         std::vector<Forward> forwards;
@@ -561,7 +583,7 @@ namespace
             }
 
             const MicroInstrRef consumerRef = loop.refs[forward.consumer.pos];
-            plan->consumers.push_back({.consumerRef = consumerRef, .insertRef = forward.beforeProducer ? producerRef : consumerRef, .dst = forward.consumer.value});
+            plan->consumers.push_back({.consumerRef = consumerRef, .insertRef = forward.beforeProducer ? producerRef : consumerRef, .addRef = carryAdd(loop, forward, plan->producerValue), .dst = forward.consumer.value});
         }
         return !plans.empty();
     }
@@ -606,17 +628,36 @@ namespace
                 storage.insertDerivedBefore(operands, plan.labelRef, MicroInstrOpcode::LoadRegMem, load);
             }
 
+            MicroInstrRef     updateAfter = forward.producerRef;
             MicroInstrOperand copy[3];
             copy[1].reg    = carried;
             copy[2].opBits = forward.bits;
-            for (const ConsumerCopy& consumer : forward.consumers)
+            if (forward.consumers.size() == 1 && forward.consumers.front().addRef.isValid())
             {
-                copy[0].reg = consumer.dst;
-                storage.insertDerivedBefore(operands, consumer.insertRef, MicroInstrOpcode::LoadRegReg, copy);
+                const ConsumerCopy&              consumer = forward.consumers.front();
+                std::array<MicroInstrOperand, 5> addOps   = {};
+                addOps[0].reg                            = consumer.dst;
+                addOps[1].reg                            = carried;
+                addOps[2].reg                            = forward.producerValue;
+                addOps[3].opBits                         = forward.bits;
+                addOps[4].microOp                        = MicroOp::FloatAdd;
+                MicroInstr* add = storage.ptr(consumer.addRef);
+                add->op          = MicroInstrOpcode::OpBinaryRegRegReg;
+                add->opsRef      = operands.append(addOps);
+                add->numOperands = static_cast<uint8_t>(addOps.size());
+                updateAfter      = consumer.addRef;
+            }
+            else
+            {
+                for (const ConsumerCopy& consumer : forward.consumers)
+                {
+                    copy[0].reg = consumer.dst;
+                    storage.insertDerivedBefore(operands, consumer.insertRef, MicroInstrOpcode::LoadRegReg, copy);
+                }
             }
             copy[0].reg = carried;
             copy[1].reg = forward.producerValue;
-            storage.insertDerivedBefore(operands, storage.findNextInstructionRef(forward.producerRef), MicroInstrOpcode::LoadRegReg, copy);
+            storage.insertDerivedBefore(operands, storage.findNextInstructionRef(updateAfter), MicroInstrOpcode::LoadRegReg, copy);
         }
         for (const ForwardPlan& forward : plan.forwards)
         {

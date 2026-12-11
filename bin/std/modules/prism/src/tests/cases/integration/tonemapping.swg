@@ -41,6 +41,31 @@ func aces(color: Vector3)->Vector3
             Math.clamp(-0.00327 * f.x - 0.07276 * f.y + 1.07602 * f.z, 0, 1)}
 }
 
+// AgX with its default look as Benjamin Wrensch's minimal implementation computes it, with its
+// matrices written row by row.
+func agx(color: Vector3)->Vector3
+{
+    const MinEv: f32 = -12.47393
+    const MaxEv: f32 = 4.026069
+
+    func curve(value: f32)->f32
+    {
+        let x  = (Math.clamp(Math.log2(Math.max(value, 1e-10)), MinEv, MaxEv) - MinEv) / (MaxEv - MinEv)
+        let x2 = x * x
+        let x4 = x2 * x2
+        return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232
+    }
+
+    func display(value: f32)->f32 => Math.pow(Math.max(value, 0), 2.2)
+
+    let v = Vector3{curve(0.842479062253094 * color.x + 0.0784335999999992 * color.y + 0.0792237451477643 * color.z),
+                    curve(0.0423282422610123 * color.x + 0.878468636469772 * color.y + 0.0791661274605434 * color.z),
+                    curve(0.0423756549057051 * color.x + 0.0784336 * color.y + 0.879142973793104 * color.z)}
+    return {display(1.19687900512017 * v.x - 0.0980208811401368 * v.y - 0.0990297440797205 * v.z),
+            display(-0.0528968517574562 * v.x + 1.15190312990417 * v.y - 0.0989611768448433 * v.z),
+            display(-0.0529716355144438 * v.x - 0.0980434501171241 * v.y + 1.15107367264116 * v.z)}
+}
+
 // Returns the 8-bit sRGB code of the linear value `x`.
 func encode(x: f32)->s32
 {
@@ -116,7 +141,23 @@ impl IRenderPass for FillPass
         requireShown(show(ref graph, gpu, renderer.toneMapPipeline, display, hdr, .PbrNeutral), pbrNeutral(color))
         requireShown(show(ref graph, gpu, renderer.toneMapPipeline, display, hdr, .Aces), aces(color))
         requireShown(show(ref graph, gpu, renderer.toneMapPipeline, display, hdr, .Clamp), color)
+        requireShown(show(ref graph, gpu, renderer.toneMapPipeline, display, hdr, .Agx), agx(color))
     }
+
+    // A gray ramp of one stop per step, from far below middle gray to well above white, maps
+    // through AgX as the reference does and never decreases: shadows lift, and white is reached
+    // only past the top of its 16.5-stop range.
+    var previous = -1
+    for stop in -8 to 3
+    {
+        let gray  = Math.exp2(cast(f32, stop))
+        let shown = show(ref graph, gpu, renderer.toneMapPipeline, display, {gray, gray, gray, 1}, .Agx)
+        requireShown(shown, agx({gray, gray, gray}))
+        Swag.require(cast(s32, shown.r) >= previous)
+        previous = shown.r
+    }
+
+    Swag.require(previous < 255)
 
     // Nothing covers the scene color: the background shows as given.
     let empty = show(ref graph, gpu, renderer.toneMapPipeline, display, {0, 0, 0, 0}, .PbrNeutral)

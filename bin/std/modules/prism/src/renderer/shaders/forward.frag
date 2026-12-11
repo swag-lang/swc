@@ -1,6 +1,7 @@
 // Fragment stage of every forward pass: gathers the interpolated surface, then writes coverage
-// in the depth prepass, or the shaded radiance in the opaque and transparent passes. Inserted
-// after the prelude, the BRDF terms, the image-based lighting chunk and the material functions.
+// in the depth prepass, the normal, roughness and motion of the surface in the G-buffer pass, or
+// the shaded radiance in the opaque and transparent passes. Inserted after the prelude, the BRDF
+// terms, the image-based lighting chunk and the material functions.
 
 VARYING(0) in vec3 worldPosition;
 VARYING(1) in vec3 worldNormal;
@@ -20,6 +21,38 @@ VARYING(7) in vec4 vertexColor;
 #endif
 
 layout(location = 0) out vec4 fragment;
+#ifdef PASS_GBUFFER
+VARYING(8) in vec4 currentClip;
+VARYING(9) in vec4 previousClip;
+layout(location = 1) out vec4 motion;
+
+// Returns the octahedral coordinates of unit vector `n`, in the range 0 to 1, as the screen-space
+// passes decode them (screenspace.glsl).
+vec2 encodeOctahedral(vec3 n)
+{
+    n /= abs(n.x) + abs(n.y) + abs(n.z);
+    vec2 folded = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+    return folded * 0.5 + 0.5;
+}
+#endif
+
+#if defined(PASS_OPAQUE)
+PRISM_BUFFER(EmissiveRadiance) { vec4 texels[]; } PRISM_BUFFER_INSTANCE(emissiveRadiances);
+
+// Returns the light of the emissive triangles the emissive lighting pass found at this pixel,
+// when the surface it traced is the one shaded at `position`: the pass traces pixel centers,
+// so a covered sample of an edge pixel may see another surface.
+vec3 emissiveLight(vec3 position)
+{
+    if (emissiveLighting.x == 0u)
+        return vec3(0.0);
+
+    uvec2 pixel    = uvec2(gl_FragCoord.xy);
+    vec4  texel    = prismBuffer(emissiveRadiances, emissiveLighting.x).texels[pixel.y * emissiveLighting.y + pixel.x];
+    float distance = length(position - cameraPosition.xyz);
+    return abs(texel.w - distance) <= 0.02 * distance ? texel.rgb : vec3(0.0);
+}
+#endif
 
 Surface interpolatedSurface()
 {
@@ -59,7 +92,20 @@ Surface interpolatedSurface()
 void main()
 {
     Surface s = interpolatedSurface();
-#if defined(PASS_DEPTH)
+#if defined(PASS_GBUFFER)
+    // The shading normal and perceptual roughness of the surface, and how far it moved on screen
+    // since the previous frame, in texture units.
+    MaterialInfo m = evaluateMaterial(s);
+#ifdef ALPHA_MASK
+    if (m.baseColor.a < materialAlphaCutoff())
+        discard;
+#endif
+#ifdef MATERIAL_UNLIT
+    m.perceptualRoughness = 1.0;
+#endif
+    fragment = vec4(encodeOctahedral(m.n), m.perceptualRoughness, 1.0);
+    motion   = vec4((currentClip.xy / currentClip.w - previousClip.xy / previousClip.w) * 0.5, 0.0, 0.0);
+#elif defined(PASS_DEPTH)
     fragment = vec4(0.0);
 #ifdef ALPHA_MASK
     float alpha  = evaluateBaseColor(s).a;
@@ -83,6 +129,9 @@ void main()
     // Premultiplied, so that the scene color keeps coverage in alpha.
     fragment = vec4(shaded.rgb * exposure.x * shaded.a, shaded.a);
 #else
+#if defined(PASS_OPAQUE)
+    shaded.rgb += emissiveLight(s.position);
+#endif
     fragment = vec4(shaded.rgb * exposure.x, 1.0);
 #endif
 #endif

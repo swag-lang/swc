@@ -3,18 +3,19 @@
 
 using Swag
 
-// TypeInfo carries an element's size but not its alignment. For a complete object type, the
-// alignment is a power of two no greater than its size, so the next power of two is a safe
-// allocation alignment upper bound for runtime-only array operations.
+// TypeInfo carries an element's size but not its alignment. The size of a complete object type
+// is a multiple of its alignment, a power of two, so the largest power of two dividing the size
+// is a safe allocation alignment for runtime-only array operations. Rounding the size up to a
+// power of two instead would over-align most element types past what the allocator serves from
+// its pages, and give every such array a reservation of its own.
 private func runtimeTypeAlignment(size: u32)->u32
 {
-    var result = 1_u32
-    while result < size and result <= Swag.U32.Max / 2
+    if size == 0
     {
-        result *= 2
+        return 1
     }
 
-    return result
+    return size & (~size + 1)
 }
 
 // Returns whether `t` is an instance of [[Core.Array]].

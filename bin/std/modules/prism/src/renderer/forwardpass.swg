@@ -12,6 +12,8 @@ struct FrameUniforms
     lightColor:            Vector4     // Radiance of the headlight; black for none.
     exposure:              Vector4     // Exposure scale in X.
     viewport:              Vector4     // Width and height of the scene color, levels of the transmission source.
+    screenTextures:        [4] u32     // Screen-space occlusion, reflections and diffuse light, then a clamped sampler, in the tables; zero for none.
+    emissiveLighting:      [4] u32     // Entry of the emissive radiance of each pixel, zero for none, then the width of a row.
 }
 
 // Where one texture of a material reads: its coordinate set and its `KHR_texture_transform`, as
@@ -143,7 +145,12 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         let gpu       = ref renderer.primitives[item.primitive]
         let state     = renderer.drawPipelines[index]
         let depthOnly = pass == .Depth or pass == .Shadow
-        let drawn     = depthOnly ? state.depth : state.shading
+        var drawn     = depthOnly ? state.depth : state.shading
+        if pass == .GBuffer
+        {
+            drawn = state.gbuffer
+        }
+
         if drawn != pipeline
         {
             commands.setPipeline(renderer.pipelines.handle(drawn))
@@ -165,6 +172,11 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         if renderer.pipelines.key(drawn).has(ShaderKey.DeformedBit)
         {
             renderer.deformation.bind(commands, world, item.instance, item.primitive, gpu.vertices)
+        }
+
+        if pass == .GBuffer
+        {
+            commands.setUniforms(ScreenSpaceLighting.PreviousDrawBinding, renderer.temporal.previousTransform(world, item.instance))
         }
 
         constants.drawIndex     = item.instance
@@ -219,10 +231,11 @@ impl IRenderPass for DepthPrepass
 // of [[Prism.LightGrid]], with their shadows (std.prism.022).
 struct ForwardPass
 {
-    renderer: *const Renderer
-    world:    *const RenderWorld
-    frame:    FrameUniforms
-    color:    GraphResource      // Scene color it draws into.
+    renderer:       *const Renderer
+    world:          *const RenderWorld
+    frame:          FrameUniforms
+    color:          GraphResource           // Scene color it draws into.
+    screenLighting: ScreenLightingInputs    // What the screen-space passes computed, when the frame has them.
 }
 
 impl ForwardPass
@@ -265,8 +278,10 @@ impl IRenderPass for ForwardPass
     mtd impl record(graph: *const RenderGraph, commands: *CommandList)
     {
         let renderer = .renderer
+        var frame    = .frame
+        frame.screenTextures = .screenLighting.textures(graph)
         commands.resumePass(graph.target(.color))
-        ForwardPass.bindFrame(renderer, .frame, commands)
+        ForwardPass.bindFrame(renderer, frame, commands)
         recordDraws(renderer, .world, renderer.drawKeys.toSlice(), .Opaque, commands)
 
         // The environment fills the samples no surface covers, at the far plane.

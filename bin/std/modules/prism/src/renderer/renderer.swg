@@ -13,7 +13,7 @@ private struct GpuPrimitive
     material:    u32               // Index in `Renderer.materials`, never `NoMaterial`.
     key:         u64               // Shader key bits of the material and the vertex streams.
     center:      Vector3           // Center of the local box, for sorting transparent draws.
-    pipelines:   [16] u32          // Pipeline cache index by pass, mirroring and deformation, once resolved.
+    pipelines:   [20] u32          // Pipeline cache index by pass, mirroring and deformation, once resolved.
 }
 
 // What the passes read for one material.
@@ -31,13 +31,15 @@ private struct DrawPipelines
 {
     depth:   u32      // In the depth prepass for opaque and masked draws, in a shadow view for casters.
     shading: u32      // In the pass that shades it.
+    gbuffer: u32      // In the G-buffer pass for opaque and masked draws, when the frame has one.
 }
 
 // An environment the renderer baked, kept for when it is asked for again.
 private struct CachedEnvironment
 {
     key:         u64
-    environment: *Environment
+    environment: maybe *Environment
+    sampling:    Array!{AliasEntry}     // Alias table that the traced passes choose its directions with.
 }
 
 // Draws a [[Prism.RenderWorld]] through an [[Prism.IDevice]], with physically based shading.
@@ -68,7 +70,8 @@ private struct CachedEnvironment
 // opaque and masked casters culled against it into the shadow atlas, a depth prepass of the opaque
 // and masked draws, the forward pass that shades them (and draws the environment behind them when
 // asked), caller overlays, a copy of the opaque scene for transmission, the transparent pass,
-// and the output pass that tone maps the linear, pre-exposed scene color with
+// bloom and metered exposure when [[Prism.RenderSettings]] asks for them, and the output pass
+// that tone maps the linear, pre-exposed scene color with
 // [[Prism.RenderSettings.toneMapper]], encodes it as sRGB and composites it over the background.
 //
 // Every frame is measured by the renderer's [[Prism.FrameProfiler]]: each job above, the
@@ -114,7 +117,15 @@ struct Renderer
     lighting:           bool                     // Whether the device reads the light grid: frames shade punctual lights.
     lightGrid:          LightGrid                // Lights of the current frame, by cluster.
     shadows:            ShadowMaps               // Shadow views of the current frame and their atlas.
+    postProcessing:     bool                     // Whether the current frame runs `post`.
+    post:               PostProcess              // Bloom and metered exposure, created by the first frame that asks for them.
+    rayScene:           RayScene                 // The uploaded scene for the traced passes, on devices with compute.
+    pathTracer:         PathTracer               // The path traced mode, created by its first frame.
+    emissiveLighting:   EmissiveLighting         // Light of the emissive triangles in the raster frame, created by its first frame.
     frameProfiler:      FrameProfiler            // Measures the jobs and passes of each frame.
+    temporal:           TemporalState            // The previous frame, for the screen-space passes.
+    screenSpace:        ScreenSpaceLighting      // Screen-space lighting, where the device runs it.
+    screenSpaceFrame:   bool                     // Whether the current frame runs the screen-space passes.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
     drawItems:       Array!{DrawItem}            // Draws the camera sees, then the casters of each shadow view.
@@ -150,14 +161,15 @@ impl Renderer
     internal const CullBatch = 16384_u64
 
     // Pipelines of a primitive before any is resolved.
-    private const Unresolved: [16] u32 = [PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+    private const Unresolved: [20] u32 = [PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
                                           PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
                                           PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
                                           PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing]
 
     // Settings of the default studio environment: its light is smooth, so a small cube and few
     // samples prefilter it without visible error, at a fraction of the Sample Viewer's cost.
-    internal const StudioOptions = EnvironmentOptions{cubeSize: 128, specularSize: 128, specularLowestSize: 4, specularSamples: 512, sheenSize: 64, sheenSamples: 64}
+    internal const StudioOptions = EnvironmentOptions{cubeSize: 128, specularSize: 128, specularLowestSize: 4, specularSamples: 128, sheenSize: 64, sheenSamples: 64}
 
     // Creates a renderer on `device`: compiles its fixed passes and bakes the studio environment.
     func create(device: IDevice)->Renderer fail
@@ -211,6 +223,7 @@ impl Renderer
         .release()
         .frameProfiler.release(.device)
         .graph.release(.device)
+        .screenSpace.release(.device)
         .pipelines.release(.device)
         .device.destroyPipeline(.toneMapPipeline)
         .device.destroyPipeline(.backgroundPipeline)
@@ -224,6 +237,10 @@ impl Renderer
         .deformation.destroy(.device)
         .lightGrid.release(.device)
         .shadows.release(.device)
+        .post.release(.device)
+        .rayScene.release(.device)
+        .pathTracer.release(.device)
+        .emissiveLighting.release(.device)
         for cached in .environments
         {
             Memory.delete(cached.environment)
@@ -259,7 +276,7 @@ impl Renderer
             .environments.removeAt(0)
         }
 
-        .environments.add(CachedEnvironment{key, baked})
+        .environments.add(CachedEnvironment{key, baked, environmentTable(image, RayScene.EnvironmentWidth, RayScene.EnvironmentHeight)})
         .environment = baked
     }
 
@@ -304,6 +321,7 @@ impl Renderer
         }
 
         .deformation.release(.device)
+        .rayScene.release(.device)
         .primitives.clear()
         .meshFirst.clear()
         .colorTextures.clear()
@@ -437,6 +455,16 @@ impl Renderer
 
         .meshFirst.add(cast(u32, .primitives.count))
 
+        // The traced passes need the scene in their own form, built only when they are on.
+        if RayScene.isSupported(.device) and (.settings.mode == .PathTraced or .settings.emissiveLights)
+        {
+            try .rayScene.upload(.device, scene, me)
+        }
+
+        // What the traced passes kept from the previous scene no longer applies.
+        .pathTracer.restart()
+        .emissiveLighting.restart()
+
         // Compile what the scene draws ahead of the first frame, for unmirrored nodes.
         .multisample = .settings.samples > 1
         for index in .primitives.count
@@ -461,10 +489,17 @@ impl Renderer
     // not hold are skipped. `background` is a display color, shown as is where nothing is drawn
     // unless the settings show the environment there. The image fills the whole target, whose
     // aspect ratio the projection follows. Each overlay declares its passes after the opaque
-    // scene, in order; see [[Prism.IRenderOverlay]]. Fails when an overlay fails, when a
-    // pipeline the frame needs does not compile, or when the device fails.
+    // scene, in order; see [[Prism.IRenderOverlay]]. In [[Prism.RenderMode.PathTraced]], the
+    // frame adds paths to the average of the path tracer instead, and overlays are not drawn.
+    // Fails when an overlay fails, when a pipeline the frame needs does not compile, or when the
+    // device fails.
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
+        if .settings.mode == .PathTraced and .rayScene.uploaded
+        {
+            try .renderPathTraced(world, camera, target, background)
+            return
+        }
         let profiler = ref .frameProfiler
         defer #fail profiler.abandonFrame()
 
@@ -489,6 +524,21 @@ impl Renderer
         {
             .intensity = me.settings.environmentIntensity
             .rotation  = Quaternion.fromAxisAngle({0, 1, 0}, me.settings.environmentRotation.radians)
+        }
+
+        // Screen-space lighting (std.prism.023) needs the previous frame, and a jitter when asked.
+        let screenSpace = .settings.screenSpace.enabled and ScreenSpaceLighting.supports(.device.features())
+        .screenSpaceFrame = screenSpace
+        if screenSpace
+        {
+            frame.viewProjection        = .temporal.begin(frame.viewProjection, targetDesc.width, targetDesc.height, .settings.exposure.scale, .settings.screenSpace.temporal.jitter)
+            frame.inverseViewProjection = frame.viewProjection.inverted()
+            try .screenSpace.prepare(.device, cast(string, FullScreenShader))
+            try .screenSpace.writeView(.device, ref .temporal, frame.viewProjection, camera.viewMatrix(), camera.projectionMatrix(aspect), eye)
+        }
+        else
+        {
+            .temporal.reset()
         }
 
         // Keep what the camera may see, then order the draws of each pass.
@@ -522,6 +572,26 @@ impl Renderer
             }
         }
 
+        // The emissive triangles light the opaque surfaces through the traced scene.
+        let tracing  = profiler.beginJob("emissive lights")
+        let emissive = try .prepareEmissiveLighting(world, frame, toLight, targetDesc.width, targetDesc.height)
+        profiler.endJob(tracing)
+        if emissive
+        {
+            frame.emissiveLighting = [.emissiveLighting.entries[4].index, targetDesc.width, 0, 0]
+        }
+
+        .postProcessing = (.settings.bloom.intensity > 0 or .settings.autoExposure.enabled) and PostProcess.isSupported(.device)
+        if .postProcessing
+        {
+            if not .post.isCreated()
+            {
+                .post = try PostProcess.create(.device)
+            }
+
+            try .post.prepare(.device, targetDesc.width, targetDesc.height, .settings.bloom)
+        }
+
         let transmits = .needsTransmission()
         if transmits
         {
@@ -538,6 +608,7 @@ impl Renderer
         let declaring = profiler.beginJob("declare passes")
 
         var depthPass       = DepthPrepass{renderer: me, world: world, frame: frame}
+        var gbufferPass     = GBufferPass{renderer: me, world: world, frame: frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
         var forwardPass     = ForwardPass{renderer: me, world: world, frame: frame}
         var overlayContext: OverlayContext
         var copyPass        = TransmissionCopyPass{pipeline: .copyPipeline}
@@ -604,10 +675,43 @@ impl Renderer
                 }
             }
 
+            // Emissive lighting: the light of the emissive triangles at the surface of each pixel.
+            var emissiveRadiance: GraphResource
+            if emissive
+            {
+                let lighting = ref me.emissiveLighting
+                let names: [5] string = ["emissive surfaces", "emissive previous surfaces", "emissive temporal reservoirs", "emissive reservoirs", "emissive radiance"]
+                let buffers: [5] BufferHandle = [lighting.surfaces[lighting.current], lighting.surfaces[1 - lighting.current], lighting.temporal, lighting.history, lighting.radiance]
+                let traced = .addPass("emissive lighting", .Compute)
+                for i in 5
+                {
+                    lighting.pass.buffers[i] = .importBuffer(names[i], buffers[i])
+                    .write(traced, lighting.pass.buffers[i])
+                }
+
+                emissiveRadiance = lighting.pass.buffers[4]
+                recorders.add(ref lighting.pass)
+            }
+
             // Opaque: visibility first, then shading of what stays visible.
             depthPass.color = sceneColor
             .write(.addPass("depth prepass"), sceneColor)
             recorders.add(ref depthPass)
+
+            // Screen-space lighting (std.prism.023): the G-buffer, then the passes that read it,
+            // whose results the forward pass shades with.
+            if screenSpace
+            {
+                let gbuffer = .createTarget("g-buffer", ScreenSpaceLighting.gbufferDesc(targetDesc.width, targetDesc.height), true)
+                gbufferPass.gbuffer = gbuffer
+                .write(.addPass("g-buffer"), gbuffer)
+                recorders.add(ref gbufferPass)
+                forwardPass.screenLighting = me.screenSpace.declare(ref me.graph, me.settings.screenSpace, gbuffer, targetDesc.width, targetDesc.height, me.temporal.valid)
+                for ref dispatch in me.screenSpace.dispatches
+                {
+                    recorders.add(dispatch)
+                }
+            }
 
             forwardPass.color = sceneColor
             let shaded = .addPass("forward")
@@ -615,6 +719,29 @@ impl Renderer
             if atlas.isValid()
             {
                 .read(shaded, atlas)
+            }
+
+            with forwardPass.screenLighting
+            {
+                if .occlusion.isValid()
+                {
+                    graph.read(shaded, .occlusion)
+                }
+
+                if .reflections.isValid()
+                {
+                    graph.read(shaded, .reflections)
+                }
+
+                if .diffuse.isValid()
+                {
+                    graph.read(shaded, .diffuse)
+                }
+            }
+
+            if emissiveRadiance.isValid()
+            {
+                .read(shaded, emissiveRadiance)
             }
 
             .write(shaded, sceneColor)
@@ -665,12 +792,45 @@ impl Renderer
                 recorders.add(ref transparentPass)
             }
 
+            // The lit scene, kept for the next frame's screen-space rays.
+            if screenSpace
+            {
+                let litCopy = me.screenSpace.declareLitCopy(ref me.graph, me.copyPipeline, sceneColor)
+                litCopy.uniforms = copyPass.uniforms
+                recorders.add(litCopy)
+            }
+
+            // Post-processing: bloom and metered exposure over the linear scene color.
+            if me.postProcessing
+            {
+                me.post.declare(graph, sceneColor, me.settings, ref outputPass, ref recorders)
+            }
+
             outputPass.sceneColor = sceneColor
             outputPass.display    = display
             let output = .addPass("output")
             .read(output, sceneColor)
+            if outputPass.bloom.isValid()
+            {
+                .read(output, outputPass.bloom)
+            }
+
+            if outputPass.exposure.isValid()
+            {
+                .read(output, outputPass.exposure)
+            }
+
             .write(output, display)
             recorders.add(ref outputPass)
+
+            if screenSpace and me.settings.screenSpace.debugView != .None
+            {
+                let debug = me.screenSpace.declareDebug(ref me.graph, me.settings.screenSpace, display, targetDesc.width, targetDesc.height, me.settings.exposure.scale)
+                if debug
+                {
+                    recorders.add(debug)
+                }
+            }
         }
 
         shadowRecorders.add(recorders.toSlice())
@@ -684,6 +844,10 @@ impl Renderer
         }
 
         profiler.endFrame(.device, .graph.submissions())
+        if screenSpace
+        {
+            .temporal.finish(world)
+        }
     }
 
     // Returns the profiler that measures the frames of the renderer.
@@ -880,15 +1044,16 @@ private impl Renderer
 
         // A shadow view draws both faces of its casters, so that open meshes and the back faces
         // of closed ones cast, with the depth bias of the settings.
-        let shadow = pass == .Shadow
-        var desc   = PipelineDesc{shaders: {vertex, fragment},
+        let shadow  = pass == .Shadow
+        let gbuffer = pass == .GBuffer
+        var desc    = PipelineDesc{shaders: {vertex, fragment},
                                   attributes: attributes[0 until attributeCount],
                                   uniformBlocks: ForwardPass.UniformBlocks,
                                   samplers: ForwardPass.Samplers,
                                   cullMode: shadow or key.has(ShaderKey.DoubleSidedBit) ? .None : .Back,
                                   frontFace: key.has(ShaderKey.MirroredBit) ? .Clockwise : .CounterClockwise,
                                   depthCompare: pass == .Opaque ? .Equal : .Less,
-                                  depthWrite: pass == .Depth or shadow or (pass == .Transparent and key.alphaMode() != .Blend),
+                                  depthWrite: pass == .Depth or shadow or gbuffer or (pass == .Transparent and key.alphaMode() != .Blend),
                                   colorWrite: pass != .Depth and not shadow,
                                   alphaToCoverage: pass == .Depth and key.has(ShaderKey.MultisampleBit),
                                   blend: pass == .Transparent ? .Alpha : .Opaque}
@@ -900,10 +1065,29 @@ private impl Renderer
             desc.depthBias   = .settings.shadows.depthBias
             desc.slopeBias   = .settings.shadows.slopeBias
         }
+
+        // The G-buffer is single-sampled, with its normals and its motion as two color images;
+        // its own blocks come after the deformation block, which keeps the binding of the others.
+        if gbuffer
+        {
+            desc.attachments = {color: ScreenSpaceLighting.NormalFormat, samples: 1, colorCount: 2}
+            desc.attachments.extraColors[0] = ScreenSpaceLighting.MotionFormat
+            desc.uniformBlocks = ScreenSpaceLighting.UniformBlocks
+        }
+
         if key.has(ShaderKey.DeformedBit)
         {
             var storage: DeformedPipelineDesc
-            return try .device.createPipeline(.deformation.preparePipeline(desc, ref storage))
+            desc.uniformBlocks = ForwardPass.UniformBlocks
+            var prepared = .deformation.preparePipeline(desc, ref storage)
+            if gbuffer
+            {
+                storage.uniformBlocks.add(ScreenSpaceLighting.UniformBlocks[ScreenSpaceLighting.TemporalBinding])
+                storage.uniformBlocks.add(ScreenSpaceLighting.UniformBlocks[ScreenSpaceLighting.PreviousDrawBinding])
+                prepared.uniformBlocks = storage.uniformBlocks.toSlice()
+            }
+
+            return try .device.createPipeline(prepared)
         }
 
         return try .device.createPipeline(desc)
@@ -964,7 +1148,7 @@ private impl Renderer
             let pipeline = try .pipelineFor(gpu, .Shadow, false, deformed)
             let index    = cast(u64, .drawItems.count)
             .drawItems.add(deref item)
-            .drawPipelines.add(DrawPipelines{pipeline, PipelineCache.Missing})
+            .drawPipelines.add(DrawPipelines{pipeline, PipelineCache.Missing, PipelineCache.Missing})
             view.keys.add(((cast(u64, pipeline) & PipelineMask) << PipelineShift) | ((gpu.material & MaterialMask) << MaterialShift) | index)
         }
 
@@ -972,6 +1156,37 @@ private impl Renderer
     }
 
     // Reports whether a transparent draw of the frame refracts the opaque scene.
+    // Prepares the emissive lighting of a frame seen through `frame`, whose headlight shines
+    // toward -`toLight`. Returns whether the frame runs it: when the settings ask for it and the
+    // traced scene holds emissive triangles.
+    mtd prepareEmissiveLighting(world: *const RenderWorld, frame: FrameUniforms, toLight: Vector3, width, height: u32)->bool fail
+    {
+        if not .settings.emissiveLights or not .rayScene.uploaded or not .rayScene.hasLights()
+        {
+            .emissiveLighting.restart()
+            return false
+        }
+
+        if not .emissiveLighting.isCreated()
+        {
+            .emissiveLighting = try EmissiveLighting.create(.device)
+        }
+
+        try .emissiveLighting.prepare(.device, width, height)
+        var traced: TraceFrameData
+        traced.viewProjection         = frame.viewProjection
+        traced.inverseViewProjection  = frame.inverseViewProjection
+        traced.previousViewProjection = .emissiveLighting.previous(frame.viewProjection)
+        traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
+        var headlight: TracedLight
+        headlight.direction = -toLight
+        headlight.kind      = cast(u32, LightKind.Directional)
+        headlight.radiance  = {.settings.headlight, .settings.headlight, .settings.headlight}
+        try .rayScene.prepareFrame(.device, world, traced, unwrap .environment, .environmentSampling(), .clampSampler, headlight)
+        .emissiveLighting.advance(ref .rayScene, frame.viewProjection)
+        return true
+    }
+
     mtd const needsTransmission()->bool
     {
         for key in .transparentKeys
@@ -1001,6 +1216,24 @@ private impl Renderer
         .transmissionCopy = {}
         .transmissionCopy = try .device.createTexture({width: width, height: height, format: .Rgba16Float, renderable: true}, [])
         .transmissionSize = {cast(f32, width), cast(f32, height)}
+    }
+
+    // Returns the texture of `slot` of material `material` and its sampler, invalid for none.
+    internal mtd const materialTexture(material: u32, slot: TextureSlot)->(TextureHandle, SamplerHandle)
+    {
+        let gpu = .materials[material]
+        return (gpu.textures[cast(u32, slot)], gpu.samplers[cast(u32, slot)])
+    }
+
+    // Returns the alias table of the directions of the current environment.
+    internal mtd const environmentSampling()->[..] const AliasEntry
+    {
+        for cached in .environments where cached.environment == .environment
+        {
+            return cached.sampling.toSlice()
+        }
+
+        return []
     }
 
     // Fills `drawItems` with the draws of `world` that `planes` may see, in slot order.
@@ -1075,14 +1308,15 @@ private impl Renderer
                 let shading  = try .pipelineFor(gpu, .Transparent, mirrored, deformed)
                 let center   = world.transforms[item.instance].transformPoint(gpu.center)
                 let distance = (center - eye).dot(forward)
-                .drawPipelines.add(DrawPipelines{PipelineCache.Missing, shading})
+                .drawPipelines.add(DrawPipelines{PipelineCache.Missing, shading, PipelineCache.Missing})
                 .transparentKeys.add((cast(u64, ~orderedBits(distance)) << 32) | kept)
             }
             else
             {
                 let depth   = try .pipelineFor(gpu, .Depth, mirrored, deformed)
                 let shading = try .pipelineFor(gpu, .Opaque, mirrored, deformed)
-                .drawPipelines.add(DrawPipelines{depth, shading})
+                let gbuffer = .screenSpaceFrame ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed) : PipelineCache.Missing
+                .drawPipelines.add(DrawPipelines{depth, shading, gbuffer})
                 .drawKeys.add(((cast(u64, shading) & PipelineMask) << PipelineShift) |
                               ((material & MaterialMask) << MaterialShift) |
                               kept)
@@ -1162,7 +1396,7 @@ private func shaderDefines(key: ShaderKey)->String
                                                   "ANISOTROPY", "DIFFUSE_TRANSMISSION", "DIFFUSE_TRANSMISSION_COLOR"]
     const FeatureNames: [12] string = ["UNLIT", "IOR", "SPECULAR", "CLEARCOAT", "SHEEN", "TRANSMISSION", "VOLUME",
                                        "IRIDESCENCE", "ANISOTROPY", "DISPERSION", "DIFFUSE_TRANSMISSION", "TEXTURE_TRANSFORM"]
-    const PassNames: [4] string = ["PASS_DEPTH", "PASS_OPAQUE", "PASS_TRANSPARENT", "PASS_DEPTH\n#define PASS_SHADOW"]
+    const PassNames: [5] string = ["PASS_DEPTH", "PASS_OPAQUE", "PASS_TRANSPARENT", "PASS_DEPTH\n#define PASS_SHADOW", "PASS_GBUFFER"]
     const AlphaNames: [3] string = ["ALPHA_OPAQUE", "ALPHA_MASK", "ALPHA_BLEND"]
 
     var result: String
@@ -1268,7 +1502,7 @@ private func buildExtras(primitive: *const Primitive)->(Array!{f32}, u32, bool)
 // Interleaves the attributes of `primitive`, computing the normals and tangents it lacks. A
 // primitive without normals is shaded flat ([[ShaderKey.FlatNormalBit]]); its computed normals
 // only serve its tangents.
-private func buildVertices(primitive: *const Primitive)->Array!{Vertex}
+internal func buildVertices(primitive: *const Primitive)->Array!{Vertex}
 {
     let count     = primitive.positions.count
     let texCoords = primitive.texCoords()

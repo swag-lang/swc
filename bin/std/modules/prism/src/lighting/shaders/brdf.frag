@@ -2,10 +2,11 @@
 // perceptual roughness along `t`, after the glTF Sample Viewer (https://bruop.github.io/ibl):
 // - red and green: the scale and the bias the GGX lobe applies to F0, with the height-correlated
 //   Smith visibility, by GGX importance sampling;
-// - blue: the reflectance of the "Charlie" sheen lobe with the Ashikhmin visibility, which scales
-//   the prefiltered sheen light;
-// - alpha: the directional albedo of the sheen lobe with its exact visibility, which the base
-//   layer under a sheen loses.
+// - blue: unused, zero;
+// - alpha: the directional albedo of the "Charlie" sheen lobe with the visibility of Estevez and
+//   Kulla, which scales the prefiltered sheen light and which the layers under a sheen lose. The
+//   fit of that visibility overshoots at low roughness and grazing angles: the albedo is clamped
+//   to one, so a sheen never reflects more light than it receives.
 
 out vec4 fragment;
 
@@ -39,8 +40,7 @@ void main()
 
     // The sheen lobe lies near the horizon: half vectors are drawn uniformly over the hemisphere,
     // whose density of reflected directions is 1 / (8 pi vh).
-    float charlie = 0.0;
-    float albedo  = 0.0;
+    float albedo = 0.0;
     for (int i = 0; i < samples; ++i)
     {
         vec2  xi       = hammersley(i, samples);
@@ -53,12 +53,10 @@ void main()
         float vh       = clamp(dot(v, h), 0.0, 1.0);
         if (nl > 0.0)
         {
-            float d = distributionCharlie(roughness, cosTheta) * nl * vh * 8.0 * Pi;
-            charlie += d * visibilityAshikhmin(nl, nv);
-            albedo  += d * visibilitySheen(nl, nv, roughness);
+            albedo += distributionCharlie(roughness, cosTheta) * visibilitySheen(nl, nv, roughness) * nl * vh * 8.0 * Pi;
         }
     }
 
     float count = float(samples);
-    fragment = vec4(a / count, b / count, charlie / count, albedo / count);
+    fragment = vec4(a / count, b / count, 0.0, min(albedo / count, 1.0));
 }

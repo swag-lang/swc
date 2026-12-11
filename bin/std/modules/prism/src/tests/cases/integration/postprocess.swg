@@ -1,0 +1,222 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// Paints `inside` over the pixels of `rect` (left, top, right, bottom) and `outside` elsewhere.
+const PaintFragment = """
+    #version 450
+    layout(std140) uniform Paint { vec4 inside; vec4 outside; vec4 rect; };
+    out vec4 fragment;
+    void main()
+    {
+        vec2 p = gl_FragCoord.xy;
+        bool covered = p.x >= rect.x && p.y >= rect.y && p.x < rect.z && p.y < rect.w;
+        fragment = covered ? inside : outside;
+    }
+    """
+
+// Constants of `PaintFragment`, in std140 layout.
+struct PaintUniforms
+{
+    inside:  Vector4
+    outside: Vector4
+    rect:    Vector4
+}
+
+// Draws a known scene color with `PaintFragment`.
+struct PaintPass
+{
+    pipeline: PipelineHandle
+    color:    GraphResource
+    uniforms: PaintUniforms
+}
+
+impl IRenderPass for PaintPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    {
+        commands.beginPass(graph.target(.color), {})
+        commands.setPipeline(.pipeline)
+        commands.setUniforms(0, .uniforms)
+        commands.draw(3)
+        commands.endPass()
+    }
+}
+
+// Creates the pipeline of `PaintFragment`, drawing into a 16-bit float target.
+func paintPipeline(gpu: IDevice)->PipelineHandle
+{
+    let blocks: [1] string = ["Paint"]
+    return expect gpu.createPipeline({shaders: {cast(string, PostProcess.FullScreenShader), PaintFragment},
+                                      uniformBlocks: blocks,
+                                      cullMode: .None,
+                                      depthTest: false,
+                                      attachments: {color: .Rgba16Float, samples: 1}})
+}
+
+// Paints a 64 by 64 scene color, runs the post-processing `settings` asks for and the output
+// pass with the clamp curve into `display`, as a frame of the renderer does.
+func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display: TargetHandle, paint: PaintPass, settings: RenderSettings)
+{
+    const Size = 64_u32
+    if not renderer.post.isCreated()
+    {
+        renderer.post = expect PostProcess.create(gpu)
+    }
+
+    expect renderer.post.prepare(gpu, Size, Size, settings.bloom)
+
+    var painter = paint
+    var output: ToneMapPass
+    var recorders: Array!{IRenderPass}
+    graph.begin()
+    let scene = graph.createTarget("scene", {width: Size, height: Size, format: .Rgba16Float, sampled: true})
+    let shown = graph.importTarget("display", display)
+    painter.color = scene
+    graph.write(graph.addPass("paint"), scene)
+    recorders.add(ref painter)
+
+    output = {pipeline: renderer.toneMapPipeline, sceneColor: scene, display: shown}
+    output.uniforms.toneMapper = cast(s32, ToneMapper.Clamp)
+    renderer.post.declare(graph, scene, settings, ref output, ref recorders)
+
+    let mapped = graph.addPass("output")
+    graph.read(mapped, scene)
+    if output.bloom.isValid()
+    {
+        graph.read(mapped, output.bloom)
+    }
+
+    if output.exposure.isValid()
+    {
+        graph.read(mapped, output.exposure)
+    }
+
+    graph.write(mapped, shown)
+    recorders.add(ref output)
+    expect graph.execute(gpu, recorders.toSlice())
+}
+
+// Bloom moves light from a bright square to its surroundings and keeps its energy: the chain's
+// upsampled level zero, divided by the level count, keeps the average of the frame, and the
+// displayed frame with all of it replaced by the blur keeps the sum of the painted one. Four
+// levels keep the glow off the borders, where clamped taps lose a few percent of it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    var renderer = expect Renderer.create(gpu)
+    let display  = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(display)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    let pipeline = paintPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+
+    // An 8 by 8 square of 0.8 in the middle of black: a sum of 51.2, an average of 0.0125.
+    var settings: RenderSettings
+    settings.bloom = {intensity: 1, levels: 4}
+    let paint = PaintPass{pipeline: pipeline, uniforms: {inside: {0.8, 0.8, 0.8, 1}, outside: {0, 0, 0, 1}, rect: {28, 28, 36, 36}}}
+    showPainted(gpu, ref renderer, ref graph, display, paint, settings)
+
+    let post = ref renderer.post
+    Swag.require(post.levels.count == 4 and post.levels[3].width == 4)
+    let level  = post.levels[0]
+    let texels = cast(u64, level.width) * level.height
+    let summed = readFloats(gpu, post.chain, cast(u64, post.upsampled[0]) * #sizeof(Vector4), texels * 4)
+    var average: f64 = 0
+    for index in texels
+    {
+        average += summed[index * 4] / cast(f64, post.levels.count)
+    }
+
+    average /= cast(f64, texels)
+    Swag.require(Math.abs(average - 0.0125) < 0.0125 * 0.005)
+
+    // The displayed frame is the blur alone: its sum is the painted one, its center dimmer and
+    // its corners lit.
+    let image = expect gpu.readTarget(display)
+    var sum: f64 = 0
+    for y in 64
+    {
+        for x in 64
+        {
+            sum += srgbValue(image.pixelColor(x, y).r)
+        }
+    }
+
+    Swag.require(Math.abs(sum - 51.2) < 51.2 * 0.02)
+    Swag.require(srgbValue(image.pixelColor(32, 32).r) < 0.8 * 0.5)
+    Swag.require(image.pixelColor(20, 20).r > 0)
+
+    // A small intensity keeps most of the frame as it was.
+    settings.bloom.intensity = 0.04
+    showPainted(gpu, ref renderer, ref graph, display, paint, settings)
+    let kept = expect gpu.readTarget(display)
+    Swag.require(Math.abs(cast(s32, kept.pixelColor(32, 32).r) - srgbCode(0.8 * 0.96 + 0.04 * srgbValue(image.pixelColor(32, 32).r))) <= 2)
+}
+
+// Metered exposure counts the half-resolution source into the histogram as
+// `PostProcess.histogramBin` does, and resolves the EV100 that `PostProcess.meterEv100` gives;
+// the output pass applies the matching scale. Without adaptation, a second frame of another
+// image meters it at once.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    var renderer = expect Renderer.create(gpu)
+    let display  = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(display)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    let pipeline = paintPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+
+    var settings: RenderSettings
+    settings.autoExposure = {enabled: true, adaptationSpeed: 0}
+
+    // Requires the GPU exposure to match the CPU reference on the source the GPU halved.
+    func requireMetered(gpu: IDevice, renderer: *Renderer, settings: AutoExposure)->f32
+    {
+        let source = expect gpu.readTexture({renderer.post.source})
+        var bins: [PostProcess.HistogramBins] u32
+        for y in source.height
+        {
+            for x in source.width
+            {
+                let texel = texelAt(source, x, y)
+                bins[PostProcess.histogramBin(0.2126 * texel.x + 0.7152 * texel.y + 0.0722 * texel.z)] += 1
+            }
+        }
+
+        let expected = PostProcess.meterEv100(bins, settings, 1, 0)
+        let state    = readFloats(gpu, renderer.post.exposure, 0, 4)
+        Swag.require(Math.abs(state[0] - expected) < 0.001)
+        Swag.require(Math.abs(state[1] - Exposure.fromEv100(expected).scale) < 0.0001)
+        return state[1]
+    }
+
+    // A uniform frame meters to the EV100 of its luminance, within half a bin.
+    let uniform = PaintPass{pipeline: pipeline, uniforms: {inside: {0.5, 0.5, 0.5, 1}, outside: {0.5, 0.5, 0.5, 1}}}
+    showPainted(gpu, ref renderer, ref graph, display, uniform, settings)
+    let scale = requireMetered(gpu, ref renderer, settings.autoExposure)
+    Swag.require(Math.abs(Exposure{scale}.ev100() - Math.log2(4_f32)) < 0.26)
+    Swag.require(Math.abs(cast(s32, (expect gpu.readTarget(display)).pixelColor(10, 10).r) - srgbCode(0.5 * scale)) <= 2)
+
+    // Half the frame a hundred times brighter: the average of the middle percentiles lies between.
+    let split = PaintPass{pipeline: pipeline, uniforms: {inside: {2, 2, 2, 1}, outside: {0.02, 0.02, 0.02, 1}, rect: {32, 0, 64, 64}}}
+    showPainted(gpu, ref renderer, ref graph, display, split, settings)
+    let splitScale = requireMetered(gpu, ref renderer, settings.autoExposure)
+    let ev = Exposure{splitScale}.ev100()
+    Swag.require(ev > Math.log2(0.16_f32) + 1 and ev < Math.log2(16_f32) - 1)
+    let shown = expect gpu.readTarget(display)
+    Swag.require(Math.abs(cast(s32, shown.pixelColor(4, 10).r) - srgbCode(0.02 * splitScale)) <= 2)
+    Swag.require(Math.abs(cast(s32, shown.pixelColor(60, 10).r) - srgbCode(2 * splitScale)) <= 2)
+}

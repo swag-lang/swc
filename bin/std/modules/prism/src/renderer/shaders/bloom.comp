@@ -1,0 +1,79 @@
+#version 450
+
+// One step of the bloom chain of Jimenez 2014, on levels stored one after the other in a storage
+// buffer of RGBA float texels. A downsample halves a level with the 13-tap filter; an upsample
+// adds the next coarser upsampled level, widened by a 3x3 tent, to a level. Both filters keep the
+// average of what they read, so the sum of the upsampled levels divided by their count keeps the
+// energy of the frame. Level zero is the half-resolution source texture, read through the tables.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uvec4 tables;      // Chain buffer, source texture and nearest sampler entries; 0 downsample, 1 upsample.
+    ivec4 sizes;       // Width and height of the level read, then of the level written.
+    uvec4 offsets;     // First texel of the level read, of the level written, and of the level added.
+};
+
+PRISM_BUFFER(BloomChain) { vec4 texels[]; } PRISM_BUFFER_INSTANCE(bloomChains);
+
+// Offset that names the source texture instead of a level of the chain.
+const uint SourceTexture = 0xffffffffu;
+
+vec3 fetchLevel(uint offset, ivec2 size, ivec2 texel)
+{
+    texel = clamp(texel, ivec2(0), size - 1);
+    if (offset == SourceTexture)
+        return texelFetch(prismTexture2D(none, tables.y, tables.z), texel, 0).rgb;
+    return prismBuffer(bloomChains, tables.x).texels[offset + uint(texel.y * size.x + texel.x)].rgb;
+}
+
+// Bilinear sample at `position`, in texels of the level, texel centers at half integers.
+vec3 sampleLevel(uint offset, ivec2 size, vec2 position)
+{
+    vec2 p      = position - 0.5;
+    ivec2 base  = ivec2(floor(p));
+    vec2 f      = p - vec2(base);
+    vec3 top    = mix(fetchLevel(offset, size, base), fetchLevel(offset, size, base + ivec2(1, 0)), f.x);
+    vec3 bottom = mix(fetchLevel(offset, size, base + ivec2(0, 1)), fetchLevel(offset, size, base + ivec2(1, 1)), f.x);
+    return mix(top, bottom, f.y);
+}
+
+// Average of the 2x2 texels around the texel corner `corner`.
+vec3 box(ivec2 corner)
+{
+    ivec2 size = sizes.xy;
+    return (fetchLevel(offsets.x, size, corner + ivec2(-1, -1)) + fetchLevel(offsets.x, size, corner + ivec2(0, -1)) +
+            fetchLevel(offsets.x, size, corner + ivec2(-1, 0)) + fetchLevel(offsets.x, size, corner)) * 0.25;
+}
+
+vec3 downsample(ivec2 texel)
+{
+    ivec2 c = texel * 2 + 1;
+    vec3 result = box(c) * 0.125;
+    result += (box(c + ivec2(-2, -2)) + box(c + ivec2(2, -2)) + box(c + ivec2(-2, 2)) + box(c + ivec2(2, 2))) * 0.03125;
+    result += (box(c + ivec2(0, -2)) + box(c + ivec2(-2, 0)) + box(c + ivec2(2, 0)) + box(c + ivec2(0, 2))) * 0.0625;
+    result += (box(c + ivec2(-1, -1)) + box(c + ivec2(1, -1)) + box(c + ivec2(-1, 1)) + box(c + ivec2(1, 1))) * 0.125;
+    return result;
+}
+
+vec3 upsample(ivec2 texel)
+{
+    vec2 scale  = vec2(sizes.xy) / vec2(sizes.zw);
+    vec2 center = (vec2(texel) + 0.5) * scale;
+    vec3 tent   = sampleLevel(offsets.x, sizes.xy, center) * 4.0;
+    tent += (sampleLevel(offsets.x, sizes.xy, center + vec2(-scale.x, 0.0)) + sampleLevel(offsets.x, sizes.xy, center + vec2(scale.x, 0.0)) +
+             sampleLevel(offsets.x, sizes.xy, center + vec2(0.0, -scale.y)) + sampleLevel(offsets.x, sizes.xy, center + vec2(0.0, scale.y))) * 2.0;
+    tent += sampleLevel(offsets.x, sizes.xy, center + vec2(-scale.x, -scale.y)) + sampleLevel(offsets.x, sizes.xy, center + vec2(scale.x, -scale.y)) +
+            sampleLevel(offsets.x, sizes.xy, center + vec2(-scale.x, scale.y)) + sampleLevel(offsets.x, sizes.xy, center + vec2(scale.x, scale.y));
+    return tent / 16.0 + fetchLevel(offsets.z, sizes.zw, texel);
+}
+
+void main()
+{
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(texel, sizes.zw)))
+        return;
+
+    vec3 result = tables.w == 0u ? downsample(texel) : upsample(texel);
+    prismBuffer(bloomChains, tables.x).texels[offsets.y + uint(texel.y * sizes.z + texel.x)] = vec4(result, 1.0);
+}

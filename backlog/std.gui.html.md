@@ -330,18 +330,6 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   layout and the same document keeps its screen navigation in the interactive view.
 - Related: std.gui.html.026
 
-### std.gui.html.032 — Resolve CSS rem values against the computed root font size
-
-- Evidence: the Rust 1.90.0 ownership chapter uses `html { font-size: 62.5% }` and
-  `body { font-size: 1.6rem }`. At 100% in Scope its reading text is visibly enlarged and wraps
-  into more lines than in Chromium. `HtmlStyleResolver` and `HtmlLayout.lengthContext` use the
-  engine default as `rootFontSize` instead of the computed root value.
-  [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
-- Next: carry the computed root size into descendant cascade and layout while resolving root-level
-  `rem` in `font-size` against the initial size. Recheck implicit roots and media-query units.
-- Done when: font, offset, box and `calc()` values agree with the reference at authored root
-  sizes and still scale with viewer zoom.
-
 ### std.gui.html.035 — Support vertical writing modes in HTML layout
 
 - Evidence: `HtmlComputedStyle` maps logical margin and padding for horizontal writing. Layout

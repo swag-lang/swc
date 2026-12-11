@@ -79,10 +79,13 @@ lives in [std.gui.html.md](std.gui.html.md).
 ### app.scope.html.007 — Preview authored HTML at a chosen viewport size
 
 - Evidence: `HtmlView` follows the width of Scope's content pane. Scope exposes zoom and a reading
-  outline, but lacks explicit preview dimensions or breakpoint inspection. [Chrome Device Mode](https://developer.chrome.com/docs/devtools/device-mode/)
+  outline, but lacks explicit preview dimensions or breakpoint inspection. `Panel.setZoom` changes
+  default font sizes and the reading measure, leaving author-specified absolute CSS lengths at
+  their original size. [Chrome Device Mode](https://developer.chrome.com/docs/devtools/device-mode/)
   can set viewport dimensions and show media-query breakpoints.
 - Next: add a fit-to-pane default and a custom-width preview whose CSS viewport is independent of
   the host outline, zoom and inspector panes.
 - Done when: changing the preview dimensions consistently toggles supported media queries,
-  reports the active viewport and preserves a logical reading anchor with resources still offline.
+  zoom scales authored lengths, and the viewer reports the active viewport and preserves a
+  logical reading anchor with resources still offline.
 - Related: app.scope.html.002, app.scope.html.006

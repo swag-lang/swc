@@ -37,7 +37,8 @@ struct HtmlStyleResolver
         pool:     *HtmlValuePool
     }
 
-    defaults: HtmlStyleDefaults
+    defaults:     HtmlStyleDefaults
+    rootFontSize: f32
 
     styles:      Array!{HtmlComputedStyle}
     nodeStyles:  Array!{u32}
@@ -547,7 +548,7 @@ impl HtmlStyleResolver
 
     // Resolves custom properties first, followed by the font size and direction. The remaining
     // declarations can then apply relative lengths and logical edges in their cascade order.
-    private mtd applyEntries(style: *HtmlComputedStyle, context: *HtmlDeclarationContext, inlineBlock: maybe *const HtmlDeclarationBlock)->u64
+    private mtd applyEntries(style: *HtmlComputedStyle, context: *HtmlDeclarationContext, inlineBlock: maybe *const HtmlDeclarationBlock, isDocumentRoot = false)->u64
     {
         var pushed = 0_u64
         for entry in .entries
@@ -576,18 +577,28 @@ impl HtmlStyleResolver
         for entry in .entries
         {
             let declaration = ref .sheet.blocks[entry.block].declarations[entry.declaration]
-            if declaration.property == .FontSize or declaration.property == .Direction
+            if declaration.property == .FontSize or
+               declaration.property == .Font or
+               declaration.property == .Direction
             {
-                .apply(style, context, declaration)
+                .apply(style, context, declaration, .SizeOnly)
             }
         }
 
         if inlineBlock
         {
-            for value in inlineBlock.declarations where value.property == .FontSize or value.property == .Direction
+            for value in inlineBlock.declarations where value.property == .FontSize or value.property == .Font or value.property == .Direction
             {
-                .apply(style, context, value)
+                .apply(style, context, value, .SizeOnly)
             }
+        }
+
+        // The root's font size uses the initial rem. Its other properties and all descendants
+        // use the root's computed size, including a size authored through the font shorthand.
+        if isDocumentRoot
+        {
+            .rootFontSize = style.fontSize
+            context.length.rootFontSize = .rootFontSize
         }
 
         for entry in .entries
@@ -597,7 +608,7 @@ impl HtmlStyleResolver
                declaration.property != .Direction and
                declaration.property != .Custom
             {
-                .apply(style, context, declaration)
+                .apply(style, context, declaration, .Remaining)
             }
         }
 
@@ -607,7 +618,7 @@ impl HtmlStyleResolver
                                                         value.property != .Direction and
                                                         value.property != .Custom
             {
-                .apply(style, context, value)
+                .apply(style, context, value, .Remaining)
             }
         }
 
@@ -616,16 +627,16 @@ impl HtmlStyleResolver
     }
 
     // Applies one declaration, expanding its custom-property references only when it has any.
-    private mtd apply(style: *HtmlComputedStyle, context: *HtmlDeclarationContext, declaration: *const HtmlDeclaration)
+    private mtd apply(style: *HtmlComputedStyle, context: *HtmlDeclarationContext, declaration: *const HtmlDeclaration, fontPhase: HtmlFontShorthandPhase)
     {
         let value = declaration.value.toString()
         if not Utf8.contains(value, "var(")
         {
-            style.applyDeclaration(declaration.property, value, context)
+            style.applyDeclaration(declaration.property, value, context, fontPhase)
             return
         }
 
-        style.applyDeclaration(declaration.property, .resolveVariables(value).toString(), context)
+        style.applyDeclaration(declaration.property, .resolveVariables(value).toString(), context, fontPhase)
     }
 
     // Computes the style of one generated box, and records it when the selector asked for one.
@@ -642,7 +653,7 @@ impl HtmlStyleResolver
 
         var context = HtmlDeclarationContext{pool: .pool, defaults: .defaults, parent: ref parentStyle}
         context.length.fontSize       = parentStyle.fontSize
-        context.length.rootFontSize   = .defaults.fontSize
+        context.length.rootFontSize   = .rootFontSize
         context.length.chRatio        = .defaults.chFor(parentStyle.fontFamily)
         context.length.viewportWidth  = .viewport.x
         context.length.viewportHeight = .viewport.y
@@ -709,13 +720,13 @@ impl HtmlStyleResolver
     }
 
     // Computes the style of one element and of every descendant.
-    private mtd resolveElement(element: u32, parentStyle: HtmlComputedStyle)
+    private mtd resolveElement(element: u32, parentStyle: HtmlComputedStyle, isDocumentRoot = false)
     {
         var style = HtmlComputedStyle.inherited(parentStyle)
 
         var context = HtmlDeclarationContext{pool: .pool, defaults: .defaults, parent: ref parentStyle}
         context.length.fontSize       = parentStyle.fontSize
-        context.length.rootFontSize   = .defaults.fontSize
+        context.length.rootFontSize   = .rootFontSize
         context.length.chRatio        = .defaults.chFor(parentStyle.fontFamily)
         context.length.viewportWidth  = .viewport.x
         context.length.viewportHeight = .viewport.y
@@ -731,7 +742,7 @@ impl HtmlStyleResolver
 
         .sheet.candidates(.document, element, ref .candidates)
         .collect(element, .None)
-        let pushed = .applyEntries(ref style, ref context, inlineBlock.declarations.isEmpty() ? null : ref inlineBlock)
+        let pushed = .applyEntries(ref style, ref context, inlineBlock.declarations.isEmpty() ? null : ref inlineBlock, isDocumentRoot)
 
         // An inline box has no room of its own for vertical margins, so the flow ignores them.
         if style.display == .Inline
@@ -761,18 +772,20 @@ impl HtmlStyleResolver
     }
 
     // Recomputes every style, which is what a new document, a resize, or a theme change needs.
-    mtd resolve(document: *HtmlDocument, sheet: *HtmlStyleSheet, pool: *HtmlValuePool, defaults: HtmlStyleDefaults, viewport: Math.Point, darkScheme: bool)
+    mtd resolve(document: *HtmlDocument, sheet: *HtmlStyleSheet, pool: *HtmlValuePool, defaults: HtmlStyleDefaults, viewport: Math.Point, darkScheme: bool, documentElement: u32)
     {
-        .document = document
-        .sheet    = sheet
-        .pool     = pool
-        .defaults = defaults
-        .viewport = viewport
+        .document     = document
+        .sheet        = sheet
+        .pool         = pool
+        .defaults     = defaults
+        .viewport     = viewport
+        .rootFontSize = defaults.fontSize
 
         var state: HtmlMediaState
-        state.viewportWidth  = viewport.x
-        state.viewportHeight = viewport.y
-        state.darkScheme     = darkScheme
+        state.viewportWidth   = viewport.x
+        state.viewportHeight  = viewport.y
+        state.darkScheme      = darkScheme
+        state.initialFontSize = defaults.fontSize
         .media = sheet.evaluateMedia(state)
 
         .match.prepare(document)
@@ -793,7 +806,7 @@ impl HtmlStyleResolver
         .styles.add(root)
         for child in document.children(0) where document.constNode(child).kind == .Element
         {
-            .resolveElement(child, root)
+            .resolveElement(child, root, isDocumentRoot: child == documentElement)
         }
     }
 

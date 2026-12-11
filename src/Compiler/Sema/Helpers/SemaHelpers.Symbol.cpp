@@ -563,7 +563,7 @@ Result SemaHelpers::checkBinaryOperandTypes(Sema& sema, AstNodeRef nodeRef, Toke
 
                 const bool scalarInt = leftSimd && !rightSimd && rightAliasType.isIntLike();
                 legal = scalarInt && laneType.isInt() &&
-                        (laneType.payloadIntBits() == 16 || (laneType.payloadIntBits() == 32 && rightView.hasConstant()));
+                        (laneType.payloadIntBits() == 16 || laneType.payloadIntBits() == 32);
                 if (legal && rightView.hasConstant() && rightView.cst()->getIntLike().isZero())
                     return SemaError::raiseDivZero(sema, nodeRef, rightRef);
                 break;

@@ -761,66 +761,81 @@ namespace
         return emitVecBinary(codeGen, zero, quotient, subtract, vectorBits);
     }
 
-    Result emitVariableWordDivision(MicroReg& result, CodeGen& codeGen, MicroReg dividend, AstNodeRef divisorRef, const TypeInfo& laneType, MicroOpBits vectorBits, bool remainder)
+    template<uint32_t LaneBits>
+    Result emitVariableDivision(MicroReg& result, CodeGen& codeGen, MicroReg dividend, AstNodeRef divisorRef, const TypeInfo& laneType, MicroOpBits vectorBits, bool remainder)
     {
+        constexpr MicroOp abs       = LaneBits == 16 ? MicroOp::VecAbsS16 : MicroOp::VecAbsS32;
+        constexpr MicroOp multiply  = LaneBits == 16 ? MicroOp::VecMul16 : MicroOp::VecMul32;
+        constexpr MicroOp subtract  = LaneBits == 16 ? MicroOp::VecSub16 : MicroOp::VecSub32;
+        constexpr MicroOp minimumOp = LaneBits == 16 ? MicroOp::VecMinU16 : MicroOp::VecMinU32;
+        constexpr MicroOp equals    = LaneBits == 16 ? MicroOp::VecCmpEq16 : MicroOp::VecCmpEq32;
+        constexpr MicroOp shiftSign = LaneBits == 16 ? MicroOp::VecShiftRightA16 : MicroOp::VecShiftRightA32;
+
         const bool      signedLanes   = laneType.isIntSigned();
-        const TypeRef   laneRef       = signedLanes ? codeGen.typeMgr().typeS16() : codeGen.typeMgr().typeU16();
+        const TypeRef   laneRef       = codeGen.typeMgr().typeInt(LaneBits, laneType.payloadIntSign());
         const TypeRef   scalarType    = codeGen.viewType(divisorRef).typeRef();
         const MicroReg scalarDivisor = CodeGenMemoryHelpers::materializeScalarPayloadForStore(codeGen, codeGen.payload(divisorRef), scalarType, laneRef);
         MicroBuilder&  builder       = codeGen.builder();
-        MicroReg       magnitude     = codeGen.nextVirtualIntRegister();
+        MicroReg       magnitude     = scalarDivisor;
         MicroReg       divisorSign   = MicroReg::invalid();
         MicroReg       source        = dividend;
         if (signedLanes)
         {
-            builder.emitLoadSignedExtendRegReg(magnitude, scalarDivisor, MicroOpBits::B32, MicroOpBits::B16);
+            magnitude = codeGen.nextVirtualIntRegister();
+            if constexpr (LaneBits == 16)
+                builder.emitLoadSignedExtendRegReg(magnitude, scalarDivisor, MicroOpBits::B32, MicroOpBits::B16);
+            else
+                builder.emitLoadRegReg(magnitude, scalarDivisor, MicroOpBits::B32);
             divisorSign = codeGen.nextVirtualIntRegister();
             builder.emitLoadRegReg(divisorSign, magnitude, MicroOpBits::B32);
             builder.emitOpBinaryRegImm(divisorSign, ApInt(31, 32), MicroOp::ShiftArithmeticRight, MicroOpBits::B32);
             builder.emitOpBinaryRegReg(magnitude, divisorSign, MicroOp::Xor, MicroOpBits::B32);
             builder.emitOpBinaryRegReg(magnitude, divisorSign, MicroOp::Subtract, MicroOpBits::B32);
             source = codeGen.nextVirtualFloatRegister();
-            builder.emitVecUnaryRegReg(source, dividend, MicroOp::VecAbsS16, vectorBits);
+            builder.emitVecUnaryRegReg(source, dividend, abs, vectorBits);
         }
-        else
+        else if constexpr (LaneBits == 16)
         {
+            magnitude = codeGen.nextVirtualIntRegister();
             builder.emitLoadZeroExtendRegReg(magnitude, scalarDivisor, MicroOpBits::B32, MicroOpBits::B16);
         }
 
-        // For each n < 2^16 and d in [1, 65535], mulhi(n, floor(65535/d))
-        // is the quotient or one less. Dividing 65535 keeps d=1 in one word.
+        // For B = 2^LaneBits, floor((B - 1) / d) differs from B / d
+        // by at most one. After multiplying by n / B < 1 and taking
+        // the floor, the estimate is exact or one below. Using B - 1
+        // keeps the reciprocal in a lane even for d == 1.
         const MicroReg reciprocal = codeGen.nextVirtualIntRegister();
-        builder.emitLoadRegImm(reciprocal, ApInt(65535, 32), MicroOpBits::B32);
+        builder.emitLoadRegImm(reciprocal, ApInt((uint64_t{1} << LaneBits) - 1, 32), MicroOpBits::B32);
         const AstNode& node = codeGen.node(codeGen.curNodeRef());
         SWC_RESULT(CodeGenSafety::emitDivOrModIntLike(codeGen, node, reciprocal, magnitude, MicroOp::DivideUnsigned, MicroOpBits::B32, false, false));
 
         const MicroReg divisorVec     = CodeGenVectorHelpers::splatScalarLane(codeGen, magnitude, laneType, vectorBits);
         const MicroReg reciprocalVec = CodeGenVectorHelpers::splatScalarLane(codeGen, reciprocal, laneType, vectorBits);
-        const MicroReg quotient      = emitVecBinary(codeGen, source, reciprocalVec, MicroOp::VecMulHiU16, vectorBits);
-        const MicroReg product       = emitVecBinary(codeGen, quotient, divisorVec, MicroOp::VecMul16, vectorBits);
-        const MicroReg residual      = emitVecBinary(codeGen, source, product, MicroOp::VecSub16, vectorBits);
-        const MicroReg minimum       = emitVecBinary(codeGen, residual, divisorVec, MicroOp::VecMinU16, vectorBits);
-        const MicroReg correction    = emitVecBinary(codeGen, minimum, divisorVec, MicroOp::VecCmpEq16, vectorBits);
+        const MicroReg quotient      = emitDivisionMultiplyHigh<LaneBits, false>(codeGen, source, reciprocalVec, vectorBits);
+        const MicroReg product       = emitVecBinary(codeGen, quotient, divisorVec, multiply, vectorBits);
+        const MicroReg residual      = emitVecBinary(codeGen, source, product, subtract, vectorBits);
+        const MicroReg minimum       = emitVecBinary(codeGen, residual, divisorVec, minimumOp, vectorBits);
+        const MicroReg correction    = emitVecBinary(codeGen, minimum, divisorVec, equals, vectorBits);
         if (remainder)
         {
             const MicroReg correctionValue = emitVecBinary(codeGen, divisorVec, correction, MicroOp::VecAnd, vectorBits);
-            result = emitVecBinary(codeGen, residual, correctionValue, MicroOp::VecSub16, vectorBits);
+            result = emitVecBinary(codeGen, residual, correctionValue, subtract, vectorBits);
         }
         else
         {
-            result = emitVecBinary(codeGen, quotient, correction, MicroOp::VecSub16, vectorBits);
+            result = emitVecBinary(codeGen, quotient, correction, subtract, vectorBits);
         }
 
         if (signedLanes)
         {
-            MicroReg sign = emitVecBinaryImm(codeGen, dividend, 15, MicroOp::VecShiftRightA16, vectorBits);
+            MicroReg sign = emitVecBinaryImm(codeGen, dividend, LaneBits - 1, shiftSign, vectorBits);
             if (!remainder)
             {
                 const MicroReg signVec = CodeGenVectorHelpers::splatScalarLane(codeGen, divisorSign, laneType, vectorBits);
                 sign = emitVecBinary(codeGen, sign, signVec, MicroOp::VecXor, vectorBits);
             }
             const MicroReg flipped = emitVecBinary(codeGen, result, sign, MicroOp::VecXor, vectorBits);
-            result = emitVecBinary(codeGen, flipped, sign, MicroOp::VecSub16, vectorBits);
+            result = emitVecBinary(codeGen, flipped, sign, subtract, vectorBits);
         }
 
         // A recovery hook can return after reporting division by zero. Match
@@ -828,7 +843,7 @@ namespace
         if (CodeGenSafety::hasMathRuntimeSafety(codeGen))
         {
             const MicroReg zero = emitVecBinary(codeGen, divisorVec, divisorVec, MicroOp::VecXor, vectorBits);
-            const MicroReg mask = emitVecBinary(codeGen, zero, divisorVec, MicroOp::VecCmpEq16, vectorBits);
+            const MicroReg mask = emitVecBinary(codeGen, zero, divisorVec, equals, vectorBits);
             result = emitVecBinary(codeGen, mask, result, MicroOp::VecAndNot, vectorBits);
         }
         return Result::Continue;
@@ -842,10 +857,8 @@ Result CodeGenVectorHelpers::emitPackedIntegerDivision(MicroReg& result, CodeGen
     const uint32_t laneBits = laneType.payloadIntBits();
     SWC_ASSERT(laneBits == 16 || laneBits == 32);
     if (!divisorView.hasConstant())
-    {
-        SWC_ASSERT(laneBits == 16);
-        return emitVariableWordDivision(result, codeGen, dividend, divisorRef, laneType, vectorBits, remainder);
-    }
+        return laneBits == 16 ? emitVariableDivision<16>(result, codeGen, dividend, divisorRef, laneType, vectorBits, remainder)
+                              : emitVariableDivision<32>(result, codeGen, dividend, divisorRef, laneType, vectorBits, remainder);
     const ApsInt& constant = divisorView.cst()->getIntLike();
     SWC_ASSERT(constant.fits64() && !constant.isZero());
     if (laneType.isIntSigned())

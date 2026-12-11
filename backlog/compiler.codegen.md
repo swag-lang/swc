@@ -219,8 +219,12 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   reciprocal correction as word lanes. For eight signed lanes divided by -7, the packed
   block-array control uses 13–14% of scalar CPU time. A loop that overwrites one input lane
   immediately before the vector load measures 105%, so producer layout affects the result.
-- Next: measure runtime scalar division for dwords and define per-lane divisor behavior
-  with explicit fallbacks where a packed sequence loses to scalar code.
+- Evidence: a runtime scalar divisor for dwords reuses the bounded reciprocal and quotient
+  correction. With the scalar controls explicitly unrolled, the packed quotient and remainder
+  use 37–62% of scalar CPU time for 128-bit vectors and 19–25% for 256-bit vectors, with
+  identical aggregates. Signed minimum divided by -1 wraps, and Math safety reports zero.
+- Next: define per-lane divisor and 64-bit lane behavior, with explicit fallbacks where a
+  packed sequence loses to scalar code.
 - Done when: signed/unsigned lanes, zero divisors, `Min / -1`, constant and variable divisors,
   constant folding, and runtime execution have one documented contract and the cost model declines
   transformations that would lose to scalar code.

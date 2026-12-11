@@ -66,8 +66,14 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   use 13.47% fewer instructions and 40% fewer explicit frame accesses in the wrapper. Its
   six remaining explicit accesses per direct call are incoming and outgoing ABI arguments.
   The decoded planes match for both streams and the original CAVLC and HEVC controls.
-- Next: attribute the integer staging in HEVC `filterFlaggedEdge` and compare the ABI cost
-  of the remaining H.264 wrapper and its interpolation call.
+- Evidence: HEVC `filterFlaggedEdge` shares the rounded average QP with the luma and chroma
+  filters before component offsets and threshold mapping. On 1080p Main, the caller and
+  direct filters execute 5.84% fewer instructions, make 15,291,400 fewer explicit scalar
+  frame accesses, and save or restore registers 13,415,216 fewer times. Five other profiles
+  improve and six decoded plane digests match.
+- Next: attribute the remaining `filterFlaggedEdge` saves and spills around the crossing
+  and boundary-strength checks, and compare the ABI cost of the remaining H.264 wrapper
+  and its interpolation call.
 - Done when: each retained change reduces executed work with byte-exact decoder output,
   or the remaining frame references are attributed to required storage or register pressure.
 - Related: compiler.codegen.023, compiler.codegen.033.

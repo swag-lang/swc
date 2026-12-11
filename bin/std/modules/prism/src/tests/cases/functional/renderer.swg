@@ -169,7 +169,39 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(draws.count == 2 and draws[0].pipeline != draws[1].pipeline)
     Swag.require(readVector4(device.uniforms.toSlice(), draws[0].uniforms + BaseColorOffset).isEqualEpsilon({1, 1, 1, 1}))
     Swag.require(readVector4(device.uniforms.toSlice(), draws[1].uniforms + BaseColorOffset).isEqualEpsilon({0, 1, 0, 1}))
-    Swag.require(device.cullModes[0] == .Back and device.cullModes[1] == .None)
+    Swag.require(device.pipeline(draws[0].pipeline).cullMode == .Back)
+    Swag.require(device.pipeline(draws[1].pipeline).cullMode == .None)
+    Swag.require(device.pipeline(draws[0].pipeline).frontFace == .CounterClockwise)
+}
+
+// A node mirrored by a negative scale draws with clockwise front faces, in its own culling mode,
+// and a node mirrored twice, through its parent too, draws like an unmirrored one.
+#test
+{
+    var scene: Scene
+    scene.materials.add(Material{doubleSided: true})
+    place(ref scene, triangle(NoMaterial))
+    place(ref scene, triangle(NoMaterial))
+    place(ref scene, triangle(0))
+    place(ref scene, triangle(NoMaterial))
+    scene.nodes[1].scale = {-1, 1, 1}
+    scene.nodes[2].scale = {1, 1, -1}
+    scene.nodes[3].scale = {-1, -1, 1}
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    render(ref device, ref renderer, ref scene)
+
+    let draws = recordedDraws(device)
+    Swag.require(draws.count == 4)
+    let plain    = device.pipeline(draws[0].pipeline)
+    let mirrored = device.pipeline(draws[1].pipeline)
+    let twoSided = device.pipeline(draws[2].pipeline)
+    let twice    = device.pipeline(draws[3].pipeline)
+    Swag.require(plain.cullMode == .Back and plain.frontFace == .CounterClockwise)
+    Swag.require(mirrored.cullMode == .Back and mirrored.frontFace == .Clockwise)
+    Swag.require(twoSided.cullMode == .None and twoSided.frontFace == .Clockwise)
+    Swag.require(twice.id == plain.id)
 }
 
 // Missing normals come from the faces, given normals are kept, and tangents are computed only
@@ -238,7 +270,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
     let fixed    = device.liveCount()
-    Swag.require(fixed == 4)
+    Swag.require(fixed == 6)
 
     var three: Scene
     for 3
@@ -275,13 +307,13 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     place(ref scene, triangle(NoMaterial))
     place(ref scene, triangle(NoMaterial))
     expect renderer.upload(ref scene)
-    Swag.require(device.liveCount() == 8)
+    Swag.require(device.liveCount() == 10)
 
     device.bufferQuota = 3
     var error: Swag.Error
     discard catch renderer.upload(ref scene) into error
     Swag.require(Errors.message(error.value()) == "the recording device is out of buffers")
-    Swag.require(device.liveCount() == 4)
+    Swag.require(device.liveCount() == 6)
 
     // The scene the renderer no longer holds is not drawn, even though its nodes place meshes.
     let gpu: IDevice = ref device

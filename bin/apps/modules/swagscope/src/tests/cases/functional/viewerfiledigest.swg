@@ -13,6 +13,12 @@ using Core, Gui, Gui.Testing
 
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, path, false)
+    for id in [ViewerCommands.ComputeSha256, ViewerCommands.CancelSha256, ViewerCommands.CopySha256, ViewerCommands.CopyFileFacts]
+    {
+        let state = window.sendComputeCommandStateEvent(id)
+        Swag.require(state.updatedFields.has(.Icon) and state.icon.isValid(), id)
+    }
+
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.ComputeSha256).hidden)
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.CopySha256).hidden)
     window.sendCommandEvent(ViewerCommands.ComputeSha256)

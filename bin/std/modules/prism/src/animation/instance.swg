@@ -3,13 +3,14 @@
 using Core, Core.Math
 
 // One animated copy of an [[Prism.AnimationRig]]: its players, its pose, and the render world
-// instances it moves.
+// instances and lights it moves.
 //
 // [[Prism.AnimationInstance.create]] allocates every buffer the instance needs, so that posing it
 // allocates nothing. [[Prism.AnimationInstance.evaluate]] samples the players, blends them over
-// the rest pose, computes the world transform of every node from `root`, then writes the mesh
-// transforms, joint matrices, morph weights and culling boxes into the render world instances
-// that [[Prism.AnimationInstance.attach]] added or [[Prism.AnimationInstance.bind]] found.
+// the rest pose, computes the world transform of every node from `root`, then moves what the
+// nodes place, mesh instances and lights alike, and writes the joint matrices, morph weights and
+// culling boxes of the deformed instances. It writes into the render world items that
+// [[Prism.AnimationInstance.attach]] added or [[Prism.AnimationInstance.bind]] found.
 // [[Prism.Animator]] evaluates many instances in parallel.
 //
 // Players blend by weight: each property takes the weighted mean of the players that animate
@@ -33,7 +34,7 @@ struct AnimationInstance
     worlds:       Array!{Matrix4x4}     // World transform of each node.
     palette:      Array!{Matrix4x4}     // Joint matrices of the skin being written.
     samples:      Array!{f32}           // Morph weights of one sample.
-    handles:      Array!{InstanceHandle}    // Render world instance of each placement of a mesh node of the rig.
+    items:        Array!{NodeItem}      // Render world item of each item of the rig.
 }
 
 impl AnimationInstance
@@ -52,48 +53,56 @@ impl AnimationInstance
         result.weights.resize(rig.restWeights.count)
         result.samples.resize(rig.restWeights.count)
         result.palette.resize(rig.maxJoints)
-        result.handles.resize(rig.meshes.count)
+        result.items.resize(rig.items.count)
         result.players.reserve(2)
         result.pose()
         return result
     }
 
-    // Adds one render world instance per placement of each mesh node of the rig to `world`,
-    // placed by the current pose. `world` must draw the scene the rig was built from.
+    // Adds to `world` one instance per placement of each mesh node of the rig, and one light per
+    // light its shown nodes place, posed by the players and `root`. `world` must draw the scene
+    // the rig was built from.
     mtd attach(world: *RenderWorld)
     {
         let rig = unwrap .rig
-        for mesh, index in rig.meshes
+        .pose()
+        for item, index in rig.items
         {
-            let jointCount = mesh.skin != NoSkin ? cast(u32, rig.skins[mesh.skin].joints.count) : 0
-            .handles[index] = world.addDeformed(mesh.mesh, mesh.transform.multiplied(.worlds[mesh.node]), jointCount, mesh.weightCount)
+            let placed = item.offset.multiplied(.worlds[item.node])
+            switch item.kind
+            {
+            case .Instance:
+                let mesh       = ref rig.meshes[item.source]
+                let jointCount = mesh.skin != NoSkin ? cast(u32, rig.skins[mesh.skin].joints.count) : 0
+                .items[index] = NodeItem.of(world.addDeformed(mesh.mesh, placed, jointCount, mesh.weightCount))
+            case .Light:
+                .items[index] = NodeItem.of(world.addLight(rig.lights[item.source], placed))
+            }
         }
 
         .write(world)
     }
 
-    // Takes over the instances that [[Prism.RenderWorld.extract]] made for the rig's scene in
-    // `world`, instead of adding new ones.
+    // Takes over the instances and lights that [[Prism.RenderWorld.extract]] made for the rig's
+    // scene in `world`, instead of adding new ones.
+    //
+    // Bind again after a [[Prism.RenderWorld.refresh]] that showed a hidden node: the light it
+    // gets is a new one.
     mtd bind(world: *RenderWorld)
     {
-        for mesh, index in (unwrap .rig).meshes
+        for item, index in (unwrap .rig).items
         {
-            let instances = world.instancesOf(mesh.node)
-            .handles[index] = mesh.placement < instances.count ? instances[mesh.placement] : InstanceHandle{}
+            .items[index] = world.nodeItem(item.node, item.kind, item.placement)
         }
     }
 
-    // Removes the instances [[Prism.AnimationInstance.attach]] added to `world`.
+    // Removes the instances and lights the instance moves from `world`.
     mtd detach(world: *RenderWorld)
     {
-        for ref handle in .handles
+        for ref item in .items
         {
-            if world.contains(deref handle)
-            {
-                world.remove(deref handle)
-            }
-
-            deref handle = {}
+            world.removeItem(deref item)
+            deref item = {}
         }
     }
 
@@ -274,20 +283,25 @@ private impl AnimationInstance
         }
     }
 
-    // Writes the pose into the render world instances of the mesh nodes.
+    // Writes the pose into the render world: moves every item the nodes place, then deforms the
+    // instances of skinned and morphed meshes.
     mtd write(world: *RenderWorld)
     {
         let rig = unwrap .rig
-        for mesh, index in rig.meshes
+        for item, index in rig.items
         {
-            let handle = .handles[index]
+            world.placeItem(.items[index], item.offset, .worlds[item.node])
+        }
+
+        for mesh in rig.meshes where mesh.skin != NoSkin or mesh.weightCount
+        {
+            let handle = .items[mesh.item].instance()
             if not world.contains(handle)
             {
                 continue
             }
 
             let nodeWorld = .worlds[mesh.node]
-            world.setTransform(handle, mesh.transform.multiplied(nodeWorld))
             if mesh.weightCount
             {
                 world.setMorphWeights(handle, .weights.toSlice()[mesh.weightFirst until mesh.weightFirst + mesh.weightCount])

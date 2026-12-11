@@ -1,5 +1,6 @@
 """Tests the global-illumination fixtures: the camera and rig math shared by both renderers, the glTF conversion
-of the path tracer and the radiance scores. Mitsuba is not needed.
+of the path tracer and the radiance scores; and the manifest's reference defects, as the report and `compare` treat
+them. Mitsuba is not needed.
 
 Run: python3 tools/render-benchmark/test_gi.py
 """
@@ -11,6 +12,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 import numpy as np
 
@@ -154,6 +156,54 @@ class RigTest(unittest.TestCase):
             for first, second in fixture.get("responses", []):
                 self.assertIn(first, names)
                 self.assertIn(second, names)
+
+
+class ReferenceDefectTest(unittest.TestCase):
+    SKINNED = {("RiggedFigure", "glTF-Binary"), ("BrainStem", "glTF-Binary"), ("BrainStem", "glTF-Meshopt"),
+               ("CesiumMan", "glTF-Binary")}
+
+    def test_manifest_flags_the_skinned_scenes(self):
+        manifest = run.load_manifest()
+        flagged = {(scene["name"], scene["variant"]) for scene in manifest["scenes"]
+                   if run.reference_defect(manifest, scene)}
+        self.assertEqual(flagged, self.SKINNED)
+        for scene in manifest["scenes"]:
+            if "referenceDefect" in scene:
+                self.assertIn(scene["referenceDefect"], manifest["referenceDefects"])
+
+    def test_defect_lapses_with_another_reference_version(self):
+        manifest = run.load_manifest()
+        scene = next(s for s in manifest["scenes"] if s["name"] == "CesiumMan")
+        self.assertEqual(run.reference_defect(manifest, scene)["name"], "skinned-normals")
+        for package in manifest["reference"]["packages"]:
+            if package["name"] == "@khronosgroup/gltf-viewer":
+                package["version"] = "9.9.9"
+        self.assertIsNone(run.reference_defect(manifest, scene))
+
+    @staticmethod
+    def result(name, flip, defect=False):
+        result = {"scene": name, "variant": "glTF-Binary", "tier": "animation", "status": "ok",
+                  "metrics": {"flip": flip, "flip_covered": flip, "ssim": 0.99, "psnr": 40, "iou": 0.99},
+                  "frame_median_us": 1000}
+        if defect:
+            result["reference_defect"] = {"name": "skinned-normals", "description": "wrong normals"}
+        return result
+
+    def test_tier_means_leave_flagged_scenes_out(self):
+        summary = run.tier_summary([self.result("Fox", 0.01), self.result("CesiumMan", 0.05, True)])
+        self.assertEqual((summary["scenes"], summary["ok"], summary["scored"], summary["flagged"]), (2, 2, 1, 1))
+        self.assertEqual(summary["flip"], 0.01)
+
+    def test_compare_flags_instead_of_regressing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            old, new = Path(folder) / "old.json", Path(folder) / "new.json"
+            old.write_text(json.dumps({"results": [self.result("Fox", 0.01), self.result("CesiumMan", 0.01)]}))
+            new.write_text(json.dumps({"results": [self.result("Fox", 0.01), self.result("CesiumMan", 0.05, True)]}))
+            arguments = ["compare", str(old), str(new)]
+            for extra, expected in (([], 0), (["--include-reference-defects"], 1)):
+                with unittest.mock.patch.object(sys, "argv", ["run.py", *arguments, *extra]), \
+                        unittest.mock.patch("builtins.print"):
+                    self.assertEqual(run.main(), expected)
 
 
 class ConversionTest(unittest.TestCase):

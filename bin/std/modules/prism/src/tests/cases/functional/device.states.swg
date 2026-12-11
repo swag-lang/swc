@@ -1,0 +1,82 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// An explicit list states every barrier: sampling a target still drawn into is a violation, and
+// the barrier that moves it first makes the same list valid. A tracked list leaves the moves to
+// the device.
+#test
+{
+    var device: RecordingDevice
+    device.lenient = true
+    let gpu: IDevice = ref device
+    let source = expect gpu.createTarget({width: 4, height: 4, sampled: true})
+    let target = expect gpu.createTarget({width: 4, height: 4})
+
+    func sample(commands: *CommandList, source, target: TargetHandle)
+    {
+        commands.beginPass(target, {0, 0, 0, 1})
+        commands.setTexture(0, source)
+        commands.draw(3)
+        commands.endPass()
+    }
+
+    var commands: CommandList
+    commands.declareExplicit()
+    sample(ref commands, source, target)
+    expect gpu.submit(ref commands)
+    Swag.require(device.violations.count == 1 and device.violations[0] == "a target is sampled in another state")
+
+    commands.clear()
+    commands.declareExplicit()
+    commands.barrier(Barrier.ofTarget(source, .Color, .ColorTarget, .ShaderRead))
+    sample(ref commands, source, target)
+    commands.barrier(Barrier.ofTarget(source, .Color, .ShaderRead, .ColorTarget))
+    expect gpu.submit(ref commands)
+    Swag.require(device.violations.count == 1 and device.stateOf(source.id) == .ColorTarget)
+
+    // A barrier must start from the state its resource is in.
+    commands.clear()
+    commands.declareExplicit()
+    commands.barrier(Barrier.ofTarget(source, .Color, .ShaderRead, .ColorTarget))
+    expect gpu.submit(ref commands)
+    Swag.require(device.violations.count == 2 and device.violations[1] == "a barrier does not start from the state of its resource")
+
+    // A tracked list moves the target itself, and leaves it where it moved it.
+    commands.clear()
+    sample(ref commands, source, target)
+    expect gpu.submit(ref commands)
+    Swag.require(device.violations.count == 2 and device.stateOf(source.id) == .ShaderRead)
+    Swag.require(not device.submissions.back().explicit)
+}
+
+// Copies need their source and destination in the copy states, and a buffer of readback memory
+// rests in the state copies write.
+#test
+{
+    var device: RecordingDevice
+    device.lenient = true
+    let gpu: IDevice = ref device
+    let bytes: [16] u8 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    let source = expect gpu.createBuffer(BufferDesc{size: 16, usage: .CopySource | .Storage}, bytes)
+    let result = expect gpu.createBuffer(BufferDesc{size: 16, usage: .CopyDest, memory: .Readback}, [])
+    Swag.require(device.stateOf(source.id) == .AnyRead and device.stateOf(result.id) == .CopyDest)
+    Swag.require(gpu.bufferAddress(source) == 0)
+    var error: Swag.Error
+    discard catch gpu.mapBuffer(source) into error
+    Swag.require(Errors.message(error.value()) == "a buffer of device memory cannot be mapped")
+
+    // Reading the resting state of a buffer is allowed, writing it is not.
+    var commands: CommandList
+    commands.declareExplicit()
+    commands.copyBuffer(source, 0, result, 0, 16)
+    commands.copyBuffer(result, 0, source, 0, 16)
+    expect gpu.submit(ref commands)
+    Swag.require(device.violations.count == 2)
+    Swag.require(device.violations[0] == "a copy reads a buffer in another state")
+    Swag.require(device.violations[1] == "a copy writes a buffer in another state")
+    let mapped = expect gpu.mapBuffer(result)
+    Swag.require(mapped.count == 16)
+    expect gpu.invalidateBuffer(result, 0, 16)
+}

@@ -255,6 +255,11 @@ def main():
     (scratch / 'logs').mkdir()
     environment = os.environ.copy()
     environment.update(TMPDIR=str(scratch / 'temp'), SWAG_PATH=str(tree))
+    # Vulkan integrations render on the Mesa CPU driver, lavapipe, unless the caller chose drivers.
+    lavapipe = Path('/usr/share/vulkan/icd.d/lvp_icd.json')
+    if any(tag.startswith('integration.renderer.vulkan') for tag in args.test_tag) and lavapipe.exists() \
+            and not environment.get('VK_ICD_FILENAMES') and not environment.get('VK_DRIVER_FILES'):
+        environment['VK_DRIVER_FILES'] = str(lavapipe)
     if environment.get('SWAG_GOLDEN_CONTINUE') == '1':
         parser.error('SWAG_GOLDEN_CONTINUE=1 hides golden failures; unset it before running tests')
     if args.suite == 'all':

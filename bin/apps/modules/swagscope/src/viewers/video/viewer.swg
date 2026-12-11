@@ -185,6 +185,7 @@ struct Panel
     // an options page is open.
     veilsShown:      bool
     veilsHeld:       bool
+    dropHighlight:   maybe *FileDropHighlight
     veilClock:       Time.Stopwatch     // Time since the pointer last moved.
     pointerKnown:    bool
     pointerPosition: Math.Point
@@ -892,17 +893,36 @@ private impl IWnd for Panel
     // Defer file access until the native drag loop has released its source window.
     mtd impl onDragDropEvent(evt: *DragDropEvent)
     {
-        let fileName = evt.data.singleFile()
-        if not fileName or not hasSubtitleExtension(fileName) or not .hasFrame
+        if evt.kind == .Leave
         {
+            .dropHighlight?.hide()
             evt.accepted = false
             return
         }
 
-        evt.effect = pickDropEffect(evt.allowed & (DropEffect.Copy | DropEffect.Link), evt.modifiers)
-        if evt.kind == .Drop and evt.effect != .None
+        let fileName = evt.data.singleFile()
+        let effect   = pickDropEffect(evt.allowed & (DropEffect.Copy | DropEffect.Link), evt.modifiers)
+        if not fileName or not hasSubtitleExtension(fileName) or not .hasFrame or effect == .None
         {
+            .dropHighlight?.hide()
+            evt.accepted = false
+            return
+        }
+
+        evt.effect = effect
+        if evt.kind == .Drop
+        {
+            .dropHighlight?.hide()
             .pendingSubtitle = fileName
+        }
+        else
+        {
+            if not .dropHighlight
+            {
+                .dropHighlight = FileDropHighlight.create(me, "")
+            }
+
+            .dropHighlight.showTarget(false)
         }
     }
 

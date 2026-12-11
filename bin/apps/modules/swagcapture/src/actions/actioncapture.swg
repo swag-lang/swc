@@ -344,7 +344,8 @@ impl MainWnd
     // Opens `img` in the editor as a new capture, or as `from` when given, gives it a
     // library file, saves it, and adds it to the recent strip. `linked` names the
     // image file the capture came from.
-    mtd newCapture(img: Image, linked: string = "", from: maybe *Capture = null, sourceKind = CaptureSourceKind.Unknown)
+    mtd newCapture(img: Image, linked: string = "", from: maybe *Capture = null, sourceKind = CaptureSourceKind.Unknown,
+                   privateSource: File.MountPrivacy = {})
     {
         if not img.isValid()
         {
@@ -367,6 +368,7 @@ impl MainWnd
                 .backImg            = img
                 .sourceKind         = resolvedSourceKind
                 .capturedAt         = Time.DateTime.now()
+                .privateSource      = privateSource
             }
         }
 
@@ -375,22 +377,26 @@ impl MainWnd
         {
             .changed     = true
             .linkedImage = linked
-            if not .isTimed()
+            if not .isTimed() and not .isPrivate()
             {
                 .file = Library.newFileName()
             }
         }
 
         .recentWnd.cancelRequestedSelection()
+        .recentWnd.recentView.selected = Swag.U64.Max
         .editWnd.editView.setCapture(capture)
+        .editWnd.show()
         .editWnd.editView.zoomToFit(false)
 
-        capture.computePreview()
-        .recentWnd.addRecent(capture.file, capture.preview, linked: linked, duration: capture.keptDuration())
-        .recentWnd.recentView.selected = 0
-
-        .saveCapture(capture)
-        g_Library.addFile(capture.file)
+        if not capture.isPrivate()
+        {
+            capture.computePreview()
+            .recentWnd.addRecent(capture.file, capture.preview, linked: linked, duration: capture.keptDuration())
+            .recentWnd.recentView.selected = 0
+            .saveCapture(capture)
+            g_Library.addFile(capture.file)
+        }
 
         // Force edition mode
         if .libraryMode

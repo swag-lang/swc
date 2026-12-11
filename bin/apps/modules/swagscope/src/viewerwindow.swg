@@ -482,14 +482,13 @@ impl IWnd for ViewerWindow
         }
 
         let fileName = evt.data.singleFile()
-        if not fileName
+        let effect   = pickDropEffect(evt.allowed & (DropEffect.Copy | DropEffect.Link), evt.modifiers)
+        if not fileName or effect == .None
         {
             .dropHighlight.hide()
             evt.accepted = false
             return
         }
-
-        .dropHighlight.showTarget(not .home.isLocallyVisible())
 
         // The system holds the whole drag — the source window's own loop included — until this
         // returns, so a drop only records the file. Reading a header, building a viewer and
@@ -500,8 +499,12 @@ impl IWnd for ViewerWindow
             .dropHighlight.hide()
             .queueFile(fileName)
         }
+        else
+        {
+            .dropHighlight.showTarget(not .home.isLocallyVisible())
+        }
 
-        evt.effect = pickDropEffect(evt.allowed & (DropEffect.Copy | DropEffect.Link), evt.modifiers)
+        evt.effect = effect
     }
 
     mtd impl onKeyEvent(evt: *KeyEvent)

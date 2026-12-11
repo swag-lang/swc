@@ -554,11 +554,16 @@ impl EditView
         .setZoom(Math.min(zx, zy))
     }
 
-    mtd setCapture(c: *Capture)
+    mtd setCapture(c: maybe *Capture)
     {
         .stopTimer(ref .zoomTimer)
         if .capture
         {
+            if .capture.isPrivate()
+            {
+                .main.timeline?.forgetPrivateCapture()
+            }
+
             Memory.delete(.capture)
         }
 
@@ -570,10 +575,10 @@ impl EditView
             .main.updateState()
 
             // A timed capture whose media is gone opens empty: say why.
-            if c.isTimed() and c.mediaMissing
+            if c and c.isTimed() and c.mediaMissing
             {
                 .main.reportFailure(appStrings().msg_MissingFrames,
-                                    Path.fileName(Capture.mediaPathOf(c.file, c.media)) orelse "")
+                                    Path.fileName(c.mediaFile()) orelse "")
             }
         }
 
@@ -584,6 +589,12 @@ impl EditView
     mtd replaceCapture(c: *Capture)->maybe *Capture
     {
         let previous = .capture
+        if previous and previous.isPrivate()
+        {
+            .setCapture(c)
+            return null
+        }
+
         .capture = null
         .setCapture(c)
         return previous

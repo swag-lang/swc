@@ -111,6 +111,7 @@ struct EditBox
     selBeg, selEnd:     u64                   // Selection anchor and caret, as byte offsets.
     timerCaret:         maybe *Timer          // Timer driving the caret blink.
     clearBtn:           maybe *IconButton     // Clear button, while shown.
+    fileDropHighlight:  maybe *FileDropHighlight
     clearBtnTextMargin: f32                   // Text margin reserved for the clear button.
     visibleCaret:       bool                  // Whether the blinking caret is currently drawn.
     posSelBeg:          f32                   // X position of the selection anchor, in pixels.
@@ -454,9 +455,41 @@ impl IWnd for EditBox
     {
         let takesFile = .flags.has(.AcceptFileDrop) and evt.data.singleFile() != null
         let takesText = not takesFile and evt.data.hasText()
+        if evt.kind == .Leave
+        {
+            .fileDropHighlight?.hide()
+        }
+
         if .flags.has(.ReadOnly) or (not takesFile and not takesText)
         {
             evt.accepted = false
+            return
+        }
+
+        let effect = pickDropEffect(evt.allowed & (DropEffect.Copy | DropEffect.Link), evt.modifiers)
+        if takesFile
+        {
+            if evt.kind == .Leave or evt.kind == .Drop or effect == .None
+            {
+                .fileDropHighlight?.hide()
+            }
+            else
+            {
+                if not .fileDropHighlight
+                {
+                    .fileDropHighlight = FileDropHighlight.create(me, "")
+                }
+
+                .fileDropHighlight.showTargetIn(.clientRect())
+            }
+
+            if evt.kind == .Drop and effect != .None
+            {
+                .setFocus()
+                .setText(evt.data.singleFile())
+            }
+
+            evt.effect = effect
             return
         }
 
@@ -471,26 +504,16 @@ impl IWnd for EditBox
             .invalidate()
 
         case .Over:
-            if takesText
-            {
-                .moveCaretToDropPoint(evt.surfacePos)
-            }
+            .moveCaretToDropPoint(evt.surfacePos)
 
         case .Drop:
             .isHot = false
             .setFocus()
-            if takesFile
-            {
-                .setText(evt.data.singleFile())
-            }
-            else
-            {
-                .moveCaretToDropPoint(evt.surfacePos)
-                .insertString(evt.data.text.toString())
-            }
+            .moveCaretToDropPoint(evt.surfacePos)
+            .insertString(evt.data.text.toString())
         }
 
-        evt.effect = pickDropEffect(evt.allowed & (DropEffect.Copy | DropEffect.Link), evt.modifiers)
+        evt.effect = effect
     }
 
     // Blinking caret timer handler.

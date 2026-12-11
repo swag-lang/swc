@@ -26,7 +26,7 @@ using Core, Gui, Pixel
     Swag.require(not image.metadata.isEmpty())
 
     journey.openLibrary(2)
-    main.loadExternalImage(exported)
+    main.loadExternalMedia(exported)
     journey.waitFor("export returns to source", func|main, ref path|()->bool
     {
         let opened = main.editWnd.getCapture()

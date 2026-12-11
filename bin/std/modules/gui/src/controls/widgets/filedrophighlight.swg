@@ -2,9 +2,7 @@
 
 using Core, Pixel
 
-private const FileDropHighlightWash = 0.12_f32
-
-// Marks a window as the target of a desktop file drag with an outline and an optional invitation.
+// Marks a file drop target with a rounded [[Gui.Voltage]] outline and an optional invitation.
 //
 // The layer ignores input. Its parent continues to receive the drag and decides whether to accept
 // the file. Show it only for a supported file, and hide it on leave or drop.
@@ -13,13 +11,15 @@ struct FileDropHighlight
     public using wnd: Wnd     // Embedded window behavior and presentation.
 
     public late prompt: *Label     // Invitation shown when the underlying content has no drop hint.
+
+    targetBounds: Math.Rectangle
 }
 
 impl IWnd for FileDropHighlight
 {
     mtd impl onLayout()
     {
-        .setPosition(.parent!.clientRect(), computeLayout: false)
+        .setPosition(.targetBounds.isEmpty() ? .parent!.clientRect() : .targetBounds, computeLayout: false)
         if not .prompt.isLocallyVisible()
         {
             return
@@ -46,11 +46,8 @@ impl IWnd for FileDropHighlight
             return
         }
 
-        let corner = Math.max(0, (.surface?.cornerRadius() orelse metrics.surfaceWnd_CornerRadius) - inset)
-        let wash   = colors.signature.withAlpha(cast(u8, (cast(f32, colors.signature.a) * FileDropHighlightWash)))
-        painter.fillRoundRect(rect, corner, corner, wash)
-
-        var pen = Pen.createSolid(colors.signature, metrics.focusRing_Size)
+        let corner = Math.max(0, metrics.corner_Control - inset)
+        var pen = Pen.createSolid(Voltage, metrics.focusRing_Size)
         pen.borderPos = .Inside
         painter.drawRoundRect(rect, corner, corner, pen)
 
@@ -87,9 +84,16 @@ impl FileDropHighlight
     }
 
     // Reveals the target, with its prompt only when the underlying content needs an invitation.
-    mtd showTarget(showPrompt: bool)
+    mtd showTarget(showPrompt: bool) => .reveal({}, showPrompt)
+
+    // Marks `bounds` in the parent's local coordinates, for a target such as one grid cell.
+    // An empty rectangle marks the whole parent.
+    mtd showTargetIn(bounds: Math.Rectangle, showPrompt = false) => .reveal(bounds, showPrompt)
+
+    private mtd reveal(bounds: Math.Rectangle, showPrompt: bool)
     {
-        let needsLayout = not .isLocallyVisible() or .prompt.isLocallyVisible() != showPrompt
+        let needsLayout = not .isLocallyVisible() or .prompt.isLocallyVisible() != showPrompt or .targetBounds != bounds
+        .targetBounds = bounds
         .prompt.show(showPrompt)
 
         // Hidden children are skipped by layout. Size the layer before the first drag-enter paint.

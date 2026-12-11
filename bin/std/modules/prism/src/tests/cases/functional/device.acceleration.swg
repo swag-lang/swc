@@ -50,7 +50,7 @@ struct TraceConstants
     Swag.require(traced.kind == .AccelerationStructure and traced.index == 1)
 
     let slots: [1] DescriptorSlot = [{name: "scene", kind: .AccelerationStructure, offset: 0}]
-    let trace = expect gpu.createComputePipeline({shaders: {glsl450Compute: "compute"}, pushConstantBytes: 8, descriptorSlots: slots})
+    let trace = expect gpu.createComputePipeline({shaders: {glslVulkanCompute: "compute"}, pushConstantBytes: 8, descriptorSlots: slots})
 
     var commands: CommandList
     commands.declareExplicit()

@@ -19,7 +19,8 @@
 // in the buffer table is the first push constant. GLSL 4.50 indexes the bindless buffer table,
 // set PRISM_BINDLESS_SET, binding 2; OpenGL binds the buffer to the block LightData through the
 // descriptor slot of the pipeline. The shadow atlas is a depth texture read through a comparison
-// sampler.
+// sampler. A GLSL 4.50 shader with push constants of its own defines PRISM_LIGHT_DATA_INDEX as the
+// field of its block that holds the index, before this file, which then declares no block.
 
 #ifdef PRISM_LIGHTS
 
@@ -27,10 +28,13 @@
 #ifndef PRISM_BINDLESS_SET
 #define PRISM_BINDLESS_SET 3
 #endif
+#ifndef PRISM_LIGHT_DATA_INDEX
 layout(push_constant) uniform PrismPushConstants
 {
     uint lightDataIndex;
 } prismPush;
+#define PRISM_LIGHT_DATA_INDEX prismPush.lightDataIndex
+#endif
 
 layout(std430, set = PRISM_BINDLESS_SET, binding = 2) readonly buffer LightData
 {
@@ -39,7 +43,7 @@ layout(std430, set = PRISM_BINDLESS_SET, binding = 2) readonly buffer LightData
 
 uvec4 lightTexel(uint index)
 {
-    return prismBuffers[prismPush.lightDataIndex].texels[index];
+    return prismBuffers[PRISM_LIGHT_DATA_INDEX].texels[index];
 }
 #else
 layout(std140) uniform PrismPushConstants

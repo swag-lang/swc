@@ -709,9 +709,9 @@ impl Prism.IDevice for RecordingDevice
             fail Swag.SystemError{"the recording device has no compute"}
         }
 
-        Swag.require(desc.shaders.glslCompute.count > 0 or desc.shaders.spirvCompute.count > 0 or desc.shaders.glsl450Compute.count > 0, "a compute pipeline has no shader")
+        Swag.require(desc.shaders.glslCompute.count > 0 or desc.shaders.spirvCompute.count > 0 or desc.shaders.glslVulkanCompute.count > 0, "a compute pipeline has no shader")
         let id = .add(.Pipeline)
-        var recorded = RecordedPipeline{id: id, compute: true, vulkanCompute: String.from(desc.shaders.glsl450Compute)}
+        var recorded = RecordedPipeline{id: id, compute: true, vulkanCompute: String.from(desc.shaders.glslVulkanCompute)}
         for slot in desc.descriptorSlots
         {
             recorded.slots.add(RecordedSlot{slot.kind, slot.offset, slot.samplerOffset})
@@ -1020,8 +1020,8 @@ impl Prism.IDevice for RecordingDevice
     mtd impl createPipeline(desc: Prism.PipelineDesc)->Prism.PipelineHandle fail
     {
         let glsl   = desc.shaders.glslVertex.count > 0 and desc.shaders.glslFragment.count > 0
-        let vulkan = (desc.shaders.glsl450Vertex.count > 0 or desc.shaders.spirvVertex.count > 0) and
-                     (desc.shaders.glsl450Fragment.count > 0 or desc.shaders.spirvFragment.count > 0 or desc.attachments.noColor)
+        let vulkan = (desc.shaders.glslVulkanVertex.count > 0 or desc.shaders.spirvVertex.count > 0) and
+                     (desc.shaders.glslVulkanFragment.count > 0 or desc.shaders.spirvFragment.count > 0 or desc.attachments.noColor)
         Swag.require(glsl or vulkan, "a pipeline has no shader")
         Swag.require(desc.attachments.noColor or (desc.attachments.colorCount > 0 and desc.attachments.colorCount <= .featureSet.maxColorImages),
                      "a pipeline draws into more color images than the device has")
@@ -1032,7 +1032,7 @@ impl Prism.IDevice for RecordingDevice
                                         depthWrite: desc.depthWrite, blend: desc.blend, depthCompare: desc.depthCompare,
                                         colorWrite: desc.colorWrite, alphaToCoverage: desc.alphaToCoverage,
                                         fragment: String.from(desc.shaders.glslFragment),
-                                        vulkanFragment: String.from(desc.shaders.glsl450Fragment), attachments: desc.attachments}
+                                        vulkanFragment: String.from(desc.shaders.glslVulkanFragment), attachments: desc.attachments}
         for slot in desc.descriptorSlots
         {
             recorded.slots.add(RecordedSlot{slot.kind, slot.offset, slot.samplerOffset})

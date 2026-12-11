@@ -87,7 +87,7 @@ struct StorageConstants
     Swag.require(device.liveEntries(.StorageTexture) == 2)
 
     let slots: [1] DescriptorSlot = [{name: "pyramid", kind: .StorageTexture, offset: 0}]
-    let reduce = expect gpu.createComputePipeline({shaders: {glsl450Compute: "#version 450\nvoid main() {}\n"},
+    let reduce = expect gpu.createComputePipeline({shaders: {glslVulkanCompute: "#version 450\nvoid main() {}\n"},
                                                    pushConstantBytes: cast(u32, #sizeof(StorageConstants)), descriptorSlots: slots})
     Swag.require(device.pipeline(reduce.id).vulkanCompute.count > 0)
 

@@ -365,10 +365,11 @@ struct VertexAttribute
 // Direct3D 12 read SPIR-V modules whose entry point is `main`. OpenGL reads GLSL: version 3.30
 // for graphics stages, 4.30 for a compute stage.
 //
-// A device of the SPIR-V language takes a stage either as SPIR-V or as GLSL 4.50 source for
-// Vulkan 1.3, written against `bindless.glsl` and with every `#include` expanded, which it
-// compiles through `std/shader` and its cache. Techniques that only explicit backends run, such as
-// screen-space and ray-traced lighting, supply only the GLSL 4.50 stages.
+// A device of the SPIR-V language takes a stage either as SPIR-V or as GLSL source for Vulkan 1.3,
+// version 4.60 (4.50 without ray queries), written against `bindless.glsl` and with every
+// `#include` expanded, which it compiles through `std/shader` and its cache. Techniques that only
+// explicit backends run, such as screen-space and ray-traced lighting, supply only these stages;
+// `tools/prism-shaders.py` compiles every one of them to SPIR-V to check it.
 struct ShaderSources
 {
     public
@@ -379,9 +380,9 @@ struct ShaderSources
         spirvVertex:     [..] const u8 = []    // SPIR-V vertex stage.
         spirvFragment:   [..] const u8 = []    // SPIR-V fragment stage.
         spirvCompute:    [..] const u8 = []    // SPIR-V compute stage of a compute pipeline.
-        glsl450Vertex:   string = ""           // GLSL 4.50 vertex stage, compiled to SPIR-V when `spirvVertex` is empty.
-        glsl450Fragment: string = ""           // GLSL 4.50 fragment stage, compiled to SPIR-V when `spirvFragment` is empty.
-        glsl450Compute:  string = ""           // GLSL 4.50 compute stage, compiled to SPIR-V when `spirvCompute` is empty.
+        glslVulkanVertex:   string = ""         // GLSL vertex stage for Vulkan, compiled to SPIR-V when `spirvVertex` is empty.
+        glslVulkanFragment: string = ""         // GLSL fragment stage for Vulkan, compiled to SPIR-V when `spirvFragment` is empty.
+        glslVulkanCompute:  string = ""         // GLSL compute stage for Vulkan, compiled to SPIR-V when `spirvCompute` is empty.
     }
 }
 

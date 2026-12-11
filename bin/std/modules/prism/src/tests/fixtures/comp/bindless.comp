@@ -1,0 +1,68 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// variant:
+// variant: PRISM_RAY_QUERY
+#include "bindless.glsl"
+
+// Checks bindless.glsl from a compute stage: every table, every storage image array and every
+// helper, and the ray queries of the PRISM_RAY_QUERY variant. tools/prism-shaders.py compiles it
+// to SPIR-V for Vulkan 1.3; nothing runs it.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uint color;          // Sampled texture.
+    uint linear;         // Sampler.
+    uint compare;        // Comparison sampler.
+    uint volume;         // Sampled 3D texture.
+    uint atlas;          // Sampled 2D array.
+    uint environment;    // Sampled cube.
+    uint visibility;     // Sampled R32Uint texture.
+    uint target;         // Storage image, Rgba16Float.
+    uint words;          // Storage buffer.
+    uint scene;          // Top level acceleration structure.
+} push;
+
+PRISM_BUFFER_TABLE readonly buffer ProbeRays
+{
+    vec4 rays[];
+} probeRays[];
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    vec2  uv    = (vec2(pixel) + 0.5) / vec2(prismTextureSize(push.color, 0));
+    vec4  value = prismSampleLod(push.color, push.linear, uv, 0.0);
+    value += prismSampleCube(push.environment, push.linear, vec3(uv, 1.0), 2.0);
+    value += prismSample3D(push.volume, push.linear, vec3(uv, 0.5), 0.0);
+    value += prismSampleArray(push.atlas, push.linear, vec3(uv, 3.0), 0.0);
+    value += prismFetch(push.color, pixel, 0) * prismSampleShadow(push.color, push.compare, vec3(uv, 0.5));
+    value += vec4(float(prismFetchUint(push.visibility, pixel, 0)), float(prismTextureLevels(push.color)), 0.0, 0.0);
+    value += probeRays[nonuniformEXT(push.words)].rays[pixel.x];
+
+#ifdef PRISM_RAY_QUERY
+    PrismHit hit;
+    if (prismTraceClosest(push.scene, vec3(uv, 0.0), vec3(0.0, 0.0, 1.0), 0.001, 100.0, 0xFFu, hit))
+    {
+        value.rg += hit.barycentrics * hit.distance + vec2(float(hit.customIndex + hit.primitive), hit.frontFace ? 1.0 : 0.0);
+    }
+
+    value.a *= prismTraceAny(push.scene, vec3(uv, 0.0), vec3(0.0, 1.0, 0.0), 0.001, 10.0, 0x01u) ? 0.0 : 1.0;
+#endif
+
+    imageStore(prismImages2DRgba16f[nonuniformEXT(push.target)], pixel, value + imageLoad(prismImages2DRgba16f[nonuniformEXT(push.target)], pixel));
+    imageStore(prismImages2DArrayRgba16f[nonuniformEXT(push.target)], ivec3(pixel, 2), value);
+    imageStore(prismImages3DR11fG11fB10f[nonuniformEXT(push.target)], ivec3(pixel, 1), value);
+    imageStore(prismImages2DRgba8[nonuniformEXT(push.target)], pixel, value);
+    imageStore(prismImages2DRgba32f[nonuniformEXT(push.target)], pixel, value);
+    imageStore(prismImages2DRg16f[nonuniformEXT(push.target)], pixel, value);
+    imageStore(prismImages2DR8[nonuniformEXT(push.target)], pixel, value);
+    imageStore(prismImages2DR16f[nonuniformEXT(push.target)], pixel, value);
+    imageStore(prismImages2DR32f[nonuniformEXT(push.target)], pixel, value);
+    imageStore(prismImages2DRg32f[nonuniformEXT(push.target)], pixel, value);
+    imageStore(prismImages2DRgb10A2[nonuniformEXT(push.target)], pixel, value);
+    imageAtomicAdd(prismImages2DR32ui[nonuniformEXT(push.target)], pixel, 1u);
+    atomicAdd(prismWords[nonuniformEXT(push.words)].words[0], 1u);
+    prismTexels[nonuniformEXT(push.words)].texels[1] = uvec4(floatBitsToUint(value));
+}

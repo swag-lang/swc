@@ -2231,8 +2231,10 @@ impl IDecoder for Decoder
         .nextIndex = 0
         if layout.hasVideo
         {
-            .info.frameRate  = try layout.track.frameRate()
-            .info.frameCount = .presentationTimes.count
+            .info.frameRate          = try layout.track.frameRate()
+            .info.frameCount         = .presentationTimes.count
+            .info.sampleAspectWidth  = layout.track.pixelAspectWidth
+            .info.sampleAspectHeight = layout.track.pixelAspectHeight
             if not .info.frameCount and layout.track.handler == PictureHandlerId
             {
                 fail InvalidFormatError{"HEIF picture track has no displayable samples"}

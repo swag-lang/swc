@@ -313,11 +313,15 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     var defaults: Mp4.EncodeOptions
     let square = expect clip.encodeToBytes("square-pixels.mp4", defaults)
     Swag.require(mp4FindTag(square.toSlice(), "pasp") == square.count)
+    let squareReader = expect Reader.openMemory("square-pixels.mp4", square.toSlice())
+    let squareInfo   = squareReader.streamInfo()
+    Swag.require(squareInfo.sampleAspectWidth == 0 and squareInfo.sampleAspectHeight == 0)
+    Swag.require(squareReader.displayWidth() == 16 and squareReader.displayHeight() == 16)
 
     var options: Mp4.EncodeOptions
     options.pixelAspectWidth  = 16
     options.pixelAspectHeight = 15
-    let bytes = expect clip.encodeToBytes("anamorphic.mp4", options)
+    var bytes = expect clip.encodeToBytes("anamorphic.mp4", options)
     let raw   = bytes.toSlice()
     let tag   = mp4FindTag(raw, "pasp")
     Swag.require(tag < bytes.count and mp4ReadU32(raw, tag - 4) == 16)
@@ -326,7 +330,22 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     var reader = expect Reader.openMemory("anamorphic.mp4", raw)
     Swag.require(reader.width() == 16 and reader.height() == 16 and reader.frameCount() == 1)
     Swag.require(reader.displayWidth() == 17 and reader.displayHeight() == 16)
+    let info = reader.streamInfo()
+    Swag.require(info.sampleAspectWidth == 16 and info.sampleAspectHeight == 15)
     videoAssertGray((expect reader.decodeFrame(0)).pixelColor(8, 8), 96, tolerance: 8)
+    reader.close()
+
+    // When the declared spacing would overflow the supported display size, use the coded size.
+    for index in 4
+    {
+        bytes[tag + 4 + index] = 0xFF
+    }
+
+    bytes[tag + 11] = 1
+    let oversized     = expect Reader.openMemory("oversized-aspect.mp4", bytes.toSlice())
+    let oversizedInfo = oversized.streamInfo()
+    Swag.require(oversizedInfo.sampleAspectWidth == Swag.U32.Max and oversizedInfo.sampleAspectHeight == 1)
+    Swag.require(oversized.displayWidth() == 16 and oversized.displayHeight() == 16)
 
     var invalid = options
     invalid.pixelAspectHeight = 0

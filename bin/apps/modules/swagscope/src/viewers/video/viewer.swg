@@ -1033,7 +1033,13 @@ private impl Panel
             data.add(.DisplaySize, Format.toString("% × % px", .video.displayWidth(), .video.displayHeight()))
         }
 
-        data.add(.AspectRatio, videoAspectRatio(.video.displayWidth(), .video.displayHeight()))
+        data.add(.AspectRatio, videoAspectRatio(ref .video))
+        let pixelAspect = videoPixelAspectRatio(ref .video)
+        if pixelAspect.count
+        {
+            data.add(.PixelAspectRatio, pixelAspect)
+        }
+
         let rate    = .video.frameRate()
         let average = videoRateIsAverage(ref .video)
         data.add(average ? .AverageFrameRate : .FrameRate, Format.toString(average ? "%{f3} fps" : "% fps", rate.framesPerSecond()))

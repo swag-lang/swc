@@ -13,6 +13,7 @@ codec       Codec vidéo
 dimensions  Dimensions
 displaySize Taille d'affichage
 aspectRatio Format d'image
+pixelAspectRatio Rapport largeur/hauteur des pixels
 pixelFormat Format des pixels
 depth       Bits par pixel
 frames      Images

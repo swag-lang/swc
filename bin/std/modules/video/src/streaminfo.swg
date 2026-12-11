@@ -21,6 +21,9 @@ struct StreamInfo
         displayWidth:  s32
         displayHeight: s32     // Display height in pixels; zero uses the stored frame height.
 
+        sampleAspectWidth:  u32     // Declared horizontal sample spacing, or zero when unavailable.
+        sampleAspectHeight: u32     // Declared vertical sample spacing, or zero when unavailable.
+
         codecName: string = ""     // Name of the decoded picture codec; empty when the stream did not identify it.
 
         frameRate: FrameRate     // Exact playback rate.

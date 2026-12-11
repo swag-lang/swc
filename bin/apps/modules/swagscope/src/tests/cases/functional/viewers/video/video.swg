@@ -78,12 +78,51 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     var thumbnail = Image.create(1, 1, .RGB8)
     Film.labelVideoInformation(ref thumbnail, ref video)
     let information = MediaInfoData.fromVideoThumbnail(ref thumbnail)
-    Swag.require(information.rows[4].field == .AverageFrameRate and information.rows[4].value == "25.000 fps")
     Swag.require(Film.distinctPresentationCadence(ref video) == 0)
+    var foundAverage = false
     for row in information.rows
     {
+        if row.field == .AverageFrameRate
+        {
+            foundAverage = row.value == "25.000 fps"
+        }
+
         Swag.require(row.field != .Cadence)
     }
+
+    Swag.require(foundAverage)
+}
+
+// MP4 keeps its exact aspect ratios beside the rounded size in the viewer and thumbnail.
+#test
+{
+    var clip  = expect Clip.create(32, 16, expect FrameRate.create(24, 1))
+    var image = Image.create(32, 16, .RGB8)
+    image.fill(Color.fromRgb(48, 96, 160))
+    expect clip.addFrame(image)
+
+    var options: Mp4.EncodeOptions
+    options.pixelAspectWidth  = 16
+    options.pixelAspectHeight = 15
+    let path = Testing.tempFilePath("scope-video-sample-aspect-", ".mp4")
+    defer discard catch File.delete(path)
+    expect clip.save(path, options)
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    let view   = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
+    waitForVideoFrame(view)
+    let info = videoInformationText(view, ref host.root)
+    Swag.require(Utf8.contains(info, "Display size\n34 × 16 px"), info)
+    Swag.require(Utf8.contains(info, "Aspect ratio\n32:15"), info)
+    Swag.require(Utf8.contains(info, "Pixel aspect ratio\n16:15"), info)
+
+    var thumbnail = Image.create(1, 1, .RGB8)
+    Film.labelVideoInformation(ref thumbnail, ref view.video)
+    let cached = MediaInfoData.fromVideoThumbnail(ref thumbnail)
+    Swag.require(cached.rows[3].field == .DisplaySize and cached.rows[3].value == "34 × 16 px")
+    Swag.require(cached.rows[4].field == .AspectRatio and cached.rows[4].value == "32:15")
+    Swag.require(cached.rows[5].field == .PixelAspectRatio and cached.rows[5].value == "16:15")
 }
 
 // The file's technical reading includes its picture codec, geometry and rate, overall

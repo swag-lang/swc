@@ -952,6 +952,11 @@ private impl Panel
         // The commands of the page's context menu, so none of them needs a right click.
         entries.add(strings.ui_CopyText, .Copy, func|view = me|() { discard view.pdfView.copySelection() }, disabled: not .pdfView.hasSelection(), defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.pdf.copyText")
         entries.add(strings.ui_SelectPage, .SelectAll, func|view = me|() { view.pdfView.selectAll() }, disabled: not .pdfView.pageCount(), defaultKey: {modifiers: .Control, key: .A}, bindId: "scope.pdf.selectPage")
+        entries.add(Gui.strings().pdf_CopyRegionImage,
+                    .Copy,
+                    func|view = me|() { view.pdfView.beginRegionCopy() },
+                    disabled: not .pdfView.pageCount(),
+                    bindId: "scope.pdf.copyRegionImage")
     }
 
     mtd promptExportPage()

@@ -176,6 +176,10 @@ edit_CopyingLoadedText Copie du texte chargé uniquement.
 edit_LoadedByteRange Octets % – %
 
 pdf_CopyLinkAddress Copier l’adresse du lien
+pdf_CopyRegionImage Copier la zone comme image
+pdf_RegionCopyHint Faire glisser pour sélectionner une partie de la page
+pdf_RegionCopied Zone copiée comme image
+pdf_RegionCopyFailed Impossible de copier la zone
 
 prop_Copy             Copier
 prop_Paste            Coller

@@ -195,7 +195,11 @@ struct Strings
         edit_CopyingLoadedText:  string = "Copying only the loaded text."      // Notice before a partial selection reaches the clipboard.
         edit_LoadedByteRange:    string = "Bytes % – %"                         // First and last bytes of a loaded span, both included.
 
-        pdf_CopyLinkAddress: string = "Copy Link Address"     // Copy an authored PDF address without opening it.
+        pdf_CopyLinkAddress:  string = "Copy Link Address"                 // Copy an authored PDF address without opening it.
+        pdf_CopyRegionImage:  string = "Copy Region as Image"              // Enters the PDF rectangle selection mode.
+        pdf_RegionCopyHint:   string = "Drag to select part of a page"     // Instruction when PDF rectangle selection begins.
+        pdf_RegionCopied:     string = "Region copied as an image"         // Confirms the selected PDF pixels reached the clipboard.
+        pdf_RegionCopyFailed: string = "Could not copy the region"         // The PDF pixels could not be rendered or published.
 
         prop_Copy:             string = "Copy"                              // Copy the value of a property.
         prop_Paste:            string = "Paste"                             // Paste into a property.

@@ -244,16 +244,23 @@ impl Panel
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         let missing = not .hasRoll()
+        let strings = texts()
         entries.add(appStrings().cmd_Options, .Settings, func|view = me|() { view.showOptions() }, bindId: "scope.midi.options")
         entries.add(appStrings().cmd_ZoomIn, .ZoomIn, func|view = me|() { view.roll.zoomIn() }, disabled: missing or not .roll.canZoomIn(), defaultKey: {modifiers: .Control, key: .OemPlus}, bindId: "scope.midi.zoomIn")
         entries.add(appStrings().cmd_ZoomOut, .ZoomOut, func|view = me|() { view.roll.zoomOut() }, disabled: missing or not .roll.canZoomOut(), defaultKey: {modifiers: .Control, key: .OemMinus}, bindId: "scope.midi.zoomOut")
         entries.add(appStrings().cmd_ZoomReset, .ActualSize, func|view = me|() { view.roll.applyZoom(1) }, checked: not missing and .zoomPercent() == 100, disabled: missing, defaultKey: {modifiers: .Control, key: .D0}, bindId: "scope.midi.zoomReset")
-        entries.add(texts().ui_Fit, .FitView, func|view = me|() { view.roll.zoomToFit() }, checked: not missing and .roll.fit, disabled: missing, defaultKey: {modifiers: .None, key: .F}, bindId: "scope.midi.fit")
+        entries.add(strings.cmd_ZoomPitchIn, .ZoomIn, func|view = me|() { view.roll.zoomPitchIn() }, disabled: missing or not .roll.canZoomPitchIn(), defaultKey: {modifiers: .CtrlShift, key: .OemPlus}, bindId: "scope.midi.zoomPitchIn")
+        entries.add(strings.cmd_ZoomPitchOut,
+                    .ZoomOut,
+                    func|view = me|() { view.roll.zoomPitchOut() },
+                    disabled: missing or not .roll.canZoomPitchOut(),
+                    defaultKey: {modifiers: .CtrlShift, key: .OemMinus},
+                    bindId: "scope.midi.zoomPitchOut")
+        entries.add(strings.ui_Fit, .FitView, func|view = me|() { view.roll.zoomToFit() }, checked: not missing and .roll.fit, disabled: missing, defaultKey: {modifiers: .None, key: .F}, bindId: "scope.midi.fit")
         entries.add(appStrings().cmd_ZoomMenu, .ZoomLevels, func|view = me|() { view.showZoomMenu() }, disabled: missing, bindId: "scope.midi.zoomMenu")
         if not missing and not .roll.document.tempos.isEmpty()
         {
-            let roll    = .roll
-            let strings = texts()
+            let roll = .roll
             entries.add(roll.tempoRuler.visible ? strings.cmd_HideTempoMarks : strings.cmd_ShowTempoMarks,
                         .LineNumbers,
                         func|roll|() { roll.tempoRuler.toggle(roll) },

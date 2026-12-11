@@ -94,17 +94,21 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Done when: a gradient crossing a line of text darkens the letters it crosses rather than the
   whole run equally, or the entry is rewritten around a decision that says it may not.
 
-### std.gui.pdf.008 — Optional content is always drawn
+### std.gui.pdf.008 — Apply PDF layer visibility to rendering and copied text
 
-- Evidence: `BDC`, `BMC` and `EMC` fall through the content switch and `/OC` on an XObject is not
-  read, so every optional content group is painted whatever its default configuration says. A
-  drawing exported with construction layers off shows them on, and a multi-language artwork shows
-  every language at once. [PDF.js optional-content viewer](https://github.com/mozilla/pdf.js/blob/master/web/pdf_layer_viewer.js).
-- Next: read the default optional-content configuration and apply visibility to marked content and
-  `XObjects`.
-- Done when: the catalog's `/OCProperties` default configuration decides which groups are
-  visible, marked-content sections and XObjects belonging to a hidden group are skipped, and the
-  group list is exposed so a caller can override the configuration.
+- Evidence: rendering and text extraction skip the catalog's optional-content configuration.
+  On physical page 1 of Alexander Grahn's *The animate Package*, the catalog disables `OCPrint`
+  through `/D /OFF` and enables `OCView`, which contains the screen copy of the same text.
+  Scope duplicates the URL character by character and copies `Introduction 22`. Poppler extracts
+  the URL once and `Introduction 2`, while PDF.js keeps `OCPrint` out of the display raster.
+  The author's PDF has SHA-256 `1ce07ae728a6ea0f39f4691a1785e89cc082b4731361effa2d672df38b3de4bd`.
+  [Author's original PDF](https://raw.githubusercontent.com/agrahn/animate/0b553a67a44dedc0e8870599b57774461cdf74d3/animate.pdf)
+  · [PDF.js optional-content viewer](https://github.com/mozilla/pdf.js/blob/master/web/pdf_layer_viewer.js)
+- Next: read `/BaseState`, `/ON` and `/OFF` and apply the same resolved display visibility to
+  painting and extraction for marked content and `/OC` on XObjects. Then cover usage-specific
+  rules and membership dictionaries.
+- Done when: visible groups are consistent across display, copy and search, print follows its
+  authored visibility, and callers can inspect and override the group list.
 - Related: app.scope.pdf.006
 
 ### std.gui.pdf.010 — Apply PDF text clipping and extend outline rendering

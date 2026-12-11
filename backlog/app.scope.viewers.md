@@ -73,6 +73,8 @@ are separate product capabilities.
 - Evidence: `Viewer.LifecycleApi` lets a loading viewer report a phase and determinate or
   indeterminate progress to the host. PDF reports bytes copied into its private snapshot, followed
   by structure indexing and first-page rendering. A cancelled snapshot retires without an error.
+  Picture distinguishes the early RAW preview phase from full decoding. A preview from a retired
+  image request cannot publish into the replacement viewer.
 - Next: adopt progress for other long viewer operations and define shared cancellation actions,
   partial-publication rules and terminal statuses for parsing, analysis and rendering.
 - Done when: opening and analysis operations remain interruptible, replacement files retire old

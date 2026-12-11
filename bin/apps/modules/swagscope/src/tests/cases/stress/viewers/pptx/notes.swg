@@ -17,7 +17,7 @@ using Core, Viewers
     var theme = Pptx.SlideTheme.defaults()
     var error: Swag.Error
     discard catch Pptx.readSpeakerNotes(source, ref theme) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    Swag.require(error.value() is Errors.OverflowError)
 }
 
 // A single notes body cannot retain arbitrarily much speaker prose.
@@ -41,5 +41,5 @@ using Core, Viewers
     var theme = Pptx.SlideTheme.defaults()
     var error: Swag.Error
     discard catch Pptx.readSpeakerNotes(source, ref theme) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    Swag.require(error.value() is Errors.OverflowError)
 }

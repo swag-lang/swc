@@ -435,8 +435,19 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: the Windows Release compiler builds from `f837f59a14`. Its archived Pixel test
   workspace stops at an `s32` to `u32` conversion diagnostic in the PNG unit before running
   the original matrix fixture. The old compiler's matrix behavior remains unverified.
-- Next: narrow the historical fixture's dependencies enough to test the original caller.
-  Track the first differing coefficient if the original result recurs.
+- Evidence: a real Canon EOS 5D Mark III DNG from raw.pixls.us entry 2204 (CC0 1.0,
+  SHA-256 `1d77dcc6cdb839b10c1948f0b4471984ab48cf15e973fb77520584cee72b603e`) passes through
+  `Raw.loadPreview` and the normal dual-matrix calibration path, producing a 960×409 developed
+  image. With the current compiler, the historical nested loop and the explicit matrix builder
+  give the same result except for one float32 ULP in one mapped matrix coefficient; this changes
+  three output bytes by ±1. Independent float32 evaluation confirms that difference comes from
+  source grouping (`forward * (balance * scale)` versus `(forward * balance) * scale`). It does
+  not reproduce the historical 1.0 corruption. The existing synthetic test does not cover a
+  dual-matrix real DNG or assert this ULP difference, and the archived affected Release compiler
+  has not been tested with the real input.
+- Next: run the real fixture with the archived affected Release compiler and capture the first
+  differing coefficient if the 1.0 corruption recurs; otherwise establish the historical build
+  explanation and remove this entry.
 - Done when: a minimal compiler test reproduces and a backend fix passes, or the original
   failure has a source-level or historical explanation and this entry is removed.
 

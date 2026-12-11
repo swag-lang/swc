@@ -1,0 +1,292 @@
+#version 450
+
+// Direct light of the emissive triangles at the surface each pixel sees, by spatiotemporal
+// reservoir resampling (ReSTIR DI, Bitterli et al. 2020).
+//
+// The first dispatch (passTables.w == 0) casts the camera ray through the pixel center, stores
+// the surface it hits, streams `Candidates` light samples chosen by power through a reservoir
+// with the unshadowed contribution as target, keeps the chosen sample only if it is visible,
+// then merges the reservoir the previous frame left at the reprojected pixel, its count clamped
+// to twenty times the candidates. The second dispatch (passTables.w == 1) merges the reservoirs
+// of a few neighbors whose surface resembles the pixel's, then shades the chosen sample with a
+// shadow ray and writes the radiance the forward pass adds.
+//
+// Samples are points on lights and targets are in area measure, so reservoirs move between
+// pixels and frames without a Jacobian. Merges weight each reservoir by its count, which is
+// biased where neighbors see different lights; the visibility tests of the chosen samples keep
+// the bias to soft shadow edges, the trade-off the paper calls biased reuse.
+//
+// First dispatch: passTables holds the surfaces of this frame, those of the previous frame, and
+// the reservoirs the previous frame kept; passParams the width, the height, the frame index and
+// the reservoirs written. Second dispatch: passTables holds the surfaces of this frame, the
+// radiance written, and the reservoirs of the first dispatch; passParams ends with the reservoirs
+// the next frame reuses. The radiance holds, per pixel, the light reaching the eye from the
+// surface and the distance from the eye to it, which the forward pass compares with its own.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_BUFFER(RestirTexels) { vec4 texels[]; } PRISM_BUFFER_INSTANCE(restirBuffers);
+
+#define restirTexel(table, index) prismBuffer(restirBuffers, table).texels[index]
+
+const uint  Candidates   = 8u;
+const float HistoryLimit = 20.0;
+
+// The stored surface of a pixel: four texels.
+bool loadSurface(uint table, uint pixel, out TraceSurface s)
+{
+    vec4 t0 = restirTexel(table, pixel * 4u);
+    vec4 t1 = restirTexel(table, pixel * 4u + 1u);
+    vec4 t2 = restirTexel(table, pixel * 4u + 2u);
+    vec4 t3 = restirTexel(table, pixel * 4u + 3u);
+    s.position  = t0.xyz;
+    s.normal    = t1.xyz;
+    s.roughness = t1.w;
+    s.baseColor = t2.rgb;
+    s.metallic  = t2.w;
+    s.geometric = t3.xyz;
+    s.specular  = t3.w;
+    s.front     = true;
+    s.unlit     = false;
+    s.emission  = vec3(0.0);
+    s.light     = TraceNone;
+    s.material  = 0u;
+    return t0.w > 0.0;
+}
+
+void storeSurface(uint table, uint pixel, bool hit, TraceSurface s)
+{
+    restirTexel(table, pixel * 4u)      = vec4(s.position, hit ? 1.0 : 0.0);
+    restirTexel(table, pixel * 4u + 1u) = vec4(s.normal, s.roughness);
+    restirTexel(table, pixel * 4u + 2u) = vec4(s.baseColor, s.metallic);
+    restirTexel(table, pixel * 4u + 3u) = vec4(s.geometric, s.specular);
+}
+
+// A reservoir: the chosen light point, the sum of the weights, the count, and the weight W of
+// the chosen sample.
+struct Reservoir
+{
+    uint  light;
+    vec2  barycentrics;
+    float weightSum;
+    float count;
+    float target;      // Target of the chosen sample at the pixel.
+    float W;
+};
+
+Reservoir emptyReservoir()
+{
+    Reservoir r;
+    r.light = TraceNone;
+    r.barycentrics = vec2(0.0);
+    r.weightSum = 0.0;
+    r.count = 0.0;
+    r.target = 0.0;
+    r.W = 0.0;
+    return r;
+}
+
+Reservoir loadReservoir(uint table, uint pixel)
+{
+    vec4 t0 = restirTexel(table, pixel * 2u);
+    vec4 t1 = restirTexel(table, pixel * 2u + 1u);
+    Reservoir r;
+    r.light        = floatBitsToUint(t0.x);
+    r.barycentrics = t0.yz;
+    r.W            = t0.w;
+    r.count        = t1.x;
+    r.weightSum    = t1.y;
+    r.target       = t1.z;
+    return r;
+}
+
+void storeReservoir(uint table, uint pixel, Reservoir r)
+{
+    restirTexel(table, pixel * 2u)      = vec4(uintBitsToFloat(r.light), r.barycentrics, r.W);
+    restirTexel(table, pixel * 2u + 1u) = vec4(r.count, r.weightSum, r.target, 0.0);
+}
+
+bool updateReservoir(inout Reservoir r, uint light, vec2 barycentrics, float weight, float count, float target, inout TraceRandom random)
+{
+    r.weightSum += weight;
+    r.count     += count;
+    if (weight > 0.0 && traceNext(random) * r.weightSum < weight)
+    {
+        r.light        = light;
+        r.barycentrics = barycentrics;
+        r.target       = target;
+        return true;
+    }
+
+    return false;
+}
+
+void finishReservoir(inout Reservoir r)
+{
+    r.W = r.target > 0.0 && r.count > 0.0 ? r.weightSum / (r.count * r.target) : 0.0;
+}
+
+// The light point of a sample, and what it sends to surface `s` seen from `wo`, in area measure:
+// f cos Le cos' / d^2. Returns its luminance, the target of the reservoirs.
+float evaluateSample(TraceSurface s, vec3 wo, uint light, vec2 barycentrics, out vec3 contribution, out vec3 direction, out float distance)
+{
+    contribution = vec3(0.0);
+    direction    = vec3(0.0, 1.0, 0.0);
+    distance     = 0.0;
+    // A reservoir of a previous frame may name a light the list no longer holds.
+    if (light >= traceFrame.counts.x)
+        return 0.0;
+
+    vec3 w  = vec3(1.0 - barycentrics.x - barycentrics.y, barycentrics);
+    vec3 a  = traceEmissiveVertex(light, 0u);
+    vec3 b  = traceEmissiveVertex(light, 1u);
+    vec3 c  = traceEmissiveVertex(light, 2u);
+    vec3 p  = a * w.x + b * w.y + c * w.z;
+    vec3 n  = normalize(cross(b - a, c - a));
+    vec3 toLight = p - s.position;
+    distance  = length(toLight);
+    direction = toLight / max(distance, 1e-8);
+    float cosine = dot(n, -direction);
+    if ((floatBitsToUint(traceEmissive(light * 5u + 2u).w) & TraceMaterialDoubleSided) != 0u)
+        cosine = abs(cosine);
+    if (cosine <= 0.0)
+        return 0.0;
+
+    contribution = traceEvaluate(s, wo, direction) * traceEmissiveRadiance(light, w) * cosine / max(distance * distance, 1e-8);
+    return traceLuminance(contribution);
+}
+
+bool visible(TraceSurface s, vec3 direction, float distance)
+{
+    return !traceAny(traceOffset(s.position, s.geometric, direction), direction, distance * (1.0 - 1e-3));
+}
+
+// Reports whether a neighbor's surface is close enough to share its reservoir.
+bool similar(TraceSurface s, TraceSurface other, vec3 eye)
+{
+    float depth      = length(s.position - eye);
+    float otherDepth = length(other.position - eye);
+    return dot(s.normal, other.normal) > 0.9 && abs(depth - otherDepth) < 0.1 * depth;
+}
+
+void main()
+{
+    uvec2 pixel = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(pixel, passParams.xy)))
+        return;
+
+    uint index = pixel.y * passParams.x + pixel.x;
+    vec3 eye   = traceFrame.cameraPosition.xyz;
+    TraceRandom random = traceRandom(pixel, passParams.z, passTables.w);
+
+    if (passTables.w == 0u)
+    {
+        vec3 origin, direction;
+        traceCameraRay(vec2(pixel) + 0.5, origin, direction);
+        TraceHit hit = traceClosest(origin, direction, 1e30);
+        TraceSurface s;
+        bool covered = hit.instance != TraceNone;
+        if (covered)
+            s = traceSurface(hit, direction);
+        else
+            s.position = vec3(0.0);
+        covered = covered && !s.unlit;
+        storeSurface(passTables.x, index, covered, s);
+
+        Reservoir r = emptyReservoir();
+        if (covered && traceFrame.counts.x > 0u)
+        {
+            vec3 wo = -direction;
+            for (uint i = 0u; i < Candidates; i++)
+            {
+                uint light;
+                vec3 weights;
+                TraceLightSample candidate = traceSampleEmissive(s.position, random, light, weights);
+                vec3 contribution, toLight;
+                float distance;
+                float target = evaluateSample(s, wo, light, weights.yz, contribution, toLight, distance);
+                float sourcePdf = candidate.pdf > 0.0 ? traceAliasProbability(lightTables.y, light) / traceEmissive(light * 5u).w : 0.0;
+                updateReservoir(r, light, weights.yz, sourcePdf > 0.0 ? target / sourcePdf : 0.0, 1.0, target, random);
+            }
+
+            finishReservoir(r);
+
+            // Visibility reuse: a sample its pixel does not see is not passed on.
+            vec3 contribution, toLight;
+            float distance;
+            evaluateSample(s, wo, r.light, r.barycentrics, contribution, toLight, distance);
+            if (r.W > 0.0 && !visible(s, toLight, distance))
+                r.W = 0.0;
+
+            // Temporal reuse from the reprojected pixel.
+            vec4 clip = traceFrame.previousViewProjection * vec4(s.position, 1.0);
+            if (passParams.z > 0u && clip.w > 0.0)
+            {
+                vec2 previous = (clip.xy / clip.w * 0.5 + 0.5) * vec2(passParams.xy);
+                ivec2 at = ivec2(floor(previous));
+                if (all(greaterThanEqual(at, ivec2(0))) && all(lessThan(at, ivec2(passParams.xy))))
+                {
+                    uint prior = uint(at.y) * passParams.x + uint(at.x);
+                    TraceSurface last;
+                    if (loadSurface(passTables.y, prior, last) && similar(s, last, eye))
+                    {
+                        Reservoir old = loadReservoir(passTables.z, prior);
+                        old.count = min(old.count, HistoryLimit * float(Candidates));
+                        Reservoir merged = emptyReservoir();
+                        updateReservoir(merged, r.light, r.barycentrics, r.target * r.W * r.count, r.count, r.target, random);
+                        float target = evaluateSample(s, wo, old.light, old.barycentrics, contribution, toLight, distance);
+                        updateReservoir(merged, old.light, old.barycentrics, target * old.W * old.count, old.count, target, random);
+                        finishReservoir(merged);
+                        r = merged;
+                    }
+                }
+            }
+        }
+
+        storeReservoir(passParams.w, index, r);
+        return;
+    }
+
+    // Spatial reuse, then shading.
+    TraceSurface s;
+    vec4 shaded = vec4(0.0, 0.0, 0.0, -1.0);
+    if (loadSurface(passTables.x, index, s))
+    {
+        vec3 wo = normalize(eye - s.position);
+        Reservoir own = loadReservoir(passTables.z, index);
+        Reservoir r   = emptyReservoir();
+        vec3 contribution, toLight;
+        float distance;
+        updateReservoir(r, own.light, own.barycentrics, own.target * own.W * own.count, own.count, own.target, random);
+        for (uint i = 0u; i < 4u; i++)
+        {
+            float angle  = traceNext(random) * 2.0 * TracePi;
+            float radius = 2.0 + traceNext(random) * 14.0;
+            ivec2 at = ivec2(pixel) + ivec2(round(vec2(cos(angle), sin(angle)) * radius));
+            if (any(lessThan(at, ivec2(0))) || any(greaterThanEqual(at, ivec2(passParams.xy))))
+                continue;
+            uint other = uint(at.y) * passParams.x + uint(at.x);
+            TraceSurface neighbor;
+            if (!loadSurface(passTables.x, other, neighbor) || !similar(s, neighbor, eye))
+                continue;
+            Reservoir near = loadReservoir(passTables.z, other);
+            float target = evaluateSample(s, wo, near.light, near.barycentrics, contribution, toLight, distance);
+            updateReservoir(r, near.light, near.barycentrics, target * near.W * near.count, near.count, target, random);
+        }
+
+        finishReservoir(r);
+        storeReservoir(passParams.w, index, r);
+
+        shaded.w = length(s.position - eye);
+        evaluateSample(s, wo, r.light, r.barycentrics, contribution, toLight, distance);
+        if (r.W > 0.0 && visible(s, toLight, distance))
+            shaded.rgb = contribution * r.W;
+    }
+    else
+    {
+        storeReservoir(passParams.w, index, emptyReservoir());
+    }
+
+    if (any(isnan(shaded.rgb)) || any(isinf(shaded.rgb)))
+        shaded.rgb = vec3(0.0);
+    restirTexel(passTables.y, index) = shaded;
+}

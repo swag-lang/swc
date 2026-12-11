@@ -8,6 +8,7 @@ enum ToneMapper
     PbrNeutral     // Khronos PBR Neutral: base colors under neutral light show as authored, highlights roll off.
     Aces           // ACES filmic curve fitted by Stephen Hill, as the glTF Sample Viewer applies it.
     Clamp          // No curve: colors above one are clipped, for checking linear values.
+    Agx            // AgX of Troy Sobotka, default look: bright saturated colors fade to white as on film, hues hold.
 }
 
 // The exposure of a camera: the factor that scene radiance is multiplied by before tone mapping.
@@ -43,6 +44,71 @@ impl Exposure
     mtd const compensated(stops: f32)->Exposure => {.scale * Math.exp2(stops)}
 }
 
+// The glow that bright light spreads around itself in a camera, which lets emissive surfaces and
+// highlights brighter than the display read as light.
+//
+// The frame is blurred by a chain of halvings and widening upsamples (Jimenez 2014, the bloom of
+// Call of Duty: Advanced Warfare), every level of which keeps the average of its source, and the
+// result replaces `intensity` of the frame: energy moves from bright pixels to their surroundings
+// and none is added. Off by default, as in the reference glTF renderers.
+struct BloomSettings
+{
+    public
+    {
+        intensity: f32          // Share of the frame replaced by its blur, from 0 (off) to 1; about 0.04 looks like a clean lens.
+        levels:    u32 = 6      // Levels of the blur chain from half resolution down; each one doubles the glow's reach.
+    }
+}
+
+// Exposure metered from the frame itself, as the eye or a camera adapts to the light of a scene.
+//
+// A histogram of the luminance of the frame, from 2^-16 to 2^16 times the exposed value, is
+// averaged in log space between two percentiles, which ignores the darkest and brightest parts;
+// the average is mapped to the exposure that [[Prism.Exposure.fromEv100]] gives for its EV100,
+// clamped and compensated, then approached at `adaptationSpeed`. The manual
+// [[Prism.RenderSettings.exposure]] still scales radiance before it is stored, so it should stay
+// within a few stops of the result. Off by default: frames of a still scene do not depend on the
+// frames before them.
+struct AutoExposure
+{
+    public
+    {
+        enabled:         bool                // Whether the frame's exposure is metered instead of `RenderSettings.exposure`.
+        minEv100:        f32 = -4            // Darkest exposure value: scenes darker than it render darker.
+        maxEv100:        f32 = 16            // Brightest exposure value: scenes brighter than it render brighter.
+        compensation:    f32                 // Stops added to the metered exposure; positive brightens.
+        lowPercentile:   f32 = 0.1           // Share of the darkest pixels left out of the average.
+        highPercentile:  f32 = 0.9           // Share of pixels, from the darkest, beyond which the brightest are left out.
+        adaptationSpeed: f32 = 2             // Rate at which the exposure follows a change, per second; zero adapts at once.
+    }
+}
+
+// How a [[Prism.Renderer]] computes the light of a frame.
+enum RenderMode
+{
+    Raster          // Rasterized passes at interactive rates: the default.
+    PathTraced      // A progressive path tracer, the reference the raster lighting is judged against.
+}
+
+// The path tracer of [[Prism.RenderMode.PathTraced]].
+//
+// Each frame adds `samplesPerFrame` paths per pixel to an average kept while the camera, the
+// world, its lights and environment and these settings stay the same, and restarts it when one
+// changes, so a still view converges to the light transport of the scene: indirect light of any
+// number of bounces, soft shadows of emissive surfaces and of the environment, glossy
+// reflections. It traces the metallic-roughness core of the materials (base color, metallic and
+// roughness, normal and emissive maps, alpha cutoff, unlit, the specular factor); other
+// extensions render as that core. Devices without compute render the raster frame instead.
+struct PathTracing
+{
+    public
+    {
+        bounces:         u32 = 8     // Surfaces a path may bounce off after the first; paths also end by Russian roulette.
+        samplesPerFrame: u32 = 1     // Paths per pixel added each frame.
+        maxSamples:      u32         // Paths per pixel after which the image stops changing; zero for no limit.
+    }
+}
+
 // What a frame shows where no surface is drawn.
 enum BackgroundMode
 {
@@ -69,5 +135,10 @@ struct RenderSettings
         headlight:            f32                         // Irradiance of the headlight on a surface facing it; zero for none.
         shadows:              ShadowSettings              // Shadows of the scene's punctual lights.
         globalIllumination:   GlobalIlluminationSettings  // Diffuse indirect light from ray-traced probe volumes.
+        bloom:                BloomSettings               // Glow around light brighter than the display.
+        autoExposure:         AutoExposure                // Exposure metered from the frame, instead of `exposure`.
+        mode:                 RenderMode = .Raster        // Rasterized frames, or the path traced reference; set before uploading the scene.
+        pathTracing:          PathTracing                 // Paths of the path traced mode.
+        emissiveLights:       bool                        // Whether emissive surfaces light the opaque surfaces of the raster frame, through shadow rays; set before uploading the scene.
     }
 }

@@ -25,8 +25,7 @@ func giQuad(center, u, v: Vector3, material: u32)->Primitive
     return result
 }
 
-// A white rough dielectric floor of 20 meters at height zero, blended so that rays do not see it
-// and probes keep what a test writes into them.
+// A white rough dielectric floor of 20 meters at height zero, blended.
 func blendedFloor()->Scene
 {
     var result: #returntype
@@ -154,8 +153,9 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
 }
 
 // Active probes of uniform irradiance E light a white Lambertian floor with E over pi; inactive
-// ones give no light, and the floor falls back to the environment, black here. The floor is
-// blended, so nothing is traced and the probes keep what the test wrote.
+// ones give no light, and the floor falls back to the environment, black here. The volume is
+// turned on after the upload, so the scene has no traced form, nothing is traced, and the probes
+// keep what the test wrote.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -169,7 +169,9 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
 
     let scene    = blendedFloor()
     var renderer = expect giRenderer(gpu, [8, 12, 8], 1)
+    renderer.settings.globalIllumination.enabled = false
     expect renderer.upload(scene)
+    renderer.settings.globalIllumination.enabled = true
     var world: RenderWorld
     world.extract(scene)
 

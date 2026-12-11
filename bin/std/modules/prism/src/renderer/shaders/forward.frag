@@ -21,11 +21,37 @@ VARYING(7) in vec4 vertexColor;
 
 layout(location = 0) out vec4 fragment;
 
+#if defined(PASS_OPAQUE)
+PRISM_BUFFER(EmissiveRadiance) { vec4 texels[]; } PRISM_BUFFER_INSTANCE(emissiveRadiances);
+
+// Returns the light of the emissive triangles the emissive lighting pass found at this pixel,
+// when the surface it traced is the one shaded at `position`: the pass traces pixel centers,
+// so a covered sample of an edge pixel may see another surface.
+vec3 emissiveLight(vec3 position)
+{
+    if (emissiveLighting.x == 0u)
+        return vec3(0.0);
+
+    uvec2 pixel    = uvec2(gl_FragCoord.xy);
+    vec4  texel    = prismBuffer(emissiveRadiances, emissiveLighting.x).texels[pixel.y * emissiveLighting.y + pixel.x];
+    float distance = length(position - cameraPosition.xyz);
+    return abs(texel.w - distance) <= 0.02 * distance ? texel.rgb : vec3(0.0);
+}
+#endif
+
 Surface interpolatedSurface()
 {
     Surface s;
     s.position     = worldPosition;
     s.normal       = worldNormal;
+#ifdef FLAT_NORMALS
+    // A primitive without normals is shaded flat, as glTF requires: the normal of the triangle,
+    // on the side of its front face, which faces the camera when the front face is seen.
+    vec3 face = normalize(cross(dFdx(worldPosition), dFdy(worldPosition)));
+    if ((dot(face, cameraPosition.xyz - worldPosition) < 0.0) == gl_FrontFacing)
+        face = -face;
+    s.normal = face;
+#endif
     s.tangent      = worldTangent;
     s.texCoords[0] = texCoord0;
     s.texCoords[1] = texCoord0;
@@ -75,6 +101,9 @@ void main()
     // Premultiplied, so that the scene color keeps coverage in alpha.
     fragment = vec4(shaded.rgb * exposure.x * shaded.a, shaded.a);
 #else
+#if defined(PASS_OPAQUE)
+    shaded.rgb += emissiveLight(s.position);
+#endif
     fragment = vec4(shaded.rgb * exposure.x, 1.0);
 #endif
 #endif

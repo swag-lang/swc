@@ -2,144 +2,51 @@
 
 using Core, Core.Math
 
-// What the ray tracing scene keeps of one primitive the renderer uploaded.
-struct RayPrimitive
+// One instance of the top level, as [[RayTracingScene.prepareFrame]] lists it from the instance
+// records of a [[RayScene]].
+struct RayPlacement
 {
-    traced:       bool                            // Whether rays see it: transparent materials let them through.
-    opaque:       bool                            // Whether its hits are final without reading its alpha.
-    material:     u32                             // Record in the material table.
-    vertices:     Descriptor                      // Its vertex buffer in the buffer table.
-    indices:      Descriptor                      // Its index buffer in the buffer table.
-    vertexBuffer: BufferHandle                    // The renderer's buffers the bottom level is built from.
-    indexBuffer:  BufferHandle
-    bottom:       AccelerationStructureHandle     // Its bottom level, once traced.
+    transform: [12] f32     // Rows of the object to world transform, three by four.
+    primitive: u32          // Primitive of the scene, whose bottom level the instance places.
 }
 
-// One instance of the top level: a traced primitive placed by an instance of the render world.
-struct RayInstance
-{
-    transform: Matrix4x4     // Object to world, for row vectors.
-    primitive: u32           // Index of the primitive in the renderer.
-    mirrored:  bool          // Whether the transform mirrors the primitive, which flips its facing.
-}
-
-// The record of one instance of the top level that hit shading reads, two texels: see the top
-// of `lighting/shaders/raytracing.glsl`. The custom index of the instance names it.
-struct RayInstanceRecord
-{
-    vertices: u32         // Index of the vertex buffer in the buffer table.
-    indices:  u32         // Index of the index buffer in the buffer table.
-    material: u32         // Record in the material table.
-    flags:    u32
-    unused:   [4] u32
-}
-
-#assert(#sizeof(RayInstanceRecord) == 32)
-
-// The simplified material hit shading reads, four texels: see `lighting/shaders/raytracing.glsl`.
-struct RayMaterialRecord
-{
-    baseColor:        Vector4     // Linear base color and opacity.
-    emissive:         Vector3     // Emitted radiance, the strength applied.
-    alphaCutoff:      f32
-    metallic:         f32
-    roughness:        f32
-    emissiveSampler:  u32         // Index in the sampler table.
-    unused:           u32
-    baseColorTexture: u32         // Index in the texture table, zero for none.
-    baseColorSampler: u32
-    emissiveTexture:  u32
-    flags:            u32         // RayMaterialRecord.Masked and its siblings.
-}
-
-#assert(#sizeof(RayMaterialRecord) == 64)
-
-impl RayMaterialRecord
-{
-    const Masked      = 1_u32     // Its alpha decides whether a ray passes.
-    const Blend       = 2_u32     // Rays pass through it.
-    const DoubleSided = 4_u32     // Both faces are front faces.
-    const Unlit       = 8_u32     // It shows its base color whatever the light.
-
-    // Returns the record of `material`, whose base color and emissive maps are the given table
-    // entries, zero for none. Only the first texture coordinates are read, without transform.
-    func from(material: Material, baseColorTexture, baseColorSampler, emissiveTexture, emissiveSampler: u32)->RayMaterialRecord
-    {
-        var result: #returntype
-        with material
-        {
-            result.baseColor   = .baseColor
-            result.emissive    = .emissive * .emissiveStrength
-            result.alphaCutoff = .alphaMode == .Mask ? .alphaCutoff : 0
-            result.metallic    = .metallic
-            result.roughness   = .roughness
-            result.flags       = (.alphaMode == .Mask ? Masked : 0) |
-                                 (.alphaMode == .Blend ? Blend : 0) |
-                                 (.doubleSided ? DoubleSided : 0) |
-                                 (.unlit ? Unlit : 0)
-        }
-
-        result.baseColorTexture = baseColorTexture
-        result.baseColorSampler = baseColorSampler
-        result.emissiveTexture  = emissiveTexture
-        result.emissiveSampler  = emissiveSampler
-        return result
-    }
-}
-
-// The scene that rays are traced against: a bottom level acceleration structure per primitive
-// the renderer uploaded, and a top level built each frame from the instances of a render world,
-// with the tables hit shading reads.
+// The acceleration structures of a [[RayScene]], on a device with ray queries: with them the
+// scene is the one traced scene of the renderer, which the path tracer, the emissive lighting and
+// the probe volume all trace through `shaders/raytrace.glsl`.
 //
-// The renderer lists the record of each material at upload, then, the first time a frame traces,
-// adds each primitive with [[RayTracingScene.addPrimitive]], gives the materials their maps with
-// [[RayTracingScene.setMaterialMaps]] and calls [[RayTracingScene.uploadMaterials]]. Each frame,
-// [[RayTracingScene.prepareFrame]] gathers the instances of the world and writes the instance
-// buffer and the records, and [[RayTracingScene.declare]] adds the passes that build the bottom
-// levels not built yet and the top level to the frame graph. The top level is rebuilt each frame,
-// for fast builds: instances come and go, and a refit would not follow them.
+// The bottom levels are built once per upload, one per primitive of the scene, from a copy of its
+// vertex positions and of its triangle records in record order: the primitive index of a hit,
+// added to the first record of its primitive, is the record the software walk would find. A
+// masked primitive is not opaque, so that its candidates are tested against their alpha. The top
+// level holds one instance per instance record of the frame, in the order of the records, with
+// the record as its custom index. It is rebuilt, for fast builds, whenever the scene prepares a
+// frame, since instances come and go. [[RayScene.useStructures]] then names it in the frame
+// constants, and `traceClosest` and `traceAny` trace it instead of walking the hierarchies.
 //
-// Its bookkeeping is plain data: [[RayTracingScene.gather]] lists the instances of the top level
-// and their records from a world, in slot order, one per traced primitive of each live instance.
-// A primitive of a transparent material is not traced, so indirect light passes through glass; a
-// masked one is traced without the opaque flag, so rays read its alpha. Deformed instances are
-// traced in their rest pose. Passes that trace rays (probe updates, path tracing) read the top
-// level and the tables through descriptors.
+// Facing is not read from the structures: `traceSurface` finds it from the triangle, so a
+// mirrored instance needs no flag. Skinned and morphed instances are traced in their rest pose,
+// as the hierarchies trace them.
 #[Swag.NoCopy]
 struct RayTracingScene
 {
-    primitives: Array!{RayPrimitive}           // One per primitive of the renderer.
-    materials:  Array!{RayMaterialRecord}      // One per material of the renderer.
-    instances:  Array!{RayInstance}            // Instances of the top level of the frame.
-    records:    Array!{RayInstanceRecord}      // Record of each instance, indexed like `instances`.
-
-    // Device part.
-    textures:       Array!{RayTextureEntry}         // Table entries of the textures and samplers materials read.
-    pending:        Array!{u32}                     // Primitives whose bottom level the next frame builds.
-    materialBuffer: BufferHandle                    // The material table.
-    materialEntry:  Descriptor
-    recordBuffer:   BufferHandle                    // The instance records of the frame.
-    recordEntry:    Descriptor
-    instanceBuffer: BufferHandle                    // The AccelerationInstance of each instance of the frame.
+    positions:      BufferHandle                           // Positions of every vertex of the scene, three floats each.
+    indices:        BufferHandle                           // Three vertex indices per triangle record, in record order.
+    bottoms:        Array!{AccelerationStructureHandle}    // One per primitive, invalid for a primitive without triangles.
+    pending:        bool                                   // Whether the bottom levels still need their build.
+    placements:     Array!{RayPlacement}                   // Instances of the top level of the frame.
+    instanceBuffer: BufferHandle                           // An AccelerationInstance per placement.
     top:            AccelerationStructureHandle
-    topEntry:       Descriptor
-    capacity:       u32                             // Instances the top level and its buffers hold.
+    topEntry:       Descriptor                             // The top level in the acceleration structure table.
+    capacity:       u32                                    // Instances the top level and its buffer hold.
+    rebuild:        bool                                   // Whether the next frame builds the top level.
     bottomsPass:    RayTracingScenePass
     topPass:        RayTracingScenePass
 }
 
-// A texture or a sampler of the renderer and its entry in the table.
-struct RayTextureEntry
-{
-    texture: TextureHandle
-    sampler: SamplerHandle
-    entry:   Descriptor
-}
-
-// Records the builds of a [[RayTracingScene]]: the pending bottom levels, or the top level.
+// Records the builds of a [[RayTracingScene]]: its bottom levels, or its top level.
 struct RayTracingScenePass
 {
-    scene:   maybe *RayTracingScene
+    scene:   maybe *RayTracingScene     // Set by RayTracingScene.declare.
     bottoms: bool
 }
 
@@ -150,172 +57,137 @@ impl IRenderPass for RayTracingScenePass
         let scene = unwrap .scene
         if .bottoms
         {
-            for primitive in scene.pending
+            for bottom in scene.bottoms where bottom.isValid()
             {
-                commands.buildAccelerationStructure(scene.primitives[primitive].bottom)
+                commands.buildAccelerationStructure(bottom)
             }
         }
         else
         {
-            commands.buildAccelerationStructure(scene.top, cast(u32, scene.instances.count))
+            commands.buildAccelerationStructure(scene.top, cast(u32, scene.placements.count))
         }
     }
 }
 
 impl RayTracingScene
 {
-    // Lists the instances of the top level of `world`, with their records.
-    //
-    // Instances placing a mesh whose primitives the scene does not know are skipped.
-    mtd gather(world: *const RenderWorld)
+    // Reports whether `device` traces acceleration structures with ray queries.
+    func isSupported(device: IDevice)->bool => device.features().rayQuery
+
+    mtd opDrop()
     {
-        .instances.clear()
-        .records.clear()
-        for slot in world.slotCount()
+        Swag.assert(not .positions.isValid() and not .top.isValid(), "release the ray tracing scene before dropping it")
+    }
+
+    // Reports whether the bottom levels exist.
+    mtd const isBuilt()->bool => .positions.isValid()
+
+    // Returns the table entry of the top level of the frame, zero when the frame places nothing.
+    mtd const frameTop()->u32 => .placements.count and .topEntry.isValid() ? .topEntry.index : 0
+
+    // Destroys every structure and buffer.
+    mtd release(device: IDevice)
+    {
+        for bottom in .bottoms where bottom.isValid()
         {
-            let mesh = world.meshes[slot]
-            if mesh == NoMesh or mesh + 1 >= world.meshFirst.count
+            device.destroyAccelerationStructure(bottom)
+        }
+
+        .bottoms.clear()
+        .releaseTop(device)
+        device.destroyBuffer(.positions)
+        device.destroyBuffer(.indices)
+        .positions = {}
+        .indices   = {}
+        .pending   = false
+        .placements.clear()
+    }
+
+    // Creates the bottom levels of the primitives of `scene`, which the next frame builds.
+    mtd build(device: IDevice, scene: *const RayScene) fail
+    {
+        .release(device)
+        defer #fail .release(device)
+
+        var positions: Array!{f32}
+        positions.reserve(scene.vertices.count * 3)
+        for vertex in scene.vertices
+        {
+            positions.add([vertex.position.x, vertex.position.y, vertex.position.z])
+        }
+
+        var indices: Array!{u32}
+        indices.reserve(scene.triangles.count * 3)
+        for triangle in scene.triangles
+        {
+            indices.add([triangle.a, triangle.b, triangle.c])
+        }
+
+        let positionBytes = Swag.makeSlice(cast([*] const u8, positions.toSlice().buffer), positions.count * #sizeof(f32))
+        let indexBytes    = Swag.makeSlice(cast([*] const u8, indices.toSlice().buffer), indices.count * #sizeof(u32))
+        .positions = try device.createBuffer(BufferDesc{size: positionBytes.count, usage: .AccelerationInput}, positionBytes)
+        .indices   = try device.createBuffer(BufferDesc{size: indexBytes.count, usage: .AccelerationInput}, indexBytes)
+
+        for primitive in scene.primitives
+        {
+            if not primitive.triangleCount
             {
+                .bottoms.add({})
                 continue
             }
 
-            for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1]
-            {
-                if primitive >= .primitives.count or not .primitives[primitive].traced
-                {
-                    continue
-                }
-
-                let traced = ref .primitives[primitive]
-                .instances.add(RayInstance{world.transforms[slot], primitive, world.mirrored[slot]})
-                .records.add(RayInstanceRecord{vertices: traced.vertices.index, indices: traced.indices.index, material: traced.material})
-            }
+            let masked = primitive.material < scene.materials.count and (scene.materials[primitive.material].flags & RayScene.MaskedFlag) != 0
+            let geometries: [1] AccelerationGeometry = [{vertexBuffer: .positions,
+                                                         vertexCount: cast(u32, scene.vertices.count),
+                                                         indexBuffer: .indices,
+                                                         indexOffset: cast(u64, primitive.firstTriangle) * 12,
+                                                         indexCount: primitive.triangleCount * 3,
+                                                         opaque: not masked}]
+            .bottoms.add(try device.createAccelerationStructure({level: .Bottom, geometries: geometries}))
         }
+
+        .pending = true
     }
 
-    // Returns the bytes of the instance records of the frame.
-    mtd const recordBytes()->[..] const u8
+    // Lists the instances of the top level from the instance records of `scene`, prepared for the
+    // frame, and writes them to the device, growing the top level when it is too small. The frame
+    // then builds the top level.
+    mtd prepareFrame(device: IDevice, scene: *const RayScene) fail
     {
-        return Swag.makeSlice(cast([*] const u8, .records.toSlice().buffer), .records.count * #sizeof(RayInstanceRecord))
-    }
+        Swag.assert(.isBuilt(), "build the ray tracing scene before preparing a frame")
+        .placements.clear()
+        .rebuild = false
 
-    // Returns the bytes of the material table.
-    mtd const materialBytes()->[..] const u8
-    {
-        return Swag.makeSlice(cast([*] const u8, .materials.toSlice().buffer), .materials.count * #sizeof(RayMaterialRecord))
-    }
-
-    // Device part ---------------------------------------------------------------------------------
-
-    // Destroys every device object and forgets the primitives; the material records stay, without
-    // their maps.
-    mtd release(device: IDevice)
-    {
-        for ref primitive in .primitives
+        // A primitive without triangles is placed by an instance that hits nothing: a mask of
+        // zero, over the bottom level of any other primitive.
+        var anyBottom: AccelerationStructureHandle
+        for bottom in .bottoms where bottom.isValid()
         {
-            if primitive.vertices.isValid()
-            {
-                device.destroyDescriptor(primitive.vertices)
-            }
-
-            if primitive.indices.isValid()
-            {
-                device.destroyDescriptor(primitive.indices)
-            }
-
-            if primitive.bottom.isValid()
-            {
-                device.destroyAccelerationStructure(primitive.bottom)
-            }
+            anyBottom = bottom
+            break
         }
 
-        for entry in .textures
-        {
-            device.destroyDescriptor(entry.entry)
-        }
-
-        .releaseTop(device)
-        if .materialEntry.isValid()
-        {
-            device.destroyDescriptor(.materialEntry)
-        }
-
-        device.destroyBuffer(.materialBuffer)
-        .materialBuffer = {}
-        .materialEntry  = {}
-        for ref record in .materials
-        {
-            record.baseColorTexture = 0
-            record.baseColorSampler = 0
-            record.emissiveTexture  = 0
-            record.emissiveSampler  = 0
-        }
-
-        .primitives.clear()
-        .instances.clear()
-        .records.clear()
-        .textures.clear()
-        .pending.clear()
-    }
-
-    // Reports whether the scene holds the primitives of the renderer and the material table.
-    mtd const isReady()->bool => .materialBuffer.isValid()
-
-    // Adds the next primitive of the renderer: `indexCount` indices of `indices` into
-    // `vertexCount` vertices of `vertices`, forward pass vertices, both buffers created with the
-    // usages `Storage` and `AccelerationInput`. An untraced primitive gets no bottom level.
-    mtd addPrimitive(device: IDevice, vertices: BufferHandle, vertexCount: u32, indices: BufferHandle, indexCount: u32, material: u32, traced, opaque: bool) fail
-    {
-        .primitives.add(RayPrimitive{traced: traced and indexCount >= 3, opaque: opaque, material: material, vertexBuffer: vertices, indexBuffer: indices})
-        let primitive = .primitives.backPtr()
-        if not primitive.traced
+        if not scene.instances.count or not anyBottom.isValid()
         {
             return
         }
 
-        primitive.vertices = try device.createBufferDescriptor(vertices, 0, 0)
-        primitive.indices  = try device.createBufferDescriptor(indices, 0, 0)
-        let geometries: [1] AccelerationGeometry = [{vertexBuffer: vertices,
-                                                     vertexStride: cast(u32, #sizeof(Vertex)),
-                                                     vertexCount: vertexCount,
-                                                     indexBuffer: indices,
-                                                     indexCount: indexCount - indexCount % 3,
-                                                     opaque: opaque}]
-        primitive.bottom = try device.createAccelerationStructure({level: .Bottom, geometries: geometries})
-        .pending.add(cast(u32, .primitives.count - 1))
-    }
-
-    // Gives material `index` its base color and emissive maps: the given textures and samplers,
-    // invalid for none.
-    mtd setMaterialMaps(device: IDevice, index: u32, baseColor: TextureHandle, baseColorSampler: SamplerHandle, emissive: TextureHandle, emissiveSampler: SamplerHandle) fail
-    {
-        let record = ref .materials[index]
-        record.baseColorTexture = try .textureEntry(device, baseColor)
-        record.emissiveTexture  = try .textureEntry(device, emissive)
-        record.baseColorSampler = record.baseColorTexture ? try .samplerEntry(device, baseColorSampler) : 0
-        record.emissiveSampler  = record.emissiveTexture ? try .samplerEntry(device, emissiveSampler) : 0
-    }
-
-    // Copies the material table to the device, once every material is added.
-    mtd uploadMaterials(device: IDevice) fail
-    {
-        let bytes = .materialBytes()
-        .materialBuffer = try device.createBuffer(BufferDesc{size: Math.max(bytes.count, #sizeof(RayMaterialRecord)), usage: .Storage}, bytes)
-        .materialEntry  = try device.createBufferDescriptor(.materialBuffer, 0, 0)
-    }
-
-    // Gathers the instances of `world`, and writes their records and the instances of the top
-    // level to the device, growing the top level when it is too small. Returns whether the frame
-    // has anything to trace.
-    mtd prepareFrame(device: IDevice, world: *const RenderWorld)->bool fail
-    {
-        .gather(world)
-        if not .instances.count
+        for instance in scene.ordered
         {
-            return false
+            var placement = RayPlacement{primitive: instance.primitive}
+            for row in 3
+            {
+                let r = instance.toWorld[row]
+                placement.transform[row * 4]     = r.x
+                placement.transform[row * 4 + 1] = r.y
+                placement.transform[row * 4 + 2] = r.z
+                placement.transform[row * 4 + 3] = r.w
+            }
+
+            .placements.add(placement)
         }
 
-        let count = cast(u32, .instances.count)
+        let count = cast(u32, .placements.count)
         if count > .capacity
         {
             .releaseTop(device)
@@ -326,47 +198,55 @@ impl RayTracingScene
             }
 
             .instanceBuffer = try device.createBuffer(BufferDesc{size: cast(u64, capacity) * #sizeof(AccelerationInstance), usage: .AccelerationInput}, [])
-            .recordBuffer   = try device.createBuffer(BufferDesc{size: cast(u64, capacity) * #sizeof(RayInstanceRecord), usage: .Storage}, [])
-            .recordEntry    = try device.createBufferDescriptor(.recordBuffer, 0, 0)
             .top            = try device.createAccelerationStructure({level: .Top, instanceBuffer: .instanceBuffer, maxInstances: capacity, preferFastBuild: true})
             .topEntry       = try device.createAccelerationStructureDescriptor(.top)
             .capacity       = capacity
         }
 
         var placed: Array!{AccelerationInstance}
-        placed.reserve(.instances.count)
-        for instance, index in .instances
+        placed.reserve(.placements.count)
+        for placement, index in .placements
         {
-            let bottom = device.accelerationStructureAddress(.primitives[instance.primitive].bottom)
-            let flags  = instance.mirrored ? AccelerationInstanceFlags.FlipFacing : .None
-            placed.add(AccelerationInstance.from(instance.transform, bottom, cast(u32, index), 0xFF, flags))
+            let bottom = .bottoms[placement.primitive]
+            let mask   = bottom.isValid() ? 0xFF_u32 : 0
+            var instance: AccelerationInstance
+            instance.transform       = placement.transform
+            instance.customIndexMask = cast(u32, index) | (mask << 24)
+            instance.structure       = device.accelerationStructureAddress(bottom.isValid() ? bottom : anyBottom)
+            placed.add(instance)
         }
 
         try device.writeBuffer(.instanceBuffer, 0, Swag.makeSlice(cast([*] const u8, placed.toSlice().buffer), placed.count * #sizeof(AccelerationInstance)))
-        try device.writeBuffer(.recordBuffer, 0, .recordBytes())
-        return true
+        .rebuild = true
     }
 
-    // Adds to `graph` the passes that build the bottom levels not built yet, then the top level
-    // of the frame, after [[RayTracingScene.prepareFrame]] found instances. Returns the top level,
-    // which passes that trace rays read, and adds the recorders to `recorders`.
+    // Adds to `graph` the passes that build the bottom levels not built yet and, when a frame was
+    // prepared since the last build, the top level, and their recorders to `recorders`. Returns
+    // the top level when the graph builds it, for the passes that trace it, invalid otherwise.
     mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass})->GraphResource
     {
         var bottoms: Array!{GraphResource}
-        if .pending.count
+        if .pending
         {
-            let pass = graph.addPass("ray scene bottoms", .Compute)
-            for primitive in .pending
+            let pass      = graph.addPass("ray scene bottoms", .Compute)
+            let positions = graph.importBuffer("ray positions", .positions)
+            let indices   = graph.importBuffer("ray indices", .indices)
+            graph.use(pass, positions, .AccelerationInput)
+            graph.use(pass, indices, .AccelerationInput)
+            for bottom in .bottoms where bottom.isValid()
             {
-                let traced = .primitives[primitive]
-                bottoms.add(graph.importAccelerationStructure("bottom level", traced.bottom))
-                graph.use(pass, graph.importBuffer("ray vertices", traced.vertexBuffer), .AccelerationInput)
-                graph.use(pass, graph.importBuffer("ray indices", traced.indexBuffer), .AccelerationInput)
+                bottoms.add(graph.importAccelerationStructure("bottom level", bottom))
                 graph.write(pass, bottoms[bottoms.count - 1])
             }
 
             .bottomsPass = RayTracingScenePass{scene: me, bottoms: true}
             recorders.add(ref .bottomsPass)
+            .pending = false
+        }
+
+        if not .rebuild
+        {
+            return {}
         }
 
         let top       = graph.importAccelerationStructure("top level", .top)
@@ -381,26 +261,16 @@ impl RayTracingScene
         graph.write(pass, top)
         .topPass = RayTracingScenePass{scene: me, bottoms: false}
         recorders.add(ref .topPass)
+        .rebuild = false
         return top
     }
 
-    // Forgets the bottom levels the last frame built, once its graph has run.
-    mtd endFrame()
-    {
-        .pending.clear()
-    }
-
-    // Destroys the top level and the buffers of the instances.
+    // Destroys the top level and the buffer of its instances.
     mtd releaseTop(device: IDevice)
     {
         if .topEntry.isValid()
         {
             device.destroyDescriptor(.topEntry)
-        }
-
-        if .recordEntry.isValid()
-        {
-            device.destroyDescriptor(.recordEntry)
         }
 
         if .top.isValid()
@@ -409,41 +279,10 @@ impl RayTracingScene
         }
 
         device.destroyBuffer(.instanceBuffer)
-        device.destroyBuffer(.recordBuffer)
         .top            = {}
         .topEntry       = {}
         .instanceBuffer = {}
-        .recordBuffer   = {}
-        .recordEntry    = {}
         .capacity       = 0
-    }
-
-    // Returns the table entry of `texture`, created once, zero for an invalid texture.
-    mtd textureEntry(device: IDevice, texture: TextureHandle)->u32 fail
-    {
-        if not texture.isValid()
-        {
-            return 0
-        }
-
-        for entry in .textures where entry.texture.id == texture.id
-        {
-            return entry.entry.index
-        }
-
-        .textures.add(RayTextureEntry{texture: texture, entry: try device.createTextureDescriptor(texture)})
-        return .textures.backPtr().entry.index
-    }
-
-    // Returns the table entry of `sampler`, created once.
-    mtd samplerEntry(device: IDevice, sampler: SamplerHandle)->u32 fail
-    {
-        for entry in .textures where entry.sampler.id == sampler.id and not entry.texture.isValid()
-        {
-            return entry.entry.index
-        }
-
-        .textures.add(RayTextureEntry{sampler: sampler, entry: try device.createSamplerDescriptor(sampler)})
-        return .textures.backPtr().entry.index
+        .rebuild        = false
     }
 }

@@ -6,28 +6,32 @@
 
 layout(local_size_x = 32, local_size_y = 1) in;
 
-// Returns the scene of the volume constants.
-RtScene probeScene()
+// Returns the radiance a surface sends back along a ray from the irradiance `irradiance` arriving
+// at it, besides its emission: the material is reduced to a diffuse surface of its base color,
+// metals included, darkened as they get smoother, which is what a diffuse bounce sees.
+vec3 probeOutgoing(TraceSurface s, vec3 irradiance)
 {
-    uvec4 refs     = probeVolumeTexel(16u);
-    uvec4 lighting = probeVolumeTexel(17u);
-    vec4  params   = uintBitsToFloat(probeVolumeTexel(18u));
-    RtScene scene;
-    scene.structure            = refs.x;
-    scene.instances            = refs.y;
-    scene.materials            = refs.z;
-    scene.lights               = refs.w;
-    scene.lightCount           = lighting.x;
-    scene.environment          = lighting.y;
-    scene.environmentSampler   = lighting.z;
-    scene.environmentIntensity = params.x;
-    scene.environmentLod       = params.y;
-    scene.textureLod           = params.z;
-    scene.environmentDiffuseLod = params.w;
-    scene.environmentRotation  = transpose(mat3(uintBitsToFloat(probeVolumeTexel(19u).xyz),
-                                                uintBitsToFloat(probeVolumeTexel(20u).xyz),
-                                                uintBitsToFloat(probeVolumeTexel(21u).xyz)));
-    return scene;
+    vec3 albedo = s.baseColor * mix(1.0, s.roughness, s.metallic);
+    return albedo * irradiance / TracePi;
+}
+
+// Returns the irradiance the punctual lights of the traced scene give a surface, each light's
+// shadow traced.
+vec3 probeDirectIrradiance(TraceSurface s)
+{
+    vec3 result = vec3(0.0);
+    for (uint i = 0u; i < traceFrame.counts.y; i++)
+    {
+        TraceLightSample light = tracePunctual(i, s.position);
+        float cosine = dot(s.normal, light.direction);
+        if (cosine <= 0.0 || all(equal(light.radiance, vec3(0.0))))
+            continue;
+        if (traceAny(traceOffset(s.position, s.geometric, light.direction), light.direction, light.distance * (1.0 - 1e-3)))
+            continue;
+        result += light.radiance * cosine;
+    }
+
+    return result;
 }
 
 void main()
@@ -44,30 +48,38 @@ void main()
     if (!awake && ray >= rays.y)
         return;
 
-    RtScene   scene     = probeScene();
-    vec3      origin    = probePosition(probe, grid);
-    vec3      direction = probeRayDirection(ray);
-    RtSurface surface;
-    vec4      result;
-    if (!rtTraceSurface(scene, origin, direction, 0.0, ProbeMissDistance, surface))
+    vec3     origin    = probePosition(probe, grid);
+    vec3     direction = probeRayDirection(ray);
+    TraceHit hit       = traceClosest(origin, direction, ProbeMissDistance);
+    vec4     result;
+    if (hit.instance == TraceNone)
     {
-        result = vec4(rtEnvironment(scene, direction), ProbeMissDistance);
-    }
-    else if (surface.backface)
-    {
-        // Shortened, as RTXGI does, so that the distance maps keep the probe off the wall.
-        result = vec4(0.0, 0.0, 0.0, -surface.distance * 0.2);
+        result = vec4(traceEnvironmentRadiance(direction), ProbeMissDistance);
     }
     else
     {
-        vec3 irradiance = rtDirectIrradiance(scene, surface.position, surface.normal);
-        vec3 toEye      = -direction;
-        vec4 probes = sampleProbeIrradiance(surface.position, surface.normal, toEye);
-
-        // Past the volumes, the environment seen through its blurriest level lights the hit.
-        irradiance += probes.rgb * probes.a + rtEnvironmentDiffuse(scene, surface.normal) * (1.0 - probes.a);
-        result = vec4(rtOutgoingRadiance(surface, irradiance), surface.distance);
+        TraceSurface s = traceSurface(hit, direction);
+        bool doubleSided = (traceMaterialFlags(s.material) & TraceMaterialDoubleSided) != 0u;
+        if (!s.front && !doubleSided)
+        {
+            // Shortened, as RTXGI does, so that the distance maps keep the probe off the wall.
+            result = vec4(0.0, 0.0, 0.0, -hit.t * 0.2);
+        }
+        else if (s.unlit)
+        {
+            result = vec4(s.baseColor, hit.t);
+        }
+        else
+        {
+            // Emissive surfaces light the probes that see them through their emission, and from
+            // there every surface the probes light: sampling them again at the hit would count
+            // their light twice. Past the volumes, the environment around the normal stands in for
+            // the light of the probes.
+            vec4 probes     = sampleProbeIrradiance(s.position, s.normal, -direction);
+            vec3 irradiance = probeDirectIrradiance(s) + probes.rgb * probes.a + traceEnvironmentRadiance(s.normal) * TracePi * (1.0 - probes.a);
+            result = vec4(s.emission + probeOutgoing(s, irradiance), hit.t);
+        }
     }
 
-    prismBuffer(probeBuffers, push.rays).texels[slot * rays.x + ray] = floatBitsToUint(result);
+    prismBuffer(probeBuffers, probePushRays).texels[slot * rays.x + ray] = floatBitsToUint(result);
 }

@@ -304,13 +304,9 @@ internal struct GpuProbeVolume
     params:              [4] f32      // Hysteresis, bias over spacing, intensity, frame.
     rotation:            [12] f32     // Rows of the rotation of the rays, three words and one unused each.
     cascades:            [32] u32     // Per cascade: grid coordinate of its first probe, then spacing and its inverse.
-    scene:               [4] u32      // Top level structure, instance table, material table, light data: descriptors.
-    lighting:            [4] u32      // Lights, environment cube, its sampler, unused.
-    environment:         [4] f32      // Environment intensity, level a miss reads, level of material textures, level of the diffuse estimate.
-    environmentRotation: [12] f32     // Rows of the turn from world to environment directions.
 }
 
-#assert(#sizeof(GpuProbeVolume) == 22 * 16)
+#assert(#sizeof(GpuProbeVolume) == 16 * 16)
 
 // The state of one probe, as the relocation pass decides it.
 internal enum ProbeState

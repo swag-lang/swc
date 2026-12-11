@@ -1,0 +1,52 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// The bloom chain halves from half resolution down to the wanted level count, stopping before a
+// level would vanish, and its levels from one follow each other in the chain buffer.
+#test
+{
+    var levels: Array!{BloomLevel}
+    PostProcess.bloomLevels(1280, 720, 6, ref levels)
+    Swag.require(levels.count == 6)
+    Swag.require(levels[0].width == 640 and levels[0].height == 360 and levels[0].offset == PostProcess.SourceTexture)
+    Swag.require(levels[5].width == 20 and levels[5].height == 11)
+    Swag.require(levels[1].offset == 0 and levels[2].offset == 320 * 180)
+
+    PostProcess.bloomLevels(8, 6, 6, ref levels)
+    Swag.require(levels.count == 2 and levels[1].width == 2 and levels[1].height == 1)
+}
+
+// A uniform frame meters to the EV100 of its luminance within half a bin; the percentiles leave
+// out a few very bright pixels; the limits and the compensation apply; a black frame keeps the
+// current exposure; adaptation does not depend on how time is split into frames.
+#test
+{
+    var bins: [PostProcess.HistogramBins] u32
+    var settings: AutoExposure
+    bins[PostProcess.histogramBin(0.25)] = 1000
+    Swag.require(Math.abs(PostProcess.meterEv100(bins, settings, 1, 0) - (Math.log2(0.25_f32) + 3)) < 0.26)
+
+    // The manual exposure applied before metering is removed.
+    Swag.require(Math.abs(PostProcess.meterEv100(bins, settings, 0.5, 0) - (Math.log2(0.5_f32) + 3)) < 0.26)
+
+    let plain = PostProcess.meterEv100(bins, settings, 1, 0)
+    bins[PostProcess.histogramBin(1000)] = 50
+    Swag.require(Math.abs(PostProcess.meterEv100(bins, settings, 1, 0) - plain) < 0.001)
+
+    settings.compensation = 1
+    Swag.require(Math.abs(PostProcess.meterEv100(bins, settings, 1, 0) - (plain - 1)) < 0.001)
+    settings.minEv100 = 4
+    Swag.require(Math.abs(PostProcess.meterEv100(bins, settings, 1, 0) - 3) < 0.001)
+
+    var black: [PostProcess.HistogramBins] u32
+    black[0] = 1000
+    Swag.require(PostProcess.meterEv100(black, settings, 1, 7) == 7)
+
+    Swag.require(PostProcess.histogramBin(0) == 0 and PostProcess.histogramBin(1e-30) == 1 and PostProcess.histogramBin(1e30) == 63)
+    let once  = PostProcess.adaptation(0.2, 3)
+    let twice = PostProcess.adaptation(0.1, 3)
+    Swag.require(Math.abs(once - (1 - (1 - twice) * (1 - twice))) < 0.0001)
+    Swag.require(PostProcess.adaptation(1, 0) == 1)
+}

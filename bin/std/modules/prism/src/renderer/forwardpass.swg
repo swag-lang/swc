@@ -12,6 +12,7 @@ struct FrameUniforms
     lightColor:            Vector4     // Radiance of the headlight; black for none.
     exposure:              Vector4     // Exposure scale in X.
     viewport:              Vector4     // Width and height of the scene color, levels of the transmission source.
+    emissiveLighting:      [4] u32     // Entry of the emissive radiance of each pixel, zero for none, then the width of a row.
 }
 
 // Where one texture of a material reads: its coordinate set and its `KHR_texture_transform`, as

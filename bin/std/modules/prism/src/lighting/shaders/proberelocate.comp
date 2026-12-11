@@ -86,6 +86,6 @@ void main()
     offset = clamp(offset, vec3(-0.45 * spacing), vec3(0.45 * spacing));
     uint state = !inside && nearCell ? ProbeStateActive : ProbeStateInactive;
 
-    prismBuffer(probeBuffers, push.data).texels[probe * 2u]      = uvec4(floatBitsToUint(offset), state);
-    prismBuffer(probeBuffers, push.data).texels[probe * 2u + 1u] = uvec4(uvec3(grid), updates + 1u);
+    prismBuffer(probeBuffers, probePushData).texels[probe * 2u]      = uvec4(floatBitsToUint(offset), state);
+    prismBuffer(probeBuffers, probePushData).texels[probe * 2u + 1u] = uvec4(uvec3(grid), updates + 1u);
 }

@@ -11,7 +11,6 @@
 //     4       hysteresis, bias over spacing, intensity, frame
 //     5..7    rows of the rotation of the random rays of this frame
 //     8 + 2c  cascade c: world grid coordinate of its first probe; then spacing, one over spacing
-//     16..21  the ray tracing scene and its lighting, read by raytracing.glsl
 //
 // The probe data holds two texels per probe: the relocation offset and the state, then the world
 // grid coordinate the probe was last updated at and the number of updates since it got there. A

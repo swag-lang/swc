@@ -25,8 +25,8 @@ PRISM_IMAGE(rgba16f, image2D, probeMaps);
 #else
 PRISM_IMAGE(rg16f, image2D, probeMaps);
 #endif
-#define STORE(pixel, value) imageStore(prismImage(probeMaps, push.target), ivec2(pixel), value)
-#define LOAD(pixel) imageLoad(prismImage(probeMaps, push.target), ivec2(pixel))
+#define STORE(pixel, value) imageStore(prismImage(probeMaps, probePushTarget), ivec2(pixel), value)
+#define LOAD(pixel) imageLoad(prismImage(probeMaps, probePushTarget), ivec2(pixel))
 
 void main()
 {

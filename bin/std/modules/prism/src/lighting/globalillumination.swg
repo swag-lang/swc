@@ -8,11 +8,10 @@ using Core, Core.Math
 //
 // [[GlobalIllumination.prepare]] creates them for the layout of the settings, again when it
 // changes, every probe fresh. [[GlobalIllumination.beginFrame]] then centers the cascades on the
-// eye and chooses the probes the frame updates; [[GlobalIllumination.setScene]] names what the
-// rays see, and [[GlobalIllumination.writeConstants]] sends the constants. With a scene to trace,
-// [[GlobalIllumination.declare]] adds four compute passes to the frame graph: the trace of the
-// rays, the relocation and classification of the probes, and the blends into the irradiance and
-// distance maps. Shading passes read the volume through [[GlobalIllumination.probeVolumeIndex]]
+// eye and chooses the probes the frame updates, and [[GlobalIllumination.writeConstants]] sends
+// the constants. With a traced scene, [[GlobalIllumination.declare]] adds four compute passes to
+// the frame graph: the trace of the rays through the [[RayScene]] of the renderer, the relocation
+// and classification of the probes, and the blends into the irradiance and distance maps. Shading passes read the volume through [[GlobalIllumination.probeVolumeIndex]]
 // and [[GlobalIllumination.probeDataIndex]], which `shaders/probesforward.glsl` reaches from the
 // push constants of the light grid.
 #[Swag.NoCopy]
@@ -34,9 +33,7 @@ struct GlobalIllumination
     raysEntry:       Descriptor
     irradianceStore: Descriptor        // The irradiance atlas as a storage image.
     visibilityStore: Descriptor        // The distance atlas as a storage image.
-    environment:     TextureHandle     // Cube the misses read, whose entry is `environmentEntry`.
-    environmentEntry: Descriptor
-    clampEntry:      Descriptor        // Trilinear clamped sampler of the cube and the material maps.
+    trace:           TraceConstants    // Tables of the traced scene of the frame, for the trace.
     pipelines:       [4] PipelineHandle     // By ProbeStage.
     passes:          [4] ProbePass
     active:          bool              // Whether the shading of the frame reads the probes.
@@ -79,7 +76,10 @@ impl IRenderPass for ProbePass
         switch .stage
         {
         case .Trace:
-            commands.setPushConstants(push)
+            // The trace shares the push constants of the traced scene; the probe's are its pass tables.
+            var constants = probes.trace
+            constants.passTables = [push.volume, push.rays, push.data, push.target]
+            commands.setPushConstants(constants)
             commands.dispatch((volume.raysPerProbe + 31) / 32, volume.probesPerFrame)
         case .Relocate:
             commands.setPushConstants(push)
@@ -108,15 +108,9 @@ impl GlobalIllumination
 {
     private const ProbeCommonSource = #include("shaders/probecommon.glsl")
     private const ProbesSource      = #include("shaders/probes.glsl")
-    private const RayTracingSource  = #include("shaders/raytracing.glsl")
     private const TraceSource       = #include("shaders/probetrace.comp")
     private const RelocateSource    = #include("shaders/proberelocate.comp")
     private const UpdateSource      = #include("shaders/probeupdate.comp")
-
-    // Level of the environment cube a miss reads, and of the material maps a hit reads: blurred,
-    // as a diffuse bounce averages them, and cheaper to fetch.
-    const MissLevel     = 1_f32
-    const MaterialLevel = 4_f32
 
     mtd opDrop()
     {
@@ -142,8 +136,6 @@ impl GlobalIllumination
         destroy(device, .raysEntry)
         destroy(device, .irradianceStore)
         destroy(device, .visibilityStore)
-        destroy(device, .environmentEntry)
-        destroy(device, .clampEntry)
         for pipeline in .pipelines
         {
             if pipeline.isValid()
@@ -172,9 +164,6 @@ impl GlobalIllumination
         .raysEntry       = {}
         .irradianceStore = {}
         .visibilityStore = {}
-        .environment     = {}
-        .environmentEntry = {}
-        .clampEntry      = {}
         .pipelines       = [{}, {}, {}, {}]
         .active          = false
         .volume          = {}
@@ -226,23 +215,24 @@ impl GlobalIllumination
         .irradianceStore = try device.createStorageTextureDescriptor(.irradiance, 0)
         .visibilityStore = try device.createStorageTextureDescriptor(.visibility, 0)
 
-        // Each stage is the shared probe code, the stage's own, and for the trace hit shading.
+        // Each stage is the shared probe code then its own; the trace starts with the traced scene.
         func compile(device: IDevice, define: string, stage: string, traces: bool)->PipelineHandle fail
         {
             var source = String.from("#version 450\n")
             source += define
-            source += cast(string, ProbeCommonSource)
-            source += cast(string, ProbesSource)
             if traces
             {
-                source += cast(string, RayTracingSource)
+                source += cast(string, PathTracer.RayTraceSource)
             }
 
+            source += cast(string, ProbeCommonSource)
+            source += cast(string, ProbesSource)
             source += stage
-            return try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(ProbePushConstants))})
+            let constants = traces ? #sizeof(TraceConstants) : #sizeof(ProbePushConstants)
+            return try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, constants)})
         }
 
-        .pipelines[cast(u32, ProbeStage.Trace)]      = try compile(device, "", cast(string, TraceSource), true)
+        .pipelines[cast(u32, ProbeStage.Trace)]      = try compile(device, "#define PROBE_TRACES\n", cast(string, TraceSource), true)
         .pipelines[cast(u32, ProbeStage.Relocate)]   = try compile(device, "", cast(string, RelocateSource), false)
         .pipelines[cast(u32, ProbeStage.Irradiance)] = try compile(device, "#define PROBE_IRRADIANCE\n", cast(string, UpdateSource), false)
         .pipelines[cast(u32, ProbeStage.Visibility)] = try compile(device, "", cast(string, UpdateSource), false)
@@ -257,52 +247,7 @@ impl GlobalIllumination
         .first = batch.first
         .volume.fillConstants(ref .constants, settings, batch.first, .volume.frame)
         .constants.atlases = [.irradianceEntry.index, .visibilityEntry.index, .samplerEntry.index, .dataEntry.index]
-        .constants.scene   = [0, 0, 0, 0]
         .active = true
-    }
-
-    // Names what the rays of the frame see: the top level and the tables of `scene`, `lightCount`
-    // lights in the light data `lights` (zero for none), and the environment, whose prefiltered
-    // cube `environment` is read through `clamp`, a trilinear clamped sampler.
-    mtd setScene(device: IDevice, scene: *const RayTracingScene, lights: Descriptor, lightCount: u32, environment: *const Environment, clamp: SamplerHandle) fail
-    {
-        if not .clampEntry.isValid()
-        {
-            .clampEntry = try device.createSamplerDescriptor(clamp)
-        }
-
-        let cube = environment.specular.texture
-        if cube.id != .environment.id
-        {
-            if .environmentEntry.isValid()
-            {
-                device.destroyDescriptor(.environmentEntry)
-            }
-
-            .environmentEntry = {}
-            .environment      = cube
-            if cube.isValid()
-            {
-                .environmentEntry = try device.createTextureDescriptor(cube)
-            }
-        }
-
-        // A miss reads the cube a little blurred, which the rays of an update average anyway; the
-        // estimate of the environment's diffuse light reads its blurriest level.
-        let levels = cast(f32, Math.max(environment.specular.levels, 1))
-        .constants.scene       = [scene.topEntry.index, scene.recordEntry.index, scene.materialEntry.index, lights.index]
-        .constants.lighting    = [lights.isValid() ? lightCount : 0, .environmentEntry.index, .clampEntry.index, 0]
-        .constants.environment = [environment.intensity, Math.min(MissLevel, levels - 1), MaterialLevel, levels - 1]
-
-        // The rows of the turn from world to environment directions.
-        let rotation = environment.uniforms().rotation
-        for row in 3
-        {
-            for column in 3
-            {
-                .constants.environmentRotation[row * 4 + column] = rotation.m[column, row]
-            }
-        }
     }
 
     // Sends the constants of the frame to the device.
@@ -311,10 +256,10 @@ impl GlobalIllumination
         try device.writeBuffer(.constantBuffer, 0, Swag.makeSlice(cast([*] const u8, ref .constants), #sizeof(GpuProbeVolume)))
     }
 
-    // Adds the passes of the update of the frame to `graph` and their recorders to `recorders`,
-    // after the passes that build `top`, the top level of the scene. Returns the resources the
-    // shading passes read.
-    mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass}, top: GraphResource)->ProbeResources
+    // Adds the passes of the update of the frame to `graph` and their recorders to `recorders`.
+    // The trace walks the traced scene of the tables `trace`, after the pass that builds `top`, its
+    // top level, when the frame builds one. Returns the resources the shading passes read.
+    mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass}, trace: TraceConstants, top: GraphResource)->ProbeResources
     {
         var result: #returntype
         result.irradiance = graph.importTexture("probe irradiance", .irradiance, .ShaderRead)
@@ -322,12 +267,17 @@ impl GlobalIllumination
         result.data       = graph.importBuffer("probe data", .data)
         let rays          = graph.importBuffer("probe rays", .rays)
 
-        let trace = graph.addPass("probe trace", .Compute)
-        graph.read(trace, top)
-        graph.read(trace, result.irradiance)
-        graph.read(trace, result.visibility)
-        graph.read(trace, result.data)
-        graph.write(trace, rays)
+        .trace = trace
+        let traced = graph.addPass("probe trace", .Compute)
+        if top.isValid()
+        {
+            graph.read(traced, top)
+        }
+
+        graph.read(traced, result.irradiance)
+        graph.read(traced, result.visibility)
+        graph.read(traced, result.data)
+        graph.write(traced, rays)
         recorders.add(ref .passes[cast(u32, ProbeStage.Trace)])
 
         let relocate = graph.addPass("probe relocation", .Compute)

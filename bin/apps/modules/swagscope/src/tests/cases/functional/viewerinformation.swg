@@ -59,7 +59,7 @@ func assertInformationParity(name: string)
         window.explorerActive = true
         let info = expect File.info(file)
         explorer.listing.path = unwrap Path.directoryName(file)
-        explorer.entries.add({name: name, path: file, size: info.size,
+        explorer.entries.add({name: Path.fileName(file), path: file, size: info.size,
                               modified: info.lastWriteTime.toString(.DateTimeIsoHm)})
         explorer.fill()
         explorer.show()
@@ -353,7 +353,7 @@ private func createProbeViewer(host: Viewer.Host)
         .staticName   = "Probe"
         .iconAtlas    = viewerIcons()
         .create       = ref createProbeViewer
-        .smokeFixture = "sample.probe"
+        .smokeFixture = "probe/sample.probe"
         .addSelectors(".probe")
     }
 

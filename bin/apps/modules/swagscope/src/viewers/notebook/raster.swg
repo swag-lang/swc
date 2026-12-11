@@ -13,25 +13,25 @@ struct SavedRasterBudget
     private attempts:     u32 = 128
 }
 
-private func readRasterString(source: string)->String fail
+private func readMimeString(source: string)->String fail
 {
     var reader: Serialization.Read.Json
     try reader.startRead(source)
     return try reader.readNative!{String}()
 }
 
-// Jupyter outputs can carry a scalar Base64 string or a sequence of string chunks.
-func readStoredRaster(source: string)->String
+// Jupyter outputs can carry a scalar string or a sequence of string chunks.
+func readMimeText(source: string, limit: u64)->String
 {
-    if not source.count or source.count > RasterEncodedLimit * 2
+    if not source.count or source.count > limit * 2
     {
         return {}
     }
 
     if source[0] == '"'_u8
     {
-        let decoded = catch readRasterString(source) orelse String{}
-        return decoded.count <= RasterEncodedLimit ? decoded : String{}
+        let decoded = catch readMimeString(source) orelse String{}
+        return decoded.count <= limit ? decoded : String{}
     }
 
     if source[0] != '['_u8
@@ -49,8 +49,8 @@ func readStoredRaster(source: string)->String
             return {}
         }
 
-        let decoded = catch readRasterString(source[part.start until part.end]) { return {} }
-        if decoded.count > RasterEncodedLimit - result.count
+        let decoded = catch readMimeString(source[part.start until part.end]) { return {} }
+        if decoded.count > limit - result.count
         {
             return {}
         }
@@ -60,6 +60,8 @@ func readStoredRaster(source: string)->String
 
     return result
 }
+
+func readStoredRaster(source: string)->String => readMimeText(source, RasterEncodedLimit)
 
 impl SavedRasterBudget
 {

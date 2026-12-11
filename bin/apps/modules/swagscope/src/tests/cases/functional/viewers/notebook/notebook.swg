@@ -180,6 +180,25 @@ using Core, Gui, Pixel, Viewers
     Swag.require(not Utf8.contains(rendered, "first alternative") and not Utf8.contains(rendered, "second alternative"))
 }
 
+// A flat saved table becomes readable Markdown, while an unsupported HTML alternative uses text.
+#test
+{
+    const Input = #raw """
+        {"cells":[{"cell_type":"code","source":[],"outputs":[
+          {"output_type":"execute_result","data":{"text/html":["<div><style scoped>td { color: red; }</style>",
+            "<table><thead><tr><th></th><th>A</th><th>B</th></tr></thead>",
+            "<tbody><tr><th>1</th><td>A1</td><td>B1</td></tr></tbody></table></div>"],"text/plain":"flat alternative"}},
+          {"output_type":"display_data","data":{"text/html":"<table><tr><th colspan='2'>Merged</th></tr></table>",
+            "text/plain":"merged fallback"}}
+        ]}],"nbformat":4}
+        """
+    let document = expect Notebook.parseNotebook(Input)
+    let reading  = Notebook.renderMarkdown(ref document)
+    Swag.require(Utf8.contains(reading, "|  | A | B |\n| --- | --- | --- |\n| 1 | A1 | B1 |"))
+    Swag.require(Utf8.contains(reading, "merged fallback") and Utf8.contains(reading, "Rich output omitted"))
+    Swag.require(not Utf8.contains(reading, "flat alternative") and not Utf8.contains(reading, "<style"))
+}
+
 #test
 {
     var host: Testing.HeadlessHost

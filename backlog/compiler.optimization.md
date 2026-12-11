@@ -81,9 +81,15 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   made large copies legal after allocation, but could erase the savings from wider accesses.
   Account for the guard, store forwarding and critical-path costs. Amortize the check outside
   the repeated region.
-- Next: reproduce the row-copy shape with current sources and inspect native code in a paired
-  comparison. Keep the unroll only if measurements confirm the hot-path estimate without a loss; investigate SIMD
-  separately with an alias/disjointness proof and cost model.
+- Evidence: a reconstructed Linux Release workload (checksum 67441) executes 237.4M
+  instructions with scalar row copies and 228.6M with the four-way scalar form. With 16- and
+  four-lane vector copies, an overlap guard that subtracted the two full row addresses
+  brought the count back to 230.2M. Folding the shared address base removes five guard
+  instructions per row (1,159,636 rows), for 224.4M instructions. The scalar tail and the
+  18-instruction inner cell are unchanged. Timings on this host did not resolve a difference.
+- Next: trace why the query and dictionary bases still reload at the outer row boundary.
+  The query base is stored once per pair and reloaded on 994,213 nonfirst row entries.
+  Prove the relevant frame identities and lifetimes before forwarding those loads.
 - Done when: outer-region accesses are eliminated or attributed to unavoidable carry
   initialization/lifetime costs while preserving any confirmed inner-loop gain.
 

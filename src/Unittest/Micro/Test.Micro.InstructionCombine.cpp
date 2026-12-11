@@ -5211,6 +5211,81 @@ SWC_TEST_BEGIN(InstCombine_WideScaleIndexedLoad_NotFoldedIntoOp)
 }
 SWC_TEST_END()
 
+// The two LEAs in a vector loop's window check share the frame base and cancel it.
+SWC_TEST_BEGIN(InstCombine_SharedBaseAddressDifference)
+{
+    constexpr MicroReg root   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg first  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg second = MicroReg::virtualIntReg(3);
+    constexpr MicroReg result = MicroReg::virtualIntReg(4);
+    constexpr MicroReg flags  = MicroReg::virtualIntReg(5);
+    constexpr MicroReg arg0   = MicroReg::intReg(2);
+    constexpr MicroReg arg1   = MicroReg::intReg(3);
+    enum class Input : uint8_t
+    {
+        SharedBase,
+        RedefinedBase,
+        LiveFlags,
+        Indexed,
+        MixedWidths,
+    };
+    struct Case
+    {
+        MicroOpBits bits;
+        uint64_t    firstOffset;
+        uint64_t    secondOffset;
+        Input       input = Input::SharedBase;
+    };
+    constexpr Case cases[] = {{MicroOpBits::B64, 16, 528},
+                              {MicroOpBits::B32, 0ull - 32, 16},
+                              {MicroOpBits::B64, 16, 0ull - 32},
+                              {MicroOpBits::B64, 16, 528, Input::RedefinedBase},
+                              {MicroOpBits::B64, 16, 528, Input::LiveFlags},
+                              {MicroOpBits::B64, 16, 528, Input::Indexed},
+                              {MicroOpBits::B64, 16, 528, Input::MixedWidths}};
+    for (const Case& test : cases)
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadRegReg(root, arg0, MicroOpBits::B64);
+        builder.emitLoadAddressRegMem(first, root, test.firstOffset, test.bits);
+        if (test.input == Input::RedefinedBase)
+            builder.emitLoadRegReg(root, arg1, MicroOpBits::B64);
+        if (test.input == Input::Indexed)
+            builder.emitLoadAddressAmcRegMem(second, test.bits, root, arg0, 4, test.secondOffset, MicroOpBits::B64);
+        else
+            builder.emitLoadAddressRegMem(second, root, test.secondOffset, test.input == Input::MixedWidths ? MicroOpBits::B32 : test.bits);
+        builder.emitLoadRegReg(result, first, test.bits);
+        builder.emitOpBinaryRegReg(result, second, MicroOp::Subtract, test.bits);
+        const MicroInstrRef difference = builder.instructions().lastInstructionRef();
+        if (test.input == Input::LiveFlags)
+        {
+            builder.emitSetCondReg(flags, MicroCond::Below);
+            builder.emitLoadMemReg(arg1, 0, flags, MicroOpBits::B8);
+        }
+        builder.emitLoadMemReg(arg1, 8, result, test.bits);
+        builder.emitRet();
+
+        SWC_RESULT(runInstCombinePass(builder));
+        const MicroInstr* inst = builder.instructions().ptr(difference);
+        if (!inst)
+            return Result::Error;
+        if (test.input != Input::SharedBase)
+        {
+            if (inst->op != MicroInstrOpcode::OpBinaryRegReg)
+                return Result::Error;
+            continue;
+        }
+        if (inst->op != MicroInstrOpcode::LoadRegImm)
+            return Result::Error;
+        const auto*    ops      = inst->ops(builder.operands());
+        const uint64_t expected = (test.firstOffset - test.secondOffset) & getBitsMask(test.bits);
+        if (ops[0].reg != result || ops[1].opBits != test.bits || ops[2].valueU64 != expected)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A comparison through a single-use indexed address compares the indexed cell,
 // as `if flags[i]` over a byte array does. An address another instruction still
 // reads keeps its computation, and a compared cell is never addressed with a

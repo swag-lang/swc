@@ -1520,7 +1520,7 @@ namespace InstructionCombine
             return false;
         }
 
-        // An address and its unchanged base differ by the encoded displacement.
+        // Two addresses of the same base value differ by their displacements.
         // Replacing only the subtraction also preserves other address users.
         bool tryFoldAddressDifference(Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ops)
         {
@@ -1549,27 +1549,40 @@ namespace InstructionCombine
                 MicroReg      other    = ops[1 - side].reg;
                 MicroInstrRef otherRef = ref;
                 MicroInstrRef otherCopy;
+                uint64_t      otherDisplacement = 0;
                 if (other != lea[1].reg)
                 {
-                    const auto value = ctx.ssa->reachingDef(other, ref);
-                    if (!value.valid() || value.isPhi || !value.inst || value.inst->op != MicroInstrOpcode::LoadRegReg)
-                        continue;
-                    const auto* copy = value.inst->ops(*ctx.operands);
-                    if (!copy || copy[2].opBits != bits)
-                        continue;
-                    other     = copy[1].reg;
-                    otherRef  = value.instRef;
-                    otherCopy = value.instRef;
+                    auto value = ctx.ssa->reachingDef(other, ref);
+                    if (value.valid() && !value.isPhi && value.inst && value.inst->op == MicroInstrOpcode::LoadRegReg)
+                    {
+                        const auto* copy = value.inst->ops(*ctx.operands);
+                        if (!copy || copy[2].opBits != bits)
+                            continue;
+                        other     = copy[1].reg;
+                        otherRef  = value.instRef;
+                        otherCopy = value.instRef;
+                        value     = ctx.ssa->reachingDef(other, otherRef);
+                    }
+                    if (other != lea[1].reg)
+                    {
+                        if (!value.valid() || value.isPhi || !value.inst || value.inst->op != MicroInstrOpcode::LoadAddrRegMem)
+                            continue;
+                        const auto* otherLea = value.inst->ops(*ctx.operands);
+                        if (!otherLea || otherLea[1].reg != lea[1].reg || otherLea[2].opBits != bits || otherLea[3].hasWideImmediateValue())
+                            continue;
+                        other             = otherLea[1].reg;
+                        otherRef          = value.instRef;
+                        otherDisplacement = otherLea[3].valueU64;
+                    }
                 }
-                if (other != lea[1].reg)
-                    continue;
                 if (!ctx.ssa->sameValueAt(other, address.instRef, otherRef) ||
-                    !ctx.claimAll({ref, address.instRef, addressCopy.isValid() ? addressCopy : ref, otherCopy.isValid() ? otherCopy : ref}))
+                    !ctx.claimAll({ref, address.instRef, otherRef, addressCopy.isValid() ? addressCopy : ref, otherCopy.isValid() ? otherCopy : ref}))
                     continue;
+                const uint64_t difference = lea[3].valueU64 - otherDisplacement;
                 MicroInstrOperand result[3];
                 result[0].reg      = ops[0].reg;
                 result[1].opBits   = bits;
-                result[2].valueU64 = (side == 0 ? lea[3].valueU64 : 0ull - lea[3].valueU64) & getBitsMask(bits);
+                result[2].valueU64 = (side == 0 ? difference : 0ull - difference) & getBitsMask(bits);
                 ctx.emitRewrite(ref, MicroInstrOpcode::LoadRegImm, result);
                 return true;
             }

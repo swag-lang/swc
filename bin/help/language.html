@@ -4165,9 +4165,9 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SKwd">let</span> products = <span class="SKwd">cast</span>([<span class="SNum">2</span>] <span class="STpe">u64</span>, (factors1 * factors2))
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(products[<span class="SNum">0</span>] == <span class="SNum">0xFFFF_FFFF_FFFF_FFFE</span> <span class="SLgc">and</span> products[<span class="SNum">1</span>] == <span class="SNum">0x2_0000_0001</span>)
 
-    <span class="SKwd">let</span> words       = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">511_</span><span class="STpe">u16</span>)
-    <span class="SKwd">let</span> quotient    = <span class="SKwd">cast</span>([<span class="SNum">8</span>] <span class="STpe">u16</span>, words / <span class="SNum">255_</span><span class="STpe">u16</span>)
-    <span class="SKwd">let</span> remainder   = <span class="SKwd">cast</span>([<span class="SNum">8</span>] <span class="STpe">u16</span>, words % <span class="SNum">255_</span><span class="STpe">u16</span>)
+    <span class="SKwd">let</span> words     = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">511_</span><span class="STpe">u16</span>)
+    <span class="SKwd">let</span> quotient  = <span class="SKwd">cast</span>([<span class="SNum">8</span>] <span class="STpe">u16</span>, words / <span class="SNum">255_</span><span class="STpe">u16</span>)
+    <span class="SKwd">let</span> remainder = <span class="SKwd">cast</span>([<span class="SNum">8</span>] <span class="STpe">u16</span>, words % <span class="SNum">255_</span><span class="STpe">u16</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(quotient[<span class="SNum">0</span>] == <span class="SNum">2</span> <span class="SLgc">and</span> remainder[<span class="SNum">7</span>] == <span class="SNum">1</span>)
 
     <span class="SKwd">let</span> signedWords     = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(-<span class="SNum">511_</span><span class="STpe">s16</span>)
@@ -4175,7 +4175,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SKwd">let</span> signedRemainder = <span class="SKwd">cast</span>([<span class="SNum">8</span>] <span class="STpe">s16</span>, signedWords % -<span class="SNum">255_</span><span class="STpe">s16</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(signedQuotient[<span class="SNum">0</span>] == <span class="SNum">2</span> <span class="SLgc">and</span> signedRemainder[<span class="SNum">7</span>] == -<span class="SNum">1</span>)
 
-    <span class="SKwd">const</span> divisors     = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">8</span>] <span class="STpe">u16</span>, [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">5</span>, <span class="SNum">7</span>, <span class="SNum">15</span>, <span class="SNum">255</span>, <span class="SNum">511</span>])
+    <span class="SKwd">const</span> divisors = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">8</span>] <span class="STpe">u16</span>, [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">5</span>, <span class="SNum">7</span>, <span class="SNum">15</span>, <span class="SNum">255</span>, <span class="SNum">511</span>])
     <span class="SKwd">let</span> laneQuotients  = <span class="SKwd">cast</span>([<span class="SNum">8</span>] <span class="STpe">u16</span>, words / divisors)
     <span class="SKwd">let</span> laneRemainders = <span class="SKwd">cast</span>([<span class="SNum">8</span>] <span class="STpe">u16</span>, words % divisors)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(laneQuotients == [<span class="SNum">511</span>, <span class="SNum">255</span>, <span class="SNum">170</span>, <span class="SNum">102</span>, <span class="SNum">73</span>, <span class="SNum">34</span>, <span class="SNum">2</span>, <span class="SNum">1</span>])
@@ -12087,7 +12087,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 </ul>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1191</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1192</div>
 </footer>
 </section>
 </main>

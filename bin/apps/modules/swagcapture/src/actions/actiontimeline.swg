@@ -139,7 +139,7 @@ impl IActionUI for ActionTimeline
             }
 
         case .SeekBackward, .SeekForward:
-            const SeekStep = 10_000_000_s64   // Ten seconds in the timeline's microseconds.
+            const SeekStep = 10_000_000_s64     // Ten seconds in the timeline's microseconds.
             main.timeline?.seekVideoBy(cxt.id == .SeekForward ? SeekStep : -SeekStep)
 
         case .ShowFrom:

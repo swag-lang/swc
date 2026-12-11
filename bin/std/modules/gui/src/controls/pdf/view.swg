@@ -417,7 +417,7 @@ internal impl PdfView
 
         // Keep a page point because the gaps and margins do not scale with the laid-out pages.
         // A preset uses the reading corner; an interactive gesture can supply its own point.
-        let local = anchor ? deref anchor : Math.Point{PageMargin, PageMargin}
+        let local       = anchor ? deref anchor : Math.Point{PageMargin, PageMargin}
         var anchorPage  = 0_u64
         var anchorPoint = Math.Point{}
         if .hasDocument

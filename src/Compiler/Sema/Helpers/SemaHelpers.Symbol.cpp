@@ -599,9 +599,9 @@ Result SemaHelpers::checkBinaryOperandTypes(Sema& sema, AstNodeRef nodeRef, Toke
                     break;
                 }
 
-                const bool scalarInt = leftSimd && !rightSimd && rightAliasType.isIntLike();
+                const bool scalarInt             = leftSimd && !rightSimd && rightAliasType.isIntLike();
                 const bool constantQwordDivision = scalarInt && qwordDivision && rightView.hasConstant();
-                legal = (scalarInt && packedDivision) || constantQwordDivision;
+                legal                            = (scalarInt && packedDivision) || constantQwordDivision;
                 if (legal && rightView.hasConstant())
                 {
                     const ApsInt divisor = rightView.cst()->getIntLike();
@@ -610,8 +610,8 @@ Result SemaHelpers::checkBinaryOperandTypes(Sema& sema, AstNodeRef nodeRef, Toke
                     if (constantQwordDivision)
                     {
                         const bool negative = !divisor.isUnsigned() && divisor.isNegative();
-                        legal = negative ? divisor.fits64() && std::has_single_bit(uint64_t{0} - static_cast<uint64_t>(divisor.asI64()))
-                                         : divisor.fit64() && std::has_single_bit(divisor.as64());
+                        legal               = negative ? divisor.fits64() && std::has_single_bit(uint64_t{0} - static_cast<uint64_t>(divisor.asI64()))
+                                                       : divisor.fit64() && std::has_single_bit(divisor.as64());
                     }
                 }
                 break;

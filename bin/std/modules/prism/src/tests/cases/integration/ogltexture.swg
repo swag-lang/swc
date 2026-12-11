@@ -141,7 +141,7 @@ const SampleFragment = """
 
     // A two-texel row, 0 then 1, sampled at u = -0.25, 0.25, 0.75 and 1.25 by four columns.
     let row: [8] f32 = [0, 0, 0, 1, 1, 1, 1, 1]
-    let image = expect gpu.createTexture({width: 2, height: 1, format: .Rgba32Float, mipmaps: false}, bytesOf(row))
+    let image        = expect gpu.createTexture({width: 2, height: 1, format: .Rgba32Float, mipmaps: false}, bytesOf(row))
     defer gpu.destroyTexture(image)
     let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(output)

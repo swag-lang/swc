@@ -172,7 +172,7 @@ bool buildElfObject(ByteArray& outBytes, Diagnostic& outDiag, const LinkImage& i
                 continue;
             symbolIndices.emplace(name, static_cast<uint32_t>(symbols.bytes.size() / 24));
             const uint8_t type = section.flags.has(LinkSectionFlagsE::Code) ? 2 : 1;
-            uint64_t size = 0;
+            uint64_t      size = 0;
             if (!functionSizes.empty() && section.flags.has(LinkSectionFlagsE::Code))
             {
                 const auto found = functionSizes.find(symbol->name.view());

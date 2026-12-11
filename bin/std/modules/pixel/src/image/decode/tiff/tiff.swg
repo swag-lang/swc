@@ -533,9 +533,9 @@ private impl BlockReader
     #[Swag.Inline]
     mtd const writeRow(source: [*] const u8, target: [*] u8, pixels, offset: u64, decoded: *Array!{u8}) fail
     {
-        let rowBytes = pixels * .samples
-        let palette  = .photometric == PHOTO_PALETTE
-        let grayMask = .photometric == PHOTO_WHITE_IS_ZERO ? 255_u8 : 0_u8
+        let rowBytes  = pixels * .samples
+        let palette   = .photometric == PHOTO_PALETTE
+        let grayMask  = .photometric == PHOTO_WHITE_IS_ZERO ? 255_u8 : 0_u8
         var samplesAt = source
         if .predictor == 2 and (palette or .samples == 2)
         {
@@ -747,9 +747,9 @@ impl Decoder
         var rowsPerStrip = try readScalar(base, last, le, ref ifd, TAG_ROWS_PER_STRIP, height)
         let tileOffEntry = ifd.find(TAG_TILE_OFFSETS)
         let tileCntEntry = ifd.find(TAG_TILE_BYTE_COUNTS)
-        let tiled = ifd.find(TAG_TILE_WIDTH) or ifd.find(TAG_TILE_LENGTH) or tileOffEntry or tileCntEntry
-        let tileWidth  = try readScalar(base, last, le, ref ifd, TAG_TILE_WIDTH, 0)
-        let tileHeight = try readScalar(base, last, le, ref ifd, TAG_TILE_LENGTH, 0)
+        let tiled        = ifd.find(TAG_TILE_WIDTH) or ifd.find(TAG_TILE_LENGTH) or tileOffEntry or tileCntEntry
+        let tileWidth    = try readScalar(base, last, le, ref ifd, TAG_TILE_WIDTH, 0)
+        let tileHeight   = try readScalar(base, last, le, ref ifd, TAG_TILE_LENGTH, 0)
 
         if compression != COMPRESSION_NONE and
            compression != COMPRESSION_LZW and
@@ -961,7 +961,9 @@ impl Decoder
         let columns = tiled ? cast(u64, (width - 1) / tileWidth + 1) : 1
         let rows    = cast(u64, (height - 1) / (tiled ? tileHeight : rowsPerStrip) + 1)
         let blocks  = columns * rows
-        if offsets.count != counts.count or offsets.count < blocks or (tiled and offsets.count != blocks)
+        if offsets.count != counts.count or
+           offsets.count < blocks or
+           (tiled and offsets.count != blocks)
         {
             fail InvalidFormatError{tiled ? "invalid TIFF tile data" : "invalid strip data"}
         }

@@ -122,8 +122,8 @@ private func filterImage(width, height: s32)->Image => Image.create(width, heigh
 
 private func filterOffset(input: *const Image, dx, dy: f32, output: *Image)
 {
-    let src = filterPixels(input)
-    let dst = cast([*] Vector4, output.pixels.storage())
+    let src    = filterPixels(input)
+    let dst    = cast([*] Vector4, output.pixels.storage())
     let width  = input.width
     let height = input.height
 
@@ -188,8 +188,8 @@ private func filterGaussianAxis!{Vertical: bool}(input: *const Image, sigma: f32
         let offset = cast(u64, row) * cast(u64, width)
         for column in width
         {
-            let x = cast(s32, column)
-            let y = cast(s32, row)
+            let x      = cast(s32, column)
+            let y      = cast(s32, row)
             let origin = Vertical ? y : x
             let side   = Vertical ? height : width
             let step   = Vertical ? cast(u64, width) : 1_u64
@@ -284,11 +284,11 @@ private func graphInput(id: s32, values: [..] const Image, graphic, alpha: *cons
 
 private func evaluateFilter(filter: *const SvgFilter, raster: *const Image, scale: Vector2, cancellable: bool)->Image
 {
-    let graphic = raster.convertedTo(.RGBAF32).convertedAlphaTo(.Premultiplied)
+    let graphic       = raster.convertedTo(.RGBAF32).convertedAlphaTo(.Premultiplied)
     let graphicPixels = filterPixels(ref graphic)
-    var mask = filterImage(raster.width, raster.height)
-    let alpha = cast([*] Vector4, mask.pixels.storage())
-    let count = graphic.byteCount / 16
+    var mask          = filterImage(raster.width, raster.height)
+    let alpha         = cast([*] Vector4, mask.pixels.storage())
+    let count         = graphic.byteCount / 16
     for index in count
     {
         alpha[index] = Vector4{0, 0, 0, graphicPixels[index].w}
@@ -310,9 +310,9 @@ private func evaluateFilter(filter: *const SvgFilter, raster: *const Image, scal
         {
         case .Flood:
             let color = primitive.color
-            let a = cast(f32, color.a) / 255
-            let rgb = Vector4{cast(f32, color.r) * a / 255, cast(f32, color.g) * a / 255,
-                              cast(f32, color.b) * a / 255, a}
+            let a     = cast(f32, color.a) / 255
+            let rgb   = Vector4{cast(f32, color.r) * a / 255, cast(f32, color.g) * a / 255,
+                                cast(f32, color.b) * a / 255, a}
             let dest = cast([*] Vector4, output.pixels.storage())
             for pixel in count
             {
@@ -393,6 +393,7 @@ impl Drawing
         }
 
         var effectRange = .filterStarts[item]
+
         // Closing order assigns each nested range a smaller index than its enclosing range.
         while effectRange and enclosing and effectRange >= enclosing
         {
@@ -404,10 +405,10 @@ impl Drawing
 
     internal mtd const paintSvgFilterScope(painter: *Painter, index: u64, drawingToSurface: Transform2, visible: Rectangle, cancellable: bool)->bool
     {
-        let effectRange  = ref .filterScopes[index - 1]
-        let entry  = unwrap .filters.tryFind(effectRange.filterId)
-        let filter = ref entry.value
-        var toSurface = effectRange.transform
+        let effectRange = ref .filterScopes[index - 1]
+        let entry       = unwrap .filters.tryFind(effectRange.filterId)
+        let filter      = ref entry.value
+        var toSurface   = effectRange.transform
         toSurface.multiply(drawingToSurface)
         if toSurface.m12 != 0 or toSurface.m21 != 0 or toSurface.m11 <= 0 or toSurface.m22 <= 0
         {
@@ -428,6 +429,7 @@ impl Drawing
 
         let device = painter.contentScale()
         let scale  = Vector2{toSurface.m11 * device, toSurface.m22 * device}
+
         // Expand the visible output by the greatest accumulated displacement and Gaussian
         // footprint. Adjacent viewport tiles then evaluate the same overlapping inputs.
         var halo: Vector2 = {1, 1}
@@ -458,7 +460,10 @@ impl Drawing
         let bottom = Math.ceil(Math.min(region.bottom() * device, output.bottom() * device + halo.y))
         let width  = right - left
         let height = bottom - top
-        if width <= 0 or height <= 0 or not Math.isFinite(width) or not Math.isFinite(height) or
+        if width <= 0 or
+           height <= 0 or
+           not Math.isFinite(width) or
+           not Math.isFinite(height) or
            cast(f64, width) * cast(f64, height) * cast(f64, filter.buffers) > SampleBudget or
            cast(f64, width) * cast(f64, height) * cast(f64, halo.x + halo.y) > 256 * 1024 * 1024
         {

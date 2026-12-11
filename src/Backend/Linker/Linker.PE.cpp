@@ -494,7 +494,7 @@ namespace
 
     struct DescriptorInterfaceRow
     {
-        ReadOnlyDataAddress address;
+        ReadOnlyDataAddress                address;
         std::optional<ReadOnlyDataAddress> table;
     };
 
@@ -543,8 +543,8 @@ namespace
 
         std::optional<ReadOnlyDataAddress> pointer(const ReadOnlyDataAddress source) const
         {
-            const CoffInputSection&     data = section(source.candidate);
-            const ReadOnlyDataRelocations at = relocations(source, 1);
+            const CoffInputSection&       data = section(source.candidate);
+            const ReadOnlyDataRelocations at   = relocations(source, 1);
             if (at.size() != 1 || at.front()->type != PE::REL_AMD64_ADDR64 ||
                 !data.bytes.containsRange(source.offset, ABSOLUTE_RELOCATION_SIZE))
                 return std::nullopt;
@@ -581,13 +581,13 @@ namespace
         struct RelocationOrder
         {
             std::vector<const CoffInputReloc*> order;
-            bool                              densePointerSlots = false;
+            bool                               densePointerSlots = false;
         };
 
         const RelocationOrder& relocationOrder(const size_t candidate) const
         {
             const auto [found, inserted] = relocationOrders_.try_emplace(candidate);
-            auto& index = found->second;
+            auto& index                  = found->second;
             if (!inserted)
                 return index;
 
@@ -612,11 +612,11 @@ namespace
             return index;
         }
 
-        const std::vector<CoffObject>&                         objects_;
-        const std::vector<ReadOnlyDataFoldCandidate>&           candidates_;
-        const std::unordered_map<Utf8, Utf8>&                  aliases_;
-        std::unordered_map<std::string_view, size_t>           indices_;
-        mutable std::unordered_map<size_t, RelocationOrder>    relocationOrders_;
+        const std::vector<CoffObject>&                      objects_;
+        const std::vector<ReadOnlyDataFoldCandidate>&       candidates_;
+        const std::unordered_map<Utf8, Utf8>&               aliases_;
+        std::unordered_map<std::string_view, size_t>        indices_;
+        mutable std::unordered_map<size_t, RelocationOrder> relocationOrders_;
     };
 
     bool equivalentInterfaceTables(const ReadOnlyDataLookup& lookup, const ReadOnlyDataAddress& left, const ReadOnlyDataAddress& right)
@@ -694,9 +694,9 @@ namespace
             output.bytes.reserve(rows_.size() * INTERFACE_ROW_SIZE);
             for (const auto& entry : rows_)
             {
-                const ReadOnlyDataAddress& source = entry.second.address;
-                const auto& section              = lookup_.section(source.candidate);
-                const auto  outputOffset         = output.bytes.size();
+                const ReadOnlyDataAddress& source       = entry.second.address;
+                const auto&                section      = lookup_.section(source.candidate);
+                const auto                 outputOffset = output.bytes.size();
                 output.bytes.append(section.bytes.span().subspan(source.offset, INTERFACE_ROW_SIZE));
                 for (const CoffInputReloc* relocation : lookup_.relocations(source, INTERFACE_ROW_SIZE))
                 {
@@ -707,14 +707,14 @@ namespace
         }
 
         size_t count() const { return rows_.size(); }
-        bool replacedIncompleteRow() const { return replacedIncompleteRow_; }
+        bool   replacedIncompleteRow() const { return replacedIncompleteRow_; }
 
     private:
         bool addRow(const CoffInputSection& section, const ReadOnlyDataAddress& row)
         {
             constexpr size_t nameOffset       = offsetof(Runtime::TypeValue, name.ptr);
             constexpr size_t attributesOffset = offsetof(Runtime::TypeValue, attributes.ptr);
-            const auto relocations = lookup_.relocations(row, INTERFACE_ROW_SIZE);
+            const auto       relocations      = lookup_.relocations(row, INTERFACE_ROW_SIZE);
             if (std::ranges::adjacent_find(relocations, {}, &CoffInputReloc::offset) != relocations.end())
                 return false;
             for (const CoffInputReloc* relocation : relocations)
@@ -756,8 +756,8 @@ namespace
             constexpr uint32_t ignoredFlags = std::to_underlying(Runtime::TypeInfoFlags::Nullable) |
                                               std::to_underlying(Runtime::TypeInfoFlags::RequiresExplicitInit) |
                                               std::to_underlying(Runtime::TypeInfoFlags::ReadOnlyStorage);
-            const auto size  = typeData.bytes.readLe32(type->offset + offsetof(Runtime::TypeInfo, sizeofType));
-            const auto flags = typeData.bytes.readLe32(type->offset + offsetof(Runtime::TypeInfo, flags)) & ~ignoredFlags;
+            const auto size              = typeData.bytes.readLe32(type->offset + offsetof(Runtime::TypeInfo, sizeofType));
+            const auto flags             = typeData.bytes.readLe32(type->offset + offsetof(Runtime::TypeInfo, flags)) & ~ignoredFlags;
             const auto [found, inserted] = rows_.try_emplace({*name, size, flags}, DescriptorInterfaceRow{row, table});
             if (inserted || !table)
                 return true;
@@ -769,10 +769,10 @@ namespace
             return true;
         }
 
-        const ReadOnlyDataLookup&                              lookup_;
-        std::optional<std::string_view>                        typeName_;
+        const ReadOnlyDataLookup&                                lookup_;
+        std::optional<std::string_view>                          typeName_;
         std::map<DescriptorInterfaceKey, DescriptorInterfaceRow> rows_;
-        bool                                                  replacedIncompleteRow_ = false;
+        bool                                                     replacedIncompleteRow_ = false;
     };
 
     bool mergeDescriptorInterfaces(std::vector<CoffObject>& objects, ReadOnlyDataLookup& lookup, const std::vector<ReadOnlyDataFoldCandidate>& candidates, const size_t survivor, const std::span<const size_t> copies)
@@ -826,7 +826,7 @@ namespace
             return false;
 
         ReadOnlyDataLookup lookup(objects, candidates, ioAliases);
-        bool                     unified = false;
+        bool               unified = false;
         for (const auto& [survivor, copies] : groups)
         {
             if (!mergeDescriptorInterfaces(objects, lookup, candidates, survivor, copies))

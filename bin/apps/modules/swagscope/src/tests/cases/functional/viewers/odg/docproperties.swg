@@ -8,7 +8,7 @@ using Core, Gui, Gui.Testing, Viewers
 {
     let fileName = scopeTestFixturePath("fodg/sample.fodg")
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, fileName, false)
+    let window   = framedViewerWindow(ref host, fileName, false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "odg")
 
     window.toggleInformation()

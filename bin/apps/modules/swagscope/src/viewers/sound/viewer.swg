@@ -2675,7 +2675,7 @@ impl Panel
         data.describe(sheet)
         if .openFinished and .tags.broadcastWave.present
         {
-            let strings = texts()
+            let strings  = texts()
             let metadata = ref .tags.broadcastWave
             sheet.addSection(strings.ui_BroadcastWave)
             for row in [{label: strings.ui_BroadcastDescription, value: metadata.description.toString()},
@@ -2696,16 +2696,13 @@ impl Panel
         if .openFinished
         {
             let strings = texts()
-            describeSoundComments(sheet, .tags.oggComments.toSlice(), .tags.skippedOggComments,
-                                  strings.ui_OggSourceComments, strings.ui_OggCommentsOmitted)
-            describeSoundComments(sheet, .tags.flacComments.toSlice(), .tags.skippedFlacComments,
-                                  strings.ui_FlacSourceComments, strings.ui_FlacCommentsOmitted)
+            describeSoundComments(sheet, .tags.oggComments.toSlice(), .tags.skippedOggComments, strings.ui_OggSourceComments, strings.ui_OggCommentsOmitted)
+            describeSoundComments(sheet, .tags.flacComments.toSlice(), .tags.skippedFlacComments, strings.ui_FlacSourceComments, strings.ui_FlacCommentsOmitted)
         }
     }
 }
 
-private func describeSoundComments(sheet: *InfoSheet, comments: [..] const SoundTagComment,
-                                   skipped: u32, title, omittedText: string)
+private func describeSoundComments(sheet: *InfoSheet, comments: [..] const SoundTagComment, skipped: u32, title, omittedText: string)
 {
     if not comments.count and not skipped
     {

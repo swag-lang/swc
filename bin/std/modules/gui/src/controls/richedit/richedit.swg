@@ -6,16 +6,16 @@ using Core, Pixel
 #[Swag.EnumFlags]
 enum RichEditFlags
 {
-    None = 0          // No flags are enabled.
-    ReadOnly          // Rejects operations that would modify the document.
-    ShowFocusSel      // Keeps the selection visible while the editor is unfocused.
-    CurLineBorder     // Draws a border around the line containing the caret.
-    DrawBlanks        // Draws visible markers for spaces and tab characters.
-    TabToSpaces       // Inserts spaces instead of a tab character.
-    WordWrap          // Wraps long logical lines to the available view width.
-    AutoLoseFocus     // Releases focus when an unmodified Enter key is pressed.
-    LineNumbers       // Numbers each logical line in a gutter before the text.
-    DrawLineEndings   // Paints a marker after each logical line break without moving the text or caret.
+    None = 0            // No flags are enabled.
+    ReadOnly            // Rejects operations that would modify the document.
+    ShowFocusSel        // Keeps the selection visible while the editor is unfocused.
+    CurLineBorder       // Draws a border around the line containing the caret.
+    DrawBlanks          // Draws visible markers for spaces and tab characters.
+    TabToSpaces         // Inserts spaces instead of a tab character.
+    WordWrap            // Wraps long logical lines to the available view width.
+    AutoLoseFocus       // Releases focus when an unmodified Enter key is pressed.
+    LineNumbers         // Numbers each logical line in a gutter before the text.
+    DrawLineEndings     // Paints a marker after each logical line break without moving the text or caret.
 }
 
 // Selects the editor's theme treatment.

@@ -6,8 +6,7 @@ using Core, Pixel, Gui, Audio
 func explorerTemporaryPeer(path: string)->bool
 {
     let name = Path.fileName(path) orelse ""
-    return (Utf8.startsWith(name, ".swag-export-") or Utf8.startsWith(name, ".swag-trim-")) and Path.hasExtension(name, ".tmp") or
-           Utf8.startsWith(name, ".swag-clipboard-")
+    return (Utf8.startsWith(name, ".swag-export-") or Utf8.startsWith(name, ".swag-trim-")) and Path.hasExtension(name, ".tmp") or Utf8.startsWith(name, ".swag-clipboard-")
 }
 
 // One immediate child of a filesystem or archive location.
@@ -56,9 +55,13 @@ struct ExplorerEntry
 impl ExplorerEntry
 {
     mtd const sameListingState(other: *const ExplorerEntry)->bool =>
-        .path == other.path and .size == other.size and .modifiedStamp == other.modifiedStamp and
-        .creationStamp == other.creationStamp and .attributes == other.attributes and
-        .children == other.children and .albumTrack == other.albumTrack
+        .path == other.path and
+        .size == other.size and
+        .modifiedStamp == other.modifiedStamp and
+        .creationStamp == other.creationStamp and
+        .attributes == other.attributes and
+        .children == other.children and
+        .albumTrack == other.albumTrack
 
     // Writes the attributes the file system reports as the letters of a file manager: read-only,
     // hidden, system, archive, compressed, encrypted and link.
@@ -471,7 +474,7 @@ impl ExplorerListing
         for ref entry, index in result
         {
             let recordedTar = entry.archiveIndex < .archive.entries.count and .archive.entries[entry.archiveIndex].isTar
-            let modified = recordedTar and entry.directory ? .archive.entries[entry.archiveIndex].modified : latest[index]
+            let modified    = recordedTar and entry.directory ? .archive.entries[entry.archiveIndex].modified : latest[index]
             if modified.year
             {
                 entry.modified      = modified.toString(recordedTar ? .DateTimeIso : .DateTimeIsoHm)

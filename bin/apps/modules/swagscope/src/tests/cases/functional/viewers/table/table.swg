@@ -542,7 +542,9 @@ using Core, Pixel, Gui, Viewers
     let document = expect Table.parseDocument(source, ',')
     let full     = document.columnFrequencies(0)
     Swag.require(full.analyzedRows == 5 and not full.tooManyValues and full.values.count == 4)
-    Swag.require(full.values[0].text == "Washington" and full.values[0].count == 2 and full.values[0].firstRow == 0)
+    Swag.require(full.values[0].text == "Washington" and
+                 full.values[0].count == 2 and
+                 full.values[0].firstRow == 0)
     Swag.require(full.values[1].text == "" and full.values[1].firstRow == 1)
     Swag.require(full.values[2].text == "naïve" and full.values[3].text == "washington")
 
@@ -644,7 +646,9 @@ using Core, Pixel, Gui, Viewers
     view.collectMatches("unknown", {}, ref matches)
     Swag.require(matches.count == 1)
     view.setFirstRecordAsHeader(true)
-    Swag.require(view.document.firstRecordIsHeader and view.document.rows.count == 2 and view.kinds[1] == .Integer)
+    Swag.require(view.document.firstRecordIsHeader and
+                 view.document.rows.count == 2 and
+                 view.kinds[1] == .Integer)
     Swag.require(view.descending and view.columnText(0) == "20\n5" and view.selectionText() == "20\t4\n")
     matches.clear()
     view.collectMatches("unknown", {}, ref matches)
@@ -667,10 +671,10 @@ using Core, Pixel, Gui, Viewers
     host.setup(1500, 580)
     let view = Table.Panel.createDocument(ref host.root, #move document)
     view.resize(1500, 580)
-    let list = view.list
+    let list   = view.list
     let scroll = list.scrollWnd
-    let body = list.listView
-    let last = cast(u32, view.document.columns.count - 1)
+    let body   = list.listView
+    let last   = cast(u32, view.document.columns.count - 1)
     Swag.require(scroll.scrollSize.y > body.position.height)
     Swag.require(scroll.scrollSize.x <= body.position.width and scroll.scrollPosition().x == 0)
     Swag.require(list.cellTextRect(0, last).right() <= body.position.width)
@@ -685,6 +689,8 @@ using Core, Pixel, Gui, Viewers
     view.resize(1500, 580)
     view.sortBy(last)
     view.sortBy(last)
-    Swag.require(scroll.scrollSize.x <= body.position.width and scroll.scrollPosition().x == 0 and list.header.scrollPos.x == 0)
+    Swag.require(scroll.scrollSize.x <= body.position.width and
+                 scroll.scrollPosition().x == 0 and
+                 list.header.scrollPos.x == 0)
     Swag.require(list.cellTextRect(0, last).right() <= body.position.width and view.columnText(last).startsWith("49.25"))
 }

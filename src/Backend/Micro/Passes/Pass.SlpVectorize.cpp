@@ -1713,7 +1713,7 @@ namespace
         uint32_t                     maxTreeDepth_;
         uint32_t                     maxPlanInstructions_;
         MicroOptimizerFunctionStats* stats_;
-        TreeBudgetStop*              budgetStop_ = nullptr;
+        TreeBudgetStop*              budgetStop_    = nullptr;
         bool                         planExhausted_ = false;
     };
 
@@ -2308,7 +2308,7 @@ namespace
 
     void recordRemark(const SlpFunctionContext& fn, const MicroInstrRef site, const OptimizerRemarks::Kind kind, const std::string_view detail)
     {
-        const auto&             remarks = *fn.remarks;
+        const auto&            remarks = *fn.remarks;
         const DebugSourceInfo& source  = fn.storage->ptr(site)->debugSourceInfo;
         remarks.report->record(*fn.context->taskContext, source.sourceCodeRef, remarks.function, {remarks.pass, kind, detail});
     }
@@ -3275,7 +3275,7 @@ namespace
 
 Result MicroSlpVectorizePass::run(MicroPassContext& context)
 {
-    const bool        exposedScalarValues = SlpVectorize::exposeScalarValues(context);
+    const bool                exposedScalarValues = SlpVectorize::exposeScalarValues(context);
     std::optional<SlpRemarks> remarks;
     if (context.taskContext && context.taskContext->hasCompiler() && context.builder)
     {

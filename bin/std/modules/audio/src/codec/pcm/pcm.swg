@@ -167,6 +167,7 @@ private func convertSamples!{SampleBytes: s32, SourceEncoding: SoundFileEncoding
             outputSamples[0] = MuLawSamples[sourceBytes[0]]
 
         case .Pcm16Be, .Pcm24Be:
+
             // The first two bytes hold the signed high 16 bits in either width.
             outputSamples[0] = cast #wrap(s16, Math.make16(sourceBytes[0], sourceBytes[1]))
 

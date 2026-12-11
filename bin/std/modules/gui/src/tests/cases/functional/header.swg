@@ -159,9 +159,9 @@ using Swag, Core
     header.addColumn("Last", 120, {}, .Right)
     header.scrollPos.x = header.itemPositionForColumn(1)
 
-    let image = host.render()
+    let image      = host.render()
     let background = host.theme.colors.wnd_Bk.argb
-    var ink = false
+    var ink        = false
     for y in 18 until 41
     {
         for x in 108 until 160

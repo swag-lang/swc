@@ -9,10 +9,10 @@ using Core, Gui
 // read the same way everywhere — so only the words around them are translated.
 struct Texts
 {
-    ui_TipPrevious:            string = "Previous Image"        // Tooltip of the previous-file button.
-    ui_TipNext:                string = "Next Image"            // Tooltip of the next-file button.
-    ui_TipFit:                 string = "Fit Image"             // Zoom-menu entry fitting the picture to the window.
-    ui_PanLeft:                string = "Pan Image Left"        // Move the displayed picture towards that edge.
+    ui_TipPrevious:            string = "Previous Image"     // Tooltip of the previous-file button.
+    ui_TipNext:                string = "Next Image"         // Tooltip of the next-file button.
+    ui_TipFit:                 string = "Fit Image"          // Zoom-menu entry fitting the picture to the window.
+    ui_PanLeft:                string = "Pan Image Left"     // Move the displayed picture towards that edge.
     ui_PanRight:               string = "Pan Image Right"
     ui_PanUp:                  string = "Pan Image Up"
     ui_PanDown:                string = "Pan Image Down"

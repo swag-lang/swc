@@ -367,7 +367,7 @@ func testHasCaptureFileMetadata(img: Image, captureFile: String)->bool
     Swag.require(not f.capture.linkedUpToDate)
 
     f.main.doSaveAsImage(linkedPath)
-    f.gui.pump()
+    f.waitImageWrite()
     Swag.require(File.exists(linkedPath))
     Swag.require(f.capture.linkedUpToDate)
 }

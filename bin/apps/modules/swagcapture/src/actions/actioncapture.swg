@@ -344,8 +344,7 @@ impl MainWnd
     // Opens `img` in the editor as a new capture, or as `from` when given, gives it a
     // library file, saves it, and adds it to the recent strip. `linked` names the
     // image file the capture came from.
-    mtd newCapture(img: Image, linked: string = "", from: maybe *Capture = null, sourceKind = CaptureSourceKind.Unknown,
-                   privateSource: File.MountPrivacy = {})
+    mtd newCapture(img: Image, linked: string = "", from: maybe *Capture = null, sourceKind = CaptureSourceKind.Unknown, privateSource: File.MountPrivacy = {})
     {
         if not img.isValid()
         {

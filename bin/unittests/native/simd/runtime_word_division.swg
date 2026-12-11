@@ -23,8 +23,8 @@ func checkUnsigned(divisor: u16)
         var scalar   = values[15]
         packed, scalar /= divisor
         Swag.require(cast([16] u16, packed) == bigDiv and scalar == bigDiv[15])
-        packed = input
-        scalar = values[15]
+        packed         = input
+        scalar         = values[15]
         packed, scalar %= divisor
         Swag.require(cast([16] u16, packed) == bigRem and scalar == bigRem[15])
         for index in 16
@@ -71,8 +71,8 @@ func checkSigned(divisor: s16)
         var scalar   = values[15]
         packed, scalar /= divisor
         Swag.require(cast([16] s16, packed) == bigDiv and scalar == bigDiv[15])
-        packed = input
-        scalar = values[15]
+        packed         = input
+        scalar         = values[15]
         packed, scalar %= divisor
         Swag.require(cast([16] s16, packed) == bigRem and scalar == bigRem[15])
         for index in 16

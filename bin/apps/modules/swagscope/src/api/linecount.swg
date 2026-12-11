@@ -411,7 +411,12 @@ internal func readLineNumbers(source: *File.FileStream,
     let fileEnd  = size - size % unit
     let last     = offsets[offsets.count - 1]
     let budget   = byteBudget - byteBudget % unit
-    if not budget or cursor.offset % unit or offsets[0] < cursor.offset or last < offsets[0] or last > fileEnd or last % unit
+    if not budget or
+       cursor.offset % unit or
+       offsets[0] < cursor.offset or
+       last < offsets[0] or
+       last > fileEnd or
+       last % unit
     {
         fail Errors.InvalidFormatError{}
     }

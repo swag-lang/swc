@@ -10,8 +10,8 @@ using Swag, Core, Pixel, Video
     let root = Gui.Testing.tempFilePath("capture-video-cut-", "")
     expect Directory.create(root)
     defer discard catch Directory.delete(root, recurse: true)
-    let source = Path.combine(root, "Recording.mp4")
-    var picture = Image.create(320, 180, .BGRA8)
+    let source      = Path.combine(root, "Recording.mp4")
+    var picture     = Image.create(320, 180, .BGRA8)
     let blue: Color = 0xFFB7CFE2
     picture.fill(blue)
     var writer = expect Mp4.SoftwareRecording.createVideoOnly(source, 320, 180, 1_000_000)
@@ -25,7 +25,7 @@ using Swag, Core, Pixel, Video
     let main = testSetupSurfaceMain(ref host, caption: true)
     defer host.shutdown()
     host.theme.setDark()
-    host.theme.metrics.surfaceWnd_ShadowSize = 0
+    host.theme.metrics.surfaceWnd_ShadowSize   = 0
     host.theme.metrics.surfaceWnd_CornerRadius = 0
     host.notify(.ThemeChanged)
     main.loadExternalMedia(source)

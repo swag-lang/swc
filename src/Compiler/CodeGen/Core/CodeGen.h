@@ -607,15 +607,15 @@ private:
 
     VariablePayloadState& ensureVariablePayloadState(const SymbolVariable& sym);
 
-    void   setVisitors();
-    void   setCurrentInlineMetadata();
+    void     setVisitors();
+    void     setCurrentInlineMetadata();
     uint32_t debugInlineSite(const CodeGenFrame::InlineContext& context) const;
     void     registerDebugInlineSite(const SemaInlinePayload& payload);
-    Result preNode(AstNode& node);
-    Result postNode(AstNode& node);
-    Result preNodeChild(AstNode& node, AstNodeRef& childRef);
-    Result postNodeChild(AstNode& node, AstNodeRef& childRef);
-    Result emitConstant(AstNodeRef nodeRef);
+    Result   preNode(AstNode& node);
+    Result   postNode(AstNode& node);
+    Result   preNodeChild(AstNode& node, AstNodeRef& childRef);
+    Result   postNodeChild(AstNode& node, AstNodeRef& childRef);
+    Result   emitConstant(AstNodeRef nodeRef);
 
     Result emitDeferredAction(const CodeGenDeferredAction& action);
     Result emitDeferredActionsInScope(size_t scopeIndex, size_t actionCount, bool popErrorScope = true);
@@ -640,16 +640,16 @@ private:
     uint32_t                                                variablePayloadCount_ = 0;
 
     // Filled only when a move asks whether it can be elided; most functions never do.
-    FlatKeyMap<CodeGenMoveElisionVar, uint64_t>               moveElisionVars_;
-    PointerSet<const SymbolVariable>                          elidedImplicitDrops_;
-    PointerSet<const SymbolVariable>                          returnStorageLocals_;
-    PointerMap<SymbolVariable, const SemaInlinePayload>       returnStorageLocalContexts_;
+    FlatKeyMap<CodeGenMoveElisionVar, uint64_t>                             moveElisionVars_;
+    PointerSet<const SymbolVariable>                                        elidedImplicitDrops_;
+    PointerSet<const SymbolVariable>                                        returnStorageLocals_;
+    PointerMap<SymbolVariable, const SemaInlinePayload>                     returnStorageLocalContexts_;
     std::unique_ptr<std::unordered_map<const SemaInlinePayload*, uint32_t>> debugInlineSites_;
-    SmallVector<std::pair<AstNodeRef, const SymbolVariable*>> replacingReturns_;
-    PointerSet<const SymbolVariable>                          demotedReturnStorages_;
-    const SymbolVariable*                                     returnReplacedLocal_ = nullptr;
-    const SymbolVariable*                                     returnMoveOutVar_    = nullptr;
-    bool                                                      moveElisionAnalyzed_ = false;
+    SmallVector<std::pair<AstNodeRef, const SymbolVariable*>>               replacingReturns_;
+    PointerSet<const SymbolVariable>                                        demotedReturnStorages_;
+    const SymbolVariable*                                                   returnReplacedLocal_ = nullptr;
+    const SymbolVariable*                                                   returnMoveOutVar_    = nullptr;
+    bool                                                                    moveElisionAnalyzed_ = false;
 
     SymbolFunction* function_            = nullptr;
     MicroBuilder*   builder_             = nullptr;

@@ -155,7 +155,9 @@ impl LogDocument
                        digit(line[at + 7])
                     {
                         at += 8
-                        if at + 1 < line.count and (line[at] == '.' or line[at] == ',') and digit(line[at + 1])
+                        if at + 1 < line.count and
+                           (line[at] == '.' or line[at] == ',') and
+                           digit(line[at + 1])
                         {
                             at += 1
                             while at < line.count and digit(line[at])
@@ -326,7 +328,8 @@ impl LogDocument
     {
         if forward
         {
-            for ref event in .events where event.startOffset > offset and event.recognized and
+            for ref event in .events where event.startOffset > offset and
+                                           event.recognized and
                                            (not errorsOnly or event.severity == .Error or event.severity == .Fatal)
             {
                 return event
@@ -334,7 +337,8 @@ impl LogDocument
         }
         else
         {
-            for ref event in .events.reversed() where event.endOffset < offset and event.recognized and
+            for ref event in .events.reversed() where event.endOffset < offset and
+                                                      event.recognized and
                                                       (not errorsOnly or event.severity == .Error or event.severity == .Fatal)
             {
                 return event

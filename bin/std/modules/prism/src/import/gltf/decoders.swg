@@ -132,8 +132,8 @@ func unregisterDecoder(type: *const Swag.TypeInfoStruct)
 
 // The extensions whose JSON the importer reads for each decoder family.
 internal const BufferViewExtensionNames: [2] string = ["EXT_meshopt_compression", "KHR_meshopt_compression"]
-internal const ImageExtensionNames: [4] string      = ["KHR_texture_basisu", "EXT_texture_webp", "EXT_texture_avif", "MSFT_texture_dds"]
-internal const PrimitiveExtensionNames: [1] string  = ["KHR_draco_mesh_compression"]
+internal const ImageExtensionNames:      [4] string = ["KHR_texture_basisu", "EXT_texture_webp", "EXT_texture_avif", "MSFT_texture_dds"]
+internal const PrimitiveExtensionNames:  [1] string = ["KHR_draco_mesh_compression"]
 
 // Image source extensions that [[Pixel.Image.decode]] reads without a registered decoder.
 internal const BuiltinImageExtensionNames: [2] string = ["EXT_texture_webp", "MSFT_texture_dds"]

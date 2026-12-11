@@ -705,13 +705,13 @@ namespace
         std::memcpy(divisorBits.data(), bytes.data(), bytes.size());
         const auto      laneCount = static_cast<uint32_t>(bytes.size() / sizeof(uint64_t));
         const std::span divisors{divisorBits.data(), laneCount};
-        const uint64_t  first     = divisors.front();
+        const uint64_t  first = divisors.front();
         if (std::ranges::all_of(divisors, [first](uint64_t divisor) { return divisor == first; }))
             return emitConstantQwordDivision(codeGen, dividend, first, signedLanes, vectorBits, remainder);
 
         std::array<uint64_t, 4> countsOrMasks{};
         std::array<uint64_t, 4> divisorSigns{};
-        bool                   hasNegativeDivisor = false;
+        bool                    hasNegativeDivisor = false;
         for (uint32_t index = 0; index < laneCount; ++index)
         {
             const uint64_t bits      = divisors[index];
@@ -720,7 +720,7 @@ namespace
             SWC_ASSERT(Math::isPowerOfTwo(magnitude));
             countsOrMasks[index] = remainder ? magnitude - 1 : static_cast<uint64_t>(std::countr_zero(magnitude));
             divisorSigns[index]  = negative ? std::numeric_limits<uint64_t>::max() : 0;
-            hasNegativeDivisor  |= negative;
+            hasNegativeDivisor |= negative;
         }
 
         const TypeRef  vecType   = codeGen.typeMgr().addType(TypeInfo::makeSimd(codeGen.typeMgr().typeU64(), laneCount));
@@ -742,9 +742,9 @@ namespace
 
         // Work on unsigned magnitudes so Min is representable. Applying the
         // sign with wrapping operations also handles Min / -1.
-        const MicroReg flipped   = emitVecBinary(codeGen, dividend, sign, MicroOp::VecXor, vectorBits);
-        const MicroReg magnitude = emitVecBinary(codeGen, flipped, sign, MicroOp::VecSub64, vectorBits);
-        const MicroReg quotient  = emitVecBinary(codeGen, magnitude, constants, MicroOp::VecShiftRightEach64, vectorBits);
+        const MicroReg flipped    = emitVecBinary(codeGen, dividend, sign, MicroOp::VecXor, vectorBits);
+        const MicroReg magnitude  = emitVecBinary(codeGen, flipped, sign, MicroOp::VecSub64, vectorBits);
+        const MicroReg quotient   = emitVecBinary(codeGen, magnitude, constants, MicroOp::VecShiftRightEach64, vectorBits);
         MicroReg       resultSign = sign;
         if (hasNegativeDivisor)
         {
@@ -767,12 +767,12 @@ namespace
         {
             // VPMULDQ and VPMULUDQ widen the even dwords. Move the odd
             // inputs down for a second product and select each high half.
-            constexpr MicroOp multiply = Signed ? MicroOp::VecMulS32Wide : MicroOp::VecMulU32Wide;
-            const MicroReg evenProduct = emitVecBinary(codeGen, dividend, multiplier, multiply, vectorBits);
-            const MicroReg oddDividend = emitVecBinaryImm(codeGen, dividend, 32, MicroOp::VecShiftRight64, vectorBits);
-            const MicroReg oddProduct  = emitVecBinary(codeGen, oddDividend, oddMultiplier.isValid() ? oddMultiplier : multiplier, multiply, vectorBits);
-            const MicroReg evenHigh    = emitVecBinaryImm(codeGen, evenProduct, 32, MicroOp::VecShiftRight64, vectorBits);
-            const MicroReg result      = codeGen.nextVirtualFloatRegister();
+            constexpr MicroOp multiply    = Signed ? MicroOp::VecMulS32Wide : MicroOp::VecMulU32Wide;
+            const MicroReg    evenProduct = emitVecBinary(codeGen, dividend, multiplier, multiply, vectorBits);
+            const MicroReg    oddDividend = emitVecBinaryImm(codeGen, dividend, 32, MicroOp::VecShiftRight64, vectorBits);
+            const MicroReg    oddProduct  = emitVecBinary(codeGen, oddDividend, oddMultiplier.isValid() ? oddMultiplier : multiplier, multiply, vectorBits);
+            const MicroReg    evenHigh    = emitVecBinaryImm(codeGen, evenProduct, 32, MicroOp::VecShiftRight64, vectorBits);
+            const MicroReg    result      = codeGen.nextVirtualFloatRegister();
             codeGen.builder().emitOpTernaryRegRegRegImm(result, evenHigh, oddProduct, 0xAA, MicroOp::VecBlend32, vectorBits);
             return result;
         }
@@ -781,9 +781,9 @@ namespace
     template<uint32_t LaneBits>
     MicroReg emitConstantUnsignedDivision(CodeGen& codeGen, MicroReg dividend, uint64_t divisor, MicroOpBits vectorBits, bool remainder)
     {
-        constexpr MicroOp add = LaneBits == 16 ? MicroOp::VecAdd16 : MicroOp::VecAdd32;
-        constexpr MicroOp subtract = LaneBits == 16 ? MicroOp::VecSub16 : MicroOp::VecSub32;
-        constexpr MicroOp multiply = LaneBits == 16 ? MicroOp::VecMul16 : MicroOp::VecMul32;
+        constexpr MicroOp add        = LaneBits == 16 ? MicroOp::VecAdd16 : MicroOp::VecAdd32;
+        constexpr MicroOp subtract   = LaneBits == 16 ? MicroOp::VecSub16 : MicroOp::VecSub32;
+        constexpr MicroOp multiply   = LaneBits == 16 ? MicroOp::VecMul16 : MicroOp::VecMul32;
         constexpr MicroOp shiftRight = LaneBits == 16 ? MicroOp::VecShiftRight16 : MicroOp::VecShiftRight32;
 
         if (Math::isPowerOfTwo(divisor))
@@ -799,17 +799,17 @@ namespace
             return emitVecBinaryImm(codeGen, dividend, std::countr_zero(divisor), shiftRight, vectorBits);
         }
 
-        const Math::UnsignedDivisionMagic magic = Math::computeUnsignedDivisionMagic(divisor, LaneBits);
-        const MicroReg reducedDividend = magic.preShift ? emitVecBinaryImm(codeGen, dividend, magic.preShift, shiftRight, vectorBits) : dividend;
-        const MicroReg multiplier = repeatedConstant(codeGen, LaneBits / 8, magic.multiplier, vectorBits);
-        MicroReg       quotient   = emitDivisionMultiplyHigh<LaneBits, false>(codeGen, reducedDividend, multiplier, vectorBits);
-        uint32_t       shift      = magic.shift;
+        const Math::UnsignedDivisionMagic magic           = Math::computeUnsignedDivisionMagic(divisor, LaneBits);
+        const MicroReg                    reducedDividend = magic.preShift ? emitVecBinaryImm(codeGen, dividend, magic.preShift, shiftRight, vectorBits) : dividend;
+        const MicroReg                    multiplier      = repeatedConstant(codeGen, LaneBits / 8, magic.multiplier, vectorBits);
+        MicroReg                          quotient        = emitDivisionMultiplyHigh<LaneBits, false>(codeGen, reducedDividend, multiplier, vectorBits);
+        uint32_t                          shift           = magic.shift;
         if (magic.addFixup)
         {
             SWC_ASSERT(shift >= 1);
             const MicroReg difference = emitVecBinary(codeGen, reducedDividend, quotient, subtract, vectorBits);
             const MicroReg half       = emitVecBinaryImm(codeGen, difference, 1, shiftRight, vectorBits);
-            quotient = emitVecBinary(codeGen, quotient, half, add, vectorBits);
+            quotient                  = emitVecBinary(codeGen, quotient, half, add, vectorBits);
             --shift;
         }
         if (shift)
@@ -826,10 +826,10 @@ namespace
     template<uint32_t LaneBits>
     MicroReg emitConstantSignedDivision(CodeGen& codeGen, MicroReg dividend, int64_t divisor, MicroOpBits vectorBits, bool remainder)
     {
-        constexpr MicroOp add = LaneBits == 16 ? MicroOp::VecAdd16 : MicroOp::VecAdd32;
-        constexpr MicroOp subtract = LaneBits == 16 ? MicroOp::VecSub16 : MicroOp::VecSub32;
-        constexpr MicroOp multiply = LaneBits == 16 ? MicroOp::VecMul16 : MicroOp::VecMul32;
-        constexpr MicroOp shiftRight = LaneBits == 16 ? MicroOp::VecShiftRight16 : MicroOp::VecShiftRight32;
+        constexpr MicroOp add                  = LaneBits == 16 ? MicroOp::VecAdd16 : MicroOp::VecAdd32;
+        constexpr MicroOp subtract             = LaneBits == 16 ? MicroOp::VecSub16 : MicroOp::VecSub32;
+        constexpr MicroOp multiply             = LaneBits == 16 ? MicroOp::VecMul16 : MicroOp::VecMul32;
+        constexpr MicroOp shiftRight           = LaneBits == 16 ? MicroOp::VecShiftRight16 : MicroOp::VecShiftRight32;
         constexpr MicroOp shiftArithmeticRight = LaneBits == 16 ? MicroOp::VecShiftRightA16 : MicroOp::VecShiftRightA32;
 
         const auto magnitude = static_cast<uint64_t>(divisor < 0 ? -divisor : divisor);
@@ -850,19 +850,19 @@ namespace
             const MicroReg sign  = emitVecBinaryImm(codeGen, dividend, LaneBits - 1, shiftArithmeticRight, vectorBits);
             const MicroReg bias  = emitVecBinaryImm(codeGen, sign, LaneBits - shift, shiftRight, vectorBits);
             const MicroReg sum   = emitVecBinary(codeGen, dividend, bias, add, vectorBits);
-            quotient = emitVecBinaryImm(codeGen, sum, shift, shiftArithmeticRight, vectorBits);
+            quotient             = emitVecBinaryImm(codeGen, sum, shift, shiftArithmeticRight, vectorBits);
         }
         else
         {
             const auto     magic      = Math::computeSignedDivisionMagic(magnitude, LaneBits);
             const MicroReg multiplier = repeatedConstant(codeGen, LaneBits / 8, magic.multiplier, vectorBits);
-            quotient = emitDivisionMultiplyHigh<LaneBits, true>(codeGen, dividend, multiplier, vectorBits);
+            quotient                  = emitDivisionMultiplyHigh<LaneBits, true>(codeGen, dividend, multiplier, vectorBits);
             if (magic.multiplier & (1ull << (LaneBits - 1)))
                 quotient = emitVecBinary(codeGen, quotient, dividend, add, vectorBits);
             if (magic.shift)
                 quotient = emitVecBinaryImm(codeGen, quotient, magic.shift, shiftArithmeticRight, vectorBits);
             const MicroReg adjust = emitVecBinaryImm(codeGen, quotient, LaneBits - 1, shiftRight, vectorBits);
-            quotient = emitVecBinary(codeGen, quotient, adjust, add, vectorBits);
+            quotient              = emitVecBinary(codeGen, quotient, adjust, add, vectorBits);
         }
 
         // The divisor sign cancels in n - (n / divisor) * divisor.
@@ -914,15 +914,15 @@ namespace
     template<typename Lane>
     MicroReg emitConstantLaneDivision(CodeGen& codeGen, MicroReg dividend, std::span<const std::byte> bytes, bool signedLanes, MicroOpBits vectorBits, bool remainder)
     {
-        constexpr uint32_t LaneBits = sizeof(Lane) * 8;
-        constexpr size_t maxLaneCount = 32 / sizeof(Lane);
-        constexpr Lane maxLane = std::numeric_limits<Lane>::max();
-        using SignedLane = std::make_signed_t<Lane>;
+        constexpr uint32_t LaneBits     = sizeof(Lane) * 8;
+        constexpr size_t   maxLaneCount = 32 / sizeof(Lane);
+        constexpr Lane     maxLane      = std::numeric_limits<Lane>::max();
+        using SignedLane                = std::make_signed_t<Lane>;
 
         std::array<Lane, maxLaneCount> divisorBits{};
         SWC_ASSERT(bytes.size() == getNumBytes(vectorBits) && bytes.size() <= sizeof(divisorBits));
         std::memcpy(divisorBits.data(), bytes.data(), bytes.size());
-        const size_t laneCount = bytes.size() / sizeof(Lane);
+        const size_t    laneCount = bytes.size() / sizeof(Lane);
         const std::span divisors{divisorBits.data(), laneCount};
 
         // Uniform vectors can use the cheaper scalar-constant lowering.
@@ -933,15 +933,15 @@ namespace
 
         std::array<Lane, maxLaneCount> reciprocals{};
         std::array<Lane, maxLaneCount> signs{};
-        bool hasNegativeDivisor = false;
+        bool                           hasNegativeDivisor = false;
         for (size_t index = 0; index < laneCount; ++index)
         {
-            const int64_t divisor = signedLanes ? static_cast<int64_t>(static_cast<SignedLane>(divisors[index])) : divisors[index];
-            const Lane magnitude  = static_cast<Lane>(divisor < 0 ? -divisor : divisor);
+            const int64_t divisor   = signedLanes ? static_cast<int64_t>(static_cast<SignedLane>(divisors[index])) : divisors[index];
+            const Lane    magnitude = static_cast<Lane>(divisor < 0 ? -divisor : divisor);
             SWC_ASSERT(magnitude != 0);
-            divisors[index]     = magnitude;
-            reciprocals[index]  = static_cast<Lane>(maxLane / magnitude);
-            signs[index]        = divisor < 0 ? maxLane : 0;
+            divisors[index]    = magnitude;
+            reciprocals[index] = static_cast<Lane>(maxLane / magnitude);
+            signs[index]       = divisor < 0 ? maxLane : 0;
             hasNegativeDivisor |= divisor < 0;
         }
 
@@ -949,7 +949,7 @@ namespace
         const TypeRef  vecType       = codeGen.typeMgr().addType(TypeInfo::makeSimd(laneType, static_cast<uint32_t>(laneCount)));
         const MicroReg divisorVec    = CodeGenVectorHelpers::loadVectorConstant(codeGen, vecType, std::as_bytes(divisors));
         const MicroReg reciprocalVec = CodeGenVectorHelpers::loadVectorConstant(codeGen, vecType, std::as_bytes(std::span{reciprocals.data(), laneCount}));
-        MicroReg oddReciprocal = MicroReg::invalid();
+        MicroReg       oddReciprocal = MicroReg::invalid();
         if constexpr (LaneBits == 32)
         {
             // The widening multiply reads only even dwords. Place the odd
@@ -980,12 +980,12 @@ namespace
     template<uint32_t LaneBits>
     Result emitVariableDivision(MicroReg& result, CodeGen& codeGen, MicroReg dividend, AstNodeRef divisorRef, const TypeInfo& laneType, MicroOpBits vectorBits, bool remainder)
     {
-        constexpr MicroOp abs       = LaneBits == 16 ? MicroOp::VecAbsS16 : MicroOp::VecAbsS32;
-        constexpr MicroOp equals    = LaneBits == 16 ? MicroOp::VecCmpEq16 : MicroOp::VecCmpEq32;
+        constexpr MicroOp abs    = LaneBits == 16 ? MicroOp::VecAbsS16 : MicroOp::VecAbsS32;
+        constexpr MicroOp equals = LaneBits == 16 ? MicroOp::VecCmpEq16 : MicroOp::VecCmpEq32;
 
-        const bool      signedLanes   = laneType.isIntSigned();
-        const TypeRef   laneRef       = codeGen.typeMgr().typeInt(LaneBits, laneType.payloadIntSign());
-        const TypeRef   scalarType    = codeGen.viewType(divisorRef).typeRef();
+        const bool     signedLanes   = laneType.isIntSigned();
+        const TypeRef  laneRef       = codeGen.typeMgr().typeInt(LaneBits, laneType.payloadIntSign());
+        const TypeRef  scalarType    = codeGen.viewType(divisorRef).typeRef();
         const MicroReg scalarDivisor = CodeGenMemoryHelpers::materializeScalarPayloadForStore(codeGen, codeGen.payload(divisorRef), scalarType, laneRef);
         MicroBuilder&  builder       = codeGen.builder();
         MicroReg       magnitude     = scalarDivisor;
@@ -1021,14 +1021,14 @@ namespace
         const AstNode& node = codeGen.node(codeGen.curNodeRef());
         SWC_RESULT(CodeGenSafety::emitDivOrModIntLike(codeGen, node, reciprocal, magnitude, MicroOp::DivideUnsigned, MicroOpBits::B32, false, false));
 
-        const MicroReg divisorVec     = CodeGenVectorHelpers::splatScalarLane(codeGen, magnitude, laneType, vectorBits);
-        const MicroReg reciprocalVec  = CodeGenVectorHelpers::splatScalarLane(codeGen, reciprocal, laneType, vectorBits);
-        result = emitReciprocalDivision<LaneBits>(codeGen, source, divisorVec, reciprocalVec, vectorBits, remainder);
+        const MicroReg divisorVec    = CodeGenVectorHelpers::splatScalarLane(codeGen, magnitude, laneType, vectorBits);
+        const MicroReg reciprocalVec = CodeGenVectorHelpers::splatScalarLane(codeGen, reciprocal, laneType, vectorBits);
+        result                       = emitReciprocalDivision<LaneBits>(codeGen, source, divisorVec, reciprocalVec, vectorBits, remainder);
 
         if (signedLanes)
         {
             const MicroReg divisorSignVec = remainder ? MicroReg::invalid() : CodeGenVectorHelpers::splatScalarLane(codeGen, divisorSign, laneType, vectorBits);
-            result = emitSignedDivisionResult<LaneBits>(codeGen, result, dividend, divisorSignVec, vectorBits);
+            result                        = emitSignedDivisionResult<LaneBits>(codeGen, result, dividend, divisorSignVec, vectorBits);
         }
 
         // A recovery hook can return after reporting division by zero. Match
@@ -1037,7 +1037,7 @@ namespace
         {
             const MicroReg zero = emitVecBinary(codeGen, divisorVec, divisorVec, MicroOp::VecXor, vectorBits);
             const MicroReg mask = emitVecBinary(codeGen, zero, divisorVec, equals, vectorBits);
-            result = emitVecBinary(codeGen, mask, result, MicroOp::VecAndNot, vectorBits);
+            result              = emitVecBinary(codeGen, mask, result, MicroOp::VecAndNot, vectorBits);
         }
         return Result::Continue;
     }
@@ -1060,7 +1060,7 @@ Result CodeGenVectorHelpers::emitPackedIntegerDivision(MicroReg& result, CodeGen
         const ApsInt&  divisor  = divisorView.cst()->getIntLike();
         const bool     negative = laneType.isIntSigned() && !divisor.isUnsigned() && divisor.isNegative();
         const uint64_t bits     = negative ? static_cast<uint64_t>(divisor.asI64()) : divisor.as64();
-        result = emitConstantQwordDivision(codeGen, dividend, bits, laneType.isIntSigned(), vectorBits, remainder);
+        result                  = emitConstantQwordDivision(codeGen, dividend, bits, laneType.isIntSigned(), vectorBits, remainder);
         return Result::Continue;
     }
 
@@ -1072,8 +1072,8 @@ Result CodeGenVectorHelpers::emitPackedIntegerDivision(MicroReg& result, CodeGen
     if (constantDivisor.isArray())
     {
         const auto bytes = constantDivisor.getArray();
-        result = laneBits == 16 ? emitConstantLaneDivision<uint16_t>(codeGen, dividend, bytes, laneType.isIntSigned(), vectorBits, remainder)
-                                : emitConstantLaneDivision<uint32_t>(codeGen, dividend, bytes, laneType.isIntSigned(), vectorBits, remainder);
+        result           = laneBits == 16 ? emitConstantLaneDivision<uint16_t>(codeGen, dividend, bytes, laneType.isIntSigned(), vectorBits, remainder)
+                                          : emitConstantLaneDivision<uint32_t>(codeGen, dividend, bytes, laneType.isIntSigned(), vectorBits, remainder);
         return Result::Continue;
     }
 

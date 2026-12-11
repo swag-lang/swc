@@ -466,8 +466,8 @@ namespace PostRaPeephole
         if (!load || !load[0].reg.isInt() || !load[1].reg.isInt() || load[0].reg == load[1].reg)
             return false;
 
-        const MicroInstrRef      updateRef  = ctx.nextRef(loadRef);
-        const MicroInstr*        updateInst = ctx.instruction(updateRef);
+        const MicroInstrRef updateRef  = ctx.nextRef(loadRef);
+        const MicroInstr*   updateInst = ctx.instruction(updateRef);
         if (!updateInst || (updateInst->op != MicroInstrOpcode::OpBinaryRegReg && updateInst->op != MicroInstrOpcode::OpBinaryRegImm))
             return false;
 
@@ -513,8 +513,7 @@ namespace PostRaPeephole
             store[2].opBits != load[2].opBits || store[3].valueU64 != load[3].valueU64)
             return false;
 
-        const bool deadResult = subtract ? ctx.isFullyDeadAfter(storeRef, load[0].reg, K_MAX_LIVENESS_WINDOW) :
-                                           ctx.isRegDeadAfter(load[0].reg, ctx.instructionIndex + 2);
+        const bool deadResult = subtract ? ctx.isFullyDeadAfter(storeRef, load[0].reg, K_MAX_LIVENESS_WINDOW) : ctx.isRegDeadAfter(load[0].reg, ctx.instructionIndex + 2);
         if (!deadResult)
             return false;
         if (subtract && std::ranges::any_of(ctx.builder->codeRelocations(), [&](const MicroRelocation& reloc) {
@@ -523,7 +522,7 @@ namespace PostRaPeephole
             return false;
 
         MicroInstrOperand folded[5]{};
-        folded[0].reg      = load[1].reg;
+        folded[0].reg = load[1].reg;
         if (subtract)
         {
             folded[1].reg      = update[1].reg;

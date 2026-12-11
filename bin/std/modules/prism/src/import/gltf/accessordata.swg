@@ -81,7 +81,7 @@ impl AccessorData
         case ComponentUnsignedShort: return .normalized ? .Unorm16 : .Uint16
         case ComponentByte:          return .normalized ? .Snorm8 : .Sint8
         case ComponentShort:         return .normalized ? .Snorm16 : .Sint16
-        default:                     return .Uint32
+        default: return .Uint32
         }
     }
 

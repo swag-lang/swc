@@ -43,7 +43,7 @@ func reserve(s: *DynString, want: u64)
     }
     else
     {
-        s.data = cast(maybe [*] u8, test-alloc(newCap))
+        s.data = cast(maybe [*] u8, testAlloc(newCap))
     }
     s.capacity = newCap
 }

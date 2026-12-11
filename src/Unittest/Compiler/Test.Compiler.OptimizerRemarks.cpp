@@ -32,7 +32,7 @@ namespace
 
     std::vector<std::string> remarkLines(const std::string& output)
     {
-        std::istringstream      input(output);
+        std::istringstream       input(output);
         std::vector<std::string> result;
         for (std::string line; std::getline(input, line);)
         {
@@ -112,11 +112,11 @@ namespace Decisions
     Swag.require(copied == [1, 2, 3, 4, 1, 2, 3, 4])
 }
 )SWAG";
-    Result runRemarkCommand(std::string& output, const fs::path& cwd, std::span<const Utf8> arguments, const ExitCode expectedExit = ExitCode::Success)
+    Result                     runRemarkCommand(std::string& output, const fs::path& cwd, std::span<const Utf8> arguments, const ExitCode expectedExit = ExitCode::Success)
     {
         output.clear();
         const Os::ProcessRunOptions options{.capturedOutput = &output, .forwardOutput = false};
-        uint32_t exitCode = UINT32_MAX;
+        uint32_t                    exitCode = UINT32_MAX;
         if (Os::runProcess(exitCode, Os::getExeFullName(), arguments, cwd, &options) == Os::ProcessRunResult::Ok && exitCode == static_cast<uint32_t>(expectedExit))
         {
             const size_t           lastLineEnd   = output.find_last_not_of("\r\n");
@@ -138,7 +138,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_OptimizerRemarksExplainSlpDecisions)
     SWC_RESULT(CompilerTestFile::writeText(module / "module.swg", MODULE));
     SWC_RESULT(CompilerTestFile::writeText(module / "src" / "main.swg", SOURCE));
 
-    std::string output;
+    std::string       output;
     std::vector<Utf8> arguments = {"build", "--workspace", Utf8(workspace.path), "--workspace-module", "remarks", "-bc", "release", "--num-cores", "1"};
     SWC_RESULT(runRemarkCommand(output, workspace.path, arguments));
     if (!remarkLines(output).empty())

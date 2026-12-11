@@ -11,11 +11,11 @@ using Core
 #[Swag.EnumFlags]
 enum SoundTagReadFlags
 {
-    None = 0        // Keeps normalized descriptive fields only.
-    Picture         // Reads embedded picture data.
-    OggComments     // Keeps the original text comments of the selected Ogg Vorbis or Opus stream.
-    BroadcastWave   // Reads the fixed descriptive broadcast extension fields of a RIFF WAVE file.
-    FlacComments    // Keeps the original text comments of a native FLAC stream.
+    None = 0          // Keeps normalized descriptive fields only.
+    Picture           // Reads embedded picture data.
+    OggComments       // Keeps the original text comments of the selected Ogg Vorbis or Opus stream.
+    BroadcastWave     // Reads the fixed descriptive broadcast extension fields of a RIFF WAVE file.
+    FlacComments      // Keeps the original text comments of a native FLAC stream.
 }
 
 // One original key and value from a Vorbis comment block or packet.
@@ -658,6 +658,7 @@ internal impl SoundTags
             {
                 .skippedOggComments += 1
             }
+
             if withFlacComments and not addSourceComment(ref .flacComments, key, rawValue)
             {
                 .skippedFlacComments += 1

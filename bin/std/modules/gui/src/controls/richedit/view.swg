@@ -795,10 +795,12 @@ impl RichEditView
         }
 
         // A soft wrap continues on the next display line and has no source break to mark.
-        if visible and edn.flags.has(.DrawLineEndings) and lineIndex + 1 < edn.lines.count and
+        if visible and
+           edn.flags.has(.DrawLineEndings) and
+           lineIndex + 1 < edn.lines.count and
            not edn.lines[lineIndex + 1]!.wordWrap
         {
-            let end = line.length() ? x : edn.leftMargin() - .scrollPos.x
+            let end   = line.length() ? x : edn.leftMargin() - .scrollPos.x
             let style = RichEditRuneStyle{colFg: .themeColors().richEdit_TextSpecial}
             discard .paintString(bc, end, y, "¶", style, ref shaped, true, clipLeft, clipRight)
         }

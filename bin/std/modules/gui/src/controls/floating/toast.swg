@@ -60,15 +60,15 @@ struct Toast
         }
     }
 
-    timer:      maybe *Timer       // Pending departure, removed while the pointer is over the toast.
-    hovered:    bool               // Whether the pointer is over the toast.
-    hotAction:  bool               // Whether the pointer is over the action.
-    actionRect: Math.Rectangle     // Where the action stands, in local coordinates.
-    barTop:     f32                // Top of a bar floating at the foot of the parent, or zero.
+    timer:           maybe *Timer       // Pending departure, removed while the pointer is over the toast.
+    hovered:         bool               // Whether the pointer is over the toast.
+    hotAction:       bool               // Whether the pointer is over the action.
+    actionRect:      Math.Rectangle     // Where the action stands, in local coordinates.
+    barTop:          f32                // Top of a bar floating at the foot of the parent, or zero.
     placementBounds: Math.Rectangle
 
-    wrapText:       bool           // Keep the text readable when the toast does not fit on one line.
-    wrapped:        bool           // The current placement uses stacked text.
+    wrapText:       bool     // Keep the text readable when the toast does not fit on one line.
+    wrapped:        bool     // The current placement uses stacked text.
     wrappedMessage: RichString
     wrappedDetail:  RichString
 }
@@ -106,12 +106,12 @@ impl IWnd for Toast
             return
         }
 
-        let font    = .theme().createDefaultFont(metrics.toast_MessageSize, .Bold)
-        let mono    = .theme().createDefaultFontFs(metrics.defaultFontSize - 1)
-        let centerY = body.vertCenter()
-        let scale   = .deviceScale()
+        let font         = .theme().createDefaultFont(metrics.toast_MessageSize, .Bold)
+        let mono         = .theme().createDefaultFontFs(metrics.defaultFontSize - 1)
+        let centerY      = body.vertCenter()
+        let scale        = .deviceScale()
         let contentRight = .action.length ? .actionRect.x - metrics.toast_ActionGap : body.right() - metrics.toast_Padding
-        var x       = metrics.toast_Padding
+        var x            = metrics.toast_Padding
 
         if .tone != .None and x + .statusSize() + metrics.toast_Gap <= contentRight
         {
@@ -119,8 +119,8 @@ impl IWnd for Toast
             x += .statusSize() + metrics.toast_Gap
         }
 
-        let textRoom     = Math.max(contentRight - x, 0)
-        let messageRoom  = .detail.length ? textRoom * 0.7 : textRoom
+        let textRoom    = Math.max(contentRight - x, 0)
+        let messageRoom = .detail.length ? textRoom * 0.7 : textRoom
         x += paintToastTextLine(painter, x, centerY, .message.toString(), font, colors.text, messageRoom, scale)
         if .detail.length
         {
@@ -140,8 +140,14 @@ impl IWnd for Toast
             let actionCorner = metrics.corner_Control
             let padding      = metrics.toast_ActionPadding
             painter.fillRoundRect(.actionRect, actionCorner, actionCorner, .hotAction ? colors.pressed : colors.raised)
-            discard paintToastTextLine(painter, .actionRect.x + padding, centerY, .action.toString(), bold,
-                                       .hotAction ? colors.text : colors.link, .actionRect.width - 2 * padding, scale)
+            discard paintToastTextLine(painter,
+                                       .actionRect.x + padding,
+                                       centerY,
+                                       .action.toString(),
+                                       bold,
+                                       .hotAction ? colors.text : colors.link,
+                                       .actionRect.width - 2 * padding,
+                                       scale)
         }
     }
 

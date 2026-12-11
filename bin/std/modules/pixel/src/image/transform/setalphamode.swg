@@ -25,6 +25,7 @@ private func allPackedAlphaOpaque(pixels: [*] const u32, count: u64)->bool
     {
         return false
     }
+
     return true
 }
 

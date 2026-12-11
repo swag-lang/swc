@@ -34,7 +34,7 @@ func appendF32(bytes: *Array!{u8}, value: f32)
 // | 112 to 160 | The positions again, interleaved with one float of padding |
 func accessorBuffer()->Array!{u8}
 {
-    var result: #returntype
+    var result:  #returntype
     let corners: [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
     for corner in corners
     {

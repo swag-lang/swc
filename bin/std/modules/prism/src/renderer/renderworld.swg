@@ -145,7 +145,9 @@ internal struct DrawItem
 // into one slot per instance, a mesh placed by a node, with its world transform, its normal
 // matrix and its world box, in separate arrays that culling and recording walk in order. The
 // world also keeps the local box of every mesh and primitive, so an instance can move without the
-// scene.
+// scene. The punctual lights that nodes place are extracted the same way, one slot per light
+// under a stable [[Prism.LightHandle]]. A hidden node places neither instances nor lights, and
+// neither do the nodes under it.
 //
 // Instances are named by stable [[Prism.InstanceHandle]] values. After a node moves,
 // [[Prism.RenderWorld.refresh]] updates only the instances of that node and its descendants;
@@ -179,6 +181,9 @@ struct RenderWorld
     nodeParents:    Array!{u32}
     nodeWorlds:     Array!{Matrix4x4}
     nodeReached:    Array!{bool}
+    nodeShown:      Array!{bool}            // Whether the node and its ancestors are visible.
+
+    lights:         WorldLights             // Lights placed by nodes or added, see `lights.swg`.
 }
 
 impl RenderWorld
@@ -210,6 +215,8 @@ impl RenderWorld
         .nodeParents.resize(nodeCount)
         .nodeWorlds.resize(nodeCount)
         .nodeReached.resize(nodeCount)
+        .nodeShown.resize(nodeCount)
+        .lights.nodeLights.resize(nodeCount)
         for ref parent in .nodeParents
         {
             deref parent = NoNode
@@ -236,11 +243,12 @@ impl RenderWorld
         }
     }
 
-    // Updates the instances of `nodes` and of every node under them after their local transforms
-    // changed in `scene`, the scene last extracted.
+    // Updates the instances and lights of `nodes` and of every node under them after their local
+    // transforms or their visibility changed in `scene`, the scene last extracted.
     //
-    // Only those instances are touched, so the cost follows the number of moved nodes, not the
-    // size of the scene. A change of hierarchy, mesh or node count needs a new
+    // Only those instances and lights are touched, so the cost follows the number of moved nodes,
+    // not the size of the scene. A node hidden since loses its instance and its light, and a node
+    // shown again gets new ones. A change of hierarchy, mesh or node count needs a new
     // [[Prism.RenderWorld.extract]]. Returns the number of instances updated.
     #[Swag.Discardable]
     mtd refresh(scene: *const Scene, nodes: [..] const u32)->u64
@@ -362,6 +370,8 @@ impl RenderWorld
         .nodeParents.clear()
         .nodeWorlds.clear()
         .nodeReached.clear()
+        .nodeShown.clear()
+        .lights.clear()
     }
 }
 
@@ -409,21 +419,32 @@ internal impl RenderWorld
 
 private impl RenderWorld
 {
-    // Computes the world transform of node `index` from its parent's, and moves its instance.
-    // Returns whether the node places an instance.
+    // Computes the world transform and the visibility of node `index` from its parent's, then
+    // moves, adds or removes its instance and its light. Returns whether the node places an
+    // instance.
     mtd placeNode(scene: *const Scene, index: u32)->bool
     {
         let node   = ref scene.nodes[index]
         let parent = .nodeParents[index]
         let local  = node.localTransform()
         let world  = parent == NoNode ? local : local.multiplied(.nodeWorlds[parent])
+        let shown  = node.visible and (parent == NoNode or .nodeShown[parent])
         .nodeWorlds[index] = world
-        if node.mesh == NoMesh or node.mesh >= .meshBoxes.count
+        .nodeShown[index]  = shown
+        .placeNodeLight(scene, index, world, shown)
+
+        let instance = .nodeInstances[index]
+        if not shown or node.mesh == NoMesh or node.mesh >= .meshBoxes.count
         {
+            if .contains(instance)
+            {
+                .remove(instance)
+                .nodeInstances[index] = {}
+            }
+
             return false
         }
 
-        let instance = .nodeInstances[index]
         if .contains(instance)
         {
             .place(instance.slot, world)

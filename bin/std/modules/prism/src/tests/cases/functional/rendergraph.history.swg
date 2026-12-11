@@ -1,0 +1,127 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// A pass that records nothing, or draws into its target when it has one.
+struct HistoryPass
+{
+    output: GraphResource
+}
+
+impl IRenderPass for HistoryPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    {
+        if .output.isValid()
+        {
+            commands.resumePass(graph.target(.output))
+            commands.endPass()
+        }
+    }
+}
+
+// One frame of a temporal resolve: a compute pass reads the previous image of the history and
+// writes the current one, and the output samples the current one into the display. Returns the
+// textures of the current and previous images, and the barriers before the resolve.
+func temporalFrame(graph: *RenderGraph, gpu: IDevice, display: TargetHandle, desc: TextureDesc, valid: bool)->{current: TextureHandle, previous: TextureHandle, barriers: Array!{Barrier}}
+{
+    graph.begin()
+    let shown   = graph.importTarget("display", display)
+    let history = graph.createHistory("temporal", desc)
+    Swag.require(graph.isHistoryValid(history.previous) == valid)
+    let resolve = graph.addPass("resolve", .Compute)
+    graph.read(resolve, history.previous)
+    graph.write(resolve, history.current)
+    let output = graph.addPass("output")
+    graph.read(output, history.current)
+    graph.write(output, shown)
+
+    var compute = HistoryPass{}
+    var draw    = HistoryPass{shown}
+    let recorders: [2] IRenderPass = [ref compute, ref draw]
+    expect graph.execute(gpu, recorders)
+    Swag.require(graph.isLive(resolve) and graph.textureDescriptor(history.previous).isValid())
+    Swag.require(graph.storageDescriptor(history.current, 0).kind == .StorageTexture)
+
+    var result: #returntype
+    result.current  = graph.texture(history.current)
+    result.previous = graph.texture(history.previous)
+    result.barriers.add(graph.barriersBefore(resolve))
+    return result
+}
+
+// Returns the barrier of `barriers` on `texture`.
+func historyBarrier(barriers: [..] const Barrier, texture: TextureHandle)->Barrier
+{
+    for barrier in barriers where barrier.texture.id == texture.id
+    {
+        return barrier
+    }
+
+    Swag.require(false, "no barrier names the texture")
+    return {}
+}
+
+// The two textures of a history swap every frame: what one frame writes, the next reads as its
+// previous image. The previous image is invalid on the first frame, after a reset and after a
+// resize, and its content is discarded only then; the current image is always discarded. The
+// textures survive between frames, and go once no frame declares the history.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let display = expect gpu.createTarget({width: 4, height: 4})
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    let desc = TextureDesc{width: 4, height: 4, format: .Rgba16Float, mipmaps: false, storage: true}
+
+    let first = temporalFrame(ref graph, gpu, display, desc, false)
+    Swag.require(first.current.id != first.previous.id)
+    let write = historyBarrier(first.barriers.toSlice(), first.current)
+    Swag.require(write.discardContent and write.after == .ShaderWrite)
+
+    let second = temporalFrame(ref graph, gpu, display, desc, true)
+    Swag.require(second.previous.id == first.current.id and second.current.id == first.previous.id)
+    let read = historyBarrier(second.barriers.toSlice(), second.previous)
+    Swag.require(not read.discardContent and read.before == .ShaderRead and read.after == .ShaderRead and read.afterStages == .Compute)
+    Swag.require(historyBarrier(second.barriers.toSlice(), second.current).discardContent)
+
+    let third = temporalFrame(ref graph, gpu, display, desc, true)
+    Swag.require(third.previous.id == second.current.id)
+    Swag.require(graph.historyCount() == 1 and graph.pooledCount() == 0)
+
+    // A cut of the camera forgets what the history holds.
+    graph.resetHistories()
+    let cut = temporalFrame(ref graph, gpu, display, desc, false)
+    Swag.require(historyBarrier(cut.barriers.toSlice(), cut.previous).discardContent)
+
+    // A resize replaces both textures; the old ones go once no frame in flight reads them.
+    let textures = device.liveCount()
+    var resized  = desc
+    resized.width = 8
+    let larger = temporalFrame(ref graph, gpu, display, resized, false)
+    Swag.require(larger.current.id != cut.current.id and larger.current.id != cut.previous.id)
+    Swag.require(device.liveCount() == textures + 2)
+    for 3
+    {
+        discard temporalFrame(ref graph, gpu, display, resized, true)
+    }
+
+    Swag.require(device.liveCount() == textures)
+
+    // A history no frame declares is destroyed with its textures.
+    for 3
+    {
+        graph.begin()
+        let shown  = graph.importTarget("display", display)
+        let output = graph.addPass("output")
+        graph.write(output, shown)
+        var draw = HistoryPass{shown}
+        let recorders: [1] IRenderPass = [ref draw]
+        expect graph.execute(gpu, recorders)
+    }
+
+    Swag.require(graph.historyCount() == 0 and device.liveCount() == textures - 2)
+    Swag.require(device.liveEntries(.Texture) == 0 and device.liveEntries(.StorageTexture) == 0)
+}

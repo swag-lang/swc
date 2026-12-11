@@ -723,7 +723,6 @@ by portable modules and products. The earlier entries prepare and enforce the sa
 - Done when: supported Windows x64 and one non-Windows target's vector parameters and returns
   interoperate with C/C++ fixtures, unsupported conventions fail semantically, and the contract is
   documented per target.
-- Related: compiler.codegen.019.
 
 ### platform.portability.072 — Swag Scope has no portable preview-provider boundary
 
@@ -979,7 +978,7 @@ by portable modules and products. The earlier entries prepare and enforce the sa
 - Done when: dispatch is cached, testable with a forced feature ceiling, works in JIT and native
   builds, and one runtime or codec kernel selects a measured optional-feature variant while retaining its
   baseline implementation.
-- Related: compiler.codegen.019, compiler.codegen.020.
+- Related: compiler.codegen.020.
 
 ### platform.portability.105 — Verify native binding signatures against platform headers
 

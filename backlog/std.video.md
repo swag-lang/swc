@@ -85,7 +85,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   implementations in one process on the same blocks.
 - Done when: serial Main10 decode costs at most four-thirds of FFmpeg on identical output and
   fixtures, with exact conformance and reference planes.
-- Related: std.video.001, std.video.009, compiler.codegen.005, compiler.codegen.019
+- Related: std.video.001, std.video.009, compiler.codegen.005
 
 ### std.video.039 — Reduce MPEG-4 Part 2 decode cost and isolate QPEL differences
 

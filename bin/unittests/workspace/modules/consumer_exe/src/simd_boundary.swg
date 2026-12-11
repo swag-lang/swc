@@ -26,3 +26,17 @@ using Swag, ExportApi
     let rv = cast([4] s32, depAddVectors(av, av))
     Swag.require(rv[0] == 2 and rv[1] == 4 and rv[2] == 6 and rv[3] == 8)
 }
+
+// The wide arguments and return value cross the module boundary indirectly.
+#test
+{
+    var left:  #simd [8] s32 = [91, 82, 73, 64, 55, 46, 37, 28]
+    var right: #simd [8] s32 = [1, 3, 5, 7, 9, 11, 13, 15]
+    let actual = cast([8] s32, depSubtractWideVectors(left, right))
+
+    const Expected = [90, 79, 68, 57, 46, 35, 24, 13]
+    for value, index in Expected
+    {
+        Swag.require(actual[index] == value)
+    }
+}

@@ -141,17 +141,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   serialization, dispatch, lifecycle callbacks, rebased loading, and native/JIT behavior.
 - Related: compiler.build.120, compiler.codegen.030, compiler.optimization.119.
 
-### compiler.codegen.019 — Verify the 256-bit SIMD module ABI and alignment
-
-- Evidence: `TypeInfoSimd` is emitted, and boxed 16- and 32-byte values report their expected
-  descriptor and size in a focused native and JIT check. `simd_boundary.swg` exercises only
-  16-byte values. A 32-byte shape currently has 16-byte alignment and uses unaligned moves.
-- Next: extend the workspace fixture with a non-inline exported function taking and returning a
-  32-byte vector. Measure whether 32-byte alignment pays for its padding.
-- Done when: the wide module-boundary case passes in native and JIT builds and an alignment
-  decision is documented.
-- Related: platform.portability.103, compiler.codegen.023.
-
 ### compiler.codegen.020 — 512-bit vectors and AVX-512 masks have no representation
 
 - Next: add 64-byte `#simd` shapes, ZMM register allocation, and explicit predicate-mask values
@@ -159,7 +148,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: arithmetic, comparison, masked load/store, calls, spills, constants, reflection,
   and cross-module use work behind feature gating, with the x86-64-v3 baseline selected on
   supported machines that lack the optional feature.
-- Related: platform.portability.103, compiler.codegen.019, std.core.043, std.core.044.
+- Related: platform.portability.103, std.core.043, std.core.044.
 
 ### compiler.codegen.021 — Packed integer division and modulo have no portable lowering
 

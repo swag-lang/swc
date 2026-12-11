@@ -35,10 +35,14 @@ using Core, Gui.Testing, Viewers
     Swag.require(outline.unsupported and outline.clipPolygon.isEmpty())
 }
 
-// A layout can suppress the master's static decoration without suppressing its own group.
+// Layout artwork stays on the canvas, and its empty paragraphs do not lead the reading view.
 #test
 {
-    const Slide      = """<p:sld><p:cSld><p:spTree/></p:cSld></p:sld>"""
+    const Slide      = """
+        <p:sld><p:cSld><p:spTree><p:sp><p:spPr>
+          <a:xfrm><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/></a:xfrm>
+        </p:spPr><p:txBody><a:p><a:r><a:t>Authored slide</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>
+        """
     const Layout     = """
         <p:sldLayout showMasterSp="0"><p:cSld><p:spTree><p:grpSp>
           <p:grpSpPr><a:xfrm><a:off x="95250" y="190500"/><a:ext cx="952500" cy="952500"/>
@@ -50,8 +54,10 @@ using Core, Gui.Testing, Viewers
               <a:lnTo><a:pt x="10" y="0"/></a:lnTo><a:lnTo><a:pt x="0" y="10"/></a:lnTo><a:close/>
             </a:path></a:pathLst></a:custGeom>
             <a:solidFill><a:srgbClr val="123456"/></a:solidFill><a:ln><a:noFill/></a:ln>
-          </p:spPr></p:sp>
-        </p:grpSp></p:spTree></p:cSld></p:sldLayout>
+          </p:spPr><p:txBody><a:p/></p:txBody></p:sp>
+        </p:grpSp><p:sp><p:spPr>
+          <a:xfrm><a:off x="95250" y="95250"/><a:ext cx="952500" cy="476250"/></a:xfrm>
+        </p:spPr><p:txBody><a:p><a:r><a:t>Layout label</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sldLayout>
         """
     const Master     = """
         <p:sldMaster><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="EEEEEE"/></a:solidFill></p:bgPr></p:bg>
@@ -81,9 +87,11 @@ using Core, Gui.Testing, Viewers
     let zip    = expect Archive.Zip.load(path)
     let reader = Package.PartReader{path, ref zip, "Invalid XML", "XML too large"}
     let page   = expect Pptx.SlidePage.load(ref reader, names[0], 960)
-    Swag.require(not page.simplified and page.shapes.count == 1 and page.background == "EEEEEE")
+    Swag.require(not page.simplified and page.shapes.count == 3 and page.background == "EEEEEE")
     Swag.require(page.shapes[0].bounds == Math.Rectangle{11, 21, 10, 10})
     let html = page.canvasHtml(960, 540)
     Swag.require(Utf8.contains(html, "clip-path:polygon(") and Utf8.contains(html, "#123456"))
     Swag.require(not Utf8.contains(html, "#FF0000"))
+    Swag.require(Utf8.contains(html, "Layout label") and Utf8.contains(html, "Authored slide"))
+    Swag.require(page.readingHtml() == "<p>Layout label</p><p>Authored slide</p>")
 }

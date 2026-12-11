@@ -4,11 +4,22 @@
 SWC_BEGIN_NAMESPACE();
 
 class SourceFile;
+class SymbolFunction;
 class TaskContext;
+
+// A function owns these entries. Zero in an instruction means physical caller code;
+// other indices refer to entries in creation order, starting at one.
+struct DebugInlineSite
+{
+    const SymbolFunction* callee = nullptr;
+    SourceCodeRef         callSite;
+    uint32_t              parent = 0;
+};
 
 struct DebugSourceInfo
 {
     SourceCodeRef sourceCodeRef         = SourceCodeRef::invalid();
+    uint32_t      inlineSite            = 0;
     uint16_t      sanityMaskOverride    = 0;
     bool          hasSanityMaskOverride = false;
     bool          debugNoStep           = false;
@@ -18,13 +29,13 @@ struct DebugSourceInfo
 
     bool sameAs(const DebugSourceInfo& other) const
     {
-        return debugNoStep == other.debugNoStep &&
+        return debugNoStep == other.debugNoStep && inlineSite == other.inlineSite &&
                sourceCodeRef.srcViewRef == other.sourceCodeRef.srcViewRef &&
                sourceCodeRef.tokRef == other.sourceCodeRef.tokRef;
     }
 };
 
-static_assert(sizeof(DebugSourceInfo) == sizeof(SourceCodeRef) + 4);
+static_assert(sizeof(DebugSourceInfo) == sizeof(SourceCodeRef) + 8);
 
 struct EncoderDebugSourceRange
 {

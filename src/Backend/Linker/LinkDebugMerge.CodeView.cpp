@@ -41,8 +41,12 @@ namespace
     constexpr size_t K_CHECKSUM_HEADER_SIZE  = 6;
     constexpr size_t K_SUBSECTION_HEADER     = 8;
     constexpr size_t K_RECORD_HEADER         = 4;
+    constexpr size_t K_INLINEE_TYPE_INDEX    = 12;
+    constexpr size_t K_INLINE_SYMBOL_HEADER  = 16;
+    constexpr size_t K_INLINEE_LINE_SIZE     = 12;
     constexpr size_t K_FIELD_MEMBER_OFFSET   = 8;
     constexpr size_t K_FIELD_INDEX_SIZE      = 8;
+    constexpr size_t K_TYPE_FUNC_ID_SCOPE    = 4;
     constexpr size_t K_TYPE_FUNC_ID_TYPE     = 8;
     constexpr size_t K_TYPE_ARGLIST_ARGS     = 8;
     constexpr size_t K_TYPE_PROCEDURE_ARGS   = 12;
@@ -63,6 +67,117 @@ namespace
             return {};
         const auto* begin = reinterpret_cast<const char*>(bytes.data() + offset);
         return {begin, strnlen(begin, bytes.size() - offset)};
+    }
+
+    std::optional<uint32_t> readInlineOperand(std::span<const std::byte>& input)
+    {
+        if (input.empty())
+            return std::nullopt;
+        const uint8_t first = static_cast<uint8_t>(input.front());
+        uint32_t      value = first;
+        size_t        size  = 1;
+        if (first >= 0x80 && first < 0xC0)
+        {
+            size  = 2;
+            value = first & 0x3Fu;
+        }
+        else if (first >= 0xC0 && first < 0xE0)
+        {
+            size  = 4;
+            value = first & 0x1Fu;
+        }
+        else if (first >= 0xE0)
+        {
+            return std::nullopt;
+        }
+        if (input.size() < size)
+            return std::nullopt;
+        for (size_t i = 1; i < size; ++i)
+            value = (value << 8) | static_cast<uint8_t>(input[i]);
+        input = input.subspan(size);
+        return value;
+    }
+
+    bool applyInlineLineDelta(uint32_t& line, const uint32_t value)
+    {
+        const int32_t delta   = static_cast<int32_t>(value >> 1);
+        const int32_t changed = static_cast<int32_t>(line) + (value & 1 ? -delta : delta);
+        if (changed <= 0 || static_cast<uint32_t>(changed) > K_CV_LINE_MASK)
+            return false;
+        line = static_cast<uint32_t>(changed);
+        return true;
+    }
+
+    bool decodeInlineRanges(CodeViewInlineSite& site, std::span<const std::byte> annotations, const uint32_t codeSize)
+    {
+        using Annotation                = CodeViewRecords::InlineAnnotation;
+        CodeViewInlineLocation pending  = site.declaration;
+        CodeViewInlineLocation location = pending;
+        uint32_t               offset   = 0;
+        bool                   open     = false;
+        while (!annotations.empty())
+        {
+            const auto code = readInlineOperand(annotations);
+            if (!code || *code > UINT8_MAX)
+                return false;
+            if (*code == static_cast<uint32_t>(Annotation::Padding))
+            {
+                if (!std::ranges::all_of(annotations, [](const std::byte byte) { return byte == std::byte{}; }))
+                    return false;
+                break;
+            }
+            const auto operand = readInlineOperand(annotations);
+            if (!operand)
+                return false;
+
+            uint32_t   delta      = *operand;
+            const auto annotation = static_cast<Annotation>(*code);
+            switch (annotation)
+            {
+                case Annotation::ChangeFile:
+                    pending.fileIndex = *operand;
+                    continue;
+                case Annotation::ChangeLineOffset:
+                    if (!applyInlineLineDelta(pending.line, *operand))
+                        return false;
+                    continue;
+                case Annotation::ChangeCodeOffsetAndLineOffset:
+                    if (!applyInlineLineDelta(pending.line, *operand >> 4))
+                        return false;
+                    delta = *operand & 0xFu;
+                    break;
+                case Annotation::ChangeCodeOffset:
+                    break;
+                case Annotation::ChangeCodeLength:
+                    if (!open)
+                        return false;
+                    break;
+                default:
+                    return false;
+            }
+
+            if (delta > codeSize - offset)
+                return false;
+            const uint32_t next = offset + delta;
+            if (open && next > offset)
+                site.ranges.push_back({offset, next, location});
+            offset   = next;
+            location = pending;
+            open     = annotation != Annotation::ChangeCodeLength;
+        }
+        return !open && !site.ranges.empty();
+    }
+
+    bool validInlineChecksum(const std::span<const std::byte> checksums, const std::span<const std::byte> strings, const uint32_t offset)
+    {
+        const size_t entry = offset;
+        if (entry + K_CHECKSUM_HEADER_SIZE > checksums.size())
+            return false;
+        const uint8_t size = static_cast<uint8_t>(checksums[entry + 4]);
+        if (entry + K_CHECKSUM_HEADER_SIZE + size > checksums.size())
+            return false;
+        const uint32_t name = BinaryPatch::readU32(checksums, entry);
+        return !readName(strings, name).empty();
     }
 
     bool isIdRecord(const uint16_t kind)
@@ -227,7 +342,14 @@ namespace
 struct LinkDebugMerger::ObjectTypes
 {
     std::vector<uint32_t>           imageIndices;   // member index - 0x1000 -> image TPI index, 0 for an id record
-    FlatKeyMap<uint32_t>            procedureTypes; // member function id -> image procedure type
+    const std::string*              findFunctionId(const uint32_t memberId) const
+    {
+        const uint32_t* index = functionIds.find(memberId);
+        return index ? &functionRecords[*index] : nullptr;
+    }
+
+    FlatKeyMap<uint32_t>            functionIds; // member function id -> record with a remapped procedure type
+    std::vector<std::string>        functionRecords;
     std::vector<const std::string*> addedRecords;   // records new to the image, in index order
 };
 
@@ -238,6 +360,12 @@ struct LinkDebugMerger::ObjectSymbols
     std::span<const std::byte> checksums;
     std::span<const std::byte> strings;
     FlatKeyMap<const Utf8*>    targets;   // section offset -> SECREL relocation target
+    struct Inlinee
+    {
+        uint32_t               imageId = 0;
+        CodeViewInlineLocation declaration; // file index is still the object's checksum offset
+    };
+    FlatKeyMap<Inlinee>        inlinees;
     FlatKeyMap<uint32_t>       files;     // checksum offset -> image file index
     StringMap<size_t>          functions; // symbol name, borrowed from its relocation -> index in LinkDebugInfo::functions
 };
@@ -314,7 +442,8 @@ bool LinkDebugMerger::mergeTypes(ObjectTypes& outTypes, const std::span<const st
             {
                 if (!remapTypeField(record, K_TYPE_FUNC_ID_TYPE, outTypes.imageIndices))
                     return false;
-                outTypes.procedureTypes.emplace(memberIndex, BinaryPatch::readU32(asBytes(record), K_TYPE_FUNC_ID_TYPE));
+                outTypes.functionIds.emplace(memberIndex, static_cast<uint32_t>(outTypes.functionRecords.size()));
+                outTypes.functionRecords.push_back(std::move(record));
             }
 
             outTypes.imageIndices.push_back(0);
@@ -365,6 +494,10 @@ void LinkDebugMerger::mergeSymbols(ObjectSymbols& symbols, const ObjectTypes& ty
     }
 
     for (const Subsection& subsection : subsections)
+        if (subsection.kind == CodeViewRecords::K_DEBUG_S_INLINEELINES)
+            mergeInlineeLines(symbols, types, subsection.payload);
+
+    for (const Subsection& subsection : subsections)
     {
         if (subsection.kind == CodeViewRecords::K_DEBUG_S_SYMBOLS)
             mergeSymbolRecords(symbols, types, subsection.payload, subsection.offset);
@@ -373,10 +506,77 @@ void LinkDebugMerger::mergeSymbols(ObjectSymbols& symbols, const ObjectTypes& ty
     }
 }
 
+void LinkDebugMerger::mergeInlineeLines(ObjectSymbols& symbols, const ObjectTypes& types, const std::span<const std::byte> lines)
+{
+    if (lines.size() < sizeof(uint32_t))
+        return;
+
+    const uint32_t signature = BinaryPatch::readU32(lines, 0);
+    if (signature > 1)
+        return;
+    size_t position = sizeof(uint32_t);
+    while (position + K_INLINEE_LINE_SIZE <= lines.size())
+    {
+        const uint32_t memberId       = BinaryPatch::readU32(lines, position);
+        const uint32_t checksumOffset = BinaryPatch::readU32(lines, position + 4);
+        const uint32_t line           = BinaryPatch::readU32(lines, position + 8);
+        position += K_INLINEE_LINE_SIZE;
+        if (signature == 1)
+        {
+            if (position + sizeof(uint32_t) > lines.size())
+                return;
+            const uint32_t count = BinaryPatch::readU32(lines, position);
+            position += sizeof(uint32_t);
+            if (count > (lines.size() - position) / sizeof(uint32_t))
+                return;
+            position += static_cast<size_t>(count) * sizeof(uint32_t);
+        }
+
+        const std::string* id = types.findFunctionId(memberId);
+        if (!id || BinaryPatch::readU32(asBytes(*id), K_TYPE_FUNC_ID_SCOPE) || !line || line > K_CV_LINE_MASK || !validInlineChecksum(symbols.checksums, symbols.strings, checksumOffset))
+            continue;
+
+        const uint32_t file       = imageFileIndex(symbols, checksumOffset);
+        auto           key        = std::tuple(*id, file, line);
+        const auto [it, inserted] = inlineeIds_.try_emplace(std::move(key), debugInfo_->ipiIndexEnd);
+        if (inserted)
+        {
+            debugInfo_->ipiRecords.append(std::string_view(*id));
+            ++debugInfo_->ipiIndexEnd;
+        }
+        symbols.inlinees.emplace(memberId, ObjectSymbols::Inlinee{it->second, {checksumOffset, line}});
+    }
+}
+
+uint32_t LinkDebugMerger::mergeInlineSite(LinkDebugFunction& function, ObjectSymbols& symbols, const std::span<const std::byte> record, const uint32_t parent)
+{
+    if (record.size() < K_INLINE_SYMBOL_HEADER)
+        return 0;
+
+    const ObjectSymbols::Inlinee* inlinee = symbols.inlinees.find(BinaryPatch::readU32(record, K_INLINEE_TYPE_INDEX));
+    if (!inlinee)
+        return 0;
+
+    CodeViewInlineSite site{.inlinee = inlinee->imageId, .parent = parent, .declaration = inlinee->declaration};
+    if (!decodeInlineRanges(site, record.subspan(K_INLINE_SYMBOL_HEADER), function.codeSize))
+        return 0;
+    for (const CodeViewInlineRange& range : site.ranges)
+        if (!validInlineChecksum(symbols.checksums, symbols.strings, range.location.fileIndex))
+            return 0;
+
+    site.declaration.fileIndex = imageFileIndex(symbols, site.declaration.fileIndex);
+    for (CodeViewInlineRange& range : site.ranges)
+        range.location.fileIndex = imageFileIndex(symbols, range.location.fileIndex);
+    function.inlineSites.push_back(std::move(site));
+    return static_cast<uint32_t>(function.inlineSites.size());
+}
+
 void LinkDebugMerger::mergeSymbolRecords(ObjectSymbols& symbols, const ObjectTypes& types, const std::span<const std::byte> records, const uint32_t sectionOffset)
 {
     std::optional<LinkDebugFunction> function;
     std::string_view                 functionSymbol;
+    std::vector<uint32_t>            inlineParents;
+    bool                             inlineScopesValid = true;
     for (size_t pos = 0; pos + K_RECORD_HEADER <= records.size();)
     {
         const size_t size = sizeof(uint16_t) + BinaryPatch::readU16(records, pos);
@@ -397,13 +597,15 @@ void LinkDebugMerger::mergeSymbolRecords(ObjectSymbols& symbols, const ObjectTyp
                 if (record.size() < K_PROC_NAME || !target)
                     return;
 
-                const uint32_t* procedure = types.procedureTypes.find(BinaryPatch::readU32(record, K_PROC_TYPE));
+                const std::string* id = types.findFunctionId(BinaryPatch::readU32(record, K_PROC_TYPE));
                 function.emplace();
+                inlineParents.clear();
+                inlineScopesValid       = true;
                 function->symbolName    = **target;
                 function->displayName   = Utf8(readName(record, K_PROC_NAME));
                 function->objIndex      = symbols.compiland;
                 function->codeSize      = BinaryPatch::readU32(record, K_PROC_CODE_SIZE);
-                function->procTypeIndex = procedure ? *procedure : 0;
+                function->procTypeIndex = id ? BinaryPatch::readU32(asBytes(*id), K_TYPE_FUNC_ID_TYPE) : 0;
                 functionSymbol          = (*target)->view();
                 break;
             }
@@ -418,7 +620,7 @@ void LinkDebugMerger::mergeSymbolRecords(ObjectSymbols& symbols, const ObjectTyp
                 break;
 
             case CodeViewRecords::K_S_REGREL32:
-                if (!function || record.size() < K_REGREL_NAME)
+                if (!function || !inlineParents.empty() || record.size() < K_REGREL_NAME)
                     break;
 
                 function->locals.push_back(
@@ -428,10 +630,30 @@ void LinkDebugMerger::mergeSymbolRecords(ObjectSymbols& symbols, const ObjectTyp
                      .cvRegister  = BinaryPatch::readU16(record, K_REGREL_REGISTER)});
                 break;
 
+            case CodeViewRecords::K_S_INLINESITE:
+            {
+                if (!function)
+                    break;
+                const uint32_t parent = inlineParents.empty() ? 0 : inlineParents.back();
+                const uint32_t site   = inlineParents.empty() || parent ? mergeInlineSite(*function, symbols, record, parent) : 0;
+                inlineParents.push_back(site);
+                break;
+            }
+
+            case CodeViewRecords::K_S_INLINESITE_END:
+                if (inlineParents.empty())
+                    inlineScopesValid = false;
+                else
+                    inlineParents.pop_back();
+                break;
+
             case CodeViewRecords::K_S_PROC_ID_END:
             case CodeViewRecords::K_S_END:
                 if (!function)
                     break;
+
+                if (!inlineScopesValid || !inlineParents.empty())
+                    function->inlineSites.clear();
 
                 symbols.functions.try_emplace(functionSymbol, Math::hash(functionSymbol), debugInfo_->functions.size());
                 debugInfo_->functions.push_back(std::move(*function));

@@ -8,6 +8,8 @@
 #include "Backend/BinaryPatch.h"
 #include "Backend/Debug/DebugInfo.h"
 #include "Backend/Debug/DebugRecordCollector.h"
+#include "Backend/Linker/Format.COFF.h"
+#include "Backend/Linker/LinkDebugMerge.CodeView.h"
 #include "Backend/Micro/MachineCode.h"
 #include "Backend/Native/NativeBackendBuilder.h"
 #include "Backend/Native/NativeNames.h"
@@ -1293,6 +1295,169 @@ SWC_TEST_BEGIN(DebugInfo_UsesDebugSourceCodeRefForGeneratedViewLines)
     if (!countLineRecords(debugBytes, 144, line144Count))
         return Result::Error;
     if (line45Count != 1 || line144Count != 1)
+        return Result::Error;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(DebugInfo_DwarfKeepsNestedInlineCallSites)
+{
+    static constexpr std::string_view SOURCE = R"(#[Swag.NoInline]
+func readInlineValue(value: s32)->s32 => value + 1
+
+#[Swag.Inline]
+func inlineInner(value: s32)->s32 => readInlineValue(value * 2) + 2
+
+#[Swag.Inline]
+func inlineOuter(value: s32)->s32 => inlineInner(value) + 1
+
+#[Swag.NoInline]
+func inlineHost(first, second: s32)->s32
+{
+    let left  = inlineOuter(first)
+    let right = inlineOuter(second)
+    return left * right
+}
+
+#test
+{
+    Swag.require(inlineHost(2, 4) == 96)
+}
+)";
+    const fs::path sourcePath = Unittest::makeTestSourcePath("DebugInfo", "DwarfKeepsNestedInlineCallSites");
+    CommandLine    cmdLine;
+    cmdLine.command     = CommandKind::Test;
+    cmdLine.buildCfg    = "release";
+    cmdLine.backendKind = Runtime::BuildCfgBackendKind::SharedLibrary;
+    cmdLine.debugInfo   = true;
+    cmdLine.name        = "compiler_test_dwarf_inline";
+    cmdLine.files.insert(sourcePath);
+    CommandLineParser::refreshBuildCfg(cmdLine);
+
+    const uint64_t   errorsBefore = Stats::getNumErrors();
+    CompilerInstance compiler(ctx.global(), cmdLine);
+    Unittest::registerTestSource(compiler, sourcePath, SOURCE);
+    Command::sema(compiler);
+    if (Stats::getNumErrors() != errorsBefore)
+        return Result::Error;
+
+    NativeBackendBuilder nativeBuilder(compiler, false);
+    SWC_RESULT(nativeBuilder.prepare());
+    if (Stats::getNumErrors() != errorsBefore)
+        return Result::Error;
+
+    TaskContext compilerCtx(compiler);
+    const auto host = std::ranges::find_if(nativeBuilder.functionInfos, [&](const NativeFunctionInfo& info) {
+        return info.symbol && info.symbol->name(compilerCtx) == "inlineHost";
+    });
+    if (host == nativeBuilder.functionInfos.end() || !host->machineCode)
+        return Result::Error;
+
+    const MachineCode& machineCode = *host->machineCode;
+    std::set<uint32_t> outerLines;
+    std::set<uint32_t> innerParents;
+    for (const DebugInlineSite& site : machineCode.debugInlineSites)
+    {
+        const auto name = site.callee->name(compilerCtx);
+        if (name == "inlineOuter")
+        {
+            ResolvedDebugSourceInfo location;
+            if (site.parent || !tryResolveDebugSourceInfo(compilerCtx, location, {.sourceCodeRef = site.callSite}))
+                return Result::Error;
+            outerLines.insert(location.codeRange.line);
+        }
+        if (name == "inlineInner")
+        {
+            if (!site.parent || site.parent > machineCode.debugInlineSites.size() || machineCode.debugInlineSites[site.parent - 1].callee->name(compilerCtx) != "inlineOuter")
+                return Result::Error;
+            innerParents.insert(site.parent);
+        }
+    }
+    if (outerLines != std::set<uint32_t>{13, 14} || innerParents.size() != 2)
+        return Result::Error;
+
+    const DebugInfoFunctionRecord function{
+        .symbolName    = host->symbolName,
+        .debugName     = host->debugName,
+        .returnTypeRef = host->symbol->returnTypeRef(),
+        .machineCode   = &machineCode,
+    };
+    const DebugInfoObjectRequest request{
+        .ctx       = &compilerCtx,
+        .targetOs  = Runtime::TargetOs::Linux,
+        .functions = std::span(&function, 1),
+        .emitDwarf = true,
+    };
+    DebugInfoObjectResult result;
+    SWC_RESULT(DebugInfo::buildObject(request, result));
+    const auto* info   = findSection(result, ".debug_info");
+    const auto* ranges = findSection(result, ".debug_ranges");
+    if (!info || !ranges || ranges->relocations.size() < 10 ||
+        !bytesContainString(info->bytes.span(), "inlineInner") || !bytesContainString(info->bytes.span(), "inlineOuter"))
+        return Result::Error;
+
+    // DWARF 4 range lists contain offsets relative to the compilation unit's low PC.
+    // Here they are absolute, so the two section references must enclose a zero base.
+    if (info->relocations.size() < 3)
+        return Result::Error;
+    const auto& statementList = info->relocations[1];
+    const auto& unitRanges    = info->relocations[2];
+    const size_t baseOffset   = statementList.offset + sizeof(uint64_t);
+    if (!statementList.symbolName.view().ends_with(".debug_line") || !unitRanges.symbolName.view().ends_with(".debug_ranges") ||
+        unitRanges.offset != baseOffset + sizeof(uint64_t) || unitRanges.offset > info->bytes.size() ||
+        !std::ranges::all_of(info->bytes.span().subspan(baseOffset, sizeof(uint64_t)), [](std::byte byte) { return byte == std::byte{}; }))
+        return Result::Error;
+
+    DebugInfoObjectRequest codeView = request;
+    codeView.targetOs               = Runtime::TargetOs::Windows;
+    codeView.emitCodeView           = true;
+    codeView.emitDwarf              = false;
+    SWC_RESULT(DebugInfo::buildObject(codeView, result));
+
+    CoffObject object;
+    for (NativeSectionData& section : result.sections)
+    {
+        if (section.name != ".debug$S" && section.name != ".debug$T")
+            continue;
+        auto& member = object.sections.emplace_back();
+        member.name  = section.name;
+        member.bytes = std::move(section.bytes);
+        for (const NativeSectionRelocation& relocation : section.relocations)
+            if (relocation.kind == NativeRelocationKind::SectionOffset32)
+                member.relocs.push_back({.offset = relocation.offset, .type = PE::REL_AMD64_SECREL, .symbolName = relocation.symbolName});
+    }
+
+    LinkDebugInfo   imported;
+    LinkDebugMerger merger(imported);
+    if (!merger.appendObject(object, "inline-member.lib") || imported.functions.size() != 1)
+        return Result::Error;
+
+    DebugInfoPdbResult direct;
+    DebugInfo::buildPdbInfo(codeView, direct);
+    if (direct.functions.size() != 1)
+        return Result::Error;
+
+    const auto& objectSites = imported.functions.front().inlineSites;
+    const auto& directSites = direct.functions.front().inlineSites;
+    if (objectSites.size() != 4 || directSites.size() != objectSites.size())
+        return Result::Error;
+    size_t rootCount = 0;
+    for (size_t i = 0; i < directSites.size(); ++i)
+    {
+        const auto& fromPdb = directSites[i];
+        const auto& fromObj = objectSites[i];
+        if (fromPdb.parent != fromObj.parent || fromPdb.ranges.empty() || fromPdb.ranges.size() != fromObj.ranges.size() || fromPdb.declaration.line != fromObj.declaration.line)
+            return Result::Error;
+        if (!fromPdb.parent)
+            ++rootCount;
+        for (size_t r = 0; r < fromPdb.ranges.size(); ++r)
+        {
+            const auto& a = fromPdb.ranges[r];
+            const auto& b = fromObj.ranges[r];
+            if (a.start != b.start || a.end != b.end || a.location.line != b.location.line)
+                return Result::Error;
+        }
+    }
+    if (rootCount != 2)
         return Result::Error;
 }
 SWC_TEST_END()

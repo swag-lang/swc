@@ -6,6 +6,7 @@
 #include "Backend/Linker/Format.COFF.h"
 #include "Backend/Micro/MachineCode.h"
 #include "Compiler/Sema/Symbol/Symbol.Enum.h"
+#include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/Sema/Symbol/Symbol.Struct.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
 #include "Compiler/Sema/Type/TypeInfo.h"
@@ -30,6 +31,7 @@ namespace
         CompileUnit     = 0x11,
         Structure       = 0x13,
         Typedef         = 0x16,
+        InlinedCall     = 0x1d,
         Subrange        = 0x21,
         BaseType        = 0x24,
         Subprogram      = 0x2e,
@@ -45,8 +47,10 @@ namespace
         LowPc                = 0x11,
         HighPc               = 0x12,
         CompilationDirectory = 0x1b,
+        Inline               = 0x20,
         LowerBound           = 0x22,
         Producer             = 0x25,
+        AbstractOrigin       = 0x31,
         Count                = 0x37,
         MemberLocation       = 0x38,
         DeclarationFile      = 0x3a,
@@ -55,6 +59,9 @@ namespace
         Encoding             = 0x3e,
         Type                 = 0x49,
         Ranges               = 0x55,
+        CallColumn           = 0x57,
+        CallFile             = 0x58,
+        CallLine             = 0x59,
         LinkageName          = 0x6e,
     };
     enum class Form : uint32_t
@@ -84,6 +91,8 @@ namespace
         Subrange,
         Opaque,
         Void,
+        InlineOrigin,
+        InlinedCall,
     };
 
     void appendSigned(ByteArray& bytes, int64_t value)
@@ -118,11 +127,22 @@ namespace
         uint32_t column = 0;
     };
 
+    struct InlineSource
+    {
+        const SymbolFunction*                      callee = nullptr;
+        SourceLine                                 call;
+        uint32_t                                   parent = 0;
+        std::vector<std::pair<uint32_t, uint32_t>> ranges;
+        std::vector<uint32_t>                      children;
+    };
+
     struct FunctionSource
     {
         const DebugInfoFunctionRecord* function = nullptr;
         std::vector<SourceLine>        lines;
         uint32_t                       bodyEnd = 0;
+        std::vector<InlineSource>      inlineSites;
+        std::vector<uint32_t>          inlineRoots;
     };
 
     class DwarfObject
@@ -168,6 +188,68 @@ namespace
             section.bytes.appendLe64(0);
         }
 
+        uint32_t fileIndex(const SourceFile& file)
+        {
+            const Utf8 path = DebugPath::normalizedString(file.path());
+            auto [entry, added] = fileIndices_.try_emplace(path, static_cast<uint32_t>(files_.size() + 1));
+            if (added)
+                files_.push_back(path);
+            return entry->second;
+        }
+
+        SourceLine sourceLine(const SourceCodeRef& code)
+        {
+            ResolvedDebugSourceInfo resolved;
+            if (!tryResolveDebugSourceInfo(*request_->ctx, resolved, {.sourceCodeRef = code}) || !resolved.sourceFile)
+                return {};
+            return {.file = fileIndex(*resolved.sourceFile), .line = resolved.codeRange.line, .column = resolved.codeRange.column};
+        }
+
+        void collectInlineSources(FunctionSource& source)
+        {
+            const MachineCode& machineCode = *source.function->machineCode;
+            if (machineCode.debugInlineSites.empty())
+                return;
+
+            source.inlineSites.reserve(machineCode.debugInlineSites.size());
+            for (const DebugInlineSite& site : machineCode.debugInlineSites)
+            {
+                InlineSource& entry = source.inlineSites.emplace_back();
+                entry.callee        = site.callee;
+                entry.call          = sourceLine(site.callSite);
+                entry.parent        = site.parent;
+                if (entry.parent && !source.inlineSites[entry.parent - 1].call.line)
+                    entry.parent = source.inlineSites[entry.parent - 1].parent;
+            }
+
+            // Give parent scopes all the intervals of their descendants too. Optimization
+            // can interleave caller and callee instructions, so preserve the gaps.
+            for (const auto& range : machineCode.debugSourceRanges)
+            {
+                for (uint32_t index = range.debugSourceInfo.inlineSite; index;)
+                {
+                    InlineSource& site = source.inlineSites[index - 1];
+                    if (site.call.line)
+                    {
+                        if (!site.ranges.empty() && site.ranges.back().second == range.codeStartOffset)
+                            site.ranges.back().second = range.codeEndOffset;
+                        else
+                            site.ranges.emplace_back(range.codeStartOffset, range.codeEndOffset);
+                    }
+                    index = site.parent;
+                }
+            }
+
+            for (uint32_t index = 0; index < source.inlineSites.size(); ++index)
+            {
+                const InlineSource& site = source.inlineSites[index];
+                if (site.ranges.empty())
+                    continue;
+                auto& siblings = site.parent ? source.inlineSites[site.parent - 1].children : source.inlineRoots;
+                siblings.push_back(index);
+            }
+        }
+
         void collectSources()
         {
             for (const auto& function : request_->functions)
@@ -182,17 +264,29 @@ namespace
                     MachineCode::ResolvedDebugSourceRange resolved;
                     if (!MachineCode::tryResolveDebugSourceRange(*request_->ctx, resolved, range) || !resolved.source.sourceFile || !resolved.source.codeRange.line)
                         continue;
-                    const Utf8 path     = DebugPath::normalizedString(resolved.source.sourceFile->path());
-                    auto [entry, added] = fileIndices_.try_emplace(path, static_cast<uint32_t>(files_.size() + 1));
-                    if (added)
-                        files_.push_back(path);
-                    source.lines.push_back({range.codeStartOffset, entry->second, resolved.source.codeRange.line, resolved.source.codeRange.column});
+                    source.lines.push_back({range.codeStartOffset, fileIndex(*resolved.source.sourceFile), resolved.source.codeRange.line, resolved.source.codeRange.column});
                     source.bodyEnd = range.codeEndOffset;
                 }
                 // Compiler-only thunks have no source location and should not claim the
                 // user's file or expose generated variable homes as source variables.
-                if (!source.lines.empty())
-                    functions_.push_back(std::move(source));
+                if (source.lines.empty())
+                    continue;
+                collectInlineSources(source);
+                functions_.push_back(std::move(source));
+            }
+
+            for (const auto& source : functions_)
+            {
+                for (const auto& site : source.inlineSites)
+                {
+                    if (site.ranges.empty())
+                        continue;
+                    if (inlineDeclarations_.try_emplace(site.callee, SourceLine{}).second)
+                    {
+                        inlineDeclarations_.at(site.callee) = sourceLine(site.callee->codeRefIfDeclared());
+                        inlineCallees_.push_back(site.callee);
+                    }
+                }
             }
         }
 
@@ -212,7 +306,7 @@ namespace
 
         void buildAbbreviations()
         {
-            abbreviation(Abbreviation::CompileUnit, Tag::CompileUnit, true, {{Attribute::Producer, Form::String}, {Attribute::Name, Form::String}, {Attribute::CompilationDirectory, Form::String}, {Attribute::StatementList, Form::SectionOffset}, {Attribute::Ranges, Form::SectionOffset}});
+            abbreviation(Abbreviation::CompileUnit, Tag::CompileUnit, true, {{Attribute::Producer, Form::String}, {Attribute::Name, Form::String}, {Attribute::CompilationDirectory, Form::String}, {Attribute::StatementList, Form::SectionOffset}, {Attribute::LowPc, Form::Address}, {Attribute::Ranges, Form::SectionOffset}});
             abbreviation(Abbreviation::Function, Tag::Subprogram, true, {{Attribute::Name, Form::String}, {Attribute::LinkageName, Form::String}, {Attribute::LowPc, Form::Address}, {Attribute::HighPc, Form::Data8}, {Attribute::DeclarationFile, Form::Unsigned}, {Attribute::DeclarationLine, Form::Unsigned}, {Attribute::Type, Form::Reference8}});
             for (const auto& [code, tag] : {std::pair{Abbreviation::Parameter, Tag::Parameter}, std::pair{Abbreviation::Variable, Tag::Variable}})
                 abbreviation(code, tag, false, {{Attribute::Name, Form::String}, {Attribute::Type, Form::Reference8}, {Attribute::Location, Form::SectionOffset}});
@@ -225,6 +319,11 @@ namespace
             abbreviation(Abbreviation::Subrange, Tag::Subrange, false, {{Attribute::LowerBound, Form::Unsigned}, {Attribute::Count, Form::Unsigned}});
             abbreviation(Abbreviation::Opaque, Tag::Structure, false, {{Attribute::Name, Form::String}, {Attribute::ByteSize, Form::Data8}, {Attribute::Declaration, Form::FlagPresent}});
             abbreviation(Abbreviation::Void, Tag::UnspecifiedType, false, {{Attribute::Name, Form::String}});
+            if (!inlineCallees_.empty())
+            {
+                abbreviation(Abbreviation::InlineOrigin, Tag::Subprogram, false, {{Attribute::Name, Form::String}, {Attribute::Inline, Form::Data1}, {Attribute::DeclarationFile, Form::Unsigned}, {Attribute::DeclarationLine, Form::Unsigned}, {Attribute::Type, Form::Reference8}});
+                abbreviation(Abbreviation::InlinedCall, Tag::InlinedCall, true, {{Attribute::AbstractOrigin, Form::Reference8}, {Attribute::Ranges, Form::SectionOffset}, {Attribute::CallFile, Form::Unsigned}, {Attribute::CallLine, Form::Unsigned}, {Attribute::CallColumn, Form::Unsigned}});
+            }
             abbreviations_.bytes.pushBack(std::byte{0});
         }
 
@@ -345,6 +444,28 @@ namespace
             locations_.bytes.appendLe64(0);
         }
 
+        void inlineCall(const FunctionSource& source, const uint32_t index)
+        {
+            const InlineSource& site = source.inlineSites[index];
+            auto&               bytes = info_.bytes;
+            code(Abbreviation::InlinedCall);
+            bytes.appendLe64(inlineOrigins_.at(site.callee));
+            relocate(info_, sectionSymbol(ranges_), ranges_.bytes.size());
+            Dwarf::appendUnsignedLeb128(bytes, site.call.file);
+            Dwarf::appendUnsignedLeb128(bytes, site.call.line);
+            Dwarf::appendUnsignedLeb128(bytes, site.call.column);
+            for (const auto& [start, end] : site.ranges)
+            {
+                relocate(ranges_, source.function->symbolName, start);
+                relocate(ranges_, source.function->symbolName, end);
+            }
+            ranges_.bytes.appendLe64(0);
+            ranges_.bytes.appendLe64(0);
+            for (const uint32_t child : site.children)
+                inlineCall(source, child);
+            bytes.pushBack(std::byte{0});
+        }
+
         void buildInfo()
         {
             auto& bytes = info_.bytes;
@@ -356,12 +477,30 @@ namespace
             bytes.appendCString(files_.front().view());
             bytes.appendCString(Utf8(fs::path(files_.front().c_str()).parent_path()).view());
             relocate(info_, sectionSymbol(lines_));
+            // The linked range and location lists use absolute addresses.
+            bytes.appendLe64(0);
             relocate(info_, sectionSymbol(ranges_));
             for (const auto& source : functions_)
             {
+                relocate(ranges_, source.function->symbolName);
+                relocate(ranges_, source.function->symbolName, source.function->machineCode->bytes.size());
+            }
+            ranges_.bytes.appendLe64(0);
+            ranges_.bytes.appendLe64(0);
+            for (const SymbolFunction* callee : inlineCallees_)
+            {
+                const SourceLine& declaration = inlineDeclarations_.at(callee);
+                inlineOrigins_.emplace(callee, bytes.size());
+                code(Abbreviation::InlineOrigin);
+                bytes.appendCString(callee->getFullScopedName(*request_->ctx).view());
+                bytes.pushBack(std::byte{1}); // DW_INL_inlined
+                Dwarf::appendUnsignedLeb128(bytes, declaration.file);
+                Dwarf::appendUnsignedLeb128(bytes, declaration.line);
+                typeReference(callee->returnTypeRef());
+            }
+            for (const auto& source : functions_)
+            {
                 const auto& function = *source.function;
-                relocate(ranges_, function.symbolName);
-                relocate(ranges_, function.symbolName, function.machineCode->bytes.size());
                 code(Abbreviation::Function);
                 bytes.appendCString(function.debugName.view());
                 bytes.appendCString(function.symbolName.view());
@@ -374,10 +513,10 @@ namespace
                     variable(source, parameter, Abbreviation::Parameter);
                 for (const auto& local : function.locals)
                     variable(source, local, Abbreviation::Variable);
+                for (const uint32_t index : source.inlineRoots)
+                    inlineCall(source, index);
                 bytes.pushBack(std::byte{0});
             }
-            ranges_.bytes.appendLe64(0);
-            ranges_.bytes.appendLe64(0);
             for (size_t index = 0; index < types_.size(); ++index)
                 type(types_[index]);
             for (const auto& [offset, type] : typePatches_)
@@ -464,6 +603,9 @@ namespace
         }
 
         const DebugInfoObjectRequest*             request_ = nullptr;
+        std::vector<const SymbolFunction*>                  inlineCallees_;
+        std::unordered_map<const SymbolFunction*, SourceLine> inlineDeclarations_;
+        std::unordered_map<const SymbolFunction*, uint64_t>   inlineOrigins_;
         NativeSectionData                         info_, abbreviations_, lines_, ranges_, locations_;
         std::vector<Utf8>                         files_;
         std::unordered_map<Utf8, uint32_t>        fileIndices_;

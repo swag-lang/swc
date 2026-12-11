@@ -1,5 +1,6 @@
 #pragma once
 #include "Backend/Debug/DebugPdbLocal.h"
+#include "Backend/Debug/Records.CodeView.h"
 #include "Support/Core/ByteArray.h"
 #include "Support/Core/Utf8.h"
 
@@ -11,14 +12,7 @@ SWC_BEGIN_NAMESPACE();
 // lowered into CodeView byte blobs. The writer only needs to map each referenced symbol to its final
 // section:offset / RVA once the image layout is known, then assemble the PDB streams.
 
-// One contiguous run of line records that all belong to the same source file, relative to the start of
-// the owning function's machine code.
-struct LinkDebugLineBlock
-{
-    uint32_t              fileIndex = 0; // index into LinkDebugInfo::files
-    std::vector<uint32_t> codeOffsets;   // offset from function start, parallel to lines
-    std::vector<uint32_t> lines;         // 1-based source line, parallel to codeOffsets
-};
+using LinkDebugLineBlock = CodeViewLineBlock;
 
 using LinkDebugLocal = DebugPdbLocal;
 
@@ -36,6 +30,7 @@ struct LinkDebugFunction
     uint32_t                        frameProcFlags   = 0;
     uint16_t                        frameToCodeReg   = 0; // CodeView register used to address locals/params
     std::vector<LinkDebugLineBlock> lineBlocks;
+    std::vector<CodeViewInlineSite> inlineSites;
     std::vector<LinkDebugLocal>     locals;
 };
 

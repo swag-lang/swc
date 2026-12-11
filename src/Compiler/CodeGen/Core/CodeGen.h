@@ -76,32 +76,37 @@ struct ScopedDebugNoStep final
 
 struct ScopedDebugSource final
 {
-    ScopedDebugSource(MicroBuilder& builder, const SourceCodeRef& value, std::optional<const WarningPolicy*> policy = std::nullopt) :
+    ScopedDebugSource(MicroBuilder& builder, const SourceCodeRef& value, std::optional<const WarningPolicy*> policy = std::nullopt, std::optional<uint32_t> inlineSite = std::nullopt) :
         builder(&builder),
         savedValue(builder.currentDebugSourceCodeRef()),
+        savedInlineSite(builder.currentDebugInlineSite()),
         savedPolicy(builder.currentSourceWarningPolicy())
     {
         if (value.isValid())
         {
             builder.setCurrentDebugSourceCodeRef(value);
+            if (inlineSite)
+                builder.setCurrentDebugInlineSite(*inlineSite);
             if (policy)
                 builder.setCurrentSourceWarningPolicy(*policy);
         }
     }
 
     ScopedDebugSource(MicroBuilder& builder, const CodeGenNodePayload& payload) :
-        ScopedDebugSource(builder, payload.sourceCodeRef, payload.sourceWarningPolicy)
+        ScopedDebugSource(builder, payload.sourceCodeRef, payload.sourceWarningPolicy, payload.debugInlineSite)
     {
     }
 
     ~ScopedDebugSource()
     {
         builder->setCurrentDebugSourceCodeRef(savedValue);
+        builder->setCurrentDebugInlineSite(savedInlineSite);
         builder->setCurrentSourceWarningPolicy(savedPolicy);
     }
 
     MicroBuilder*        builder = nullptr;
     SourceCodeRef        savedValue;
+    uint32_t             savedInlineSite;
     const WarningPolicy* savedPolicy = nullptr;
 };
 
@@ -603,7 +608,9 @@ private:
     VariablePayloadState& ensureVariablePayloadState(const SymbolVariable& sym);
 
     void   setVisitors();
-    void   setCurrentInlineSanityMask();
+    void   setCurrentInlineMetadata();
+    uint32_t debugInlineSite(const CodeGenFrame::InlineContext& context) const;
+    void     registerDebugInlineSite(const SemaInlinePayload& payload);
     Result preNode(AstNode& node);
     Result postNode(AstNode& node);
     Result preNodeChild(AstNode& node, AstNodeRef& childRef);
@@ -637,6 +644,7 @@ private:
     PointerSet<const SymbolVariable>                          elidedImplicitDrops_;
     PointerSet<const SymbolVariable>                          returnStorageLocals_;
     PointerMap<SymbolVariable, const SemaInlinePayload>       returnStorageLocalContexts_;
+    std::unique_ptr<std::unordered_map<const SemaInlinePayload*, uint32_t>> debugInlineSites_;
     SmallVector<std::pair<AstNodeRef, const SymbolVariable*>> replacingReturns_;
     PointerSet<const SymbolVariable>                          demotedReturnStorages_;
     const SymbolVariable*                                     returnReplacedLocal_ = nullptr;

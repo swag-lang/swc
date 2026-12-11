@@ -1455,6 +1455,11 @@ namespace
             return index;
         };
 
+        std::vector<uint32_t> pdbFiles;
+        pdbFiles.reserve(pdbTypes.sourceFiles.size());
+        for (const SourceFile* source : pdbTypes.sourceFiles)
+            pdbFiles.push_back(fileIndexFor(DebugPath::normalizedString(source->path()), source));
+
         dbg.functions.reserve(collected.functions.size());
         for (size_t i = 0; i < collected.functions.size(); ++i)
         {
@@ -1477,70 +1482,22 @@ namespace
 
             if (i < pdbTypes.functions.size())
             {
-                const DebugInfoPdbFunction& fnTypes = pdbTypes.functions[i];
-                fn.procTypeIndex                    = fnTypes.procTypeIndex;
-                fn.frameProcFlags                   = fnTypes.frameFlags;
-                fn.frameToCodeReg                   = fnTypes.frameReg;
-                for (const DebugInfoPdbLocal& local : fnTypes.locals)
-                    fn.locals.push_back({.name = local.name, .typeIndex = local.typeIndex, .frameOffset = local.frameOffset, .cvRegister = local.cvRegister, .isParam = local.isParam});
-            }
-
-            // Build the line blocks as contiguous source-file runs, dropping consecutive duplicate lines.
-            // CodeView consumers expect offsets inside a block to be ordered; macro-expanded code can switch
-            // source files and later return to the original file, so grouping all lines by file breaks DIA/VS.
-            size_t   currentBlock = std::numeric_limits<size_t>::max();
-            uint32_t currentFile  = std::numeric_limits<uint32_t>::max();
-            for (const auto& range : record.machineCode->debugSourceRanges)
-            {
-                if (!range.debugSourceInfo.isStepVisible())
-                    continue;
-
-                MachineCode::ResolvedDebugSourceRange resolved;
-                if (!MachineCode::tryResolveDebugSourceRange(builder.ctx(), resolved, range) || !resolved.source.codeRange.line)
-                    continue;
-                if (!resolved.source.sourceFile)
-                    continue;
-
-                const Utf8     path = DebugPath::normalizedString(resolved.source.sourceFile->path());
-                const uint32_t file = fileIndexFor(path, resolved.source.sourceFile);
-
-                if (currentBlock == std::numeric_limits<size_t>::max() || currentFile != file)
+                DebugInfoPdbFunction& fnTypes = pdbTypes.functions[i];
+                fn.procTypeIndex              = fnTypes.procTypeIndex;
+                fn.frameProcFlags             = fnTypes.frameFlags;
+                fn.frameToCodeReg             = fnTypes.frameReg;
+                fn.locals                     = std::move(fnTypes.locals);
+                fn.lineBlocks                 = std::move(fnTypes.lineBlocks);
+                for (CodeViewLineBlock& block : fn.lineBlocks)
+                    block.fileIndex = pdbFiles[block.fileIndex];
+                fn.inlineSites = std::move(fnTypes.inlineSites);
+                for (CodeViewInlineSite& site : fn.inlineSites)
                 {
-                    currentBlock = fn.lineBlocks.size();
-                    fn.lineBlocks.emplace_back();
-                    fn.lineBlocks.back().fileIndex = file;
-                    currentFile                    = file;
-                }
-
-                LinkDebugLineBlock& block = fn.lineBlocks[currentBlock];
-                const uint32_t      line  = std::min<uint32_t>(resolved.source.codeRange.line, 0x00FFFFFFu);
-                if (!block.lines.empty() && block.lines.back() == line)
-                    continue;
-
-                block.codeOffsets.push_back(resolved.debugRange->codeStartOffset);
-                block.lines.push_back(line);
-            }
-
-            // The prologue is not step-visible, so line records start after entry.
-            // Extend the first source line to offset 0, as MSVC does, to preserve
-            // source mappings for entry breakpoints and samples in the prologue.
-            size_t prologueBlock = std::numeric_limits<size_t>::max();
-            if (fn.primaryFileIndex != std::numeric_limits<uint32_t>::max())
-            {
-                for (size_t blockIndex = 0; blockIndex < fn.lineBlocks.size(); ++blockIndex)
-                {
-                    if (fn.lineBlocks[blockIndex].fileIndex != fn.primaryFileIndex)
-                        continue;
-
-                    prologueBlock = blockIndex;
-                    break;
+                    site.declaration.fileIndex = pdbFiles[site.declaration.fileIndex];
+                    for (CodeViewInlineRange& range : site.ranges)
+                        range.location.fileIndex = pdbFiles[range.location.fileIndex];
                 }
             }
-
-            if (prologueBlock == std::numeric_limits<size_t>::max() && !fn.lineBlocks.empty())
-                prologueBlock = 0;
-            if (prologueBlock != std::numeric_limits<size_t>::max() && !fn.lineBlocks[prologueBlock].codeOffsets.empty())
-                fn.lineBlocks[prologueBlock].codeOffsets.front() = 0;
 
             dbg.functions.push_back(std::move(fn));
         }

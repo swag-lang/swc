@@ -393,16 +393,3 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: the hot back edge of the DFA scan has no frame loads, and the regexp kernel's time
   drops without regressing the codec consumers of compiler.codegen.007.
 - Related: compiler.codegen.007.
-
-### compiler.codegen.035 — Preserve inline call stacks in native debugger metadata
-
-- Evidence: `DebugInfoFunctionRecord` carries a function’s source, locals and machine code. The
-  DWARF and CodeView writers map instructions to source lines, with no records that identify the
-  call site and callee of an inlined body. [LLVM emits an inline scope and call location in
-  DWARF](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/AsmPrinter/DwarfCompileUnit.cpp#L704).
-- Next: retain inline ancestry from semantic expansion to machine ranges. Publish nested inline
-  scopes and call locations in DWARF and CodeView, and preserve the mapping through object and
-  final image emission. Test a callee inlined at two source sites, including a nested inline.
-- Done when: a native debugger can step into an inlined callee and show its caller and call site
-  at both locations, with valid ranges after linking. Ordinary function stepping remains correct.
-- Related: compiler.optimization.111, compiler.optimization.121, platform.portability.045.

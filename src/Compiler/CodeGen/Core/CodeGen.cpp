@@ -1021,6 +1021,7 @@ CodeGenNodePayload& CodeGen::inheritPayload(AstNodeRef dstNodeRef, AstNodeRef sr
     if (srcPayloadCopy.sourceCodeRef.isValid())
     {
         dstPayload.sourceCodeRef       = srcPayloadCopy.sourceCodeRef;
+        dstPayload.debugInlineSite     = srcPayloadCopy.debugInlineSite;
         dstPayload.sourceWarningPolicy = srcPayloadCopy.sourceWarningPolicy;
     }
     dstPayload.storageKind = srcPayloadCopy.storageKind;
@@ -1056,6 +1057,7 @@ CodeGenNodePayload& CodeGen::setPayload(AstNodeRef nodeRef, TypeRef typeRef)
 
     nodePayload.reg                 = nextVirtualIntRegister();
     nodePayload.sourceCodeRef       = payloadNode.codeRef();
+    nodePayload.debugInlineSite     = builder().currentDebugInlineSite();
     nodePayload.sourceWarningPolicy = frame().sourceWarningPolicy();
     if (const auto* memberAccess = payloadNode.safeCast<AstMemberAccessExpr>())
     {
@@ -1063,6 +1065,7 @@ CodeGenNodePayload& CodeGen::setPayload(AstNodeRef nodeRef, TypeRef typeRef)
         if (leftPayload && leftPayload->sourceCodeRef.isValid())
         {
             nodePayload.sourceCodeRef       = leftPayload->sourceCodeRef;
+            nodePayload.debugInlineSite     = leftPayload->debugInlineSite;
             nodePayload.sourceWarningPolicy = leftPayload->sourceWarningPolicy;
         }
     }
@@ -2239,7 +2242,7 @@ Result CodeGen::emitNodeNow(AstNodeRef nodeRef)
     if (curNodeRef().isValid())
     {
         builder().setCurrentDebugSourceCodeRef(node(curNodeRef()).codeRef());
-        setCurrentInlineSanityMask();
+        setCurrentInlineMetadata();
     }
 
     return result;
@@ -2347,7 +2350,33 @@ void CodeGen::setVisitors()
     visit_.setPostNodeVisitor([this](AstNode& node) { return postNode(node); });
 }
 
-void CodeGen::setCurrentInlineSanityMask()
+uint32_t CodeGen::debugInlineSite(const CodeGenFrame::InlineContext& context) const
+{
+    if (!debugInlineSites_ || !context.payload || context.noOuterDoneLabel)
+        return 0;
+    const auto it = debugInlineSites_->find(context.payload);
+    return it != debugInlineSites_->end() ? it->second : 0;
+}
+
+void CodeGen::registerDebugInlineSite(const SemaInlinePayload& payload)
+{
+    if (!builder().backendBuildCfg().debugInfo || (debugInlineSites_ && debugInlineSites_->contains(&payload)))
+        return;
+
+    const uint32_t        parent = debugInlineSite(frame().currentInlineContext());
+    const SymbolFunction* callee = payload.sourceFunction;
+    uint32_t              site   = parent;
+    if (callee && !callee->attributes().hasMacroOrMixin() && payload.callSite.isValid())
+        site = builder().addDebugInlineSite({callee, payload.callSite, parent});
+    if (!site)
+        return;
+
+    if (!debugInlineSites_)
+        debugInlineSites_ = std::make_unique<std::unordered_map<const SemaInlinePayload*, uint32_t>>();
+    debugInlineSites_->emplace(&payload, site);
+}
+
+void CodeGen::setCurrentInlineMetadata()
 {
     const SemaInlinePayload* inlinePayload = nullptr;
     for (auto it = frames_.rbegin(); it != frames_.rend(); ++it)
@@ -2364,6 +2393,7 @@ void CodeGen::setCurrentInlineSanityMask()
     }
     const bool isInlineFunction = inlinePayload != nullptr;
     builder().setCurrentSanityMaskOverride(isInlineFunction ? inlinePayload->sanityMask : 0, isInlineFunction);
+    builder().setCurrentDebugInlineSite(debugInlineSite(frame().currentInlineContext()));
     builder().setCurrentSourceWarningPolicy(frame().sourceWarningPolicy());
 }
 
@@ -2408,6 +2438,7 @@ Result CodeGen::preNode(AstNode& node)
 
     if (inlinePayload && inlinePayload->inlineRootRef == currentNodeRef)
     {
+        registerDebugInlineSite(*inlinePayload);
         CodeGenFrame frame = this->frame();
         frame.setCurrentInlineContext(currentNodeRef, inlinePayload, MicroLabelRef::invalid());
         if (inlinePayload->sourceFunction && !inlinePayload->sourceFunction->attributes().hasMacroOrMixin())
@@ -2482,7 +2513,7 @@ Result CodeGen::preNode(AstNode& node)
         pushFrame(frame);
     }
 
-    setCurrentInlineSanityMask();
+    setCurrentInlineMetadata();
 
     if (curViewConstant().hasConstant() || keepsFoldedConstant(currentNodeRef))
         return Result::SkipChildren;
@@ -2549,7 +2580,7 @@ Result CodeGen::postNode(AstNode& node)
         }
 
         popFrame();
-        setCurrentInlineSanityMask();
+        setCurrentInlineMetadata();
     }
 
     if (valueBorrowValueScopeRefs.contains(curNodeRef()))

@@ -165,6 +165,13 @@ void MicroBuilder::setCurrentDebugSourceCodeRef(const SourceCodeRef& sourceCodeR
     currentDebugSourceInfo_.sourceCodeRef = sourceCodeRef;
 }
 
+uint32_t MicroBuilder::addDebugInlineSite(const DebugInlineSite& site)
+{
+    SWC_ASSERT(site.parent <= debugInlineSites_.size() && debugInlineSites_.size() < UINT32_MAX);
+    debugInlineSites_.push_back(site);
+    return static_cast<uint32_t>(debugInlineSites_.size());
+}
+
 void MicroBuilder::setCurrentDebugNoStep(const bool value)
 {
     currentDebugSourceInfo_.debugNoStep = value;
@@ -1429,6 +1436,7 @@ void MicroBuilder::releaseMemory()
     currentDebugSourceInfo_     = {};
     currentSourceWarningPolicy_ = nullptr;
     sourceWarningPolicies_.reset();
+    debugInlineSites_                = std::vector<DebugInlineSite>{};
     printSymbol_                     = nullptr;
     usesIntReturnRegOnRet_           = true;
     usesFloatReturnRegOnRet_         = true;

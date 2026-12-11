@@ -539,6 +539,8 @@ private impl IWnd for Panel
         case .D0 where evt.modifiers == .Control:                  .pdfView.actualSize()
         case .F where evt.modifiers == .None:                      .pdfView.zoomToFit()
         case .W where evt.modifiers == .None:                      .pdfView.zoomToFitWidth()
+        case .P where evt.modifiers == (.Control | .Shift):
+            evt.accepted = maybeViewerWindowFor(me)?.togglePdfPresentation(me) orelse false
         default: evt.accepted = false
         }
     }
@@ -548,6 +550,7 @@ private impl Panel
 {
     internal mtd retire()->bool
     {
+        maybeViewerWindowFor(me)?.retirePdfPresentation(me)
         if .pageExportTask.isPending()
         {
             .pageExportTask.cancel()
@@ -921,6 +924,15 @@ private impl Panel
         entries.add(strings.ui_FitWidth, .FitWidth, func|view = me|() { view.pdfView.zoomToFitWidth() }, checked: .pdfView.zoomMode == .FitWidth, defaultKey: {modifiers: .None, key: .W}, bindId: "scope.pdf.fitWidth")
         entries.add(strings.ui_Continuous, .Outline, func|view = me|() { view.pdfView.setPageLayout(.Continuous) }, checked: .pdfView.pageLayout == .Continuous, bindId: "scope.pdf.layoutContinuous")
         entries.add(strings.ui_SinglePage, .File, func|view = me|() { view.pdfView.setPageLayout(.Single) }, checked: .pdfView.pageLayout == .Single, bindId: "scope.pdf.layoutSingle")
+        if let window = maybeViewerWindowFor(me)
+        {
+            let presenting = window.presentsPdf(me)
+            entries.add(presenting ? strings.ui_LeavePresentation : strings.ui_Presentation,
+                        presenting ? .ExitFullScreen : .FullScreen,
+                        func|view = me|() { discard (maybeViewerWindowFor(view)?.togglePdfPresentation(view) orelse false) },
+                        disabled: not presenting and (not .pdfView.pageCount() or not window.canPresentPdf(me)),
+                        defaultKey: {modifiers: .Control | .Shift, key: .P}, bindId: "scope.pdf.presentation")
+        }
         entries.add(appStrings().cmd_ZoomMenu, .ZoomLevels, func|view = me|() { view.showZoomMenu() }, bindId: "scope.pdf.zoomMenu")
 
         // The commands of the page's context menu, so none of them needs a right click.

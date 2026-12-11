@@ -56,6 +56,8 @@ struct RecordingDevice
     queueValues:    [3] u64                       // Last value submitted on each queue.
     queueDone:      [3] u64                       // Last value complete on each queue.
     holdQueues:     bool                          // Whether submissions stay incomplete until waited for.
+    lenient:        bool                          // Whether a state violation is recorded instead of failing the test.
+    violations:     Array!{string}                // State violations seen while lenient.
     waited:         u32                           // Waits that had to block.
     featureSet:     Prism.DeviceFeatures = {name: "recording", shaderLanguage: .Spirv, bindless: .Native, compute: true,
                                             storageBuffers: true, indirect: true, timestamps: true, asyncCompute: true,
@@ -203,6 +205,18 @@ impl RecordingDevice
         return {kind, cast(u32, table.count - 1)}
     }
 
+    // Fails the test when `condition` is false, or records the violation when lenient.
+    mtd check(condition: bool, message: string)
+    {
+        if condition
+        {
+            return
+        }
+
+        Swag.require(.lenient, message)
+        .violations.add(message)
+    }
+
     // Makes the resource `id` meet `state` for a command: an explicit list must have moved it there,
     // a tracked list moves it.
     mtd use(explicit: bool, id: u32, aspect: Prism.TargetAspect, state: Prism.ResourceState, message: string)
@@ -218,7 +232,7 @@ impl RecordingDevice
         // Every read of a buffer is allowed in its resting state, as it is in Direct3D 12.
         let current = deref place
         let anyRead = current == .AnyRead and not state.isWrite()
-        Swag.require(current == state or anyRead, message)
+        .check(current == state or anyRead, message)
     }
 
     // Checks a barrier against the state of its resource, then applies it.
@@ -233,17 +247,17 @@ impl RecordingDevice
         if barrier.isQueueTransfer() and queue == barrier.toQueue
         {
             // The acquiring half of a transfer, after the releasing half moved the state.
-            Swag.require(held.pending == cast(u32, barrier.toQueue) + 1, "a queue acquires a resource no queue released to it")
-            Swag.require(deref place == barrier.after, "the halves of a queue transfer disagree")
+            .check(held.pending == cast(u32, barrier.toQueue) + 1, "a queue acquires a resource no queue released to it")
+            .check(deref place == barrier.after, "the halves of a queue transfer disagree")
             held.pending = 0
             return
         }
 
-        Swag.require(barrier.before == .Undefined or barrier.before == deref place, "a barrier does not start from the state of its resource")
+        .check(barrier.before == .Undefined or barrier.before == deref place, "a barrier does not start from the state of its resource")
         deref place = barrier.after
         if barrier.isQueueTransfer()
         {
-            Swag.require(queue == barrier.fromQueue, "a queue releases a resource it does not own")
+            .check(queue == barrier.fromQueue, "a queue releases a resource it does not own")
             held.pending = cast(u32, barrier.toQueue) + 1
         }
     }
@@ -271,7 +285,7 @@ impl RecordingDevice
                 if slot.kind == .Buffer
                 {
                     let state = .states[entry.id - 1].main
-                    Swag.require(not explicit or state == .ShaderRead or state == .ShaderWrite or state == .AnyRead, "a storage buffer is read in another state")
+                    .check(not explicit or state == .ShaderRead or state == .ShaderWrite or state == .AnyRead, "a storage buffer is read in another state")
                 }
                 else
                 {

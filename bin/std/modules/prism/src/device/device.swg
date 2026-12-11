@@ -273,8 +273,8 @@ struct ShaderSources
 {
     public
     {
-        glslVertex:    string                // GLSL vertex stage.
-        glslFragment:  string                // GLSL fragment stage.
+        glslVertex:    string = ""           // GLSL vertex stage.
+        glslFragment:  string = ""           // GLSL fragment stage.
         glslCompute:   string = ""           // GLSL compute stage of a compute pipeline.
         spirvVertex:   [..] const u8 = []    // SPIR-V vertex stage.
         spirvFragment: [..] const u8 = []    // SPIR-V fragment stage.

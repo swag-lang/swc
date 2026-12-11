@@ -455,6 +455,31 @@ func markdownFixturePath()->String => Path.combine(testSourceRoot(#curlocation),
     Swag.require(Utf8.contains(blocks[4].text.toString(), "<sup>2</sup>"))
 }
 
+// A rejected display expression stays selectable as literal source while supported math still lays out.
+#test
+{
+    const Source = #raw """
+        $$\frac{a}{b}$$
+
+        $$\unknown{<img>literal</img>}$$
+
+        The next paragraph remains available.
+        """
+    var host: Testing.HeadlessHost
+    host.setup(960, 640)
+    let view = Markdown.View.createText(ref host.root, Source)
+    view.resize(960, 640)
+    view.applyLayout()
+    Swag.require(view.blocks.count == 3 and view.blocks[0].kind == .Math)
+    Swag.require(view.blocks[0].inline == null and view.blocks[0].wnd.position.height >= 64)
+    Swag.require(view.blocks[1].kind == .Code and
+                 view.blocks[1].inline!.text() == #raw "\unknown{<img>literal</img>}")
+    Swag.require(view.blocks[2].inline!.text() == "The next paragraph remains available.")
+    view.resize(600, 480)
+    view.applyLayout()
+    Swag.require(view.blocks[2].wnd.position.y >= view.blocks[1].wnd.position.bottom())
+}
+
 // Soft-wrapped list items stay in their list, while nested blocks remain independently laid out
 // beneath the item that owns them.
 #test
@@ -1579,7 +1604,6 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     Swag.require(colored.textSlice(first, first + "é <b>".count) == "é <b>")
     Swag.require(styled.findText("é <b>"))
 }
-
 
 struct FenceLexerWithExtraStyle {}
 

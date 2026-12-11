@@ -67,6 +67,46 @@ func loadRtfBytes(source: string)->Rtf.Document fail
     Swag.require(not Utf8.contains(document.html, "?"))
 }
 
+// Windows-1251 applies to both raw and escaped bytes without consuming Unicode fallback twice.
+#test
+{
+    var source: Array!{u8}
+    source.add(cast([..] const u8, "{\\rtf1\\ansi\\ansicpg1251\\deff0{\\fonttbl{\\f0\\fcharset204 Arial;}}\\uc1\\u1041\\'bf\\'e8\\'e1"))
+    source.add(0xEB)
+    source.add(cast([..] const u8, "\\'e8\\'ee\\'f2\\'e5\\'ea\\'e0.}"))
+    let document = expect loadRtfBytes(cast(string, source.toSlice()))
+    Swag.require(Utf8.contains(document.html, "Библиотека.") and not document.unsupportedFontCodePage, document.html)
+}
+
+// Font-local pages override the document default until the font or enclosing group changes.
+#test
+{
+    const Source = """{\\rtf1\\ansi\\ansicpg1250\\deff0
+        {\\fonttbl{\\f0\\fcharset0 Arial;}{\\f1\\fcharset204 Arial CYR;}{\\f2\\fcharset161 Arial Greek;}{\\f3\\fcharset204\\cpg1253 Arial Greek Alt;}}
+        Vytvo\\'f8en\\'ed {\\f1\\'cf\\'f0\\'e5\\'e2\\'e5\\'ee} {\\f2\\'ec\\'e5\\'f4\\'dc} {\\f3\\'c5\\'eb\\'eb\\'e7\\'ed\\'e9\\'ea\\'dc} P\\'f8ekladatel\\'e9
+        {\\*\\unknown\\ansicpg932 hidden.}}"""
+    let document = expect loadRtfBytes(Source)
+    for text in ["Vytvoření", "Превео", "μετά", "Ελληνικά", "Překladatelé"]
+    {
+        Swag.require(Utf8.contains(document.html, text), document.html)
+    }
+
+    Swag.require(not document.unsupportedFontCodePage and not Utf8.contains(document.html, "hidden."))
+}
+
+// Unsupported font bytes disclose their code page while saved Unicode and surrounding prose remain readable.
+#test
+{
+    const Source = """{\\rtf1\\ansi{\\fonttbl{\\f0\\fcharset128 Japanese;}}\\f0 Read \\uc1\\u26085\\'82 \\u26412\\'82 \\'82.}"""
+    let document = expect loadRtfBytes(Source)
+    Swag.require(document.unsupportedFontCodePage == 932 and Utf8.contains(document.details(), "932"))
+    Swag.require(Utf8.contains(document.html, "Read 日 本 �."), document.html)
+
+    var error: Swag.Error
+    discard catch loadRtfBytes("""{\\rtf1\\ansi\\ansicpg932 Read this.}""") into error
+    Swag.require(error.value() is Errors.UnsupportedFormatError)
+}
+
 // Cells retain reading order and prose resumes after a simple row.
 #test
 {

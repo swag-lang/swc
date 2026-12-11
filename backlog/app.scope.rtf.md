@@ -4,14 +4,17 @@ Reading and inspecting Rich Text Format documents.
 
 ### app.scope.rtf.001 — Decode RTF code pages and font-local encodings
 
-- Evidence: `Rtf.Reader` rejects an explicit `ansicpg` other than 1252 and uses Windows-1252 for
-  byte/hex text. It already parses `\u` and `\uc` fallback. [LibreOffice Writer's RTF reader](https://github.com/LibreOffice/core/blob/master/sw/source/writerfilter/rtftok/rtfdocumentimpl.cxx)
-  provides a reference implementation for encoding and font charset handling.
-- Next: compare Cyrillic and East Asian RTF and mixed-font escapes from independent producers;
-  route default and font-local bytes through a bounded decoder without consuming Unicode fallback
-  bytes twice.
-- Done when: declared code pages and charset switches preserve supported text, multibyte and
-  Unicode fallback cases have regression fixtures, and unavailable pages are named.
+- Evidence: Raw and escaped bytes support Windows-1250, 1251, 1252 and 1253, using the document
+  default or the selected font’s declared code page or charset. Halite’s Czech credits preserve
+  Czech, Serbian Cyrillic and Greek, and the is7z readme preserves legacy Russian text. Unicode
+  `\u` and `\uc` fallback remains covered. Other single-byte and multibyte pages are still limited.
+  [Halite credits](https://github.com/Eoinocal/Halite/blob/e736075d83dfee3b92b864a67e82f73715ddd873/lang/Czech.rtf)
+  [Russian readme](https://github.com/KngStr/Inno-All-in-One-Setup/blob/2d5661196e67a42d07d819ad01394aa4b694b04f/Docs/is7z/readme.rtf).
+- Next: compare authentic East Asian RTF and documents using additional Windows and OEM pages.
+  Carry bounded multibyte decoding across raw/escaped runs and preserve their transitions through
+  font changes and Unicode fallback.
+- Done when: declared pages and charset switches preserve supported text, multibyte and Unicode
+  fallback cases have regression fixtures, and unavailable pages are named.
 
 ### app.scope.rtf.002 — Apply RTF named styles and list catalogs
 

@@ -5,8 +5,9 @@ using Core
 
 struct Font
 {
-    id:     u32
-    family: String
+    id:       u32
+    family:   String
+    codePage: u32
 }
 
 // A bounded font or color table, ending before the enclosing destination's closing brace.
@@ -20,7 +21,7 @@ struct Catalog
 
 impl Catalog
 {
-    func parse(source: [..] const u8, start, parentDepth: u64, fontTable: bool)->Catalog fail
+    func parse(source: [..] const u8, start, parentDepth: u64, fontTable: bool, documentPage: u32 = 1252)->Catalog fail
     {
         func digit(value: u8)->s32
         {
@@ -42,15 +43,17 @@ impl Catalog
             return -1
         }
 
-        var result:  #returntype
+        var result:           #returntype
         var at              = start
         var depth           = 0_u64
         var fontId          = Swag.U32.Max
-        var name:    String
+        var explicitPage:     u32
+        var charsetPage:      u32
+        var name:             String
         var red, green, blue: s32
         var hasColor        = false
-        var skip:    bool
-        var skipped: Array!{bool}
+        var skip:             bool
+        var skipped:          Array!{bool}
         var unicodeFallback = 1_u64
         while at < source.count
         {
@@ -59,7 +62,9 @@ impl Catalog
                 fail Errors.UnsupportedFormatError{texts().err_TooLarge}
             }
 
-            let value = source[at]
+            let value    = source[at]
+            let fontPage = explicitPage ? explicitPage : charsetPage
+            let namePage = fontPage ? fontPage : documentPage
             if value == '}'
             {
                 if not depth
@@ -118,8 +123,13 @@ impl Catalog
 
                     if fontTable and not skip
                     {
-                        var encoded = [cast(u8, high * 16 + low)]
-                        name += Text.decode(encoded, .Windows1252)
+                        let byte = cast(u8, high * 16 + low)
+                        result.limited = result.limited or (byte >= 128 and not supportedCodePage(namePage))
+                        name.append(codePageRune(byte, namePage))
+                        if name.count > 256
+                        {
+                            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                        }
                     }
 
                     at += 2
@@ -140,8 +150,18 @@ impl Catalog
                 {
                     if control.word == "f" and control.hasNumber and control.number >= 0
                     {
-                        fontId = cast(u32, control.number)
+                        fontId       = cast(u32, control.number)
+                        explicitPage = 0
+                        charsetPage  = 0
                         name.clear()
+                    }
+                    else if control.word == "fcharset" and control.hasNumber
+                    {
+                        charsetPage = charsetCodePage(control.number)
+                    }
+                    else if control.word == "cpg" and control.hasNumber and control.number > 0
+                    {
+                        explicitPage = cast(u32, control.number)
                     }
                     else if control.word == "uc" and
                             control.hasNumber and
@@ -244,7 +264,7 @@ impl Catalog
 
                         if fontId != Swag.U32.Max and safe
                         {
-                            result.fonts.add(Font{fontId, String.from(family)})
+                            result.fonts.add(Font{fontId, String.from(family), fontPage})
                         }
                         else
                         {
@@ -252,7 +272,9 @@ impl Catalog
                         }
 
                         name.clear()
-                        fontId = Swag.U32.Max
+                        fontId       = Swag.U32.Max
+                        explicitPage = 0
+                        charsetPage  = 0
                     }
                     else
                     {
@@ -270,8 +292,8 @@ impl Catalog
                 }
                 else if fontTable and value != '\r' and value != '\n'
                 {
-                    var encoded = [value]
-                    name += Text.decode(encoded, .Windows1252)
+                    result.limited = result.limited or (value >= 128 and not supportedCodePage(namePage))
+                    name.append(codePageRune(value, namePage))
                     if name.count > 256
                     {
                         fail Errors.UnsupportedFormatError{texts().err_TooLarge}

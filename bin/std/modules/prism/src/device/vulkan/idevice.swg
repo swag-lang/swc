@@ -55,7 +55,9 @@ impl IDevice for VulkanDevice
             usage |= .VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
         }
 
-        let (buffer, allocation) = try .createRawBuffer(desc.size, usage, desc.memory)
+        let raw        = try .createRawBuffer(desc.size, usage, desc.memory)
+        let buffer     = raw.buffer
+        let allocation = raw.allocation
         let id = allocate(ref .buffers, func(b: *const VulkanBuffer)->bool => not b.live)
         with let owned = ref .buffers[id - 1]
         {

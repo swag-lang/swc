@@ -315,10 +315,10 @@ impl VulkanEncoder
         // Uniform blocks of legacy draws read the list's data from one staged copy.
         if list.data.count
         {
-            let (buffer, offset, mapped) = try device.transient(list.data.count, 256)
-            Memory.copy(mapped, unwrap list.data.buffer, list.data.count)
-            .uniformBuffer = buffer
-            .uniformBase   = offset
+            let staging = try device.transient(list.data.count, 256)
+            Memory.copy(staging.mapped, unwrap list.data.buffer, list.data.count)
+            .uniformBuffer = staging.buffer
+            .uniformBase   = staging.offset
         }
 
         for command, index in list.commands

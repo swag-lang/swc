@@ -17,11 +17,11 @@ const TriangleFragment = """
     """
 
 // A recorded clear and draw reaches the target and reads back in Pixel.Image row order.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect OglDevice.open()
-    defer OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: IDevice = device
 
     // One triangle covering the left half of the target, below the diagonal.

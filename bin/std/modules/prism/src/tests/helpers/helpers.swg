@@ -109,3 +109,17 @@ func failsToSubmit(device: Prism.IDevice, commands: *const Prism.CommandList)->b
     discard catch device.submit(commands) into error
     return error.value() != null
 }
+
+// Opens the Vulkan device under the Khronos validation layer, which must be installed.
+func openTestDevice()->*Prism.VulkanDevice
+{
+    return expect Prism.VulkanDevice.open({validation: true})
+}
+
+// Requires that the validation layer reported nothing, then closes the device.
+func closeTestDevice(device: *Prism.VulkanDevice)
+{
+    let messages = device.stats().validationMessages
+    Prism.VulkanDevice.close(device)
+    Swag.require(messages == 0, "the Vulkan validation layer reported messages")
+}

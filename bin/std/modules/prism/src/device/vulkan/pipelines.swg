@@ -48,6 +48,13 @@ const VulkanProbeCompute  = "layout(local_size_x = 1) in;\nvoid main() { prismBu
 // Bytes of the null buffer behind table index zero and unbound legacy uniform blocks.
 const VulkanNullBufferSize = 65536_u64
 
+// A buffer and its memory, before it becomes a resource.
+struct VulkanRawBuffer
+{
+    buffer:     VkBuffer
+    allocation: VulkanAllocation
+}
+
 // Returns `text` with its `#version` line replaced by GLSL 4.50 and the Vulkan prelude.
 func vulkanSource(text: string)->String
 {
@@ -136,7 +143,8 @@ impl VulkanDevice
             var known = false
             if binding.set == 0
             {
-                known = binding.count == 0 and
+                // An unused table keeps the one element glslang gives an unsized array.
+                known = binding.count <= 1 and
                         ((binding.binding == 0 and binding.kind == .SampledImage) or
                          (binding.binding == 1 and binding.kind == .Sampler) or
                          (binding.binding == 2 and binding.kind == .StorageBuffer))
@@ -157,7 +165,7 @@ impl VulkanDevice
 
             if not known
             {
-                fail Errors.BadParameterError{Errors.mkString(Format.toString("the shader resource '%' is neither a Prism table nor a uniform block or sampler of the pipeline description", binding.name))}
+                fail Errors.BadParameterError{Errors.mkString(Format.toString("the shader resource '%' (set %, binding %, % of %) is neither a Prism table nor a uniform block or sampler of the pipeline description", binding.name, binding.set, binding.binding, binding.kind, binding.count))}
             }
         }
     }
@@ -445,7 +453,9 @@ impl VulkanDevice
 
         .nullRange = Math.min(VulkanNullBufferSize, cast(u64, .limits.maxUniformBufferRange))
         let usage = VkBufferUsageFlagBits.VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | .VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | .VK_BUFFER_USAGE_TRANSFER_DST_BIT
-        (.nullBuffer, .nullAllocation) = try .createRawBuffer(VulkanNullBufferSize, usage, .Device)
+        let zeros = try .createRawBuffer(VulkanNullBufferSize, usage, .Device)
+        .nullBuffer     = zeros.buffer
+        .nullAllocation = zeros.allocation
         let commands = try .uploadCommands()
         .vkd.vkCmdFillBuffer(commands, .nullBuffer, 0, VK_WHOLE_SIZE, 0)
         with var filled: VkMemoryBarrier2
@@ -474,7 +484,7 @@ impl VulkanDevice
     }
 
     // Creates a buffer and its memory.
-    mtd createRawBuffer(size: u64, usage: VkBufferUsageFlags, kind: MemoryKind)->(VkBuffer, VulkanAllocation) fail
+    mtd createRawBuffer(size: u64, usage: VkBufferUsageFlags, kind: MemoryKind)->VulkanRawBuffer fail
     {
         var buffer: VkBuffer
         var info = VkBufferCreateInfo{size: size, usage: usage, sharingMode: .VK_SHARING_MODE_EXCLUSIVE}
@@ -485,7 +495,7 @@ impl VulkanDevice
         let allocation = try .memory.allocate(requirements, kind, true)
         defer #fail .memory.free(allocation)
         try check(.vkd.vkBindBufferMemory(.device, buffer, allocation.memory, allocation.offset), "vkBindBufferMemory")
-        return (buffer, allocation)
+        return {buffer, allocation}
     }
 
     // Creates the Vulkan sampler of `desc`.

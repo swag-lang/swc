@@ -5,6 +5,14 @@ using Core, Vulkan
 // Size of the host-visible chunks that stage uploads and the uniforms of legacy draws.
 const VulkanChunkSize = 4_u64 * 1024 * 1024
 
+// A piece of host-visible memory handed out for one submission.
+struct VulkanStaging
+{
+    buffer: VkBuffer
+    offset: u64
+    mapped: [*] u8
+}
+
 // One queue of the device and its timeline.
 struct VulkanQueue
 {
@@ -519,7 +527,7 @@ impl VulkanDevice
 
     // Returns `size` bytes of host-visible memory aligned to `alignment`, from a chunk the next
     // submission retires.
-    mtd transient(size, alignment: u64)->(VkBuffer, u64, [*] u8) fail
+    mtd transient(size, alignment: u64)->VulkanStaging fail
     {
         for ref chunk in .chunks where chunk.active or not chunk.used
         {
@@ -528,7 +536,7 @@ impl VulkanDevice
             {
                 chunk.used   = offset + size
                 chunk.active = true
-                return (chunk.buffer, offset, unwrap chunk.allocation.mapped + offset)
+                return {chunk.buffer, offset, unwrap chunk.allocation.mapped + offset}
             }
         }
 
@@ -536,7 +544,7 @@ impl VulkanDevice
         chunk.used   = size
         chunk.active = true
         .chunks.add(chunk)
-        return (chunk.buffer, 0, unwrap chunk.allocation.mapped)
+        return {chunk.buffer, 0, unwrap chunk.allocation.mapped}
     }
 
     // Creates a host-visible buffer for transfers, uniforms and indirect arguments.
@@ -697,28 +705,28 @@ impl VulkanDevice
     // Copies `data` into `buffer` at `offset` through staging memory, in the upload commands.
     mtd stageBuffer(buffer: VkBuffer, offset: u64, data: [..] const u8) fail
     {
-        let (staging, stagingOffset, mapped) = try .transient(data.count, 16)
-        Memory.copy(mapped, data.buffer, data.count)
+        let staging = try .transient(data.count, 16)
+        Memory.copy(staging.mapped, data.buffer, data.count)
         let commands = try .uploadCommands()
-        var region = VkBufferCopy{srcOffset: stagingOffset, dstOffset: offset, size: data.count}
-        .vkd.vkCmdCopyBuffer(commands, staging, buffer, 1, ref region)
+        var region = VkBufferCopy{srcOffset: staging.offset, dstOffset: offset, size: data.count}
+        .vkd.vkCmdCopyBuffer(commands, staging.buffer, buffer, 1, ref region)
     }
 
     // Copies `pixels` into one level and face of `image` through staging memory, in the upload
     // commands; the subresource must be in `CopyDest`.
     mtd stageImage(image: *VulkanImage, level, face: u32, pixels: [..] const u8) fail
     {
-        let (staging, stagingOffset, mapped) = try .transient(pixels.count, 16)
-        Memory.copy(mapped, pixels.buffer, pixels.count)
+        let staging = try .transient(pixels.count, 16)
+        Memory.copy(staging.mapped, pixels.buffer, pixels.count)
         let commands = try .uploadCommands()
         with var region: VkBufferImageCopy
         {
-            .bufferOffset     = stagingOffset
+            .bufferOffset     = staging.offset
             .imageSubresource = {aspectMask: image.aspect, mipLevel: level, baseArrayLayer: face, layerCount: 1}
             .imageExtent      = {Math.max(image.width >> level, 1), Math.max(image.height >> level, 1), 1}
         }
 
-        .vkd.vkCmdCopyBufferToImage(commands, staging, image.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, ref region)
+        .vkd.vkCmdCopyBufferToImage(commands, staging.buffer, image.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, ref region)
     }
 
     // Records into the upload commands the barriers that move every subresource of `image` to

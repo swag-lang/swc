@@ -16,7 +16,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconIndex    = cast(s32, ViewerIcons.Binary)
         .create       = ref createViewer
         .smokeFixture = "appicon.ico"
-        .probe        = func(probe: Viewer.ProbeContent)->bool => isDicomPart10(probe.head) or isSqliteDatabase(probe.head)
+        .probe        = func(probe: Viewer.ProbeContent)->bool => isDicomPart10(probe.head) or isDjvuFile(probe.head) or isSqliteDatabase(probe.head)
         .addSelectors([
             ".exe", ".dll", ".sys", ".ocx", ".cpl", ".scr", ".efi", ".drv", ".mui", ".mun",
             ".winmd", ".node", ".pyd", ".obj", ".o", ".lib", ".a", ".so", ".elf", ".ko", ".axf",
@@ -26,7 +26,7 @@ func viewerPlugin()->Viewer.Plugin
             ".xz", ".txz", ".zst", ".tzst", ".7z", ".rar", ".cab", ".msi", ".doc", ".xls", ".ppt",
             ".ps", ".eps", ".class", ".dex", ".sqlite", ".sqlite3", ".db", ".gpkg", ".pdb", ".mid", ".midi", ".wav",
             ".avi", ".webp", ".mp3", ".flac", ".ogg", ".oga", ".ogv", ".mp4", ".m4a", ".m4v",
-            ".mov", ".3gp", ".3g2", ".mkv", ".webm", ".dcm", ".dicom", "*"])
+            ".mov", ".3gp", ".3g2", ".mkv", ".webm", ".dcm", ".dicom", ".djv", ".djvu", "*"])
     }
 
     return result

@@ -26,6 +26,6 @@ using Core, Viewers
         defer discard catch File.delete(path)
         var error: Swag.Error
         discard catch Odp.load(path) into error
-        Swag.require(error.value() is Errors.UnsupportedFormatError)
+        Swag.require(error.value() is Errors.OverflowError)
     }
 }

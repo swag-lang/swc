@@ -48,9 +48,19 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   their bodies and new helpers fall from 48.352 to 19.902 s and from 35.192 to 15.878 s,
   respectively. Jobs exceeding one tenth of module time fall from sixteen to nine.
   Both runs use the same four-CPU quota and have no new memory limit events.
-- Next: reduce the seven remaining `RenderCpu.drawTextureSpan` jobs above one tenth of Pixel
-  module time, then measure OpenEXR `Part.decode` (8.478 s) and DNG `reconstructRgbRow`
-  (8.189 s including both slices) under the same trace.
+- Evidence: a static row-filter guard retains the shared sampling path only for rectangles
+  and simple triangles. Release JIT and native tests preserve all 73 checked surfaces across
+  the two clients. Across the tested bodies, callers of `filterTextureRow` fall from 37 to 12,
+  calls from 74 to 24, and cumulative body size from 480,656 to 350,278 bytes. The 16-worker
+  Pixel trace remains to be measured.
+- Evidence: on the exact current Pixel source, outlining the tiled EXR chunk loop reduces the
+  four-worker `Part.decodeData` code-generation job from 1,949.191 to 661.412 ms. The caller
+  and helper bodies together use 41.8% less active compile time; the OpenEXR Release suite
+  passes 43 JIT and 43 native cases on stock and candidate. The idiomatic local-helper form
+  keeps the same `.text` size and Micro counts. The 16-worker trace and decoded-runtime speed
+  remain unmeasured.
+- Next: profile the row-filter guard and DNG `reconstructRgbRow` in the same 16-worker Pixel
+  trace, after reducing the trace's memory working set enough to run safely.
 - Done when: at 16 workers no individual `bin/std` code-generation job takes more than a tenth
   of its module wall time, and the affected codec fixtures show no measurable slowdown.
 - Related: compiler.build.069
@@ -95,8 +105,20 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   the two affected functions. With both variants built at the same path, simulated L1
   instruction misses decrease on the 8-, 10- and 12-bit controls. The decoded planes match
   across all checked profiles, and paired CPU timings overlap the repeated control.
+- Evidence: H.264 inlines chroma motion compensation into the list prediction path.
+  The caller and wrapper execute 16.37% fewer instructions on the CABAC and CAVLC B-frame
+  controls. Whole-decode instructions fall by 0.24% and 0.59%, respectively. Both chroma
+  layouts decode to the same planes on four streams. The affected bodies grow by 496 bytes.
+  In CAVLC B, simulated L1 instruction misses rise 0.51% and last-level misses are stable.
+- Evidence: a narrower `mcChromaList2` signature removes the fixed destination and stride
+  arguments from three internal sites. Five H.264 tests and five stream-plane digests match
+  in JIT and native. The callers and lists together shrink by 72 bytes and whole-decode
+  instructions fall 0.068% on CABAC and 0.158% on CAVLC B. Two independent 12-triplet
+  A/A/B runs show
+  no repeatable CPU gain on either stream; the CAVLC no-B control also adds stack references
+  in the caller, so keep the candidate unretained.
 - Next: attribute the remaining `filterFlaggedEdge` saves and spills around the crossing
-  check, and compare the ABI cost of the remaining H.264 wrapper and its interpolation call.
+  check. Keep the H.264 transfer candidate out of the default path without a stable consumer gain.
 - Done when: each retained change reduces executed work with byte-exact decoder output,
   or the remaining frame references are attributed to required storage or register pressure.
 - Related: compiler.codegen.023, compiler.codegen.033.
@@ -122,12 +144,14 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   inputs this removes 4.17–4.19 million decoder instructions with exact output and identical
   `decodePairs` counts. Five real-data short-block inputs also execute fewer instructions.
   Native timings, including the immediate reload control, overlap the repeated baseline.
-- Next: prove disjointness for the carried dword through initialization and one inner loop,
-  retaining four independent lookup chains. A uniform-table specialization uses 67% of
+- Evidence: a uniform-table specialization uses 67% of
   baseline CPU time on the 32-symbol control, but none of 4,341 `decodeFour` calls across
   30 real-data short-block controls qualify. Grouping variable-width lookups reduces
-  frame traffic and slows the weighted control. Check overlapping widths and seed/write-back
-  on each exit before promoting the slot.
+  frame traffic and slows the weighted control.
+- Evidence: the current borrow summary treats the real initializer as opaque and marks its
+  indexed frame address escaped. The shared loop exit also has an outside predecessor.
+- Next: prove per-object initialization and width disjointness for the carried dword, then
+  establish a unique write-back edge for one inner loop while preserving that outside path.
 - Done when: current codec dumps and measured workloads justify any extension and tests cover
   aliases, exit paths and frame references.
 - Related: std.video.005, compiler.codegen.005, compiler.optimization.020.
@@ -210,12 +234,19 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   same frame accesses and compressed bytes. The ELF, rebased PE and near/far JIT models each
   pass 9,540 table combinations. The compiler still emits four addresses when the source
   groups the four arrays in a constant struct, including through an explicit reference.
+- Evidence: guarded folding uses direct indexed operands even when one independent
+  instruction separates the address and read. The Rustdoc control executes 377,754 fewer
+  Fast instructions and 125,918 fewer Balanced instructions with the same stack traffic
+  and compressed bytes. The four bases remain distinct. ORF and ELF controls also execute
+  fewer Fast instructions. Paired encoder and compiler CPU measurements overlap their
+  repeated controls.
 - Next: test a shared relocation base over the existing allocations. The compiler-generated
   Zstandard pool removes 755,508 Fast instructions without spills, but the decoder and
   Balanced still need all four original tables. The extra 448 bytes and the overlapping
-  paired CPU timings leave the pool unselected. Check index provenance, cached ELF/PE,
-  multiple shards and the JIT range fallback before generalizing. Measure a live base
-  across the H.264 clamp call separately.
+  paired CPU timings leave the pool unselected. A disp32 relative to a local code anchor
+  needs non-interposable data in ELF and a JIT range decision before entry publication.
+  Check cached ELF/PE and multiple shards, and measure a live base across the H.264 clamp
+  call separately.
 - Done when: indexed reads of separate immutable arrays reuse one base without relying on source allocation spacing, pass JIT/native relocation checks, and eliminate repeated base materialization without extra spills.
 
 ### compiler.codegen.017 — Merge imported interface metadata and measure Windows descriptor unification
@@ -308,6 +339,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   power-of-two magnitude. On arrays of 1,024 vectors, packed division and remainder by 8
   use 41–71% of scalar CPU time in 128 bits and 35–54% in 256 bits. A signed division by
   7 with the observed widening multiply-high sequence uses 141% and 145%, respectively.
+- Evidence: signed and unsigned 64-bit vectors support matching constant lane divisors with
+  power-of-two magnitudes. AVX2 shifts qwords independently, and the signed sequence keeps
+  truncation toward zero, the dividend's remainder sign, and wrapping at `Min / -1`. In
+  matched array and vector-XOR controls, quotient and remainder use 41–64% of scalar CPU
+  time at 128 bits and 31–60% at 256 bits. A scalar store immediately before an overlapping
+  vector load takes 3.2–8.5 times the explicitly unrolled scalar time. Loading the row and
+  replacing the lane with a register select before the store uses 45–95% of scalar CPU time.
 - Evidence: Pixel's RGBA8 source-over row reuses each runtime alpha divisor for three colors.
   Exact 24-bit reciprocals and one quotient correction use 77–87% of the previous f32 row's
   median CPU time across three alpha distributions. The packed path and scalar tail agree
@@ -342,6 +380,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   with VNNI accumulation. Dispatching once per frame preserves the masked decoder's kernel
   instruction and stack counts, at a cost of 3,970 cloned code bytes. Seven PCM outputs match
   with the feature enabled and masked. The paired decoder CPU timings overlap the controls.
+- Evidence: a standalone BGRA-to-NV12 Swag kernel passes 270 JIT and native frames plus
+  284 independent C++ cases, including UBSan and VNNI-masked fallback. Repacking the AVX2
+  loop cuts CPU time about 52% at 1080p and 43–47% at 4K. VNNI removes five more loop
+  instructions, but its timing delta remains within control variation; this kernel does not
+  validate an end-to-end consumer dispatch.
 - Next: measure a dispatch with less caller pressure on a real workload. Compare the packed
   pair, SAD and constant-memory forms before selecting the default path.
 - Done when: a VNNI accumulation is chosen on a host that reports the feature, the baseline
@@ -423,6 +466,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   million fewer instructions over two passes (37.5% fewer in the converter and 0.67% fewer
   overall). All six 8-, 10- and 12-bit outputs match. The paired native runs vary by more
   than the whole-process instruction change.
+- Evidence: constant AVX2 shuffles that preserve dword pairs use an immediate quadword
+  permutation. The 8-bit HEVC reducer executes 9.09% fewer instructions and reads 2.33
+  million fewer mask operands over two passes of the 12-picture control. The 10- and
+  12-bit reducers also execute fewer instructions, and the decoded planes match.
 - Evidence: across ten paired blocks per 1080p stream, the seven combined decoder changes
   produce byte-identical planes to the control and FFmpeg 7.1.5. With the repository benchmark’s
   timing, Swag takes 1.31x FFmpeg on CABAC, 1.62x on CAVLC, and 1.59x and 1.47x on the
@@ -443,7 +490,17 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: the residual decoder reuses the significance mask left by the greater-than-one
   loop. Over the CABAC control, this removes another 5.76 million instructions on the Main
   prefix, or 1.06% in `residualCoding` and 0.20% overall. The full planes remain byte-exact.
-- Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
+- Evidence: `inverseTransform` reuses a 32×32 s16 buffer owned by each private WPP decoder.
+  Release stack reservation drops from 2,928 to 96 bytes while each decoder grows by 2 KiB.
+  One hundred seven HEVC tests pass in JIT and native, including all 8-, 10- and 12-bit
+  transform shapes. Main and noisy 90-picture streams and the 48-picture Main10 WPP corpus
+  match FFmpeg and stock at four actual workers. The scheduler records four worker registrations,
+  and the direct WPP conformance test records 22 `decodeWavefrontRows` and 88 row calls.
+- Evidence: a CTB seam guard removes 438,656 intra-CTB wrapper calls. Under four actual
+  workers, whole-decode instructions fall 0.474% on Main and 0.407% on the noisy stream.
+  The filter body grows 23 bytes and its frame grows 16; the D1 misses are nearly unchanged,
+  and six ordered native Main trials do not distinguish runtime.
+- Next: measure with hardware counters (cycles, store-forwarding
   blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
   directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse
   `combinePrediction` with the SAO pass where the blocks are still in cache. After that take the

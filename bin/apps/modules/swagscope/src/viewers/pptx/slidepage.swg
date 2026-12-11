@@ -6,21 +6,22 @@ using Core
 // One slide and its safely decoded objects, before viewport fitting.
 struct SlidePage
 {
-    shapes:                     Array!{SlideShape}
-    notesHtml:                  String
-    title:                      String
-    background:                 String
-    backgroundHtml:             String
-    themeBackgroundHtml:        SharedBytes
-    hidden:                     bool
-    simplified:                 bool
-    fittedWithOmissions:        bool
-    omittedImages:              u64
-    bodyParagraphStyles:        SlideParagraphStyles
-    showMasterShapes:           bool = true
-    private hasBackground:      bool
-    private backgroundRefIndex: u64
-    private backgroundRef:      String
+    shapes:                      Array!{SlideShape}
+    notesHtml:                   String
+    title:                       String
+    background:                  String
+    backgroundHtml:              String
+    themeBackgroundHtml:         SharedBytes
+    hidden:                      bool
+    simplified:                  bool
+    fittedWithOmissions:         bool
+    omittedImages:               u64
+    bodyParagraphStyles:         SlideParagraphStyles
+    showMasterShapes:            bool = true
+    private inheritedShapeCount: u64
+    private hasBackground:       bool
+    private backgroundRefIndex:  u64
+    private backgroundRef:       String
 }
 
 impl SlidePage
@@ -499,6 +500,7 @@ impl SlidePage
         }
 
         result.fittedWithOmissions = result.simplified and not slideSimplified
+        result.inheritedShapeCount = inherited.count
         result.shapes.insertAt(0, inherited.toSlice())
         if result.shapes.count > 2048
         {
@@ -530,8 +532,17 @@ impl SlidePage
     mtd const readingHtml()->String
     {
         var result: #returntype
-        for shape in .shapes
+
+        for shape, index in .shapes
         {
+            // Empty paragraphs in inherited artwork should not precede the slide's content in reading view.
+            if index < .inheritedShapeCount and
+               not shape.picture and
+               not Latin1.trim(shape.plainText).count
+            {
+                continue
+            }
+
             // Author colors and canvas-relative font sizes belong to the slide, not the text view.
             let source = shape.readingTextHtml.isEmpty() ? shape.html.toString() : shape.readingTextHtml.toString()
             var at     = 0_u64

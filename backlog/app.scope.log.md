@@ -40,7 +40,6 @@ structured fields, and timelines across local logs.
   legible in every theme; filtered events retain source offsets and multiline boundaries; counts
   distinguish scanned versus pending input; query sets can be saved without file content; and
   disabling the projection restores source order immediately.
-- Related: app.scope.viewers.016
 
 ### app.scope.log.004 — Structured logs collapse into undifferentiated lines
 

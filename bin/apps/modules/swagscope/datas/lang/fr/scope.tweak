@@ -224,6 +224,7 @@ cmd_CopySha256 Copier SHA-256
 cmd_FullScreen Plein écran
 cmd_EditLocation Saisir un emplacement
 cmd_SearchResults Résultats de recherche
+cmd_SearchProjection Occurrences uniquement
 cmd_SortName Trier par nom
 cmd_SortType Trier par type
 cmd_SortSize Trier par taille

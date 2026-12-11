@@ -17,5 +17,5 @@ using Core, Viewers
     var styles: Odf.StyleCatalog
     var error:  Swag.Error
     discard catch Odp.readSpeakerNotes(source, ref styles) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    Swag.require(error.value() is Errors.OverflowError)
 }

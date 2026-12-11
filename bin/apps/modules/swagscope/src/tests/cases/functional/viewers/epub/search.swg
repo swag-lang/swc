@@ -26,8 +26,10 @@ func storeSearchBook(first, second: string)->String fail
 
 func finishEpubSearch(host: *HeadlessHost, window: *ViewerWindow)
 {
-    if window.searchTimer
+    for 8 where window.searchTimer
     {
+        let view = assume cast(*Epub.Panel, window.currentView)
+        view.regexSearch.task.wait()
         host.fireTimer(window.searchTimer)
     }
 
@@ -124,12 +126,9 @@ func finishEpubSearch(host: *HeadlessHost, window: *ViewerWindow)
     Swag.require(window.searchMatches.count == 1 and window.searchMatches[0].major == 1)
 
     window.searchBox.setText("book: needle")
-    Swag.require(window.searchTimer != null and
-                 window.searchMatches.isEmpty() and
-                 view.regexSearch.pending.count == 1)
+    Swag.require(window.searchTimer != null and window.searchMatches.isEmpty())
     finishEpubSearch(ref host, window)
     Swag.require(window.searchMatches.isEmpty() and
-                 view.regexSearch.pending.isEmpty() and
                  window.searchCountLabel.text() == "!")
     Swag.require(window.searchBox.toolTip == appStrings().ui_SearchRegexWorkLimit)
 
@@ -140,7 +139,7 @@ func finishEpubSearch(host: *HeadlessHost, window: *ViewerWindow)
                  window.searchError.isEmpty())
 }
 
-// Cancel and replacement discard matches already collected inside the in-flight EPUB query.
+// Even a completed worker cannot publish once the query was cancelled or superseded.
 #test
 {
     let file = expect storeSearchBook("<html><body><p>first match</p></body></html>",
@@ -153,21 +152,27 @@ func finishEpubSearch(host: *HeadlessHost, window: *ViewerWindow)
     window.showSearch()
     window.setSearchOption(ViewerCommands.RegularExpression)
     window.searchBox.setText("book: match")
-    Swag.require(window.searchTimer != null and
-                 view.regexSearch.pending.count == 1 and
-                 window.searchMatches.isEmpty())
+    view.regexSearch.task.wait()
+    Swag.require(window.searchTimer != null and window.searchMatches.isEmpty())
     window.cancelSearch()
     host.fireTimers()
     Swag.require(window.searchCancelled and window.searchComplete and window.searchTimer == null)
-    Swag.require(window.searchMatches.isEmpty() and view.regexSearch.pending.isEmpty())
+    Swag.require(window.searchMatches.isEmpty() and not view.regexSearch.task.isDone())
 
     window.searchBox.setText("book: first")
-    Swag.require(window.searchTimer != null and view.regexSearch.pending.count == 1)
+    Swag.require(window.searchTimer != null and window.searchMatches.isEmpty())
     window.searchBox.setText("book: second")
     finishEpubSearch(ref host, window)
     Swag.require(not window.searchCancelled and
                  window.searchMatches.count == 1 and
                  window.searchMatches[0].major == 1)
+
+    let extracted = Path.combine(view.book.root, view.book.chapters[0].path)
+    window.searchBox.setText("book: match")
+    Swag.require(window.searchTimer != null and window.searchMatches.isEmpty())
+    window.queueFile(scopeTestDataPath("viewer.epub"), remember: false)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(not File.exists(extracted) and window.searchMatches.isEmpty())
 }
 
 // A book may exhaust its byte allowance before the matcher reaches its work allowance.
@@ -188,12 +193,11 @@ func finishEpubSearch(host: *HeadlessHost, window: *ViewerWindow)
     var search: Epub.RegexSearch
     Swag.require(search.start(#raw "\A<html>", {regularExpression: true}))
     let scanned = search.collectChapter(path, 0)
-    Swag.require(scanned, search.report.error)
+    Swag.require(scanned)
     Swag.require(search.pending.count == 1)
     Swag.require(not search.collectChapter(path, 1))
-    var matches: Array!{Viewer.SearchMatch}
-    search.finish(ref matches)
-    Swag.require(matches.isEmpty() and search.pending.isEmpty())
+    let result = search.finish()
+    Swag.require(result.matches.isEmpty() and search.pending.isEmpty())
     let message = Format.toString(Epub.texts().ui_SearchSourceLimit, StrConv.toDisplaySize(Epub.RegexSearch.SourceByteLimit))
-    Swag.require(search.report.error == message)
+    Swag.require(result.report().error == message)
 }

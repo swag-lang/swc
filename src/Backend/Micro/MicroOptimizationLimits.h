@@ -548,6 +548,9 @@ namespace MicroOptimizationLimits
 
     namespace PostRAPeepholeFlags
     {
+        // [analysis-budget] Follow both edges to full overwrites of a folded table address.
+        inline constexpr uint32_t K_MAX_INDEX_ADDRESS_KILL_VISITS = 64;
+
         // [analysis-budget] Bound the search for carry-dependent arithmetic patterns.
         inline constexpr uint32_t K_MAX_CARRY_PATTERN_WINDOW = 4;
 

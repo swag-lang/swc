@@ -234,6 +234,8 @@ struct Panel
     xmlStructure:      maybe *XmlTree.Panel
     tomlStructure:     maybe *TomlTree.Panel
     iniStructure:      maybe *IniTree.Panel
+    patchOutline:      maybe *DocumentOutline
+    patchIdentity:     String
     optionsButton:     maybe *IconButton
     zoomLabel:         maybe *IconButton
     zoomPercent:       u32 = 100
@@ -543,10 +545,10 @@ impl Panel
 
         if .blanks
         {
-            flags.add(.DrawBlanks)
+            flags.add(.DrawBlanks | .DrawLineEndings)
         }
 
-        if .jsonStructure or .xmlStructure or .tomlStructure or .iniStructure
+        if .jsonStructure or .xmlStructure or .tomlStructure or .iniStructure or .patchOutline
         {
             flags.add(.ShowFocusSel)
         }
@@ -587,7 +589,7 @@ impl Panel
     {
         .blanks  = not .blanks
         g_Blanks = .blanks
-        .applyEditorFlag(.DrawBlanks, .blanks)
+        .applyEditorFlag(.DrawBlanks | .DrawLineEndings, .blanks)
     }
 
     mtd toggleWrap()
@@ -686,7 +688,14 @@ impl Panel
         let xmlStopped       = .xmlStructure?.retire() orelse true
         let tomlStopped      = .tomlStructure?.retire() orelse true
         let iniStopped       = .iniStructure?.retire() orelse true
-        return lineCountStopped and jsonStopped and xmlStopped and tomlStopped and iniStopped and not .statisticsTask.isPending()
+        let patchStopped     = .patchOutline?.retire() orelse true
+        return lineCountStopped and
+               jsonStopped and
+               xmlStopped and
+               tomlStopped and
+               iniStopped and
+               patchStopped and
+               not .statisticsTask.isPending()
     }
 
     // Returns where the delimiter at the caret stands — the one after it, or else the one before
@@ -1357,11 +1366,11 @@ func createViewer(host: Viewer.Host)
 
     host.attachView(view)
     host.setDetails(view.languageDetails())
-    let json = Path.hasExtension(host.fileName(), ".json")
-    let toml = Path.hasExtension(host.fileName(), ".toml")
+    let json       = Path.hasExtension(host.fileName(), ".json")
+    let toml       = Path.hasExtension(host.fileName(), ".toml")
     let properties = Path.hasExtension(host.fileName(), ".properties")
-    let config = properties or Path.hasExtension(host.fileName(), ".ini")
-    let xml = not json and not toml and not config and detectLanguage(host.fileName()) == .Xml
+    let config     = properties or Path.hasExtension(host.fileName(), ".ini")
+    let xml        = not json and not toml and not config and detectLanguage(host.fileName()) == .Xml
     if json or xml or toml or config
     {
         let reveal = func|view|(offset: u64, length: u64)
@@ -1387,6 +1396,36 @@ func createViewer(host: Viewer.Host)
         else
         {
             view.iniStructure = IniTree.Panel.create(host, reveal, properties ? IniTree.Dialect.Properties : .Ini)
+        }
+
+        view.numberWindow()
+    }
+    else if detectLanguage(host.fileName()) == .Diff
+    {
+        let outline = DocumentOutline.create(host)
+        view.patchOutline  = outline
+        view.patchIdentity = viewerFileIdentity(view.fileName)
+        outline.toggle.sigCheckedChanged += func|view, outline|(toggle)
+        {
+            if toggle.isChecked
+            {
+                outline.startReading(view.fileName, ref loadPatchOutline)
+            }
+        }
+
+        outline.sigSelected += func|view, outline|(_, offset)
+        {
+            if view.encoding == .Utf8 and
+               not view.patchIdentity.isEmpty() and
+               viewerFileIdentity(view.fileName) == view.patchIdentity
+            {
+                discard view.revealOffset(offset, "", caret: true)
+            }
+            else
+            {
+                outline.failure = view.encoding == .Utf8 ? texts().ui_PatchOutlineChanged : texts().err_PatchOutlineEncoding
+                outline.refresh()
+            }
         }
 
         view.numberWindow()

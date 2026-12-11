@@ -994,7 +994,7 @@ impl Slice
         let mvY = cast(s32, job.mv[list, 1])
         let x   = mb.mbX * 8 + job.x / 2 + (mvX >> 3)
         let y   = ((mb.mbY * 16 + job.y) >> ShiftY) + (mvY >> (2 + ShiftY))
-        mcChroma(dst, dstStride, reference, plane, x, y, mvX & 7, (mvY << (1 - ShiftY)) & 7, job.width / 2, job.height >> ShiftY)
+        mcChromaPlane(dst, dstStride, reference, plane, x, y, mvX & 7, (mvY << (1 - ShiftY)) & 7, job.width / 2, job.height >> ShiftY)
     }
 
     // Combines the two list predictions of one bidirectional job.

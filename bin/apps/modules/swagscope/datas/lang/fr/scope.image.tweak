@@ -3,6 +3,10 @@
 ui_TipPrevious Image précédente
 ui_TipNext     Image suivante
 ui_TipFit      Ajuster l'image à la fenêtre
+ui_PanLeft     Déplacer l’image vers la gauche
+ui_PanRight    Déplacer l’image vers la droite
+ui_PanUp       Déplacer l’image vers le haut
+ui_PanDown     Déplacer l’image vers le bas
 ui_ZoomMenu Zoom…
 ui_TipTransform Orientation de l'image
 ui_TipPlay     Lire ou mettre en pause

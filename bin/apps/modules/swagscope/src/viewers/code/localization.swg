@@ -14,20 +14,23 @@ struct Texts
     ui_PlainText:            string = "Plain Text"                 // Language choice showing the source without syntax colors.
     ui_Wrap:                 string = "Wrap Long Lines"            // Lens command folding long source lines into the view.
     ui_Numbers:              string = "Line Numbers"               // Lens command showing logical line numbers in a gutter.
-    ui_Blanks:               string = "Show Whitespace"            // Lens command marking each space with a dot and each tabulation with an arrow.
+    ui_Blanks:               string = "Show Whitespace"            // Marks spaces, tabs, and logical line breaks.
     ui_MatchingDelimiter:    string = "Go to Matching Bracket"     // Lens command moving the caret to the bracket, parenthesis or brace pairing with the one at it.
     ui_DelimiterUnavailable: string = "% · no matching delimiter in loaded source"
     ui_EncodingUnavailable:  string = "Cannot read this file as %."
     ui_TabWidth:             string = "Tab Width"     // Lens commands placing a tab stop every 2, 4 or 8 spaces; the number follows.
     // Language and encoding in the reading line.
-    ui_Details:           string = "% · %"
-    ui_ManualDetails:     string = "manual selection"
-    ui_ExtensionEvidence: string = "extension %"
-    ui_FilenameEvidence:  string = "filename %"
-    ui_ShebangEvidence:   string = "interpreter line"
-    ui_DefaultEvidence:   string = "default C"
-    err_Read:             string = "source stream could not be read"     // Diagnostics of a source the viewer cannot show.
-    err_ZeroByte:         string = "source contains a zero byte and is not supported UTF-8 text"
+    ui_Details:               string = "% · %"
+    ui_ManualDetails:         string = "manual selection"
+    ui_ExtensionEvidence:     string = "extension %"
+    ui_FilenameEvidence:      string = "filename %"
+    ui_ShebangEvidence:       string = "interpreter line"
+    ui_DefaultEvidence:       string = "default C"
+    ui_PatchOutlineChanged:   string = "The patch changed after the outline was opened."
+    err_PatchOutlineLimit:    string = "The patch exceeds the outline limits."
+    err_PatchOutlineEncoding: string = "The patch outline requires UTF-8 text."
+    err_Read:                 string = "source stream could not be read"     // Diagnostics of a source the viewer cannot show.
+    err_ZeroByte:             string = "source contains a zero byte and is not supported UTF-8 text"
 }
 
 private const FrenchStringsName = "lang/fr/scope.code.tweak"

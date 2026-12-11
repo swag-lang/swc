@@ -2709,7 +2709,7 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
                 var picked = deviceSpace(.Gray, 1)
                 var spaceErrorOutcome: Swag.Error
                 var space: #decltype(expect resolveNamedColorSpace(parser, content.name(ops[ops.count - 1].node), resourcesId, 0))
-                catch { space = try resolveNamedColorSpace(parser, content.name(ops[ops.count - 1].node), resourcesId, 0) } into spaceErrorOutcome
+                catch { space = try resolveNamedColorSpace(parser, content.name(ops[ops.count - 1].node), resourcesId, 0, forPaint: decode == .Complete) } into spaceErrorOutcome
                 let spaceError = spaceErrorOutcome.value()
                 if spaceError == null
                 {
@@ -2727,13 +2727,13 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
                                                 isColoredPatternSpace(parser, resourcesId, content.name(ops[ops.count - 1].node))
                     state.patternComponents = decode == .Complete ? patternBaseComponents(parser, resourcesId, content.name(ops[ops.count - 1].node)) : 0
                     state.fillPattern       = InvalidNode
-                    state.fillColor         = initialSpaceColor(ref picked)
+                    state.fillColor         = initialSpaceColor(ref picked, parser)
                     state.fillSpace.palette.free()
                     state.fillSpace = #move picked
                 }
                 else
                 {
-                    state.strokeColor = initialSpaceColor(ref picked)
+                    state.strokeColor = initialSpaceColor(ref picked, parser)
                     state.strokeSpace.palette.free()
                     state.strokeSpace = #move picked
                 }
@@ -2773,7 +2773,7 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
             {
                 let stroke = op == "SC" or op == "SCN"
                 let space  = stroke ? ref state.strokeSpace : ref state.fillSpace
-                let color  = spaceColor(space, values[0 until count])
+                let color  = spaceColor(space, values[0 until count], parser)
                 if stroke
                 {
                     state.strokeColor = color
@@ -3502,13 +3502,39 @@ private func collectPages(parser: *PdfParser, pages: *Array!{PageSource}, nodeId
 
 private func metadataString(parser: *PdfParser, dictId: u32, key: string)->String
 {
-    let raw = parser.stringValue(parser.dict(dictId, key))
-    if raw.count >= 2 and raw[0] == 0xFE and raw[1] == 0xFF
+    let id = parser.dict(dictId, key)
+    if id == InvalidNode or parser.nodes[id].kind != .String
     {
-        return Text.decode(cast([..] const u8, raw[2 until]), .Utf16Be)
+        return {}
     }
 
-    return Text.decode(cast([..] const u8, raw), .Windows1252)
+    let raw    = parser.nodes[id].text.toSlice()
+    let owner  = parser.nodes[id].hasObjectNumber ? id : dictId
+    let method = parser.stringEncryption.toString()
+
+    // Object-stream strings were decrypted as part of their container and have no object key.
+    if not parser.isEncrypted or not parser.nodes[owner].hasObjectNumber or method == "Identity"
+    {
+        return decodeMetadataText(raw)
+    }
+
+    if method != "V2" and method != "AESV2"
+    {
+        return {}
+    }
+
+    let plain = catch parser.decryptObjectBytes(owner, raw, method) { return {} }
+    return decodeMetadataText(plain.toSlice())
+}
+
+private func decodeMetadataText(raw: [..] const u8)->String
+{
+    if raw.count >= 2 and raw[0] == 0xFE and raw[1] == 0xFF
+    {
+        return Text.decode(raw[2 until], .Utf16Be)
+    }
+
+    return Text.decode(raw, .Windows1252)
 }
 
 // Returns the catalog a trailer named, once the whole chain has been read.
@@ -3626,8 +3652,8 @@ internal func indexDocument(parser: *PdfParser, metadata: *Metadata, pages: *Arr
         metadata.keywords         = #move metadataString(parser, info, "Keywords")
         metadata.creator          = #move metadataString(parser, info, "Creator")
         metadata.producer         = #move metadataString(parser, info, "Producer")
-        metadata.creationDate     = parser.stringValue(parser.dict(info, "CreationDate"))
-        metadata.modificationDate = parser.stringValue(parser.dict(info, "ModDate"))
+        metadata.creationDate     = #move metadataString(parser, info, "CreationDate")
+        metadata.modificationDate = #move metadataString(parser, info, "ModDate")
     }
 
     let pageTree = parser.dict(catalog, "Pages")

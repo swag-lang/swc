@@ -48,6 +48,47 @@ private func filledColors(resources: string, content: string, extra: [..] const 
     Swag.require(colors[2].r == 191 and colors[2].g == 191 and colors[2].b == 191)
 }
 
+// A one-input sampled Separation drives both vector paints through its CMYK alternate.
+#test
+{
+    const Samples  = [0_u8, 0, 0, 0, 240, 104, 40, 12]
+    const Function = "/FunctionType 0 /Domain [0 1] /Range [0 1 0 1 0 1 0 1] /Size [2] /BitsPerSample 8"
+    const Resources = "/ColorSpace << /Spot [/Separation /BlueInk /DeviceCMYK 5 0 R] /Alias /Spot /Broken [/Separation /BadInk /DeviceCMYK 6 0 R] >>"
+    const Content = #raw """
+/Alias cs 0 0 5 5 re f
+0.5 scn 10 0 5 5 re f
+/Alias CS 2 SCN 20 0 5 5 re S
+q /Broken cs 0.25 scn 30 0 5 5 re f Q
+0 scn 40 0 5 5 re f
+"""
+
+    var zlib: Compress.ZLib
+    let compressed = expect zlib.compress(Samples)
+    for packed in [false, true]
+    {
+        var extra: Array!{u8}
+        if packed
+        {
+            addStreamObject(ref extra, 5, Format.toString("% /Filter /FlateDecode", Function).toString(), compressed.toSlice())
+        }
+        else
+        {
+            addStreamObject(ref extra, 5, Function, Samples)
+        }
+
+        addStreamObject(ref extra, 6, Function, Samples[until 4])
+        let document = expect Document.decode(singlePagePdf(Resources, cast([..] const u8, Content), extra.toSlice()).toSlice())
+        let marks    = document.pages[0].items.toSlice()
+        Swag.require(marks.count == 5)
+        let solid = Color.fromRgb(3, 139, 203)
+        Swag.require(marks[0].itemFillColor() == solid)
+        Swag.require(marks[1].itemFillColor() == Color.fromRgb(129, 197, 229))
+        Swag.require(marks[2].itemStrokeColor() == solid)
+        Swag.require(marks[3].itemFillColor() == Color.fromRgb(191, 191, 191))
+        Swag.require(marks[4].itemFillColor() == Color.fromRgb(255, 255, 255))
+    }
+}
+
 // Selecting a space resets the current color to the black that space defines.
 #test
 {

@@ -17,5 +17,8 @@ ui_FilenameEvidence nom de fichier %
 ui_ShebangEvidence ligne d’interpréteur
 ui_DefaultEvidence langage par défaut C
 
+ui_PatchOutlineChanged Le correctif a changé depuis l’ouverture du sommaire.
+err_PatchOutlineLimit Le correctif dépasse les limites du sommaire.
+err_PatchOutlineEncoding Le sommaire requiert un correctif en UTF-8.
 err_Read     impossible de lire le fichier source
 err_ZeroByte le fichier contient un octet nul et n'est pas du texte UTF-8 pris en charge

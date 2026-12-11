@@ -1,4 +1,6 @@
 #include "pch.h"
+#include "Backend/Micro/MicroBuilder.h"
+#include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroStorage.h"
@@ -91,6 +93,52 @@ namespace PostRaPeephole
             MicroPassHelpers::computePhysicalLiveness(physicalLiveness, *passContext, MicroPassHelpers::MicroPhysLivenessMode::LiveOutOnly);
         }
         return !physicalLiveness.isLiveOut(index, reg);
+    }
+
+    bool Context::isFullyDeadAfter(const MicroInstrRef ref, const MicroReg result, const uint32_t visitLimit)
+    {
+        if (!builder)
+            return false;
+        const auto&    cfg   = builder->controlFlowGraph();
+        const auto     refs  = cfg.instructionRefs();
+        const uint32_t start = cfg.indexOf(ref);
+        if (start == MicroControlFlowGraph::K_NO_INDEX || !isRegDeadAfter(result, start))
+            return false;
+
+        // Whole-register liveness counts narrow definitions as kills.
+        // A removed write can also supply the bits those definitions retain.
+        // Follow each edge until a full physical overwrite.
+        SmallVector<uint32_t, K_MAX_LIVENESS_WINDOW> pending, visited;
+        for (const uint32_t successor : cfg.successors(start))
+            pending.push_back(successor);
+        while (!pending.empty())
+        {
+            const uint32_t index = pending.back();
+            pending.pop_back();
+            if (std::ranges::find(visited, index) != visited.end())
+                continue;
+            if (index >= refs.size() || visited.size() == visitLimit)
+                return false;
+            visited.push_back(index);
+
+            const MicroInstr* inst = instruction(refs[index]);
+            if (!inst)
+                return false;
+            const auto touch = MicroPassHelpers::regTouch(*inst, *operands, result, encoder);
+            if (touch.use)
+                return false;
+            if (touch.def)
+            {
+                const auto* ops = inst->ops(*operands);
+                if (!ops || MicroPassHelpers::integerResultBits(*inst, ops) < 32)
+                    return false;
+                continue;
+            }
+
+            for (const uint32_t successor : cfg.successors(index))
+                pending.push_back(successor);
+        }
+        return true;
     }
 
     bool Context::claimAll(std::span<const MicroInstrRef> refs)

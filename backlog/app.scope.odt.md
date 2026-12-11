@@ -32,12 +32,17 @@ Reading and inspecting OpenDocument text documents.
   the reading flow. In the Extensions guide, the support title centers across its two columns,
   and the Draw guide uses a six-row merge for its map explanation. The licence table in the
   general guide keeps its thin rules within the reading column and the conditions table retains
-  its 1.386 cm indent. Embedded objects and parts of the Draw guide’s vector illustration remain
-  unavailable. [Extensions guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/6.3/libo_extensions_6.3.odt)
+  its 1.386 cm indent. Scope reads simple embedded MathML with indices and exponents when the
+  cached preview is unavailable, including sulfate in the Math guide’s introduction. Writer also
+  renders the fraction with a radical and the matrix in that example. Other embedded objects and
+  parts of the Draw guide’s vector illustration remain unavailable.
+  [Extensions guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/6.3/libo_extensions_6.3.odt)
   [Draw guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_draw_version_7.2.odt)
-  [General guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/4.0/libo_general_presentation_generale_v4.odt).
+  [General guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/4.0/libo_general_presentation_generale_v4.odt)
+  [Math guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_math_ecrire_une_formule_7.2.odt).
 - Next: cover repeat-and-merge combinations, repeated headings, inherited columns and
-  paragraph-anchored shapes with wrapping text.
+  paragraph-anchored shapes with wrapping text. Compare rendered fractions, radicals and matrices
+  with the introductory Math guide examples.
 - Done when: cell geometry, repeated headings and drawing bounds follow the source, nested content
   stays in reading order and unsupported objects receive an explicit local marker.
 - Related: app.scope.odg.001, app.scope.viewers.009

@@ -139,8 +139,43 @@ func representativeThumbnail(candidates: [..] const ThumbnailCandidate)->u64
 // is read as a key picture: the clean point the container indexes near it, read alone.
 const ThumbnailPositions: [5] f64 = [0.3, 0.5, 0.15, 0.7, 0.9]
 
-// Decodes picture `index` of `fileName` with a reader of its own and brings it to the
-// `displayWidth` by `displayHeight` the film is shown at.
+func presentedVideoSize(reader: *const Reader)->{width, height: s32}
+{
+    let width  = reader.displayWidth()
+    let height = reader.displayHeight()
+    return reader.streamInfo().displayRotationQuarterTurns & 1 ? {width: height, height: width} : {width, height}
+}
+
+// The base reading is the exact width-to-height ratio before orientation. An odd turn swaps
+// those two parts without recomputing the ratio from rounded display dimensions.
+func presentedVideoAspectRatio(reader: *const Reader)->String
+{
+    let aspect = videoAspectRatio(reader)
+    if not (reader.streamInfo().displayRotationQuarterTurns & 1)
+    {
+        return aspect
+    }
+
+    let division = Utf8.indexOf(aspect, ':')
+    if division == Swag.U64.Max
+    {
+        return aspect
+    }
+
+    return Format.toString("%:%", aspect[division + 1 to], aspect[0 until division])
+}
+
+private func rotatePresentedVideoImage(image: *Image, turns: u32)
+{
+    switch turns
+    {
+    case 1: image.rotate(.Clockwise90)
+    case 2: image.rotate(.HalfTurn)
+    case 3: image.rotate(.Clockwise270)
+    }
+}
+
+// Decodes picture `index` with a reader of its own and corrects its sample aspect and rotation.
 func decodeShownFrame(fileName: string, index: u64, displayWidth, displayHeight: s32)->Image fail
 {
     var reader = try Reader.open(fileName, pictureOnly: true)
@@ -152,6 +187,7 @@ func decodeShownFrame(fileName: string, index: u64, displayWidth, displayHeight:
         image.resize(displayWidth, displayHeight, .Bilinear)
     }
 
+    rotatePresentedVideoImage(ref image, reader.streamInfo().displayRotationQuarterTurns)
     return image
 }
 
@@ -185,8 +221,7 @@ func loadThumbnail(fileName: string, maxSide: u32 = 256)->Image fail
 
         if candidate.lively
         {
-            labelDuration(ref candidate.image, duration)
-            labelVideoInformation(ref candidate.image, ref reader)
+            finishVideoThumbnail(ref candidate.image, ref reader, duration)
             return #move candidate.image
         }
 
@@ -224,8 +259,7 @@ func loadThumbnail(fileName: string, maxSide: u32 = 256)->Image fail
                 continue
             }
 
-            labelDuration(ref candidate.image, duration)
-            labelVideoInformation(ref candidate.image, ref reader)
+            finishVideoThumbnail(ref candidate.image, ref reader, duration)
             return #move candidate.image
         }
 
@@ -236,9 +270,15 @@ func loadThumbnail(fileName: string, maxSide: u32 = 256)->Image fail
     }
 
     let selected = representativeThumbnail(candidates.toSlice())
-    labelDuration(ref candidates[selected].image, duration)
-    labelVideoInformation(ref candidates[selected].image, ref reader)
+    finishVideoThumbnail(ref candidates[selected].image, ref reader, duration)
     return #move candidates[selected].image
+}
+
+private func finishVideoThumbnail(image: *Image, reader: *Reader, duration: f64)
+{
+    rotatePresentedVideoImage(image, reader.streamInfo().displayRotationQuarterTurns)
+    labelDuration(image, duration)
+    labelVideoInformation(image, reader)
 }
 
 // Carries stream facts through the thumbnail cache to the explorer's technical reading.
@@ -251,12 +291,13 @@ func labelVideoInformation(image: *Image, reader: *Reader)
     }
 
     addVideoInformation(image, VideoInfoDimensionsTag, Format.toString("% × % px", reader.width(), reader.height()))
-    if reader.displayWidth() != reader.width() or reader.displayHeight() != reader.height()
+    let display = presentedVideoSize(reader)
+    if display.width != reader.width() or display.height != reader.height()
     {
-        addVideoInformation(image, VideoInfoDisplaySizeTag, Format.toString("% × % px", reader.displayWidth(), reader.displayHeight()))
+        addVideoInformation(image, VideoInfoDisplaySizeTag, Format.toString("% × % px", display.width, display.height))
     }
 
-    addVideoInformation(image, VideoInfoAspectRatioTag, videoAspectRatio(reader))
+    addVideoInformation(image, VideoInfoAspectRatioTag, presentedVideoAspectRatio(reader))
     let pixelAspect = videoPixelAspectRatio(reader)
     if pixelAspect.count
     {

@@ -360,6 +360,31 @@ impl HtmlImageCache
         return true
     }
 
+    // A raster's logical tile is its intrinsic size. One texture brush repeats the tile even
+    // for a one-pixel strip, and the paint origin stays fixed when visibility clips the fill.
+    mtd paintRepeatedRaster(painter: *Painter, entry: *HtmlImageEntry, frame: Math.Rectangle, origin: Math.Point, tint: Color)
+    {
+        if frame.isEmpty()
+        {
+            return
+        }
+
+        let texture = .textureEntry(painter.renderer(), entry, entry.naturalSize.x, entry.naturalSize.y)
+        if not texture or not texture.isValid()
+        {
+            return
+        }
+
+        var brush = Brush.createTiled(deref texture)
+        brush.color = tint
+        brush.mapOver({origin.x, origin.y, entry.naturalSize.x, entry.naturalSize.y})
+
+        let interpolation = painter.interpolationMode()
+        painter.setInterpolationMode(.Linear)
+        defer painter.setInterpolationMode(interpolation)
+        painter.fillRect(frame, brush)
+    }
+
     private mtd paintVectorTiles(painter: *Painter, entry: *HtmlImageEntry, frame: Math.Rectangle, size: Math.Vector2, tint: Color)
     {
         let base    = painter.transform()

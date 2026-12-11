@@ -4118,6 +4118,8 @@ private impl RenderCpu
         let p2          = triangle.pos[2]
         let invArea     = triangle.invArea
 
+        const CanFilterRows = not PointSample and
+                              (Geometry == .Rectangle or (Geometry != .Fringe and not Advanced and not Stenciled))
         // A transformed rectangle has a separable mapping when its axes are preserved.
         // Its samples can share column weights even when the triangle's covered span moves.
         let t        = batch.transform
@@ -4207,224 +4209,227 @@ private impl RenderCpu
             let rowOffset = cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride)
             let row       = batch.pixels + rowOffset
             let white     = matte ? matte + rowOffset : null
-            if columns.count
+            #static if CanFilterRows
             {
-                let v       = 1.0 - (sy - paintMin.y) / deviceH
-                let sampleY = linearSample((1.0 - Math.saturate(v)) * source.height - 0.5, source.height)
-                let pixels  = source.pixels.storage()
-                let top     = pixels + cast(u64, source.height - 1 - sampleY.low) * cast(u64, source.rowStride)
-                let bottom  = pixels + cast(u64, source.height - 1 - sampleY.high) * cast(u64, source.rowStride)
-                let twoRows = sampleY.weight and top != bottom
-                if cacheRows and x0 <= x1
+                if columns.count
                 {
-                    // Upscaling revisits the same horizontal samples on consecutive rows.
-                    if sampleY.low == filteredBottom.sourceY or (twoRows and sampleY.high == filteredTop.sourceY)
+                    let v       = 1.0 - (sy - paintMin.y) / deviceH
+                    let sampleY = linearSample((1.0 - Math.saturate(v)) * source.height - 0.5, source.height)
+                    let pixels  = source.pixels.storage()
+                    let top     = pixels + cast(u64, source.height - 1 - sampleY.low) * cast(u64, source.rowStride)
+                    let bottom  = pixels + cast(u64, source.height - 1 - sampleY.high) * cast(u64, source.rowStride)
+                    let twoRows = sampleY.weight and top != bottom
+                    if cacheRows and x0 <= x1
                     {
-                        swap(ref filteredTop, ref filteredBottom)
-                    }
+                        // Upscaling revisits the same horizontal samples on consecutive rows.
+                        if sampleY.low == filteredBottom.sourceY or (twoRows and sampleY.high == filteredTop.sourceY)
+                        {
+                            swap(ref filteredTop, ref filteredBottom)
+                        }
 
-                    filterTextureRow!{Format}(ref filteredTop, top, columns, groups.toSlice(), sampleY.low, uniformRgb)
-                    if twoRows
-                    {
-                        filterTextureRow!{Format}(ref filteredBottom, bottom, columns, groups.toSlice(), sampleY.high, uniformRgb)
-                    }
+                        filterTextureRow!{Format}(ref filteredTop, top, columns, groups.toSlice(), sampleY.low, uniformRgb)
+                        if twoRows
+                        {
+                            filterTextureRow!{Format}(ref filteredBottom, bottom, columns, groups.toSlice(), sampleY.high, uniformRgb)
+                        }
 
-                    let first  = cast(u64, x0 - triangle.bounds.minX)
-                    let savedA = cast([*] const u8, filteredTop.colors.storage() + first)
-                    let savedB = twoRows ? cast([*] const u8, filteredBottom.colors.storage() + first) : savedA
-                    let weight = Math.Simd.splat(cast #bit(s16, cast(u16, sampleY.weight)))
-                    let upper  = sampleY.weight >= 32768
-                    var x      = x0
-                    if x1 - x >= 7
-                    {
-                        let weightWide = Math.Simd.splatWide(cast #bit(s16, cast(u16, sampleY.weight)))
-                        while x1 - x >= 7
+                        let firstColumn  = cast(u64, x0 - triangle.bounds.minX)
+                        let savedA = cast([*] const u8, filteredTop.colors.storage() + firstColumn)
+                        let savedB = twoRows ? cast([*] const u8, filteredBottom.colors.storage() + firstColumn) : savedA
+                        let weight = Math.Simd.splat(cast #bit(s16, cast(u16, sampleY.weight)))
+                        let upper  = sampleY.weight >= 32768
+                        var x      = x0
+                        if x1 - x >= 7
+                        {
+                            let weightWide = Math.Simd.splatWide(cast #bit(s16, cast(u16, sampleY.weight)))
+                            while x1 - x >= 7
+                            {
+                                let offset = (x - x0) * 4
+                                let a      = Math.Simd.loadWide(savedA + offset)
+                                let ink    = twoRows ? lerpBgra8x8(a, Math.Simd.loadWide(savedB + offset), weightWide, upper) : a
+                                let target = row + cast(u64, x) * 4
+                                let old    = Math.Simd.loadWide(target)
+                                #static if Format == .Gray8 or
+                                           Format == .BGR8 or
+                                           Format == .RGB8 or
+                                           Format == .RGB16
+                                {
+                                    Math.Simd.store(target, Math.Simd.select(CpuBgraRgbMaskWide, ink, old))
+                                    if white
+                                    {
+                                        let other = white + cast(u64, x) * 4
+                                        Math.Simd.store(other, Math.Simd.select(CpuBgraRgbMaskWide, ink, Math.Simd.loadWide(other)))
+                                    }
+                                }
+                                else
+                                {
+                                    let alpha   = (cast #bit(Math.Simd.U32x8, ink) >> 24) * 0x0101_0101_u32
+                                    let weights = cast #bit(Math.Simd.U8x32, alpha)
+                                    Math.Simd.store(target, blendAlphaBgra8x8(ink, old, weights))
+                                    if white
+                                    {
+                                        let other = white + cast(u64, x) * 4
+                                        Math.Simd.store(other, blendAlphaBgra8x8(ink, Math.Simd.loadWide(other), weights))
+                                    }
+                                }
+
+                                x += 8
+                            }
+                        }
+
+                        while x1 - x >= 3
                         {
                             let offset = (x - x0) * 4
-                            let a      = Math.Simd.loadWide(savedA + offset)
-                            let ink    = twoRows ? lerpBgra8x8(a, Math.Simd.loadWide(savedB + offset), weightWide, upper) : a
+                            let a      = Math.Simd.load(savedA + offset)
+                            let ink    = twoRows ? lerpBgra8x4(a, Math.Simd.load(savedB + offset), weight, upper) : a
                             let target = row + cast(u64, x) * 4
-                            let old    = Math.Simd.loadWide(target)
-                            #static if Format == .Gray8 or
-                                       Format == .BGR8 or
-                                       Format == .RGB8 or
-                                       Format == .RGB16
+                            let old    = Math.Simd.load(target)
+                            #static if Format == .Gray8 or Format == .BGR8 or Format == .RGB8 or Format == .RGB16
                             {
-                                Math.Simd.store(target, Math.Simd.select(CpuBgraRgbMaskWide, ink, old))
+                                Math.Simd.store(target, Math.Simd.select(CpuBgraRgbMask, ink, old))
                                 if white
                                 {
                                     let other = white + cast(u64, x) * 4
-                                    Math.Simd.store(other, Math.Simd.select(CpuBgraRgbMaskWide, ink, Math.Simd.loadWide(other)))
+                                    Math.Simd.store(other, Math.Simd.select(CpuBgraRgbMask, ink, Math.Simd.load(other)))
                                 }
                             }
                             else
                             {
-                                let alpha   = (cast #bit(Math.Simd.U32x8, ink) >> 24) * 0x0101_0101_u32
-                                let weights = cast #bit(Math.Simd.U8x32, alpha)
-                                Math.Simd.store(target, blendAlphaBgra8x8(ink, old, weights))
+                                let alpha   = (cast #bit(Math.Simd.U32x4, ink) >> 24) * 0x0101_0101_u32
+                                let weights = cast #bit(Math.Simd.U8x16, alpha)
+                                Math.Simd.store(target, blendAlphaBgra8x4(ink, old, weights))
                                 if white
                                 {
                                     let other = white + cast(u64, x) * 4
-                                    Math.Simd.store(other, blendAlphaBgra8x8(ink, Math.Simd.loadWide(other), weights))
+                                    Math.Simd.store(other, blendAlphaBgra8x4(ink, Math.Simd.load(other), weights))
                                 }
                             }
 
-                            x += 8
+                            x += 4
                         }
-                    }
 
-                    while x1 - x >= 3
-                    {
-                        let offset = (x - x0) * 4
-                        let a      = Math.Simd.load(savedA + offset)
-                        let ink    = twoRows ? lerpBgra8x4(a, Math.Simd.load(savedB + offset), weight, upper) : a
-                        let target = row + cast(u64, x) * 4
-                        let old    = Math.Simd.load(target)
-                        #static if Format == .Gray8 or Format == .BGR8 or Format == .RGB8 or Format == .RGB16
+                        for x in x until x1 + 1
                         {
-                            Math.Simd.store(target, Math.Simd.select(CpuBgraRgbMask, ink, old))
+                            let index = cast(u64, x - triangle.bounds.minX)
+                            let a     = filteredTop.colors[index]
+                            let value = twoRows ? lerpBgra8(a, filteredBottom.colors[index], sampleY.weight) : a
+                            writeLinearTexturePixel!{Format}(row + cast(u64, x) * 4, Color.fromArgb(value))
                             if white
                             {
-                                let other = white + cast(u64, x) * 4
-                                Math.Simd.store(other, Math.Simd.select(CpuBgraRgbMask, ink, Math.Simd.load(other)))
-                            }
-                        }
-                        else
-                        {
-                            let alpha   = (cast #bit(Math.Simd.U32x4, ink) >> 24) * 0x0101_0101_u32
-                            let weights = cast #bit(Math.Simd.U8x16, alpha)
-                            Math.Simd.store(target, blendAlphaBgra8x4(ink, old, weights))
-                            if white
-                            {
-                                let other = white + cast(u64, x) * 4
-                                Math.Simd.store(other, blendAlphaBgra8x4(ink, Math.Simd.load(other), weights))
+                                writeLinearTexturePixel!{Format}(white + cast(u64, x) * 4, Color.fromArgb(value))
                             }
                         }
 
-                        x += 4
+                        continue
                     }
 
-                    for x in x until x1 + 1
+                    var x = x0
+                    while x <= x1
                     {
-                        let index = cast(u64, x - triangle.bounds.minX)
-                        let a     = filteredTop.colors[index]
-                        let value = twoRows ? lerpBgra8(a, filteredBottom.colors[index], sampleY.weight) : a
+                        let column = cast(u64, x - triangle.bounds.minX)
+                        #static if Format == .Gray8 or
+                                   Format == .BGRA8 or
+                                   Format == .RGBA8 or
+                                   (not Core.BIG_ENDIAN and (Format == .BGR8 or Format == .RGB8))
+                        {
+                            if groups.count and (column & 3) == 0 and x1 - x >= 3
+                            {
+                                let group = ref groups[column / 4]
+                                #static if Format == .Gray8
+                                {
+                                    var gray = gatherGrayRow4(top, group)
+                                    if twoRows
+                                    {
+                                        gray = lerpGray4(gray, gatherGrayRow4(bottom, group), Math.Simd.splat(sampleY.weight))
+                                    }
+
+                                    let fill   = cast #bit(Math.Simd.U8x16, cast #bit(Math.Simd.U32x4, gray) * 0x0001_0101_u32)
+                                    let target = row + cast(u64, x) * 4
+                                    Math.Simd.store(target, Math.Simd.select(CpuBgraRgbMask, fill, Math.Simd.load(target)))
+                                    if white
+                                    {
+                                        let other = white + cast(u64, x) * 4
+                                        Math.Simd.store(other, Math.Simd.select(CpuBgraRgbMask, fill, Math.Simd.load(other)))
+                                    }
+                                }
+                                else
+                                {
+                                    var ink: Math.Simd.U8x16
+                                    if uniformRgb
+                                    {
+                                        var coverage = gatherAlphaRow4(top, group)
+                                        if twoRows
+                                        {
+                                            coverage = lerpGray4(coverage, gatherAlphaRow4(bottom, group), Math.Simd.splat(sampleY.weight))
+                                        }
+
+                                        let alpha = cast #bit(Math.Simd.U32x4, coverage) << 24
+                                        ink = cast #bit(Math.Simd.U8x16, alpha | (uniformRgb & 0x00FF_FFFF_u32))
+                                    }
+                                    else
+                                    {
+                                        ink = gatherLinearSamples!{Format}(top, group)
+                                        if twoRows
+                                        {
+                                            let weight = Math.Simd.splat(cast #bit(s16, cast(u16, sampleY.weight)))
+                                            ink = lerpBgra8x4(ink, gatherLinearSamples!{Format}(bottom, group), weight, sampleY.weight >= 32768)
+                                        }
+
+                                        #static if Format == .RGBA8 or Format == .RGB8
+                                        {
+                                            const SwapRGB = cast(Math.Simd.U8x16, [2_u8, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15])
+                                            ink = Math.Simd.shuffle(ink, SwapRGB)
+                                        }
+                                    }
+
+                                    let target = row + cast(u64, x) * 4
+                                    #static if Format == .BGR8 or Format == .RGB8
+                                    {
+                                        Math.Simd.store(target, Math.Simd.select(CpuBgraRgbMask, ink, Math.Simd.load(target)))
+                                        if white
+                                        {
+                                            let other = white + cast(u64, x) * 4
+                                            Math.Simd.store(other, Math.Simd.select(CpuBgraRgbMask, ink, Math.Simd.load(other)))
+                                        }
+                                    }
+                                    else
+                                    {
+                                        let alpha   = (cast #bit(Math.Simd.U32x4, ink) >> 24) * 0x0101_0101_u32
+                                        let weights = cast #bit(Math.Simd.U8x16, alpha)
+                                        Math.Simd.store(target, blendAlphaBgra8x4(ink, Math.Simd.load(target), weights))
+                                        if white
+                                        {
+                                            let other = white + cast(u64, x) * 4
+                                            Math.Simd.store(other, blendAlphaBgra8x4(ink, Math.Simd.load(other), weights))
+                                        }
+                                    }
+                                }
+
+                                x += 4
+                                continue
+                            }
+                        }
+
+                        let sampleX = columns[column]
+                        let a       = lerpBgra8(loadColor8!{Format}(top, sampleX.low), loadColor8!{Format}(top, sampleX.high), sampleX.weight)
+                        var value   = a
+                        if twoRows
+                        {
+                            let b = lerpBgra8(loadColor8!{Format}(bottom, sampleX.low), loadColor8!{Format}(bottom, sampleX.high), sampleX.weight)
+                            value = lerpBgra8(a, b, sampleY.weight)
+                        }
+
                         writeLinearTexturePixel!{Format}(row + cast(u64, x) * 4, Color.fromArgb(value))
                         if white
                         {
                             writeLinearTexturePixel!{Format}(white + cast(u64, x) * 4, Color.fromArgb(value))
                         }
+
+                        x += 1
                     }
 
                     continue
                 }
-
-                var x = x0
-                while x <= x1
-                {
-                    let column = cast(u64, x - triangle.bounds.minX)
-                    #static if Format == .Gray8 or
-                               Format == .BGRA8 or
-                               Format == .RGBA8 or
-                               (not Core.BIG_ENDIAN and (Format == .BGR8 or Format == .RGB8))
-                    {
-                        if groups.count and (column & 3) == 0 and x1 - x >= 3
-                        {
-                            let group = ref groups[column / 4]
-                            #static if Format == .Gray8
-                            {
-                                var gray = gatherGrayRow4(top, group)
-                                if twoRows
-                                {
-                                    gray = lerpGray4(gray, gatherGrayRow4(bottom, group), Math.Simd.splat(sampleY.weight))
-                                }
-
-                                let fill   = cast #bit(Math.Simd.U8x16, cast #bit(Math.Simd.U32x4, gray) * 0x0001_0101_u32)
-                                let target = row + cast(u64, x) * 4
-                                Math.Simd.store(target, Math.Simd.select(CpuBgraRgbMask, fill, Math.Simd.load(target)))
-                                if white
-                                {
-                                    let other = white + cast(u64, x) * 4
-                                    Math.Simd.store(other, Math.Simd.select(CpuBgraRgbMask, fill, Math.Simd.load(other)))
-                                }
-                            }
-                            else
-                            {
-                                var ink: Math.Simd.U8x16
-                                if uniformRgb
-                                {
-                                    var coverage = gatherAlphaRow4(top, group)
-                                    if twoRows
-                                    {
-                                        coverage = lerpGray4(coverage, gatherAlphaRow4(bottom, group), Math.Simd.splat(sampleY.weight))
-                                    }
-
-                                    let alpha = cast #bit(Math.Simd.U32x4, coverage) << 24
-                                    ink = cast #bit(Math.Simd.U8x16, alpha | (uniformRgb & 0x00FF_FFFF_u32))
-                                }
-                                else
-                                {
-                                    ink = gatherLinearSamples!{Format}(top, group)
-                                    if twoRows
-                                    {
-                                        let weight = Math.Simd.splat(cast #bit(s16, cast(u16, sampleY.weight)))
-                                        ink = lerpBgra8x4(ink, gatherLinearSamples!{Format}(bottom, group), weight, sampleY.weight >= 32768)
-                                    }
-
-                                    #static if Format == .RGBA8 or Format == .RGB8
-                                    {
-                                        const SwapRGB = cast(Math.Simd.U8x16, [2_u8, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15])
-                                        ink = Math.Simd.shuffle(ink, SwapRGB)
-                                    }
-                                }
-
-                                let target = row + cast(u64, x) * 4
-                                #static if Format == .BGR8 or Format == .RGB8
-                                {
-                                    Math.Simd.store(target, Math.Simd.select(CpuBgraRgbMask, ink, Math.Simd.load(target)))
-                                    if white
-                                    {
-                                        let other = white + cast(u64, x) * 4
-                                        Math.Simd.store(other, Math.Simd.select(CpuBgraRgbMask, ink, Math.Simd.load(other)))
-                                    }
-                                }
-                                else
-                                {
-                                    let alpha   = (cast #bit(Math.Simd.U32x4, ink) >> 24) * 0x0101_0101_u32
-                                    let weights = cast #bit(Math.Simd.U8x16, alpha)
-                                    Math.Simd.store(target, blendAlphaBgra8x4(ink, Math.Simd.load(target), weights))
-                                    if white
-                                    {
-                                        let other = white + cast(u64, x) * 4
-                                        Math.Simd.store(other, blendAlphaBgra8x4(ink, Math.Simd.load(other), weights))
-                                    }
-                                }
-                            }
-
-                            x += 4
-                            continue
-                        }
-                    }
-
-                    let sampleX = columns[column]
-                    let a       = lerpBgra8(loadColor8!{Format}(top, sampleX.low), loadColor8!{Format}(top, sampleX.high), sampleX.weight)
-                    var value   = a
-                    if twoRows
-                    {
-                        let b = lerpBgra8(loadColor8!{Format}(bottom, sampleX.low), loadColor8!{Format}(bottom, sampleX.high), sampleX.weight)
-                        value = lerpBgra8(a, b, sampleY.weight)
-                    }
-
-                    writeLinearTexturePixel!{Format}(row + cast(u64, x) * 4, Color.fromArgb(value))
-                    if white
-                    {
-                        writeLinearTexturePixel!{Format}(white + cast(u64, x) * 4, Color.fromArgb(value))
-                    }
-
-                    x += 1
-                }
-
-                continue
             }
 
             let maskOffset = cast(u64, y) * cast(u64, batch.width)

@@ -568,28 +568,39 @@ Result SemaHelpers::checkBinaryOperandTypes(Sema& sema, AstNodeRef nodeRef, Toke
                 if (floatLanes && op == TokenId::SymSlash)
                     break;
 
-                const bool packedDivision = laneType.isInt() && (laneType.payloadIntBits() == 16 || laneType.payloadIntBits() == 32);
-                if (leftSimd && rightSimd && packedDivision && rightView.hasConstant())
+                const uint32_t laneBits       = laneType.isInt() ? laneType.payloadIntBits() : 0;
+                const bool     packedDivision = laneBits == 16 || laneBits == 32;
+                const bool     qwordDivision  = laneBits == 64;
+                if (leftSimd && rightSimd && (packedDivision || qwordDivision) && rightView.hasConstant())
                 {
-                    const auto bytes = rightView.cst()->getArray();
-                    const size_t laneBytes = laneType.payloadIntBits() / 8;
+                    const auto   bytes     = rightView.cst()->getArray();
+                    const size_t laneBytes = laneBits / 8;
                     SWC_ASSERT(bytes.size() == leftAliasType.payloadSimdLaneCount() * laneBytes);
                     for (size_t index = 0; index < bytes.size(); index += laneBytes)
                     {
-                        if (std::ranges::any_of(bytes.subspan(index, laneBytes), [](std::byte byte) { return byte != std::byte{}; }))
-                            continue;
+                        const auto lane = bytes.subspan(index, laneBytes);
+                        if (std::ranges::all_of(lane, [](std::byte byte) { return byte == std::byte{}; }))
+                        {
+                            auto diag = SemaError::reportFoldSafety(sema, Math::FoldStatus::DivisionByZero, nodeRef, SemaError::ReportLocation::Token);
+                            diag.addArgument(Diagnostic::ARG_INDEX, index / laneBytes);
+                            diag.last().addSpan(sema.node(rightRef).codeRangeWithChildren(sema.ctx(), sema.ast()), DiagnosticId::sema_note_zero_divisor_here, DiagnosticSeverity::Note);
+                            diag.report(sema.ctx());
+                            return Result::Error;
+                        }
 
-                        auto diag = SemaError::reportFoldSafety(sema, Math::FoldStatus::DivisionByZero, nodeRef, SemaError::ReportLocation::Token);
-                        diag.addArgument(Diagnostic::ARG_INDEX, index / laneBytes);
-                        diag.last().addSpan(sema.node(rightRef).codeRangeWithChildren(sema.ctx(), sema.ast()), DiagnosticId::sema_note_zero_divisor_here, DiagnosticSeverity::Note);
-                        diag.report(sema.ctx());
-                        return Result::Error;
+                        if (qwordDivision)
+                        {
+                            uint64_t bits;
+                            std::memcpy(&bits, lane.data(), sizeof(bits));
+                            const bool negative = laneType.isIntSigned() && std::bit_cast<int64_t>(bits) < 0;
+                            legal &= std::has_single_bit(negative ? uint64_t{0} - bits : bits);
+                        }
                     }
                     break;
                 }
 
                 const bool scalarInt = leftSimd && !rightSimd && rightAliasType.isIntLike();
-                const bool constantQwordDivision = scalarInt && laneType.isInt() && laneType.payloadIntBits() == 64 && rightView.hasConstant();
+                const bool constantQwordDivision = scalarInt && qwordDivision && rightView.hasConstant();
                 legal = (scalarInt && packedDivision) || constantQwordDivision;
                 if (legal && rightView.hasConstant())
                 {

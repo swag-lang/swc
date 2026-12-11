@@ -61,6 +61,7 @@ struct Texts
     ui_WaveformRangeStartHelp: string = "Enter seconds, mm:ss, or hh:mm:ss."
     ui_WaveformRangeEndHelp:   string = "The end must be after the start and within the recording."
     ui_WaveformRangeSpan:      string = "Span %"
+    ui_WaveformDetailSpan:     string = "Span % · % sample frames"
 
     // Sample rate, channel count and sample width supplement the clock in the transport.
     ui_Details: string = "% Hz · % · % bit"

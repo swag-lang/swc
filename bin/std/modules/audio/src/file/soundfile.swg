@@ -10,6 +10,7 @@ using Core, Core.Errors
 private enum SoundFileLoader
 {
     Wav
+    Aiff
     Flac
     Mp3
     Aac
@@ -26,6 +27,7 @@ private impl SoundFileLoader
         switch #complete me
         {
         case .Wav:  return Audio.Wav.matchesFileHeader(bytes)
+        case .Aiff: return Audio.Aiff.matchesFileHeader(bytes)
         case .Flac: return Audio.Flac.matchesFileHeader(bytes)
         case .Mp3:  return Audio.Mp3.matchesFileHeader(bytes)
         case .Aac:  return Audio.Aac.matchesFileHeader(bytes)
@@ -43,8 +45,9 @@ private struct SoundFileFormatSpec
     loader:     SoundFileLoader
 }
 
-private const SoundFileFormats: [8] SoundFileFormatSpec = [
+private const SoundFileFormats: [9] SoundFileFormatSpec = [
     SoundFileFormatSpec{[".wav"], .Wav},
+    SoundFileFormatSpec{[".aiff", ".aif", ".aifc"], .Aiff},
     SoundFileFormatSpec{[".flac"], .Flac},
     SoundFileFormatSpec{[".mp3"], .Mp3},
     SoundFileFormatSpec{[".aac"], .Aac},
@@ -124,8 +127,8 @@ enum SoundFileEncoding
 {
     Unknown      // The loader or codec has not identified the encoding.
     Pcm8         // Unsigned, uncompressed 8-bit PCM.
-    Pcm16        // Signed, uncompressed 16-bit PCM.
-    Pcm24        // Signed, uncompressed 24-bit PCM.
+    Pcm16        // Signed, uncompressed 16-bit little-endian PCM.
+    Pcm24        // Signed, uncompressed 24-bit little-endian PCM.
     Pcm32        // Signed, uncompressed 32-bit PCM.
     Float32      // Uncompressed 32-bit IEEE floating-point samples.
     AacLc        // MPEG-4 AAC Low Complexity access units.
@@ -141,6 +144,8 @@ enum SoundFileEncoding
     ALaw         // G.711 A-law, one companded byte per sample.
     MuLaw        // G.711 mu-law, one companded byte per sample.
     Float64      // IEEE 64-bit floating-point samples.
+    Pcm16Be      // Signed, uncompressed 16-bit big-endian PCM.
+    Pcm24Be      // Signed, uncompressed 24-bit big-endian PCM.
 }
 
 // Configures an indexed compressed sound stream.
@@ -418,8 +423,9 @@ impl SoundFile
 
     // Loads and validates a sound file.
     //
-    // `preloadData` keeps the complete PCM, float, or G.711 WAVE payload in memory. Otherwise,
-    // voices stream it from `path`. Packet formats, including ADPCM WAVE, are always streamed.
+    // `preloadData` keeps the complete PCM, float, or G.711 WAVE payload or the integer
+    // PCM AIFF/AIFF-C payload in memory. Otherwise voices stream it from `path`. Packet
+    // formats, including ADPCM WAVE, are always streamed.
     // A recognized extension selects the decoder. Without one, the selection follows
     // [[Audio.SoundFile.tryDetectFormat]]. Unrecognized formats, unsupported encodings, and malformed
     // files fail.
@@ -442,6 +448,7 @@ impl SoundFile
         case .Dts:  return Dts.openElementaryStream(path)
         case .Ogg:  return Ogg.openFile(path)
         case .Wav:  return Wav.openFile(path, preloadData)
+        case .Aiff: return Aiff.openFile(path, preloadData)
         }
     }
 

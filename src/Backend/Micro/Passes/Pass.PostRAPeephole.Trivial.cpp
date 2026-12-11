@@ -458,52 +458,6 @@ namespace PostRaPeephole
         return true;
     }
 
-    static bool isDwordUpdateResultDead(const Context& ctx, const MicroInstrRef storeRef, const MicroReg result)
-    {
-        if (!ctx.builder)
-            return false;
-        const auto& cfg = ctx.builder->controlFlowGraph();
-        const auto  refs = cfg.instructionRefs();
-        const uint32_t storeIndex = cfg.indexOf(storeRef);
-        if (storeIndex == MicroControlFlowGraph::K_NO_INDEX)
-            return false;
-
-        // Register liveness treats a narrow definition as a kill. Because the
-        // erased dword write also supplies the preserved bits, stop only at a
-        // complete definition on each reachable path.
-        SmallVector<uint32_t, K_MAX_LIVENESS_WINDOW> pending, visited;
-        for (const uint32_t successor : cfg.successors(storeIndex))
-            pending.push_back(successor);
-        while (!pending.empty())
-        {
-            const uint32_t index = pending.back();
-            pending.pop_back();
-            if (std::ranges::find(visited, index) != visited.end())
-                continue;
-            if (index >= refs.size() || visited.size() == K_MAX_LIVENESS_WINDOW)
-                return false;
-            visited.push_back(index);
-
-            const MicroInstr* inst = ctx.instruction(refs[index]);
-            if (!inst)
-                return false;
-            const auto touch = MicroPassHelpers::regTouch(*inst, *ctx.operands, result, ctx.encoder);
-            if (touch.use)
-                return false;
-            if (touch.def)
-            {
-                const auto* ops = inst->ops(*ctx.operands);
-                if (!ops || MicroPassHelpers::integerResultBits(*inst, ops) < 32)
-                    return false;
-                continue;
-            }
-
-            for (const uint32_t successor : cfg.successors(index))
-                pending.push_back(successor);
-        }
-        return true;
-    }
-
     // The assigned register can be discarded when a memory operand preserves
     // the update, its width and its flags.
     bool tryFoldDeadScalarMemoryUpdate(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
@@ -556,11 +510,12 @@ namespace PostRaPeephole
         const MicroInstr*        storeInst = ctx.instruction(storeRef);
         const MicroInstrOperand* store     = storeInst && storeInst->op == MicroInstrOpcode::LoadMemReg ? storeInst->ops(*ctx.operands) : nullptr;
         if (!store || store[0].reg != load[1].reg || store[1].reg != load[0].reg ||
-            store[2].opBits != load[2].opBits || store[3].valueU64 != load[3].valueU64 ||
-            !ctx.isRegDeadAfter(load[0].reg, ctx.instructionIndex + 2))
+            store[2].opBits != load[2].opBits || store[3].valueU64 != load[3].valueU64)
             return false;
 
-        if (subtract && !isDwordUpdateResultDead(ctx, storeRef, load[0].reg))
+        const bool deadResult = subtract ? ctx.isFullyDeadAfter(storeRef, load[0].reg, K_MAX_LIVENESS_WINDOW) :
+                                           ctx.isRegDeadAfter(load[0].reg, ctx.instructionIndex + 2);
+        if (!deadResult)
             return false;
         if (subtract && std::ranges::any_of(ctx.builder->codeRelocations(), [&](const MicroRelocation& reloc) {
                 return reloc.instructionRef == loadRef || reloc.instructionRef == updateRef || reloc.instructionRef == storeRef;

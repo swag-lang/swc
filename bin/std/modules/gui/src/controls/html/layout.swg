@@ -510,7 +510,11 @@ impl HtmlLayout
         let child = .document.constNode(node)
         if child.kind == .Text
         {
-            .appendText(pending, node, .styleIndexOf(node), .document.textOf(node))
+            if not .document.hidesDisclosureText(node)
+            {
+                .appendText(pending, node, .styleIndexOf(node), .document.textOf(node))
+            }
+
             return
         }
 
@@ -885,7 +889,9 @@ impl HtmlLayout
     private mtd buildDisclosureMarker(box: u32, node: u32)
     {
         let parent = .document.constNode(node).parent
-        if parent == HtmlNoNode or .document.constNode(parent).tag != .Details
+        if parent == HtmlNoNode or
+           .document.constNode(parent).tag != .Details or
+           .document.disclosureSummary(parent) != node
         {
             return
         }
@@ -1773,6 +1779,11 @@ impl HtmlLayout
         var result  = target.rect
         let style   = ref .styles[target.style]
         let expands = style.overflowX == .Visible and style.overflowY == .Visible
+        var ink: Math.Rectangle
+        if style.boxShadow != HtmlNoNode and not style.masked and style.clipPath == HtmlNoNode
+        {
+            ink = .pool.boxShadows[style.boxShadow].inkBounds(target.rect)
+        }
 
         target.viewportFixed      = anchorFixed and style.position == .Fixed
         target.hasFixedDescendant = false
@@ -1788,6 +1799,10 @@ impl HtmlLayout
             if expands and not placed.viewportFixed
             {
                 result.combine(childBounds)
+                if not placed.inkBounds.isEmpty()
+                {
+                    ink = ink.isEmpty() ? placed.inkBounds : Math.Rectangle.combined(ink, placed.inkBounds)
+                }
             }
         }
 
@@ -1802,6 +1817,10 @@ impl HtmlLayout
                 if expands and not placed.viewportFixed
                 {
                     result.combine(childBounds)
+                    if not placed.inkBounds.isEmpty()
+                    {
+                        ink = ink.isEmpty() ? placed.inkBounds : Math.Rectangle.combined(ink, placed.inkBounds)
+                    }
                 }
             }
             else if expands and item.visible
@@ -1812,8 +1831,9 @@ impl HtmlLayout
 
         // An unwrapped run can extend past its own border box without moving nearby boxes.
         // Include its painted right edge independently of the box's used CSS width.
-        result.width = Math.max(result.width, inlineRight - result.x)
-        .boxes[box].paintBounds = result
+        result.width       = Math.max(result.width, inlineRight - result.x)
+        target.paintBounds = result
+        target.inkBounds   = ink
         return result
     }
 

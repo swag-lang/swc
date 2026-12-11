@@ -153,7 +153,7 @@ Reading and inspecting Excel workbooks in XLSX format.
   direct cell and range references for navigation.
 - Done when: shared and relative references resolve for the selected cell, formula matches
   identify their sheet and address, and navigation neither evaluates formulas nor opens linked workbooks.
-- Related: app.scope.xlsx.026, app.scope.viewers.016
+- Related: app.scope.xlsx.026
 
 ### app.scope.xlsx.028 — Preview and print saved worksheet ranges
 

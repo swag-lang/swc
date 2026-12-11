@@ -125,6 +125,62 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     Swag.require(cached.rows[5].field == .PixelAspectRatio and cached.rows[5].value == "16:15")
 }
 
+// MP4 authored rotation follows an anamorphic frame into its view, thumbnail and export.
+#test
+{
+    var clip  = expect Clip.create(32, 16, expect FrameRate.create(24, 1))
+    var image = Image.create(32, 16, .RGB8)
+    for index in image.pixels.count
+    {
+        image.pixels[index] = (index / 3) % 32 < 16 ? 32 : 224
+    }
+
+    expect clip.addFrame(image)
+    expect clip.addFrame(image)
+
+    var options: Mp4.EncodeOptions
+    options.pixelAspectWidth  = 16
+    options.pixelAspectHeight = 15
+    var bytes = expect clip.encodeToBytes("rotated.mp4", options)
+    let tag   = Utf8.indexOf(bytes.toSlice(), "tkhd")
+    Swag.require(tag != Swag.U64.Max and bytes[tag + 4] == 1)
+
+    // Change the version 1 track matrix from identity to a clockwise quarter turn.
+    let matrix = tag + 56
+    bytes[matrix + 1]  = 0
+    bytes[matrix + 5]  = 1
+    bytes[matrix + 12] = 0xFF
+    bytes[matrix + 13] = 0xFF
+    bytes[matrix + 17] = 0
+    let path = Testing.tempFilePath("scope-rotated-video-", ".mp4")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, bytes.toSlice())
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    let view   = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
+    waitForVideoFrame(view)
+    Swag.require(view.imageView.rotationQuarterTurns == 1)
+    view.seekFrame(1)
+    waitForVideoFrame(view)
+    Swag.require(view.frameIndex == 1 and view.imageView.rotationQuarterTurns == 1)
+    let info = videoInformationText(view, ref host.root)
+    Swag.require(Utf8.contains(info, "Display size\n16 × 34 px"), info)
+    Swag.require(Utf8.contains(info, "Aspect ratio\n15:32"), info)
+    Swag.require(Utf8.contains(info, "Pixel aspect ratio\n16:15"), info)
+
+    let exported = expect Film.decodeShownFrame(path, 1, view.video.displayWidth(), view.video.displayHeight())
+    Swag.require(exported.width == 16 and exported.height == 34)
+    Swag.require(exported.pixelColor(8, 3).r < 80 and exported.pixelColor(8, 28).r > 180)
+
+    let thumbnail = expect Film.loadThumbnail(path)
+    Swag.require(thumbnail.width == 16 and thumbnail.height == 34)
+    Swag.require(thumbnail.pixelColor(8, 3).r < 80 and thumbnail.pixelColor(8, 28).r > 180)
+    let cached = MediaInfoData.fromVideoThumbnail(ref thumbnail)
+    Swag.require(cached.rows[3].field == .DisplaySize and cached.rows[3].value == "16 × 34 px")
+    Swag.require(cached.rows[4].field == .AspectRatio and cached.rows[4].value == "15:32")
+}
+
 // The file's technical reading includes its picture codec, geometry and rate, overall
 // throughput, and the audio tracks discovered after the first frame.
 #test
@@ -1961,7 +2017,7 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     view.setLoopEnd()
     Swag.require(Math.abs(view.loopStart - 0.5) < 0.05 and Math.abs(view.loopEnd - 1.5) < 0.05, Format.toString("% %", view.loopStart, view.loopEnd))
     Swag.require(view.timeline.loopEnd > view.timeline.loopStart and view.timeline.loopStart > 0)
-    Swag.require(Utf8.contains(window.instances[window.activeChoiceIndex].details.toString(), Format.toString(Film.texts().ui_Loop, "0:00", "0:01").toString()), window.instances[window.activeChoiceIndex].details)
+    Swag.require(Utf8.contains(window.instances[window.activeChoiceIndex].details.toString(), Format.toString(Film.texts().ui_Loop, view.loopStart, view.loopEnd).toString()), window.instances[window.activeChoiceIndex].details)
 
     view.seekFrame(40)
     waitForVideoFrame(view)
@@ -1969,6 +2025,42 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     Swag.require(view.followLoop(), Format.toString("at % frame %", view.currentSeconds(), view.frameIndex))
     waitForVideoFrame(view)
     Swag.require(view.frameIndex == 12 and view.previousSeek < 0, Format.toString("frame %", view.frameIndex))
+
+    window.lens.open(">Edit Loop Range")
+    host.finishAnimations()
+    let command = unwrap window.lens.chosenEntry()
+    Swag.require(command.bindId == "scope.video.editLoopRange" and not command.disabled)
+    window.lens.close()
+    host.finishAnimations()
+
+    let form   = view.createLoopRangeDialog()
+    let submit = unwrap form.dialog.validateResult
+    Swag.require(form.start.text() == "0.5" and form.end.text() == "1.5")
+    Swag.require(form.span.text() == "1.000000 s")
+    form.start.setText("-1")
+    Swag.require(form.span.text() == "—" and not submit(form.dialog, Dialog.BtnOk))
+    form.start.setText("0:00.625")
+    for end in ["0.625", "0.500", "2.001"]
+    {
+        form.end.setText(end)
+        Swag.require(form.span.text() == "—" and not submit(form.dialog, Dialog.BtnOk))
+    }
+
+    form.end.setText("+0.875")
+    Swag.require(form.span.text() == "0.750000 s")
+    Swag.require(submit(form.dialog, Dialog.BtnCancel))
+    Swag.require(view.loopStart == 0.5 and view.loopEnd == 1.5)
+    Swag.require(submit(form.dialog, Dialog.BtnOk))
+    form.dialog.surface!.destroy()
+    Swag.require(view.loopStart == 0.625 and view.loopEnd == 1.375)
+    Swag.require(view.frameIndex == 12 and view.elapsed == 0.5 and view.previousSeek < 0 and not view.playing)
+    Swag.require(Utf8.contains(window.instances[window.activeChoiceIndex].details.toString(), "0.625–1.375 s"))
+
+    view.seekFrame(34)
+    waitForVideoFrame(view)
+    Swag.require(view.followLoop())
+    waitForVideoFrame(view)
+    Swag.require(view.frameIndex == 15 and view.previousSeek < 0)
 
     view.clearLoop()
     Swag.require(view.timeline.loopStart < 0 and not view.followLoop())

@@ -25,7 +25,14 @@ impl ViewerWindow
 
     private mtd toggleSearchResults()
     {
-        if .searchResults.isLocallyVisible()
+        if .searchResults.projected
+        {
+            .searchResults.showInline()
+            .refreshSearchReadout()
+            .refreshSearchHighlight()
+            .searchResults.list.setFocus()
+        }
+        else if .searchResults.isLocallyVisible()
         {
             .closeSearchResults()
         }
@@ -42,10 +49,43 @@ impl ViewerWindow
         }
     }
 
+    private mtd canProjectSearchResults()->bool => .searchShown and .canOpenSearchResults()
+
+    private mtd toggleSearchProjection()
+    {
+        if .searchResults.projected
+        {
+            .closeSearchResults()
+        }
+        else if .canProjectSearchResults()
+        {
+            .searchResults.openProjection()
+            .layoutSearchBar()
+            if .searchResults.projected
+            {
+                .searchOverlay.hide()
+                .searchResults.list.setFocus()
+            }
+        }
+    }
+
     mtd closeSearchResults()
     {
+        let wasProjected = .searchResults.projected
         .searchResults.close()
-        .layoutSearchBar()
+        if wasProjected
+        {
+            .refreshSearchReadout()
+            if not .searchResults.unavailable
+            {
+                .refreshSearchHighlight()
+            }
+        }
+        else
+        {
+            .layoutSearchBar()
+        }
+
         if .searchShown
         {
             .searchBox.setFocus()
@@ -114,7 +154,11 @@ impl ViewerWindow
         if .canOpenSearchResults()
         {
             menu.addSeparator()
-            menu.addItem(texts.cmd_SearchResults, ViewerCommands.SearchResults, checked: .searchResults.isLocallyVisible())
+            menu.addItem(texts.cmd_SearchResults, ViewerCommands.SearchResults, checked: .searchResults.isLocallyVisible() and not .searchResults.projected)
+            if .canProjectSearchResults()
+            {
+                menu.addItem(texts.cmd_SearchProjection, ViewerCommands.SearchProjection, checked: .searchResults.projected)
+            }
         }
 
         return menu
@@ -484,6 +528,12 @@ impl ViewerWindow
             return
         }
 
+        if .searchResults.projected
+        {
+            .searchResults.navigateProjection(direction)
+            return
+        }
+
         .searchPendingDirection = direction
         .presentSearchResults()
     }
@@ -558,7 +608,7 @@ impl ViewerWindow
 
     // Shows the search state in the count label, its tooltip and the navigation buttons: an error,
     // an invalid pattern, a running count, no match, or the current position.
-    private mtd refreshSearchReadout()
+    mtd refreshSearchReadout()
     {
         defer .layoutSearchBar()
         if .isExploring()
@@ -655,8 +705,9 @@ impl ViewerWindow
                 total += "+"
             }
 
-            let selected = .searchIndex < .searchMatches.count
-            .searchCountLabel.setText(selected ? Format.toString("%/%", .searchIndex + 1, total) : total)
+            let ordinal  = .searchResults.projected ? cast(u64, .searchResults.list.focusIndex) : .searchIndex
+            let selected = ordinal < .searchMatches.count
+            .searchCountLabel.setText(selected ? Format.toString("%/%", ordinal + 1, total) : total)
             .searchCountLabel.toolTip = selected ? String.from(.searchCountLabel.text()) :
                                         Format.toString(appStrings().ui_SearchUnselected, total)
             if .searchMatchesCapped
@@ -799,7 +850,8 @@ impl ViewerWindow
     // on a timer while it stays current. Hides the highlight when the viewer cannot locate the match.
     private mtd refreshSearchHighlight()
     {
-        if .searchComparison or
+        if .searchResults.projected or
+           .searchComparison or
            .searchIndex >= .searchMatches.count or
            .activeChoiceIndex >= .instances.count
         {
@@ -921,7 +973,13 @@ impl ViewerWindow
         }
 
         .searchShown = false
+        let wasProjected = .searchResults.projected
         .searchResults.close()
+        if wasProjected and not .searchResults.unavailable
+        {
+            .refreshSearchHighlight()
+        }
+
         .searchBar.hide()
         .updateDocumentInsets()
         .documentHost.applyLayout()
@@ -943,7 +1001,15 @@ impl ViewerWindow
         let searching = .searchGroup.isVisible() and focus and .searchGroup.isOwnerOf(focus)
         if searching and evt.key == .Escape
         {
-            .hideSearch()
+            if .searchResults.projected
+            {
+                .closeSearchResults()
+            }
+            else
+            {
+                .hideSearch()
+            }
+
             return true
         }
 
@@ -951,6 +1017,11 @@ impl ViewerWindow
         {
             .findPrevious()
             return true
+        }
+
+        if .searchResults.projected
+        {
+            return false
         }
 
         if Viewer.pageKeyDirection(evt)

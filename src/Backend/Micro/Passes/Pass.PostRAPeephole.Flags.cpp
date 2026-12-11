@@ -2760,6 +2760,15 @@ namespace PostRaPeephole
                     offset = ops[3].valueU64;
                     break;
 
+                case MicroInstrOpcode::OpBinaryRegMem:
+                    if (address != base || address == index || ops[0].reg == address || ops[2].opBits != MicroOpBits::B32 || ops[3].microOp != MicroOp::Subtract)
+                        return false;
+                    out.op           = MicroInstrOpcode::OpBinaryRegAmcMem;
+                    out.operandCount = 8;
+                    folded[7]        = ops[3];
+                    offset           = ops[4].valueU64;
+                    break;
+
                 case MicroInstrOpcode::VecUnaryRegMem:
                     out.op           = MicroInstrOpcode::VecUnaryAmcRegMem;
                     out.operandCount = 8;
@@ -2821,7 +2830,8 @@ namespace PostRaPeephole
 
         constexpr uint32_t                      maxAccesses   = 3;
         const bool                              allowMultiple = multiple && address != base && address != index && disp == 0;
-        const uint32_t                          scanLength    = allowMultiple ? K_MAX_LIVENESS_WINDOW : 1;
+        const bool                              allowGap      = address == base && address != index && disp == 0;
+        const uint32_t                          scanLength    = allowMultiple ? K_MAX_LIVENESS_WINDOW : allowGap ? 2 : 1;
         SmallVector<IndexedAccess, maxAccesses> accesses;
         SmallVector<MicroInstrRef, 16>          proof{addressRef};
         MicroInstrRef                           ref = ctx.nextRef(addressRef);
@@ -2837,8 +2847,16 @@ namespace PostRaPeephole
             {
                 const MicroReg result = access.result;
                 accesses.push_back(access);
-                if (result == address || ctx.isRegDeadAfter(address, ctx.instructionIndex + step))
+                const bool newShape = (allowGap && step > 1) || access.op == MicroInstrOpcode::OpBinaryRegAmcMem;
+                const bool deadAddress = result == address ||
+                                         (newShape ? ctx.isFullyDeadAfter(ref, address, MicroOptimizationLimits::PostRAPeepholeFlags::K_MAX_INDEX_ADDRESS_KILL_VISITS) :
+                                                     ctx.isRegDeadAfter(address, ctx.instructionIndex + step));
+                if (deadAddress)
                 {
+                    if (newShape && (!ctx.builder || std::ranges::any_of(ctx.builder->codeRelocations(), [&](const MicroRelocation& reloc) {
+                            return std::ranges::contains(proof, reloc.instructionRef);
+                        })))
+                        return false;
                     if (!ctx.claimAll(proof.span()))
                         return false;
                     for (const IndexedAccess& folded : accesses)
@@ -2846,15 +2864,25 @@ namespace PostRaPeephole
                     ctx.emitErase(addressRef);
                     return true;
                 }
-                if (accesses.size() == maxAccesses || result == base || result == index)
+                if (!allowMultiple || accesses.size() == maxAccesses || result == base || result == index)
                     return false;
                 continue;
             }
 
             const auto& info = MicroInstr::info(inst->op);
-            if (inst->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                (accesses.empty() && (MicroPassHelpers::instructionReadsMemory(*inst) || info.flags.has(MicroInstrFlagsE::WritesMemory))))
+            if (allowGap && step == 1)
+            {
+                // The folded access stays at its original location. Only a
+                // register copy or a direct dword stack read may separate it
+                // from the address. The use-def check below keeps its inputs.
+                const auto* ops = inst->ops(*ctx.operands);
+                if (inst->op != MicroInstrOpcode::LoadRegReg &&
+                    !(inst->op == MicroInstrOpcode::LoadRegMem && ops && ops[1].reg == ctx.stackPointer && ops[2].opBits == MicroOpBits::B32))
+                    return false;
+            }
+            else if (inst->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
+                     info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+                     (accesses.empty() && (MicroPassHelpers::instructionReadsMemory(*inst) || info.flags.has(MicroInstrFlagsE::WritesMemory))))
                 return false;
             const auto useDef = inst->collectUseDef(*ctx.operands, ctx.encoder);
             if (std::ranges::contains(useDef.uses, address) || std::ranges::contains(useDef.defs, address) ||

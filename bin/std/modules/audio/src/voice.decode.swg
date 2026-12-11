@@ -2,6 +2,41 @@ using Core, Core.Errors
 
 impl Voice
 {
+    mtd verifySource(source: *const ByteSource) fail
+    {
+        if not .sourceVersion.sameVersion(try source.fileVersion())
+        {
+            fail SourceChangedError{}
+        }
+    }
+
+    mtd openSource() fail
+    {
+        if .stream.isOpen()
+        {
+            return
+        }
+
+        let file      = unwrap .file
+        let versioned = .sourceVersion.sameFile(.sourceVersion)
+        let share     = versioned ? (File.FileShare.Read | .Delete) : File.FileShare.Read
+        let context = Swag.getContext()
+        let previousAllocator = context.allocator
+        if versioned
+        {
+            context.allocator = .allocationAllocator
+        }
+
+        defer context.allocator = previousAllocator
+        var source = try ByteSource.openFile(file.path, share)
+        if versioned
+        {
+            try .verifySource(ref source)
+        }
+
+        .stream = #move source
+    }
+
     mtd decodedBytesPerFrame()->u64
     {
         var bytesPerSample = 2_u64
@@ -232,10 +267,7 @@ impl Voice
                 .packetBuffer.resize(packet.byteSize)
             }
 
-            if not .stream.isOpen()
-            {
-                .stream = try ByteSource.openFile(file.path)
-            }
+            try .openSource()
 
             try .stream.seek(packet.sourceOffset)
             if try .stream.read(.packetBuffer.toSlice()) != packet.byteSize
@@ -393,10 +425,7 @@ impl Voice
         }
 
         // Open file for streaming
-        if not .stream.isOpen()
-        {
-            .stream = try ByteSource.openFile(file.path)
-        }
+        try .openSource()
 
         // Read exactly the indexed payload range. A file shortened after it was loaded is
         // malformed input, not a shorter sound.
@@ -439,10 +468,7 @@ impl Voice
 
         var packetIndex = low
 
-        if not .stream.isOpen()
-        {
-            .stream = try ByteSource.openFile(file.path)
-        }
+        try .openSource()
 
         while writtenBytes < length and packetIndex < file.packets.count
         {
@@ -483,11 +509,14 @@ impl Voice
         .packetCodec?.reset()
     }
 
-    mtd closeData()
+    mtd closeData(releaseSource = true)
     {
         .streamCurSeek     = 0
         .streamPacketIdx   = 0
         .seekDiscardFrames = 0
-        .stream.close()
+        if releaseSource
+        {
+            .stream.close()
+        }
     }
 }

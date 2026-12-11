@@ -24,6 +24,10 @@ struct StreamInfo
         sampleAspectWidth:  u32     // Declared horizontal sample spacing, or zero when unavailable.
         sampleAspectHeight: u32     // Declared vertical sample spacing, or zero when unavailable.
 
+        // Source clockwise turns after sample-aspect correction, in the range 0 to 3.
+        // Zero also covers absent or unsupported source transforms.
+        displayRotationQuarterTurns: u32
+
         codecName: string = ""     // Name of the decoded picture codec; empty when the stream did not identify it.
 
         frameRate: FrameRate     // Exact playback rate.

@@ -137,26 +137,37 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   unsupported figures with meaningful labels retain legible fallbacks.
 - Related: app.scope.epub.008.
 
-### std.gui.html.010 — CSS backgrounds need complete image and gradient coverage
+### std.gui.html.010 — Complete CSS background positioning, sizing and layers
 
-- Evidence: image backgrounds use a single centered contain fit. Position, repeat, other sizing,
-  layer order, radial gradients and the stylesheet's own base for image URLs remain open.
-- Next: retain each linked stylesheet's base with bounded local-resource resolution. Add CSS
-  background size, position, repeat and layers, then paint radial gradients with the existing brushes.
-- Done when: test boxes cover local images with cover/contain, positioning, repetition and linked
-  stylesheet URLs; radial gradients honor color stops; unsupported images leave the base color.
+- Evidence: an explicit `background-repeat` longhand repeats one raster at its intrinsic size on
+  one or both axes. Scope and Chromium spread the original 1×12 Doxygen header texture across
+  the “Markdown support” chapter at the texture's original height.
+  [Doxygen 1.9.8 manual, `markdown.html`](https://deb.debian.org/debian/pool/main/d/doxygen/doxygen-doc_1.9.8+ds-2.1_all.deb)
+- Evidence: single-image fitting uses a centered contain path for unconfigured repetition and
+  SVG backgrounds. Authored size and position, default and shorthand repetition, `space` and
+  `round`, per-stylesheet image bases, multiple layers and radial gradients need coverage.
+- Next: resolve background layers with their stylesheets' bounded local origins. Apply authored
+  sizing, positioning and tiling to raster and vector sources, then paint radial gradients with
+  the existing brushes.
+- Done when: reference fixtures cover local image origins, cover and contain, positioning,
+  raster and vector repetition and layer order. Radial gradients honor color stops and the
+  canvas color stays visible when a resource cannot be displayed.
 - Related: std.gui.html.028, std.gui.html.029
 
-### std.gui.html.011 — Shadows are not drawn
+### std.gui.html.011 — Complete CSS shadow painting
 
-- Intent: `box-shadow` is not a property the parser resolves, and `text-shadow` is not either.
-  Cards cast no elevation and outlined hero text loses its legibility layer. The generated
-  documentation stylesheet in `src/Doc/DocPage.cpp` now uses `box-shadow`, which this viewer drops.
-- Next: parse and paint outset box-shadow and text-shadow with offset, blur, color, and
-  border-radius behavior.
-- Done when: an outset `box-shadow` with offset, blur and color draws behind the border box
-  (inset may be recorded as a limitation), `text-shadow` draws behind the run, and both respect
-  border radius.
+- Evidence: Scope paints a single outset `box-shadow` on laid-out boxes, including offset,
+  spread, blur and a color or `currentColor`. The original GLM `to_string` reference gains its
+  gray shadow below the function panel. Shadow ink stays outside the caster and the document's
+  scroll extent and hit targets follow its boxes.
+  [GLM 0.9.9.8 API package, `group__gtx__string__cast.html`](https://deb.debian.org/debian/pool/main/g/glm/libglm-doc_0.9.9.8+ds-9_all.deb)
+- Evidence: blurred shadows use the toolkit's uniform-radius falloff. Text shadows, inline
+  boxes, inset shadows, shadow lists, different rounded corners and box masks still need coverage.
+- Next: paint ordered shadow lists and inset shapes, keep rounded corners and clip or mask
+  composition consistent, and reuse the text painter for `text-shadow`.
+- Done when: the browser comparison covers mixed inset and outset shadows, individual corner
+  radii, masked content and blurred text while geometry and selection remain stable.
+- Related: std.gui.html.029
 
 ### std.gui.html.012 — Finish patterned and double CSS border geometry
 
@@ -356,20 +367,26 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   and selection geometry and keyboard movement follow the displayed axes.
 - Related: std.gui.html.007, app.scope.epub.005
 
-### std.gui.html.036 — Resolve interaction selectors and keyboard link focus
+### std.gui.html.036 — Complete HTML interaction selectors and link focus
 
-- Evidence: Scope and Chromium both reveal the GNU Bash manual's heading link through
+- Evidence: Scope and Chromium reveal the GNU Bash manual's heading link through
   `span:hover a.copiable-link` and preserve its layout and fragment. Scope applies `:hover`
-  to `visibility` at paint and hit-test time. Other hover declarations, `:active`, `:focus`,
-  `:focus-visible`, and `:focus-within` remain unsupported. The HTML view accepts viewport
-  focus and scroll commands, and links receive pointer activation.
+  to `visibility` at paint and hit-test time.
   [GNU Bash manual source package](https://deb.debian.org/debian/pool/main/b/bash/bash-doc_5.2.37-2_all.deb).
+- Evidence: links with destinations in standalone HTML support Tab and Shift+Tab with a visible
+  focus indicator, and Enter follows the normal link path. The original Click Utilities page
+  traverses its two `echo()` occurrences in the same order as Chromium and opens the local API
+  section. The GUI regression covers `tabindex` order, hidden links, off-screen inline links,
+  exiting the document, and fragment activation. Chromium also highlights the destination via
+  Sphinx’s `dt:target` rule.
+  [Click documentation, `utils.html`](https://deb.debian.org/debian/pool/main/p/python-click/python-click-doc_8.2.0+0.really.8.1.8-1_all.deb).
+- Next: apply the remaining `:hover` declarations and add `:active`, `:focus`, `:focus-visible`,
+  and `:focus-within` with targeted restyling. Apply `:target` after fragment navigation.
+  Extend link focus to embedded HTML and reveal it within nested scrolling regions.
   [Selectors Level 4](https://www.w3.org/TR/selectors-4/#useraction-pseudos).
-- Next: represent link focus and activation with keyboard traversal and a visible focus marker.
-  Apply the remaining interaction selectors with targeted restyling and preserve inherited
-  styles, layout, and hit targets when the pointer or focus moves.
-- Done when: visible links support keyboard focus and activation, hidden links stay out of the
-  tab order, and browser-checked hover and focus fixtures cover inherited paint and geometry.
+- Done when: browser comparisons cover inherited paint and geometry when hover or focus moves,
+  and keyboard traversal reveals and activates links in embedded documents and clipped regions.
+- Related: std.gui.html.038
 
 ### std.gui.html.037 — Complete base URL handling for offline HTML
 
@@ -386,3 +403,18 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   against a local base naming a document, and a remote base keeps its relative destinations
   passive without opening files of the same name nearby.
 - Related: std.gui.html.028
+
+### std.gui.html.038 — Complete HTML disclosure semantics and keyboard access
+
+- Evidence: clicking an authored first summary opens and closes its disclosure in file-backed
+  and standalone HTML views. The Click “Windows Console Notes” changelog reveals the original
+  note and can collapse again. The open attribute updates styling, the marker and visibility
+  of direct text, while text selection and links in the summary retain their normal behavior.
+  [Click documentation, `wincmd.html`](https://deb.debian.org/debian/pool/main/p/python-click/python-click-doc_8.2.0+0.really.8.1.8-1_all.deb)
+- Next: give summaries a keyboard focus stop and activation, provide the default summary for
+  bare details, implement exclusive named groups, and propagate expanded height to embedded
+  Markdown fragments.
+- Done when: the first summary, a synthesized fallback, and summaries in a named group match
+  browser behavior for focus, pointer and keyboard activation. Expanding embedded details
+  reveals the full content and preserves the outer reader's scroll anchor.
+- Related: std.gui.html.036

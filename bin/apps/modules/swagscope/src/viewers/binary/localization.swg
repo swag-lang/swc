@@ -84,6 +84,7 @@ struct Texts
     rep_EntropyMid:  string = "mixed code and data"                              // Middling-entropy reading.
     rep_EntropyLow:  string = "structured or textual"                            // Low-entropy reading.
     rep_NotListed:   string = "% more entries not listed"                        // Written where a long list was cut.
+    rep_StoredName:  string = "Stored name"                                      // Original spelling in the copied report.
     rep_Unknown:     string = "Unrecognized binary"                              // Format name of a file nothing claims.
     rep_UnknownDesc: string = "no reader recognized this file"                   // Summary of a file nothing claims.
 
@@ -127,6 +128,7 @@ struct Texts
     cfb_Storage:           string = "Storage directory entry"
     cfb_Stream:            string = "Stream directory entry · declared bytes"
     cfb_MiniStream:        string = "Mini-stream directory entry · declared bytes"
+    cfb_MsiTable:          string = "MSI table"
     cfb_ShortHeader:       string = "The compound file header is incomplete."
     cfb_UnsupportedHeader: string = "The compound file header uses an unsupported layout."
     cfb_InvalidAllocation: string = "The compound file directory allocation is invalid or cyclic."
@@ -157,6 +159,35 @@ struct Texts
     eml_TextClipped:     string = "This report shows the beginning of the text part."
     eml_HtmlOmitted:     string = "The HTML part was omitted."
     eml_TypeOmitted:     string = "The % part is listed without its content."
+
+    project_SavedSchedule:  string = "Saved project plan"
+    project_Tasks:          string = "Tasks"
+    project_Task:           string = "Task %"
+    project_Predecessor:    string = "Predecessor"
+    project_InspectionLimit: string = "The project inspection is limited to 256 tasks."
+
+    djvu_Document:              string = "DjVu document"
+    djvu_Directory:             string = "Document directory"
+    djvu_Page:                  string = "Page %"
+    djvu_InvalidChunk:          string = "The DjVu inspection stops at an invalid chunk."
+    djvu_InvalidComponent:      string = "The directory points to an invalid or repeated component."
+    djvu_InspectionLimit:       string = "The DjVu inspection reached its size limit."
+    djvu_DirectoryOutsideScope: string = "Page inspection is available for version 1 bundled DjVu files."
+    dxf_Version:             string = "DXF version"
+    dxf_SavedExtents:        string = "Saved XY bounds"
+    dxf_InvalidExtents:      string = "The saved drawing bounds could not be read."
+    dxf_Layers:              string = "Layers"
+    dxf_Layer:               string = "Layer"
+    dxf_Entities:            string = "Entities"
+    dxf_Text:                string = "Text"
+    dxf_EntityOmitted:       string = "This entity is listed without a preview."
+    dxf_InvalidEntity:       string = "The geometry of this entity could not be read."
+    dxf_SectionsOmitted:     string = "Other drawing sections are omitted."
+    dxf_Incomplete:          string = "DXF inspection stopped before the end of the drawing."
+    dxf_UnsupportedVersion:  string = "The preview supports simple ASCII R12 drawings."
+    dxf_InspectionLimit:     string = "DXF inspection or preview reached its size limit."
+    dxf_Preview:             string = "Drawing preview"
+    dxf_PreviewUnavailable:  string = "No drawing preview could be produced."
 
     xps_Pages:                 string = "Fixed document pages"                                                // Group listing the declared page order.
     xps_PageNumber:            string = "Page %"     // One page's number in document order.

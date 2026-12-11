@@ -720,7 +720,7 @@ func recordPdfFailure(view: *Wnd, reason: string)
     Swag.require(not Utf8.contains(information, "PDF producer"), information)
 }
 
-// The document's XMP readings have their own source and malformed metadata leaves pages readable.
+// XMP readings have their own source, and both valid and malformed packets export exactly.
 #test
 {
     const Packet = """
@@ -740,9 +740,12 @@ func recordPdfFailure(view: *Wnd, reason: string)
     {
         let fileName = Gui.Testing.tempFilePath("scope-pdf-xmp-", ".pdf")
         defer discard catch File.delete(fileName)
+        let exportName = Gui.Testing.tempFilePath("scope-pdf-xmp-export-", ".xmp")
+        defer discard catch File.delete(exportName)
+        let sourceBytes = Format.toString("%\r\n  ", markup)
         var document = Pdf.Document.create()
         document.metadata.title = "Info title"
-        document.xmpPacket.add(cast([..] const u8, markup))
+        document.xmpPacket.add(cast([..] const u8, sourceBytes.toString()))
         document.addPage(Pdf.Page.create(320, 220))
         expect document.save(fileName)
 
@@ -755,6 +758,10 @@ func recordPdfFailure(view: *Wnd, reason: string)
         let information = window.infoSheet.text()
         Swag.require(Utf8.contains(information, "Title\nInfo title"), information)
         Swag.require(Utf8.contains(information, "XMP Metadata"), information)
+        Swag.require(Utf8.contains(information, Format.toString("Packet size\n% bytes", sourceBytes.count).toString()), information)
+        expect view.exportXmpPacket(exportName)
+        let saved = expect File.readAllBytes(exportName)
+        Swag.require(Slice.equals(saved.toSlice(), cast([..] const u8, sourceBytes.toString())))
         if not index
         {
             Swag.require(Utf8.contains(information, "XMP descr:title\nPacket title"), information)

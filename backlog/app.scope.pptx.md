@@ -7,9 +7,14 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
 - Evidence: nested unrotated groups work with uniform scaling. Filled, unstroked custom polygons
   with one closed numeric contour use their authored path and group bounds. Rotated or non-uniform
   groups, curves, named guides, stroked and multiple contours, unsupported graphic frames and
-  SmartArt remain simplified.
-- Next: add rotated-group and additional preset-geometry fixtures, preserving authored bounds
-  and readable fallback for other shapes. Use the existing grouped and connector controls.
+  SmartArt remain simplified. On slide 8 of Revature's Java course, filtering empty paragraphs
+  from inherited artwork brings “Default Constructor” and its code to the top of simplified
+  reading. Impress places the two code panels, translucent highlights and grouped arrow callouts
+  on the slide.
+  [Published Java course](https://github.com/briandiazrevature/Rev-ppt/blob/6d122e009672da210f144d5826049c156a173620/Day_5.pptx).
+- Next: isolate `straightConnector1` and the remaining slide-level simplification on Revature
+  slide 8, then cover rotated groups and remaining presets. Preserve authored bounds and readable
+  fallback for unsupported shapes.
 - Done when: common grouped drawings and connectors preserve authored placement and appearance,
   and unsupported geometry stays readable and is identified.
 - Related: app.scope.pptx.008
@@ -96,7 +101,7 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
   with targets that identify slide ID and text region.
 - Done when: PPTX and ODP can search slide text and notes independently, selecting a result opens
   the intended slide/region, and searching in a large deck preserves cancellation and lazy loads.
-- Related: app.scope.pptx.005, app.scope.odp.002, app.scope.viewers.016
+- Related: app.scope.pptx.005, app.scope.odp.002
 
 ### app.scope.pptx.013 — Render remaining inherited background fills and master decorations
 

@@ -1,6 +1,7 @@
 //! Format: Adobe Photoshop document decoder.
 //! Supported: PSD version 1 composites in RGB or grayscale at 8, 16, or 32 bits, with raw
-//!            or PackBits channel data and optional alpha. Raster layers support 8 and 16 bits.
+//!            or PackBits channel data and optional alpha. Restores marked 8-bit RGB composite transparency.
+//!            Raster layers support 8 and 16 bits.
 //! Not supported: PSB, indexed/CMYK/Lab color, floating-point layers, layer effects, spot channels, or ZIP composites.
 //! Role: This file imports the flattened composite that image viewers conventionally display.
 //
@@ -59,6 +60,42 @@ func skipSection(buffer: [..] const u8, offset: *u64) fail
     }
 
     deref offset += size
+}
+
+// A negative layer count identifies the first extra composite plane as merged transparency.
+private func hasMergedTransparency(layerMaskSection: [..] const u8)->bool
+{
+    if layerMaskSection.count < 6
+    {
+        return false
+    }
+
+    let layerInfoSize = readU32(layerMaskSection.buffer)
+    return layerInfoSize >= 2 and layerInfoSize <= layerMaskSection.count - 4 and
+           cast #bit(s16, readU16(layerMaskSection.buffer + 4)) < 0
+}
+
+// The saved RGB composite has white mixed into its partially covered pixels.
+// Recover straight RGB before the viewer applies the actual background.
+private func removeWhiteMatte(image: *Image)
+{
+    let pixels = image.pixels.storage()
+    for index in image.byteCount / 4
+    {
+        let pixel = pixels + index * 4
+        let alpha = cast(s32, pixel[3])
+        if alpha == 0 or alpha == 255
+        {
+            continue
+        }
+
+        let white = 255 - alpha
+        for channel in 3
+        {
+            let withoutWhite = Math.max(0, cast(s32, pixel[channel]) - white)
+            pixel[channel]   = cast(u8, (withoutWhite * 255 + alpha / 2) / alpha)
+        }
+    }
 }
 
 func storeChannel(image: *Image, channel: u16, sourceY: s32, source: [*] const u8, depth: u16)
@@ -433,7 +470,9 @@ internal impl IImageDecoder for Decoder
         var offset = HeaderSize
         try skipSection(buffer, ref offset)     // Color-mode data.
         try skipSection(buffer, ref offset)     // Image resources.
+        let layerSectionStart = offset + 4
         try skipSection(buffer, ref offset)     // Layer and mask information.
+        let removeMatte = format == .RGBA8 and hasMergedTransparency(buffer[layerSectionStart until offset])
         if offset + 2 > buffer.count
         {
             fail InvalidFormatError{"PSD composite compression is missing"}
@@ -462,19 +501,24 @@ internal impl IImageDecoder for Decoder
 
             result.allocPixels()
             storeRawComposite(ref result, source + offset, rowBytes)
-            return result
         }
-
-        if rowCount > (buffer.count - offset) / 2
+        else
         {
-            fail InvalidFormatError{"PSD PackBits row table is truncated"}
+            if rowCount > (buffer.count - offset) / 2
+            {
+                fail InvalidFormatError{"PSD PackBits row table is truncated"}
+            }
+
+            let rowLengths = source + offset
+            offset += rowCount * 2
+            result.allocPixels()
+            try decodePackedComposite(ref result, buffer, rowLengths, offset, rowBytes, channels)
         }
 
-        let rowLengths = source + offset
-        offset += rowCount * 2
-
-        result.allocPixels()
-        try decodePackedComposite(ref result, buffer, rowLengths, offset, rowBytes, channels)
+        if removeMatte
+        {
+            removeWhiteMatte(ref result)
+        }
 
         return result
     }

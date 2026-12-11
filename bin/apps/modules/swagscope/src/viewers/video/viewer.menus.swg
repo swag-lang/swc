@@ -172,6 +172,91 @@ impl Panel
         discard .createTimeDialog().doModal()
     }
 
+    mtd canEditLoopRange()->bool
+    {
+        let duration = .video.durationInSeconds()
+        return .hasFrame and duration > 0 and Math.isFinite(duration)
+    }
+
+    // Keeps relative addresses anchored to the playhead at the moment the form opens.
+    mtd createLoopRangeDialog()->{dialog: *FormDlg, start: *EditBox, end: *EditBox, span: *Label}
+    {
+        let strings = texts()
+        let origin  = .currentSeconds()
+        let length  = .video.durationInSeconds()
+        let first   = .loopStart >= 0 and .loopStart < length ? .loopStart : (origin < length ? origin : 0)
+        let last    = .loopEnd > first ? .loopEnd : length
+        let dialog  = FormDlg.create(unwrap .surface, {title: strings.cmd_EditLoopRange, confirmButtonText: strings.ui_SetLoopRange})
+        let start   = dialog.form.addTextField(strings.ui_LoopRangeStart, Format.toString("%", first), help: strings.ui_LoopRangeStartHelp)
+        let end     = dialog.form.addTextField(strings.ui_LoopRangeEnd, Format.toString("%", last), help: strings.ui_LoopRangeEndHelp)
+        let span    = Label.create(dialog.form, "", flags: .SecondaryText)
+        span.setTextAlignment(.Left, .Center)
+        discard dialog.form.addField(strings.ui_LoopRangeDuration, span)
+
+        start.setValidator(func|origin, length|(field)->EditBoxCheckResult
+        {
+            return Viewer.parseTimeAddress(field.text(), origin, length) >= 0 ? .Valid : .InvalidVisible
+        })
+        end.setValidator(func|start, origin, length|(field)->EditBoxCheckResult
+        {
+            let first = Viewer.parseTimeAddress(start.text(), origin, length)
+            let last  = Viewer.parseTimeAddress(field.text(), origin, length)
+            return first >= 0 and last > first ? .Valid : .InvalidVisible
+        })
+        let refreshSpan = func|start, end, span, origin, length|(field: *Wnd)
+        {
+            if field == start
+            {
+                discard end.revalidate()
+            }
+
+            let first = Viewer.parseTimeAddress(start.text(), origin, length)
+            let last  = Viewer.parseTimeAddress(end.text(), origin, length)
+            span.setText(first >= 0 and last > first ? Format.toString(texts().ui_LoopRangeSeconds, last - first).toString() : "—")
+        }
+
+        start.sigTextChanged += refreshSpan
+        end.sigTextChanged   += refreshSpan
+        refreshSpan(start)
+        dialog.form.computeLayout()
+
+        dialog.validateResult = func|view = me, start, end, origin, length|(_, result)->bool
+        {
+            if result != Dialog.BtnOk
+            {
+                return true
+            }
+
+            if start.revalidate() != .Valid
+            {
+                start.setFocus()
+                return false
+            }
+
+            if end.revalidate() != .Valid
+            {
+                end.setFocus()
+                return false
+            }
+
+            let first = Viewer.parseTimeAddress(start.text(), origin, length)
+            let last  = Viewer.parseTimeAddress(end.text(), origin, length)
+            return view.setLoopRange(first, last)
+        }
+
+        start.selectAll()
+        start.setFocus()
+        return {dialog, start, end, span}
+    }
+
+    mtd promptLoopRange()
+    {
+        if .surface and .canEditLoopRange()
+        {
+            discard .createLoopRangeDialog().dialog.doModal()
+        }
+    }
+
     // A one-based address is available only when the reader can bound the presentation index.
     mtd canGoToFrame()->bool => .hasFrame and .frameIndex < .video.frameCount()
 

@@ -50,6 +50,53 @@ using Core, Gui, Viewers
     Swag.require(Clipboard.getString() == "/Q{urn:maven}project/Q{urn:maven}artifactId[2]")
 }
 
+// Attributes use their own namespace, raw source span, and qualified path in the Code outline.
+#test
+{
+    const Source = "<root xmlns='urn:elements' xmlns:p='urn:attrs' id='plain'>\r\n<child p:k \t= 'left&amp;right'/><child xmlns:p='urn:rebound' p:k='second'/></root>"
+    const Attribute = "p:k \t= 'left&amp;right'"
+    let path = Testing.tempFilePath("scope-xml-attributes-", ".xml")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllText(path, Source, .Utf8, includeBom: true)
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    defer host.shutdown()
+    let code = assume cast(*Code.Panel, window.currentView)
+    let tree = unwrap code.xmlStructure
+    Swag.require(window.runCommand(ViewerCommands.Outline))
+    tree.load.task.wait()
+    host.pump()
+    let doc = ref tree.document
+    Swag.require(tree.failure.kind == .None and doc.attributes.count == 3 and tree.rows.count == 3)
+    Swag.require(doc.attributeNamespace(0) == "" and doc.attributeValue(0) == "plain")
+    Swag.require(doc.attributeNamespace(1) == "urn:attrs" and doc.attributeNamespace(2) == "urn:rebound")
+    Swag.require(doc.attributes[1].nameStart == 3 + Utf8.indexOf(Source, Attribute))
+    Swag.require(doc.attributeSource(1) == Attribute and doc.attributeValue(1) == "left&right")
+    Swag.require(doc.spelling(doc.attributes[1].valueStart, doc.attributes[1].valueEnd) == "left&amp;right")
+
+    tree.list.expand(tree.rows[1])
+    tree.list.selectLine(3)
+    Swag.require(tree.selectedAttribute == 1 and code.editor.selectedText() == "p:k")
+    Swag.require(Utf8.contains(tree.path.text(), "/root/child[1]/@p:k"))
+    Swag.require(Utf8.contains(tree.path.text(), "left&right"))
+
+    window.lens.open(XmlTree.texts().ui_CopyAttribute)
+    Swag.require(window.lens.chosenEntry()!.bindId == "scope.xml.copyAttribute")
+    window.lens.runChosen()
+    Swag.require(Clipboard.getString() == Attribute)
+
+    window.lens.open(XmlTree.texts().ui_CopyAttributeValue)
+    Swag.require(window.lens.chosenEntry()!.bindId == "scope.xml.copyAttributeValue")
+    window.lens.runChosen()
+    Swag.require(Clipboard.getString() == "left&right")
+
+    window.lens.open(XmlTree.texts().ui_CopyPath)
+    Swag.require(window.lens.chosenEntry()!.bindId == "scope.xml.copyPath")
+    window.lens.runChosen()
+    Swag.require(Clipboard.getString() == "/Q{urn:elements}root/Q{urn:elements}child[1]/@Q{urn:attrs}k")
+}
+
 // Document type declarations remain source-only, even for an otherwise ordinary project.
 #test
 {
@@ -80,7 +127,8 @@ using Core, Gui, Viewers
     let path = Testing.tempFilePath("scope-xml-invalid-", ".xml")
     defer discard catch File.delete(path)
     for sample in ["<project><child></project>", "<project><unknown:child/></project>", "<first/><second/>",
-                   "<project xmlns:p='urn:one' xmlns:p='urn:two'/>"]
+                   "<project xmlns:p='urn:one' xmlns:p='urn:two'/>", "<project p:a='undeclared'/>",
+                   "<project xmlns:p='urn:one' xmlns:q='urn:one' p:a='one' q:a='two'/>"]
     {
         discard expect File.writeAllText(path, sample)
         var error: Swag.Error

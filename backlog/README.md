@@ -46,6 +46,7 @@ file. Do not add status, dates, or progress summaries to the index.
 | [app.scope.markdown.md](app.scope.markdown.md) | Swag Scope Markdown viewer |
 | [app.scope.md](app.scope.md) | Swag Scope shell and document lifecycle |
 | [app.scope.midi.md](app.scope.midi.md) | Swag Scope MIDI viewer |
+| [app.scope.model.md](app.scope.model.md) | Swag Scope 3D model viewer |
 | [app.scope.notebook.md](app.scope.notebook.md) | Swag Scope notebook viewer |
 | [app.scope.odg.md](app.scope.odg.md) | Swag Scope OpenDocument Drawing viewer |
 | [app.scope.odp.md](app.scope.odp.md) | Swag Scope ODP viewer |
@@ -91,6 +92,7 @@ file. Do not add status, dates, or progress summaries to the index.
 | [std.ogl.md](std.ogl.md) | `std/ogl` bindings and context dispatch |
 | [std.pixel.image.md](std.pixel.image.md) | Image codecs and SVG decoding in `std/pixel` |
 | [std.pixel.md](std.pixel.md) | `std/pixel` |
+| [std.prism.md](std.prism.md) | `std/prism` 3D rendering: device backends, renderer, scene and import |
 | [std.screen.md](std.screen.md) | `std/screen` live acquisition |
 | [std.truetype.md](std.truetype.md) | `std/truetype` |
 | [std.video.md](std.video.md) | `std/video` |

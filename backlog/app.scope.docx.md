@@ -2,8 +2,8 @@
 
 Reading and inspecting Word documents in DOCX format.
 
-DOCX-specific corpus and resource checks also live in `app.scope.viewers.009`. Whole-file search
-and per-file state have shared viewer entries `app.scope.viewers.016` and `app.scope.viewers.003`.
+DOCX-specific corpus and resource checks also live in `app.scope.viewers.009`. Shared per-file state
+lives in `app.scope.viewers.003`.
 
 ### app.scope.docx.001 — Complete DOCX section transitions and nested-table pagination
 

@@ -1,6 +1,6 @@
 //! Format: Pulse-code modulation conversion codec.
-//! Supported: Unsigned PCM8, signed little-endian PCM16/24/32, IEEE Float32/64, and G.711 converted to interleaved PCM16.
-//! Not supported: Big-endian PCM, packet codecs, channel remixing, and sample-rate conversion.
+//! Supported: Unsigned PCM8, signed little-endian PCM16/24/32, signed big-endian PCM16/24, IEEE Float32/64, and G.711 converted to interleaved PCM16.
+//! Not supported: Packet codecs, channel remixing, and sample-rate conversion.
 //! Role: This file owns SIMD/scalar sample conversion and streaming progress accounting.
 //
 using Core, Core.Errors, Core.Math
@@ -166,6 +166,10 @@ private func convertSamples!{SampleBytes: s32, SourceEncoding: SoundFileEncoding
         case .MuLaw:
             outputSamples[0] = MuLawSamples[sourceBytes[0]]
 
+        case .Pcm16Be, .Pcm24Be:
+            // The first two bytes hold the signed high 16 bits in either width.
+            outputSamples[0] = cast #wrap(s16, Math.make16(sourceBytes[0], sourceBytes[1]))
+
         case .Pcm24:
             let low    = sourceBytes[0]
             let middle = sourceBytes[1]
@@ -213,7 +217,7 @@ impl ICodec for CodecPcmToPcm16
     {
         switch encoding
         {
-        case .Pcm8, .Pcm16, .Pcm24, .Pcm32, .Float32, .Float64, .ALaw, .MuLaw: return true
+        case .Pcm8, .Pcm16, .Pcm24, .Pcm32, .Pcm16Be, .Pcm24Be, .Float32, .Float64, .ALaw, .MuLaw: return true
         default: return false
         }
     }
@@ -235,6 +239,8 @@ impl ICodec for CodecPcmToPcm16
         case .ALaw:    return convertSamples!{1, ALaw}(destination, destinationSize, source, sourceSize)
         case .MuLaw:   return convertSamples!{1, MuLaw}(destination, destinationSize, source, sourceSize)
         case .Pcm24:   return convertSamples!{3, Pcm24}(destination, destinationSize, source, sourceSize)
+        case .Pcm16Be: return convertSamples!{2, Pcm16Be}(destination, destinationSize, source, sourceSize)
+        case .Pcm24Be: return convertSamples!{3, Pcm24Be}(destination, destinationSize, source, sourceSize)
         case .Pcm32:   return convertSamples!{4, Pcm32}(destination, destinationSize, source, sourceSize)
         case .Float32: return convertSamples!{4, Float32}(destination, destinationSize, source, sourceSize)
         case .Float64: return convertSamples!{8, Float64}(destination, destinationSize, source, sourceSize)

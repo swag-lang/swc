@@ -847,6 +847,98 @@ func addPngImageData(result: *ConcatBuffer, raw: [..] const u8)
     addPngChunk(result, "IDAT", nnBytes(compressed.toSlice()))
 }
 
+func buildCgbiPng(width, height: u32, colorType: u8, scanlines: [..] const u8, duplicatePrefix = false)->Array!{u8}
+{
+    var deflate: Compress.Deflate
+    deflate.init()
+    var compressed: Array!{u8}
+    expect deflate.compress(ref compressed, scanlines)
+
+    const Prefix: [4] u8 = [0x50, 0, 0x20, 6]
+    var png: ConcatBuffer
+    addPngSignature(ref png)
+    addPngChunk(ref png, "CgBI", Prefix)
+    if duplicatePrefix
+    {
+        addPngChunk(ref png, "CgBI", Prefix)
+    }
+
+    addPngHeader(ref png, width, height, 8, colorType)
+    let middle = compressed.count / 2
+    addPngChunk(ref png, "IDAT", compressed.toSlice()[until middle])
+    addPngChunk(ref png, "IDAT", compressed.toSlice()[middle to])
+    addPngChunk(ref png, "IEND", "")
+    return png.toArray()
+}
+
+// Native and reduced CgBI reads retain BGR(A) order and associated alpha.
+#test
+{
+    const Width = 64_u32
+    const Height = 40_u32
+    const Stride = 1 + Width * 4
+    var scanlines: [Height * Stride] u8
+    for y in Height
+    {
+        for x in Width
+        {
+            let pixel = scanlines.buffer + y * Stride + 1 + x * 4
+            pixel[0] = cast(u8, 16 + x)
+            pixel[1] = cast(u8, 32 + y)
+            pixel[2] = 96
+            pixel[3] = 128
+        }
+    }
+
+    let fixture = buildCgbiPng(Width, Height, 6, scanlines)
+    let bytes   = fixture.toSlice()
+    let still   = expect Png.decode(bytes)
+    var reader  = expect ImageReader.decode("apple.png", bytes)
+    let image   = expect reader.read(0)
+    assertImage(image, 64, 40, .BGRA8)
+    Swag.require(image.alphaMode == .Premultiplied and still.alphaMode == .Premultiplied)
+    Swag.require(Slice.equals(image.pixels.toSlice(), still.pixels.toSlice()))
+    for y in Height
+    {
+        let begin  = y * Stride + 1
+        let target = (Height - 1 - y) * Width * 4
+        Swag.require(Slice.equals(image.pixels.toSlice()[target until target + Width * 4],
+                                  scanlines[begin until begin + Width * 4]))
+    }
+
+    let reduced = expect reader.readPreview(0, 16)
+    Swag.require(reduced.decodeKind == .NativeReduced and reduced.image.alphaMode == .Premultiplied)
+    assertImage(reduced.image, 16, 10, .BGRA8)
+    for y in reduced.image.height
+    {
+        for x in reduced.image.width
+        {
+            Swag.require(reduced.image.pixelColor(x, y) == image.pixelColor(x * 4 + 2, y * 4 + 2))
+        }
+    }
+}
+
+// CgBI with no alpha keeps BGR bytes. A duplicate marker or mismatched scanline size fails.
+#test
+{
+    const Scanline: [7] u8 = [0, 1, 2, 3, 10, 20, 30]
+    let fixture = buildCgbiPng(2, 1, 2, Scanline)
+    let image = expect Image.decode("apple.png", fixture.toSlice())
+    assertImage(image, 2, 1, .BGR8)
+    Swag.require(image.alphaMode == .Straight and Slice.equals(image.pixels.toSlice(), Scanline[1 to]))
+    assertPixel(image, 1, 0, Color.fromRgb(30, 20, 10))
+
+    let duplicate = buildCgbiPng(2, 1, 2, Scanline, duplicatePrefix: true)
+    let oversize  = buildCgbiPng(1, 1, 2, Scanline)
+    let undersize = buildCgbiPng(3, 1, 2, Scanline)
+    for bytes in [duplicate.toSlice(), oversize.toSlice(), undersize.toSlice()]
+    {
+        var problem: Swag.Error
+        discard catch Image.decode("apple.png", bytes) into problem
+        Swag.require(problem.value() != null)
+    }
+}
+
 func buildPalettedPng(width: u32, transparency = true)->Array!{u8}
 {
     const palette: [9] u8 = [1, 2, 3, 10, 20, 30, 200, 150, 100]

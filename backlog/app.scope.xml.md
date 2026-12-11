@@ -2,18 +2,21 @@
 
 This backlog covers namespace-aware XML inspection, validation and comparison in Scope.
 
-### app.scope.xml.001 — Navigate XML beyond the bounded element tree
+### app.scope.xml.001 — Navigate XML beyond the bounded element and attribute tree
 
-- Evidence: Code offers an element tree for recognized UTF-8 XML source files. It resolves
+- Evidence: Code offers an element and attribute tree for recognized UTF-8 XML source files. It resolves
   inherited and rebound namespaces, distinguishes repeated expanded names by sibling position,
   reveals the original element name in Code and copies the original element text or an XPath
-  3.1 URI-qualified path. In the Apache Commons CSV project descriptor the root `artifactId`
-  remains in the Maven namespace. XMLStarlet can also evaluate user-entered namespace-qualified
-  XPath. The Scope tree is limited to 1 MiB, 8,192 elements and 64 levels. Documents with DTDs
-  remain source-only, and the structure opens no external resources.
+  3.1 URI-qualified path. Attribute rows reveal the name and copy the authored spelling,
+  value with entity decoding, or URI-qualified path. On the LocalSend 1.17.0 Android manifest,
+  Scope and XMLStarlet agree on the unqualified `package` and the first `android:name` permission
+  attribute. XMLStarlet can also evaluate user-entered namespace-qualified XPath. The Scope tree
+  is limited to 1 MiB, 8,192 elements, 8,192 attributes and 64 levels. Documents with DTDs remain
+  source-only, and the structure opens no external resources.
   [Apache Commons CSV descriptor](https://github.com/apache/commons-csv/blob/master/pom.xml),
+  [LocalSend 1.17.0 manifest](https://github.com/localsend/localsend/blob/7f21d1f9082a43803e05c37f021912e012145aa5/app/android/app/src/main/AndroidManifest.xml),
   [XMLStarlet user guide](https://github.com/fishjam/xmlstarlet/blob/master/doc/xmlstarlet.txt).
-- Next: include attributes, text, comments, CDATA and processing instructions in the index, then
+- Next: include text, comments, CDATA and processing instructions in the index, then
   add bounded path selection, synchronized source-to-tree navigation and safe partial results.
   Offer the same source inspection alongside SVG's Image view.
 - Done when: each supported node exposes its original source range and expanded name where

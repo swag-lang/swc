@@ -3,19 +3,20 @@
 This backlog covers read-only viewing for unified diffs and Git patches, and
 comparison of explicitly selected local text sources.
 
-### app.scope.diff.001 — Add structural navigation and side-by-side views for patches
+### app.scope.diff.001 — Add side-by-side views and source gutters for patches
 
 - Evidence: the Code viewer highlights unified patch file headers, hunk headers, added and
-  removed lines, and common Git metadata. It shows the original patch with patch-file line
-  numbers. In the jq 1.7.1 release diff, [Delta](https://github.com/dandavison/delta#features)
-  aligns the old and new `actions/checkout` versions at line 78 with separate source gutters and
-  intraline emphasis. The dedicated local comparison is a separate route.
-  [Patch](https://github.com/jqlang/jq/compare/jq-1.7...jq-1.7.1.diff)
-- Next: parse unified and Git patch syntax into immutable file, hunk and line ranges. Build a
-  file and hunk outline, then use those ranges for synchronized views and old and new source gutters.
-- Done when: file and hunk navigation, inline and side-by-side layouts, intraline differences,
-  whitespace visibility, collapsed context, exact source copying, malformed-hunk diagnostics, and
-  keyboard/screen-reader change navigation work without offering stage, revert, or patch apply.
+  removed lines, and common Git metadata. The filterable outline indexes files and hunks from
+  bounded UTF-8 unified and Git patches and opens their source offsets. The original Black
+  release diff exposes 96 files and 216 hunks. Delta shows the same `preview_cantfit.py` rename
+  with old and new source gutters and intraline emphasis. Scope retains patch-file line numbers.
+  [Black release diff](https://github.com/psf/black/compare/24.10.0...25.1.0.diff) ·
+  [Delta](https://github.com/dandavison/delta#features)
+- Next: extend the file and hunk index with exact old and new source ranges and decoded Git path
+  tokens. Use those ranges for synchronized views and separate source gutters.
+- Done when: inline and side-by-side layouts, intraline differences, whitespace visibility,
+  collapsed context, exact source copying, malformed-hunk diagnostics, and keyboard and screen
+  reader change navigation work in the read-only viewer.
 
 ### app.scope.diff.002 — Extend text comparison to clipboard snapshots and moved changes
 

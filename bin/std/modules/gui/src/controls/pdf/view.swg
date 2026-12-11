@@ -196,9 +196,10 @@ struct PdfView
 
     // The reader's selection, as positions in the document's text. The anchor is where the press
     // landed and the caret follows the pointer, so either end may come first.
-    selAnchor: PdfTextPosition
-    selCaret:  PdfTextPosition
-    selecting: bool
+    selAnchor:  PdfTextPosition
+    selCaret:   PdfTextPosition
+    selecting:  bool
+    regionCopy: PdfRegionCopy
 
     // Where the running search resumes: the page and the offset just past the last hit.
     searchQuery:  String
@@ -1318,6 +1319,7 @@ impl IWnd for PdfView
 {
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
+        .closeRegionCopy()
         .raster.stop()
         .stopPrepare()
         .stopZoomPreview()
@@ -1325,9 +1327,15 @@ impl IWnd for PdfView
         .cache.close(.app().renderer)
     }
 
-    // The end of the text extraction makes the coverage of the document known.
+    // Publishes PDF worker results on the GUI thread.
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
+        if evt.task == ref .regionCopy.task
+        {
+            .finishRegionCopy(evt)
+            return
+        }
+
         // An extraction stopped by a closed document can still report; only the current one counts.
         if evt.task != ref .documentText.task or
            evt.submission != .documentText.task.currentSubmission() or
@@ -1484,6 +1492,11 @@ impl IWnd for PdfView
             .selectAll()
 
         case .Escape where evt.modifiers == .None:
+            if .cancelRegionCopy()
+            {
+                return
+            }
+
             if .hasSelection()
             {
                 .clearSelection()
@@ -1523,6 +1536,7 @@ internal impl IWnd for PdfCanvas
         // own, so the clip is what keeps a zoomed page inside the view.
         painter.pushClippingRect(.clientRect())
         owner.paintDocument(painter)
+        owner.paintRegionCopy(painter)
         painter.popClippingRect()
     }
 
@@ -1536,6 +1550,11 @@ internal impl IWnd for PdfCanvas
         }
 
         let local = .surfaceToLocal(evt.surfacePos)
+        if owner.regionCopyMouse(evt, local)
+        {
+            return
+        }
+
         switch evt.kind
         {
         case .Wheel:
@@ -1788,6 +1807,7 @@ impl PdfView
     // typefaces remain owned by Pixel until module shutdown.
     mtd close()
     {
+        .closeRegionCopy()
         .raster.stop()
         .stopPrepare()
         .stopPollTimer()
@@ -2467,6 +2487,7 @@ impl PdfView
     internal const CtxCopy        = "Pdf.CtxCopy"
     internal const CtxSelectAll   = "Pdf.CtxSelectAll"
     internal const CtxCopyAddress = "Pdf.CtxCopyAddress"
+    internal const CtxCopyRegion  = "Pdf.CtxCopyRegion"
 
     // Starts extracting the document's text for search, once per document.
     internal mtd ensureDocumentText()
@@ -2506,6 +2527,7 @@ impl PdfView
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
         var address: String
+
         // The reader currently decodes page streams but may retain ciphertext in link strings.
         if let link = .linkAt(.canvas.surfaceToLocal(surfacePos), .Uri).link where not .reader.parser.isEncrypted
         {
@@ -2525,6 +2547,7 @@ impl PdfView
         menu.addItem(strings().edit_Copy, CtxCopy, rightName: "Ctrl C", disabled: not .hasSelection())
         menu.addSeparator()
         menu.addItem(strings().edit_SelectAll, CtxSelectAll, rightName: "Ctrl A")
+        menu.addItem(strings().pdf_CopyRegionImage, CtxCopyRegion, disabled: .regionCopy.task.isPending() or .regionCopy.task.isDone())
 
         let picked = menu.doModal(surfacePos, .TopLeft, autoDestroy: true) orelse ""
         switch picked
@@ -2532,6 +2555,7 @@ impl PdfView
         case CtxCopy:        discard .copySelection()
         case CtxSelectAll:   .selectAll()
         case CtxCopyAddress: Clipboard.setString(address)
+        case CtxCopyRegion:  .beginRegionCopy()
         }
     }
 }

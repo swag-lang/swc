@@ -120,6 +120,7 @@ struct PdfParser
     encryptionKeyLength: u64
     encryptionRevision:  s64
     encryptionMethod:    String
+    stringEncryption:    String
     encryptMetadata:     bool = true
 
     // Where each object lives, from the file's own cross-reference chain, and how deep the
@@ -146,6 +147,8 @@ struct PdfParser
     stencilPlanes:        HashTable!{u32, SamplePlane}
     tintedStencils:       HashTable!{StencilImageKey, ImageReference}
     imageCacheBytes:      u64
+
+    sampledPaintTints: HashTable!{u32, SampledTint}
 
     // Reduced resolutions belong to the dimensioned raster call. The native cache remains
     // available to readers and editors of full-size pages.

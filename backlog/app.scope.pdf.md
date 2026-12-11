@@ -81,12 +81,18 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   the active read and absent from app state and diagnostics.
 - Related: std.gui.pdf.001, std.gui.pdf.050
 
-### app.scope.pdf.009 — Add PDF region selection, magnification, and table export
+### app.scope.pdf.009 — Magnify PDF regions and export structured selections
 
-- Next: add a bounded region selection and magnifier using the existing page transforms.
-  Export selected text and table cells with exact source bounds and report ambiguous layouts.
-- Done when: a reader can copy a region as an image, export a well-formed table as delimited
-  text and navigate its exact source bounds, and see when the table structure cannot be inferred.
+- Evidence: Scope and Okular can copy a rectangle from a PDF as an image, as on the plot on
+  page 3 of the MIT matrix-multiplication notes. Scope renders a rectangle within one page
+  from the open PDF snapshot at display scale, bounded to 2048 pixels per dimension. A
+  magnifier, multi-page regions, and export of the region's text or table cells remain open.
+  [MIT course PDF](https://raw.githubusercontent.com/mitmath/18335/b04d12e294ea84895413e7d096eb7c72ea8b912d/notes/matmuls.pdf)
+  · [Okular](https://okular.kde.org/)
+- Next: add a magnifier using the page transforms and export selected text and table cells
+  with exact source bounds. Report layouts whose table structure is ambiguous.
+- Done when: a reader can magnify a region, export a well-formed table as delimited text and
+  navigate its exact source bounds, and see when the table structure cannot be inferred.
 - Related: std.gui.pdf.039
 
 ### app.scope.pdf.010 — Expose facing pages and present directly from a tiled workspace
@@ -110,13 +116,17 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
 - Evidence: Information presents PDF Info and selected UTF-8 XMP values in separate sections.
   On Adobe's PDF Reference 1.4, both Scope and Poppler report the XMP title, creator,
   description, and metadata date. Copying an XMP reading preserves its source value.
-  Scope accepts raw and single-Flate packets within its
-  inspection limit and reports when an optional packet cannot be read. Poppler can also show
-  the original packet.
+  **Export XMP Packet** writes the original decoded stream as `.xmp` without reformatting it.
+  Scope and PDF.js recover all 4,040 and 2,009 bytes of the packets in the two parts of Adobe's
+  XMP specification, respectively. Scope shows the packet size and accepts unfiltered or
+  single-Flate packets within its 1 MiB inspection limit. The viewer reports packet-reading
+  and export failures.
   [Adobe PDF Reference 1.4](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/master/docs/pdfstandards/pdfreference1.4.pdf)
+  · [Adobe XMP Specification Part 1](https://raw.githubusercontent.com/adobe/XMP-Toolkit-SDK/7093513bd3caaad29da01db0f275d88a39d6bcc2/docs/XMPSpecificationPart1.pdf)
+  · [Adobe XMP Specification Part 2](https://raw.githubusercontent.com/adobe/XMP-Toolkit-SDK/7093513bd3caaad29da01db0f275d88a39d6bcc2/docs/XMPSpecificationPart2.pdf)
 - Next: use the shared typed XMP reading from std.gui.pdf.018 to align corresponding properties,
   decode the packet's character encoding, preserve language alternatives and sequences, and flag
-  disagreements. Offer inspection or export of the original packet when it is available within the bound.
+  disagreements. Offer direct inspection of the complete packet.
 - Done when: a reader can identify each value's source and any disagreement, inspect the
   original packet, and open a file whose optional metadata is absent or unreadable.
 - Related: std.gui.pdf.018

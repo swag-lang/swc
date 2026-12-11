@@ -76,6 +76,14 @@ enum HtmlOverflow
     Auto
 }
 
+enum HtmlBackgroundRepeat
+{
+    None
+    Both
+    Horizontal
+    Vertical
+}
+
 enum HtmlBorderStyle
 {
     None
@@ -251,6 +259,67 @@ func htmlStyleDefaults(theme: *Theme, colors: *const ThemeColors, documentStyle:
     return result
 }
 
+// One exterior box shadow. An unset color follows the element's final text color.
+struct HtmlBoxShadow
+{
+    offset:   Math.Point
+    blur:     f32
+    spread:   f32
+    color:    Color
+    hasColor: bool
+}
+
+impl HtmlBoxShadow
+{
+    // The falloff is centered on the edge of the shadow shape.
+    mtd const fringe()->f32 => .blur
+
+    // A positive spread preserves a square corner and curves a small radius gradually.
+    mtd const spreadRadius(radius: f32)->f32
+    {
+        if .spread > 0 and radius < .spread
+        {
+            let gap = 1 - radius / .spread
+            return radius + .spread * (1 - gap * gap * gap)
+        }
+
+        return Math.max(radius + .spread, 0)
+    }
+
+    mtd const shape(rect: Math.Rectangle)->Math.Rectangle
+    {
+        var result = rect
+        result.offset(.offset.x, .offset.y)
+        result.inflate(.spread)
+        return result
+    }
+
+    mtd const inkBounds(rect: Math.Rectangle)->Math.Rectangle
+    {
+        if rect.isEmpty() or (.blur == 0 and .spread <= 0 and .offset.x == 0 and .offset.y == 0)
+        {
+            return {}
+        }
+
+        var result = .shape(rect)
+        if result.isEmpty()
+        {
+            return {}
+        }
+
+        result.inflate(.fringe())
+        if not Math.isFinite(result.x) or
+           not Math.isFinite(result.right()) or
+           not Math.isFinite(result.y) or
+           not Math.isFinite(result.bottom())
+        {
+            return {}
+        }
+
+        return result
+    }
+}
+
 // Every property the engine resolves for one element.
 //
 // The value is flat and copyable: a child starts from its parent's, which is what inheritance
@@ -297,6 +366,7 @@ struct HtmlComputedStyle
     // Not inherited.
     background:           Color
     backgroundImage:      u32 = HtmlNoNode
+    backgroundRepeat:     HtmlBackgroundRepeat
     margin:               HtmlEdges
     padding:              HtmlEdges
     borderTop:            HtmlBorderEdge
@@ -307,6 +377,7 @@ struct HtmlComputedStyle
     radiusTopRight:       f32
     radiusBottomRight:    f32
     radiusBottomLeft:     f32
+    boxShadow:            u32 = HtmlNoNode
     width                     = HtmlLength.auto()
     height                    = HtmlLength.auto()
     minWidth                  = HtmlLength.auto()
@@ -498,7 +569,9 @@ enum HtmlProperty
     Color
     Background
     BackgroundColor
+    BoxShadow
     BackgroundImage
+    BackgroundRepeat
     Opacity
     Mask
     MaskImage
@@ -642,7 +715,9 @@ func htmlPropertyFromName(name: string)->HtmlProperty
     case "color":                      return .Color
     case "background":                 return .Background
     case "background-color":           return .BackgroundColor
+    case "box-shadow":                 return .BoxShadow
     case "background-image":           return .BackgroundImage
+    case "background-repeat":          return .BackgroundRepeat
     case "opacity":                    return .Opacity
     case "mask":                       return .Mask
     case "mask-image":                 return .MaskImage
@@ -1049,6 +1124,115 @@ impl HtmlComputedStyle
         {
             edge.width = parsed.length.value
         }
+    }
+
+    private mtd setBackgroundRepeat(value: string)
+    {
+        let lower = String.from(value).toLower()
+        let parts = htmlSplitValue(lower.toString())
+        if parts.count == 1
+        {
+            switch parts[0].toString()
+            {
+            case "repeat":    .backgroundRepeat = .Both
+            case "repeat-x":  .backgroundRepeat = .Horizontal
+            case "repeat-y":  .backgroundRepeat = .Vertical
+            case "no-repeat": .backgroundRepeat = .None
+            }
+        }
+        else if parts.count == 2
+        {
+            let x = parts[0].toString()
+            let y = parts[1].toString()
+            if (x == "repeat" or x == "no-repeat") and (y == "repeat" or y == "no-repeat")
+            {
+                if x == "repeat"
+                {
+                    .backgroundRepeat = y == "repeat" ? .Both : .Horizontal
+                }
+                else
+                {
+                    .backgroundRepeat = y == "repeat" ? .Vertical : .None
+                }
+            }
+        }
+    }
+
+    // Accepts one outset shadow. An invalid or unsupported declaration leaves the cascade intact.
+    private mtd setBoxShadow(value: string, context: *HtmlDeclarationContext)
+    {
+        if Utf8.compare(value, "none", .Latin1NoCase) == 0
+        {
+            .boxShadow = HtmlNoNode
+            return
+        }
+
+        let parts = htmlSplitValue(value)
+        if parts.count < 2 or parts.count > 5
+        {
+            return
+        }
+
+        var lengths:      [4] f32
+        var count:        u64
+        var shadow:       HtmlBoxShadow
+        var sawColor:     bool
+        var leadingColor: bool
+        for part in parts
+        {
+            let text = part.toString()
+            let ink  = htmlParseColor(text)
+            if ink.matched
+            {
+                if sawColor
+                {
+                    return
+                }
+
+                sawColor        = true
+                leadingColor    = not count
+                shadow.hasColor = not ink.current
+                shadow.color    = ink.color
+                continue
+            }
+
+            if count == lengths.count or (sawColor and not leadingColor)
+            {
+                return
+            }
+
+            let parsed = .length(text, context)
+            if not parsed.matched or not parsed.length.isDefinite(context.pool, false)
+            {
+                return
+            }
+
+            let scalar = htmlParseNumber(text)
+            if scalar.eat == text.count and scalar.value != 0
+            {
+                return
+            }
+
+            let pixels = parsed.length.resolve(context.pool, context.length)
+            if not Math.isFinite(pixels)
+            {
+                return
+            }
+
+            lengths[count] = pixels
+            count += 1
+        }
+
+        if count < 2 or lengths[2] < 0
+        {
+            return
+        }
+
+        shadow.offset = {lengths[0], lengths[1]}
+        shadow.blur   = lengths[2]
+        shadow.spread = lengths[3]
+        .boxShadow    = cast(u32, context.pool.boxShadows.count)
+        context.pool.boxShadows.add(shadow)
     }
 
     // Applies the four corner radii of a `border-radius` shorthand, ignoring the elliptical form
@@ -1476,6 +1660,12 @@ impl HtmlComputedStyle
         case .TextAlign:
             .textAlign = from.textAlign
 
+        case .BackgroundRepeat:
+            .backgroundRepeat = value == "inherit" ? from.backgroundRepeat : HtmlBackgroundRepeat.None
+
+        case .BoxShadow:
+            .boxShadow = value == "inherit" ? from.boxShadow : HtmlNoNode
+
         case .GridArea:
             .gridArea = value == "inherit" ? from.gridArea : HtmlNoNode
 
@@ -1545,9 +1735,13 @@ impl HtmlComputedStyle
             let url = htmlCssUrl(value)
             .backgroundImage = url.count ? context.pool.addString(url) : HtmlNoNode
 
+        case .BackgroundRepeat:
+            .setBackgroundRepeat(value)
+
         case .Background, .BackgroundColor:
             if property == .Background
             {
+                .backgroundRepeat = .None
                 let text = htmlGradientText(value)
                 .gradient = text.count ? context.pool.addString(text) : HtmlNoNode
                 let url = htmlCssUrl(value)
@@ -2029,6 +2223,9 @@ impl HtmlComputedStyle
 
         case .BorderLeftColor:
             discard .readBorderColor(value, ref .borderLeft)
+
+        case .BoxShadow:
+            .setBoxShadow(value, context)
 
         case .BorderRadius:
             .borderRadius(value, context)

@@ -339,3 +339,111 @@ func requirePrintPreviewRange(host: *Testing.HeadlessHost)
     Swag.require(window.choices[window.activeChoiceIndex].key == "markdown")
     requirePrintPreviewRange(ref host)
 }
+
+// Prints decoded cue times and words beyond the selected cue, and exports only the chosen page.
+#test
+{
+    let path = Testing.tempFilePath("scope-print-captions-", ".srt")
+    defer discard catch File.delete(path)
+    var source: String
+    for index in 96_u64
+    {
+        source.appendFormat("%\n00:%{02}:%{02},000 --> 00:%{02}:%{02},750\nLine one & notes\nCaptions %\n\n",
+                            index + 1,
+                            index / 60,
+                            index % 60,
+                            index / 60,
+                            index % 60,
+                            index + 1)
+    }
+
+    discard expect File.writeAllText(path, source.toString())
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+    let panel = expect cast(*Viewers.Captions.Panel, window.currentView)
+    panel.setCurrentCue(2)
+    let transcript = expect panel.printTranscript()
+    Swag.require(Utf8.contains(transcript, "00:00:00,000–00:00:00,750"))
+    Swag.require(Utf8.contains(transcript, "00:01:35,000–00:01:35,750"))
+    Swag.require(Utf8.contains(transcript, "Line one &amp; notes\nCaptions 96"))
+    requirePrintPreviewRange(ref host)
+
+    let sourceName = unwrap Path.fileName(path)
+    let fileName   = Format.toString("%.pdf", unwrap Path.fileNameWithoutExtension(sourceName))
+    let target     = Path.combine(Env.getSpecialDirectory(.UserDocuments), fileName)
+    defer discard catch File.delete(target)
+    host.clickModalButtonWhenShown(Dialog.BtnOk, maxFrames: 600)
+    host.withModalEdit(Gui.strings().print_Range, "2")
+    host.thenClickModalButton(Dialog.BtnOk)
+    host.shortcut(.P, .Control)
+    host.pump()
+    Swag.require(host.autoHandled, host.autoFailure)
+    let pdf = expect Pdf.Reader.open(target)
+    Swag.require(pdf.pageCount() == 1 and panel.currentCue == 2)
+    Swag.require((expect File.readAllText(path)) == source)
+}
+
+// Reflow the loaded RTF across paper pages, preserving supported formatting in a selected export.
+#test
+{
+    let path = Testing.tempFilePath("scope-print-rtf-", ".rtf")
+    defer discard catch File.delete(path)
+    var source: Array!{u8}
+    source.add(#raw "{\rtf1\ansi{\colortbl;\red28\green129\blue64;}")
+    for index in 120_u64
+    {
+        source.add(Format.toString(#raw "{\b\fs38\cf1 Styled paragraph %.}\par", index + 1))
+    }
+
+    let picture = expect File.readAllBytes(scopeTestDataPath("viewer.png"))
+    source.add(Format.toString(#raw "{\pict\pngblip\picwgoal720\pichgoal720\bin% ", picture.count))
+    source.add(picture.toSlice())
+    source.add(#raw "}\par}")
+    discard expect File.writeAllBytes(path, source.toSlice())
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+    let panel = expect cast(*Viewers.Rtf.Panel, window.currentView)
+    Swag.require(panel.view != null and panel.document.images == 1)
+    Swag.require(Utf8.contains(panel.document.html, "<b>") and Utf8.contains(panel.document.html, "color:#1C8140"))
+    Swag.require(Utf8.contains(panel.document.html, "Styled paragraph 120"))
+
+    let sourceName = unwrap Path.fileName(path)
+    let fileName   = Format.toString("%.pdf", unwrap Path.fileNameWithoutExtension(sourceName))
+    let target     = Path.combine(Env.getSpecialDirectory(.UserDocuments), fileName)
+    defer discard catch File.delete(target)
+    host.clickModalButtonWhenShown(Dialog.BtnOk, maxFrames: 600)
+    host.withModalEdit(Gui.strings().print_Range, "2")
+    host.thenClickModalButton(Dialog.BtnOk)
+
+    const Replacement = #raw "{\rtf1\ansi Replacement text on one page.}"
+    discard expect File.writeAllText(path, Replacement)
+    window.printCurrentView()
+    host.pump()
+    Swag.require(host.autoHandled, host.autoFailure)
+    Swag.require((expect File.readAllText(path)) == Replacement)
+
+    let pdf = expect Pdf.Reader.open(target)
+    Swag.require(pdf.pageCount() == 1)
+    let page         = expect pdf.loadPage(0)
+    let image        = expect page.render()
+    var hasStyledInk = false
+    for y in image.height where not hasStyledInk
+    {
+        for x in image.width
+        {
+            let colour = image.pixelColor(x, y)
+            if cast(u32, colour.g) > cast(u32, colour.r) + 50 and cast(u32, colour.g) > cast(u32, colour.b) + 32
+            {
+                hasStyledInk = true
+                break
+            }
+        }
+    }
+
+    Swag.require(hasStyledInk)
+}

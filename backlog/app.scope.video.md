@@ -37,19 +37,20 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
   available, preroll is distinguishable from the displayed frame, and any frame addresses
   offered before complete indexing use verified presentation ranks.
 
-### app.scope.video.003 — Set and inspect exact video A/B range endpoints
+### app.scope.video.003 — Video A/B ranges lack pointer selection and play-once preview
 
 - Evidence: the host's shared playback mode can loop the whole file. `[` and `]`, or the lens, mark
-  where a looped passage starts and ends at the playback position (an end alone loops from the
-  beginning); past its end, playback seeks back to its start through the ordinary seek pipeline,
-  not as a jump to undo, and the timeline shows the passage as a band and the footer names it.
-  The points cannot be set by pointer or timecode, the footer writes them in whole seconds, and
-  there is no play-once selection or duration readout. [mpv](https://github.com/mpv-player/mpv/blob/master/DOCS/man/options.rst)
-  accepts explicit time positions for both loop boundaries.
-- Next: reuse the source-time range contract from app.scope.audio.002 on the video clock and seek pipeline.
-- Done when: A/B can be set by pointer, timecode, or current frame; looping accounts for decode
-  preroll without showing earlier pictures; subtitles/audio repeat in sync; and clearing the range
-  restores normal end behavior.
+  a passage at the playhead. Edit Loop Range accepts decimal seconds, timecode or relative offsets,
+  calculates the range length and applies both positions without moving the playhead. The timeline
+  highlights the range and the footer shows milliseconds. Scope and mpv accept the same 1.200–3.400 s
+  passage in the MDN clip. The range still cannot be drawn on the timeline or played once.
+  [Published MDN clip](https://raw.githubusercontent.com/mdn/shared-assets/ae5b843ec692b2d445405c17aed0af5dfcca985e/videos/learn/bug_video_640.mp4)
+  [mpv loop options](https://github.com/mpv-player/mpv/blob/master/DOCS/man/options.rst)
+- Next: let readers draw and adjust ranges on the existing source-time axis. Add play-once preview
+  and verify audio and subtitles across repeated seeks to the range start.
+- Done when: precise pointer selection complements the existing time and playhead controls, a range
+  can play once, preroll stays hidden, audio and subtitles repeat in sync, and clearing the range restores
+  normal end behavior.
 - Related: app.scope.audio.002
 
 ### app.scope.video.004 — Chapters, editions, markers, and full seek history are absent
@@ -83,9 +84,13 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
   declared pixel spacing, the technical sheet and thumbnail information preserve that ratio and
   compute the exact display aspect ratio separately. On the published *Tears of Steel* clip, the
   coded size is 800 × 332, the pixel ratio is 664:665, the integer display size is 799 × 332 and
-  the exact display aspect is 320:133. The viewer still lacks overrides for aspect, rotation,
-  clean aperture, crop, mirror and stretch.
+  the exact display aspect is 320:133.
   [Published MP4](https://raw.githubusercontent.com/mdn/shared-assets/9c53b4017b49dc4fdadba1cdd764943ede9ce4a9/videos/tears-of-steel-battle-clip-medium.mp4)
+  MP4 quarter-turn matrices orient the displayed video, thumbnails and still-frame exports.
+  On the published Nokia 6.1 camera clip, the coded 1920 × 1080 picture is presented at
+  1080 × 1920. The viewer still lacks aspect, rotation, clean-aperture, crop, mirror and
+  stretch overrides.
+  [Original camera clip](https://raw.githubusercontent.com/drewnoakes/metadata-extractor-images/7b56b649039c57903bcd5cbe9846ab81eb518ec4/mp4/Nokia%206.1.mp4)
 - Next: expose the source clean aperture and display transform when available. Add reversible
   viewer overrides and Fit, Fill, Actual Pixels and declared-aspect modes.
 - Done when: source and effective geometry are visible, overrides are reversible, existing

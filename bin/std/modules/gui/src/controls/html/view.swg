@@ -137,7 +137,8 @@ internal struct HtmlCanvas
     using wnd: Wnd
 
     late owner: *HtmlView
-    titleElement = HtmlNoNode
+    titleElement      = HtmlNoNode
+    pressedDisclosure = HtmlNoNode
 }
 
 // One independently scrolled element retained while an incremental parse rebuilds the box tree.
@@ -287,10 +288,11 @@ struct HtmlView
         revealOffset:       u64
         hasReveal:          bool
         hasPendingFragment: bool
-        searchNode = HtmlNoNode
+        searchNode  = HtmlNoNode
         searchStart:        u64
         searchEnd:          u64
-        hovered    = HtmlNoNode
+        hovered     = HtmlNoNode
+        focusedLink = HtmlNoNode
 
         // The reader's selection, as the two ends of the drag that made it. The anchor is where
         // the press landed and the caret follows the pointer; both are a text node plus a byte
@@ -695,6 +697,7 @@ internal impl HtmlView
     mtd rebuild()
     {
         .canvas.clearTitleTip()
+        .canvas.pressedDisclosure = HtmlNoNode
         let viewport      = .layoutViewportSize()
         let regionScrolls = .captureRegionScrolls()
 
@@ -718,6 +721,11 @@ internal impl HtmlView
         }
 
         .layout.build(ref .document, ref .resolver, .theme(), ref .images)
+        if .keyboardLinkOrder(.focusedLink) == Swag.U64.Max
+        {
+            .focusedLink = HtmlNoNode
+        }
+
         .applyLayout()
         .placeDocument()
         .restoreRegionScrolls(regionScrolls.toSlice())
@@ -1087,6 +1095,7 @@ internal impl HtmlView
         .images.basePath = Path.directoryName(.fileName.toString()) orelse ""
         .searchNode      = HtmlNoNode
         .hovered         = HtmlNoNode
+        .focusedLink     = HtmlNoNode
         .clearSelection()
 
         var source = String.from(.virtualPrefix.toString())
@@ -1457,9 +1466,12 @@ internal impl HtmlView
         return HtmlNoNode
     }
 
-    private mtd const isSearchableText(node: u32)->bool
+    private mtd const isSearchableText(node: u32)->bool => not .document.hidesDisclosureText(node) and .isRenderedNode(node)
+
+    private mtd const isRenderedNode(node: u32)->bool
     {
-        if not .layout.styleOfNode(node).visible
+        let style = .layout.styleOfNode(node)
+        if not style.visible or style.display == .None
         {
             return false
         }
@@ -1479,8 +1491,78 @@ internal impl HtmlView
         return true
     }
 
+    // Positive tabindex values precede the ordinary document-order stops.
+    private mtd const keyboardLinkOrder(node: u32)->u64
+    {
+        if node == HtmlNoNode or
+           .document.constNode(node).tag != .A or
+           not .document.attribute(node, "href").count or
+           not .isRenderedNode(node) or
+           .boxOfNode(node) == HtmlNoNode
+        {
+            return Swag.U64.Max
+        }
+
+        let indexText = Latin1.trim(.document.attribute(node, "tabindex"))
+        var index: s32
+        if indexText.count
+        {
+            index = catch StrConv.parseS32(indexText).value orelse 0
+        }
+
+        if index < 0
+        {
+            return Swag.U64.Max
+        }
+
+        let order = index > 0 ? cast(u32, Math.min(index, 32_767)) : Swag.U32.Max
+        return (cast(u64, order) << 32) | cast(u64, node)
+    }
+
+    private mtd moveLinkFocus(backward: bool)->bool
+    {
+        let current = .keyboardLinkOrder(.focusedLink)
+        let edge    = backward ? Swag.U64.Max : 0_u64
+        let start   = current == Swag.U64.Max ? edge : current
+        var best    = backward ? 0_u64 : Swag.U64.Max
+        var target  = HtmlNoNode
+        for n in .document.nodes.count
+        {
+            let node  = cast(u32, n)
+            let order = .keyboardLinkOrder(node)
+            if order != Swag.U64.Max and
+               (backward ? order < start and order > best : order > start and order < best)
+            {
+                best   = order
+                target = node
+            }
+        }
+
+        .focusedLink = target
+        if target != HtmlNoNode
+        {
+            .app().setFocusVisible(true)
+            discard .scrollToNode(target, onlyIfHidden: true)
+        }
+
+        .canvas.invalidate()
+        return target != HtmlNoNode
+    }
+
+    // The named ancestor can hold block siblings, in which case inline fragments live in
+    // anonymous child boxes rather than in the ancestor's own item list.
+    private func inlineNodeRect(box: *const HtmlBox, node: u32)->Math.Rectangle
+    {
+        for item in box.items where item.node == node and (item.visible or item.kind == .OpenInline)
+        {
+            return {item.x, item.y, Math.max(item.width, 1), Math.max(item.ascent + item.descent, 1)}
+        }
+
+        return {}
+    }
+
     // Brings the box that draws a node into view.
-    mtd scrollToNode(node: u32, useScrollMargin = false)->bool
+    mtd scrollToNode(node: u32, useScrollMargin = false, onlyIfHidden = false)->bool
     {
         if node == HtmlNoNode
         {
@@ -1500,29 +1582,42 @@ internal impl HtmlView
 
         // Find the line a run or an inline fragment belongs to, rather than using the start of
         // its containing block for navigation.
-        let rect = .layout.constBox(box).rect
-        var top  = rect.y
-        var left = rect.x
-        for item in .layout.constBox(box).items where item.node == node and (item.visible or item.kind == .OpenInline)
+        let target = .layout.constBox(box)
+        var rect   = target.rect
+        var item   = HtmlView.inlineNodeRect(target, node)
+        if onlyIfHidden and item.isEmpty() and target.node != node
         {
-            top  = item.y
-            left = item.x
-            break
+            for child in target.children
+            {
+                let wrapper = .layout.constBox(child)
+                if wrapper.node == HtmlNoNode
+                {
+                    item = HtmlView.inlineNodeRect(wrapper, node)
+                    if not item.isEmpty()
+                    {
+                        break
+                    }
+                }
+            }
+        }
+
+        if not item.isEmpty()
+        {
+            rect = item
         }
 
         var clearance = HtmlRevealClearance
         if useScrollMargin
         {
-            let target = .layout.constBox(box)
-            let style  = .layout.constStyle(target.style)
+            let style = .layout.constStyle(target.style)
             clearance = .layout.resolveLength(style.scrollMarginTop, target.style, .layout.viewport.x)
         }
 
         if .hasFixedViewport
         {
-            var target = .layout.constBox(box).rect
-            target.y = Math.max(top - clearance, 0)
-            let display  = .fixedViewportTransform().transformBounds(target)
+            var bounds = onlyIfHidden ? rect : target.rect
+            bounds.y = Math.max(rect.y - clearance, 0)
+            let display  = .fixedViewportTransform().transformBounds(bounds)
             let client   = .scroll.view.paddedClientRect()
             let position = .scroll.scrollPosition()
             var x        = position.x
@@ -1552,19 +1647,27 @@ internal impl HtmlView
 
         if .horizontalPagination
         {
-            return .showPage(.layout.pageAt(top))
+            return .showPage(.layout.pageAt(rect.y))
         }
 
         let position = .scroll.scrollPosition()
         let origin   = .virtualSource ? .virtualOrigin : 0
         let viewport = .viewportSize()
         var x        = position.x
-        if useScrollMargin and (left < x or left >= x + viewport.x)
+        if (useScrollMargin or onlyIfHidden) and (rect.x < x or rect.x >= x + viewport.x)
         {
-            x = left
+            x = rect.x
         }
 
-        .scroll.setScrollPos(x, Math.max(origin + top - clearance, 0))
+        var y = Math.max(origin + rect.y - clearance, 0)
+        if onlyIfHidden and
+           origin + rect.y >= position.y and
+           origin + rect.y + rect.height <= position.y + viewport.y
+        {
+            y = position.y
+        }
+
+        .scroll.setScrollPos(x, y)
         .canvas.invalidate()
         return true
     }
@@ -2017,6 +2120,48 @@ internal impl HtmlView
         return HtmlNoNode
     }
 
+    // Returns the details node for a summary hit, leaving interactive descendants to their
+    // own handlers. Embedded fragments use the outer reader's height and interaction model.
+    mtd const disclosureAt(node: u32)->u32
+    {
+        if .embedded
+        {
+            return HtmlNoNode
+        }
+
+        var walk = node
+        while walk != HtmlNoNode
+        {
+            let current = .document.constNode(walk)
+            let tag     = current.tag
+            if (tag == .A and .document.hasAttribute(walk, "href")) or
+               tag == .Button or
+               tag == .Input or
+               tag == .Select or
+               tag == .TextArea
+            {
+                return HtmlNoNode
+            }
+
+            if tag == .Summary
+            {
+                let details = current.parent
+                if details != HtmlNoNode and
+                   .document.constNode(details).tag == .Details and
+                   .document.disclosureSummary(details) == walk
+                {
+                    return details
+                }
+
+                return HtmlNoNode
+            }
+
+            walk = current.parent
+        }
+
+        return HtmlNoNode
+    }
+
     mtd setHovered(node: u32)->bool
     {
         let previousLink    = .linkElementAt(.hovered)
@@ -2062,6 +2207,7 @@ internal impl HtmlView
 
         result.hotLink     = .themeColors().url_HotText
         result.hoverLink   = .linkElementAt(.hovered)
+        result.focusedLink = .hasVisibleFocus() ? .focusedLink : HtmlNoNode
         result.hoverStyle  = ref .resolver
         result.searchNode  = .searchNode
         result.searchStart = .searchStart
@@ -2455,6 +2601,7 @@ internal impl HtmlView
         .searchStart          = 0
         .searchEnd            = 0
         .hovered              = HtmlNoNode
+        .focusedLink          = HtmlNoNode
         .selAnchorNode        = HtmlNoNode
         .selCaretNode         = HtmlNoNode
         .selAnchorOffset      = 0
@@ -2617,10 +2764,48 @@ internal impl IWnd for HtmlView
         }
     }
 
+    mtd impl onFocusEvent(evt: *FocusEvent)
+    {
+        .wnd.IWnd.onFocusEvent(evt)
+        if evt.kind == .Gained and .hasVisibleFocus() and not .embedded
+        {
+            discard .moveLinkFocus(.app().keyboardRef().pressedModifiers().has(.Shift))
+        }
+        else if evt.kind == .Lost and .focusedLink != HtmlNoNode
+        {
+            .focusedLink = HtmlNoNode
+            .canvas.invalidate()
+        }
+    }
+
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
         if evt.kind == .Pressed
         {
+            if not .embedded and
+               evt.key == .Tab and
+               (evt.modifiers == .None or evt.modifiers == .Shift) and
+               .moveLinkFocus(evt.modifiers == .Shift)
+            {
+                evt.accepted = true
+                return
+            }
+
+            if not .embedded and
+               (evt.key == .Return or evt.key == .Enter) and
+               evt.modifiers == .None and
+               .keyboardLinkOrder(.focusedLink) != Swag.U64.Max
+            {
+                evt.accepted = true
+                let url = .document.attribute(.focusedLink, "href")
+                if not .activateLink(url)
+                {
+                    .sigLinkActivated.call(me, url)
+                }
+
+                return
+            }
+
             if (evt.key == .C and evt.modifiers == .Control) or (evt.key == .Insert and evt.modifiers == .Control)
             {
                 if .copySelection()
@@ -2790,7 +2975,7 @@ internal impl IWnd for HtmlCanvas
                 .updateTitleTip(bar.box == HtmlNoNode ? node : HtmlNoNode, evt.surfacePos)
             }
 
-            if (owner.linkAt(node)).count
+            if (owner.linkAt(node)).count or owner.disclosureAt(node) != HtmlNoNode
             {
                 .app().setFrameCursor(Cursor.from(.Hand))
             }
@@ -2801,6 +2986,7 @@ internal impl IWnd for HtmlCanvas
 
         case .Leave:
             .clearTitleTip()
+            .pressedDisclosure = HtmlNoNode
             if owner.scrollDragBox == HtmlNoNode
             {
                 owner.hoverRegionBar(HtmlNoNode)
@@ -2812,6 +2998,7 @@ internal impl IWnd for HtmlCanvas
             }
 
         case .Pressed where evt.button == .Left:
+            .pressedDisclosure = HtmlNoNode
             owner.setFocus()
             var painter = owner.painter()
             let bar     = painter.scrollBarAt(point)
@@ -2834,7 +3021,10 @@ internal impl IWnd for HtmlCanvas
                 return
             }
 
-            let url = owner.linkAt(painter.nodeAt(point))
+            let node   = painter.nodeAt(point)
+            let anchor = owner.linkElementAt(node)
+            let url    = owner.linkAt(node)
+            owner.focusedLink = owner.keyboardLinkOrder(anchor) != Swag.U64.Max ? anchor : HtmlNoNode
             if url.count
             {
                 // A reference into the document itself is followed here; anything else is a
@@ -2846,6 +3036,8 @@ internal impl IWnd for HtmlCanvas
 
                 return
             }
+
+            .pressedDisclosure = owner.disclosureAt(node)
 
             // Plain text under the press starts a selection drag; a press elsewhere drops any
             // previous one, which is how every document viewer reads.
@@ -2862,7 +3054,7 @@ internal impl IWnd for HtmlCanvas
                 return
             }
 
-            evt.accepted = false
+            evt.accepted = .pressedDisclosure != HtmlNoNode
 
         case .DoubleClick where evt.button == .Left:
             var painter = owner.painter()
@@ -2880,12 +3072,26 @@ internal impl IWnd for HtmlCanvas
             owner.showContextMenu(evt.surfacePos)
 
         case .Released where evt.button == .Left:
-            if owner.selecting
+            let pressed   = .pressedDisclosure
+            let selecting = owner.selecting
+            .pressedDisclosure = HtmlNoNode
+            if selecting or pressed != HtmlNoNode
             {
                 owner.selecting = false
                 if .mouseCapture() == me
                 {
                     .releaseMouse()
+                }
+
+                if pressed != HtmlNoNode and not owner.hasSelection()
+                {
+                    var painter = owner.painter()
+                    if painter.visible.contains(point) and owner.disclosureAt(painter.nodeAt(point)) == pressed
+                    {
+                        owner.document.toggleDisclosure(pressed)
+                        owner.rebuild()
+                        .invalidate()
+                    }
                 }
 
                 return

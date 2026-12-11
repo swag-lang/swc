@@ -14,9 +14,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 ### std.gui.pdf.001 — Accept PDF user passwords and complete standard-handler coverage
 
 - Evidence: `Reader.open` handles supported empty-password Standard revisions 2–4 (RC4 and
-  the supported AESV2 crypt filter). `initializeEncryption` rejects a non-empty user password
-  as unsupported. Revisions 5–6, distinct password outcomes, and reader-visible permissions
-  remain open. [PDFium password and permission APIs](https://github.com/chromium/pdfium/blob/main/public/fpdfview.h).
+  the supported AESV2 crypt filter). With those credentials it reads PDF Info strings through
+  the string filter independently of the stream filter. Scope and Okular display the original
+  title, author, and dates of Adobe's RC4-protected note. Entered user passwords, revisions 5–6,
+  and reader-visible permissions remain open. A repair scan also needs to retain object numbers
+  and generations for decrypting strings and streams in files with a damaged cross-reference table.
+  [Adobe XMP TechNote](https://raw.githubusercontent.com/adobe/XMP-Toolkit-SDK/7093513bd3caaad29da01db0f275d88a39d6bcc2/docs/XMP-Technote-Delete-Internal-Props.pdf)
+  · [PDFium password and permission APIs](https://github.com/chromium/pdfium/blob/main/public/fpdfview.h)
 - Next: add an explicit credential input and typed required, rejected and unsupported outcomes.
   Preserve empty-password opening, add AES-256 standard-handler coverage, and expose the document's
   existing permission flags to the caller.
@@ -421,3 +425,21 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   marks affect only their group, and nested groups and soft masks agree across tile and full-page
   raster output.
 - Related: std.gui.pdf.005, std.gui.pdf.007, std.gui.pdf.022
+
+### std.gui.pdf.053 — Extend PDF vector spot colors beyond sampled CMYK separations
+
+- Evidence: a vector `Separation` with a single-input, first-order sampled function now uses its
+  authored `DeviceCMYK` alternate. The Pantone logo on page 1 of two Adobe guides renders blue
+  in Scope and Okular. Scope uses its existing device CMYK conversion, which yields a lighter
+  blue than Okular on these pages. The sampled route accepts up to 4,096 samples and either an
+  unfiltered stream or a direct Flate filter without parameters. Other vector tint functions and
+  multiple ink components still use the neutral fallback.
+  [Adobe XMP Toolkit SDK Programmer’s Guide](https://raw.githubusercontent.com/adobe/XMP-Toolkit-SDK/7093513bd3caaad29da01db0f275d88a39d6bcc2/docs/XMPProgrammersGuide.pdf)
+  · [Adobe Partner’s Guide to XMP for Dynamic Media](https://raw.githubusercontent.com/adobe/XMP-Toolkit-SDK/7093513bd3caaad29da01db0f275d88a39d6bcc2/docs/DynamicMediaXMPPartnerGuide.pdf)
+  · [Okular](https://okular.kde.org/)
+- Next: cover additional vector alternate spaces and tint-function types, then evaluate multiple
+  input channels in `DeviceN`. Apply the document's color calibration to vector alternates.
+- Done when: vector fills and strokes reproduce their authored tint across the supported
+  alternate spaces, calibrated colors agree with an independent renderer, and malformed tint
+  data leaves a readable page with bounded decoding work.
+- Related: std.gui.pdf.015, std.gui.pdf.044, std.gui.pdf.045

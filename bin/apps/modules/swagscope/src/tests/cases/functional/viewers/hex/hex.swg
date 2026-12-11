@@ -655,6 +655,21 @@ internal func writeSampleFile()->String
     Swag.require(not f16Value.isEmpty(), "f16 inspector value missing")
     Swag.require(Clipboard.getString() == f16Value, Format.toString("copied %, expected %", Clipboard.getString(), f16Value))
 
+    let signedReadings: [2] {label, value: string} = [{"s8", "42"}, {"s16 LE", "11 050"}]
+    for reading in signedReadings
+    {
+        let title = Format.toString(Hex.texts().ui_CopyReading, reading.label)
+        found = false
+        for ref entry in results.sections[0]!.entries where entry.title == title
+        {
+            Swag.require(not entry.disabled)
+            entry.run!()
+            found = true
+        }
+
+        Swag.require(found and Clipboard.getString() == reading.value)
+    }
+
     view.grid.moveCaret(1, false)
     view.refreshInspector()
     Swag.require(view.inspectorView.headline == "43")
@@ -1058,7 +1073,9 @@ internal func writeSampleFile()->String
     grid.setGrouping(.Unsigned32)
     grid.moveCaret(1, false)
     let count = card.readings.count
-    Swag.require(count >= 3)
+    Swag.require(count >= 5)
+    Swag.require(card.readings[1].label == "s8" and card.readings[1].value == "-64")
+    Swag.require(card.readings[3].label == "s16 LE" and card.readings[3].value == "192")
     Swag.require(card.readings[count - 3].label == "s64 LE" and card.readings[count - 3].value == "4 607 182 418 800 017 600")
     Swag.require(card.readings[count - 2].label == "u64 LE" and card.readings[count - 2].value == "4 607 182 418 800 017 600")
     Swag.require(card.readings[count - 1].label == "f64 LE" and card.readings[count - 1].value == "1.00000000000004")
@@ -1069,6 +1086,7 @@ internal func writeSampleFile()->String
 
     view.setBigEndian(true)
     Swag.require(grid.caret == 1 and card.readings.count == count)
+    Swag.require(card.readings[3].label == "s16 BE" and card.readings[3].value == "-16 384")
     Swag.require(card.readings[count - 3].label == "s64 BE" and card.readings[count - 3].value == "-4 611 686 018 427 326 401")
     Swag.require(card.readings[count - 2].label == "u64 BE" and card.readings[count - 2].value == "13 835 058 055 282 225 215")
     Swag.require(card.readings[count - 1].label == "f64 BE" and card.readings[count - 1].value == "-2.00000000002731")
@@ -1078,6 +1096,20 @@ internal func writeSampleFile()->String
     {
         Swag.require(reading.label != "s64 BE" and reading.label != "u64 BE" and reading.label != "f64 BE")
     }
+
+    grid.moveCaret(grid.doc.fileSize - 1, false)
+    Swag.require(card.readings[1].label == "s8" and card.readings[1].value == "63")
+    for reading in card.readings
+    {
+        Swag.require(reading.label != "s16 BE")
+    }
+
+    let font = card.theme().createDefaultFont(28)
+    card.headline = "-9 223 372 036 854 775 808"
+    let width = card.position.width
+    let ratio = card.headlineScale(font, width)
+    Swag.require(ratio > 0 and ratio < 1)
+    Swag.require(Painter.measureString(card.headline, font).width * ratio < width - 48)
 }
 
 // The byte-order option changes raw interpretations inside a decoded format as well as standalone bytes.
@@ -1094,17 +1126,17 @@ internal func writeSampleFile()->String
 
     Swag.require(grid.scalarAt(0x10) == 5000)
     Swag.require(inspector.headline == "5 000" and inspector.caption == "u32 BE at 0x00000010")
-    Swag.require(inspector.readings[12].label == "s32 BE" and inspector.readings[12].value == "5 000")
-    Swag.require(inspector.readings[13].label == "u32 BE" and inspector.readings[13].value == "5 000")
+    Swag.require(inspector.readings[14].label == "s32 BE" and inspector.readings[14].value == "5 000")
+    Swag.require(inspector.readings[15].label == "u32 BE" and inspector.readings[15].value == "5 000")
 
     view.setBigEndian(false)
     Swag.require(grid.caret == 0x10 and grid.scalarAt(0x10) == 0x88130000)
     Swag.require(inspector.headline == "5 000" and inspector.caption == "u32 BE at 0x00000010")
     Swag.require(inspector.fields[0].label == "Width" and inspector.fields[0].value == "5 000")
-    Swag.require(inspector.readings[1].label == "u16 LE" and inspector.readings[2].label == "f16 LE")
-    Swag.require(inspector.readings[12].label == "s32 LE" and inspector.readings[12].value == "-2 012 020 736")
-    Swag.require(inspector.readings[13].label == "u32 LE" and inspector.readings[13].value == "2 282 946 560")
-    Swag.require(inspector.readings[14].label == "f32 LE")
+    Swag.require(inspector.readings[2].label == "u16 LE" and inspector.readings[4].label == "f16 LE")
+    Swag.require(inspector.readings[14].label == "s32 LE" and inspector.readings[14].value == "-2 012 020 736")
+    Swag.require(inspector.readings[15].label == "u32 LE" and inspector.readings[15].value == "2 282 946 560")
+    Swag.require(inspector.readings[16].label == "f32 LE")
 }
 
 // What leaves through the clipboard is what the reader selected, in the form asked for.

@@ -53,6 +53,7 @@ namespace PostRaPeephole
         bool isUpperHalfZeroBefore(MicroInstrRef ref, MicroReg reg);
         bool isRegDeadAfterCurrent(MicroReg reg);
         bool isRegDeadAfter(MicroReg reg, uint32_t index);
+        bool isFullyDeadAfter(MicroInstrRef ref, MicroReg reg, uint32_t visitLimit);
 
         bool claimAll(std::span<const MicroInstrRef> refs);
         bool claimAll(std::initializer_list<MicroInstrRef> refs)

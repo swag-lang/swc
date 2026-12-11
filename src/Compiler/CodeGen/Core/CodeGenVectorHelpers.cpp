@@ -643,10 +643,9 @@ namespace
 
 namespace
 {
-    MicroReg emitConstantQwordDivision(CodeGen& codeGen, MicroReg dividend, const ApsInt& divisor, bool signedLanes, MicroOpBits vectorBits, bool remainder)
+    MicroReg emitConstantQwordDivision(CodeGen& codeGen, MicroReg dividend, uint64_t bits, bool signedLanes, MicroOpBits vectorBits, bool remainder)
     {
-        const bool     negative  = signedLanes && !divisor.isUnsigned() && divisor.isNegative();
-        const uint64_t bits      = negative ? static_cast<uint64_t>(divisor.asI64()) : divisor.as64();
+        const bool     negative  = signedLanes && std::bit_cast<int64_t>(bits) < 0;
         const uint64_t magnitude = negative ? uint64_t{0} - bits : bits;
         SWC_ASSERT(Math::isPowerOfTwo(magnitude));
 
@@ -697,6 +696,64 @@ namespace
         const MicroReg sumSign   = emitVecBinary(codeGen, zero, biased, MicroOp::VecCmpGtS64, vectorBits);
         const MicroReg quotient  = fillQwordShiftSign(codeGen, logical, preserved, sumSign, vectorBits);
         return negative ? emitVecBinary(codeGen, zero, quotient, MicroOp::VecSub64, vectorBits) : quotient;
+    }
+
+    MicroReg emitConstantLaneQwordDivision(CodeGen& codeGen, MicroReg dividend, std::span<const std::byte> bytes, bool signedLanes, MicroOpBits vectorBits, bool remainder)
+    {
+        std::array<uint64_t, 4> divisorBits{};
+        SWC_ASSERT(bytes.size() == getNumBytes(vectorBits) && bytes.size() <= sizeof(divisorBits));
+        std::memcpy(divisorBits.data(), bytes.data(), bytes.size());
+        const auto      laneCount = static_cast<uint32_t>(bytes.size() / sizeof(uint64_t));
+        const std::span divisors{divisorBits.data(), laneCount};
+        const uint64_t  first     = divisors.front();
+        if (std::ranges::all_of(divisors, [first](uint64_t divisor) { return divisor == first; }))
+            return emitConstantQwordDivision(codeGen, dividend, first, signedLanes, vectorBits, remainder);
+
+        std::array<uint64_t, 4> countsOrMasks{};
+        std::array<uint64_t, 4> divisorSigns{};
+        bool                   hasNegativeDivisor = false;
+        for (uint32_t index = 0; index < laneCount; ++index)
+        {
+            const uint64_t bits      = divisors[index];
+            const bool     negative  = signedLanes && std::bit_cast<int64_t>(bits) < 0;
+            const uint64_t magnitude = negative ? uint64_t{0} - bits : bits;
+            SWC_ASSERT(Math::isPowerOfTwo(magnitude));
+            countsOrMasks[index] = remainder ? magnitude - 1 : static_cast<uint64_t>(std::countr_zero(magnitude));
+            divisorSigns[index]  = negative ? std::numeric_limits<uint64_t>::max() : 0;
+            hasNegativeDivisor  |= negative;
+        }
+
+        const TypeRef  vecType   = codeGen.typeMgr().addType(TypeInfo::makeSimd(codeGen.typeMgr().typeU64(), laneCount));
+        const MicroReg constants = CodeGenVectorHelpers::loadVectorConstant(codeGen, vecType, std::as_bytes(std::span{countsOrMasks.data(), laneCount}));
+        if (!signedLanes)
+            return emitVecBinary(codeGen, dividend, constants, remainder ? MicroOp::VecAnd : MicroOp::VecShiftRightEach64, vectorBits);
+
+        const MicroReg zero = emitVecBinary(codeGen, dividend, dividend, MicroOp::VecXor, vectorBits);
+        const MicroReg sign = emitVecBinary(codeGen, zero, dividend, MicroOp::VecCmpGtS64, vectorBits);
+        if (remainder)
+        {
+            // The divisor sign cancels. Bias the low bits so a negative
+            // dividend leaves a zero or negative remainder.
+            const MicroReg bias   = emitVecBinary(codeGen, sign, constants, MicroOp::VecAnd, vectorBits);
+            const MicroReg biased = emitVecBinary(codeGen, dividend, bias, MicroOp::VecAdd64, vectorBits);
+            const MicroReg low    = emitVecBinary(codeGen, biased, constants, MicroOp::VecAnd, vectorBits);
+            return emitVecBinary(codeGen, low, bias, MicroOp::VecSub64, vectorBits);
+        }
+
+        // Work on unsigned magnitudes so Min is representable. Applying the
+        // sign with wrapping operations also handles Min / -1.
+        const MicroReg flipped   = emitVecBinary(codeGen, dividend, sign, MicroOp::VecXor, vectorBits);
+        const MicroReg magnitude = emitVecBinary(codeGen, flipped, sign, MicroOp::VecSub64, vectorBits);
+        const MicroReg quotient  = emitVecBinary(codeGen, magnitude, constants, MicroOp::VecShiftRightEach64, vectorBits);
+        MicroReg       resultSign = sign;
+        if (hasNegativeDivisor)
+        {
+            const MicroReg signs = CodeGenVectorHelpers::loadVectorConstant(codeGen, vecType, std::as_bytes(std::span{divisorSigns.data(), laneCount}));
+            resultSign           = emitVecBinary(codeGen, sign, signs, MicroOp::VecXor, vectorBits);
+        }
+
+        const MicroReg signedBits = emitVecBinary(codeGen, quotient, resultSign, MicroOp::VecXor, vectorBits);
+        return emitVecBinary(codeGen, signedBits, resultSign, MicroOp::VecSub64, vectorBits);
     }
 
     template<uint32_t LaneBits, bool Signed>
@@ -993,8 +1050,17 @@ Result CodeGenVectorHelpers::emitPackedIntegerDivision(MicroReg& result, CodeGen
     const uint32_t laneBits = laneType.payloadIntBits();
     if (laneBits == 64)
     {
-        SWC_ASSERT(divisorView.hasConstant() && !divisorView.cst()->isArray());
-        result = emitConstantQwordDivision(codeGen, dividend, divisorView.cst()->getIntLike(), laneType.isIntSigned(), vectorBits, remainder);
+        SWC_ASSERT(divisorView.hasConstant());
+        if (divisorView.cst()->isArray())
+        {
+            result = emitConstantLaneQwordDivision(codeGen, dividend, divisorView.cst()->getArray(), laneType.isIntSigned(), vectorBits, remainder);
+            return Result::Continue;
+        }
+
+        const ApsInt&  divisor  = divisorView.cst()->getIntLike();
+        const bool     negative = laneType.isIntSigned() && !divisor.isUnsigned() && divisor.isNegative();
+        const uint64_t bits     = negative ? static_cast<uint64_t>(divisor.asI64()) : divisor.as64();
+        result = emitConstantQwordDivision(codeGen, dividend, bits, laneType.isIntSigned(), vectorBits, remainder);
         return Result::Continue;
     }
 

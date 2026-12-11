@@ -13,8 +13,43 @@ private const CfbMiniCutoff      = 4096_u64
 private const CfbEndOfChain      = 0xFFFF_FFFE_u32
 private const CfbNoStream        = 0xFFFF_FFFF_u32
 private const CfbFatSector       = 0xFFFF_FFFD_u32
+private const CfbMsiClass        = "000C1084-0000-0000-C000-000000000046"
+private const CfbMsiTablePrefix  = "\u4840"
+private const CfbMsiAlphabet     = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._"
 
 func isCompoundFile(image: *BinaryImage)->bool => image.matches(0, CfbMagic)
+
+// MSI packs pairs of characters from its 64-character alphabet starting at U+3800,
+// single characters at U+4800, and prefixes table names with U+4840.
+private func msiDirectoryAlias(name: string)->{name: String, table: bool}
+{
+    var result: #returntype
+    result.table = Utf8.startsWith(name, CfbMsiTablePrefix)
+    let bytes = cast([..] const u8, name)
+    var at = result.table ? cast(u64, CfbMsiTablePrefix.count) : 0
+    while at < bytes.count
+    {
+        let {c, eat} = Utf8.decodeRune(bytes[at to])
+        let code = cast(u32, c)
+        at += eat
+        if code >= 0x3800 and code < 0x4800
+        {
+            let packed = code - 0x3800
+            result.name.append(CfbMsiAlphabet[packed & 63])
+            result.name.append(CfbMsiAlphabet[packed >> 6])
+        }
+        else if code >= 0x4800 and code < 0x4840
+        {
+            result.name.append(CfbMsiAlphabet[code - 0x4800])
+        }
+        else
+        {
+            result.name.append(c)
+        }
+    }
+
+    return result
+}
 
 private struct CfbDirectory
 {
@@ -176,7 +211,7 @@ private impl CfbDirectory
 
     // Sibling links form a tree within each storage. A directory ID can occur only once
     // across all storages, independently of the ordering or balance of their sibling trees.
-    mtd visit(report: *Report, id: u32, depth: u64) fail
+    mtd visit(report: *Report, id: u32, depth: u64, msiNames: bool) fail
     {
         if id == CfbNoStream
         {
@@ -202,22 +237,39 @@ private impl CfbDirectory
         }
 
         .visited.add(id)
-        try .visit(report, .image.u32At(offset + 68), depth + 1)
+        try .visit(report, .image.u32At(offset + 68), depth + 1, msiNames)
         let name = try .entryName(offset)
         if kind == 1
         {
             report.beginGroup(name, "", texts().cfb_Storage, offset: offset, length: CfbEntrySize)
-            try .visit(report, child, depth + 1)
+            try .visit(report, child, depth + 1, false)
             report.endGroup()
         }
         else
         {
-            let size = .version == 3 ? cast(u64, .image.u32At(offset + 120)) : .image.u64At(offset + 120)
-            let storage = size and size < CfbMiniCutoff ? texts().cfb_MiniStream : texts().cfb_Stream
-            report.numField(offset, CfbEntrySize, name, size, storage)
+            .reportStream(report, offset, name, msiNames)
         }
 
-        try .visit(report, .image.u32At(offset + 72), depth + 1)
+        try .visit(report, .image.u32At(offset + 72), depth + 1, msiNames)
+    }
+
+    mtd const reportStream(report: *Report, offset: u64, name: string, msiNames: bool)
+    {
+        let size = .version == 3 ? cast(u64, .image.u32At(offset + 120)) : .image.u64At(offset + 120)
+        let storage = size and size < CfbMiniCutoff ? texts().cfb_MiniStream : texts().cfb_Stream
+        if msiNames
+        {
+            let decoded = msiDirectoryAlias(name)
+            if not decoded.name.isEmpty() and decoded.name != name
+            {
+                let detail = decoded.table ? Format.toString("% · %", texts().cfb_MsiTable, storage) : String.from(storage)
+                report.numField(offset, CfbEntrySize, decoded.name, size, detail)
+                report.rows[report.rows.count - 1].storedName = name
+                return
+            }
+        }
+
+        report.numField(offset, CfbEntrySize, name, size, storage)
     }
 
     mtd catalog()->Report fail
@@ -233,7 +285,8 @@ private impl CfbDirectory
         report.beginGroup(texts().cfb_Directory, open: true)
         report.beginGroup(name, "", texts().cfb_Storage, offset: root, length: CfbEntrySize, open: true)
         .visited.add(0)
-        try .visit(ref report, .image.u32At(root + 76), 0)
+        let msi = .image.guidTextAt(root + 80) == CfbMsiClass
+        try .visit(ref report, .image.u32At(root + 76), 0, msi)
         report.endGroup()
         report.endGroup()
         report.rows[0].value = Format.toString("%", .visited.count - 1)

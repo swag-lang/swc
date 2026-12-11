@@ -30,8 +30,40 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
         return {}
     }
 
-    let html = catch loadPreviewHtml(fileName) { return {} }
-    return try renderRichDocumentThumbnail("ODT", html, maxSide)
+    let preview = catch loadPreview(fileName) { return {} }
+    var image   = catch renderStyledThumbnail(ref preview, maxSide) orelse {}
+    if image.isValid()
+    {
+        return #move image
+    }
+
+    return try renderRichDocumentThumbnail("ODT", preview.html, maxSide)
+}
+
+// The reader's authored measure and paragraph styles fit a bounded portrait viewport.
+private func renderStyledThumbnail(preview: *const Preview, maxSide: u32)->Image fail
+{
+    if preview.layoutWidth <= 0 or Swag.isCancelled()
+    {
+        return {}
+    }
+
+    let text = HtmlView.extractText(preview.html)
+    if not Latin1.trim(text).count
+    {
+        return {}
+    }
+
+    let viewport = Math.Point{preview.layoutWidth, preview.layoutWidth * 1.25}
+    let side     = cast(s32, Math.min(maxSide, 320))
+    let scale    = cast(f32, side) / viewport.y
+    var image    = try HtmlView.renderFixedImage(preview.html, viewport, {0, 0, viewport.x, viewport.y}, scale)
+    if image.width > side or image.height > side
+    {
+        image.resize(Math.min(image.width, side), Math.min(image.height, side), .Bilinear)
+    }
+
+    return Swag.isCancelled() ? Image{} : #move image
 }
 
 alias Panel = RichDocumentPage!{Document}

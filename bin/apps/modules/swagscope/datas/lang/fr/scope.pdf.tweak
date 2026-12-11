@@ -45,6 +45,12 @@ ui_Producer Producteur PDF
 ui_Created Créé le
 ui_LastSaved Enregistré le
 ui_XmpProperties Métadonnées XMP
+ui_XmpPacketSize Taille du paquet
+ui_XmpPacketBytes % octets
+ui_ExportXmpPacket Exporter le paquet XMP…
+ui_XmpFileType Métadonnées XMP
+ui_ExportXmpSaved Paquet XMP exporté.
+ui_ExportXmpFailed Impossible d’exporter le paquet XMP.
 
 err_NoPage le document PDF ne contient aucune page
 ui_NoTextLayer Les pages sont des images sans couche de texte : leurs mots ne peuvent pas être recherchés

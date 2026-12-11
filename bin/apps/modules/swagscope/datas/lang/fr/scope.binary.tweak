@@ -73,6 +73,7 @@ rep_EntropyHigh   compressé, empaqueté ou chiffré
 rep_EntropyMid    mélange de code et de données
 rep_EntropyLow    structuré ou textuel
 rep_NotListed     % entrées supplémentaires non listées
+rep_StoredName    Nom stocké
 rep_Unknown       Binaire non reconnu
 rep_UnknownDesc   aucun lecteur ne reconnaît ce fichier
 sqlite_Header En-tête de la base
@@ -115,6 +116,7 @@ cfb_Directory Répertoire du fichier composite
 cfb_Storage Entrée de stockage
 cfb_Stream Entrée de flux · octets déclarés
 cfb_MiniStream Entrée de mini-flux · octets déclarés
+cfb_MsiTable Table MSI
 cfb_ShortHeader L’en-tête du fichier composite est incomplet.
 cfb_UnsupportedHeader L’en-tête du fichier composite utilise une disposition non prise en charge.
 cfb_InvalidAllocation L’allocation du répertoire est invalide ou cyclique.
@@ -144,6 +146,33 @@ eml_InspectionLimit L’inspection MIME a atteint sa limite de taille.
 eml_TextClipped Ce rapport affiche le début de la partie texte.
 eml_HtmlOmitted La partie HTML a été omise.
 eml_TypeOmitted La partie % est indiquée sans son contenu.
+project_SavedSchedule Plan de projet enregistré
+project_Tasks Tâches
+project_Task Tâche %
+project_Predecessor Prédécesseur
+project_InspectionLimit L’inspection du projet est limitée à 256 tâches.
+djvu_Document Document DjVu
+djvu_Directory Répertoire du document
+djvu_Page Page %
+djvu_InvalidChunk L’inspection DjVu s’arrête à un bloc invalide.
+djvu_InvalidComponent Le répertoire pointe vers un composant invalide ou répété.
+djvu_InspectionLimit L’inspection DjVu a atteint sa limite de taille.
+djvu_DirectoryOutsideScope L’inspection des pages accepte les fichiers DjVu groupés de version 1.
+dxf_Version Version DXF
+dxf_SavedExtents Limites XY enregistrées
+dxf_InvalidExtents Impossible de lire les limites enregistrées du dessin.
+dxf_Layers Calques
+dxf_Layer Calque
+dxf_Entities Entités
+dxf_Text Texte
+dxf_EntityOmitted Cette entité figure dans le rapport sans aperçu.
+dxf_InvalidEntity Impossible de lire la géométrie de cette entité.
+dxf_SectionsOmitted Les autres sections du dessin ont été omises.
+dxf_Incomplete La lecture du fichier DXF s’arrête avant la fin du dessin.
+dxf_UnsupportedVersion L’aperçu prend en charge les dessins ASCII R12 simples.
+dxf_InspectionLimit L’inspection ou l’aperçu DXF a atteint sa limite de taille.
+dxf_Preview Aperçu du dessin
+dxf_PreviewUnavailable Aucun aperçu du dessin n’a pu être généré.
 xps_Pages Pages du document à mise en page fixe
 xps_PageNumber Page %
 xps_PageUnits unités à raison de 96 par pouce

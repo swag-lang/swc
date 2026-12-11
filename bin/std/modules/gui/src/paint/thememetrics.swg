@@ -19,14 +19,16 @@ struct ThemeMetrics
         motion_EdgeTravel:   f32 = 8        // Travel of a floating surface arriving from the edge it stands against.
         motion_AnchorTravel: f32 = 4        // Travel of a floating surface leaving the anchor it belongs to.
 
-        toast_Height:        f32 = 42      // Height of the pill of a toast.
-        toast_Corner:        f32 = 10      // Corner of the pill of a toast.
-        toast_Padding:       f32 = 18      // Air at each end of the pill.
-        toast_DotSize:       f32 = 7       // Side of the dot a toast leads with.
-        toast_Gap:           f32 = 12      // Air between the dot and the sentence.
+        toast_Height:        f32 = 48      // Height of a single-line toast.
+        toast_Corner:        f32 = 10      // Corner of the toast card.
+        toast_Padding:       f32 = 18      // Air at each end of the card.
+        toast_MessageSize:   u32 = 14      // Size of the single-line confirmation text.
+        toast_DotSize:       f32 = 7       // Half the size of the leading status glyph.
+        toast_Gap:           f32 = 12      // Air between the status badge and the sentence.
         toast_DetailGap:     f32 = 8       // Air between the sentence and the name or path after it.
-        toast_ActionGap:     f32 = 20      // Air before the action at the end of the pill.
-        toast_Bottom:        f32 = 72      // Height of the foot of the parent the pill stands above, the hint line's.
+        toast_ActionGap:     f32 = 20      // Air before the action at the end of the toast.
+        toast_ActionPadding: f32 = 8       // Horizontal padding inside the toast's action.
+        toast_Bottom:        f32 = 72      // Space above the bottom edge of the toast's placement bounds.
         toast_Seconds:       f32 = 3       // How long a toast stays when the pointer leaves it alone.
         toast_ActionSeconds: f32 = 4.5     // How long a toast that carries an action stays, so the action can be reached.
 

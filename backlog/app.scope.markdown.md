@@ -65,4 +65,4 @@ Application integration for rendered and source Markdown. Engine work lives in
 - Done when: anchors and footnotes return to their source reference, a local document link can
   return to the current reading anchor, and each search mode reveals the matching occurrence or
   explains that it has no rendered geometry.
-- Related: app.scope.markdown.001, app.scope.markdown.002, app.scope.markdown.003, app.scope.viewers.016
+- Related: app.scope.markdown.001, app.scope.markdown.002, app.scope.markdown.003

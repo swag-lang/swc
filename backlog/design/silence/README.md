@@ -477,13 +477,14 @@ the Arc selection ground with an Arc glyph.
 
 ### Toast
 
-![Toasts](imgs/gui.toast.png) ![Toasts on Papier](imgs/gui.toast.paper.png)
+![Failure toast in Encre](imgs/gui.toast.png) ![Confirmation toast in Papier](imgs/gui.toast.paper.png)
 
 A short confirmation of something the hand just did — copied, saved, removed, mounted — or a
-failure that does not need a question. One pill, centred above the bottom edge: surface, corner
-10, floating shadow, 42 high, 18 of side padding. An optional 7 px dot in its tone (Arc for done,
-critical for a failure), the sentence in body ink, a name or a path in faint mono, and at most
-one action in Arc link ink at its end ("Undo", "Show", "Details").
+failure that does not need a question. One card stands centred above the bottom edge of its
+parent or the part of it the application sets aside for its work. The single-line card is 48 high with
+corner 10, 18 of side padding, a floating shadow and a strong hairline. A status badge carries
+an Arc check mark or a critical glyph. The sentence is bold, the name or path uses secondary
+ink, and an optional action sits on a raised ground with Arc link ink ("Undo", "Show", "Details").
 
 It arrives with the floating arrival, 8 px upward; it stays 3 s, 4.5 s when it carries an
 action, and as long as the pointer is over it; then it leaves with the floating departure. It

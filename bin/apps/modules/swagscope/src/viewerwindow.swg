@@ -1490,9 +1490,10 @@ impl ViewerWindow
         let top           = (comparison ? area.bottom() : strip) + inset * 0.5
         let rowY          = compact ? height + SearchGroupSpacing : 0
         let contentHeight = height + rowY
-        let resultGap     = .searchResults.isLocallyVisible() ? metrics.panel_GutterSize : 0
+        let inlineResults = .searchResults.isLocallyVisible() and not .searchResults.projected
+        let resultGap     = inlineResults ? metrics.panel_GutterSize : 0
         let available     = Math.max(0, area.bottom() - top - contentHeight - 2 * inset)
-        let resultHeight  = .searchResults.heightFor(available)
+        let resultHeight  = inlineResults ? .searchResults.heightFor(available) : 0
         let totalHeight   = contentHeight + resultGap + resultHeight + pad.y + pad.w
         let resized       = .searchBar.position.height != totalHeight
         let sheetInset    = Math.max(sheetBase, sheetBelowSearch and .searchBar.isLocallyVisible() ? totalHeight + inset : 0)
@@ -1504,9 +1505,13 @@ impl ViewerWindow
 
         .searchBar.setPosition({area.right() - inset - width, top, width, totalHeight}, computeLayout: false)
         .searchGroup.setPosition({pad.x, pad.y, innerWidth, contentHeight}, computeLayout: false)
-        if .searchResults.isLocallyVisible()
+        if inlineResults
         {
             .searchResults.arrange({pad.x, pad.y + contentHeight + resultGap, innerWidth, resultHeight})
+        }
+        else if .searchResults.projected
+        {
+            .searchResults.arrangeProjection(.searchBar.surfaceRect().bottom())
         }
 
         var right = compact ? innerWidth : innerWidth - height - SearchGroupSpacing

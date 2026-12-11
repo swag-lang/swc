@@ -9,14 +9,20 @@ Reading and inspecting OpenDocument spreadsheets.
   Repeated ranges stay sparse, and inherited rows, columns and merges survive. The shared grid
   uses saved per-sheet cursors and unsplit origins within its scroll bounds. On Bahrain's
   FY1999–2000 budget, General Expenditure now opens with D248 active and row 1 still at the top,
-  as in Calc. The FY2013–2014 summary restores B3; C13:D13 and C16:D16 still show `#####` in
-  Scope while Calc displays their saved amounts. In FY1997–1998 Revenue, Calc starts at row 21
-  with D33 in the blank tail after the last populated row.
-  [FY1999–2000 budget](https://github.com/bahrainwatch/bahrain-budgets/blob/5ed3fd811b7c81b36ed5d1386e3a5c2bbb6989ac/1999-2000/state-budget-FY1999-2000.ods) · [FY2013–2014 budget](https://github.com/bahrainwatch/bahrain-budgets/blob/5ed3fd811b7c81b36ed5d1386e3a5c2bbb6989ac/2013-2014/state-budget-FY2013-2014.ods) · [FY1997–1998 budget](https://github.com/bahrainwatch/bahrain-budgets/blob/5ed3fd811b7c81b36ed5d1386e3a5c2bbb6989ac/1997-1998/state-budget-FY1997-1998.ods).
+  as in Calc. In FY1997–1998 Revenue, Calc starts at row 21 with D33 in the blank tail after the
+  last populated row. Resolving inherited Liberation Sans makes the FY2013–2014 and FY2015–2016
+  summary subtotals fit at their saved widths. The FY2015–2016 deficit cells C28:D28 still show
+  `#####` in Scope while Calc displays the parenthesized amounts. Calc reports 10 pt for C28,
+  whose inherited style has no explicit Western font size.
+  [FY1999–2000 budget](https://github.com/bahrainwatch/bahrain-budgets/blob/5ed3fd811b7c81b36ed5d1386e3a5c2bbb6989ac/1999-2000/state-budget-FY1999-2000.ods) ·
+  [FY1997–1998 budget](https://github.com/bahrainwatch/bahrain-budgets/blob/5ed3fd811b7c81b36ed5d1386e3a5c2bbb6989ac/1997-1998/state-budget-FY1997-1998.ods) ·
+  [FY2013–2014 budget](https://github.com/bahrainwatch/bahrain-budgets/blob/5ed3fd811b7c81b36ed5d1386e3a5c2bbb6989ac/2013-2014/state-budget-FY2013-2014.ods) ·
+  [FY2015–2016 budget](https://github.com/bahrainwatch/bahrain-budgets/blob/5ed3fd811b7c81b36ed5d1386e3a5c2bbb6989ac/2015-2016/state-budget-FY2015-2016.ods).
   [LibreOffice Calc Guide](https://books.libreoffice.org/en/CG75/CG75-CalcGuide.pdf).
-- Next: compare the saved number widths in the FY2013–2014 summary and isolate locale-dependent
-  formats, condition-dependent styles and missing cached labels. Extend the shared workbook view
-  to saved blank-tail positions, freeze/split and zoom settings.
+- Next: resolve font sizes for cells without an explicit size, starting with the FY2015–2016
+  deficit cells, and isolate locale-dependent formats, condition-dependent styles and missing
+  cached labels. Extend the shared workbook view to saved blank-tail positions, freeze/split and
+  zoom settings.
 - Done when: supported number formats and viewport settings agree with the producer, raw
   stored values and logical addresses stay reachable, and unhandled styles are named.
 - Related: app.scope.xlsx.001, app.scope.viewers.009

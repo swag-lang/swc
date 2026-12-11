@@ -596,3 +596,94 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     let view = assume cast(*Film.Panel, window.currentView)
     Swag.require(view.frameIndex == 0 and view.playbackRate == 1 and not window.readingState.restoring)
 }
+
+// Writes an 8-bit mono WAV whose long sample timeline exceeds one-sample precision in seconds.
+func writeResumeWave(fileName: string, sampleFrames: u32)
+{
+    const Rate = 44_100_u32
+    var bytes: Array!{u8}
+    var header = ByteStream.openWrite(ref bytes)
+    header.writeBytes(cast([..] const u8, "RIFF"))
+    header.writeLittleEndian(36 + sampleFrames)
+    header.writeBytes(cast([..] const u8, "WAVEfmt "))
+    header.writeLittleEndian(16_u32)
+    header.writeLittleEndian(1_u16)
+    header.writeLittleEndian(1_u16)
+    header.writeLittleEndian(Rate)
+    header.writeLittleEndian(Rate)
+    header.writeLittleEndian(1_u16)
+    header.writeLittleEndian(8_u16)
+    header.writeBytes(cast([..] const u8, "data"))
+    header.writeLittleEndian(sampleFrames)
+    var stream = expect File.openWrite(fileName)
+    Swag.require(expect stream.write(bytes.toSlice()) == bytes.count)
+    expect stream.resize(bytes.count + sampleFrames)
+}
+
+#[Swag.TestTag("stress")]
+#test
+{
+    Swag.require(Sound.acquireEngine(.NoSound))
+    defer Sound.releaseEngine()
+
+    const SampleFrames = 14_000_000_u32
+    const FirstFrame   = 11_289_601_u64
+    let fileName    = Testing.tempFilePath("scope-resume-sample-", ".wav")
+    let replacement = Testing.tempFilePath("scope-resume-sample-replacement-", ".wav")
+    defer discard catch File.delete(fileName)
+    defer discard catch File.delete(replacement)
+    writeResumeWave(fileName, SampleFrames)
+    writeResumeWave(replacement, SampleFrames)
+    let original = expect File.version(fileName)
+
+    var saved: String
+    var savedFrame: u64
+    scope
+    {
+        var host: Testing.HeadlessHost
+        host.setup(940, 660)
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+        window.openFile(fileName)
+        completeQueuedViewerFile(ref host, window)
+        let view = expect cast(*Sound.Panel, window.currentView)
+        Swag.require(view.goToSampleFrame(FirstFrame, remember: false))
+        let seconds = view.playbackPosition()
+        let rate    = cast(f32, view.sound.sampleRateHz())
+        let rounded = cast(u64, Math.round(seconds * rate))
+        savedFrame  = rounded == FirstFrame ? FirstFrame + 1 : FirstFrame
+        Swag.require(view.goToSampleFrame(savedFrame, remember: false))
+        let voice = unwrap view.voice
+        Swag.require(view.playbackPosition() == seconds and voice.playbackSampleFrame() == savedFrame)
+
+        window.captureResume()
+        let point = unwrap window.resumePoint(fileName)
+        Swag.require(point.reading.soundSampleFrame == savedFrame and not point.reading.fileIdentity.isEmpty())
+        saved = saveViewerState(window)
+    }
+
+    scope
+    {
+        var host: Testing.HeadlessHost
+        host.setup(720, 580)
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+        loadViewerState(window, saved.toSlice())
+        window.resumeFile(fileName)
+        completeQueuedViewerFile(ref host, window)
+        let view  = expect cast(*Sound.Panel, window.currentView)
+        let voice = unwrap view.voice
+        Swag.require(voice.playbackSampleFrame() == savedFrame and view.backHistory.isEmpty())
+    }
+
+    expect File.move(fileName, replacement)
+    let current = expect File.version(fileName)
+    Swag.require(current.size() == original.size() and not current.sameFile(original))
+
+    var host: Testing.HeadlessHost
+    host.setup(720, 580)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    loadViewerState(window, saved.toSlice())
+    window.resumeFile(fileName)
+    completeQueuedViewerFile(ref host, window)
+    let view = expect cast(*Sound.Panel, window.currentView)
+    Swag.require(view.playbackPosition() == 0 and not view.playing and not window.readingState.restoring)
+}

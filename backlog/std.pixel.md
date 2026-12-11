@@ -212,11 +212,13 @@ ships; history lives in Git, not here.
 ### std.pixel.018 — The effect baseline stops before masks and spatial filters
 
 - Evidence: Direct2D's standard effect set includes alpha mask, convolution, morphology,
-  displacement, transfer curves, and lighting. Pixel has eager `applyKernel`, but the planned graph
-  covers only blur, transform, color matrix, blend, and merge; SVG also cannot model `in`, `in2`,
-  named `result` values, `filterUnits`, or `primitiveUnits`.
-- Evidence: `Svg.Drawing.paintFilteredShape` allocates its layer at the scaled view-box size
-  for each filtered shape that meets the clip.
+  displacement, transfer curves, and lighting. Pixel has eager `applyKernel`. The SVG reader
+  evaluates a private sRGB graph with user-space bounds, named inputs and results, flood,
+  color matrix, offset, Gaussian blur, normal blend, and selected composite operators.
+  [Microsoft Fluent Emoji rainbow](https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Rainbow/Color/rainbow_color.svg)
+- Evidence: the graph path bounds its source raster around the visible filter region and its
+  sampling halo. The legacy shape filter path still allocates at the scaled view-box size.
+  Object-bounding-box units, linear-light graphs and additional primitives remain open.
 - Next: after std.pixel.012 lands, rank the missing node families against SVG filters, capture
   effects, and image-editor consumers; commit only the smallest coherent v1 set and map SVG filter
   references onto the same DAG. Propagate the viewport back through filter offsets and blur to

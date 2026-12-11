@@ -187,8 +187,8 @@ private struct SvgGradientBrush
 // standard themes: basic shapes and paths, groups, definitions, uses, symbols and their
 // viewports, clipping paths, start/mid/end markers, linear and radial gradients
 // with their inheritance chains and affine radial coordinates, repeating patterns, text runs with
-// letter and word spacing, bounded raster images, a Gaussian blur followed by offsets or a standalone drop
-// shadow, CSS Color 3 solid paints, opacity, path-length-calibrated stroke dashes, the
+// letter and word spacing, bounded raster images, simple blur and shadow filters,
+// and bounded sRGB filter graphs, CSS Color 3 solid paints, opacity, path-length-calibrated stroke dashes, the
 // complete affine `transform` list, and simple element/class/id style rules.
 //
 // Masks, focal radii with an offset center, arbitrary font fallback and the remaining SVG filter
@@ -225,7 +225,9 @@ struct Drawing
     contours:        Array!{Array!{LinePathList}}     // Geometry constructed during parsing, in fixed-capacity chunks.
     contourCount:    u64
     patterns:        HashTable!{u64, Pattern}       // Resolved repeating paint servers by their interned identifier.
-    filters:         HashTable!{u64, SvgFilter}     // Resolved filter primitive chains by their interned identifier.
+    filters:         HashTable!{u64, SvgFilter}     // Resolved filters by their interned identifier.
+    filterScopes:    Array!{SvgFilterScope}         // Authored element ranges in closing order.
+    filterStarts:    Array!{u64}                    // First graph scope at each item, plus one.
     preferScanFills: bool
     scanInk:         u32 = Swag.U32.Max
 }
@@ -436,27 +438,6 @@ internal struct Pattern
     userSpace:           bool
 }
 
-private enum FilterPrimitiveKind
-{
-    GaussianBlur
-    Offset
-    DropShadow
-}
-
-private struct FilterPrimitive
-{
-    kind:   FilterPrimitiveKind
-    x, y:   f32
-    radius: f32
-    color:  Color = Color.fromArgb(Argb.Black)
-}
-
-#[Swag.Opaque]
-internal struct SvgFilter
-{
-    primitives: Array!{FilterPrimitive}
-}
-
 // Attribute state inherited through `svg` and `g` elements.
 // References borrow the SVG source. Shapes copy the references they keep after parsing.
 private struct GroupState
@@ -512,6 +493,7 @@ private struct GroupState
     forceBold:     bool
     forceItalic:   bool
     filterId:      string = ""
+    ownsFilter:    bool
 }
 
 private impl GroupState
@@ -664,6 +646,20 @@ private enum AttributeKind
     StopOpacity
     FloodColor
     FloodOpacity
+    FilterUnits
+    PrimitiveUnits
+    FilterColorSpace
+    FilterIn
+    FilterIn2
+    FilterResult
+    FilterMode
+    FilterType
+    FilterValues
+    FilterOperator
+    FilterK1
+    FilterK2
+    FilterK3
+    FilterK4
     MarkerWidth
     MarkerHeight
     RefX
@@ -767,6 +763,20 @@ private func attributeKind(name: string)->AttributeKind
     case "stop-opacity":        return .StopOpacity
     case "flood-color":         return .FloodColor
     case "flood-opacity":       return .FloodOpacity
+    case "filterUnits":         return .FilterUnits
+    case "primitiveUnits":      return .PrimitiveUnits
+    case "color-interpolation-filters": return .FilterColorSpace
+    case "in":                  return .FilterIn
+    case "in2":                 return .FilterIn2
+    case "result":              return .FilterResult
+    case "mode":                return .FilterMode
+    case "type":                return .FilterType
+    case "values":              return .FilterValues
+    case "operator":            return .FilterOperator
+    case "k1":                  return .FilterK1
+    case "k2":                  return .FilterK2
+    case "k3":                  return .FilterK3
+    case "k4":                  return .FilterK4
     case "markerWidth":         return .MarkerWidth
     case "markerHeight":        return .MarkerHeight
     case "refX":                return .RefX
@@ -1722,7 +1732,8 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
         state.opacity = Math.saturate(parseLength(value).value)
 
     case "filter":
-        state.filterId = parsePaintId(value)
+        state.filterId   = parsePaintId(value)
+        state.ownsFilter = true
 
     case "clip-path":
         state.clipPathId = parsePaintId(value)
@@ -3984,7 +3995,7 @@ private impl Parser
         return result
     }
 
-    mtd geoNumber(geo: *AttributeMap, kind: AttributeKind, defaultValue = 0.0_f32)->f32
+    mtd geoNumber(geo: *const AttributeMap, kind: AttributeKind, defaultValue = 0.0_f32)->f32
     {
         let here = geo.tryFind(kind)
         if not here
@@ -4843,6 +4854,10 @@ private impl Parser
     mtd parseFilter(geo: *AttributeMap, selfClosed: bool) fail
     {
         var filter: SvgFilter
+        var names: HashTable!{u64, s32}
+        var supported = true
+        filter.region = {.geoNumber(geo, .X), .geoNumber(geo, .Y),
+                         .geoNumber(geo, .Width), .geoNumber(geo, .Height)}
         if not selfClosed
         {
             let len = (.text).count
@@ -4887,43 +4902,30 @@ private impl Parser
                 let {selfClosed: childClosed} = .scanAttributes(ref state, ref attrs)
 
                 var primitive: FilterPrimitive
-                var keep = true
-                switch name
+                let input  = attrs.tryFind(.FilterIn)
+                let input2 = attrs.tryFind(.FilterIn2)
+                let result = attrs.tryFind(.FilterResult)
+                filter.graph = filter.graph or input != null or input2 != null or result != null
+                let previous = cast(s32, filter.primitives.count) - 1
+                primitive.first  = .filterInput(ref names, input, previous)
+                primitive.second = .filterInput(ref names, input2, InvalidFilterInput)
+                if not .readFilterPrimitive(ref primitive, name, ref attrs, ref filter.graph)
                 {
-                case "feGaussianBlur":
-                    primitive.kind   = .GaussianBlur
-                    primitive.radius = Math.max(.geoNumber(ref attrs, .StdDeviation), 0)
-
-                case "feOffset":
-                    primitive.kind = .Offset
-                    primitive.x    = .geoNumber(ref attrs, .Dx)
-                    primitive.y    = .geoNumber(ref attrs, .Dy)
-
-                case "feDropShadow":
-                    primitive.kind   = .DropShadow
-                    primitive.x      = .geoNumber(ref attrs, .Dx)
-                    primitive.y      = .geoNumber(ref attrs, .Dy)
-                    primitive.radius = Math.max(.geoNumber(ref attrs, .StdDeviation), 0)
-                    let flood = attrs.tryFind(.FloodColor)
-                    if flood
-                    {
-                        primitive.color = parseColor(flood.value).color
-                    }
-
-                    let opacity = attrs.tryFind(.FloodOpacity)
-                    if opacity
-                    {
-                        primitive.color = primitive.color.withAlphaF32(Math.saturate(parseLength(opacity.value).value))
-                    }
-
-                default:
-                    keep = false
+                    supported = false
                 }
 
-                if keep
+                if primitive.first == InvalidFilterInput or
+                   ((primitive.kind == .Blend or primitive.kind == .Composite) and primitive.second == InvalidFilterInput)
                 {
-                    filter.primitives.add(primitive)
+                    supported = false
                 }
+
+                if result and result.value.count
+                {
+                    names.add(.internReference(result.value), cast(s32, filter.primitives.count))
+                }
+
+                filter.primitives.add(primitive)
 
                 if not childClosed
                 {
@@ -4933,11 +4935,187 @@ private impl Parser
             }
         }
 
+        if filter.graph
+        {
+            let units      = geo.tryFind(.FilterUnits)
+            let primitives = geo.tryFind(.PrimitiveUnits)
+            let colorSpace = geo.tryFind(.FilterColorSpace)
+            supported = supported and units and units.value == "userSpaceOnUse" and
+                        (not primitives or primitives.value == "userSpaceOnUse") and
+                        colorSpace and colorSpace.value == "sRGB" and .validFilterRegion(geo)
+            if supported
+            {
+                for ref primitive in filter.primitives
+                {
+                    if primitive.kind == .DropShadow
+                    {
+                        supported = false
+                        break
+                    }
+                }
+            }
+        }
+
+        if not supported
+        {
+            filter.primitives.clear()
+        }
+        else if filter.graph
+        {
+            filter.finishGraph()
+        }
+
         let id = geo.tryFind(.Id)
         if id
         {
             .filters.add(.internReference(id.value), #move filter)
         }
+    }
+
+    mtd const validFilterRegion(geo: *const AttributeMap)->bool
+    {
+        for kind in [AttributeKind.X, .Y, .Width, .Height]
+        {
+            let attribute = geo.tryFind(kind)
+            if not attribute
+            {
+                return false
+            }
+
+            var pos: u64
+            let value = scanNumber(attribute.value, ref pos)
+            if not pos or skipNumberSeparators(attribute.value, pos) != attribute.value.count or
+               not Math.isFinite(value) or ((kind == .Width or kind == .Height) and value <= 0)
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    mtd filterInput(names: *HashTable!{u64, s32}, attribute: maybe *const AttributeValue, fallback: s32)->s32
+    {
+        if not attribute
+        {
+            return fallback
+        }
+
+        switch attribute.value
+        {
+        case "SourceGraphic": return SourceGraphicFilterInput
+        case "SourceAlpha":   return SourceAlphaFilterInput
+        default:
+            let named = names.tryFind(.internReference(attribute.value))
+            return named ? named.value : InvalidFilterInput
+        }
+    }
+
+    mtd readFilterPrimitive(primitive: *FilterPrimitive, name: string, attrs: *const AttributeMap, graph: *bool)->bool
+    {
+        switch name
+        {
+        case "feGaussianBlur":
+            primitive.kind = .GaussianBlur
+            let deviation = attrs.tryFind(.StdDeviation)
+            if deviation
+            {
+                var pos: u64
+                primitive.radius = Math.max(scanNumber(deviation.value, ref pos), 0)
+                let end = skipNumberSeparators(deviation.value, pos)
+                primitive.radiusY = end < deviation.value.count ? Math.max(scanNumber(deviation.value, ref pos), 0) : primitive.radius
+            }
+
+        case "feOffset":
+            primitive.kind = .Offset
+            primitive.x    = .geoNumber(attrs, .Dx)
+            primitive.y    = .geoNumber(attrs, .Dy)
+
+        case "feDropShadow":
+            primitive.kind   = .DropShadow
+            primitive.x      = .geoNumber(attrs, .Dx)
+            primitive.y      = .geoNumber(attrs, .Dy)
+            primitive.radius = Math.max(.geoNumber(attrs, .StdDeviation), 0)
+            primitive.color  = .filterFloodColor(attrs)
+
+        case "feFlood":
+            deref graph     = true
+            primitive.kind  = .Flood
+            primitive.color = .filterFloodColor(attrs)
+
+        case "feBlend":
+            deref graph    = true
+            primitive.kind = .Blend
+            let mode = attrs.tryFind(.FilterMode)
+            return not mode or mode.value == "normal"
+
+        case "feColorMatrix":
+            deref graph    = true
+            primitive.kind = .ColorMatrix
+            let kind   = attrs.tryFind(.FilterType)
+            let values = attrs.tryFind(.FilterValues)
+            if (kind and kind.value != "matrix") or not values
+            {
+                return false
+            }
+
+            var pos: u64
+            for ref value in primitive.matrix
+            {
+                let start = skipNumberSeparators(values.value, pos)
+                pos = start
+                deref value = readNumber(values.value, ref pos)
+                if pos == start or not Math.isFinite(deref value)
+                {
+                    return false
+                }
+            }
+
+            return skipNumberSeparators(values.value, pos) == values.value.count
+
+        case "feComposite":
+            deref graph    = true
+            primitive.kind = .Composite
+            let op = attrs.tryFind(.FilterOperator)
+            if not op or op.value == "over"
+            {
+                primitive.composite = .Over
+            }
+            else if op.value == "out"
+            {
+                primitive.composite = .Out
+            }
+            else if op.value == "arithmetic"
+            {
+                primitive.composite = .Arithmetic
+                let k = Vector4{.geoNumber(attrs, .FilterK1), .geoNumber(attrs, .FilterK2),
+                                .geoNumber(attrs, .FilterK3), .geoNumber(attrs, .FilterK4)}
+                if not Math.isFinite(k.x) or not Math.isFinite(k.y) or not Math.isFinite(k.z) or not Math.isFinite(k.w)
+                {
+                    return false
+                }
+
+                primitive.coefficients = k
+            }
+            else
+            {
+                return false
+            }
+
+        default:
+            return false
+        }
+
+        return Math.isFinite(primitive.x) and Math.isFinite(primitive.y) and
+               Math.isFinite(primitive.radius) and Math.isFinite(primitive.radiusY)
+    }
+
+    mtd const filterFloodColor(attrs: *const AttributeMap)->Color
+    {
+        let value   = attrs.tryFind(.FloodColor)
+        let color   = value ? parseColor(value.value).color : Color.fromArgb(Argb.Black)
+        let opacity = attrs.tryFind(.FloodOpacity)
+        return opacity ? color.withAlphaF32(Math.saturate(parseLength(opacity.value).value)) : color
     }
 
     // Parses the elements between the current position and the parent's close tag.
@@ -5001,6 +5179,7 @@ private impl Parser
             // The property is not inherited. Ancestor clips are applied to the completed
             // subtree below, after any clip that a descendant declares for itself.
             state.clipPathId = ""
+            state.ownsFilter = false
             state.opacity    = 1
             let {selfClosed} = .scanAttributes(ref state, ref geo)
             .applyStyles(name, ref geo, ref state)
@@ -5467,6 +5646,12 @@ private impl Parser
         }
 
         .applyClipPath(state, firstItem)
+        if state.ownsFilter and not state.inDefs and state.filterId.count and .drawing.items.count > firstItem
+        {
+            .drawing.filterScopes.add({first: firstItem, end: .drawing.items.count,
+                                       filterId: .internReference(state.filterId), transform: state.transform})
+        }
+
         if groupIndex != NoDrawingGroup
         {
             let group = ref .drawing.groupRanges[groupIndex]
@@ -6653,7 +6838,9 @@ impl Drawing
     // is turned by. A positive absolute `textLength` uses either `lengthAdjust` mode
     // when the element's text forms one run. Raster images honor `preserveAspectRatio`, with centered `meet`
     // as the default. Patterns repeat vector shape tiles in user or object-bounding-box units. Filters support either a
-    // Gaussian blur followed by offsets, or a standalone `feDropShadow`.
+    // simple blur and offset or shadow, plus sRGB graphs with user-space bounds and
+    // named inputs, flood, matrix, blur, offset, normal blend and selected composite operators.
+    // Unsupported graphs leave the source visible.
     //
     // A `clip-path` is instantiated in the space of the element that names it, a `use`
     // fits a referenced `symbol`'s view box into the size it asks for, and markers are
@@ -6691,6 +6878,7 @@ impl Drawing
         parser.resolvePaints()
         result.patterns = #move parser.patterns
         result.filters  = #move parser.filters
+        result.indexFilterScopes()
 
         if result.width <= 0 or result.height <= 0
         {
@@ -7468,6 +7656,9 @@ impl Drawing
                 shadow.offsetX = primitive.x * scale
                 shadow.offsetY = primitive.y * scale
                 shadow.color   = primitive.color
+
+            default:
+                unreachable
             }
         }
 
@@ -7479,7 +7670,7 @@ impl Drawing
         painter.setTransform(drawingTransform)
     }
 
-    internal mtd const paintImpl(painter: *Painter, x, y: f32, scale: f32, cancellable = false)
+    internal mtd const paintImpl(painter: *Painter, x, y: f32, scale: f32, cancellable = false, filterScope: u64 = 0)
     {
         #[Swag.Inline]
         func transformAxisAlignedBounds(transform: Transform2, rect: Rectangle)->Rectangle
@@ -7538,7 +7729,10 @@ impl Drawing
         let visible = painter.clippingRect()
 
         let axisAligned  = tr.m12 == 0 and tr.m21 == 0
-        let useBlocks    = .paintBlocks.count and painter.hasClippingRect()
+        let useBlocks    = .filterStarts.isEmpty() and .paintBlocks.count and painter.hasClippingRect()
+        let sourceFirst  = filterScope ? .filterScopes[filterScope - 1].first : 0_u64
+        let sourceEnd    = filterScope ? .filterScopes[filterScope - 1].end : .items.count
+        var skipUntil    = sourceFirst
         var candidates:    Array!{u32}
         let useBins      = useBlocks and .collectPaintCandidates(tr, visible, axisAligned, ref candidates)
         let useRuns      = useBlocks and not useBins
@@ -7562,8 +7756,8 @@ impl Drawing
 
         for blockIndex in (useRuns ? .paintBlocks.count : 1_u64)
         {
-            var first = 0_u64
-            var end   = useBins ? candidates.count : .items.count
+            var first = sourceFirst
+            var end   = useBins ? candidates.count : sourceEnd
             if useRuns
             {
                 if .paintBlocks[blockIndex].misses(tr, visible, axisAligned)
@@ -7583,7 +7777,31 @@ impl Drawing
                 }
 
                 let itemIndex = useBins ? cast(u64, candidates[i]) : i
-                let item      = ref .items[itemIndex]
+                if not .filterStarts.isEmpty()
+                {
+                    if itemIndex < skipUntil
+                    {
+                        continue
+                    }
+
+                    let graphScope = .filterScopeAt(itemIndex, filterScope)
+                    if graphScope
+                    {
+                        if activeClip
+                        {
+                            .setPaintClip(painter, 0)
+                            activeClip = 0
+                        }
+
+                        if .paintSvgFilterScope(painter, graphScope, tr, visible, cancellable)
+                        {
+                            skipUntil = .filterScopes[graphScope - 1].end
+                            continue
+                        }
+                    }
+                }
+
+                let item = ref .items[itemIndex]
                 if item.hasBounds
                 {
                     if missesPaintViewport(item.bounds, tr, visible, useBlocks and axisAligned)
@@ -7620,7 +7838,7 @@ impl Drawing
                 case .Shape:
                     let shape  = ref .shapes[item.index]
                     let filter = .filters.tryFind(shape.filterId)
-                    if filter and filter.value.primitives.count
+                    if filter and not filter.value.graph and filter.value.primitives.count
                     {
                         .paintFilteredShape(painter, shape, ref filter.value, x, y, scale, outerTransform, tr)
                         continue
@@ -7775,7 +7993,7 @@ impl Drawing
             return {}
         }
 
-        if .scanInk != Swag.U32.Max
+        if .filterStarts.isEmpty() and .scanInk != Swag.U32.Max
         {
             // A scanline uses rows of scratch, independent of the width of the whole view box.
             // Scan the requested region together so a contour is collected only once.
@@ -7787,6 +8005,16 @@ impl Drawing
         renderer.init()
         defer renderer.end()
         return .rasterizeTransformed(renderer, width, height, 1, RasterSampleTileSide, ref cpu, transform, viewport: true)
+    }
+
+    internal mtd const rasterizeSvgFilterSource(width, height: s32, transform: Transform2, rangeIndex: u64)->Image
+    {
+        var cpu: RenderCpu
+        let renderer: IRenderer = ref cpu
+        renderer.init()
+        defer renderer.end()
+        return .rasterizeTransformed(renderer, width, height, 1, RasterSampleTileSide, ref cpu,
+                                     transform, viewport: true, filterScope: rangeIndex)
     }
 
     private mtd const rasterViewBoxTransform(width, height: f32)->Transform2
@@ -7813,9 +8041,10 @@ impl Drawing
         return .rasterizeTransformed(renderer, width, height, ss, sampleTileSide, cpu, transform)
     }
 
-    private mtd const rasterizeTransformed(renderer: IRenderer, width, height, ss, sampleTileSide: s32, cpu: maybe *RenderCpu, transform: Transform2, viewport = false)->Image
+    private mtd const rasterizeTransformed(renderer: IRenderer, width, height, ss, sampleTileSide: s32, cpu: maybe *RenderCpu, transform: Transform2, viewport = false, filterScope: u64 = 0)->Image
     {
         if cpu and
+           .filterStarts.isEmpty() and
            .scanInk != Swag.U32.Max and
            (ss == 1 or
             (width <= sampleTileSide / ss and height <= sampleTileSide / ss))
@@ -7933,14 +8162,14 @@ impl Drawing
                     let y = transform.ty - cast(f32, tileY * ss)
                     if transform.m11 == transform.m22
                     {
-                        .paintImpl(ref painter, x, y, transform.m11, cancellable: viewport)
+                        .paintImpl(ref painter, x, y, transform.m11, cancellable: viewport, filterScope: filterScope)
                     }
                     else
                     {
                         // `paintImpl` uses one scale for its vector and filter layers. Apply
                         // the remaining vertical scale and tile offset when composing them.
                         painter.setTransform(Transform2{1, 0, 0, transform.m22 / transform.m11, x, y})
-                        .paintImpl(ref painter, 0, 0, transform.m11, cancellable: viewport)
+                        .paintImpl(ref painter, 0, 0, transform.m11, cancellable: viewport, filterScope: filterScope)
                         painter.setTransform(Transform2.Identity)
                     }
 

@@ -27,7 +27,8 @@ struct HtmlPainter
     pageBottom:             f32
 
     // The link under the pointer and the theme colour it takes when painted.
-    hoverLink = HtmlNoNode
+    hoverLink   = HtmlNoNode
+    focusedLink = HtmlNoNode
     hotLink: Color
 
     // The box whose background the canvas already carries, which it therefore does not paint.
@@ -252,8 +253,8 @@ impl HtmlPainter
         discard .images.paintImage(.painter, source, fitted, .layout.deviceScale, HtmlPainter.withAlpha(style.background, alpha))
     }
 
-    // Draws a single local CSS background image, centered and contained in its box.
-    private mtd paintBackgroundImage(rect: Math.Rectangle, style: *const HtmlComputedStyle, alpha: f32)
+    // Draws one local CSS background image. Explicit raster repetition uses the intrinsic size.
+    private mtd paintBackgroundImage(rect: Math.Rectangle, style: *const HtmlComputedStyle, alpha: f32, canvas = false)
     {
         if style.backgroundImage == HtmlNoNode or not .images or not .renderer
         {
@@ -267,13 +268,73 @@ impl HtmlPainter
             return
         }
 
+        let tint = HtmlPainter.withAlpha(Color.fromArgb(Argb.White), alpha)
+        if style.backgroundRepeat != .None and not entry.isVector
+        {
+            let origin = canvas ? Math.Point{.offsetX, -.scrollY} :
+                         Math.Point{rect.x + style.borderLeft.width, rect.y + style.borderTop.width}
+            var area = rect
+            if style.backgroundRepeat == .Horizontal
+            {
+                area.intersect({rect.x, origin.y, rect.width, entry.naturalSize.y})
+            }
+            else if style.backgroundRepeat == .Vertical
+            {
+                area.intersect({origin.x, rect.y, entry.naturalSize.x, rect.height})
+            }
+
+            .images.paintRepeatedRaster(.painter, entry, area, origin, tint)
+            return
+        }
+
         let scale  = Math.min(rect.width / entry.naturalSize.x, rect.height / entry.naturalSize.y)
         var fitted = rect
         fitted.width  = entry.naturalSize.x * scale
         fitted.height = entry.naturalSize.y * scale
         fitted.x      = rect.x + (rect.width - fitted.width) * 0.5
         fitted.y      = rect.y + (rect.height - fitted.height) * 0.5
-        discard .images.paintImage(.painter, source, fitted, .layout.deviceScale, HtmlPainter.withAlpha(Color.fromArgb(0xFFFFFFFF), alpha))
+        discard .images.paintImage(.painter, source, fitted, .layout.deviceScale, tint)
+    }
+
+    // Draws only the shadow ink outside the caster, including when its background is transparent.
+    private mtd paintBoxShadow(rect: Math.Rectangle, style: *const HtmlComputedStyle, alpha: f32)
+    {
+        if style.boxShadow == HtmlNoNode or style.masked or style.clipPath != HtmlNoNode
+        {
+            return
+        }
+
+        let shadow = ref .layout.pool.boxShadows[style.boxShadow]
+        let color  = HtmlPainter.withAlpha(shadow.hasColor ? shadow.color : style.color, alpha)
+        let bounds = shadow.inkBounds(rect)
+        if not color.a or bounds.isEmpty() or not bounds.intersects(.visible)
+        {
+            return
+        }
+
+        let tl = style.radiusTopLeft
+        let tr = style.radiusTopRight
+        let br = style.radiusBottomRight
+        let bl = style.radiusBottomLeft
+        .painter.startClippingRegion()
+        .painter.fillRect(bounds, Argb.White)
+        .painter.setClippingRegionMode(.Clear)
+        .painter.fillRoundRect(rect, tl, tr, br, bl, Argb.White)
+        .painter.endClippingRegion()
+        defer .painter.resetClippingRegion()
+
+        var shape    = shadow.shape(rect)
+        let distance = shadow.fringe()
+        if not distance
+        {
+            .painter.fillRoundRect(shape, shadow.spreadRadius(tl), shadow.spreadRadius(tr), shadow.spreadRadius(br), shadow.spreadRadius(bl), color)
+            return
+        }
+
+        let inset  = Math.min(distance, Math.min(shape.width, shape.height) * 0.5)
+        let radius = Math.max(shadow.spreadRadius(Math.min(Math.min(tl, tr), Math.min(br, bl))) - inset, 0)
+        shape.inflate(-inset)
+        .painter.fillShadow(shape, radius, distance + inset, HtmlPainter.withAlpha(color, inset / distance))
     }
 
     // Fills the background and strokes the borders of one box.
@@ -688,6 +749,45 @@ impl HtmlPainter
         return false
     }
 
+    // Inline links share their containing box. Draw one ring for each visible line fragment.
+    private mtd paintFocusedLinkItems(target: *const HtmlBox, first, last: u64, offset: Math.Point)
+    {
+        if .focusedLink == HtmlNoNode or .layout.nodeBox.tryFind(.focusedLink)
+        {
+            return
+        }
+
+        var band: Math.Rectangle
+        for index in first until last
+        {
+            let item = ref target.items[index]
+            if not item.visible or
+               item.width <= 0 or
+               not .isInside(item.node, .focusedLink) or
+               not .styleVisible(.layout.constStyle(item.style))
+            {
+                continue
+            }
+
+            let area = Math.Rectangle{item.x + offset.x, item.y + offset.y, item.width, item.ascent + item.descent}
+            if band.isEmpty()
+            {
+                band = area
+            }
+            else if area.y >= band.bottom()
+            {
+                .layout.theme.drawFocusRing(.painter, band)
+                band = area
+            }
+            else
+            {
+                band.combine(area)
+            }
+        }
+
+        .layout.theme.drawFocusRing(.painter, band)
+    }
+
     // Draws the inline content of one box.
     private mtd paintItems(box: u32, offset: Math.Point, alpha: f32)
     {
@@ -807,6 +907,8 @@ impl HtmlPainter
 
             .paintDecorationLines(item, style, alpha, x, y)
         }
+
+        .paintFocusedLinkItems(target, range.first, range.last, offset)
     }
 
     // Paints a `linear-gradient()` over a box: the angle or side the function names, then its color
@@ -1400,7 +1502,13 @@ impl HtmlPainter
         let offset = .boxOffset(box, parentOffset)
 
         var rect   = .layout.constBox(box).rect
-        var bounds = .layout.constBox(box).paintBounds
+        let target = .layout.constBox(box)
+        var bounds = target.paintBounds
+        if not target.inkBounds.isEmpty()
+        {
+            bounds.combine(target.inkBounds)
+        }
+
         rect.offset(offset.x, offset.y)
         bounds.offset(offset.x, offset.y)
 
@@ -1421,7 +1529,12 @@ impl HtmlPainter
         let visible = .styleVisible(style)
         if visible
         {
+            .paintBoxShadow(rect, style, combined)
             .paintDecorations(rect, style, combined, box == .canvasBox)
+            if .focusedLink != HtmlNoNode and target.node == .focusedLink
+            {
+                .layout.theme.drawFocusRing(.painter, rect)
+            }
         }
 
         if .layout.constBox(box).kind == .Replaced
@@ -1601,7 +1714,7 @@ impl HtmlPainter
             if canvas.image != HtmlNoNode
             {
                 let style = .layout.constStyle(.layout.constBox(canvas.box).style)
-                .paintBackgroundImage(.canvasVisible, style, 1)
+                .paintBackgroundImage(.canvasVisible, style, 1, canvas: true)
             }
         }
 

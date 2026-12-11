@@ -107,6 +107,9 @@ struct HtmlBox
     // Complete subtree extent used to prune painting without losing visible overflow.
     paintBounds: Math.Rectangle
 
+    // Paint effects can extend beyond the scroll and hit-test extent of the box tree.
+    inkBounds: Math.Rectangle
+
     // Viewport-fixed boxes keep their existing paint order. Their ancestors cannot use only
     // the bounds of the scrolling contents to discard the branch.
     viewportFixed:      bool

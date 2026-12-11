@@ -36,8 +36,12 @@ presentation live in [app.scope.video.md](app.scope.video.md).
 ### app.scope.subtitle.005 — Report cue timing and reading-load findings with explicit thresholds
 
 - Evidence: the transcript shows overlap groups, minimum duration filtering and aggregate counts.
-  `Subtitle.Track` sorts cues by start time, so cue order in the file is lost in the view. Readers
-  cannot jump through gaps, duration outliers, long lines or likely reading-speed problems.
+  Inspect Cue shows the reading speed from transcript Unicode code points, with controls excluded.
+  Cue 12 in the French W3C WAI conformance-evaluation track counts 88 code points over 3.780 s
+  (23.28 characters/s). `Subtitle.Track` sorts cues by start time, so cue order in the file is
+  lost in the view. Readers cannot jump through gaps, duration outliers, long lines or cues above
+  a chosen reading-speed threshold.
+  [Published WebVTT](https://raw.githubusercontent.com/w3c/wai-website/96339049b93cef75925c7ef117ebaae1c6c192bc/wai-videos/evaluating/conformance-evaluation.fr.vtt)
   [Subtitle Edit](https://github.com/SubtitleEdit/subtitleedit/blob/main/docs/features/fix-common-errors.md)
   checks overlaps and offers line and timing checks.
 - Next: preserve the original cue order and build a read-only findings list over source and

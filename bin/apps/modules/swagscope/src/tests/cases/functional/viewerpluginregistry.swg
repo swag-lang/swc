@@ -63,6 +63,23 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     Swag.require(not registry.explicitlySupports("clip.bin"))
 }
 
+// Declared compound suffixes select an archive while a bare Zstandard stream keeps Binary.
+#test
+{
+    let registry = createViewerPluginRegistry()
+    for name, index in ["package.pkg.tar.zst", "PACKAGE.TAR.ZST", "package.tzst"]
+    {
+        let choices = registry.choices(name)
+        Swag.require(choices[0].key == "archive" and choices[0].source == .Extension)
+        Swag.require(choices[0].selector == (index == 2 ? ".tzst" : ".tar.zst"))
+        var icon: u64
+        Swag.require(registry.namePlugin(name, ref icon) and registry.plugins[icon].key == "archive")
+    }
+
+    let compressed = registry.choices("payload.zst")
+    Swag.require(compressed[0].key == "binary" and compressed[0].selector == ".zst")
+}
+
 // Every descriptor carries one immutable smoke basename, and that file discovers the descriptor
 // through the same generic selector and probe phases used by the application.
 #test

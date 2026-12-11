@@ -195,7 +195,7 @@ struct Panel
     openFileName:         String
     pendingVideo:         Reader
     fileVersion:          File.Version     // Handed to the GUI with the opened reader.
-    openFailure:          String
+    openFailure:          Viewer.FailureDiagnostic
     openState:            u32
     openFinished:         bool
     informationReady:     bool
@@ -1217,9 +1217,9 @@ private impl Panel
         }
 
         .openFinished = true
-        if not .openFailure.isEmpty()
+        if .openFailure.kind != .None
         {
-            .services.failed(me, .openFailure)
+            .services.failed(me, ref .openFailure)
             return
         }
 
@@ -1401,7 +1401,7 @@ private impl Panel
         entries.add(strings.cmd_GoToFrame, .GoTo, func|view = me|() { view.promptGoToFrame() }, disabled: not frameReady, bindId: "scope.video.goToFrame")
         entries.add(Format.toString(texts.cmd_CopyTime, Viewer.timeText(.currentSeconds())), .Copy, func|view = me|() { Clipboard.setString(Viewer.timeText(view.currentSeconds())) }, disabled: not .hasFrame, bindId: "scope.video.copyTime")
         entries.add(strings.cmd_CopyFrame, .Copy, func|view = me|() { view.copyFrame() }, disabled: not .hasFrame or .frameExporting, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.video.copyFrame")
-        entries.add(strings.cmd_SaveFrame, .SaveAs, func|view = me|() { view.promptSaveFrame() }, disabled: not .hasPausedFrame() or .frameExporting, bindId: "scope.video.saveFrame")
+        entries.add(strings.cmd_SaveFrame, .SaveAs, func|view = me|() { view.promptSaveFrame() }, disabled: not .canSaveFrame(), bindId: "scope.video.saveFrame")
         entries.add(strings.cmd_InspectFrame, .Information, func|view = me|() { view.inspectDisplayedFrame() }, disabled: not .hasFrame, bindId: "scope.video.inspectFrame")
         entries.add(strings.cmd_LoopStart, .RepeatAll, func|view = me|() { view.setLoopStart() }, disabled: not .hasFrame, defaultKey: {modifiers: .None, key: .Oem4}, bindId: "scope.video.loopStart")
         entries.add(strings.cmd_LoopEnd, .RepeatAll, func|view = me|() { view.setLoopEnd() }, disabled: not .hasFrame, defaultKey: {modifiers: .None, key: .Oem6}, bindId: "scope.video.loopEnd")
@@ -1668,7 +1668,7 @@ private func openViewerReader(view: *Panel)->bool
 {
     var video = catch Reader.open(view.openFileName) as e
     {
-        view.openFailure = Viewer.failureText(e)
+        view.openFailure = Viewer.FailureDiagnostic.fromError(e)
         Atomic.exchange(ref view.openState, OpenFailed)
         return false
     }

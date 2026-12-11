@@ -15,6 +15,7 @@ enum RichEditFlags
     WordWrap          // Wraps long logical lines to the available view width.
     AutoLoseFocus     // Releases focus when an unmodified Enter key is pressed.
     LineNumbers       // Numbers each logical line in a gutter before the text.
+    DrawLineEndings   // Paints a marker after each logical line break without moving the text or caret.
 }
 
 // Selects the editor's theme treatment.

@@ -9,6 +9,7 @@ struct Texts
     ui_Track:                string = "Track"     // Option choosing which track the roll shows.
     ui_AllTracks:            string = "All Tracks"
     ui_TrackName:            string = "Track %"
+    ui_NoteDetails:          string = "% · Onset % ticks · Duration % ticks · Velocity %"
     ui_ZoomOut:              string = "Zoom Out"
     ui_ZoomIn:               string = "Zoom In"
     cmd_ZoomPitchIn:         string = "Zoom In Vertically"

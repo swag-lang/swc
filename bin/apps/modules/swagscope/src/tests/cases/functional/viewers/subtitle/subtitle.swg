@@ -42,6 +42,90 @@ func subtitleViewerFixturePath()->String => scopeTestDataPath("viewer.srt")
     Swag.require(view.identity() == "Sous-titre 1 / 2 · SubRip")
 }
 
+// A replacement or cancellation discards already matched cues before they reach shared Find.
+#test
+{
+    let path = Testing.tempFilePath("scope-subtitle-regex-", ".srt")
+    defer discard catch File.delete(path)
+    var source: String
+    for index in 48_u64
+    {
+        let text = index == 47 ? "é new caption" : "old caption"
+        source += Format.toString("%\n00:00:%{02},000 --> 00:00:%{02},000\n%\n\n", index + 1, index, index + 1, text)
+    }
+
+    discard expect File.writeAllText(path, source)
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    let view   = assume cast(*Captions.Panel, window.currentView)
+    Swag.require(view.track!.cueCount() == 48)
+    window.showSearch()
+    window.setSearchOption(ViewerCommands.RegularExpression)
+    window.searchBox.setText("(old)")
+    Swag.require(window.searchTimer != null and window.searchProgress > 0 and window.searchProgress < 48)
+    Swag.require(window.searchMatches.isEmpty() and not window.searchComplete)
+    window.cancelSearch()
+    Swag.require(window.searchComplete and window.searchCancelled and window.searchMatches.isEmpty())
+
+    window.searchBox.setText("old")
+    Swag.require(window.searchTimer != null and window.searchMatches.isEmpty())
+    window.searchBox.setText("(new)")
+    completeViewerSearch(ref host, window)
+    Swag.require(window.searchComplete and not window.searchCancelled and window.searchMatches.count == 1)
+    let match = window.searchMatches[0]
+    Swag.require(match.major == 47 and match.minor == 0 and match.offset == 3 and match.length == 3)
+    Swag.require(view.currentCue == 47 and view.match.offset == 3 and view.match.length == 3)
+
+    window.searchBox.setText("(")
+    Swag.require(window.searchComplete and window.searchMatches.isEmpty() and not window.searchBox.isValid())
+    Swag.require(window.searchBox.toolTip == appStrings().ui_SearchInvalidRegularExpression)
+    var pattern: String
+    for 513
+    {
+        pattern += 'a'_u8
+    }
+
+    window.searchBox.setText(pattern)
+    Swag.require(window.searchComplete and window.searchMatches.isEmpty() and window.searchBox.isValid())
+    Swag.require(window.searchBox.toolTip == appStrings().ui_SearchRegexPatternLimit)
+    window.searchBox.setText("(new)")
+    completeViewerSearch(ref host, window)
+    Swag.require(window.searchMatches.count == 1 and window.searchError.isEmpty())
+}
+
+// Multiple cues spend one work budget. A late limit removes earlier tentative matches.
+#test
+{
+    let path = Testing.tempFilePath("scope-subtitle-regex-budget-", ".srt")
+    defer discard catch File.delete(path)
+    var words: String
+    for 40_000
+    {
+        words += 'x'_u8
+    }
+
+    var source: String
+    for index in 4_u64
+    {
+        source += Format.toString("%\n00:00:%{02},000 --> 00:00:%{02},000\nneedle %\n\n", index + 1, index, index + 1, words)
+    }
+
+    discard expect File.writeAllText(path, source)
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, path, true)
+    window.showSearch()
+    window.setSearchOption(ViewerCommands.RegularExpression)
+    window.searchBox.setText("needle")
+    completeViewerSearch(ref host, window)
+    Swag.require(window.searchComplete and window.searchMatches.isEmpty() and window.searchBox.isValid())
+    Swag.require(window.searchCountLabel.text() == "!" and window.searchBox.toolTip == appStrings().ui_SearchRegexWorkLimit)
+
+    window.searchBox.setText("^needle")
+    completeViewerSearch(ref host, window)
+    Swag.require(window.searchMatches.count == 4 and window.searchError.isEmpty())
+    Swag.require(window.searchMatches[3].major == 3 and window.searchMatches[3].offset == 0)
+}
+
 // A generated field report exercises an entire WebVTT transcript, metadata blocks and speaker tags.
 #test
 {
@@ -147,9 +231,11 @@ func subtitleViewerFixturePath()->String => scopeTestDataPath("viewer.srt")
 {
     let fileName = Gui.Testing.tempFilePath("scope-cues-normalize-", ".vtt")
     defer discard catch File.delete(fileName)
+    const CueSource = "cue-west-bank\r\n00:00:01.000 --> 00:00:02.500 align:start\r\n<v Narrator><b>Café</b> &amp; report\r\nÇa va 👋?</v>"
     var source: String
     source += "WEBVTT\n\nbroken-id\n00:00:xx.000 --> 00:00:03.000\nBroken\n\n"
-    source += "cue-west-bank\n00:00:01.000 --> 00:00:02.500 align:start\n<v Narrator><b>Café</b> &amp; report\nÇa va 👋?</v>\n"
+    source += CueSource
+    source += "\r\n"
     discard expect File.writeAllText(fileName, source)
     let destination = Gui.Testing.tempFilePath("scope-cues-normalized-", ".srt")
     defer discard catch File.delete(destination)
@@ -161,11 +247,23 @@ func subtitleViewerFixturePath()->String => scopeTestDataPath("viewer.srt")
     let view       = assume cast(*Captions.Panel, result.view)
     let normalized = "1\n00:00:01,000 --> 00:00:02,500\nCafé & report\nÇa va 👋?\n\n"
     Swag.require(view.sheet.voiceText(0) == "Narrator")
+    Swag.require(view.revealCue(0) and
+                 view.track!.cueSourceLine(0) == 7 and
+                 view.track!.cueSourceBlock(0) == CueSource)
     let details = view.cueDetails(0)
     Swag.require(Utf8.contains(details, "Cue 1 · 00:00:01,000–00:00:02,500") and
                  Utf8.contains(details, "Reading speed · 14.00 characters/s\nUnicode code points · 21 in 1.500 s, excluding controls.") and
                  Utf8.contains(details, "Authored identifier\ncue-west-bank\n\nAuthored timing settings\nalign:start\n\nCafé & report\nÇa va 👋?"),
                  details)
+    if Clipboard.isFake()
+    {
+        host.clickModalButtonWhenShown(Dialog.BtnOk)
+        view.inspectCurrentCueSource()
+        Swag.require(host.autoHandled and Clipboard.getString() == CueSource, Clipboard.getString())
+        view.copyCurrentCue()
+        Swag.require(Clipboard.getString() == "Café & report\nÇa va 👋?")
+    }
+
     Swag.require((expect view.normalizedTranscript()) == normalized)
     let loss = view.normalizationLossSummary()
     Swag.require(Utf8.contains(loss, "WebVTT") and

@@ -151,6 +151,28 @@ project_Tasks Tâches
 project_Task Tâche %
 project_Predecessor Prédécesseur
 project_InspectionLimit L’inspection du projet est limitée à 256 tâches.
+djvu_Document Document DjVu
+djvu_Directory Répertoire du document
+djvu_Page Page %
+djvu_InvalidChunk L’inspection DjVu s’arrête à un bloc invalide.
+djvu_InvalidComponent Le répertoire pointe vers un composant invalide ou répété.
+djvu_InspectionLimit L’inspection DjVu a atteint sa limite de taille.
+djvu_DirectoryOutsideScope L’inspection des pages accepte les fichiers DjVu groupés de version 1.
+dxf_Version Version DXF
+dxf_SavedExtents Limites XY enregistrées
+dxf_InvalidExtents Impossible de lire les limites enregistrées du dessin.
+dxf_Layers Calques
+dxf_Layer Calque
+dxf_Entities Entités
+dxf_Text Texte
+dxf_EntityOmitted Cette entité figure dans le rapport sans aperçu.
+dxf_InvalidEntity Impossible de lire la géométrie de cette entité.
+dxf_SectionsOmitted Les autres sections du dessin ont été omises.
+dxf_Incomplete La lecture du fichier DXF s’arrête avant la fin du dessin.
+dxf_UnsupportedVersion L’aperçu prend en charge les dessins ASCII R12 simples.
+dxf_InspectionLimit L’inspection ou l’aperçu DXF a atteint sa limite de taille.
+dxf_Preview Aperçu du dessin
+dxf_PreviewUnavailable Aucun aperçu du dessin n’a pu être généré.
 xps_Pages Pages du document à mise en page fixe
 xps_PageNumber Page %
 xps_PageUnits unités à raison de 96 par pouce
@@ -159,6 +181,14 @@ xps_InvalidPage Impossible de lire cette page à mise en page fixe.
 xps_InspectionLimit L’inspection du document à mise en page fixe a atteint sa limite de taille.
 xps_OmittedPreview Cette page contient des dessins ou des ressources que l’aperçu ne prend pas en charge.
 xps_PreviewLimit Les aperçus sont limités aux % premières pages.
+visio_Pages Pages du dessin
+visio_PageNumber Page %
+visio_ShapeLabel Libellé de forme
+visio_OmittedShapes Formes écartées du rendu
+visio_OmittedResources Relations de page laissées de côté
+visio_InvalidPackage Le paquet VSDX est endommagé ou contient des éléments non pris en charge.
+visio_InvalidPage La partie de page est indisponible.
+visio_InspectionLimit L’inspection du dessin a atteint sa limite de taille ou de structure.
 rep_Empty         fichier vide
 
 pe_DosHeader      En-tête DOS

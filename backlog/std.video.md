@@ -370,12 +370,13 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 ### std.video.052 — Preserve timed-text source ranges, roles and authored presentation
 
 - Evidence: standalone WebVTT cues retain authored identifiers and literal timing-line settings,
-  alongside cue-level voice annotations. Exact voice and source ranges, parsed layout values, and
-  the authored order of sorted cues remain open. Matroska and standalone ASS/SSA dialogue retain
-  normalized text. libass renders ASS script styles and overrides.
+  alongside cue-level voice annotations. Opt-in source inspection keeps each decoded WebVTT cue
+  block with its original line number and internal separators. Voice-to-transcript ranges, parsed
+  layout values and diagnostics for discarded records remain open. Matroska and standalone ASS/SSA
+  dialogue retain normalized text. libass renders ASS script styles and overrides.
   [libass](https://github.com/libass/libass/blob/master/README.md)
-- Next: retain original cue order and source ranges, including WebVTT voice spans, and derive
-  supported layout values from the retained timing settings. Capture ASS style and event fields
+- Next: keep a source-order view and source ranges for discarded cues, annotate WebVTT voice spans,
+  and derive supported layout values from retained timing settings. Capture ASS style and event fields
   and define an optional renderer-facing presentation while preserving the plain-text cue API.
 - Done when: standalone and embedded cues expose preserved fields, a supported style and
   placement fixture matches reference layout, and unavailable syntax has a source-linked diagnostic.

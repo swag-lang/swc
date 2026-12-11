@@ -28,22 +28,24 @@ struct ZipEntry
     localOffset:      u64     // ZIP local header position in the immediate archive.
     dataOffset:       u64     // Payload position in the decoded TAR stream for TAR entries.
     crc32:            u32     // Recorded checksum for ZIP and standalone GZIP.
-    method:           u16     // ZIP codec number. TAR and GZIP use the format flags below.
+    method:           u16     // ZIP codec number. TAR and compressed streams use the format flags below.
     flags:            u16
     unixMode:         u16     // POSIX mode recorded by the archive, including type bits when supplied.
     unixModeKnown:    bool
     isDirectory:      bool
     linkKind:         LinkKind
     tarLinkTarget:    String            // Target already read from the validated TAR header or PAX record.
-    isTar:            bool              // Payload is an uncompressed TAR member addressed by dataOffset.
+    isTar:            bool              // Payload is a TAR member addressed by its decoded dataOffset.
     isGzip:           bool              // Payload must first be decoded from a GZIP stream.
-    gzipVersion:      File.Version      // Observed source revision for TAR.GZ member offsets.
+    isZstdTar:        bool              // Payload belongs to a Zstandard-compressed TAR stream.
+    tarVersion:       File.Version      // Observed source revision for offsets in a compressed TAR.
     modified:         Time.DateTime     // Last modification recorded for the entry, in the archive's local time; zero when none.
 }
 
 impl ZipEntry
 {
     mtd const isLink()->bool => .linkKind != .None
+    mtd const isCompressedTar()->bool => .isTar and (.isGzip or .isZstdTar)
 }
 
 // Archive members sorted by path, ignoring case.
@@ -271,7 +273,8 @@ impl Zip
         return result
     }
 
-    // Reads a ZIP central directory, TAR headers, or one bounded GZIP member.
+    // Reads a ZIP central directory, TAR entries, or one bounded GZIP member.
+    // TAR entries also support bounded whole-stream GZIP and Zstandard compression.
     //
     // The end record must close the file exactly. Multi-disk archives and directories beyond the
     // entry and size limits fail before any entry is decoded.
@@ -288,20 +291,29 @@ impl Zip
 
         if fileSize >= 2
         {
-            let first = try file.map(0, 2)
+            let first = try file.map(0, Math.min(fileSize, 4_u64))
             let bytes = first.bytes()
             if bytes[0] == 0x1F and bytes[1] == 0x8B
             {
                 return try loadGzip(fileName, pool)
             }
+
+            if bytes.count == 4
+            {
+                let magic = try readU32(bytes, 0)
+                if magic == 0xFD2FB528 or (magic & 0xFFFFFFF0) == 0x184D2A50
+                {
+                    return try loadZstdTar(fileName, pool)
+                }
+            }
         }
 
-        // TAR has no end directory. Its ustar header begins at byte zero; it shares the same
+        // TAR has no end directory. Its first header begins at byte zero; it shares the same
         // entry model so Explorer, previews, and nested browsing use the regular archive path.
         if fileSize >= TarBlockSize
         {
             let first = try file.map(0, TarBlockSize)
-            if isTarHeader(first.bytes())
+            if isTarHeader(first.bytes(), fileSize)
             {
                 var tar = try loadTar(ref file, fileSize)
                 try checkArchiveVersion(version, catch file.version() orelse {})
@@ -446,33 +458,30 @@ impl Zip
                                 sourceRange: maybe *MemberRange,
                                 expectedVersion: File.Version = {})->Array!{u8} fail
     {
+        if entry.isZstdTar
+        {
+            var file    = try File.open(archiveFileName, .Open, .Read, .ReadWrite | .Delete)
+            let version = try file.version()
+            try checkArchiveVersion(entry.tarVersion, version)
+            try checkArchiveVersion(expectedVersion, version)
+            let decoded = try decodeZstdTarFile(ref file, version)
+            return try loadDecodedTarEntry(decoded.toSlice(), entry, sourceRange)
+        }
+
         if entry.isGzip
         {
             var file    = try File.open(archiveFileName, .Open, .Read, .ReadWrite | .Delete)
             let version = catch file.version() orelse {}
             if entry.isTar
             {
-                try checkGzipVersion(entry.gzipVersion, version)
+                try checkGzipVersion(entry.tarVersion, version)
             }
 
             try checkArchiveVersion(expectedVersion, version)
             let decoded = try decodeGzipFile(ref file, version)
             if entry.isTar
             {
-                if entry.dataOffset > decoded.bytes.count or entry.uncompressedSize > decoded.bytes.count - entry.dataOffset
-                {
-                    fail Errors.InvalidFormatError{texts().err_TarPayloadOutside}
-                }
-
-                var result: #returntype
-                result.add(decoded.bytes.toSlice()[entry.dataOffset until entry.dataOffset + entry.uncompressedSize])
-                if sourceRange
-                {
-                    // A TAR member has no independent compressed range inside the GZIP stream.
-                    deref sourceRange = {}
-                }
-
-                return result
+                return try loadDecodedTarEntry(decoded.bytes.toSlice(), entry, sourceRange)
             }
 
             if decoded.bytes.count != entry.uncompressedSize
@@ -634,6 +643,25 @@ impl Zip
         return plain
     }
 
+    private func loadDecodedTarEntry(decoded: [..] const u8, entry: *const ZipEntry,
+                                     sourceRange: maybe *MemberRange)->Array!{u8} fail
+    {
+        if entry.dataOffset > decoded.count or entry.uncompressedSize > decoded.count - entry.dataOffset
+        {
+            fail Errors.InvalidFormatError{texts().err_TarPayloadOutside}
+        }
+
+        var result: #returntype
+        result.add(decoded[entry.dataOffset until entry.dataOffset + entry.uncompressedSize])
+        if sourceRange
+        {
+            // The outer stream compresses all of the TAR bytes together.
+            deref sourceRange = {}
+        }
+
+        return result
+    }
+
     // Writes one validated archive entry to `destination`, where an embedded file viewer opens it.
     func extractEntry(archiveFileName: string,
                       entry: *const ZipEntry,
@@ -657,13 +685,21 @@ impl Zip
         var cached = false
         if pool
         {
-            if entry.isGzip and entry.isTar
+            if entry.isCompressedTar()
             {
                 let source  = try File.open(archiveFileName, .Open, .Read, .ReadWrite | .Delete)
                 let version = catch source.version() orelse {}
                 if version.sameFile(version)
                 {
-                    try checkGzipVersion(entry.gzipVersion, version)
+                    if entry.isGzip
+                    {
+                        try checkGzipVersion(entry.tarVersion, version)
+                    }
+                    else
+                    {
+                        try checkArchiveVersion(entry.tarVersion, version)
+                    }
+
                     try checkArchiveVersion(expectedVersion, version)
                     cached = try pool.reserveTarMember(destination, version, entry, ref plain)
                 }
@@ -671,8 +707,8 @@ impl Zip
 
             if not cached
             {
-                let work = entry.isGzip ? GzipWorkLimit :
-                           Math.min(entry.compressedSize, PreviewLimit) + Math.min(entry.uncompressedSize, PreviewLimit)
+                let memberWork = Math.min(entry.compressedSize, PreviewLimit) + Math.min(entry.uncompressedSize, PreviewLimit)
+                let work = entry.isZstdTar ? ZstdTarWorkLimit : (entry.isGzip ? GzipWorkLimit : memberWork)
                 try pool.reserve(destination, entry.uncompressedSize, work)
             }
         }
@@ -727,6 +763,10 @@ private impl Zip
     const GzipHeaderLimit   = 1024 * 1024_u64
     const GzipInputLimit    = PreviewLimit
     const GzipWorkLimit     = GzipInputLimit + PreviewLimit
+    const ZstdTarInputLimit  = 64 * 1024 * 1024_u64
+    const ZstdTarOutputLimit = 128 * 1024 * 1024_u64
+    // Covers decoded capacity growth, the member copy and Core's buffered frame batches.
+    const ZstdTarWorkLimit   = ZstdTarInputLimit + 3 * ZstdTarOutputLimit + 16 * 1024 * 1024_u64
     const ArchiveCopyChunk  = 1024 * 1024_u64
 
     struct GzipDocument
@@ -776,19 +816,41 @@ private impl Zip
     const FlagEncrypted = 1_u16
     const FlagUtf8      = 1_u16 << 11
 
-    // Confirms the ustar marker before treating a file as TAR.
-    func isTarHeader(bytes: [..] const u8)->bool
+    // Recognizes ustar or the first header of a Version 7 TAR, which has no magic field.
+    func isTarHeader(bytes: [..] const u8, fileSize: u64)->bool
     {
         if bytes.count < TarBlockSize
         {
             return false
         }
 
-        return bytes[257] == 'u' and
-               bytes[258] == 's' and
-               bytes[259] == 't' and
-               bytes[260] == 'a' and
-               bytes[261] == 'r'
+        let header = bytes[until TarBlockSize]
+        if tarField(header[257 until 262]) == "ustar"
+        {
+            return true
+        }
+
+        const EndBytes = 2 * TarBlockSize
+        let kind = header[156]
+        if fileSize < TarBlockSize + EndBytes or not header[0] or
+           (kind != 0 and kind != '0' and kind != '1' and kind != '2' and kind != '5')
+        {
+            return false
+        }
+
+        for value in header[257 to] where value
+        {
+            return false
+        }
+
+        let size = catch tarOctal(header[124 until 136]) { return false; }
+        let available = (fileSize - TarBlockSize - EndBytes) & ~(TarBlockSize - 1)
+        if size > available or ((kind == '1' or kind == '2' or kind == '5') and size)
+        {
+            return false
+        }
+
+        return catch validTarChecksum(header) orelse false
     }
 
     // Reads an octal TAR number, rejecting base-256 encodings and invalid digits.
@@ -1103,14 +1165,14 @@ private impl Zip
         }
     }
 
-    // Decodes a bounded copy from the open revision. A path replacement cannot mix bytes
-    // from its new target with the member offsets obtained from this stream.
-    func decodeGzipFile(file: *File.FileStream, version: File.Version)->GzipDocument fail
+    // Reads a bounded compressed stream from the same open revision used for its member offsets.
+    func readCompressedFile(file: *File.FileStream, version: File.Version, limit: u64,
+                            tooLarge, changed: string)->Array!{u8} fail
     {
         let size = try file.size()
-        if size > GzipInputLimit
+        if size > limit
         {
-            fail Errors.UnsupportedFormatError{texts().err_GzipTooLarge}
+            fail Errors.UnsupportedFormatError{tooLarge}
         }
 
         try checkArchiveCancellation()
@@ -1123,15 +1185,79 @@ private impl Zip
             try checkArchiveCancellation()
             if not try file.readExact(packed[at until end])
             {
-                fail Errors.InvalidFormatError{texts().err_GzipEntryChanged}
+                fail Errors.InvalidFormatError{changed}
             }
 
             at = end
         }
 
         let after = catch file.version() orelse {}
-        try checkGzipVersion(version, after)
+        if version.sameFile(version) and not version.sameVersion(after)
+        {
+            fail Errors.InvalidFormatError{changed}
+        }
+
+        return packed
+    }
+
+    func decodeGzipFile(file: *File.FileStream, version: File.Version)->GzipDocument fail
+    {
+        let packed = try readCompressedFile(file, version, GzipInputLimit, texts().err_GzipTooLarge, texts().err_GzipEntryChanged)
         return try decodeGzip(packed.toSlice())
+    }
+
+    func decodeZstdTarFile(file: *File.FileStream, version: File.Version)->Array!{u8} fail
+    {
+        let packed = try readCompressedFile(file, version, ZstdTarInputLimit, texts().err_ZstdTarTooLarge, texts().err_ArchiveChanged)
+        try checkArchiveCancellation()
+        let decoded = try Compress.Zstd.decompress(packed.toSlice(), ZstdTarOutputLimit)
+        try checkArchiveCancellation()
+        return decoded
+    }
+
+    func indexCompressedTar(decoded: *Array!{u8}, size: u64, version: File.Version, zstd: bool,
+                            pool: maybe *PreviewPool, generation: u64)->Zip fail
+    {
+        var result = try loadTarBytes(decoded.toSlice())
+        for ref entry in result.entries
+        {
+            entry.isGzip    = not zstd
+            entry.isZstdTar = zstd
+            entry.tarVersion = version
+        }
+
+        result.compressedSize = size
+        result.sourceVersion  = version
+        try checkArchiveCancellation()
+        pool?.storeTar(generation, version, decoded, ref result)
+        return result
+    }
+
+    func loadZstdTar(fileName: string, pool: maybe *PreviewPool)->Zip fail
+    {
+        try checkArchiveCancellation()
+        var file    = try File.open(fileName, .Open, .Read, .ReadWrite | .Delete)
+        let version = try file.version()
+        if pool
+        {
+            var cached: Zip
+            if pool.loadTarListing(version, ref cached)
+            {
+                try checkArchiveCancellation()
+                return cached
+            }
+        }
+
+        let generation = pool ? try pool.reserveListingWork(ZstdTarWorkLimit) : 0_u64
+        defer pool?.releaseListingWork(ZstdTarWorkLimit)
+        let size = try file.size()
+        var decoded = try decodeZstdTarFile(ref file, version)
+        if not isTarHeader(decoded.toSlice(), decoded.count)
+        {
+            fail Errors.UnsupportedFormatError{texts().err_ZstdTarExpected}
+        }
+
+        return try indexCompressedTar(ref decoded, size, version, true, pool, generation)
     }
 
     // Exposes a single compressed file or the members of a TAR.GZ through the archive model.
@@ -1153,20 +1279,9 @@ private impl Zip
         let generation = pool ? try pool.reserveListingWork(GzipWorkLimit) : 0_u64
         defer pool?.releaseListingWork(GzipWorkLimit)
         var decoded = try decodeGzipFile(ref file, version)
-        if decoded.bytes.count >= TarBlockSize and isTarHeader(decoded.bytes.toSlice())
+        if isTarHeader(decoded.bytes.toSlice(), decoded.bytes.count)
         {
-            var result = try loadTarBytes(decoded.bytes.toSlice())
-            for ref entry in result.entries
-            {
-                entry.isGzip      = true
-                entry.gzipVersion = version
-            }
-
-            result.compressedSize = decoded.fileSize
-            result.sourceVersion  = version
-            try checkArchiveCancellation()
-            pool?.storeTar(generation, version, ref decoded.bytes, ref result)
-            return result
+            return try indexCompressedTar(ref decoded.bytes, decoded.fileSize, version, false, pool, generation)
         }
 
         var path = decoded.name
@@ -1227,14 +1342,14 @@ private impl Zip
         return expected == actual
     }
 
-    // Parses a bounded ustar archive, keeping file payloads as source offsets until preview.
+    // Parses a bounded TAR archive, keeping file payloads as source offsets until preview.
     func loadTar(file: *File.MappedFile, fileSize: u64)->Zip fail
     {
         let mapped = try file.map(0, fileSize)
         return try loadTarBytes(mapped.bytes())
     }
 
-    // Parses a bounded ustar archive from either a mapped file or a validated GZIP payload.
+    // Parses a bounded TAR archive from either a mapped file or a decoded stream.
     func loadTarBytes(bytes: [..] const u8)->Zip fail
     {
         let fileSize    = bytes.count
@@ -1407,6 +1522,7 @@ private impl Zip
                 fail Errors.InvalidFormatError{texts().err_TarPayloadOutside}
             }
 
+            let directory = kind == '5' or Utf8.endsWith(path, "/")
             path = cleanPath(path)
             if not path.isEmpty()
             {
@@ -1423,7 +1539,7 @@ private impl Zip
                 entry.dataOffset       = dataAt
                 entry.compressedSize   = kind == '5' ? 0 : size
                 entry.uncompressedSize = kind == '5' ? 0 : size
-                entry.isDirectory      = kind == '5' or Utf8.endsWith(path, "/")
+                entry.isDirectory      = directory
                 entry.isTar            = true
                 entry.linkKind         = linkKind
                 entry.tarLinkTarget    = #move target

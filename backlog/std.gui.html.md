@@ -377,12 +377,11 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   focus indicator, and Enter follows the normal link path. The original Click Utilities page
   traverses its two `echo()` occurrences in the same order as Chromium and opens the local API
   section. The GUI regression covers `tabindex` order, hidden links, off-screen inline links,
-  exiting the document, and fragment activation. Chromium also highlights the destination via
-  Sphinx’s `dt:target` rule.
+  exiting the document, and fragment activation.
   [Click documentation, `utils.html`](https://deb.debian.org/debian/pool/main/p/python-click/python-click-doc_8.2.0+0.really.8.1.8-1_all.deb).
 - Next: apply the remaining `:hover` declarations and add `:active`, `:focus`, `:focus-visible`,
-  and `:focus-within` with targeted restyling. Apply `:target` after fragment navigation.
-  Extend link focus to embedded HTML and reveal it within nested scrolling regions.
+  and `:focus-within` with targeted restyling. Extend link focus to embedded HTML and reveal it
+  within nested scrolling regions.
   [Selectors Level 4](https://www.w3.org/TR/selectors-4/#useraction-pseudos).
 - Done when: browser comparisons cover inherited paint and geometry when hover or focus moves,
   and keyboard traversal reveals and activates links in embedded documents and clipped regions.

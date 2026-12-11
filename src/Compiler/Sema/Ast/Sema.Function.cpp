@@ -1584,8 +1584,8 @@ namespace
                 captureSym->addExtraFlag(SymbolVariableFlagsE::Let);
 
             captureSym->setTypeRef(typeRef);
-            captureSym->setClosureCapturedSource(sourceVar);
-            captureSym->setClosureCaptureOffset(static_cast<uint32_t>(captureOffset));
+            captureSym->setClosureCapturedSource(ctx, sourceVar);
+            captureSym->setClosureCaptureOffset(ctx, static_cast<uint32_t>(captureOffset));
             captureSym->setClosureCaptureByRef(captureByRef);
 
             // The closure and its owner share this storage; keep the source addressable.

@@ -58,7 +58,9 @@ are separate product capabilities.
   without embedded data.
   Subtitle tracks print all decoded cues with their entry and exit times in shared page ranges.
   The text projection uses at most 1 MiB and leaves authored styling and annotations for a
-  separate slice.
+  separate slice. RTF reflows its supported formatted document for printing, including embedded
+  images. A loaded document remains the print source if the file changes afterward; an integration
+  test exports only page 2 and checks the rendered PDF contains the authored green text.
 - Next: paginate the remaining reader formats. Qualify authored Word and Writer page settings,
   bounded local resources and print styles for HTML, and formula layout for Markdown.
 - Done when: each of those viewers can preview and print a range spanning content beyond
@@ -146,7 +148,10 @@ are separate product capabilities.
   selection, arrow navigation, copy and revision changes across font faces. The image surface
   exposes its file name, dimensions, current page or frame number and the available Lens actions.
   Shift plus the arrow keys pans the picture. Native tests cover zoom, panning, rotation and
-  page navigation.
+  page navigation. The MIDI piano roll exposes its note grid through the same semantic source in
+  the Par hauteur mode, with accessible note names and track, pitch, onset, duration and velocity.
+  Keyboard navigation selects notes and updates the focused note; a release test samples the
+  rendered selected note where two notes overlap.
 - Next: expose the semantic models through the platform bridge in platform.portability.048.
   Add models and keyboard fixtures for waveforms, piano rolls and video overlays.
 - Done when: each viewer has an accessibility fixture, all actions are keyboard reachable,
@@ -174,9 +179,12 @@ immediately, and coalesce elapsed-time updates independently of painting.
   First and last destinations in presentations, drawings and comic books share availability with
   their navigation keys. Sound exposes volume and restart, and HTML exposes Reader View for
   rebinding. MIDI exposes vertical zoom in the Piano Roll with the same bounds as the
-  keyboard and wheel. The commands are unavailable in Tracks view. Remaining compact-menu
-  and pointer actions still need common applicability.
-- Next: connect the remaining operations and their applicability to the named viewer actions.
+  keyboard and wheel. The commands are unavailable in Tracks view. Video Save Frame now shares
+  one paused-frame predicate across its named action, popup and save guard; a functional test
+  checks the popup row enabled while paused and disabled during playback. Other compact-menu
+  and pointer actions still need common applicability. Hex Copy Bytes, Copy Text and Copy Dump
+  publish the same no-selection disabled state to their named actions as the lens and toolbar.
+- Next: connect remaining compact-menu operations and their applicability to named actions.
 - Done when: every non-pointer-only action can be found and invoked by name, and the lens,
   compact controls, menus, and key handlers share its applicability and presentation.
 - Related: app.scope.hexa.016
@@ -323,7 +331,10 @@ and open one ordinary file through the real decoder before enabling it in the ap
   8,192 stack entries, 8 MiB of source and 100,000 results. A background task reads the
   extracted XHTML through regular-file handles in chunks of up to 64 KiB. XHTML offsets remain
   stable. New queries and cancellation discard obsolete results. The extraction folder stays
-  available until its search task has retired.
+  available until its search task has retired. SubRip and WebVTT search carries the same matcher
+  across decoded cues, with one 8 MiB source budget, 512-byte pattern, bounded engine work and
+  stack, and the shared result cap. Batches publish only after completion, so cancellation or a
+  late work limit discards tentative matches and leaves no partial result visible.
 - Next: apply bounded evaluation to the other viewer-owned paths and measure cancellation from
   the user's request through file I/O, engine shutdown, and status publication.
 - Done when: each search path declares its memory, work, stack, and result limits. Replacement
@@ -362,8 +373,11 @@ and open one ordinary file through the real decoder before enabling it in the ap
   category and decoder detail. EPUB also reports structured failures, including its 512 MiB
   unpacked package limit. Presentation and Draw readers distinguish legacy formats, damaged
   content and explicit limits and retain the decoder detail. The failure surface keeps a direct
-  hexadecimal choice when several readers are available. Partial content in PDF, Office, RTF
-  and notebooks still uses viewer-specific surfaces.
+  hexadecimal choice when several readers are available. The video reader carries its open-error
+  category and decoder detail from the worker into the host; a malformed Y4M test checks the
+  `InvalidContent` category and original parser reason. The table reader uses the same structured
+  handoff for invalid UTF-8 in a CSV file. Partial content in PDF, Office, RTF and notebooks still
+  uses viewer-specific surfaces.
 - Next: adopt structured diagnostics in other readers and define partial and cancelled outcomes
   with locations where available. Let Open With show the claimed format, diagnostic and fallback.
 - Done when: equivalent failures across documents, media and archives give consistent reason,
@@ -406,10 +420,12 @@ fills. Their declared reading order reverses the physical ZIP member order. Arch
 default. Binary shows authored page order and dimensions and previews supported filled polygons
 on the first two pages. It names omissions for individual pages and reports malformed or external
 relationships. Next, add fitted page navigation, local images and glyphs, and selectable text
-when Unicode text is available. DjVu has a single-page JB2 fixture and a bundled DJVM fixture
-with that page followed by an IW44 color page. Native Hex tests cover dimensions, page order
-and chunk offsets, with decoding verified separately using DjVuLibre. Start with inspection of
-those records. Keep external files and indirect bundles outside the first slice.
+when Unicode text is available. DjVu Binary inspects a single-page JB2 fixture and a bundled
+version-1 DJVM. It preserves directory page order when physical FORM order differs, and exposes
+page dimensions, resolution and chunk offsets. Inspection is bounded to 128 components and 64
+chunks per page; repeated components, malformed chunks and indirect-directory bundles are named
+without creating invalid pages. DjVuLibre independently verifies decoding. Keep external files
+and indirect bundles outside this slice.
 
 Two original DICOM Part 10 fixtures carry the same generated 32 x 48 grayscale frame in
 Explicit VR Little Endian and Deflated Explicit VR Little Endian. Binary shows file metadata,
@@ -429,18 +445,20 @@ for the `VisioDocument` stream, a 49,664 byte container and a SHA-256 of
 `007e91fe957a03e07ab038ce799d3a28523bce84838feffe1616906dde51e405`. Use it to verify bounded stream
 inventory. Preserve the deck's attribution and verify embedded asset rights before standalone
 redistribution. The separate VSDX fixture contains two named pages with simple labelled shapes
-and a layer. LibreOffice reads the labels in authored order and Scope exposes the package parts
-in Archive. A reader must report unsupported shapes and linked resources. The Project MSPDI XML
-fixture opens in Code. Its optional Binary report shows the saved task outline, dates,
-predecessors and milestone fields with links to their source byte ranges. Inspection accepts up
-to 1 MiB of XML and 256 tasks. The `.mpp` schedule reader still needs a redistributable specimen.
+and a layer. Binary reports authored page order, labels and layers with source ranges, and names
+unsupported shapes or linked resources. Inspection is bounded to 32 pages, 16 labels per page,
+256 KiB per part and 2 MiB of XML. The Project MSPDI XML fixture opens in Code. Its optional Binary
+report shows the saved task outline, dates, predecessors and milestone fields with links to their
+source byte ranges. Inspection accepts up to 1 MiB of XML and 256 tasks. The `.mpp` schedule reader
+still needs a redistributable specimen.
 [Fixture attribution](../bin/apps/modules/swagscope/src/tests/datas/THIRDPARTY.md)
 
-For CAD, the generated ASCII R12 DXF exposes 120 x 80 model-space bounds, layers, `LINE`, `ARC`,
-`CIRCLE`, `TEXT` and `SOLID` in Text. GDAL independently reports the five features and bounds.
-The first useful graphical view would fit the plan and expose layer and entity records, with a
-named omission for unsupported geometry. Leave binary DXF, DWG, external references, 3D and
-editing outside the initial slice.
+For CAD, the generated ASCII R12 DXF opens as selectable Text. Its optional Binary report exposes
+the saved 120 x 80 model-space bounds, layers, `LINE`, `ARC`, `CIRCLE`, `TEXT` and `SOLID` with
+source ranges, and a fitted 320-pixel preview draws supported model-space geometry. Unsupported
+entities, including external `INSERT` references, remain in the report without drawing. GDAL
+independently reports the five source features and bounds. Keep binary DXF, DWG, external
+references, 3D and editing outside this first slice.
 
 Record each fixture's exact variant, licence, source or generation method and checksum. Keep
 product parsing offline in Swag, and carry the byte limits and cancellation contract from
@@ -526,7 +544,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | Raw YUV4MPEG2 video | `.y4m` | full, silent, streamed by frame | the format carries no sound | — |
 | Motion JPEG video | `.avi` `.mp4` `.m4v` `.mov` | full with supported container audio and generic chroma sampling | professional transport/inspection | [app.scope.video.001](app.scope.video.md) |
 | Compressed audio | `.mp3` `.flac` `.aac` `.ac3` `.eac3` `.ec3` `.dts` `.ogg` `.oga` `.opus` | full, streamed | professional transport and advanced HE-AAC, E-AC-3 and DTS extensions | [app.scope.audio.001](app.scope.audio.md), [std.audio.022](std.audio.md), [std.audio.023](std.audio.md), [std.audio.024](std.audio.md) |
-| AIFF and AIFF-C | `.aiff` `.aif` `.aifc` | generic routing | dedicated PCM and codec-qualified reading | [std.audio.021](std.audio.md) |
+| AIFF and AIFF-C | `.aiff` `.aif` `.aifc` | Audio for 16- and 24-bit PCM | remaining PCM widths and compressed codecs | [std.audio.021](std.audio.md) |
 | MP4 audio | `.m4a` | AAC elementary streams and AAC in video containers | standalone AAC-in-M4A playback and MP4 tags | [std.video.047](std.video.md), [std.audio.025](std.audio.md), [app.scope.audio.008](app.scope.audio.md) |
 | Video containers | `.mp4` `.mkv` `.webm` `.mov` `.avi` | AVI structure; others identified | ISO-BMFF and EBML trees | [app.scope.binary.011](app.scope.binary.md) |
 | Video playback | `.avi` `.mp4` `.m4v` `.mov` `.mkv` `.webm` | Motion JPEG, uncompressed AVI, H.264, H.265, MPEG-4 Part 2 plus VP8 and RV40 in supported Matroska/WebM paths; indexed MP4 frame rank, playback/raw PTS and authored sync status | professional transport/inspection; VP9 and AV1 | [app.scope.video.001](app.scope.video.md), [app.scope.video.002](app.scope.video.md), [std.video.010](std.video.md), [std.video.011](std.video.md) |

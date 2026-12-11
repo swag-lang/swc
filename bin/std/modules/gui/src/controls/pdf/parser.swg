@@ -211,15 +211,34 @@ impl PdfParser
 
         .encryptionRevision = revision
         .encryptMetadata    = .boolean(.dict(dictionary, "EncryptMetadata"), true)
-        var method = "V2"
+        var method       = "V2"
+        var stringMethod = "V2"
         if version == 4
         {
+            let filters      = .dict(dictionary, "CF")
             let streamFilter = .name(.dict(dictionary, "StmF"))
-            let filter       = .dict(.dict(dictionary, "CF"), streamFilter)
+            let filter       = .dict(filters, streamFilter)
             method = .name(.dict(filter, "CFM"))
             if streamFilter != "StdCF" or (method != "V2" and method != "AESV2")
             {
                 fail UnsupportedFormatError{"PDF crypt filter is not supported"}
+            }
+
+            let stringId     = .dict(dictionary, "StrF")
+            let stringFilter = .name(stringId)
+            if stringId == InvalidNode or stringFilter == "Identity"
+            {
+                stringMethod = "Identity"
+            }
+            else
+            {
+                let entry  = .dict(filters, stringFilter)
+                let cipher = .dict(entry, "CFM")
+                stringMethod = .name(cipher)
+                if entry != InvalidNode and (cipher == InvalidNode or stringMethod == "None")
+                {
+                    stringMethod = "Identity"
+                }
             }
         }
 
@@ -334,12 +353,20 @@ impl PdfParser
         {
             fail UnsupportedFormatError{"PDF requires a user password"}
         }
+
+        if stringMethod != "AESV2" or keyLength == 16
+        {
+            .stringEncryption = stringMethod
+        }
     }
 
     // Decrypts one stream payload with the object-specific key from the standard handler.
     mtd decryptStream(nodeId: u32)->Array!{u8} fail
+        => try .decryptObjectBytes(nodeId, .nodes[nodeId].stream, .encryptionMethod.toString())
+
+    // Uses the same object key for a stream or a literal string, with its own crypt filter.
+    mtd decryptObjectBytes(nodeId: u32, source: [..] const u8, method: string)->Array!{u8} fail
     {
-        let source = .nodes[nodeId].stream
         var objectKeyInput: Array!{u8}
         objectKeyInput.add(Swag.makeSlice(ref .encryptionKey[0], .encryptionKeyLength))
         let number     = .nodes[nodeId].objectNumber
@@ -351,7 +378,7 @@ impl PdfParser
 
         objectKeyInput.add(cast(u8, generation))
         objectKeyInput.add(cast(u8, generation >> 8))
-        if .encryptionMethod.toString() == "AESV2"
+        if method == "AESV2"
         {
             objectKeyInput.add("sAlT")
         }
@@ -359,7 +386,7 @@ impl PdfParser
         let objectDigest    = Hash.Md5.compute(objectKeyInput.toSlice())
         let objectKeyLength = Math.min(.encryptionKeyLength + 5, 16)
         let objectKey       = Swag.makeSlice(ref objectDigest[0], objectKeyLength)
-        if .encryptionMethod.toString() == "V2"
+        if method == "V2"
         {
             return pdfRc4(source, objectKey)
         }

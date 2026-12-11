@@ -213,6 +213,8 @@ func encodingText(encoding: SoundFileEncoding)->string
     case .Pcm8:     return "PCM 8-bit"
     case .Pcm16:    return "PCM 16-bit"
     case .Pcm24:    return "PCM 24-bit"
+    case .Pcm16Be:  return "PCM 16-bit BE"
+    case .Pcm24Be:  return "PCM 24-bit BE"
     case .Pcm32:    return "PCM 32-bit"
     case .Float32:  return "PCM float32"
     case .AacLc:    return "AAC-LC"
@@ -2555,7 +2557,7 @@ impl Panel
         result.openTask.submit(func|view|()->SoundOpenResult fail
         {
             var opened: SoundOpenResult
-            opened.tags = SoundTags.read(view.openFileName, withPicture: true)
+            opened.tags = SoundTags.read(view.openFileName, SoundTagReadFlags.Picture | .OggComments | .BroadcastWave)
             let cueSidecar = readCueSidecar(view.openFileName)
             opened.landmarks       = #move cueSidecar.markers
             opened.landmarkWarning = cueSidecar.invalid
@@ -2629,6 +2631,40 @@ impl Panel
         }
 
         data.describe(sheet)
+        if .openFinished and .tags.broadcastWave.present
+        {
+            let strings = texts()
+            let metadata = ref .tags.broadcastWave
+            sheet.addSection(strings.ui_BroadcastWave)
+            for row in [{label: strings.ui_BroadcastDescription, value: metadata.description.toString()},
+                        {label: strings.ui_BroadcastOriginator, value: metadata.originator.toString()},
+                        {label: strings.ui_BroadcastOriginatorReference, value: metadata.originatorReference.toString()},
+                        {label: strings.ui_BroadcastDate, value: metadata.originationDate.toString()},
+                        {label: strings.ui_BroadcastTime, value: metadata.originationTime.toString()}] where row.value.count
+            {
+                sheet.addReading(row.label, row.value, mono: false, copyValue: row.value)
+            }
+
+            let reference = Format.toString("%", metadata.timeReference)
+            let version   = Format.toString("%", metadata.version)
+            sheet.addReading(strings.ui_BroadcastTimeReference, reference, copyValue: reference)
+            sheet.addReading(strings.ui_BroadcastVersion, version, copyValue: version)
+        }
+
+        if .openFinished and (.tags.oggComments.count or .tags.skippedOggComments)
+        {
+            let strings = texts()
+            sheet.addSection(strings.ui_OggSourceComments)
+            for ref comment in .tags.oggComments
+            {
+                sheet.addReading(comment.name, comment.value, mono: false, copyValue: comment.value)
+            }
+
+            if .tags.skippedOggComments
+            {
+                sheet.addNote(Format.toString(strings.ui_OggCommentsOmitted, .tags.skippedOggComments))
+            }
+        }
     }
 }
 

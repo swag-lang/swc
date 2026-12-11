@@ -90,3 +90,49 @@ using Core, Gui, Viewers
     Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid #A1D8E7;\"><p><span style=\"font-weight:normal;font-style:normal;\">Explicit edge suppression"), html)
     Swag.require(Utf8.contains(html, "<table><tr><td><p><span style=\"font-weight:normal;font-style:normal;\">Separate plain table"), html)
 }
+
+// Saved row qualifiers select horizontal band fills; direct cell paint and disabled bands win.
+#test
+{
+    const Source = """
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+          <w:tbl><w:tblPr><w:tblStyle w:val="Child"/><w:tblLook w:noHBand="0"/></w:tblPr>
+            <w:tr><w:trPr><w:cnfStyle w:firstRow="1"/></w:trPr>
+              <w:tc><w:p><w:r><w:t>Header</w:t></w:r></w:p></w:tc></w:tr>
+            <w:tr><w:trPr><w:cnfStyle w:oddHBand="1"/><w:trPrChange><w:trPr><w:cnfStyle w:evenHBand="1"/></w:trPr></w:trPrChange></w:trPr>
+              <w:tc><w:p><w:r><w:t>Odd</w:t></w:r></w:p></w:tc>
+              <w:tc><w:tcPr><w:shd w:val="nil"/></w:tcPr><w:p><w:r><w:t>Direct no fill</w:t></w:r></w:p></w:tc></w:tr>
+            <w:tr><w:trPr><w:cnfStyle w:val="000000010000"/></w:trPr>
+              <w:tc><w:p><w:r><w:t>Even</w:t></w:r></w:p></w:tc></w:tr>
+            <w:tr><w:tc><w:p><w:r><w:t>Plain</w:t></w:r></w:p></w:tc></w:tr>
+          </w:tbl>
+          <w:tbl><w:tblPr><w:tblStyle w:val="Child"/><w:tblLook w:val="0200"/></w:tblPr>
+            <w:tr><w:trPr><w:cnfStyle w:oddHBand="1"/></w:trPr>
+              <w:tc><w:p><w:r><w:t>Disabled</w:t></w:r></w:p></w:tc></w:tr>
+          </w:tbl>
+        </w:body></w:document>"""
+    const Styles = """
+        <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:style w:type="table" w:styleId="Base"><w:tblStylePr w:type="band1Horz">
+            <w:tcPr><w:shd w:val="clear" w:fill="C1E4F5" w:themeFill="accent1"/></w:tcPr>
+          </w:tblStylePr></w:style>
+          <w:style w:type="table" w:styleId="Child"><w:basedOn w:val="Base"/><w:tblStylePr w:type="band2Horz">
+            <w:tcPr><w:shd w:val="clear" w:fill="F8ECC9"/></w:tcPr>
+          </w:tblStylePr></w:style>
+        </w:styles>"""
+    let entries: [2] StoredZipFile = [
+        {name: "word/document.xml", bytes: cast([..] const u8, Source)},
+        {name: "word/styles.xml",   bytes: cast([..] const u8, Styles)}]
+    let path = Gui.Testing.tempFilePath("scope-word-row-bands-", ".docx")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, storedZipBytes(entries).toSlice())
+    let document = expect Docx.Document.load(path)
+    let html     = document.html
+    Swag.require(Utf8.contains(html, "<td style=\"background-color:#C1E4F5;\"><p><span style=\"font-weight:normal;font-style:normal;\">Odd"), html)
+    Swag.require(Utf8.contains(html, "<td style=\"background-color:#F8ECC9;\"><p><span style=\"font-weight:normal;font-style:normal;\">Even"), html)
+    for label in ["Header", "Direct no fill", "Plain", "Disabled"]
+    {
+        let unpainted = Format.toString("<td><p><span style=\"font-weight:normal;font-style:normal;\">%", label)
+        Swag.require(Utf8.contains(html, unpainted.toString()), html)
+    }
+}

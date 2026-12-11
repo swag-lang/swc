@@ -9,11 +9,15 @@ presentation live in [app.scope.video.md](app.scope.video.md).
 - Evidence: Inspect Cue shows the selected cue's times and plain text alongside its authored
   WebVTT identifier and literal timing-line settings when present. In WAI-Tools video 1 it retains
   `align:middle line:79% position:50% size:58%` on cue 1, where Chromium exposes effective
-  alignment `center`, a 79% line, 50% position and 58% size. Voice-to-text ranges, ASS styles,
-  and comments still need source inspection. Normalized SubRip export retains the cue times
-  and plain text and reports the format and discarded-cue count before writing.
+  alignment `center`, a 79% line, 50% position and 58% size.
   [Published WAI-Tools captions](https://raw.githubusercontent.com/w3c/wai-website/96339049b93cef75925c7ef117ebaae1c6c192bc/content-images/about/wai-tools/video1.vtt)
-- Next: add Normalized, Styled Preview, and Source modes sharing exact cue/source ranges.
+  Inspect Cue Source shows and copies the original WebVTT timing line, identifier and payload
+  of the selected cue, with its source line. Cue 5 in WAI's Speech Recognition captions includes
+  `<v Tablet user>` at line 15 and 18.020–20.000 s, matching Chromium's native cue text. Normalized
+  SubRip export retains cue times and plain text and reports the format and discarded-cue count.
+  [Published Speech Recognition captions](https://raw.githubusercontent.com/w3c/wai-website/96339049b93cef75925c7ef117ebaae1c6c192bc/wai-videos/perspectives/en/perspectives_speech-recognition.en.vtt)
+- Next: add styled preview and document-level source navigation, including comments and
+  discarded records. Link each authored voice annotation to its transcript range.
 - Done when: switching modes preserves the cue, each authored voice span can be traced to its
   text range, warnings point to the source, supported styling and placement can be previewed
   safely, and unsupported constructs remain visible.

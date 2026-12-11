@@ -159,3 +159,45 @@ using Core, Gui, Viewers
     let document = expect Odt.Document.load(path)
     Swag.require(Utf8.contains(document.html, "background-color:#000000;color:#FFFFFF"))
 }
+
+// A package-local formula can replace an unavailable vector preview without evaluating embedded content.
+#test
+{
+    const Content  = """
+        <document-content><body><text><p>Before
+          <frame><object href="./Object 1"/><image href="ObjectReplacements/Object 1"/></frame>After
+          <frame><object href="./Object 2"/></frame>
+          <frame><object href="https://example.invalid/formula"/></frame>
+        </p></text></body></document-content>
+        """
+    const Formula  = """
+        <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics>
+          <msubsup><mi mathvariant="italic">SO</mi><mn>4</mn><mrow><mn>2</mn><mtext>-&lt;</mtext></mrow></msubsup>
+          <annotation encoding="StarMath 5.0">Source annotation</annotation>
+        </semantics></math>
+        """
+    const Fraction = """
+        <math xmlns="http://www.w3.org/1998/Math/MathML"><mfrac><mn>1</mn><mn>2</mn></mfrac></math>
+        """
+    let names = ["mimetype", "content.xml", "Object 1/content.xml", "Object 2/content.xml", "ObjectReplacements/Object 1"]
+    let texts = ["application/vnd.oasis.opendocument.text", Content, Formula, Fraction, "VCLMTF"]
+    var entries: Array!{ZipFixtureEntry}
+    for name, index in names
+    {
+        var entry: ZipFixtureEntry
+        entry.name = name
+        entry.plain.add(texts[index])
+        entry.packed = entry.plain
+        entries.add(#move entry)
+    }
+
+    let path = Testing.tempFilePath("scope-odt-math-", ".odt")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries.toSlice()).toSlice())
+    let document = expect Odt.Document.load(path)
+    let formula  = Utf8.indexOf(document.html, "<i>SO</i>")
+    Swag.require(document.omitted == 2 and document.images == 0)
+    Swag.require(Utf8.indexOf(document.html, "Before") < formula and formula < Utf8.indexOf(document.html, "After"))
+    Swag.require(Utf8.contains(document.html, "<span>2-&lt;</span><span>4</span>"))
+    Swag.require(not Utf8.contains(document.html, "Source annotation"))
+}

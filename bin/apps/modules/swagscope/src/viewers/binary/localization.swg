@@ -166,6 +166,29 @@ struct Texts
     project_Predecessor:    string = "Predecessor"
     project_InspectionLimit: string = "The project inspection is limited to 256 tasks."
 
+    djvu_Document:              string = "DjVu document"
+    djvu_Directory:             string = "Document directory"
+    djvu_Page:                  string = "Page %"
+    djvu_InvalidChunk:          string = "The DjVu inspection stops at an invalid chunk."
+    djvu_InvalidComponent:      string = "The directory points to an invalid or repeated component."
+    djvu_InspectionLimit:       string = "The DjVu inspection reached its size limit."
+    djvu_DirectoryOutsideScope: string = "Page inspection is available for version 1 bundled DjVu files."
+    dxf_Version:             string = "DXF version"
+    dxf_SavedExtents:        string = "Saved XY bounds"
+    dxf_InvalidExtents:      string = "The saved drawing bounds could not be read."
+    dxf_Layers:              string = "Layers"
+    dxf_Layer:               string = "Layer"
+    dxf_Entities:            string = "Entities"
+    dxf_Text:                string = "Text"
+    dxf_EntityOmitted:       string = "This entity is listed without a preview."
+    dxf_InvalidEntity:       string = "The geometry of this entity could not be read."
+    dxf_SectionsOmitted:     string = "Other drawing sections are omitted."
+    dxf_Incomplete:          string = "DXF inspection stopped before the end of the drawing."
+    dxf_UnsupportedVersion:  string = "The preview supports simple ASCII R12 drawings."
+    dxf_InspectionLimit:     string = "DXF inspection or preview reached its size limit."
+    dxf_Preview:             string = "Drawing preview"
+    dxf_PreviewUnavailable:  string = "No drawing preview could be produced."
+
     xps_Pages:                 string = "Fixed document pages"                                                // Group listing the declared page order.
     xps_PageNumber:            string = "Page %"     // One page's number in document order.
     xps_PageUnits:             string = "units at 96 per inch"                                                // Fixed-page coordinates use device-independent units.
@@ -174,6 +197,15 @@ struct Texts
     xps_InspectionLimit:       string = "Fixed-document inspection reached its size limit."
     xps_OmittedPreview:        string = "This page uses drawing operations or resources outside the preview subset."
     xps_PreviewLimit:          string = "Previews are limited to the first % pages."
+
+    visio_Pages:            string = "Drawing pages"
+    visio_PageNumber:       string = "Page %"
+    visio_ShapeLabel:       string = "Shape label"
+    visio_OmittedShapes:    string = "Shapes omitted from rendering"
+    visio_OmittedResources: string = "Page relationships omitted"
+    visio_InvalidPackage:   string = "The VSDX package is damaged or uses unsupported markup."
+    visio_InvalidPage:      string = "The page part is unavailable."
+    visio_InspectionLimit:  string = "Drawing inspection reached its size or structure limit."
 
     rep_Empty:       string = "empty file"                                       // Summary of a file with no bytes.
 

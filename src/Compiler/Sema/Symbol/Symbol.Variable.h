@@ -65,10 +65,10 @@ public:
     // A parameter, a function local or a closure capture: storage a function frame owns.
     bool isFrameVariable() const noexcept { return hasExtraFlag(SymbolVariableFlagsE::Parameter) || hasExtraFlag(SymbolVariableFlagsE::FunctionLocal) || isClosureCapture(); }
 
-    SymbolVariable* closureCapturedSource() const noexcept { return closureCapturedSource_; }
-    void            setClosureCapturedSource(SymbolVariable* source) noexcept;
-    uint32_t        closureCaptureOffset() const noexcept { return closureCaptureOffset_; }
-    void            setClosureCaptureOffset(uint32_t offset) noexcept { closureCaptureOffset_ = offset; }
+    SymbolVariable* closureCapturedSource() const noexcept { return cold() ? cold()->closureCapturedSource : nullptr; }
+    void            setClosureCapturedSource(TaskContext& ctx, SymbolVariable* source) noexcept;
+    uint32_t        closureCaptureOffset() const noexcept { return cold() ? cold()->closureCaptureOffset : 0; }
+    void            setClosureCaptureOffset(TaskContext& ctx, uint32_t offset) noexcept { ensureCold(ctx).closureCaptureOffset = offset; }
     bool            closureCaptureByRef() const noexcept { return hasExtraFlag(SymbolVariableFlagsE::ClosureCaptureByRef); }
     void            setClosureCaptureByRef(bool value) noexcept;
 
@@ -96,37 +96,37 @@ public:
         return false;
     }
 
-    void markGlobalAddressEscapes() noexcept { std::atomic_ref(globalAddressEscapes_).store(true, std::memory_order_relaxed); }
+    void markGlobalAddressEscapes() noexcept { setState(StateE::GlobalAddressEscapes, std::memory_order_relaxed); }
     // Final once the module's semantic analysis is complete.
-    bool globalAddressEscapes() const noexcept { return std::atomic_ref(const_cast<bool&>(globalAddressEscapes_)).load(std::memory_order_relaxed); }
+    bool globalAddressEscapes() const noexcept { return hasState(StateE::GlobalAddressEscapes, std::memory_order_relaxed); }
 
     // Set by every name that resolves to the variable, read when its function is complete to
     // report a local, a parameter, or a capture that nothing refers to.
-    void markReferenced() const noexcept { std::atomic_ref(const_cast<bool&>(referenced_)).store(true, std::memory_order_relaxed); }
-    bool isReferenced() const noexcept { return std::atomic_ref(const_cast<bool&>(referenced_)).load(std::memory_order_relaxed); }
+    void markReferenced() const noexcept { setState(StateE::Referenced, std::memory_order_relaxed); }
+    bool isReferenced() const noexcept { return hasState(StateE::Referenced, std::memory_order_relaxed); }
 
     // Set on a parameter before the first inline payload that binds it is published: only then
     // can a reference to it find a binding in an inline payload of its visit path.
-    void markInlineBound() const noexcept { std::atomic_ref(const_cast<bool&>(inlineBound_)).store(true, std::memory_order_release); }
-    bool isInlineBound() const noexcept { return std::atomic_ref(const_cast<bool&>(inlineBound_)).load(std::memory_order_acquire); }
+    void markInlineBound() const noexcept { setState(StateE::InlineBound, std::memory_order_release); }
+    bool isInlineBound() const noexcept { return hasState(StateE::InlineBound, std::memory_order_acquire); }
 
     // A '?' parameter: it holds a hidden name for the symbol tables, and no name anywhere else.
-    bool isUnnamed() const noexcept { return unnamed_; }
-    void setUnnamed() noexcept { unnamed_ = true; }
+    bool isUnnamed() const noexcept { return hasState(StateE::Unnamed, std::memory_order_relaxed); }
+    void setUnnamed() noexcept { setState(StateE::Unnamed, std::memory_order_relaxed); }
 
     // The unused check covers inline locals named in caller code or through call-site
     // aliases. callerNameRef records #code aliases and opVisit iterator names.
-    bool                 isInlineExpansion() const noexcept { return inlineExpansion_; }
-    void                 setInlineExpansion() noexcept { inlineExpansion_ = true; }
-    const SourceCodeRef& callerNameRef() const noexcept { return callerNameRef_; }
-    void                 setCallerNameRef(const SourceCodeRef& ref) noexcept { callerNameRef_ = ref; }
+    bool          isInlineExpansion() const noexcept { return hasState(StateE::InlineExpansion, std::memory_order_relaxed); }
+    void          setInlineExpansion() noexcept { setState(StateE::InlineExpansion, std::memory_order_relaxed); }
+    SourceCodeRef callerNameRef() const noexcept { return cold() ? cold()->callerNameRef : SourceCodeRef{}; }
+    void          setCallerNameRef(TaskContext& ctx, const SourceCodeRef& ref) noexcept { ensureCold(ctx).callerNameRef = ref; }
 
-    bool            isDeclaredGlobal() const noexcept { return declaredGlobal_; }
-    void            setDeclaredGlobal(bool value) noexcept { declaredGlobal_ = value; }
-    bool            isDeclaredThreadLocal() const noexcept { return declaredThreadLocal_; }
-    void            setDeclaredThreadLocal(bool value) noexcept { declaredThreadLocal_ = value; }
-    SymbolFunction* globalFunctionInit() const { return globalFunctionInit_; }
-    void            setGlobalFunctionInit(SymbolFunction* symbol) { globalFunctionInit_ = symbol; }
+    bool            isDeclaredGlobal() const noexcept { return hasState(StateE::DeclaredGlobal, std::memory_order_relaxed); }
+    void            setDeclaredGlobal(bool value) noexcept { assignState(StateE::DeclaredGlobal, value); }
+    bool            isDeclaredThreadLocal() const noexcept { return hasState(StateE::DeclaredThreadLocal, std::memory_order_relaxed); }
+    void            setDeclaredThreadLocal(bool value) noexcept { assignState(StateE::DeclaredThreadLocal, value); }
+    SymbolFunction* globalFunctionInit() const noexcept { return cold() ? cold()->globalFunctionInit : nullptr; }
+    void            setGlobalFunctionInit(TaskContext& ctx, SymbolFunction* symbol) noexcept { ensureCold(ctx).globalFunctionInit = symbol; }
 
     const SymbolFunction* ownerFunction() const noexcept;
     bool                  isFunctionLocalVariable() const noexcept { return ownerFunction() != nullptr; }
@@ -141,24 +141,70 @@ public:
 
     // TLS storage holds the initial value, while each use addresses the calling thread's copy.
     // Materialize that address with a call; it cannot be a link-time constant.
-    bool     isThreadLocal() const noexcept { return threadLocalStorage_; }
-    uint32_t threadLocalSize() const noexcept { return threadLocalSize_; }
-    uint32_t threadLocalIdOffset() const noexcept { return threadLocalIdOffset_; }
-    void     setThreadLocalStorage(uint32_t idOffset, uint32_t size) noexcept
+    bool     isThreadLocal() const noexcept { return hasState(StateE::ThreadLocalStorage, std::memory_order_acquire); }
+    uint32_t threadLocalSize() const noexcept { return cold() ? cold()->threadLocalSize : 0; }
+    uint32_t threadLocalIdOffset() const noexcept { return cold() ? cold()->threadLocalIdOffset : 0; }
+    void     setThreadLocalStorage(TaskContext& ctx, uint32_t idOffset, uint32_t size) noexcept
     {
-        threadLocalIdOffset_ = idOffset;
-        threadLocalSize_     = size;
-        threadLocalStorage_  = true;
+        ColdData& data           = ensureCold(ctx);
+        data.threadLocalIdOffset = idOffset;
+        data.threadLocalSize     = size;
+        setState(StateE::ThreadLocalStorage, std::memory_order_release);
     }
 
     MemberAccess memberAccess() const noexcept { return memberAccess_; }
     void         setMemberAccess(MemberAccess access) noexcept { memberAccess_ = access; }
 
     // Readonly preserves read access while restricting writes to the declaring type.
-    bool isMemberReadOnly() const noexcept { return memberReadOnly_; }
-    void setMemberReadOnly(bool value) noexcept { memberReadOnly_ = value; }
+    bool isMemberReadOnly() const noexcept { return hasState(StateE::MemberReadOnly, std::memory_order_relaxed); }
+    void setMemberReadOnly(bool value) noexcept { assignState(StateE::MemberReadOnly, value); }
 
 private:
+    // State that only globals, closure captures or call-site aliases carry. Installed on first
+    // use from the symbol's task arena, so most variables pay one pointer for it.
+    struct ColdData
+    {
+        SymbolFunction* globalFunctionInit    = nullptr;
+        SymbolVariable* closureCapturedSource = nullptr;
+        uint32_t        closureCaptureOffset  = 0;
+        uint32_t        threadLocalIdOffset   = 0;
+        uint32_t        threadLocalSize       = 0;
+        SourceCodeRef   callerNameRef;
+    };
+
+    // One-bit states share one atomic word, so a writer never races a neighbouring flag.
+    enum class StateE : uint16_t
+    {
+        ThreadLocalStorage   = 1 << 0,
+        DeclaredGlobal       = 1 << 1,
+        DeclaredThreadLocal  = 1 << 2,
+        GlobalAddressEscapes = 1 << 3,
+        Referenced           = 1 << 4,
+        Unnamed              = 1 << 5,
+        InlineExpansion      = 1 << 6,
+        MemberReadOnly       = 1 << 7,
+        InlineBound          = 1 << 8,
+    };
+
+    bool hasState(StateE state, std::memory_order order) const noexcept { return (state_.load(order) & static_cast<uint16_t>(state)) != 0; }
+    // Most marks repeat (every reference marks its variable): skip the locked write once set.
+    void setState(StateE state, std::memory_order order) const noexcept
+    {
+        const auto bit = static_cast<uint16_t>(state);
+        if (!(state_.load(std::memory_order_relaxed) & bit))
+            state_.fetch_or(bit, order);
+    }
+    void assignState(StateE state, bool value) noexcept
+    {
+        if (value)
+            state_.fetch_or(static_cast<uint16_t>(state), std::memory_order_relaxed);
+        else
+            state_.fetch_and(static_cast<uint16_t>(~static_cast<uint16_t>(state)), std::memory_order_relaxed);
+    }
+
+    const ColdData* cold() const noexcept { return cold_.load(std::memory_order_acquire); }
+    ColdData&       ensureCold(TaskContext& ctx) noexcept;
+
     uint32_t offset_         = 0;
     uint32_t parameterIndex_ = K_INVALID_PARAMETER_INDEX;
 
@@ -169,29 +215,10 @@ private:
     uint32_t debugStackSlotOffset_ = 0;
     uint32_t debugStackSlotSize_   = 0;
 
-    DataSegmentKind globalStorageKind_  = DataSegmentKind::Zero;
-    SymbolFunction* globalFunctionInit_ = nullptr;
-
-    SymbolVariable* closureCapturedSource_ = nullptr;
-    uint32_t        closureCaptureOffset_  = 0;
-
-    uint32_t threadLocalIdOffset_ = 0;
-    uint32_t threadLocalSize_     = 0;
-    bool     threadLocalStorage_  = false;
-
-    bool declaredGlobal_       = false;
-    bool declaredThreadLocal_  = false;
-    bool globalAddressEscapes_ = false;
-
-    bool          referenced_      = false;
-    bool          unnamed_         = false;
-    bool          inlineExpansion_ = false;
-    SourceCodeRef callerNameRef_;
-
-    MemberAccess memberAccess_   = MemberAccess::Internal;
-    bool         memberReadOnly_ = false;
-
-    bool inlineBound_ = false;
+    DataSegmentKind               globalStorageKind_ = DataSegmentKind::Zero;
+    MemberAccess                  memberAccess_      = MemberAccess::Internal;
+    mutable std::atomic<uint16_t> state_             = 0;
+    std::atomic<ColdData*>        cold_              = nullptr;
 };
 
 SWC_END_NAMESPACE();

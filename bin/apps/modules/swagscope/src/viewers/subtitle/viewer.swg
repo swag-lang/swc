@@ -120,6 +120,8 @@ private func formatText(format: Subtitle.Format)->string
 // Returns the cue count with the noun that count calls for.
 private func cueCountText(count: u64)->String => count == 1 ? texts().ui_OneCue : Format.toString(texts().ui_Cues, count)
 private const NormalizedExportLimit = 64 * 1024 * 1024_u64
+private const RegexSourceLimit      = FileRegexSearch.SourceByteLimit
+private const RegexCueBatch         = 32_u64
 
 /*
 The cues of a subtitle file as a reading list, after `scope.subtitle`.
@@ -619,6 +621,16 @@ impl IWnd for CueRhythm
     }
 }
 
+// Carries one bounded regular expression across the cue batches of a query.
+private struct CueRegexSearch
+{
+    matcher:        ViewerRegexSearch
+    pending:        Array!{Viewer.SearchMatch}
+    remainingBytes: u64
+    sourceLimited:  bool
+    capped:         bool
+}
+
 // Presents a timed subtitle file as a reading list of its cues.
 struct Panel
 {
@@ -641,6 +653,7 @@ struct Panel
     minimumCueDuration: f64
     overlapGroups:      Array!{CueOverlapGroup}
     match:              CueMatch
+    regex:              CueRegexSearch
 }
 
 impl IWnd for Panel
@@ -657,6 +670,7 @@ impl IWnd for Panel
 
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
+        .regex = {}
         if .track
         {
             Subtitle.Track.destroy(.track)
@@ -897,6 +911,31 @@ impl Panel
         }
     }
 
+    mtd inspectCurrentCueSource()
+    {
+        if not .surface or not .track
+        {
+            return
+        }
+
+        let line = .track.cueSourceLine(.currentCue)
+        if not line
+        {
+            return
+        }
+
+        let strings = texts()
+        let source  = String.from(.track.cueSourceBlock(.currentCue))
+        let message = Format.toString("%\n\n%", Format.toString(strings.ui_CueSourceLine, line), source)
+        let dialog  = MessageDlg.create(.surface, message, {title: strings.ui_InspectCueSource})
+        dialog.addButton(strings.ui_CopyCueSource, Dialog.BtnOk, true)
+        dialog.addButton(Gui.strings().dlg_Close, Dialog.BtnCancel)
+        if dialog.doModal() == Dialog.BtnOk
+        {
+            Clipboard.setString(source)
+        }
+    }
+
     // Copies every visible cue in the selected range with original cue numbers and times.
     mtd selectedCuesText()->String
     {
@@ -1092,6 +1131,99 @@ impl Panel
         }
     }
 
+    // The track already owns decoded cue text. Search a bounded batch per host callback and
+    // keep its matches private until the complete query can publish them.
+    private mtd collectRegexMatches(query: string, options: Viewer.SearchOptions, progress: *u64, matches: *Array!{Viewer.SearchMatch})->bool
+    {
+        if not deref progress
+        {
+            .regex = {}
+            .regex.remainingBytes = RegexSourceLimit
+            .regex.matcher.prepare(query, options)
+        }
+
+        let count = .track!.cueCount()
+        let end   = Math.min(count, deref progress + RegexCueBatch)
+        while deref progress < end and .regex.matcher.status == .Complete
+        {
+            if Swag.isCancelled()
+            {
+                .regex.matcher.status = .Cancelled
+                break
+            }
+
+            if not .collectRegexCue(deref progress)
+            {
+                break
+            }
+
+            deref progress += 1
+        }
+
+        if deref progress == end and end < count
+        {
+            return false
+        }
+
+        if .regex.matcher.status == .Complete and not .regex.sourceLimited
+        {
+            deref matches = #move .regex.pending
+        }
+
+        .regex.matcher.expression.clear()
+        .regex.pending = {}
+        return true
+    }
+
+    private mtd collectRegexCue(index: u64)->bool
+    {
+        let text = .track!.cueContent(index)
+        if text.count > .regex.remainingBytes
+        {
+            .regex.sourceLimited = true
+            return false
+        }
+
+        .regex.remainingBytes -= text.count
+        var offset: u64
+        while offset < text.count
+        {
+            let found = .regex.matcher.nextMatch(text, offset)
+            if not found.found
+            {
+                break
+            }
+
+            if .regex.pending.count == ViewerWindow.SearchMatchLimit
+            {
+                .regex.capped = true
+                return false
+            }
+
+            let span = found.span
+            .regex.pending.add({major: index, offset: span.start, length: span.end - span.start})
+            offset = span.end
+        }
+
+        return .regex.matcher.status == .Complete
+    }
+
+    private mtd regexReport()->Viewer.RegexSearchReport
+    {
+        var result: #returntype
+        let status = .regex.matcher.status
+        result.invalidPattern = status == .InvalidPattern
+        result.cancelled      = status == .Cancelled
+        result.capped         = .regex.capped
+        if not result.cancelled
+        {
+            result.error = .regex.sourceLimited ? Format.toString(texts().ui_SearchSourceLimit, StrConv.toDisplaySize(RegexSourceLimit)) :
+                           viewerRegexSearchError(status) orelse ""
+        }
+
+        return result
+    }
+
     mtd revealMatch(match: Viewer.SearchMatch, _: string)->bool
     {
         if match.major >= .track!.cueCount()
@@ -1129,6 +1261,7 @@ impl Panel
 
     mtd clearSearch()
     {
+        .regex = {}
         .match = {}
         .sheet.invalidate()
     }
@@ -1257,6 +1390,11 @@ impl Panel
 
         entries.add(strings.ui_CopyCue, .Copy, func|view = me|() { view.copyCurrentCue() }, disabled: .currentCue >= count, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.subtitle.copyCue")
         entries.add(strings.ui_InspectCue, .Information, func|view = me|() { view.inspectCurrentCue() }, disabled: .currentCue >= count, bindId: "scope.subtitle.inspectCue")
+        if .track and .track.format == .WebVtt
+        {
+            entries.add(strings.ui_InspectCueSource, .Information, func|view = me|() { view.inspectCurrentCueSource() }, disabled: .track.cueSourceLine(.currentCue) == 0, bindId: "scope.subtitle.inspectCueSource")
+        }
+
         entries.add(strings.ui_CopyDialogue, .Copy, func|view = me|() { Clipboard.setString(view.dialogueText()) }, disabled: not count, bindId: "scope.subtitle.copyDialogue")
         entries.add(strings.ui_CopySelectedCues, .Copy, func|view = me|() { view.copySelectedCues() }, disabled: .selectedCueCount() < 2, defaultKey: {modifiers: .Control | .Shift, key: .C}, bindId: "scope.subtitle.copySelectedCues")
         entries.add(strings.ui_CopyNormalized, .Copy, func|view = me|() { view.copyNormalizedTranscript() }, disabled: not count, bindId: "scope.subtitle.copyNormalized")
@@ -1350,7 +1488,7 @@ impl Panel
         with let result = Wnd.create!{Panel}(host.contentParent(), "scope.subtitle")
         {
             .backgroundStyle = .View
-            .track           = try Subtitle.Track.loadOwned(host.fileName())
+            .track           = try Subtitle.Track.loadOwned(host.fileName(), withWebVttSource: true)
             .fileName        = host.fileName()
             .services        = host.services()
             .duration        = .track.durationInSeconds()
@@ -1454,7 +1592,24 @@ func createViewer(host: Viewer.Host)
         host.setDetails(view.identity())
         host.setInformation(func|view|(sheet) { view.describeInformation(sheet) })
 
-        host.setSearch(Viewer.searchApi(view))
+        var search = Viewer.searchApi(view)
+        search.collectMatches = func|view|(query, options, progress, matches)->bool
+        {
+            if options.regularExpression
+            {
+                return view.collectRegexMatches(query, options, progress, matches)
+            }
+
+            view.collectMatches(query, options, matches)
+            return true
+        }
+
+        search.reportRegexSearch = func|view|()->Viewer.RegexSearchReport
+        {
+            return view.regexReport()
+        }
+
+        host.setSearch(search)
         host.setLensSource(func|view|(entries) { view.describeLens(entries) })
     } as e
     {

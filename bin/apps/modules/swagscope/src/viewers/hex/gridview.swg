@@ -1133,27 +1133,31 @@ impl IActionUI for Action
 
     mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
     {
-        let grid    = assume cast(*GridView, cxt.wnd)
-        let bounded = grid.selectionLength() > CopyLimit
-        let limit   = StrConv.toDisplaySize(CopyLimit)
+        let grid      = assume cast(*GridView, cxt.wnd)
+        let bounded   = grid.selectionLength() > CopyLimit
+        let selection = grid.hasSelection()
+        let limit     = StrConv.toDisplaySize(CopyLimit)
 
         switch cxt.id
         {
         case Action.CopyBytes:
             evt.icon          = grid.theme().icon(.Copy)
-            evt.updatedFields |= .Icon | .Name | .Shortcut
+            evt.updatedFields |= .Icon | .Name | .Shortcut | .Disabled
             evt.name          = bounded ? Format.toString(texts().ui_CopyBytesMax, limit) : texts().ui_CopyBytes
             evt.shortcut      = "Ctrl C"
+            evt.disabled      = not selection
 
         case Action.CopyText:
-            evt.icon = grid.theme().icon(.Copy)
-            evt.updatedFields |= .Icon | .Name
-            evt.name = bounded ? Format.toString(texts().ui_CopyTextMax, limit) : texts().ui_CopyText
+            evt.icon          = grid.theme().icon(.Copy)
+            evt.updatedFields |= .Icon | .Name | .Disabled
+            evt.name          = bounded ? Format.toString(texts().ui_CopyTextMax, limit) : texts().ui_CopyText
+            evt.disabled      = not selection
 
         case Action.CopyDump:
-            evt.icon = grid.theme().icon(.Copy)
-            evt.updatedFields |= .Icon | .Name
-            evt.name = bounded ? Format.toString(texts().ui_CopyDumpMax, limit) : texts().ui_CopyDump
+            evt.icon          = grid.theme().icon(.Copy)
+            evt.updatedFields |= .Icon | .Name | .Disabled
+            evt.name          = bounded ? Format.toString(texts().ui_CopyDumpMax, limit) : texts().ui_CopyDump
+            evt.disabled      = not selection
 
         case Action.SelectAll:
             evt.icon          = grid.theme().icon(.SelectAll)

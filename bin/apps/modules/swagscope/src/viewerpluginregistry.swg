@@ -54,6 +54,13 @@ private impl NameKey
             }
             else if (deref selector)[0] == '.'
             {
+                let suffix = (deref selector).toString()
+                if suffix.count > .extension.count and .name.count > suffix.count and
+                   Utf8.contains(suffix[1 to], ".") and Utf8.endsWith(.name, suffix)
+                {
+                    return suffix
+                }
+
                 wanted = .extension
             }
             else

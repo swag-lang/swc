@@ -545,7 +545,7 @@ impl Panel
 
         if .blanks
         {
-            flags.add(.DrawBlanks)
+            flags.add(.DrawBlanks | .DrawLineEndings)
         }
 
         if .jsonStructure or .xmlStructure or .tomlStructure or .iniStructure or .patchOutline
@@ -589,7 +589,7 @@ impl Panel
     {
         .blanks  = not .blanks
         g_Blanks = .blanks
-        .applyEditorFlag(.DrawBlanks, .blanks)
+        .applyEditorFlag(.DrawBlanks | .DrawLineEndings, .blanks)
     }
 
     mtd toggleWrap()

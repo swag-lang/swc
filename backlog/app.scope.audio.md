@@ -110,22 +110,25 @@ the professional listening and inspection surface; decoder and output-engine wor
 
 ### app.scope.audio.008 — Show original audio tags and technical stream facts
 
-- Evidence: the summary carries sample rate, channels, storage bits, and duration only; the
-  information sheet adds the payload encoding (PCM, MP3, FLAC…) and its approximate bitrate over
-  the length. The page
-  shows the normalized title, artist, album and year from ID3v2, FLAC, Ogg Vorbis and Ogg Opus.
-  It uses a declared front cover when available, ahead of artwork stored beside the file. The
-  information sheet also lists track, disc and genre. The Explorer thumbnail favors artwork
-  stored in the folder. ID3v1, MP4, Ogg FLAC comments, codec profile, container, delay, padding,
-  ReplayGain/R128 and original or custom tag values are not inspectable.
+- Evidence: the information sheet gives duration, encoding, approximate payload bitrate, sample
+  rate, channels and storage bits. It shows normalized tags from ID3v2, FLAC, Ogg Vorbis and Ogg
+  Opus, and uses declared front artwork ahead of a folder image. Explorer thumbnails favor
+  folder artwork. The Technical sheet exposes literal Ogg text comments in packet order with
+  copyable values. On the original Wesnoth *Underground*, it shows `COMPOSER`, `COPYRIGHT`,
+  `DESCRIPTION`, `ENCODER`, `LICENSE` and `WEBSITE`. mpv exposes their values and labels the
+  original `DESCRIPTION` field as `comment`.
+  [Published Ogg Vorbis track](https://raw.githubusercontent.com/wesnoth/wesnoth/9b3950b708e38a1ed4858ca778835f6eea6784bb/data/core/music/underground.ogg)
+  The Technical sheet shows the Broadcast Wave source date, time, originator, timestamp in
+  sample frames and extension version from the WAV `bext` chunk. FFprobe reads the originator,
+  date, time and reference in [Microlag's published bass loop](https://raw.githubusercontent.com/stargatedaw/stargate-sample-pack/dbfd6ec52d4ed53b60bdbea5fc6adf295127c027/stargate-sample-pack/microlag/Loops/Bass_C_Minor_76BPM.wav).
+  BWF coding history, UMID, BWF loudness and iXML production fields remain unexposed, as do
+  original ID3 and native FLAC fields, ID3v1, MP4 and Ogg FLAC tags, codec profile, container,
+  trim and interpreted ReplayGain/R128 facts.
   [File Viewer Plus 7](https://fileviewerplus.com/support/audio_files) offers encoding and tag
   inspection with metadata export. Its [format list](https://fileviewerplus.com/file_types)
   includes M4A, AIFF and WMA.
-  The published Vorbis recording [Vibe Ace](https://raw.githubusercontent.com/librosa/data/6bdf74f2f0e5b1d3de450e52fe2a0b53e3d34a77/audio/Kevin_MacLeod_-_Vibe_Ace.hq.ogg)
-  carries licence, comment and BPM fields reported by FFprobe beyond the common fields and
-  attached cover that Scope now shows.
-- Next: expose original Ogg fields and their provenance in the information sheet, then extend the
-  metadata contract to AAC-in-M4A alongside app.scope.viewers.009.
+- Next: extend original-field inspection to ID3 and native FLAC. Add AAC-in-M4A metadata alongside
+  app.scope.viewers.009 and keep stream facts separate from descriptive tags.
 - Done when: original tag keys/values and normalized common fields coexist, artwork is bounded
   and opens in Image, technical stream facts include provenance, suspicious or malformed metadata
   warns, and no tag is rewritten.

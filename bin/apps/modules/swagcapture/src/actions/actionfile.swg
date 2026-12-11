@@ -856,15 +856,9 @@ impl MainWnd
             return
         }
 
-        if capture.canExportCutOnWorker()
+        if capture.canExportVideoOnWorker()
         {
             .startVideoTrim(capture, fileName)
-            return
-        }
-
-        if not capture.isPrivate() and capture.canCopyOriginalVideo()
-        {
-            .startVideoCopy(capture.mediaFile(), fileName)
             return
         }
 
@@ -903,6 +897,16 @@ impl MainWnd
             return
         }
 
+        if not capture.isPrivate() and not .libraryMode and not .inPlaceEdit and
+           not capture.linkedImage.isEmpty() and Path.equals(fileName, capture.linkedImage)
+        {
+            capture.linkedUpToDate = false
+            capture.changed = true
+            .saveCapture(capture)
+            .startImageWrite(capture, fileName, linked: true)
+            return
+        }
+
         var image = capture.toImage()
         if linked
         {
@@ -931,7 +935,7 @@ impl MainWnd
             return
         }
 
-        if capture.canExportCutOnWorker()
+        if not capture.isPrivate() and capture.canExportVideoOnWorker()
         {
             .startVideoTrim(capture, target, replace: true)
             return

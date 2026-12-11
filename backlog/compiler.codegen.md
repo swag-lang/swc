@@ -53,8 +53,20 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   the two clients. Across the tested bodies, callers of `filterTextureRow` fall from 37 to 12,
   calls from 74 to 24, and cumulative body size from 480,656 to 350,278 bytes. The 16-worker
   Pixel trace remains to be measured.
-- Next: profile the row-filter guard in the 16-worker Pixel trace, then measure OpenEXR
-  `Part.decode` and DNG `reconstructRgbRow` under the same trace.
+- Evidence: on the exact current Pixel source, outlining the tiled EXR chunk loop reduces the
+  four-worker `Part.decodeData` code-generation job from 1,949.191 to 624.192 ms. The caller
+  and helper bodies together use 41.8% less active compile time; the OpenEXR Release suite
+  passes 43 JIT and 43 native cases on stock and candidate. The idiomatic local-helper form
+  keeps the same `.text` size and Micro counts. The 16-worker trace and decoded-runtime speed
+  remain unmeasured.
+- Evidence: extracting DNG's first RGB triplet reduces its Micro family by 23.7% and passes
+  the two-row LinearTile oracle in JIT and native, but the existing synthetic fixture takes
+  8.3% longer per row in 12 native A/A/B triplets. No real DNG sample is available, so keep
+  the extra call out of the default path until a representative workload or lower-overhead
+  form changes that result.
+- Next: profile the row-filter guard at 16 workers when its memory working set fits safely;
+  revisit DNG row generation only with a real DNG workload or a design that avoids the measured
+  per-row slowdown.
 - Done when: at 16 workers no individual `bin/std` code-generation job takes more than a tenth
   of its module wall time, and the affected codec fixtures show no measurable slowdown.
 - Related: compiler.build.069
@@ -104,8 +116,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   controls. Whole-decode instructions fall by 0.24% and 0.59%, respectively. Both chroma
   layouts decode to the same planes on four streams. The affected bodies grow by 496 bytes.
   In CAVLC B, simulated L1 instruction misses rise 0.51% and last-level misses are stable.
+- Evidence: a narrower `mcChromaList2` signature removes the fixed destination and stride
+  arguments from three internal sites. Five H.264 tests and five stream-plane digests match
+  in JIT and native. The callers and lists together shrink by 72 bytes and whole-decode
+  instructions fall 0.068% on CABAC and 0.158% on CAVLC B. Two independent 12-triplet
+  A/A/B runs show
+  no repeatable CPU gain on either stream; the CAVLC no-B control also adds stack references
+  in the caller, so keep the candidate unretained.
 - Next: attribute the remaining `filterFlaggedEdge` saves and spills around the crossing
-  check and the remaining H.264 argument transfers at the interpolation kernel.
+  check. Keep the H.264 transfer candidate out of the default path without a stable consumer gain.
 - Done when: each retained change reduces executed work with byte-exact decoder output,
   or the remaining frame references are attributed to required storage or register pressure.
 - Related: compiler.codegen.023, compiler.codegen.033.
@@ -416,8 +435,19 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: the Windows Release compiler builds from `f837f59a14`. Its archived Pixel test
   workspace stops at an `s32` to `u32` conversion diagnostic in the PNG unit before running
   the original matrix fixture. The old compiler's matrix behavior remains unverified.
-- Next: narrow the historical fixture's dependencies enough to test the original caller.
-  Track the first differing coefficient if the original result recurs.
+- Evidence: a real Canon EOS 5D Mark III DNG from raw.pixls.us entry 2204 (CC0 1.0,
+  SHA-256 `1d77dcc6cdb839b10c1948f0b4471984ab48cf15e973fb77520584cee72b603e`) passes through
+  `Raw.loadPreview` and the normal dual-matrix calibration path, producing a 960×409 developed
+  image. With the current compiler, the historical nested loop and the explicit matrix builder
+  give the same result except for one float32 ULP in one mapped matrix coefficient; this changes
+  three output bytes by ±1. Independent float32 evaluation confirms that difference comes from
+  source grouping (`forward * (balance * scale)` versus `(forward * balance) * scale`). It does
+  not reproduce the historical 1.0 corruption. The existing synthetic test does not cover a
+  dual-matrix real DNG or assert this ULP difference, and the archived affected Release compiler
+  has not been tested with the real input.
+- Next: run the real fixture with the archived affected Release compiler and capture the first
+  differing coefficient if the 1.0 corruption recurs; otherwise establish the historical build
+  explanation and remove this entry.
 - Done when: a minimal compiler test reproduces and a backend fix passes, or the original
   failure has a source-level or historical explanation and this entry is removed.
 
@@ -480,9 +510,14 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: `inverseTransform` reuses a 32×32 s16 buffer owned by each private WPP decoder.
   Release stack reservation drops from 2,928 to 96 bytes while each decoder grows by 2 KiB.
   One hundred seven HEVC tests pass in JIT and native, including all 8-, 10- and 12-bit
-  transform shapes. The 90-picture Main and noisy streams and the 48-picture 16-worker
-  Main10 WPP corpus remain byte-exact to FFmpeg and the stock decoder.
-- Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
+  transform shapes. Main and noisy 90-picture streams and the 48-picture Main10 WPP corpus
+  match FFmpeg and stock at four actual workers. The scheduler records four worker registrations,
+  and the direct WPP conformance test records 22 `decodeWavefrontRows` and 88 row calls.
+- Evidence: a CTB seam guard removes 438,656 intra-CTB wrapper calls. Under four actual
+  workers, whole-decode instructions fall 0.474% on Main and 0.407% on the noisy stream.
+  The filter body grows 23 bytes and its frame grows 16; the D1 misses are nearly unchanged,
+  and six ordered native Main trials do not distinguish runtime.
+- Next: measure with hardware counters (cycles, store-forwarding
   blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
   directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse
   `combinePrediction` with the SAO pass where the blocks are still in cache. After that take the

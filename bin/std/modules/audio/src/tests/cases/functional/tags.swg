@@ -630,11 +630,12 @@ private func taggedOgg(opus: bool, finalFlags = Ogg.LastPage | Ogg.ContinuedPack
     var packet: Array!{u8}
     packet.add(cast([..] const u8, opus ? "OpusTags" : "\x03vorbis"))
     appendLittle32(ref packet, 0)
-    appendLittle32(ref packet, 6)
+    appendLittle32(ref packet, 12)
     let back  = oggPictureComment(4, 42)
     let front = oggPictureComment(3, 43)
     for field in ["title=An Ogg recording", "ARTIST=An artist", "METADATA_BLOCK_PICTURE=!",
-                  back.toString(), front.toString(), "GENRE=Jazz"]
+                  back.toString(), front.toString(), "CoMpOsEr=  Éva = Doe  ", "COMPOSER=Second",
+                  "Note=", "COVERART=AA==", "Cômp=Invalid name", "Bad=A\x00B", "GENRE=Jazz"]
     {
         appendLittle32(ref packet, field.count)
         packet.add(cast([..] const u8, field))
@@ -673,11 +674,45 @@ private func taggedOgg(opus: bool, finalFlags = Ogg.LastPage | Ogg.ContinuedPack
         discard expect File.writeAllBytes(path, file.toSlice())
         let text = SoundTags.read(path)
         Swag.require(text.title == "An Ogg recording" and text.artist == "An artist" and text.genre == "Jazz")
-        Swag.require(text.picture.isEmpty())
-        let tags = SoundTags.read(path, withPicture: true)
+        Swag.require(text.picture.isEmpty() and text.oggComments.isEmpty() and text.skippedOggComments == 0)
+        let tags = SoundTags.read(path, SoundTagReadFlags.Picture | .OggComments)
         Swag.require(tags.title == text.title and tags.artist == text.artist and tags.genre == text.genre)
         Swag.require(tags.pictureExtension == ".jpg" and tags.picture.count == 4 and tags.picture[3] == 43)
+        Swag.require(tags.oggComments.count == 6 and tags.skippedOggComments == 2)
+        Swag.require(tags.oggComments[0].name == "title" and tags.oggComments[0].value == text.title)
+        Swag.require(tags.oggComments[2].name == "CoMpOsEr" and tags.oggComments[2].value == "  Éva = Doe  ")
+        Swag.require(tags.oggComments[3].name == "COMPOSER" and tags.oggComments[3].value == "Second")
+        Swag.require(tags.oggComments[4].name == "Note" and tags.oggComments[4].value.isEmpty())
+        Swag.require(tags.oggComments[5].name == "GENRE" and tags.oggComments[5].value == "Jazz")
     }
+}
+
+// Limits source-level display data without interrupting the normalized parser.
+#test
+{
+    var payload: Array!{u8}
+    appendLittle32(ref payload, 0)
+    appendLittle32(ref payload, 66)
+    var longValue = String.from("COMMENT=")
+    for 2049
+    {
+        longValue += "x"
+    }
+
+    appendLittle32(ref payload, longValue.length)
+    payload.add(cast([..] const u8, longValue.toString()))
+    for index in 65
+    {
+        let value = Format.toString("TITLE=Recording %", index)
+        appendLittle32(ref payload, value.length)
+        payload.add(cast([..] const u8, value.toString()))
+    }
+
+    var tags: SoundTags
+    Swag.require(tags.decodeVorbisComment(payload.toSlice(), .Opus, .OggComments))
+    Swag.require(tags.oggComments.count == 64 and tags.skippedOggComments == 2)
+    Swag.require(tags.oggComments[0].value == "Recording 0" and tags.oggComments[63].value == "Recording 63")
+    Swag.require(tags.title == "Recording 64")
 }
 
 // An invalid continuation or Vorbis framing bit never publishes a partial comment.
@@ -690,6 +725,6 @@ private func taggedOgg(opus: bool, finalFlags = Ogg.LastPage | Ogg.ContinuedPack
     Swag.require(SoundTags.read(path, withPicture: true).isEmpty())
     let missingFraming = taggedOgg(false, framing: 0)
     discard expect File.writeAllBytes(path, missingFraming.toSlice())
-    let tags = SoundTags.read(path, withPicture: true)
-    Swag.require(tags.isEmpty() and tags.picture.isEmpty())
+    let tags = SoundTags.read(path, SoundTagReadFlags.Picture | .OggComments)
+    Swag.require(tags.isEmpty() and tags.picture.isEmpty() and tags.oggComments.isEmpty())
 }

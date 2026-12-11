@@ -1580,7 +1580,7 @@ SWC_FILESYSTEM_TEST_BEGIN(NativeArtifact_DataEmitsFunctionRelocations)
 
     auto* global = makeTestGlobal(*fixture.compilerCtx, "GFunctionInit", fixture.compiler->typeMgr().typeU64());
     global->setGlobalStorage(DataSegmentKind::GlobalInit, globalOffset);
-    global->setGlobalFunctionInit(targetFunction);
+    global->setGlobalFunctionInit(*fixture.compilerCtx, targetFunction);
     fixture.nativeBuilder->regularGlobals.push_back(global);
 
     SWC_RESULT(fixture.artifactBuilder->build());

@@ -198,9 +198,18 @@ backends are the supported architecture. Refresh measurements before using them 
   `appendSymbolTable` and `finishImage` remain serial. In a 16-worker DevMode `gui` rebuild,
   image lowering took about 0.6 s and resolution about 0.2 s of wall time over the five
   native modules.
-- Next: measure `link prepare` in a 16-worker `gui` rebuild with `--dev-sched-stats` and decide
-  whether the remaining serial time justifies splitting descriptions further or resolving
-  archive members in parallel.
+- Evidence (Linux): `ELFLinker::prepareLink` only builds object bytes; resolution and placement
+  run in `buildElfImage` on the background link job. In a 4-worker DevMode `gui` rebuild,
+  `link prepare` takes about 1 s over the five shared modules, almost all in the two parallel
+  object builds (image and one-function archive members). The archive partition, about
+  0.1 s of driver time, now fills its members in an indexed parallel loop, and the report
+  shows `link prepare` at 0.0% serial. The exposed remainder is the last module's background
+  link, about 0.3 s on one worker for `gui` (image about 0.15 s, archive build and write about
+  0.17 s), reported as `workspace link wait`.
+- Next: measure `link prepare` in a 16-worker Windows `gui` rebuild with `--dev-sched-stats` and
+  decide whether the remaining serial PE placement justifies splitting descriptions further or
+  resolving archive members in parallel. On Linux, publish the image and the static archive as
+  two link jobs, since they are independent.
 - Done when: `link prepare` no longer shows as serial time in the scheduler report, with the
   linker and PDB C++ tests, the native suite, and a linked consumer green under both
   executables.
@@ -251,7 +260,7 @@ backends are the supported architecture. Refresh measurements before using them 
 | --- | --- |
 | Attribute lists | Symbols now share interned per-worker snapshots. A Linux DevMode `gui` rebuild of `bin/std` published 272,590 lists (872 bytes each) with only 12,059 distinct; peak RSS fell from 2,295 to 2,225 MiB (6 runs each; 984 to 942 MiB for `core`, 3 runs). Interning costs 113 ms CPU in total and wall time stayed within host noise. Remaining: 98% of lists hold one or two attributes, yet `SmallVector4<AttributeInstance>` reserves 256 inline bytes copied with every `SemaFrame`; measure frame-copy cost before shrinking it. |
 | Function symbols | Compile-time JIT caches and body-analysis summary lists now live in side records installed on first use; on Linux `SymbolFunction` fell from 2,120 to 1,352 bytes. Rebuilding Core, 4,501 of 21,926 functions install the summary record and 2,001 the JIT record (the gui workspace: 30,697 and 12,015 of 136,776). Core peak RSS fell about 8 MiB (982 to 974 MiB, means of 13 alternated runs, sd 10) with no measurable time change; a gui difference stayed within noise. Remaining weight: two 160-byte `PointerSet`s (locals, call dependencies), the 160-byte `MachineCode` (8,367 Core functions lowered) and four 56-byte `std::shared_mutex`es. Retake the Windows census before splitting more. |
-| Variable symbols and inline payloads | Review padding and duplicated binding/context records in the 161,607 variable symbols (136 bytes each) and 22,078 inline payloads (736 bytes each). Keep atomic access, reference identities and direct hot-path reads. |
+| Variable symbols and inline payloads | On Linux `SymbolVariable` fell from 136 to 96 bytes: one-bit states share one atomic word, and global-init, thread-local, closure-capture and call-site-alias state moved to a record installed on first use (283 of 178,757 variables rebuilding Core, 3,439 of 1,000,659 for gui). `SemaInlinePayload` fell from 736 to 200 bytes: its write-once binding lists are exact arena spans (gui: 511,226 argument bindings over 224,882 payloads, 721 above the old inline six), a nested payload shares its parent's equal caller binding lists (86k of 129k gui entries), and `#code`/alias/`#uniq` state lives in a 208-byte record only code-parameter and mixin expansions own (581 Core, 2,865 gui). Peak RSS fell from 913 to 898 MiB for Core (10 alternated runs each, sd 12/16) and from 2,210 to 2,124 MiB for gui (9 each, sd 16/15); CPU stayed within host noise (Core 26.6 to 26.4 s, gui 196.6 to 197.1 s, sd 10). Remaining: the 40-byte `localVariables` small vector keeps a finalizer on every payload. |
 | Cyclic register liveness | Dense cyclic matrices remain; measured examples have 21.978/17.763/12.090 MiB dense storage versus 5.458/4.561/2.339 MiB trimmed-band estimates. Consider an exact basic-block fixed point followed by one compact instruction-row reconstruction. Bound temporary matrices and fall back for dense/high-block-count graphs. Differentially check disconnected components, self-loops, use-before-definition, both allocators and retained capacity across functions. |
 | Other retained Micro buffers | Refresh the census after mask/operand-list compaction, then inspect SSA, generic instruction use/def records, rewrite queues and per-worker high-water capacities. Avoid unconditional shrink/reallocation between functions. |
 | Linker, native emission and caches | At a separate traced peak linker storage was 111.198 MiB and native emission 35.639 MiB. Attribute merged sections, relocations, final image buffers and outstanding record owners after current move/mapping changes before removing another copy or shortening a lifetime. |
@@ -395,3 +404,17 @@ backends are the supported architecture. Refresh measurements before using them 
 - Next: serialize the prelude through the ordinary module-interface mechanism and include source, compiler, target, and relevant configuration in its cache key.
 - Done when: warm module builds and script launches skip prelude lexing, parsing, and semantic analysis, while fresh and reused paths produce identical diagnostics and artifacts.
 - Related: compiler.build.120, compiler.build.016.
+
+### compiler.build.124 — Parallel builds emit different artifacts for the same input
+
+- Evidence: on Linux, three 4-worker DevMode `gui` workspace rebuilds from unchanged sources gave
+  three different sets of artifact hashes, and the read-only allocation count of one module
+  changed between runs; single-worker builds are reproducible. Parallel `core` builds also
+  differed in borrow-summary attributes and in the order of `.swgsrc` files. Three 4-worker
+  Release `core` rebuilds produced one `core.so`. `Linker_ParallelBuildsProduceIdenticalArtifacts`
+  passes, so the variation enters before linking.
+- Next: diff two parallel `gui` artifacts section by section, then trace each difference to
+  the compiler state whose publication order it follows.
+- Done when: repeated parallel `gui` rebuilds produce byte-identical artifacts under both
+  compiler executables, with a workspace check that compares two parallel builds.
+- Related: compiler.build.003, compiler.build.030.

@@ -307,6 +307,9 @@ struct AppStrings
     act_CancelCutExport:          string = "Cancel Export"
     ui_KeptDuration:              string = "Keep %"
     ui_ExportingCut:              string = "Exporting the cut…"
+    ui_ExportingVideo:            string = "Converting video: % / % frames"
+    ui_CopyingVideo:              string = "Copying video: % / % bytes"
+    ui_PreservingVideo:           string = "Keeping video passages: % / % frames"
     act_KeepAll:                  string = "Keep the Whole Recording"     // Undoes the trimming of an animation.
     act_CancelRecording:          string = "Cancel the Recording"         // Abandons the recording in progress.
     act_CaptureFullScreen:        string = "Capture Full Screen"
@@ -592,7 +595,7 @@ struct AppStrings
     prop_RecordSystemSound:      string = "Record System Sound"
     prop_RecordSystemSoundDesc:  string = "Record system sound on its own video sound track"
     prop_RecordVideoQuality:     string = "Record Video Quality"
-    prop_RecordVideoQualityDesc: string = "Keep every pixel, balance detail and file size, or make the smallest file"
+    prop_RecordVideoQualityDesc: string = "Set the quality used for recording and converted video exports"
     prop_QualityMaximum:         string = "Maximum"
     prop_QualityBalanced:        string = "Balanced"
     prop_QualityCompact:         string = "Compact"

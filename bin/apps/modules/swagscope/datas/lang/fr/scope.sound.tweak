@@ -55,3 +55,14 @@ word_Channel     canal
 word_Channels    canaux
 ui_Details % Hz · % · % bits
 ui_Name Son
+ui_BroadcastWave Broadcast Wave
+ui_BroadcastDescription Description
+ui_BroadcastOriginator Originateur
+ui_BroadcastOriginatorReference Référence d’origine
+ui_BroadcastDate Date d’origine
+ui_BroadcastTime Heure d’origine
+ui_BroadcastTimeReference Référence temporelle (trames)
+ui_BroadcastVersion Version BWF
+
+ui_OggSourceComments Commentaires Ogg du fichier
+ui_OggCommentsOmitted Commentaires Ogg omis · %

@@ -23,14 +23,18 @@ func writeTarText(header: [..] u8, offset: u64, text: string)
     }
 }
 
-func appendTarMember(bytes: *Array!{u8}, name: string, kind: u8, body: string = "", target: string = "")
+func appendTarMember(bytes: *Array!{u8}, name: string, kind: u8, body: string = "", target: string = "", ustar = true)
 {
     Swag.require(name.count <= 100 and target.count <= 100)
     var header: [512] u8
     writeTarText(header[0 until header.count], 0, name)
     writeTarText(header[0 until header.count], 157, target)
-    writeTarText(header[0 until header.count], 257, "ustar")
-    writeTarText(header[0 until header.count], 263, "00")
+    if ustar
+    {
+        writeTarText(header[0 until header.count], 257, "ustar")
+        writeTarText(header[0 until header.count], 263, "00")
+    }
+
     writeOctal(header[100 until 107], kind == '2' ? 0x1FF_u64 : 0x1A4_u64)
     writeOctal(header[124 until 135], body.count)
     header[156] = kind
@@ -104,7 +108,7 @@ func buildTarLinks(longTarget: string)->Array!{u8}
     return bytes
 }
 
-// Link targets are header metadata in both formats. Neither inspection nor bulk extraction follows them.
+// The TAR envelope preserves the same inert link records and regular-member bytes.
 #test
 {
     var target: String = "archive-description/"
@@ -115,11 +119,18 @@ func buildTarLinks(longTarget: string)->Array!{u8}
 
     target += "document.txt"
     var bytes = buildTarLinks(target)
-    for extension, index in [".tar", ".tar.gz"]
+    for extension, index in [".tar", ".tar.gz", ".tar.zst"]
     {
         let fileName = Testing.tempFilePath("scope-tar-links-", extension)
         defer discard catch File.delete(fileName)
-        let data = index ? gzipTar(bytes.toSlice()) : bytes
+        var data: Array!{u8}
+        switch index
+        {
+        case 1: data = gzipTar(bytes.toSlice())
+        case 2: data = Compress.Zstd.compress(bytes.toSlice())
+        default: data = bytes
+        }
+
         discard expect File.writeAllBytes(fileName, data.toSlice())
         let archive = expect Archive.Zip.load(fileName)
         Swag.require(archive.entries.count == 4 and archive.uncompressedSize == Content.count)
@@ -129,7 +140,7 @@ func buildTarLinks(longTarget: string)->Array!{u8}
         let regular = unwrap archive.tryFindEntry(Regular)
         Swag.require(sym.linkKind == .Symbolic and hard.linkKind == .Hard and local.linkKind == .Hard and not regular.isLink())
         Swag.require(not sym.isDirectory and not hard.isDirectory and sym.uncompressedSize == 0 and hard.uncompressedSize == 0)
-        Swag.require(sym.isGzip == (index != 0))
+        Swag.require(sym.isGzip == (index == 1) and sym.isZstdTar == (index == 2))
         Swag.require(Archive.memberPermissions(sym) == "lrwxrwxrwx" and Archive.memberPermissions(hard) == "hrw-r--r--")
         var range = Archive.MemberRange{offset: 10, length: 10, known: true}
         Swag.require((expect Archive.Zip.loadLinkTarget("unopened", sym, ref range)) == target and not range.known)
@@ -172,6 +183,43 @@ func buildTarLinks(longTarget: string)->Array!{u8}
     Swag.require(explorer.extraction.linksSkipped == 3 and explorer.extraction.written == 1 and explorer.extraction.error.isEmpty())
     Swag.require((expect File.readAllText(Path.combine(output, Regular))) == Content)
     Swag.require(not File.exists(Path.combine(output, "links/hard")) and not File.exists(Path.combine(output, "links/readme")))
+}
+
+// Compressed TAR members use their decoded provenance and a matching cached source revision.
+#test
+{
+    let fileName = Testing.tempFilePath("scope-tarzstd-member-", ".pkg.tar.zst")
+    let output = Testing.tempFilePath("scope-tarzstd-preview-", ".txt")
+    let busy = Testing.tempFilePath("scope-tarzstd-busy-", "")
+    defer discard catch File.delete(fileName)
+    defer discard catch File.delete(output)
+    let tar = buildTarLinks("/links/absolute-target.txt")
+    let source = Compress.Zstd.compress(tar.toSlice())
+    discard expect File.writeAllBytes(fileName, source.toSlice())
+
+    var pool: Archive.PreviewPool
+    let listing = expect ExplorerListing.load(fileName, ref pool)
+    Swag.require(listing.isArchive and listing.archive.compressedSize == source.count)
+    let member = unwrap listing.archive.tryFindEntry(Regular)
+    Swag.require(member.isZstdTar and member.isTar and not Archive.memberHasPackedSize(member))
+    Swag.require(Archive.memberCompression(member, compact: true) == "ZSTD")
+    Swag.require(member.tarVersion.sameVersion(expect File.version(fileName)))
+
+    expect pool.reserve(busy, 0, Archive.PreviewPool.WorkLimit - 1024)
+    defer pool.finish(busy, written: false, needsCleanup: false)
+    var range = Archive.MemberRange{offset: 10, length: 10, known: true}
+    expect Archive.Zip.extractEntry(fileName, member, output, ref range, ref pool)
+    Swag.require((expect File.readAllText(output)) == Content and not range.known)
+
+    let bareFrame = Compress.Zstd.compress("plain Zstandard content")
+    discard expect File.writeAllBytes(fileName, bareFrame.toSlice())
+    var changed: Swag.Error
+    discard catch Archive.Zip.loadEntry(fileName, member) into changed
+    Swag.require(changed.value() is Errors.InvalidFormatError)
+
+    var unsupported: Swag.Error
+    discard catch Archive.Zip.load(fileName) into unsupported
+    Swag.require(unsupported.value() is Errors.UnsupportedFormatError)
 }
 
 // Oversized metadata and a missing second end record cannot produce a partial archive listing.
@@ -224,4 +272,49 @@ func buildTarLinks(longTarget: string)->Array!{u8}
     expect Archive.Zip.extractEntry(source, member, output, ref range, ref pool)
     let materialized = expect File.readAllBytes(output)
     Swag.require(materialized.isEmpty() and not range.known)
+}
+
+// Old TAR headers have no signature. Their checksum and archive structure still matter.
+#test
+{
+    var tar: Array!{u8}
+    appendTarMember(ref tar, "release/", 0, ustar: false)
+    appendTarMember(ref tar, "release/readme.txt", 0, Content, ustar: false)
+    tar.resize(tar.count + 1024)
+    for extension, index in [".tar", ".tar.gz", ".tar.zst"]
+    {
+        let fileName = Testing.tempFilePath("scope-tar-v7-", extension)
+        defer discard catch File.delete(fileName)
+        var data: Array!{u8}
+        switch index
+        {
+        case 1: data = gzipTar(tar.toSlice())
+        case 2: data = Compress.Zstd.compress(tar.toSlice())
+        default: data = tar
+        }
+
+        discard expect File.writeAllBytes(fileName, data.toSlice())
+        let listing = expect ExplorerListing.load(fileName, null)
+        Swag.require(listing.isArchive and listing.archive.entries.count == 2)
+        let folder = unwrap listing.archive.tryFindEntry("release")
+        let member = unwrap listing.archive.tryFindEntry("release/readme.txt")
+        Swag.require(folder.isDirectory and folder.isTar and member.isTar)
+        Swag.require(Archive.memberPermissions(member) == "-rw-r--r--")
+        let decoded = expect Archive.Zip.loadEntry(fileName, member)
+        Swag.require(cast(string, decoded.toSlice()) == Content)
+    }
+
+    let fileName = Testing.tempFilePath("scope-tar-v7-invalid-", ".tar.gz")
+    defer discard catch File.delete(fileName)
+    let truncated = gzipTar(tar[until tar.count - 512])
+    discard expect File.writeAllBytes(fileName, truncated.toSlice())
+    var missingEnd: Swag.Error
+    discard catch Archive.Zip.load(fileName) into missingEnd
+    Swag.require(Utf8.contains(Viewer.failureText(missingEnd.value()), Archive.texts().err_TarEnd))
+
+    tar[0] = 'R'
+    let badChecksum = gzipTar(tar.toSlice())
+    discard expect File.writeAllBytes(fileName, badChecksum.toSlice())
+    let ordinaryGzip = expect Archive.Zip.load(fileName)
+    Swag.require(ordinaryGzip.entries.count == 1 and ordinaryGzip.entries[0].isGzip and not ordinaryGzip.entries[0].isTar)
 }

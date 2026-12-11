@@ -3,6 +3,7 @@
 ui_Track         Piste
 ui_AllTracks     Toutes les pistes
 ui_TrackName     Piste %
+ui_NoteDetails   % · Début à % impulsions · Durée % impulsions · Vélocité %
 ui_ZoomOut       Réduire le zoom
 ui_ZoomIn        Agrandir le zoom
 cmd_ZoomPitchIn Augmenter le zoom vertical

@@ -27,6 +27,56 @@ func textViewerFixturePath()->String => Path.combine(scopeTestDataDirectory(), "
     Swag.require(view.editor.selectedText() == phrase)
 }
 
+// The whitespace command enables line markers without changing the selected or copied LF and
+// CRLF documents' text representation.
+#test
+{
+    for ending in ["\n", "\r\n"]
+    {
+        let fileName = Testing.tempFilePath("scope-text-line-marks-", ".txt")
+        defer discard catch File.delete(fileName)
+        var source = String.from("first")
+        source += ending
+        source += ending
+        source += "last"
+        discard expect File.writeAllText(fileName, source)
+
+        var host: Testing.HeadlessHost
+        host.setup(800, 520)
+        defer host.shutdown()
+        let result = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName)
+        let view = assume cast(*PlainText.Panel, result.view)
+        completeTextReads(ref host, view)
+        let wasMarked = view.blanks
+        if wasMarked
+        {
+            view.toggleBlanks()
+        }
+
+        defer if view.blanks != wasMarked
+        {
+            view.toggleBlanks()
+        }
+
+        Swag.require(not view.editor.flags.has(.DrawLineEndings))
+        view.editor.setFocus()
+        host.keyPress(.A, .Control)
+        host.keyPress(.C, .Control)
+        let selected = String.from(view.editor.selectedText())
+        let copied = String.from(Clipboard.getString())
+        Swag.require(selected == "first\n\nlast" and copied == selected)
+
+        view.toggleBlanks()
+        Swag.require(view.editor.flags.has(.DrawBlanks) and view.editor.flags.has(.DrawLineEndings))
+        Swag.require(view.editor.selectedText() == selected)
+        host.keyPress(.C, .Control)
+        Swag.require(Clipboard.getString() == copied)
+
+        view.toggleBlanks()
+        Swag.require(not view.editor.flags.has(.DrawLineEndings) and view.editor.selectedText() == selected)
+    }
+}
+
 func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
 {
     for 8

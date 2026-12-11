@@ -7,7 +7,7 @@ func captureExportTemporaryPath(target: string)->String
 }
 
 // Copies an unchanged recording without decoding it, then publishes it atomically.
-internal func exportOriginalVideo(source: string, path: string) fail
+internal func exportOriginalVideo(source: string, path: string, progress: maybe *CaptureVideoExportProgress = null) fail
 {
     let targetPath = try Path.absolute(path)
     let sourcePath = try Path.absolute(source)
@@ -18,8 +18,54 @@ internal func exportOriginalVideo(source: string, path: string) fail
 
     let temporary = captureExportTemporaryPath(targetPath)
     defer #fail discard catch File.delete(temporary)
-    try File.duplicate(temporary, source)
+
+    let total = (try File.info(source)).size
+    var input = try File.openRead(source)
+    var output = try File.openWrite(temporary)
+    defer
+    {
+        input.close()
+        output.close()
+    }
+
+    var buffer: Array!{u8}
+    buffer.resize(1_048_576)
+    var completed = 0_u64
+    if progress
+    {
+        setVideoExportProgress(progress, .Copying, 0, total)
+    }
+
+    while true
+    {
+        if Swag.isCancelled()
+        {
+            fail Mp4.SoftwareTrimCancelledError{}
+        }
+
+        let count = try input.read(ref buffer[0], buffer.count)
+        if not count
+        {
+            break
+        }
+
+        try output.writeAll(Swag.makeSlice(ref buffer[0], count))
+        completed += count
+        if progress
+        {
+            setVideoExportProgress(progress, .Copying, completed, total)
+        }
+    }
+
+    output.close()
     try File.move(path, temporary)
+}
+
+internal func setVideoExportProgress(progress: *CaptureVideoExportProgress, mode: CaptureVideoExportMode, current, total: u64)
+{
+    Atomic.exchange(ref progress.mode, cast(u32, mode))
+    Atomic.exchange(ref progress.current, current)
+    Atomic.exchange(ref progress.total, total)
 }
 
 impl Capture
@@ -27,8 +73,13 @@ impl Capture
     mtd const hasOriginalVideoPixels()->bool => .frames and .forms.isEmpty() and
                                                 .width == .frames.width and .height == .frames.height and .backImagePos == {}
 
-    mtd const canExportCutOnWorker()->bool => .media == .Video and not .mediaMissing and
-                                             .isTrimmed() and not .isPrivate() and .hasOriginalVideoPixels()
+    mtd const canExportVideoOnWorker()->bool => .media == .Video and not .mediaMissing and .hasOriginalVideoPixels()
+
+    internal mtd videoExportSnapshot()->CaptureVideoExportSnapshot
+    {
+        return CaptureVideoExportSnapshot{.file, .linkedImage, .timeline, .width, .height,
+                                         .privateSource, .isPrivate()}
+    }
 
     mtd const canCopyOriginalVideo()->bool
     {
@@ -58,8 +109,19 @@ impl Capture
     }
 
     // Writes the kept video span with its visible annotations and separate sound tracks.
-    // The MP4 beside the capture document remains the unmodified recording.
-    mtd exportVideo(path: string) fail
+    // The MP4 beside the capture document remains the unmodified recording. Conversion uses `quality`;
+    // copies and source-preserving trims keep the source's encoded quality.
+    mtd exportVideo(path: string, quality: VideoQuality = .Balanced) fail
+    {
+        try .exportVideoImpl(path, quality)
+    }
+
+    internal mtd exportVideoOnWorker(path: string, quality: VideoQuality, progress: *CaptureVideoExportProgress) fail
+    {
+        try .exportVideoImpl(path, quality, progress)
+    }
+
+    private mtd exportVideoImpl(path: string, quality: VideoQuality, progress: maybe *CaptureVideoExportProgress = null) fail
     {
         if .media != .Video or .mediaMissing or not .frames
         {
@@ -85,7 +147,15 @@ impl Capture
         // A capture without edits keeps the original encoded picture and sound bytes.
         if .canCopyOriginalVideo()
         {
-            try exportOriginalVideo(source, path)
+            if progress
+            {
+                try exportOriginalVideo(source, path, progress)
+            }
+            else
+            {
+                try exportOriginalVideo(source, path)
+            }
+
             return
         }
 
@@ -151,10 +221,21 @@ impl Capture
                     }
                 }
 
+                var report: maybe Mp4.SoftwareTrimProgress
+                if let reporter = progress
+                {
+                    report = func|reporter|(completed, total: u64)
+                    {
+                        setVideoExportProgress(unwrap reporter, .Preserving, completed, total)
+                    }
+                }
+
                 var copied = false
                 catch
                 {
-                    discard try Mp4.trimSoftwareRecording(source, temporary, first, after, edits: Mp4.SoftwareTrimEdits{ranges.toSlice(), renderer})
+                    discard try Mp4.trimSoftwareRecording(source, temporary, first, after,
+                                                          edits: Mp4.SoftwareTrimEdits{ranges.toSlice(), renderer},
+                                                          progress: report)
                     copied = true
                 } as e
                 {
@@ -184,7 +265,16 @@ impl Capture
 
         let width     = .width + (.width % 2)
         let height    = .height + (.height % 2)
-        var recording = try Mp4.SoftwareRecording.createWithAudioTracks(temporary, width, height, 1_000_000, audioConfigs.toSlice())
+        let videoFrames = Math.max(frames.frameAt(finish) - frames.frameAt(start), 1)
+        let totalWork   = videoFrames + 1
+        if progress
+        {
+            setVideoExportProgress(progress, .Converting, 0, totalWork)
+        }
+
+        var recording = try Mp4.SoftwareRecording.createWithAudioTracks(temporary, width, height, 1_000_000,
+                                                                        audioConfigs.toSlice(),
+                                                                        quantizationQp: quality.quantizationQp())
         let playhead  = .playhead
         defer catch .showFrame(playhead)
 
@@ -258,6 +348,11 @@ impl Capture
                 outputTime  += duration
                 remaining   -= duration
             }
+
+            if progress
+            {
+                setVideoExportProgress(progress, .Converting, frame - frames.frameAt(start) + 1, totalWork)
+            }
         }
 
         if not outputFrame
@@ -276,6 +371,11 @@ impl Capture
         if Swag.isCancelled()
         {
             fail Mp4.SoftwareTrimCancelledError{}
+        }
+
+        if progress
+        {
+            setVideoExportProgress(progress, .Converting, totalWork, totalWork)
         }
 
         try File.move(path, temporary)

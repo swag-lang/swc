@@ -188,10 +188,23 @@ func markSoundOpenFailure(wnd: *Wnd, _: string)
     // The information sheet gives every tag the file names, the track and the genre among them.
     view.tags.track = "4/12"
     view.tags.genre = "Ambient"
+    view.tags.oggComments.add({name: "DESCRIPTION", value: "A recording description"})
+    view.tags.oggComments.add({name: "Comment", value: "Another authored value"})
+    view.tags.skippedOggComments = 2
+    view.tags.broadcastWave = {
+        present:         true,
+        originator:      "ZOOM F4",
+        originationDate: "2018-09-22",
+        originationTime: "13-31-09",
+        timeReference:   2_018_019,
+        version:         1,
+    }
     let sheet = InfoSheet.create(ref host.root)
     view.describeInformation(sheet)
     let information = sheet.text()
     Swag.require(Utf8.contains(information, "Tags\nAlbum artist\nVarious Artists\nYear\n1999\nTrack\n4/12\nGenre\nAmbient"), information)
+    Swag.require(Utf8.contains(information, "Broadcast Wave\nOriginator\nZOOM F4\nOrigination Date\n2018-09-22\nOrigination Time\n13-31-09\nTime Reference (Frames)\n2018019\nBWF Version\n1"), information)
+    Swag.require(Utf8.contains(information, "Ogg Source Comments\nDESCRIPTION\nA recording description\nComment\nAnother authored value\nOgg comments omitted · 2"), information)
     view.tags = {}
     view.refreshDetails()
     Swag.require(view.credits().isEmpty())

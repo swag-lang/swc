@@ -66,6 +66,18 @@ struct Texts
     // Sample rate, channel count and sample width supplement the clock in the transport.
     ui_Details: string = "% Hz · % · % bit"
     ui_Name:    string = "Sound"
+
+    ui_BroadcastWave:                string = "Broadcast Wave"
+    ui_BroadcastDescription:         string = "Description"
+    ui_BroadcastOriginator:          string = "Originator"
+    ui_BroadcastOriginatorReference: string = "Originator Reference"
+    ui_BroadcastDate:                string = "Origination Date"
+    ui_BroadcastTime:                string = "Origination Time"
+    ui_BroadcastTimeReference:       string = "Time Reference (Frames)"
+    ui_BroadcastVersion:             string = "BWF Version"
+
+    ui_OggSourceComments:  string = "Ogg Source Comments"
+    ui_OggCommentsOmitted: string = "Ogg comments omitted · %"
 }
 
 private const FrenchStringsName = "lang/fr/scope.sound.tweak"

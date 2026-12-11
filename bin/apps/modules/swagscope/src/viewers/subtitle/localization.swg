@@ -35,8 +35,12 @@ struct Texts
     ui_FilterMarker:          string = "Cues ≥ %{f2} s"     // Marker shown in the reading header while filtering.
     ui_OverlapMarkerHint:     string = "Colored ruler bands group overlapping cues. Click the ruler to navigate."
     ui_Name:                  string = "Subtitles"
+    ui_SearchSourceLimit:     string = "Regular expression search can read up to % of cue text."
 
     ui_InspectCue:       string = "Inspect Cue…"
+    ui_InspectCueSource: string = "Inspect Cue Source…"
+    ui_CopyCueSource:    string = "Copy Source"
+    ui_CueSourceLine:    string = "Source line %"
     ui_CueDetailsHeader: string = "Cue % · %–%"
     ui_CueReadingSpeed:  string = "Reading speed · %{f2} characters/s"
     ui_CueReadingCount:  string = "Unicode code points · % in %{f3} s, excluding controls."

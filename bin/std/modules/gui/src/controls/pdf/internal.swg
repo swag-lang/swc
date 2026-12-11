@@ -120,6 +120,7 @@ struct PdfParser
     encryptionKeyLength: u64
     encryptionRevision:  s64
     encryptionMethod:    String
+    stringEncryption:    String
     encryptMetadata:     bool = true
 
     // Where each object lives, from the file's own cross-reference chain, and how deep the

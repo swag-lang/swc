@@ -10,6 +10,19 @@ using Core, Core.Errors
 private const SoundDecodeReadSize = 256 * 1024_u64
 private const SoundDecodePcm24DirectReadSize = 2 * 1024 * 1024_u64
 
+private func pcm16SampleBytes(encoding: SoundFileEncoding)->u64 fail
+{
+    switch encoding
+    {
+    case .Pcm8, .ALaw, .MuLaw: return 1
+    case .Pcm16, .Pcm16Be:    return 2
+    case .Pcm24, .Pcm24Be:    return 3
+    case .Pcm32, .Float32:    return 4
+    case .Float64:           return 8
+    default:                 fail UnsupportedFormatError{"unsupported sound encoding"}
+    }
+}
+
 // Receives one borrowed chunk of interleaved PCM16 samples.
 //
 // The slice remains valid only for the duration of the call. Fixed-width sources are read in complete
@@ -65,17 +78,7 @@ impl SoundFile
             return
         }
 
-        var bytesPerSample: u64
-        switch .encoding
-        {
-        case .Pcm8, .ALaw, .MuLaw: bytesPerSample = 1
-        case .Pcm16:   bytesPerSample = 2
-        case .Pcm24:   bytesPerSample = 3
-        case .Pcm32:   bytesPerSample = 4
-        case .Float32: bytesPerSample = 4
-        case .Float64: bytesPerSample = 8
-        default:       fail UnsupportedFormatError{"unsupported sound encoding"}
-        }
+        let bytesPerSample = try pcm16SampleBytes(.encoding)
 
         var codec: CodecPcmToPcm16
         codec.configure(.encoding, .Pcm16, #typeof(CodecPcmToPcm16), unwrap Swag.getContext().allocator)
@@ -243,17 +246,7 @@ impl SoundFile
             return
         }
 
-        var bytesPerSample: u64
-        switch .encoding
-        {
-        case .Pcm8, .ALaw, .MuLaw: bytesPerSample = 1
-        case .Pcm16:   bytesPerSample = 2
-        case .Pcm24:   bytesPerSample = 3
-        case .Pcm32:   bytesPerSample = 4
-        case .Float32: bytesPerSample = 4
-        case .Float64: bytesPerSample = 8
-        default:       fail UnsupportedFormatError{"unsupported sound encoding"}
-        }
+        let bytesPerSample = try pcm16SampleBytes(.encoding)
 
         var codec: CodecPcmToPcm16
         codec.configure(.encoding, .Pcm16, #typeof(CodecPcmToPcm16), unwrap Swag.getContext().allocator)

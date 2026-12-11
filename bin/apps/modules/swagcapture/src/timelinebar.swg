@@ -467,7 +467,7 @@ impl TimelineBar
 
     private mtd cutControlsHeight()->f32 => .themeMetrics().miniBar_ButtonSize + 2 * .themeMetrics().miniBar_Padding
 
-    private mtd const hasCutRow(capture: *const Capture)->bool => capture.media == .Video and capture.isTrimmed()
+    private mtd const hasCutRow(capture: *const Capture)->bool => capture.media == .Video and (capture.isTrimmed() or .main.videoTrimJob != null)
 
     mtd heightFor(capture: *const Capture)->f32 => TimelineHeight + (.hasCutRow(capture) ? .cutControlsHeight() : 0)
 
@@ -481,14 +481,15 @@ impl TimelineBar
         let current = .capture()
         let video   = current and current.media == .Video and current.frames
         let cutRow  = video and .hasCutRow(unwrap current)
+        let cut     = current and current.isTrimmed()
         let row     = cutRow ? .cutControlsHeight() : 0
         let buttonY = row + (TimelineHeight - TimelineButton) * 0.5
         .toolTip = video ? appStrings().tip_VideoCutTimeline : appStrings().tip_TimelineContext
         .playButton.setPosition({TimelinePadding, buttonY, TimelineButton, TimelineButton}, computeLayout: false)
         .cutButton.show(video and not cutRow)
         .cutButton.setPosition({.clientRect().right() - TimelinePadding - TimelineButton, buttonY, TimelineButton, TimelineButton}, computeLayout: false)
-        .trimMarks.show(cutRow)
-        .trimOutput.show(cutRow)
+        .trimMarks.show(cutRow and cut)
+        .trimOutput.show(cutRow and cut)
         if not cutRow
         {
             .keptReading.hide()
@@ -497,7 +498,6 @@ impl TimelineBar
 
         let capture = unwrap current
         let busy = .main.videoTrimJob != null
-        let cut  = capture.isTrimmed()
         .exportButton.show(cut and not busy)
         .replaceButton.show(cut and not busy and capture.canUpdateLinkedMedia())
         .cancelExportButton.show(busy)
@@ -530,7 +530,37 @@ impl TimelineBar
         if .keptReading.isLocallyVisible()
         {
             let duration = Capture.clockText(capture.keptDuration(), tenths: true)
-            let status = busy ? appStrings().ui_ExportingCut : Format.toString(appStrings().ui_KeptDuration, duration)
+            var status: String
+            if busy
+            {
+                if let job = .main.videoTrimJob
+                {
+                    let current = Atomic.get(ref job.progress.current)
+                    let total   = Atomic.get(ref job.progress.total)
+                    let mode = Atomic.get(ref job.progress.mode)
+                    if not total
+                    {
+                        status = appStrings().ui_ExportingCut
+                    }
+                    else if mode == cast(u32, CaptureVideoExportMode.Copying)
+                    {
+                        status = Format.toString(appStrings().ui_CopyingVideo, current, total)
+                    }
+                    else if mode == cast(u32, CaptureVideoExportMode.Preserving)
+                    {
+                        status = Format.toString(appStrings().ui_PreservingVideo, current, total)
+                    }
+                    else
+                    {
+                        status = Format.toString(appStrings().ui_ExportingVideo, current, total)
+                    }
+                }
+            }
+            else
+            {
+                status = Format.toString(appStrings().ui_KeptDuration, duration)
+            }
+
             .keptReading.setText(status)
             .keptReading.toolTip = status
             if not busy and .keptReading.itf.measureContent({}).x > statusWidth

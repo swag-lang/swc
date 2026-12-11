@@ -218,20 +218,68 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Evidence: `tools/render-benchmark` pins 90 scenes of the Khronos glTF-Sample-Assets
   repository in `scenes.json` (commit, SHA-256 of every file, licences, required extensions,
   reference image) in seven tiers: conformance, assets, animation, materials, lighting,
-  showcase and streaming. `run.py prepare` fetches them into an external corpus, and `run.py run`
-  renders each with the `prismbench` driver, records import, first-frame and steady-frame times,
-  and writes an HTML report that puts Prism's frame next to the reference image published with
-  the model. The Linux sandbox has no GPU: its numbers come from llvmpipe and only rank changes.
-- Next: give each scene the camera of its reference image so the two can be compared pixel by
-  pixel, score the difference with an image metric such as FLIP, and add the same scenes rendered
-  by the Khronos glTF Sample Viewer, Filament and Babylon.js as further references. Add the
-  large published environments that the sandbox cannot fetch (Intel's Sponza with its curtains and
-  ivy, Amazon Lumberyard Bistro, NVIDIA ORCA scenes, McGuire's San Miguel) as an optional tier
-  fetched on a workstation. Run the benchmark on Windows on a real GPU and keep its reports.
+  showcase and streaming. `run.py prepare` fetches them into an external corpus. `run.py run`
+  renders each scene with the `prismbench` driver and with the engine of the Khronos glTF Sample
+  Viewer (npm `@khronosgroup/gltf-viewer` 1.2.0 in Playwright's headless Chromium, pinned
+  Cannon_Exterior environment, image-based lighting, Khronos PBR Neutral tone mapping, cached per
+  scene by manifest, viewer version and settings), from one explicit camera that the manifest
+  owns. It scores each Prism frame with FLIP (LDR), SSIM, PSNR and the silhouette IoU, records
+  import, first-frame and median frame times, and writes a sortable report per tier;
+  `run.py compare old new` lists the scenes whose quality or times regressed. Camera parity holds:
+  the OrientationTest silhouettes overlay with an IoU of 0.9986, and the camera `run.py` resolves
+  reproduces Prism's own `OrbitCamera.fit` frame for frame.
+- Evidence: first whole-corpus run, 2026-12-11, Linux sandbox without a GPU (Prism on llvmpipe,
+  the reference on SwiftShader), 1280x720, 30 frames. FLIP, SSIM, PSNR and IoU are means over the
+  scenes that rendered; times are medians. Both frames are composited over the dark background,
+  which most of the image shows, so absolute scores flatter Prism: read them as a baseline to move.
+
+  | Tier | Scenes | Rendered | FLIP | SSIM | PSNR dB | IoU | Import ms | First frame ms | Frame ms |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | conformance | 21 | 21 | 0.055 | 0.969 | 27.1 | 0.957 | 7.5 | 96 | 8.2 |
+  | assets | 12 | 12 | 0.033 | 0.975 | 29.4 | 0.996 | 154.2 | 192 | 14.2 |
+  | animation | 8 | 8 | 0.074 | 0.939 | 22.4 | 0.692 | 7.5 | 66 | 7.2 |
+  | materials | 25 | 22 | 0.044 | 0.967 | 26.3 | 0.942 | 25.2 | 122 | 16.5 |
+  | lighting | 5 | 2 | 0.060 | 0.972 | 22.2 | 0.994 | 49.8 | 132 | 17.2 |
+  | showcase | 9 | 8 | 0.049 | 0.962 | 26.0 | 0.985 | 228.6 | 337 | 38.0 |
+  | streaming | 10 | 1 | 0.144 | 0.854 | 12.2 | 0.006 | 0.3 | 53 | 4.6 |
+  | all | 90 | 74 | 0.051 | 0.964 | 26.3 | 0.921 | 27.8 | 142 | 12.9 |
+
+  The 16 failures are required extensions Prism does not import: KHR_lights_punctual (4),
+  KHR_texture_transform (3), KHR_draco_mesh_compression (3), KHR_mesh_quantization (3),
+  KHR_materials_transmission (2) and KHR_texture_basisu (1).
+
+  The ten worst scenes by FLIP, with a hypothesis for each:
+
+  | Scene | FLIP | IoU | Likely cause |
+  | --- | --- | --- | --- |
+  | RecursiveSkeletons | 0.266 | 0.115 | Skins ignored: the joints collapse to the bind pose (std.prism.025). |
+  | MultiUVTest | 0.193 | 0.999 | TEXCOORD_1 ignored: textures on the second UV set do not show (std.prism.006). |
+  | SimpleInstancing | 0.144 | 0.006 | EXT_mesh_gpu_instancing ignored: one cube instead of 125. |
+  | USDShaderBallForGltf | 0.085 | 0.951 | Transmission, volume and specular ignored; no IBL reflections (std.prism.020, 019). |
+  | PointLightIntensityTest | 0.083 | 0.995 | KHR_lights_punctual ignored: the point lights are missing (std.prism.022). |
+  | TextureCoordinateTest | 0.082 | 0.998 | Tone mapping and headlight instead of PBR Neutral and IBL: shifted saturation (std.prism.019). |
+  | GlassHurricaneCandleHolder | 0.080 | 0.714 | Transmission and volume ignored: the glass renders opaque (std.prism.020). |
+  | MosquitoInAmber | 0.074 | 0.998 | Transmission and volume ignored: the amber is opaque and too bright (std.prism.020). |
+  | TextureSettingsTest | 0.073 | 0.999 | Sampler wrap modes ignored: the clamp and mirror rows fail (std.prism.016). |
+  | AnimatedMorphCube | 0.072 | 0.999 | Lighting and tone mapping: flat hemisphere ambient against IBL (std.prism.019). |
+
+  The animation tier's IoU of 0.69 is the rest pose against the first animation frame; the
+  streaming tier fails at import for every compressed variant.
+- Next: give Prism the reference's lighting so that shading differences measure shading: an
+  option of `Prism.View` (or the renderer) to light from an HDR environment with intensity and
+  rotation, to turn the camera-following key light and the sky and ground ambient off, to
+  select the Khronos PBR Neutral tone mapper with an exposure, and to draw KHR_lights_punctual
+  lights; the driver will then pass the same settings as the reference. The camera needs nothing
+  more: the public fields of `OrbitCamera` carry the shared camera. Add Filament and Babylon.js
+  as further references. Add the large published environments that the sandbox cannot fetch
+  (Intel's Sponza with its curtains and ivy, Amazon Lumberyard Bistro, NVIDIA ORCA scenes,
+  McGuire's San Miguel) as an optional tier fetched on a workstation. Run the benchmark on
+  Windows on a real GPU and keep its reports.
 - Done when: one command produces, on a GPU machine, a report with an image score and frame
   times for every scene of every tier, and a change to Prism is judged by the score and the
   times it moves.
-- Related: std.prism.006, std.prism.008, std.prism.019, std.prism.024
+- Related: std.prism.006, std.prism.008, std.prism.016, std.prism.019, std.prism.020,
+  std.prism.022, std.prism.024, std.prism.025
 
 ### std.prism.019 — Shade like the reference glTF renderers
 

@@ -190,7 +190,7 @@ immediately, and coalesce elapsed-time updates independently of painting.
   publish the same no-selection disabled state to their named actions as the lens and toolbar.
   Video Copy Frame shares its availability across the named action, popup and export guard, including
   missing frames and an export already in progress.
-  Image Previous and Next actions follow the same neighboring-file availability as their buttons.
+  Image Previous and Next actions follow the same host-navigation availability state as their buttons.
 - Next: connect remaining compact-menu operations and their applicability to named actions.
 - Done when: every non-pointer-only action can be found and invoked by name, and the lens,
   compact controls, menus, and key handlers share its applicability and presentation.

@@ -55,10 +55,18 @@ Reading and inspecting OpenDocument spreadsheets.
   Calc’s two frames are about 30 px taller at 96 dpi and include subtitles, manually placed
   legends and callouts. Scope still skips annotations, other drawing objects and the SVM preview
   parts. The ODS fixture keeps annotations out of the stored cell display value.
-  [QGIS download statistics](https://github.com/qgis/QGIS/blob/12b5a43ac32e71cb4f34a543da7097d489d87f4d/doc/qgis-download-stats.ods).
+  On the Employee Attrition Analysis dashboard, Calc renders two clustered column charts
+  anchored at A4 and F4, with eight and five visible bars respectively. Scope retains the
+  three dashboard totals and omits both charts. Their `chart:bar` objects have saved local
+  category and series caches. The overtime chart keeps a missing Yes value under Unknown.
+  [QGIS download statistics](https://github.com/qgis/QGIS/blob/12b5a43ac32e71cb4f34a543da7097d489d87f4d/doc/qgis-download-stats.ods)
+  [Employee Attrition Analysis](https://github.com/shark090604/Employee-Attrition-Analysis/blob/4f65584ffd0a5222c1f2e57fb206837597180e58/Employee_Attrition_Analysis.ods).
 - Next: apply end-cell anchors and preserve authored subtitles, marker direction, callouts,
   plot layout and legend placement. Retain annotation bodies and authors separately from cell
-  values. Check preview handling for chart types outside the supported cache projection.
+  values. Extend the cache projection to clustered column charts and resolve their saved
+  categories, series names, colors and missing values. Check previews for unsupported types.
 - Done when: annotations can be opened from their cells or explicitly included in search, style
   and view transforms place supported drawings and charts, and omissions do not alter cell text.
+  The two dashboard charts keep their anchors, labels, separate No and Yes series, and the gap at
+  Unknown without recalculating the workbook.
 - Related: app.scope.odg.001, app.scope.xlsx.008, app.scope.viewers.009

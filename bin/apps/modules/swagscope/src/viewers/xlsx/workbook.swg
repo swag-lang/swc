@@ -19,6 +19,7 @@ struct Workbook
     styles:         CellStyles
     formats:        CellFormats
     sheets:         Array!{Sheet}
+    definedNames:   Array!{DefinedName}
     richText:       Array!{CellRichText}
     activeSheet:    u64
     hiddenSheets:   u64
@@ -753,18 +754,19 @@ impl Workbook
             result.sheets.add(#move sheet)
         }
 
+        result.definedNames = readDefinedNames(source)
         if hasDataBars or hasValidationLists
         {
-            let names  = readDefinedNames(source)
+            let names  = result.definedNames.toSlice()
             let stored = result.sheets.toSlice()
             if hasValidationLists
             {
-                result.bindValidationSources(names.toSlice())
+                result.bindValidationSources(names)
             }
 
             for ref reference, index in sheets where not reference.dataBars.isEmpty()
             {
-                let bars = resolveDataBars(reference.dataBars.toSlice(), names.toSlice(), stored, index)
+                let bars = resolveDataBars(reference.dataBars.toSlice(), names, stored, index)
                 result.sheets[index].dataBars = bars
             }
         }

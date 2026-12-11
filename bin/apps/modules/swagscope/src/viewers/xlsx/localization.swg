@@ -33,6 +33,7 @@ struct Texts
     ui_FilterEmpty:               string = "No matching values."
     ui_GoToCell:                  string = "Go to Cell %"     // Lens row selecting the cell typed after a colon.
     ui_GoToSheetCell:             string = "Go to Cell % on %"
+    ui_GoToDefinedName:           string = "Go to name % · %!%"
     ui_GoToPivot:                 string = "Go to Pivot Table %"
     ui_PivotTable:                string = "Saved pivot table"
     ui_FocusPivotGroup:           string = "Filter % to %"

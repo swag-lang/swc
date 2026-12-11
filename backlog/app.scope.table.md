@@ -129,16 +129,3 @@ fixed-width records. Spreadsheet document viewers have separate
 - Done when: reordered records align by key, unmatched and duplicate keys remain visible, changed
   fields link to both original cells, and large inputs can cancel or use bounded indexing.
 - Related: app.scope.table.001, app.scope.table.003, app.scope.table.007, app.scope.viewers.004
-
-### app.scope.table.011 — The last numeric column can be clipped below its heading
-
-- Evidence: on the published Abalone CSV in a 1,280 × 900 Scope window, the ninth
-  heading is visible but the right-aligned values beneath it are outside the initial
-  body clip in both first-record modes. Scope's clipboard copy retains all nine fields
-  on every row, and VisiData displays the ninth field beside the other eight.
-  [Abalone data](https://raw.githubusercontent.com/jbrownlee/Datasets/a8229c90a131a53c58be9027e047e6a74f11a264/abalone.csv)
-- Next: reconcile the header and body viewports when the virtual list reserves scrollbar
-  space.
-- Done when: the last field stays fully visible when the table fits, horizontal scrolling
-  exposes it when it overflows, and the heading and cell alignment agree after resize and sort.
-- Related: app.scope.table.003

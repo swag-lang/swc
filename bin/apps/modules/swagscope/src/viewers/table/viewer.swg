@@ -1008,12 +1008,9 @@ private impl Panel
         let inset  = .themeMetrics().floating_Inset
         let spare  = .clientRect().width - .list.header.contentWidth()
         let margin = Math.clamp(Math.floor(spare / 2), inset, PageMargin)
-        if .padding.x != margin
-        {
-            .padding.x = margin
-            .padding.z = margin
-            .applyLayout()
-        }
+        .padding.x = margin
+        .padding.z = margin
+        .applyLayout()
 
         let textLeft = .list.header.surfaceRect().x + .list.header.itemPositionForColumn(0) + .list.header.itemPadding
         let delta    = Math.round(textLeft - .localToSurface(Math.Point{.padding.x, 0}).x)
@@ -1023,16 +1020,38 @@ private impl Panel
             .applyLayout()
         }
 
-        let room = .clientRect().width - .padding.x - .padding.z - .list.margin.x
-        let used = .list.header.contentWidth() + 8
-        let rest = Math.max(room - used, 0)
-        if .list.margin.z == rest
+        // The row viewport excludes the list frame, padding and any vertical scrollbar.
+        // Measure those insets again if fitting the columns changes the scrollbar state.
+        let room    = .clientRect().width - .padding.x - .padding.z - .list.margin.x
+        let columns = .list.header.contentWidth()
+        for 2
         {
-            return
+            let inset = .list.position.width - .list.listView.position.width
+            let rest  = Math.max(room - columns - inset, 0)
+            if .list.margin.z == rest
+            {
+                break
+            }
+
+            .list.margin.z = rest
+            .applyLayout()
         }
 
-        .list.margin.z = rest
-        .applyLayout()
+        // Widening can retire the horizontal bar while it still has an offset.
+        let scroll   = .list.scrollWnd
+        let position = scroll.scrollPosition()
+        let limit    = Math.max(columns - .list.listView.position.width, 0)
+        if position.x > limit
+        {
+            scroll.setScrollPos(limit, position.y)
+        }
+
+        let x = scroll.scrollPosition().x
+        if .list.header.scrollPos.x != x
+        {
+            .list.header.scrollPos.x = x
+            .list.header.invalidate()
+        }
     }
 
     // Returns the column whose values the foot sums: the one the table is sorted on when it holds

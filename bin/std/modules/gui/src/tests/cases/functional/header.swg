@@ -145,3 +145,33 @@ using Swag, Core
 
     Swag.require(presentedInk)
 }
+
+// The local viewport clip follows the scroll position so the newly visible caption paints.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(260, 84)
+    host.root.backgroundStyle = .Window
+
+    let header = Header.create(ref host.root, {38, 14, 140, 32})
+    header.form = .Transparent
+    header.addColumn("First", 130)
+    header.addColumn("Last", 120, {}, .Right)
+    header.scrollPos.x = header.itemPositionForColumn(1)
+
+    let image = host.render()
+    let background = host.theme.colors.wnd_Bk.argb
+    var ink = false
+    for y in 18 until 41
+    {
+        for x in 108 until 160
+        {
+            if image.pixelColor(cast(s32, x), cast(s32, y)).argb != background
+            {
+                ink = true
+            }
+        }
+    }
+
+    Swag.require(ink)
+}

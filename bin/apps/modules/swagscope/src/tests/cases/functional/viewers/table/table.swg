@@ -650,3 +650,41 @@ using Core, Pixel, Gui, Viewers
     view.collectMatches("unknown", {}, ref matches)
     Swag.require(matches.isEmpty())
 }
+
+// The vertical scrollbar leaves the last field visible in a wide list. A narrow list reaches
+// the same field through its horizontal range, and widening clears that offset.
+#test
+{
+    Table.registerTexts(ref g_App)
+    var source: String = "A,B,C,D,E,F,G,H,I,J,K,total\n"
+    for row in 50
+    {
+        source += Format.toString("1,2,3,4,5,6,7,8,9,10,11,%.25\n", row)
+    }
+
+    var document = expect Table.parseDocument(source, ',')
+    var host: Testing.HeadlessHost
+    host.setup(1500, 580)
+    let view = Table.Panel.createDocument(ref host.root, #move document)
+    view.resize(1500, 580)
+    let list = view.list
+    let scroll = list.scrollWnd
+    let body = list.listView
+    let last = cast(u32, view.document.columns.count - 1)
+    Swag.require(scroll.scrollSize.y > body.position.height)
+    Swag.require(scroll.scrollSize.x <= body.position.width and scroll.scrollPosition().x == 0)
+    Swag.require(list.cellTextRect(0, last).right() <= body.position.width)
+
+    view.resize(740, 580)
+    Swag.require(scroll.scrollSize.x > body.position.width)
+    scroll.setScrollPos(scroll.scrollSize.x, 0)
+    Swag.require(scroll.scrollPosition().x > 0 and list.header.scrollPos.x == scroll.scrollPosition().x)
+    let lastText = list.cellTextRect(0, last)
+    Swag.require(lastText.x >= 0 and lastText.right() <= body.position.width)
+
+    view.resize(1500, 580)
+    view.sortBy(last)
+    view.sortBy(last)
+    Swag.require(scroll.scrollSize.x <= body.position.width and scroll.scrollPosition().x == 0 and list.header.scrollPos.x == 0)
+    Swag.require(list.cellTextRect(0, last).right() <= body.position.width and view.columnText(last).startsWith("49.25"))
+}

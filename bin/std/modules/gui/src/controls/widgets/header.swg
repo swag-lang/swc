@@ -223,15 +223,13 @@ impl IWnd for Header
         let lineSize = metrics.separator_HairlineSize
         painter.fillRect(Math.Rectangle{clientRect.x + .ruleInset, clientRect.bottom() - lineSize, Math.max(clientRect.width - 2 * .ruleInset, 0), lineSize}, colors.headerItem_Separator)
 
-        // Keep the clip in the same local coordinate space as the item geometry. A presented
-        // ancestor can paint this subtree into an off-screen layer whose origin differs from
-        // the surface origin; an absolute surface clip would then reject the header contents.
-        painter.pushClippingRect(.paddedClientRect())
-        defer painter.popClippingRect()
-
-        // Paint all except selected one, which will be painted last
+        // The painter already translates by the scroll offset. Express the viewport clip in
+        // the items' local content coordinates, including inside a presented ancestor.
         clientRect = .paddedClientRect()
         clientRect.offset(.scrollPos)
+        painter.pushClippingRect(clientRect)
+        defer painter.popClippingRect()
+
         var x = .padding.x
         for item, idx in .items
         {

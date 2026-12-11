@@ -153,8 +153,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   from 46 to 43 in CABAC and from 54 to 47 in CAVLC. It keeps the CAVLC scale pointer in R15
   across two calls. The two builds decode both streams to the Linux reference bytes under
   Wine. Seven native timing pairs per stream vary too much to distinguish the builds.
-- Next: retain the full pool and evaluate targeted call-carried intervals in the two
-  residual walkers. Preserve packed promotion when adjusting local costs.
+- Evidence: Linux CABAC parks a neighbor count across `Slice.blockNz` 341,596 times.
+  All five saved registers still have assigned values when the allocator places this
+  spill. RBX and R15 become available after argument-copy resolution. The guarded
+  allocation trial emits identical CABAC and CAVLC bodies and the decoded planes match.
+- Next: retain the full pool and track the compiler-owned spill through copy resolution
+  before trying a late register substitution. Preserve packed promotion when adjusting
+  local costs.
 - Done when: these local increases are removed or explained by a necessary tradeoff.
 
 ### compiler.codegen.009 — General value-web normalization still extends live ranges too far

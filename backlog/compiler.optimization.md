@@ -652,12 +652,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: two earlier probes reached no pre-RA/post-RA stops and often changed code in the
   final pre-prologue sweeps. Reducing SLP depth from 512 to 32 doubles a supported deep chain's Micro
   instructions. Timing controls remain too noisy to select a replacement default or O3 multiplier.
-- Evidence: the workspace driver now merges each module’s `--optimizer-stats`. The aggregate
-  report does not identify which functions still change in late sweeps.
-- Next: correlate the aggregate report with function and sweep details from compiler.optimization.178
-  to measure late useful rewrites and SLP rejection reasons. Cover remaining analysis budgets where
-  observed work warrants it; distinguish retained plan size from failed exploration. Evaluate
-  cached tuple reuse before depth rejection and measure selected policies on a quiet machine,
+- Next: use the per-function and sweep details proposed in compiler.optimization.178 to measure
+  late useful rewrites and SLP rejection reasons. Count retained instructions and failed
+  exploration separately. Evaluate cached tuple reuse before depth rejection and measure
+  selected policies on a quiet machine, keeping convergence guards, optional work, output growth
+  and pressure independent.
   keeping convergence guards, optional work, output growth and pressure independent.
 - Done when: representative paired campaigns identify repeatable Pareto improvements, the chosen
   defaults preserve the relevant code/semantic boundaries, and any O3 policy increases useful work

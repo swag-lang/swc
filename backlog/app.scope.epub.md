@@ -88,19 +88,22 @@ EPUB book navigation, layout, and reading position.
   statements, with fixtures for books supplying each of those cases.
 - Related: app.scope.viewers.006, app.scope.viewers.007
 
-### app.scope.epub.008 — Show SVG-backed publication covers when opening a book
+### app.scope.epub.008 — Render authored SVG publication covers
 
-- Evidence: [Pro Git 2.1.450](https://github.com/progit/progit2/releases/download/2.1.450/progit.epub)
-  opens to an empty first chapter in Scope. `EPUB/front-cover.xhtml` wraps the package's
-  `jacket/front-cover.png` in an inline SVG with `xlink:href`, a `viewBox`, and percentage
-  dimensions. [Foliate JS](https://github.com/johnfactotum/foliate-js) displays the cover from
-  the same EPUB. Scope loads the publication's table of contents and metadata.
-- Next: pass the inline SVG and its packaged image reference through the document image path.
-  Preserve the cover viewport and aspect ratio. If the cover page cannot render, show a valid
-  package-declared cover or an explicit reason beside the existing next-chapter action.
-- Done when: this cover and an ordinary raster-cover fixture both appear at the first spine
-  position, chapter navigation remains correct, and a missing or out-of-package image gets a
-  bounded local fallback.
+- Evidence: Scope opens Pro Git 2.1.450 on its original first chapter and displays the
+  package-declared PNG at its natural aspect ratio with a substitution notice. Foliate JS
+  renders the authored SVG viewport and local `xlink:href` in `EPUB/front-cover.xhtml` from the
+  same EPUB. Scope's alternative applies to marked first-spine XHTML with only an SVG (up to
+  256 KiB) and a declared PNG, JPEG, GIF, or WebP (up to 2 MiB compressed and expanded). A
+  missing or unreadable alternative shows its reason and leaves the next chapter available.
+  [Original EPUB](https://github.com/progit/progit2/releases/download/2.1.450/progit.epub).
+  [Foliate JS](https://github.com/johnfactotum/foliate-js).
+- Next: render the authored SVG through the document image path, including packaged raster
+  references, vector details, and the cover viewport. Preserve captions and surrounding XHTML,
+  and resolve references within the publication's resource root.
+- Done when: Pro Git displays its authored cover without substitution, a vector cover without
+  a declared raster renders, and unsupported or missing resources preserve the bounded fallback
+  and chapter navigation.
 - Related: app.scope.epub.004, std.gui.html.009.
 
 ### app.scope.epub.009 — Distinguish authored chapter names from spine positions

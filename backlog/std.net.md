@@ -88,3 +88,25 @@ whole layout.
   Content-Length and chunked requests remain bounded, and connection reuse follows a documented
   rule after the handler reads only part of the body.
 - Related: std.net.004, std.net.006
+
+### std.net.016 — Parse and resolve URI references without losing their encoding
+
+- Evidence: `Url.parseHttp` returns host, port and a request target, and the module provides
+  single-component percent encoding and decoding. Callers lack a structured query, raw/decoded
+  component access and relative-reference resolution. [Go URL API](https://github.com/golang/go/blob/master/src/net/url/url.go)
+- Next: define an owning URI/reference type that can preserve exact encoded bytes and resolve a
+  relative reference against a base. Keep HTTP request-target validation explicit in its caller.
+- Done when: tests cover empty versus absent components, repeated query keys, encoded slash,
+  IPv6 authorities, dot segments and the RFC 3986 resolution examples, with stable round trips.
+- Related: std.net.013
+
+### std.net.017 — Scope optional HTTP cookie state to a client session
+
+- Evidence: HTTP response headers retain repeated `Set-Cookie` fields, but the public transfer
+  options have no portable cookie store or explicit persistence and redirect policy.
+  [Go cookie jar](https://github.com/golang/go/blob/master/src/net/http/cookiejar/jar.go)
+- Next: add an opt-in session cookie store with injected time and public-suffix policy. Define
+  selection rules for host, path, expiry and secure transport and how they apply through redirects.
+- Done when: local peers demonstrate setting and expiring cookies, rejecting invalid domains,
+  and withholding secure or out-of-scope cookies, with matching behavior on both host backends.
+- Related: std.net.013

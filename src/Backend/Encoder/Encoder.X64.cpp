@@ -4577,17 +4577,15 @@ void X64Encoder::encodeOpTernaryRegRegRegImm(MicroReg regDst, MicroReg regSrc1, 
     // second source from an integer register, which rides in r/m like any
     // other.
     const bool insert = op == MicroOp::VecInsert8 || op == MicroOp::VecInsert16 || op == MicroOp::VecInsert32 || op == MicroOp::VecInsert64;
-    const bool wide   = op == MicroOp::VecPermute128 || op == MicroOp::VecBlend32 || (op == MicroOp::VecClmul && opBits == MicroOpBits::B256);
-    SWC_ASSERT(wide || insert || op == MicroOp::VecCmpF32 || op == MicroOp::VecCmpF64 || op == MicroOp::VecShufF32 || op == MicroOp::VecAlignR || op == MicroOp::VecClmul);
-    // The compares, vshufps and vpalignr also have a 256-bit form that applies the same
-    // control to each 128-bit half.
-    const bool halves = op == MicroOp::VecCmpF32 || op == MicroOp::VecCmpF64 || op == MicroOp::VecShufF32 || op == MicroOp::VecAlignR;
-    SWC_ASSERT(halves ? opBits == MicroOpBits::B128 || opBits == MicroOpBits::B256 : opBits == (wide ? MicroOpBits::B256 : MicroOpBits::B128));
+    const bool wideOnly = op == MicroOp::VecPermute128;
+    const bool bothWidths = op == MicroOp::VecCmpF32 || op == MicroOp::VecCmpF64 || op == MicroOp::VecShufF32 || op == MicroOp::VecAlignR || op == MicroOp::VecBlend32 || op == MicroOp::VecClmul;
+    SWC_ASSERT(wideOnly || insert || bothWidths);
+    SWC_ASSERT(bothWidths ? opBits == MicroOpBits::B128 || opBits == MicroOpBits::B256 : opBits == (wideOnly ? MicroOpBits::B256 : MicroOpBits::B128));
     SWC_ASSERT(regDst.isFloat() && regSrc1.isFloat() && (insert ? regSrc2.isInt() : regSrc2.isFloat()));
     SWC_ASSERT(value <= 0xFF);
 
     const VecOpEncoding enc = vecOpEncoding(op);
-    emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(regDst), microRegToX64Reg(regSrc1), microRegToX64Reg(regSrc2), op == MicroOp::VecInsert64, false, wide || opBits == MicroOpBits::B256);
+    emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(regDst), microRegToX64Reg(regSrc1), microRegToX64Reg(regSrc2), op == MicroOp::VecInsert64, false, opBits == MicroOpBits::B256);
     emitCpuOp(store_, enc.opcode);
     emitModRm(store_, regDst, regSrc2);
     emitValue(store_, value, MicroOpBits::B8);

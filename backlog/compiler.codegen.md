@@ -198,8 +198,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   below, including for a divisor of one. Math safety reports a zero divisor through the same
   guard as scalar division. The pinned 16-lane signed control uses 51.5% of scalar CPU time
   over 13 pairs, with identical aggregates.
-- Next: define wider-lane and per-lane divisor behavior with measured candidate sequences or
-  explicit fallbacks.
+- Evidence: constant scalar divisors work for signed and unsigned 32-bit lanes. The AVX2
+  lowering assembles the high halves of even and odd widening products and uses the same
+  reciprocal correction as word lanes. For eight signed lanes divided by -7, the packed
+  block-array control uses 13–14% of scalar CPU time. A loop that overwrites one input lane
+  immediately before the vector load measures 105%, so producer layout affects the result.
+- Next: measure runtime scalar division for dwords and define per-lane divisor behavior
+  with explicit fallbacks where a packed sequence loses to scalar code.
 - Done when: signed/unsigned lanes, zero divisors, `Min / -1`, constant and variable divisors,
   constant folding, and runtime execution have one documented contract and the cost model declines
   transformations that would lose to scalar code.

@@ -559,7 +559,7 @@ namespace
         {
             const auto&    node = codeGen.node(codeGen.curNodeRef()).cast<AstBinaryExpr>();
             const MicroReg lhs  = CodeGenVectorHelpers::loadVectorOperand(codeGen, *encodeCtx.leftPayload);
-            return CodeGenVectorHelpers::emitWordDivision(nodePayload.reg, codeGen, lhs, node.nodeRightRef, laneType, vectorBits, tokId == TokenId::SymPercent);
+            return CodeGenVectorHelpers::emitPackedIntegerDivision(nodePayload.reg, codeGen, lhs, node.nodeRightRef, laneType, vectorBits, tokId == TokenId::SymPercent);
         }
 
         // A scalar operand was already converted to the lane type by sema and

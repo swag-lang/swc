@@ -561,7 +561,9 @@ Result SemaHelpers::checkBinaryOperandTypes(Sema& sema, AstNodeRef nodeRef, Toke
                 if (floatLanes && op == TokenId::SymSlash)
                     break;
 
-                legal = leftSimd && !rightSimd && laneType.isInt() && laneType.payloadIntBits() == 16 && rightAliasType.isIntLike();
+                const bool scalarInt = leftSimd && !rightSimd && rightAliasType.isIntLike();
+                legal = scalarInt && laneType.isInt() &&
+                        (laneType.payloadIntBits() == 16 || (laneType.payloadIntBits() == 32 && rightView.hasConstant()));
                 if (legal && rightView.hasConstant() && rightView.cst()->getIntLike().isZero())
                     return SemaError::raiseDivZero(sema, nodeRef, rightRef);
                 break;

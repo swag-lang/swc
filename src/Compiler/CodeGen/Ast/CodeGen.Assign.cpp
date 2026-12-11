@@ -346,7 +346,7 @@ namespace
         else if (!laneType.isFloat() && (binaryOp == TokenId::SymSlash || binaryOp == TokenId::SymPercent))
         {
             const auto& node = codeGen.node(codeGen.curNodeRef()).cast<AstAssignStmt>();
-            SWC_RESULT(CodeGenVectorHelpers::emitWordDivision(resultReg, codeGen, leftReg, node.nodeRightRef, laneType, vectorBits, binaryOp == TokenId::SymPercent));
+            SWC_RESULT(CodeGenVectorHelpers::emitPackedIntegerDivision(resultReg, codeGen, leftReg, node.nodeRightRef, laneType, vectorBits, binaryOp == TokenId::SymPercent));
         }
         else
         {

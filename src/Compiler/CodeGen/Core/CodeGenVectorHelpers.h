@@ -55,8 +55,8 @@ namespace CodeGenVectorHelpers
     // packed forms require decomposition on the baseline target.
     MicroReg emitDecomposedMultiply(CodeGen& codeGen, MicroReg leftReg, MicroReg rightReg, const TypeInfo& laneType, MicroOpBits vectorBits = MicroOpBits::B128);
 
-    // Divides word lanes by one nonzero scalar of the lane type.
-    Result emitWordDivision(MicroReg& result, CodeGen& codeGen, MicroReg dividend, AstNodeRef divisorRef, const TypeInfo& laneType, MicroOpBits vectorBits, bool remainder);
+    // Divides word or dword lanes by one nonzero scalar of the lane type.
+    Result emitPackedIntegerDivision(MicroReg& result, CodeGen& codeGen, MicroReg dividend, AstNodeRef divisorRef, const TypeInfo& laneType, MicroOpBits vectorBits, bool remainder);
 
     // Shifts every lane by one scalar count. Shapes without a direct packed
     // instruction are synthesized without leaving the register file.

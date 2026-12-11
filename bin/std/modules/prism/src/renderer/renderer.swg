@@ -443,8 +443,10 @@ impl Renderer
     // not hold are skipped. `background` is a display color, shown as is where nothing is drawn
     // unless the settings show the environment there. The image fills the whole target, whose
     // aspect ratio the projection follows. Each overlay declares its passes after the opaque
-    // scene, in order; see [[Prism.IRenderOverlay]]. Fails when an overlay fails, when a
-    // pipeline the frame needs does not compile, or when the device fails.
+    // scene, in order; see [[Prism.IRenderOverlay]]. In [[Prism.RenderMode.PathTraced]], the
+    // frame adds paths to the average of the path tracer instead, and overlays are not drawn.
+    // Fails when an overlay fails, when a pipeline the frame needs does not compile, or when the
+    // device fails.
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
         if .settings.mode == .PathTraced and .rayScene.uploaded

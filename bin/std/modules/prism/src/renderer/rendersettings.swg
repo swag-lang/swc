@@ -138,6 +138,6 @@ struct RenderSettings
         autoExposure:         AutoExposure                // Exposure metered from the frame, instead of `exposure`.
         mode:                 RenderMode = .Raster        // Rasterized frames, or the path traced reference; set before uploading the scene.
         pathTracing:          PathTracing                 // Paths of the path traced mode.
-        emissiveLights:       bool                        // Whether emissive surfaces light the raster frame; set before uploading the scene.
+        emissiveLights:       bool                        // Whether emissive surfaces light the opaque surfaces of the raster frame, through shadow rays; set before uploading the scene.
     }
 }

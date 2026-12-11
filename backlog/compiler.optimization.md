@@ -565,6 +565,9 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: `partitionArchiveObjects` already emits one function/read-only allocation per archive
   member; `PELinker::resolveSymbols` extracts demanded members and folds some identical functions/
   data. Transformations can create new dead code/data and reveal equivalence before machine emission.
+- Evidence: the COFF per-function cache now verifies that every relocation target belongs to
+  its saved member. A warm Windows rebuild had reused offsets into discarded read-only data
+  and returned `inf` for a finite sum. Old self-contained cache entries remain eligible.
 - Next: extend the emitted-reference reachability boundary to incremental objects and library
   binding. Cached functions without an in-memory relocation stream still retain their semantic
   dependency sets. Global initialization scans also root every recorded constant/function target,

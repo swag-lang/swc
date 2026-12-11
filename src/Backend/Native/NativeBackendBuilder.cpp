@@ -1326,15 +1326,12 @@ bool NativeBackendBuilder::tryReuseFunction(SymbolFunction& function)
         {
             Diagnostic                       diag;
             const std::span<const std::byte> memberBytes = existingFunctionCacheArchive_->memberData(diag, memberOffset);
-            if (!memberBytes.empty())
+            // Earlier caches can include external relocations created during optimization.
+            if (!memberBytes.empty() && isSelfContainedCoffObject(memberBytes, symbolName.view()))
             {
-                std::vector<CoffInputSymbol> symbols;
-                if (readCoffDefinedSymbols(symbols, diag, memberBytes) && std::ranges::any_of(symbols, [&](const CoffInputSymbol& symbol) { return symbol.name == symbolName; }))
-                {
-                    record.symbolName = symbolName;
-                    record.objectBytes.append(memberBytes);
-                    record.hit = true;
-                }
+                record.symbolName = symbolName;
+                record.objectBytes.append(memberBytes);
+                record.hit = true;
             }
         }
     }

@@ -100,7 +100,7 @@ namespace
         uint32_t         value         = 0;
     };
 
-    bool readCoffContent(std::vector<CoffInputSymbol>& outSymbols, std::vector<CoffInputSection>* outSections, Diagnostic& outDiag, const std::span<const std::byte> bytes)
+    bool readCoffContent(std::vector<CoffInputSymbol>& outSymbols, std::vector<CoffInputSection>* outSections, Diagnostic& outDiag, const std::span<const std::byte> bytes, const bool requireLocalRelocations = false)
     {
         PE::FileHeader fileHeader{};
         if (!tryReadValue(fileHeader, bytes, 0))
@@ -222,11 +222,15 @@ namespace
                     return false;
                 }
 
+                const CoffSymbolRecordView& target = records[reloc.SymbolTableIndex];
+                if (requireLocalRelocations && (target.name.empty() || target.sectionNumber <= 0 || std::cmp_greater(target.sectionNumber, sectionCount)))
+                    return false;
+
                 if (section)
                 {
                     CoffInputReloc out;
                     out.offset     = reloc.VirtualAddress;
-                    out.symbolName = Utf8{records[reloc.SymbolTableIndex].name};
+                    out.symbolName = Utf8{target.name};
                     out.type       = reloc.Type;
                     section->relocs.push_back(std::move(out));
                 }
@@ -268,6 +272,14 @@ bool readCoffDefinedSymbols(std::vector<CoffInputSymbol>& outSymbols, Diagnostic
 {
     outSymbols.clear();
     return readCoffContent(outSymbols, nullptr, outDiag, bytes);
+}
+
+bool isSelfContainedCoffObject(const std::span<const std::byte> bytes, const std::string_view requiredSymbol)
+{
+    std::vector<CoffInputSymbol> symbols;
+    Diagnostic                   diag;
+    return readCoffContent(symbols, nullptr, diag, bytes, true) &&
+           std::ranges::any_of(symbols, [&](const CoffInputSymbol& symbol) { return symbol.name == requiredSymbol; });
 }
 
 bool mergeCoffObjectsIntoImage(LinkImage& outImage, Diagnostic& outDiag, std::vector<CoffObject>&& objects)

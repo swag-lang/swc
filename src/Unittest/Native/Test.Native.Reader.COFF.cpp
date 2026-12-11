@@ -150,6 +150,28 @@ SWC_TEST_BEGIN(CoffReader_DefinedSymbolsPreserveObjectSemantics)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(CoffReader_FunctionObjectsRequireLocalRelocations)
+{
+    constexpr std::string_view function = "defined_function_name";
+    for (const bool overflow : {false, true})
+    {
+        ByteArray bytes = makeCoffReaderObject(overflow);
+        if (isSelfContainedCoffObject(bytes.span(), function))
+            return Result::Error;
+
+        const size_t reloc = RELOC_DATA + (overflow ? sizeof(PE::Relocation) : 0);
+        bytes.writeLe32(reloc + offsetof(PE::Relocation, SymbolTableIndex), 4);
+        if (!isSelfContainedCoffObject(bytes.span(), function) || isSelfContainedCoffObject(bytes.span(), "missing"))
+            return Result::Error;
+
+        // The apparent symbol in an auxiliary record does not define a target.
+        bytes.writeLe32(reloc + offsetof(PE::Relocation, SymbolTableIndex), 1);
+        if (isSelfContainedCoffObject(bytes.span(), function))
+            return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(CoffReader_SymbolViewsPreserveClassificationAndBounds)
 {
     const ByteArray valid     = makeCoffReaderObject(false);

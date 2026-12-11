@@ -3,6 +3,20 @@
 
 using Core, Gui, Viewers
 
+// A subtotal inherits its resolved face and size, then applies its own weight.
+#test
+{
+    let styles = """<styles><style:style style:family="table-cell" style:name="Amount"><style:text-properties fo:font-family="Carlito" fo:font-size="10pt"/></style:style><style:style style:family="table-cell" style:name="Subtotal" style:parent-style-name="Amount"><style:text-properties fo:font-weight="bold"/></style:style></styles>"""
+    let body   = """<table:table table:name="Revenue"><table:table-row><table:table-cell table:style-name="Subtotal" office:value-type="float" office:value="1757613000"><text:p>1,757,613,000</text:p></table:table-cell></table:table-row></table:table>"""
+    let path   = odsTestPackage(body, styles)
+    defer discard catch File.delete(path)
+    let workbook = expect Ods.load(path)
+    let cell     = unwrap workbook.sheets[0].cellAt({0, 0})
+    let font     = workbook.styles.look(cell.style).font
+    Swag.require(font.face != null and font.face.familyName() == "Carlito")
+    Swag.require(font.size == 10 and font.bold and cell.text == "1,757,613,000")
+}
+
 // Saved Calc cursors are local to their sheet and use the bottom-left origin when unsplit.
 #test
 {

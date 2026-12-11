@@ -382,10 +382,16 @@ impl Styles
             result.font.color = color(Format.toString("#%", run.color))
         }
 
-        var family = run.family.toLower()
-        result.font.mono = Utf8.contains(family, "mono") or
-                           Utf8.contains(family, "courier") or
-                           Utf8.contains(family, "consolas")
+        result.font.resolveFamily(run.family)
+        if not result.font.face
+        {
+            let family = run.family.toLower()
+            result.font.mono = result.font.mono or
+                               Utf8.contains(family, "mono") or
+                               Utf8.contains(family, "courier") or
+                               Utf8.contains(family, "consolas")
+        }
+
         if properties.paragraph.left > 0
         {
             result.alignment.indent = cast(u32, Math.round(cast(f64, properties.paragraph.left) / 240))

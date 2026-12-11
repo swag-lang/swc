@@ -3,7 +3,7 @@
 
 using Core
 
-private const SqliteHeaderSize = 100_u64
+const SqliteHeaderSize = 100_u64
 
 func isSqliteDatabase(bytes: [..] const u8)->bool
 {
@@ -32,7 +32,7 @@ private func sqliteEncoding(encoding: u32)->string
     }
 }
 
-// Describes only the fixed, big-endian header of the main database file.
+// Describes the fixed, big-endian header and catalog of the main database file.
 func reportSqlite(image: *BinaryImage, report: *Report)
 {
     let strings = texts()
@@ -40,12 +40,12 @@ func reportSqlite(image: *BinaryImage, report: *Report)
     report.formatName = strings.sig_Sqlite
     report.summary = strings.sig_Sqlite
     report.beginGroup(strings.sqlite_Header, "", "", offset: 0, length: Math.min(SqliteHeaderSize, image.bytes.count), open: true)
-    defer report.endGroup()
 
     report.field(0, 16, strings.fld_Signature, image.fixedTextAt(0, 16))
     if not image.has(0, SqliteHeaderSize)
     {
         image.truncated = true
+        report.endGroup()
         return
     }
 
@@ -63,7 +63,8 @@ func reportSqlite(image: *BinaryImage, report: *Report)
     report.numField(16, 2, strings.sqlite_PageSize, pageSize, validSize ? "" : strings.sqlite_PageSizeInvalid)
     report.numField(18, 1, strings.sqlite_WriteVersion, writeVersion, sqliteJournalFormat(writeVersion))
     report.numField(19, 1, strings.sqlite_ReadVersion, readVersion, sqliteJournalFormat(readVersion))
-    report.numField(20, 1, strings.sqlite_ReservedBytes, image.u8At(20))
+    let reserved = cast(u64, image.u8At(20))
+    report.numField(20, 1, strings.sqlite_ReservedBytes, reserved)
     report.numField(24, 4, strings.sqlite_ChangeCounter, change)
 
     // SQLite considers the saved count only when it is nonzero and the two counters match.
@@ -97,5 +98,13 @@ func reportSqlite(image: *BinaryImage, report: *Report)
     if writeVersion == 2 or readVersion == 2
     {
         report.note(strings.sqlite_WalScope)
+    }
+
+    report.endGroup()
+    if validSize and reserved <= pageSize - 480
+    {
+        let physical = image.fileSize / pageSize
+        let pages = declared and change == validFor ? Math.min(declared, physical) : physical
+        reportSqliteCatalog(image, report, pageSize, pageSize - reserved, pages, encoding)
     }
 }

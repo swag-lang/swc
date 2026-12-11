@@ -112,6 +112,10 @@ struct Texts
     sqlite_ValidFor:         string = "Version-valid-for"
     sqlite_LibraryVersion:   string = "SQLite writer version"
     sqlite_WalScope:         string = "Header reports WAL mode. Only the main database file is inspected."
+    sqlite_CatalogRoot:      string = "% · root page %"
+    sqlite_CatalogNoRoot:    string = "% · no root page"
+    sqlite_CatalogEncoding:  string = "Catalog inspection currently supports UTF-8."
+    sqlite_CatalogPartial:   string = "Partial catalog. Some pages or records could not be read within the supported bounds."
 
     dicom_FileMeta:             string = "File Meta Information"                                  // DICOM group preceding the data set.
     dicom_ImageProperties:      string = "Image properties"                                      // Group of DICOM pixel geometry and sample properties.

@@ -120,3 +120,67 @@ func sqliteHeader(length: u64)->Array!{u8}
     bytes[15] = 1
     Swag.require(not Binary.isSqliteDatabase(bytes.toSlice()))
 }
+
+// Object rows refer to the name bytes in each catalog leaf; a cyclic child leaves a partial list.
+#test
+{
+    let path = Testing.tempFilePath("scope-sqlite-catalog-", ".db")
+    let cyclic = Testing.tempFilePath("scope-sqlite-catalog-cycle-", ".db")
+    defer discard catch File.delete(path)
+    defer discard catch File.delete(cyclic)
+    var bytes = sqliteHeader(3 * 512)
+    bytes[16] = 2
+    bytes[31] = 3
+    bytes[59] = 1
+
+    bytes[100] = 5
+    bytes[104] = 1
+    bytes[111] = 3
+    bytes[112] = 1
+    bytes[113] = 0xEA
+    bytes[493] = 2
+    bytes[494] = 1
+
+    for pageStart in [512_u64, 1024]
+    {
+        bytes[pageStart]     = 13
+        bytes[pageStart + 4] = 1
+        bytes[pageStart + 8] = 1
+        bytes[pageStart + 9] = 0xE0
+    }
+
+    // Length, row ID, five serial types, then the type, name, owner and root value.
+    let tableCell = [22_u8, 1, 6, 23, 23, 23, 1, 13,
+                     't'_u8, 'a'_u8, 'b'_u8, 'l'_u8, 'e'_u8, 'a'_u8, 'l'_u8, 'p'_u8, 'h'_u8, 'a'_u8,
+                     'a'_u8, 'l'_u8, 'p'_u8, 'h'_u8, 'a'_u8, 2]
+    let indexCell = [20_u8, 2, 6, 23, 19, 23, 1, 0,
+                     'i'_u8, 'n'_u8, 'd'_u8, 'e'_u8, 'x'_u8, 'i'_u8, 'd'_u8, 'x'_u8, 'a'_u8, 'l'_u8, 'p'_u8, 'h'_u8, 'a'_u8, 3]
+    for byte, index in tableCell
+    {
+        bytes[992 + index] = byte
+    }
+
+    for byte, index in indexCell
+    {
+        bytes[1504 + index] = byte
+    }
+
+    discard expect File.writeAllBytes(path, bytes.toSlice())
+    var doc: Binary.Document
+    Swag.require(doc.open(path) and doc.kind == .Sqlite)
+    let catalog = ref doc.report.rows[doc.report.rowAt(100)]
+    Swag.require(catalog.label == "sqlite_schema" and catalog.value == "2")
+    let table = ref doc.report.rows[doc.report.rowAt(1005)]
+    Swag.require(table.label == "alpha" and table.value == "table" and table.offset == 1005 and table.length == 5)
+    Swag.require(table.detail == "alpha · root page 2")
+    let index = ref doc.report.rows[doc.report.rowAt(1517)]
+    Swag.require(index.label == "idx" and index.value == "index" and index.offset == 1517 and index.length == 3)
+    Swag.require(index.detail == "alpha · root page 3")
+    Swag.require(not Utf8.contains(doc.report.toText(), Binary.texts().sqlite_CatalogPartial))
+
+    bytes[111] = 1
+    discard expect File.writeAllBytes(cyclic, bytes.toSlice())
+    Swag.require(doc.open(cyclic) and doc.kind == .Sqlite)
+    Swag.require(doc.report.rows[doc.report.rowAt(100)].value == "1")
+    Swag.require(Utf8.contains(doc.report.toText(), Binary.texts().sqlite_CatalogPartial))
+}

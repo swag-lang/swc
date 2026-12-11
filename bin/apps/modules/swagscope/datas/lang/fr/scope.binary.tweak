@@ -100,6 +100,10 @@ sqlite_ApplicationId Identifiant de l’application
 sqlite_ValidFor Compteur de validité
 sqlite_LibraryVersion Version SQLite d’écriture
 sqlite_WalScope L’en-tête indique le mode WAL. Seul le fichier principal de la base est inspecté.
+sqlite_CatalogRoot % · page racine %
+sqlite_CatalogNoRoot % · sans page racine
+sqlite_CatalogEncoding L’inspection du catalogue prend en charge l’UTF-8.
+sqlite_CatalogPartial Catalogue partiel. Certaines pages ou entrées dépassent les limites d’inspection.
 
 dicom_FileMeta Informations du fichier
 dicom_ImageProperties Propriétés de l’image

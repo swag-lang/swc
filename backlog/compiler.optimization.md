@@ -125,7 +125,7 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   later instruction invalidates its assumptions.
 - Done when: remaining rebuilds are reduced without changing generated code and a repeatable
   compiler-time gain is distinguishable from the measurement floor.
-- Related: compiler.build.004, compiler.build.030, compiler.optimization.005.
+- Related: compiler.build.030, compiler.optimization.005.
 
 ### compiler.optimization.032 — Control register pressure in wider partial unrolling
 

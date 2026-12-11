@@ -54,13 +54,19 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   calls from 74 to 24, and cumulative body size from 480,656 to 350,278 bytes. The 16-worker
   Pixel trace remains to be measured.
 - Evidence: on the exact current Pixel source, outlining the tiled EXR chunk loop reduces the
-  four-worker `Part.decodeData` code-generation job from 1,949.191 to 661.412 ms. The caller
+  four-worker `Part.decodeData` code-generation job from 1,949.191 to 624.192 ms. The caller
   and helper bodies together use 41.8% less active compile time; the OpenEXR Release suite
   passes 43 JIT and 43 native cases on stock and candidate. The idiomatic local-helper form
   keeps the same `.text` size and Micro counts. The 16-worker trace and decoded-runtime speed
   remain unmeasured.
-- Next: profile the row-filter guard and DNG `reconstructRgbRow` in the same 16-worker Pixel
-  trace, after reducing the trace's memory working set enough to run safely.
+- Evidence: extracting DNG's first RGB triplet reduces its Micro family by 23.7% and passes
+  the two-row LinearTile oracle in JIT and native, but the existing synthetic fixture takes
+  8.3% longer per row in 12 native A/A/B triplets. No real DNG sample is available, so keep
+  the extra call out of the default path until a representative workload or lower-overhead
+  form changes that result.
+- Next: profile the row-filter guard at 16 workers when its memory working set fits safely;
+  revisit DNG row generation only with a real DNG workload or a design that avoids the measured
+  per-row slowdown.
 - Done when: at 16 workers no individual `bin/std` code-generation job takes more than a tenth
   of its module wall time, and the affected codec fixtures show no measurable slowdown.
 - Related: compiler.build.069

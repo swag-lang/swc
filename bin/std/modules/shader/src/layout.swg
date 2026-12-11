@@ -43,7 +43,7 @@ impl Layout
                     continue
                 }
 
-                result.bindings.add({binding.set, binding.binding, binding.kind, binding.count, binding.stages, binding.name})
+                result.bindings.add({binding.set, binding.binding, binding.kind, binding.count, binding.stages, binding.name, binding.dimension})
             }
 
             let range = stage.pushConstants

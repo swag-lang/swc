@@ -616,7 +616,6 @@ consumer. Runner option routing, failure propagation, and fixture ordering are c
 | `package-linux.py` | Stage built Capture or Scope ELF, sibling libraries, desktop entry and icon in a tar archive |
 | `edit-build-benchmark/run.py` | Compare compilers on clean, unchanged and one-edit `core` builds: wall time, peak memory, identity and an unchanged-compiler noise floor |
 | `shaders.py compile` | Precompile GLSL to SPIR-V with `glslangValidator`, under the keys `std/shader` looks up |
-| `prism-shaders.py [FILE...]` | Compile every Vulkan GLSL source of `std/prism`, or the given ones, and each `// variant:` of it, to SPIR-V with `glslangValidator` and `spirv-val` |
 
 The golden campaign discovers `golden` tags in module case sources under `src/tests/cases/` and skips workspaces
 that declare no golden tests; quoted tags in reference prose do not select a workspace. Its argument

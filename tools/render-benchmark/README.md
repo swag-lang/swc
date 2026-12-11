@@ -151,6 +151,6 @@ pinned environment and the Khronos PBR Neutral tone mapper.
   IoU points at geometry, camera, skinning or culling; a high IoU with a high FLIP points at
   shading.
 
-Without a GPU, OpenGL runs on llvmpipe and WebGL on SwiftShader: such times rank changes on the
-same machine and say nothing about real hardware. Each frame time includes reading the image back
-to the CPU.
+Without a GPU, Prism's Vulkan runs on lavapipe and WebGL on SwiftShader: such times rank changes
+on the same machine and say nothing about real hardware. Each frame time includes reading the
+image back to the CPU.

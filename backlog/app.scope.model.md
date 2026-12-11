@@ -16,14 +16,14 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   and `.glb` files in the background, renders them with `Prism.View` on a worker thread at the
   display density, frames the scene with an orbit camera that turns on a left drag and dollies on
   the wheel, and reports node, mesh and triangle counts in localized strings.
-  `tests/cases/functional/viewers/model/viewer.swg` (tag `integration.renderer.opengl`) checks the
+  `tests/cases/functional/viewers/model/viewer.swg` (tag `integration.renderer.vulkan`) checks the
   counts and rendered pixels of `tests/datas/viewer.glb`, and the located failure of a malformed
   file, on Linux only.
-- Next: run that test and the Scope smoke on Windows, where the render context comes from a hidden
-  WGL window (std.prism.003), and fix what differs.
+- Next: run that test and the Scope smoke on Windows, with the Vulkan loader of the system, and fix
+  what differs.
 - Done when: the viewer test passes on Windows and Linux, and a glTF file opened from the Explorer
   on Windows shows its scene.
-- Related: std.prism.003, std.prism.004, std.prism.006
+- Related: std.prism.004, std.prism.006, std.prism.030
 
 ### app.scope.model.002 — Navigate the camera with pointer, keyboard, and standard views
 
@@ -100,3 +100,18 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Done when: the grid appears under every glTF fixture at a readable density, and a viewer test
   checks the toggle and the settings.
 - Related: std.prism.027
+
+### app.scope.model.009 — Light the model with a chosen environment
+
+- Evidence: the viewer always showed the theme color behind the model and lit it with the
+  default studio, with no way to judge a material under other light or exposure.
+- Progress: the options sheet shows the environment as the background, compensates the exposure
+  in half stops within six stops either way, and turns the environment in steps of 15 degrees.
+  These preferences persist with the main window and reach the render thread through
+  `Prism.View.setRenderSettings`. `Prism.View.setEnvironment` lights the view with any
+  equirectangular panorama and goes back to the studio with an empty image.
+- Next: offer the HDR and EXR panoramas of the folder, or a dropped one, as the environment,
+  and keep the chosen panorama per window.
+- Done when: a panorama chosen in the viewer lights and surrounds the model, and a viewer test
+  checks the background, exposure and rotation settings.
+- Related: std.prism.019

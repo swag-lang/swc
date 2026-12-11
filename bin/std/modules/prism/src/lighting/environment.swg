@@ -96,7 +96,7 @@ impl Environment
     // Name of the uniform block [[Prism.Environment.glslSource]] declares, filled with [[Prism.EnvironmentUniforms]].
     const UniformBlockName = "Environment"
 
-    // Returns the GLSL 3.30 functions that light a surface from an environment.
+    // Returns the GLSL 4.50 functions that light a surface from an environment.
     //
     // The source declares the uniform block [[Prism.Environment.UniformBlockName]] and the
     // samplers [[Prism.Environment.SamplerNames]], and follows the formulas of the Khronos glTF
@@ -214,7 +214,7 @@ private struct FilterUniforms
 // an equirectangular radiance image into an [[Prism.Environment]]. The `record` methods put each
 // step in a command list, so that a reflection or lighting probe that draws its own radiance cube
 // prefilters it with the same passes, inside its frame. Every pass draws through the device
-// contract and works on OpenGL 3.3, without compute shaders.
+// contract, without compute shaders.
 //
 // The baker borrows the device, which must outlive it, and releases what it created when dropped.
 #[Swag.NoCopy]
@@ -518,7 +518,7 @@ private impl EnvironmentBaker
     // Compiles a filter pass drawn by one triangle over its target, reading unit zero.
     mtd createPass(fragment: string, withIbl: bool)->PipelineHandle fail
     {
-        var source = String.from("#version 330 core\n")
+        var source = String.from("#version 450\n")
         source += cast(string, BrdfSource)
         source += cast(string, FilterSource)
         if withIbl
@@ -527,11 +527,15 @@ private impl EnvironmentBaker
         }
 
         source += fragment
-        let blocks:   [1] string = ["Filter"]
-        let samplers: [1] string = ["source"]
+
+        // Every block and sampler the source declares is listed, the environment ones unbound.
+        let blocks:   [2] string = ["Filter", Environment.UniformBlockName]
+        let samplers: [5] string = ["source", Environment.SamplerNames[0], Environment.SamplerNames[1], Environment.SamplerNames[2], Environment.SamplerNames[3]]
+        let blockCount   = withIbl ? blocks.count : 1
+        let samplerCount = withIbl ? samplers.count : 1
         return try .device.createPipeline({shaders: {cast(string, VertexShader), source},
-                                           uniformBlocks: blocks,
-                                           samplers: samplers,
+                                           uniformBlocks: blocks[0 until blockCount],
+                                           samplers: samplers[0 until samplerCount],
                                            cullMode: .None,
                                            depthTest: false})
     }

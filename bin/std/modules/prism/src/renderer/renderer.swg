@@ -166,7 +166,7 @@ impl Renderer
                                                          cullMode: .None,
                                                          depthTest: false})
 
-        var backgroundSource = String.from("#version 330 core\n")
+        var backgroundSource = String.from("#version 450\n")
         backgroundSource += cast(string, PreludeSource)
         backgroundSource += Environment.glslSource()
         backgroundSource += cast(string, BackgroundShader)
@@ -686,14 +686,10 @@ private impl Renderer
     // Compiles the forward pipeline of `key`.
     mtd compile(key: ShaderKey)->PipelineHandle fail
     {
-        // The shading passes read the light grid from a storage buffer, an extension of GLSL 3.30.
+        // The shading passes read the light grid from a storage buffer of the bindless table.
         let pass   = key.pass()
         let lights = .lighting and (pass == .Opaque or pass == .Transparent)
-        var defines = String.from("#version 330 core\n")
-        if lights
-        {
-            defines += "#extension GL_ARB_shader_storage_buffer_object : require\n"
-        }
+        var defines = String.from("#version 450\n")
 
         defines += cast(string, PreludeSource)
         if lights
@@ -759,7 +755,6 @@ private impl Renderer
         if lights
         {
             desc.pushConstantBytes = LightGrid.PushConstantBytes
-            desc.descriptorSlots   = LightGrid.DescriptorSlots
         }
 
         if shadow

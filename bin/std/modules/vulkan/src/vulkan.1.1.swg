@@ -78,7 +78,8 @@ enum VkChromaLocation: s32
 
 enum VkDescriptorUpdateTemplateType: s32
 {
-    VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_DESCRIPTOR_SET = 0
+    VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_DESCRIPTOR_SET       = 0
+    VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_PUSH_DESCRIPTORS_KHR = 1
 }
 
 #[Swag.EnumFlags]
@@ -163,558 +164,762 @@ alias VkExternalSemaphoreFeatureFlags = VkExternalSemaphoreFeatureFlagBits
 
 struct VkPhysicalDeviceSubgroupProperties
 {
-    sType:                     VkStructureType        = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES
-    pNext:                     maybe *void
-    subgroupSize:              u32
-    supportedStages:           VkShaderStageFlags
-    supportedOperations:       VkSubgroupFeatureFlags
-    quadOperationsInAllStages: VkBool32
+    public
+    {
+        sType:                     VkStructureType        = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES
+        pNext:                     maybe *void
+        subgroupSize:              u32
+        supportedStages:           VkShaderStageFlags
+        supportedOperations:       VkSubgroupFeatureFlags
+        quadOperationsInAllStages: VkBool32
+    }
 }
 
 struct VkBindBufferMemoryInfo
 {
-    sType:        VkStructureType   = .VK_STRUCTURE_TYPE_BIND_BUFFER_MEMORY_INFO
-    pNext:        maybe *const void
-    buffer:       VkBuffer
-    memory:       VkDeviceMemory
-    memoryOffset: VkDeviceSize
+    public
+    {
+        sType:        VkStructureType   = .VK_STRUCTURE_TYPE_BIND_BUFFER_MEMORY_INFO
+        pNext:        maybe *const void
+        buffer:       VkBuffer
+        memory:       VkDeviceMemory
+        memoryOffset: VkDeviceSize
+    }
 }
 
 struct VkBindImageMemoryInfo
 {
-    sType:        VkStructureType   = .VK_STRUCTURE_TYPE_BIND_IMAGE_MEMORY_INFO
-    pNext:        maybe *const void
-    image:        VkImage
-    memory:       VkDeviceMemory
-    memoryOffset: VkDeviceSize
+    public
+    {
+        sType:        VkStructureType   = .VK_STRUCTURE_TYPE_BIND_IMAGE_MEMORY_INFO
+        pNext:        maybe *const void
+        image:        VkImage
+        memory:       VkDeviceMemory
+        memoryOffset: VkDeviceSize
+    }
 }
 
 struct VkPhysicalDevice16BitStorageFeatures
 {
-    sType:                              VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES
-    pNext:                              maybe *void
-    storageBuffer16BitAccess:           VkBool32
-    uniformAndStorageBuffer16BitAccess: VkBool32
-    storagePushConstant16:              VkBool32
-    storageInputOutput16:               VkBool32
+    public
+    {
+        sType:                              VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES
+        pNext:                              maybe *void
+        storageBuffer16BitAccess:           VkBool32
+        uniformAndStorageBuffer16BitAccess: VkBool32
+        storagePushConstant16:              VkBool32
+        storageInputOutput16:               VkBool32
+    }
 }
 
 struct VkMemoryDedicatedRequirements
 {
-    sType:                       VkStructureType = .VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS
-    pNext:                       maybe *void
-    prefersDedicatedAllocation:  VkBool32
-    requiresDedicatedAllocation: VkBool32
+    public
+    {
+        sType:                       VkStructureType = .VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS
+        pNext:                       maybe *void
+        prefersDedicatedAllocation:  VkBool32
+        requiresDedicatedAllocation: VkBool32
+    }
 }
 
 struct VkMemoryDedicatedAllocateInfo
 {
-    sType:  VkStructureType   = .VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO
-    pNext:  maybe *const void
-    image:  VkImage
-    buffer: VkBuffer
+    public
+    {
+        sType:  VkStructureType   = .VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO
+        pNext:  maybe *const void
+        image:  VkImage
+        buffer: VkBuffer
+    }
 }
 
 struct VkMemoryAllocateFlagsInfo
 {
-    sType:      VkStructureType       = .VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO
-    pNext:      maybe *const void
-    flags:      VkMemoryAllocateFlags
-    deviceMask: u32
+    public
+    {
+        sType:      VkStructureType       = .VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO
+        pNext:      maybe *const void
+        flags:      VkMemoryAllocateFlags
+        deviceMask: u32
+    }
 }
 
 struct VkDeviceGroupRenderPassBeginInfo
 {
-    sType:                 VkStructureType          = .VK_STRUCTURE_TYPE_DEVICE_GROUP_RENDER_PASS_BEGIN_INFO
-    pNext:                 maybe *const void
-    deviceMask:            u32
-    deviceRenderAreaCount: u32
-    pDeviceRenderAreas:    maybe [*] const VkRect2D
+    public
+    {
+        sType:                 VkStructureType          = .VK_STRUCTURE_TYPE_DEVICE_GROUP_RENDER_PASS_BEGIN_INFO
+        pNext:                 maybe *const void
+        deviceMask:            u32
+        deviceRenderAreaCount: u32
+        pDeviceRenderAreas:    maybe [*] const VkRect2D
+    }
 }
 
 struct VkDeviceGroupCommandBufferBeginInfo
 {
-    sType:      VkStructureType   = .VK_STRUCTURE_TYPE_DEVICE_GROUP_COMMAND_BUFFER_BEGIN_INFO
-    pNext:      maybe *const void
-    deviceMask: u32
+    public
+    {
+        sType:      VkStructureType   = .VK_STRUCTURE_TYPE_DEVICE_GROUP_COMMAND_BUFFER_BEGIN_INFO
+        pNext:      maybe *const void
+        deviceMask: u32
+    }
 }
 
 struct VkDeviceGroupSubmitInfo
 {
-    sType:                         VkStructureType     = .VK_STRUCTURE_TYPE_DEVICE_GROUP_SUBMIT_INFO
-    pNext:                         maybe *const void
-    waitSemaphoreCount:            u32
-    pWaitSemaphoreDeviceIndices:   maybe [*] const u32
-    commandBufferCount:            u32
-    pCommandBufferDeviceMasks:     maybe [*] const u32
-    signalSemaphoreCount:          u32
-    pSignalSemaphoreDeviceIndices: maybe [*] const u32
+    public
+    {
+        sType:                         VkStructureType     = .VK_STRUCTURE_TYPE_DEVICE_GROUP_SUBMIT_INFO
+        pNext:                         maybe *const void
+        waitSemaphoreCount:            u32
+        pWaitSemaphoreDeviceIndices:   maybe [*] const u32
+        commandBufferCount:            u32
+        pCommandBufferDeviceMasks:     maybe [*] const u32
+        signalSemaphoreCount:          u32
+        pSignalSemaphoreDeviceIndices: maybe [*] const u32
+    }
 }
 
 struct VkDeviceGroupBindSparseInfo
 {
-    sType:               VkStructureType   = .VK_STRUCTURE_TYPE_DEVICE_GROUP_BIND_SPARSE_INFO
-    pNext:               maybe *const void
-    resourceDeviceIndex: u32
-    memoryDeviceIndex:   u32
+    public
+    {
+        sType:               VkStructureType   = .VK_STRUCTURE_TYPE_DEVICE_GROUP_BIND_SPARSE_INFO
+        pNext:               maybe *const void
+        resourceDeviceIndex: u32
+        memoryDeviceIndex:   u32
+    }
 }
 
 struct VkBindBufferMemoryDeviceGroupInfo
 {
-    sType:            VkStructureType     = .VK_STRUCTURE_TYPE_BIND_BUFFER_MEMORY_DEVICE_GROUP_INFO
-    pNext:            maybe *const void
-    deviceIndexCount: u32
-    pDeviceIndices:   maybe [*] const u32
+    public
+    {
+        sType:            VkStructureType     = .VK_STRUCTURE_TYPE_BIND_BUFFER_MEMORY_DEVICE_GROUP_INFO
+        pNext:            maybe *const void
+        deviceIndexCount: u32
+        pDeviceIndices:   maybe [*] const u32
+    }
 }
 
 struct VkBindImageMemoryDeviceGroupInfo
 {
-    sType:                        VkStructureType          = .VK_STRUCTURE_TYPE_BIND_IMAGE_MEMORY_DEVICE_GROUP_INFO
-    pNext:                        maybe *const void
-    deviceIndexCount:             u32
-    pDeviceIndices:               maybe [*] const u32
-    splitInstanceBindRegionCount: u32
-    pSplitInstanceBindRegions:    maybe [*] const VkRect2D
+    public
+    {
+        sType:                        VkStructureType          = .VK_STRUCTURE_TYPE_BIND_IMAGE_MEMORY_DEVICE_GROUP_INFO
+        pNext:                        maybe *const void
+        deviceIndexCount:             u32
+        pDeviceIndices:               maybe [*] const u32
+        splitInstanceBindRegionCount: u32
+        pSplitInstanceBindRegions:    maybe [*] const VkRect2D
+    }
 }
 
 struct VkPhysicalDeviceGroupProperties
 {
-    sType:               VkStructureType                             = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GROUP_PROPERTIES
-    pNext:               maybe *void
-    physicalDeviceCount: u32
-    physicalDevices:     [VK_MAX_DEVICE_GROUP_SIZE] VkPhysicalDevice
-    subsetAllocation:    VkBool32
+    public
+    {
+        sType:               VkStructureType                             = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GROUP_PROPERTIES
+        pNext:               maybe *void
+        physicalDeviceCount: u32
+        physicalDevices:     [VK_MAX_DEVICE_GROUP_SIZE] VkPhysicalDevice
+        subsetAllocation:    VkBool32
+    }
 }
 
 struct VkDeviceGroupDeviceCreateInfo
 {
-    sType:               VkStructureType                  = .VK_STRUCTURE_TYPE_DEVICE_GROUP_DEVICE_CREATE_INFO
-    pNext:               maybe *const void
-    physicalDeviceCount: u32
-    pPhysicalDevices:    maybe [*] const VkPhysicalDevice
+    public
+    {
+        sType:               VkStructureType                  = .VK_STRUCTURE_TYPE_DEVICE_GROUP_DEVICE_CREATE_INFO
+        pNext:               maybe *const void
+        physicalDeviceCount: u32
+        pPhysicalDevices:    maybe [*] const VkPhysicalDevice
+    }
 }
 
 struct VkBufferMemoryRequirementsInfo2
 {
-    sType:  VkStructureType   = .VK_STRUCTURE_TYPE_BUFFER_MEMORY_REQUIREMENTS_INFO_2
-    pNext:  maybe *const void
-    buffer: VkBuffer
+    public
+    {
+        sType:  VkStructureType   = .VK_STRUCTURE_TYPE_BUFFER_MEMORY_REQUIREMENTS_INFO_2
+        pNext:  maybe *const void
+        buffer: VkBuffer
+    }
 }
 
 struct VkImageMemoryRequirementsInfo2
 {
-    sType: VkStructureType   = .VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2
-    pNext: maybe *const void
-    image: VkImage
+    public
+    {
+        sType: VkStructureType   = .VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2
+        pNext: maybe *const void
+        image: VkImage
+    }
 }
 
 struct VkImageSparseMemoryRequirementsInfo2
 {
-    sType: VkStructureType   = .VK_STRUCTURE_TYPE_IMAGE_SPARSE_MEMORY_REQUIREMENTS_INFO_2
-    pNext: maybe *const void
-    image: VkImage
+    public
+    {
+        sType: VkStructureType   = .VK_STRUCTURE_TYPE_IMAGE_SPARSE_MEMORY_REQUIREMENTS_INFO_2
+        pNext: maybe *const void
+        image: VkImage
+    }
 }
 
 struct VkMemoryRequirements2
 {
-    sType:              VkStructureType      = .VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2
-    pNext:              maybe *void
-    memoryRequirements: VkMemoryRequirements
+    public
+    {
+        sType:              VkStructureType      = .VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2
+        pNext:              maybe *void
+        memoryRequirements: VkMemoryRequirements
+    }
 }
 
 struct VkSparseImageMemoryRequirements2
 {
-    sType:              VkStructureType                 = .VK_STRUCTURE_TYPE_SPARSE_IMAGE_MEMORY_REQUIREMENTS_2
-    pNext:              maybe *void
-    memoryRequirements: VkSparseImageMemoryRequirements
+    public
+    {
+        sType:              VkStructureType                 = .VK_STRUCTURE_TYPE_SPARSE_IMAGE_MEMORY_REQUIREMENTS_2
+        pNext:              maybe *void
+        memoryRequirements: VkSparseImageMemoryRequirements
+    }
 }
 
 struct VkPhysicalDeviceFeatures2
 {
-    sType:    VkStructureType          = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2
-    pNext:    maybe *void
-    features: VkPhysicalDeviceFeatures
+    public
+    {
+        sType:    VkStructureType          = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2
+        pNext:    maybe *void
+        features: VkPhysicalDeviceFeatures
+    }
 }
 
 struct VkPhysicalDeviceProperties2
 {
-    sType:      VkStructureType            = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2
-    pNext:      maybe *void
-    properties: VkPhysicalDeviceProperties
+    public
+    {
+        sType:      VkStructureType            = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2
+        pNext:      maybe *void
+        properties: VkPhysicalDeviceProperties
+    }
 }
 
 struct VkFormatProperties2
 {
-    sType:            VkStructureType    = .VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2
-    pNext:            maybe *void
-    formatProperties: VkFormatProperties
+    public
+    {
+        sType:            VkStructureType    = .VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2
+        pNext:            maybe *void
+        formatProperties: VkFormatProperties
+    }
 }
 
 struct VkImageFormatProperties2
 {
-    sType:                 VkStructureType         = .VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2
-    pNext:                 maybe *void
-    imageFormatProperties: VkImageFormatProperties
+    public
+    {
+        sType:                 VkStructureType         = .VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2
+        pNext:                 maybe *void
+        imageFormatProperties: VkImageFormatProperties
+    }
 }
 
 struct VkPhysicalDeviceImageFormatInfo2
 {
-    sType:  VkStructureType    = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2
-    pNext:  maybe *const void
-    format: VkFormat
-    type:   VkImageType
-    tiling: VkImageTiling
-    usage:  VkImageUsageFlags
-    flags:  VkImageCreateFlags
+    public
+    {
+        sType:  VkStructureType    = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2
+        pNext:  maybe *const void
+        format: VkFormat
+        type:   VkImageType
+        tiling: VkImageTiling
+        usage:  VkImageUsageFlags
+        flags:  VkImageCreateFlags
+    }
 }
 
 struct VkQueueFamilyProperties2
 {
-    sType:                 VkStructureType         = .VK_STRUCTURE_TYPE_QUEUE_FAMILY_PROPERTIES_2
-    pNext:                 maybe *void
-    queueFamilyProperties: VkQueueFamilyProperties
+    public
+    {
+        sType:                 VkStructureType         = .VK_STRUCTURE_TYPE_QUEUE_FAMILY_PROPERTIES_2
+        pNext:                 maybe *void
+        queueFamilyProperties: VkQueueFamilyProperties
+    }
 }
 
 struct VkPhysicalDeviceMemoryProperties2
 {
-    sType:            VkStructureType                  = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2
-    pNext:            maybe *void
-    memoryProperties: VkPhysicalDeviceMemoryProperties
+    public
+    {
+        sType:            VkStructureType                  = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2
+        pNext:            maybe *void
+        memoryProperties: VkPhysicalDeviceMemoryProperties
+    }
 }
 
 struct VkSparseImageFormatProperties2
 {
-    sType:      VkStructureType               = .VK_STRUCTURE_TYPE_SPARSE_IMAGE_FORMAT_PROPERTIES_2
-    pNext:      maybe *void
-    properties: VkSparseImageFormatProperties
+    public
+    {
+        sType:      VkStructureType               = .VK_STRUCTURE_TYPE_SPARSE_IMAGE_FORMAT_PROPERTIES_2
+        pNext:      maybe *void
+        properties: VkSparseImageFormatProperties
+    }
 }
 
 struct VkPhysicalDeviceSparseImageFormatInfo2
 {
-    sType:   VkStructureType       = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SPARSE_IMAGE_FORMAT_INFO_2
-    pNext:   maybe *const void
-    format:  VkFormat
-    type:    VkImageType
-    samples: VkSampleCountFlagBits
-    usage:   VkImageUsageFlags
-    tiling:  VkImageTiling
+    public
+    {
+        sType:   VkStructureType       = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SPARSE_IMAGE_FORMAT_INFO_2
+        pNext:   maybe *const void
+        format:  VkFormat
+        type:    VkImageType
+        samples: VkSampleCountFlagBits
+        usage:   VkImageUsageFlags
+        tiling:  VkImageTiling
+    }
 }
 
 struct VkPhysicalDevicePointClippingProperties
 {
-    sType:                 VkStructureType         = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_POINT_CLIPPING_PROPERTIES
-    pNext:                 maybe *void
-    pointClippingBehavior: VkPointClippingBehavior
+    public
+    {
+        sType:                 VkStructureType         = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_POINT_CLIPPING_PROPERTIES
+        pNext:                 maybe *void
+        pointClippingBehavior: VkPointClippingBehavior
+    }
 }
 
 struct VkRenderPassInputAttachmentAspectCreateInfo
 {
-    sType:                VkStructureType                                  = .VK_STRUCTURE_TYPE_RENDER_PASS_INPUT_ATTACHMENT_ASPECT_CREATE_INFO
-    pNext:                maybe *const void
-    aspectReferenceCount: u32
-    pAspectReferences:    maybe [*] const VkInputAttachmentAspectReference
+    public
+    {
+        sType:                VkStructureType                                  = .VK_STRUCTURE_TYPE_RENDER_PASS_INPUT_ATTACHMENT_ASPECT_CREATE_INFO
+        pNext:                maybe *const void
+        aspectReferenceCount: u32
+        pAspectReferences:    maybe [*] const VkInputAttachmentAspectReference
+    }
 }
 
 struct VkInputAttachmentAspectReference
 {
-    subpass:              u32
-    inputAttachmentIndex: u32
-    aspectMask:           VkImageAspectFlags
+    public
+    {
+        subpass:              u32
+        inputAttachmentIndex: u32
+        aspectMask:           VkImageAspectFlags
+    }
 }
 
 struct VkImageViewUsageCreateInfo
 {
-    sType: VkStructureType   = .VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO
-    pNext: maybe *const void
-    usage: VkImageUsageFlags
+    public
+    {
+        sType: VkStructureType   = .VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO
+        pNext: maybe *const void
+        usage: VkImageUsageFlags
+    }
 }
 
 struct VkPipelineTessellationDomainOriginStateCreateInfo
 {
-    sType:        VkStructureType            = .VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_DOMAIN_ORIGIN_STATE_CREATE_INFO
-    pNext:        maybe *const void
-    domainOrigin: VkTessellationDomainOrigin
+    public
+    {
+        sType:        VkStructureType            = .VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_DOMAIN_ORIGIN_STATE_CREATE_INFO
+        pNext:        maybe *const void
+        domainOrigin: VkTessellationDomainOrigin
+    }
 }
 
 struct VkRenderPassMultiviewCreateInfo
 {
-    sType:                VkStructureType     = .VK_STRUCTURE_TYPE_RENDER_PASS_MULTIVIEW_CREATE_INFO
-    pNext:                maybe *const void
-    subpassCount:         u32
-    pViewMasks:           maybe [*] const u32
-    dependencyCount:      u32
-    pViewOffsets:         maybe [*] const s32
-    correlationMaskCount: u32
-    pCorrelationMasks:    maybe [*] const u32
+    public
+    {
+        sType:                VkStructureType     = .VK_STRUCTURE_TYPE_RENDER_PASS_MULTIVIEW_CREATE_INFO
+        pNext:                maybe *const void
+        subpassCount:         u32
+        pViewMasks:           maybe [*] const u32
+        dependencyCount:      u32
+        pViewOffsets:         maybe [*] const s32
+        correlationMaskCount: u32
+        pCorrelationMasks:    maybe [*] const u32
+    }
 }
 
 struct VkPhysicalDeviceMultiviewFeatures
 {
-    sType:                       VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_FEATURES
-    pNext:                       maybe *void
-    multiview:                   VkBool32
-    multiviewGeometryShader:     VkBool32
-    multiviewTessellationShader: VkBool32
+    public
+    {
+        sType:                       VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_FEATURES
+        pNext:                       maybe *void
+        multiview:                   VkBool32
+        multiviewGeometryShader:     VkBool32
+        multiviewTessellationShader: VkBool32
+    }
 }
 
 struct VkPhysicalDeviceMultiviewProperties
 {
-    sType:                     VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_PROPERTIES
-    pNext:                     maybe *void
-    maxMultiviewViewCount:     u32
-    maxMultiviewInstanceIndex: u32
+    public
+    {
+        sType:                     VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_PROPERTIES
+        pNext:                     maybe *void
+        maxMultiviewViewCount:     u32
+        maxMultiviewInstanceIndex: u32
+    }
 }
 
 alias VkPhysicalDeviceVariablePointerFeatures = VkPhysicalDeviceVariablePointersFeatures
 
 struct VkPhysicalDeviceVariablePointersFeatures
 {
-    sType:                         VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VARIABLE_POINTERS_FEATURES
-    pNext:                         maybe *void
-    variablePointersStorageBuffer: VkBool32
-    variablePointers:              VkBool32
+    public
+    {
+        sType:                         VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VARIABLE_POINTERS_FEATURES
+        pNext:                         maybe *void
+        variablePointersStorageBuffer: VkBool32
+        variablePointers:              VkBool32
+    }
 }
 
 struct VkPhysicalDeviceProtectedMemoryFeatures
 {
-    sType:           VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROTECTED_MEMORY_FEATURES
-    pNext:           maybe *void
-    protectedMemory: VkBool32
+    public
+    {
+        sType:           VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROTECTED_MEMORY_FEATURES
+        pNext:           maybe *void
+        protectedMemory: VkBool32
+    }
 }
 
 struct VkPhysicalDeviceProtectedMemoryProperties
 {
-    sType:            VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROTECTED_MEMORY_PROPERTIES
-    pNext:            maybe *void
-    protectedNoFault: VkBool32
+    public
+    {
+        sType:            VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROTECTED_MEMORY_PROPERTIES
+        pNext:            maybe *void
+        protectedNoFault: VkBool32
+    }
 }
 
 struct VkDeviceQueueInfo2
 {
-    sType:            VkStructureType          = .VK_STRUCTURE_TYPE_DEVICE_QUEUE_INFO_2
-    pNext:            maybe *const void
-    flags:            VkDeviceQueueCreateFlags
-    queueFamilyIndex: u32
-    queueIndex:       u32
+    public
+    {
+        sType:            VkStructureType          = .VK_STRUCTURE_TYPE_DEVICE_QUEUE_INFO_2
+        pNext:            maybe *const void
+        flags:            VkDeviceQueueCreateFlags
+        queueFamilyIndex: u32
+        queueIndex:       u32
+    }
 }
 
 struct VkProtectedSubmitInfo
 {
-    sType:           VkStructureType   = .VK_STRUCTURE_TYPE_PROTECTED_SUBMIT_INFO
-    pNext:           maybe *const void
-    protectedSubmit: VkBool32
+    public
+    {
+        sType:           VkStructureType   = .VK_STRUCTURE_TYPE_PROTECTED_SUBMIT_INFO
+        pNext:           maybe *const void
+        protectedSubmit: VkBool32
+    }
 }
 
 struct VkSamplerYcbcrConversionCreateInfo
 {
-    sType:                       VkStructureType               = .VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_CREATE_INFO
-    pNext:                       maybe *const void
-    format:                      VkFormat
-    ycbcrModel:                  VkSamplerYcbcrModelConversion
-    ycbcrRange:                  VkSamplerYcbcrRange
-    components:                  VkComponentMapping
-    xChromaOffset:               VkChromaLocation
-    yChromaOffset:               VkChromaLocation
-    chromaFilter:                VkFilter
-    forceExplicitReconstruction: VkBool32
+    public
+    {
+        sType:                       VkStructureType               = .VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_CREATE_INFO
+        pNext:                       maybe *const void
+        format:                      VkFormat
+        ycbcrModel:                  VkSamplerYcbcrModelConversion
+        ycbcrRange:                  VkSamplerYcbcrRange
+        components:                  VkComponentMapping
+        xChromaOffset:               VkChromaLocation
+        yChromaOffset:               VkChromaLocation
+        chromaFilter:                VkFilter
+        forceExplicitReconstruction: VkBool32
+    }
 }
 
 struct VkSamplerYcbcrConversionInfo
 {
-    sType:      VkStructureType          = .VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO
-    pNext:      maybe *const void
-    conversion: VkSamplerYcbcrConversion
+    public
+    {
+        sType:      VkStructureType          = .VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO
+        pNext:      maybe *const void
+        conversion: VkSamplerYcbcrConversion
+    }
 }
 
 struct VkBindImagePlaneMemoryInfo
 {
-    sType:       VkStructureType       = .VK_STRUCTURE_TYPE_BIND_IMAGE_PLANE_MEMORY_INFO
-    pNext:       maybe *const void
-    planeAspect: VkImageAspectFlagBits
+    public
+    {
+        sType:       VkStructureType       = .VK_STRUCTURE_TYPE_BIND_IMAGE_PLANE_MEMORY_INFO
+        pNext:       maybe *const void
+        planeAspect: VkImageAspectFlagBits
+    }
 }
 
 struct VkImagePlaneMemoryRequirementsInfo
 {
-    sType:       VkStructureType       = .VK_STRUCTURE_TYPE_IMAGE_PLANE_MEMORY_REQUIREMENTS_INFO
-    pNext:       maybe *const void
-    planeAspect: VkImageAspectFlagBits
+    public
+    {
+        sType:       VkStructureType       = .VK_STRUCTURE_TYPE_IMAGE_PLANE_MEMORY_REQUIREMENTS_INFO
+        pNext:       maybe *const void
+        planeAspect: VkImageAspectFlagBits
+    }
 }
 
 struct VkPhysicalDeviceSamplerYcbcrConversionFeatures
 {
-    sType:                  VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SAMPLER_YCBCR_CONVERSION_FEATURES
-    pNext:                  maybe *void
-    samplerYcbcrConversion: VkBool32
+    public
+    {
+        sType:                  VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SAMPLER_YCBCR_CONVERSION_FEATURES
+        pNext:                  maybe *void
+        samplerYcbcrConversion: VkBool32
+    }
 }
 
 struct VkSamplerYcbcrConversionImageFormatProperties
 {
-    sType:                               VkStructureType = .VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_IMAGE_FORMAT_PROPERTIES
-    pNext:                               maybe *void
-    combinedImageSamplerDescriptorCount: u32
+    public
+    {
+        sType:                               VkStructureType = .VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_IMAGE_FORMAT_PROPERTIES
+        pNext:                               maybe *void
+        combinedImageSamplerDescriptorCount: u32
+    }
 }
 
 struct VkDescriptorUpdateTemplateCreateInfo
 {
-    sType:                      VkStructureType                                 = .VK_STRUCTURE_TYPE_DESCRIPTOR_UPDATE_TEMPLATE_CREATE_INFO
-    pNext:                      maybe *const void
-    flags:                      VkDescriptorUpdateTemplateCreateFlags
-    descriptorUpdateEntryCount: u32
-    pDescriptorUpdateEntries:   maybe [*] const VkDescriptorUpdateTemplateEntry
-    templateType:               VkDescriptorUpdateTemplateType
-    descriptorSetLayout:        VkDescriptorSetLayout
-    pipelineBindPoint:          VkPipelineBindPoint
-    pipelineLayout:             VkPipelineLayout
-    set:                        u32
+    public
+    {
+        sType:                      VkStructureType                                 = .VK_STRUCTURE_TYPE_DESCRIPTOR_UPDATE_TEMPLATE_CREATE_INFO
+        pNext:                      maybe *const void
+        flags:                      VkDescriptorUpdateTemplateCreateFlags
+        descriptorUpdateEntryCount: u32
+        pDescriptorUpdateEntries:   maybe [*] const VkDescriptorUpdateTemplateEntry
+        templateType:               VkDescriptorUpdateTemplateType
+        descriptorSetLayout:        VkDescriptorSetLayout
+        pipelineBindPoint:          VkPipelineBindPoint
+        pipelineLayout:             VkPipelineLayout
+        set:                        u32
+    }
 }
 
 struct VkDescriptorUpdateTemplateEntry
 {
-    dstBinding:      u32
-    dstArrayElement: u32
-    descriptorCount: u32
-    descriptorType:  VkDescriptorType
-    offset:          u64
-    stride:          u64
+    public
+    {
+        dstBinding:      u32
+        dstArrayElement: u32
+        descriptorCount: u32
+        descriptorType:  VkDescriptorType
+        offset:          u64
+        stride:          u64
+    }
 }
 
 struct VkExternalMemoryProperties
 {
-    externalMemoryFeatures:        VkExternalMemoryFeatureFlags
-    exportFromImportedHandleTypes: VkExternalMemoryHandleTypeFlags
-    compatibleHandleTypes:         VkExternalMemoryHandleTypeFlags
+    public
+    {
+        externalMemoryFeatures:        VkExternalMemoryFeatureFlags
+        exportFromImportedHandleTypes: VkExternalMemoryHandleTypeFlags
+        compatibleHandleTypes:         VkExternalMemoryHandleTypeFlags
+    }
 }
 
 struct VkPhysicalDeviceExternalImageFormatInfo
 {
-    sType:      VkStructureType                    = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO
-    pNext:      maybe *const void
-    handleType: VkExternalMemoryHandleTypeFlagBits
+    public
+    {
+        sType:      VkStructureType                    = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO
+        pNext:      maybe *const void
+        handleType: VkExternalMemoryHandleTypeFlagBits
+    }
 }
 
 struct VkExternalImageFormatProperties
 {
-    sType:                    VkStructureType            = .VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES
-    pNext:                    maybe *void
-    externalMemoryProperties: VkExternalMemoryProperties
+    public
+    {
+        sType:                    VkStructureType            = .VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES
+        pNext:                    maybe *void
+        externalMemoryProperties: VkExternalMemoryProperties
+    }
 }
 
 struct VkPhysicalDeviceExternalBufferInfo
 {
-    sType:      VkStructureType                    = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_BUFFER_INFO
-    pNext:      maybe *const void
-    flags:      VkBufferCreateFlags
-    usage:      VkBufferUsageFlags
-    handleType: VkExternalMemoryHandleTypeFlagBits
+    public
+    {
+        sType:      VkStructureType                    = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_BUFFER_INFO
+        pNext:      maybe *const void
+        flags:      VkBufferCreateFlags
+        usage:      VkBufferUsageFlags
+        handleType: VkExternalMemoryHandleTypeFlagBits
+    }
 }
 
 struct VkExternalBufferProperties
 {
-    sType:                    VkStructureType            = .VK_STRUCTURE_TYPE_EXTERNAL_BUFFER_PROPERTIES
-    pNext:                    maybe *void
-    externalMemoryProperties: VkExternalMemoryProperties
+    public
+    {
+        sType:                    VkStructureType            = .VK_STRUCTURE_TYPE_EXTERNAL_BUFFER_PROPERTIES
+        pNext:                    maybe *void
+        externalMemoryProperties: VkExternalMemoryProperties
+    }
 }
 
 struct VkPhysicalDeviceIDProperties
 {
-    sType:           VkStructureType   = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES
-    pNext:           maybe *void
-    deviceUUID:      [VK_UUID_SIZE] u8
-    driverUUID:      [VK_UUID_SIZE] u8
-    deviceLUID:      [VK_LUID_SIZE] u8
-    deviceNodeMask:  u32
-    deviceLUIDValid: VkBool32
+    public
+    {
+        sType:           VkStructureType   = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES
+        pNext:           maybe *void
+        deviceUUID:      [VK_UUID_SIZE] u8
+        driverUUID:      [VK_UUID_SIZE] u8
+        deviceLUID:      [VK_LUID_SIZE] u8
+        deviceNodeMask:  u32
+        deviceLUIDValid: VkBool32
+    }
 }
 
 struct VkExternalMemoryImageCreateInfo
 {
-    sType:       VkStructureType                 = .VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO
-    pNext:       maybe *const void
-    handleTypes: VkExternalMemoryHandleTypeFlags
+    public
+    {
+        sType:       VkStructureType                 = .VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO
+        pNext:       maybe *const void
+        handleTypes: VkExternalMemoryHandleTypeFlags
+    }
 }
 
 struct VkExternalMemoryBufferCreateInfo
 {
-    sType:       VkStructureType                 = .VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO
-    pNext:       maybe *const void
-    handleTypes: VkExternalMemoryHandleTypeFlags
+    public
+    {
+        sType:       VkStructureType                 = .VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO
+        pNext:       maybe *const void
+        handleTypes: VkExternalMemoryHandleTypeFlags
+    }
 }
 
 struct VkExportMemoryAllocateInfo
 {
-    sType:       VkStructureType                 = .VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO
-    pNext:       maybe *const void
-    handleTypes: VkExternalMemoryHandleTypeFlags
+    public
+    {
+        sType:       VkStructureType                 = .VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO
+        pNext:       maybe *const void
+        handleTypes: VkExternalMemoryHandleTypeFlags
+    }
 }
 
 struct VkPhysicalDeviceExternalFenceInfo
 {
-    sType:      VkStructureType                   = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_FENCE_INFO
-    pNext:      maybe *const void
-    handleType: VkExternalFenceHandleTypeFlagBits
+    public
+    {
+        sType:      VkStructureType                   = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_FENCE_INFO
+        pNext:      maybe *const void
+        handleType: VkExternalFenceHandleTypeFlagBits
+    }
 }
 
 struct VkExternalFenceProperties
 {
-    sType:                         VkStructureType                = .VK_STRUCTURE_TYPE_EXTERNAL_FENCE_PROPERTIES
-    pNext:                         maybe *void
-    exportFromImportedHandleTypes: VkExternalFenceHandleTypeFlags
-    compatibleHandleTypes:         VkExternalFenceHandleTypeFlags
-    externalFenceFeatures:         VkExternalFenceFeatureFlags
+    public
+    {
+        sType:                         VkStructureType                = .VK_STRUCTURE_TYPE_EXTERNAL_FENCE_PROPERTIES
+        pNext:                         maybe *void
+        exportFromImportedHandleTypes: VkExternalFenceHandleTypeFlags
+        compatibleHandleTypes:         VkExternalFenceHandleTypeFlags
+        externalFenceFeatures:         VkExternalFenceFeatureFlags
+    }
 }
 
 struct VkExportFenceCreateInfo
 {
-    sType:       VkStructureType                = .VK_STRUCTURE_TYPE_EXPORT_FENCE_CREATE_INFO
-    pNext:       maybe *const void
-    handleTypes: VkExternalFenceHandleTypeFlags
+    public
+    {
+        sType:       VkStructureType                = .VK_STRUCTURE_TYPE_EXPORT_FENCE_CREATE_INFO
+        pNext:       maybe *const void
+        handleTypes: VkExternalFenceHandleTypeFlags
+    }
 }
 
 struct VkExportSemaphoreCreateInfo
 {
-    sType:       VkStructureType                    = .VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO
-    pNext:       maybe *const void
-    handleTypes: VkExternalSemaphoreHandleTypeFlags
+    public
+    {
+        sType:       VkStructureType                    = .VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO
+        pNext:       maybe *const void
+        handleTypes: VkExternalSemaphoreHandleTypeFlags
+    }
 }
 
 struct VkPhysicalDeviceExternalSemaphoreInfo
 {
-    sType:      VkStructureType                       = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_SEMAPHORE_INFO
-    pNext:      maybe *const void
-    handleType: VkExternalSemaphoreHandleTypeFlagBits
+    public
+    {
+        sType:      VkStructureType                       = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_SEMAPHORE_INFO
+        pNext:      maybe *const void
+        handleType: VkExternalSemaphoreHandleTypeFlagBits
+    }
 }
 
 struct VkExternalSemaphoreProperties
 {
-    sType:                         VkStructureType                    = .VK_STRUCTURE_TYPE_EXTERNAL_SEMAPHORE_PROPERTIES
-    pNext:                         maybe *void
-    exportFromImportedHandleTypes: VkExternalSemaphoreHandleTypeFlags
-    compatibleHandleTypes:         VkExternalSemaphoreHandleTypeFlags
-    externalSemaphoreFeatures:     VkExternalSemaphoreFeatureFlags
+    public
+    {
+        sType:                         VkStructureType                    = .VK_STRUCTURE_TYPE_EXTERNAL_SEMAPHORE_PROPERTIES
+        pNext:                         maybe *void
+        exportFromImportedHandleTypes: VkExternalSemaphoreHandleTypeFlags
+        compatibleHandleTypes:         VkExternalSemaphoreHandleTypeFlags
+        externalSemaphoreFeatures:     VkExternalSemaphoreFeatureFlags
+    }
 }
 
 struct VkPhysicalDeviceMaintenance3Properties
 {
-    sType:                   VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_3_PROPERTIES
-    pNext:                   maybe *void
-    maxPerSetDescriptors:    u32
-    maxMemoryAllocationSize: VkDeviceSize
+    public
+    {
+        sType:                   VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_3_PROPERTIES
+        pNext:                   maybe *void
+        maxPerSetDescriptors:    u32
+        maxMemoryAllocationSize: VkDeviceSize
+    }
 }
 
 struct VkDescriptorSetLayoutSupport
 {
-    sType:     VkStructureType = .VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_SUPPORT
-    pNext:     maybe *void
-    supported: VkBool32
+    public
+    {
+        sType:     VkStructureType = .VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_SUPPORT
+        pNext:     maybe *void
+        supported: VkBool32
+    }
 }
 
 alias VkPhysicalDeviceShaderDrawParameterFeatures = VkPhysicalDeviceShaderDrawParametersFeatures
 
 struct VkPhysicalDeviceShaderDrawParametersFeatures
 {
-    sType:                VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_DRAW_PARAMETERS_FEATURES
-    pNext:                maybe *void
-    shaderDrawParameters: VkBool32
+    public
+    {
+        sType:                VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_DRAW_PARAMETERS_FEATURES
+        pNext:                maybe *void
+        shaderDrawParameters: VkBool32
+    }
 }
 
 #[Swag.CallingConvention(.C)]

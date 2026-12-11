@@ -69,9 +69,9 @@ struct Command
 //
 // A list is plain data that names resources by handle and never calls the device, so any thread
 // records one: a frame records its passes into separate lists from parallel jobs, and the device
-// thread submits them in order. A backend translates a list when it is submitted: OpenGL runs it
-// command by command, while Vulkan and Direct3D 12 encode it into one native command buffer, and
-// can encode several lists of one submission in parallel.
+// thread submits them in order. A backend translates a list when it is submitted: Vulkan and
+// Direct3D 12 encode it into one native command buffer, and can encode several lists of one
+// submission in parallel.
 //
 // Draws happen between [[Prism.CommandList.beginPass]], or [[Prism.CommandList.beginTexturePass]],
 // and [[Prism.CommandList.endPass]]; dispatches, copies and acceleration structure builds happen
@@ -315,7 +315,7 @@ impl CommandList
     // Draws `drawCount` times from the arguments at byte `offset` of `buffer`, `stride` bytes apart.
     //
     // Each argument record holds four `u32`: vertex count, instance count, first vertex and first
-    // instance, the layout of Vulkan, Direct3D 12 and OpenGL. The buffer is in the
+    // instance, the layout of Vulkan and Direct3D 12. The buffer is in the
     // `IndirectArgument` state.
     mtd drawIndirect(buffer: BufferHandle, offset: u64, drawCount: u32, stride: u32 = 16)
     {

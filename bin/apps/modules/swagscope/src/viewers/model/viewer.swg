@@ -33,6 +33,12 @@ struct ViewerSettings
     gridCellSize: f32
     #[Properties.Name("Grid Cells per Major Cell"), Properties.MinMax(2, 100)]
     gridMajorEvery: u32 = 10
+    #[Properties.Name("Environment Background"), Properties.Description("Shows the light around the scene instead of the theme color.")]
+    environmentBackground: bool
+    #[Properties.Name("Exposure"), Properties.Description("Stops above or below the scene's own light."), Properties.MinMax(-6, 6)]
+    exposureStops: f32
+    #[Properties.Name("Environment Rotation"), Properties.Description("Degrees, counter-clockwise seen from above."), Properties.MinMax(-180, 180)]
+    environmentRotation: f32
 }
 
 var g_ViewerSettings: ViewerSettings
@@ -42,8 +48,23 @@ private func addViewerOptions(grid: *PropertiesCtrl, section: string) => grid.ad
 // Sizes a grid cell steps through, a 1-2-5 series; zero follows the scene.
 private const CellSizes: [?] f32 = [0, 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]
 
+// Steps of the exposure and environment rotation steppers, and their limits.
+private const ExposureStep = 0.5_f32
+private const ExposureMax  = 6_f32
+private const RotationStep = 15_f32
+
 // Minor cells along the side of a major cell the stepper offers.
 private const MajorSteps: [?] u32 = [2, 4, 5, 8, 10, 16, 20, 25, 50, 100]
+
+// Returns how the render thread lights and exposes the frames, from the persisted settings.
+private func renderSettings()->Prism.RenderSettings
+{
+    var result: #returntype
+    result.background          = g_ViewerSettings.environmentBackground ? .Environment : .Color
+    result.exposure            = Prism.Exposure{}.compensated(g_ViewerSettings.exposureStops)
+    result.environmentRotation = Angle.fromDegrees(g_ViewerSettings.environmentRotation)
+    return result
+}
 
 // Returns the index of the entry of `values` nearest to `value`.
 private func nearestStep!{T}(values: [..] const T, value: T)->u32
@@ -184,7 +205,8 @@ impl ModelView
         let ground     = .themeColors().view_Bk
         let background = Vector4{ground.r / 255.0, ground.g / 255.0, ground.b / 255.0, 1}
         .grid!.set(.gridSettings())
-        .view!.request(.camera, width, height, background)
+        .view!.setRenderSettings(renderSettings())
+        .view.request(.camera, width, height, background)
         .stale = false
         if not .poll
         {
@@ -276,7 +298,7 @@ impl ModelView
     {
         let strings   = texts()
         let visible   = g_ViewerSettings.gridVisible
-        let cellText  = g_ViewerSettings.gridCellSize > 0 ? Format.toString("%", .gridCellSize()) : Format.toString(strings.ui_GridCellAuto, .gridCellSize())
+        let cellText  = g_ViewerSettings.gridCellSize > 0 ? Format.toString("%", .gridCellSize()) : String.from(strings.ui_GridCellAuto)
         let cellStep  = cast(s32, nearestStep(CellSizes, g_ViewerSettings.gridCellSize))
         let majorStep = cast(s32, nearestStep(MajorSteps, g_ViewerSettings.gridMajorEvery))
         page.addToggle(strings.ui_Grid, visible, func|view = me|(on) { view.setGridVisible(on) }, icon: .theme().icon(.Grid, themeRowIconSize(.themeMetrics())))
@@ -286,7 +308,55 @@ impl ModelView
                         func|view = me|(step) { view.stepGridMajor(step) },
                         majorStep > 0,
                         majorStep + 1 < MajorSteps.count)
+        .describeLightOptions(page)
         .describeAnimationOptions(page)
+    }
+
+    // Adds the background, exposure and environment rotation to the options.
+    mtd describeLightOptions(page: *OptionSheet.Page)
+    {
+        let strings  = texts()
+        let stops    = g_ViewerSettings.exposureStops
+        let rotation = g_ViewerSettings.environmentRotation
+        page.addToggle(strings.ui_EnvironmentBackground, g_ViewerSettings.environmentBackground, func|view = me|(on) { view.setEnvironmentBackground(on) })
+        page.addStepper(strings.ui_Exposure,
+                        Format.toString(stops > 0 ? strings.ui_ExposureRaised : strings.ui_ExposureStops, stops),
+                        func|view = me|(step) { view.stepExposure(step) },
+                        stops > -ExposureMax,
+                        stops < ExposureMax)
+        page.addStepper(strings.ui_EnvironmentRotation, Format.toString(strings.ui_Degrees, rotation), func|view = me|(step) { view.stepEnvironmentRotation(step) })
+    }
+
+    // Shows the environment or the theme color behind the scene.
+    mtd setEnvironmentBackground(on: bool)
+    {
+        g_ViewerSettings.environmentBackground = on
+        .gridChanged()
+    }
+
+    // Brightens or darkens the frames by `step` half stops.
+    mtd stepExposure(step: s32)
+    {
+        let stops = g_ViewerSettings.exposureStops + cast(f32, step) * ExposureStep
+        g_ViewerSettings.exposureStops = Math.clamp(stops, -ExposureMax, ExposureMax)
+        .gridChanged()
+    }
+
+    // Turns the environment by `step` increments, wrapping within half a turn either way.
+    mtd stepEnvironmentRotation(step: s32)
+    {
+        var degrees = g_ViewerSettings.environmentRotation + cast(f32, step) * RotationStep
+        if degrees > 180
+        {
+            degrees -= 360
+        }
+        else if degrees <= -180
+        {
+            degrees += 360
+        }
+
+        g_ViewerSettings.environmentRotation = degrees
+        .gridChanged()
     }
 
     // Gives the lens the options and the grid.

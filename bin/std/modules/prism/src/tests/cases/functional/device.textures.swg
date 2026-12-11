@@ -50,7 +50,7 @@ struct StorageConstants
     Swag.require(device.submissions[0].commands[0].layer == 1)
 }
 
-// A device without volume, array or storage textures refuses them, as OpenGL does.
+// A device without volume, array or storage textures refuses them.
 #test
 {
     var device: RecordingDevice
@@ -89,10 +89,10 @@ struct StorageConstants
                  level1.index == 2)
     Swag.require(device.liveEntries(.StorageTexture) == 2)
 
-    let slots: [1] DescriptorSlot = [{name: "pyramid", kind: .StorageTexture, offset: 0}]
-    let reduce = expect gpu.createComputePipeline({shaders: {glslVulkanCompute: "#version 450\nvoid main() {}\n"},
-                                                   pushConstantBytes: cast(u32, #sizeof(StorageConstants)), descriptorSlots: slots})
-    Swag.require(device.pipeline(reduce.id).vulkanCompute.count > 0)
+    let reduce = expect gpu.createComputePipeline({shaders: {glslCompute: "#version 450\nvoid main() {}\n"},
+                                                   pushConstantBytes: cast(u32, #sizeof(StorageConstants))})
+    let slots: [1] RecordedSlot = [{kind: .StorageTexture, offset: 0}]
+    device.declareSlots(reduce, slots)
 
     var commands: CommandList
     commands.declareExplicit()

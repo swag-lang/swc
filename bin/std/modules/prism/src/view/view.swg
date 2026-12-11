@@ -36,6 +36,8 @@ struct View
     overlaysSet:  bool     // Whether `overlays` changed since the worker last took them.
     players:      Array!{AnimationPlayer}     // Clips that pose the scene in following frames.
     playersSet:   bool     // Whether `players` changed since the worker last took them.
+    environment:  Pixel.Image     // Radiance panorama waiting to be baked; empty for the studio.
+    relight:      bool     // Whether `environment` changed since the worker last took it.
     requested:    bool
     serial:       u64
     frame:        Pixel.Image
@@ -155,6 +157,21 @@ impl View
         .playersSet = true
     }
 
+    // Lights the frames requested from now on with the equirectangular radiance panorama `image`,
+    // such as a decoded Radiance `.hdr` or OpenEXR file; an empty image goes back to the studio.
+    //
+    // The view bakes the panorama on its thread before the next frame. A panorama it cannot bake
+    // leaves the current environment and fails that frame with the reason, as
+    // [[Prism.Renderer.setEnvironment]] does. Panoramas baked before are recognized by content and
+    // reused.
+    mtd setEnvironment(image: #move Pixel.Image)
+    {
+        Sync.scopedLock(ref .mutex)
+        .environment    = #move image
+        .relight        = true
+        .wake.signal()
+    }
+
     // Returns the newest frame rendered since the last call, or an empty image when there is none.
     mtd takeFrame()->Pixel.Image
     {
@@ -245,9 +262,11 @@ private impl View
             view.wake.wait()
 
             // Take the work out of the shared fields, then render without the lock.
-            var newScene: maybe *Scene
-            var request:  FrameRequest
+            var newScene:       maybe *Scene
+            var newEnvironment: Pixel.Image
+            var request:        FrameRequest
             var requested = false
+            var relight   = false
             scope
             {
                 Sync.scopedLock(ref view.mutex)
@@ -267,6 +286,13 @@ private impl View
                     players.add(view.players.toSlice())
                     view.playersSet = false
                     posed           = false
+                }
+
+                if view.relight
+                {
+                    newEnvironment = #move view.environment
+                    relight        = true
+                    view.relight   = false
                 }
 
                 if view.overlaysSet
@@ -307,6 +333,22 @@ private impl View
                 pose = AnimationInstance.create(ref rig)
                 pose.bind(ref world)
                 posed = false
+            }
+
+            // Bake the new environment, or go back to the studio.
+            if relight
+            {
+                var options: EnvironmentOptions
+                if newEnvironment.pixels.isEmpty()
+                {
+                    newEnvironment = Environment.studioImage()
+                    options        = Renderer.StudioOptions
+                }
+
+                catch renderer.setEnvironment(newEnvironment, options) as error
+                {
+                    failure = Format.toString("cannot use the environment: %", Errors.message(error))
+                }
             }
 
             // Pose the scene when its players changed; without players it takes its rest pose.

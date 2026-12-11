@@ -56,7 +56,6 @@ struct AttributeData
     table:              AttributeTable
     isConnectivityUsed: bool = true
     encoding:           EncodingData
-    seamCorners:        Array!{u32}
 }
 
 impl Decoder
@@ -177,23 +176,21 @@ impl Decoder
         try .startTraversal(faceCount, attributeDataCount)
         let connectivityVertexCount = try .decodeTopology(symbolCount)
 
-        if attributeDataCount
+        for ref data in .attributeData
         {
-            for face in .table.faceCount()
-            {
-                .decodeAttributeSeams(face * 3)
-            }
+            data.table.initEmpty(.table)
+        }
+
+        .decodeAttributeSeams()
+        var fans: VertexFans
+        if not .attributeData.isEmpty()
+        {
+            fans.build(.table)
         }
 
         for ref data in .attributeData
         {
-            data.table.initEmpty(.table)
-            for corner in data.seamCorners
-            {
-                data.table.addSeamEdge(.table, corner)
-            }
-
-            try data.table.recomputeVertices(.table)
+            try data.table.recomputeVertices(.table, fans)
         }
 
         .positionEncoding.init(.table.vertexCount())
@@ -202,7 +199,7 @@ impl Decoder
             data.encoding.init(Math.max(cast(u32, data.table.vertexCorners.count), .table.vertexCount()))
         }
 
-        try .assignPointsToCorners(connectivityVertexCount)
+        try .assignPointsToCorners(connectivityVertexCount, fans)
     }
 
     // Reads the topology split events and the edge bit of each.
@@ -710,82 +707,129 @@ impl Decoder
         return vertexCount
     }
 
-    // Reads, for every interior edge of a face seen first from it, whether each attribute has a
-    // seam there. Boundary edges are seams of every attribute.
-    mtd decodeAttributeSeams(corner: u32)
+    // Reads, for every interior edge seen first from its corner, whether each attribute has a seam
+    // there. Boundary edges are seams of every attribute. Each attribute codes its seams in a
+    // stream of its own, one bit per such edge, so the attributes are read one after the other.
+    mtd decodeAttributeSeams()
     {
-        let face    = corner / 3
-        let corners = [corner, next(corner), previous(corner)]
-        for current in corners
+        if .attributeData.isEmpty()
         {
-            let opposite = .table.opposite(current)
-            if opposite == Invalid
-            {
-                for ref data in .attributeData
-                {
-                    data.seamCorners.add(current)
-                }
+            return
+        }
 
-                continue
+        // The boundary corners and the corners whose edge is coded, listed once for every
+        // attribute without a branch on each corner.
+        let opposites   = .table.opposites.storage()
+        let cornerCount = .table.cornerCount()
+        var boundaries, coded: Array!{u32}
+        let boundaryCorners = boundaries.emplaceAddress(cornerCount)
+        let codedCorners    = coded.emplaceAddress(cornerCount)
+        var boundaryCount, codedCount: u64
+        for corner in cornerCount
+        {
+            let opposite = opposites[corner]
+            boundaryCorners[boundaryCount] = corner
+            codedCorners[codedCount]       = corner
+            boundaryCount += cast(u64, opposite == Invalid)
+            codedCount += cast(u64, opposite != Invalid) & cast(u64, opposite / 3 >= corner / 3)
+        }
+
+        var bits: Array!{bool}
+        bits.resize(codedCount)
+        let isSeam = bits.storage()
+        for ref data, index in .attributeData
+        {
+            for at in boundaryCount
+            {
+                data.table.markSeamCorner(.table, boundaryCorners[at])
             }
 
-            if opposite / 3 < face
+            .seamDecoders[index].decodeInto(bits.toSlice())
+            for at in codedCount where isSeam[at]
             {
-                continue
-            }
-
-            for ref data, index in .attributeData
-            {
-                if .seamDecoders[index].decodeBit()
-                {
-                    data.seamCorners.add(current)
-                }
+                data.table.addSeamEdge(.table, codedCorners[at])
             }
         }
     }
 
     // Gives every corner its point: corners around a vertex share a point until an attribute seam
     // separates them.
-    mtd assignPointsToCorners(connectivityVertexCount: u32) fail
+    mtd assignPointsToCorners(connectivityVertexCount: u32, fans: VertexFans) fail
     {
         let cornerCount = .table.cornerCount()
         .faces.resize(cast(u64, cornerCount))
+        let points = .faces.storage()
+        let base   = .table.view()
         if .attributeData.isEmpty()
         {
             for corner in cornerCount
             {
-                .faces[corner] = .table.vertex(corner)
+                points[corner] = base.vertices[corner]
             }
 
             .pointCount = connectivityVertexCount
             return
         }
 
-        let limit = cast(u64, cornerCount) + 1
-        var cornerToPoint: Array!{u32}
-        cornerToPoint.resize(cast(u64, cornerCount))
-        var pointCount = 0_u32
-        for vertex in .table.vertexCount()
+        // The attribute vertex of every corner, one array per attribute.
+        var attributeTables: Array!{[*] const u32}
+        for data in .attributeData
         {
-            let corner = .table.leftMostCorner(vertex)
+            attributeTables.add(data.table.cornerToVertex.storage())
+        }
+
+        let tables     = attributeTables.storage()
+        let tableCount = attributeTables.count
+        let limit      = cast(u64, cornerCount) + 1
+        var pointCount = 0_u32
+        for vertex in base.vertexCount
+        {
+            let corner = base.leftMost[vertex]
             if corner == Invalid
             {
                 continue
             }
 
-            var first = corner
+            let fanKind  = fans.kinds[vertex]
+            let fan      = fans.corners.storage() + fans.starts[vertex]
+            let fanCount = cast(u64, fans.starts[vertex + 1] - fans.starts[vertex])
+            var first    = corner
             if cast(u64, vertex) < .isVertexHole.count and not .isVertexHole[vertex]
             {
                 // An interior vertex starts at a seam, so that the walk below meets it last.
-                for data in .attributeData
+                for data, index in .attributeData
                 {
-                    if not data.table.isVertexOnSeam(.table.vertex(corner))
+                    if not data.table.isVertexOnSeam(base.vertices[corner])
                     {
                         continue
                     }
 
-                    let attributeVertex = data.table.cornerToVertex[corner]
-                    var swung           = .table.swingRight(corner)
+                    let vertices        = tables[index]
+                    let attributeVertex = vertices[corner]
+                    if fanKind == FanChain or fanKind == FanCycle
+                    {
+                        var isFanFound = false
+                        for at in 1 until fanCount where vertices[fan[at]] != attributeVertex
+                        {
+                            first      = fan[at]
+                            isFanFound = true
+                            break
+                        }
+
+                        if isFanFound
+                        {
+                            break
+                        }
+
+                        if fanKind == FanChain
+                        {
+                            fail InvalidFormatError{"Draco interior vertex is open"}
+                        }
+
+                        continue
+                    }
+
+                    var swung           = base.swingRight(corner)
                     var isFound         = false
                     var steps           = 0_u64
                     while swung != corner
@@ -795,14 +839,14 @@ impl Decoder
                             fail InvalidFormatError{"Draco interior vertex is open"}
                         }
 
-                        if data.table.cornerToVertex[swung] != attributeVertex
+                        if vertices[swung] != attributeVertex
                         {
                             first   = swung
                             isFound = true
                             break
                         }
 
-                        swung = .table.swingRight(swung)
+                        swung = base.swingRight(swung)
                         steps += 1
                     }
 
@@ -813,17 +857,53 @@ impl Decoder
                 }
             }
 
-            cornerToPoint[first] = pointCount
+            points[first] = pointCount
             pointCount += 1
+
+            // The swing from `first` follows the gathered fan from where `first` sits in it.
+            let position = fans.find(vertex, first, corner)
+            if position != Swag.U64.Max
+            {
+                var before = first
+                for step in 1 until fanCount
+                {
+                    let at   = position + step
+                    let walk = fan[at < fanCount ? at : at - fanCount]
+                    var isSeam = false
+                    for index in tableCount
+                    {
+                        if tables[index][walk] != tables[index][before]
+                        {
+                            isSeam = true
+                            break
+                        }
+                    }
+
+                    if isSeam
+                    {
+                        points[walk] = pointCount
+                        pointCount += 1
+                    }
+                    else
+                    {
+                        points[walk] = points[before]
+                    }
+
+                    before = walk
+                }
+
+                continue
+            }
+
             var before = first
-            var walk   = .table.swingRight(first)
+            var walk   = base.swingRight(first)
             var steps  = 0_u64
             while walk != Invalid and walk != first
             {
                 var isSeam = false
-                for data in .attributeData
+                for index in tableCount
                 {
-                    if data.table.cornerToVertex[walk] != data.table.cornerToVertex[before]
+                    if tables[index][walk] != tables[index][before]
                     {
                         isSeam = true
                         break
@@ -832,27 +912,22 @@ impl Decoder
 
                 if isSeam
                 {
-                    cornerToPoint[walk] = pointCount
+                    points[walk] = pointCount
                     pointCount += 1
                 }
                 else
                 {
-                    cornerToPoint[walk] = cornerToPoint[before]
+                    points[walk] = points[before]
                 }
 
                 before = walk
-                walk   = .table.swingRight(walk)
+                walk   = base.swingRight(walk)
                 steps += 1
                 if steps > limit
                 {
                     fail InvalidFormatError{"Draco corners do not close around a vertex"}
                 }
             }
-        }
-
-        for corner in cornerCount
-        {
-            .faces[corner] = cornerToPoint[corner]
         }
 
         .pointCount = pointCount

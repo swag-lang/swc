@@ -76,11 +76,11 @@ func compare(a, b: Pixel.Image)->{difference: s32, covered: u32}
 
 // A cube moved by its only joint, and one moved by its only morph target, render like the same
 // cube moved by its node: the deformed pipeline matches the plain one.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect Prism.OglDevice.open()
-    defer Prism.OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
 
     var moved = offsetCube()
@@ -137,11 +137,11 @@ func compare(a, b: Pixel.Image)->{difference: s32, covered: u32}
 
 // An animated character renders differently at two times of its clip, and every frame of it
 // keeps pixels covered: culling never drops it.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect Prism.OglDevice.open()
-    defer Prism.OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
 
     let scene    = expect Prism.Scene.load(testFixturePath("khronos/fox.glb"))

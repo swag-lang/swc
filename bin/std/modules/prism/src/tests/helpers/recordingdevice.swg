@@ -62,10 +62,10 @@ struct RecordingDevice
     lenient:        bool                           // Whether a state violation is recorded instead of failing the test.
     violations:     Array!{string}                 // State violations seen while lenient.
     waited:         u32                            // Waits that had to block.
-    featureSet:     Prism.DeviceFeatures = {name: "recording", shaderLanguage: .Spirv, bindless: .Native, compute: true,
+    featureSet:     Prism.DeviceFeatures = {name: "recording", compute: true,
                                             storageBuffers: true, indirect: true, timestamps: true, asyncCompute: true,
                                             transferQueue: true, maxPushConstantBytes: 128, maxBindlessTextures: 1024,
-                                            maxBindlessSamplers: 64, maxBindlessBuffers: 1024, maxDescriptorSlots: 16,
+                                            maxBindlessSamplers: 64, maxBindlessBuffers: 1024,
                                             storageTextures: true, rayQuery: true, volumeTextures: true, arrayTextures: true,
                                             sampledDepth: true, maxColorImages: 4, maxBindlessStorageTextures: 1024,
                                             maxBindlessAccelerationStructures: 16}
@@ -135,14 +135,15 @@ struct RecordedPipeline
     colorWrite:      bool                       // Whether it writes color.
     alphaToCoverage: bool                       // Whether alpha selects the covered samples.
     fragment:        String                     // Source of its fragment stage.
-    vulkanFragment:  String                     // GLSL 4.50 source of its fragment stage.
-    vulkanCompute:   String                     // GLSL 4.50 source of its compute stage.
     attachments:     Prism.AttachmentLayout     // Formats of the images it draws into.
     compute:         bool                       // Whether it is a compute pipeline.
     slots:           Array!{RecordedSlot}       // Where it reads descriptor indices.
 }
 
-// Where a pipeline of a [[RecordingDevice]] reads one descriptor index.
+// Where a pipeline of a [[RecordingDevice]] reads one descriptor index from its push constants.
+//
+// A shader names its indices in its own push constant block, so the device cannot know them; a
+// test declares them with [[RecordingDevice.declareSlots]].
 struct RecordedSlot
 {
     kind:          Prism.DescriptorKind
@@ -296,6 +297,15 @@ impl RecordingDevice
         {
             .check(queue == barrier.fromQueue, "a queue releases a resource it does not own")
             held.pending = cast(u32, barrier.toQueue) + 1
+        }
+    }
+
+    // Declares where `pipeline` reads descriptor indices from its push constants.
+    mtd declareSlots(pipeline: Prism.PipelineHandle, slots: [..] const RecordedSlot)
+    {
+        for ref recorded in .pipelines where recorded.id == pipeline.id
+        {
+            recorded.slots.add(slots)
         }
     }
 
@@ -717,6 +727,19 @@ impl Prism.IDevice for RecordingDevice
         .flushes += 1
     }
 
+    mtd impl writeBuffer(buffer: Prism.BufferHandle, offset: u64, data: [..] const u8) fail
+    {
+        Swag.require(.owns(buffer.id, .Buffer), "an unknown buffer is written")
+        Swag.require(.bufferDescs[buffer.id - 1].memory == .Device and offset + data.count <= .bufferDescs[buffer.id - 1].size, "the written range is not device memory")
+        let bytes = ref .contents[buffer.id - 1]
+        if bytes.count < offset + data.count
+        {
+            bytes.resize(offset + data.count)
+        }
+
+        Memory.copy((unwrap bytes.buffer) + offset, data.buffer, data.count)
+    }
+
     mtd impl invalidateBuffer(buffer: Prism.BufferHandle, offset, size: u64) fail
     {
         Swag.require(.owns(buffer.id, .Buffer), "an unknown buffer is invalidated")
@@ -736,17 +759,9 @@ impl Prism.IDevice for RecordingDevice
             fail Swag.SystemError{"the recording device has no compute"}
         }
 
-        Swag.require(desc.shaders.glslCompute.count > 0 or
-                     desc.shaders.spirvCompute.count > 0 or
-                     desc.shaders.glslVulkanCompute.count > 0,
-                     "a compute pipeline has no shader")
+        Swag.require(desc.shaders.glslCompute.count > 0, "a compute pipeline has no shader")
         let id       = .add(.Pipeline)
-        var recorded = RecordedPipeline{id: id, compute: true, vulkanCompute: String.from(desc.shaders.glslVulkanCompute)}
-        for slot in desc.descriptorSlots
-        {
-            recorded.slots.add(RecordedSlot{slot.kind, slot.offset, slot.samplerOffset})
-        }
-
+        var recorded = RecordedPipeline{id: id, compute: true}
         .pipelines.add(#move recorded)
         return {id}
     }
@@ -1049,12 +1064,7 @@ impl Prism.IDevice for RecordingDevice
 
     mtd impl createPipeline(desc: Prism.PipelineDesc)->Prism.PipelineHandle fail
     {
-        let glsl   = desc.shaders.glslVertex.count > 0 and desc.shaders.glslFragment.count > 0
-        let vulkan = (desc.shaders.glslVulkanVertex.count > 0 or desc.shaders.spirvVertex.count > 0) and
-                     (desc.shaders.glslVulkanFragment.count > 0 or
-                      desc.shaders.spirvFragment.count > 0 or
-                      desc.attachments.noColor)
-        Swag.require(glsl or vulkan, "a pipeline has no shader")
+        Swag.require(desc.shaders.glslVertex.count > 0 and desc.shaders.glslFragment.count > 0, "a pipeline has no shader")
         Swag.require(desc.attachments.noColor or (desc.attachments.colorCount > 0 and desc.attachments.colorCount <= .featureSet.maxColorImages),
                      "a pipeline draws into more color images than the device has")
         Swag.require(desc.pushConstantBytes <= .featureSet.maxPushConstantBytes, "a pipeline has too many push constants")
@@ -1063,13 +1073,7 @@ impl Prism.IDevice for RecordingDevice
         var recorded = RecordedPipeline{id: id, cullMode: desc.cullMode, frontFace: desc.frontFace, depthTest: desc.depthTest,
                                         depthWrite: desc.depthWrite, blend: desc.blend, depthCompare: desc.depthCompare,
                                         colorWrite: desc.colorWrite, alphaToCoverage: desc.alphaToCoverage,
-                                        fragment: String.from(desc.shaders.glslFragment),
-                                        vulkanFragment: String.from(desc.shaders.glslVulkanFragment), attachments: desc.attachments}
-        for slot in desc.descriptorSlots
-        {
-            recorded.slots.add(RecordedSlot{slot.kind, slot.offset, slot.samplerOffset})
-        }
-
+                                        fragment: String.from(desc.shaders.glslFragment), attachments: desc.attachments}
         .pipelines.add(#move recorded)
         return {id}
     }

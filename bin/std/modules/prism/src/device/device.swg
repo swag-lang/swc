@@ -362,31 +362,20 @@ struct VertexAttribute
     }
 }
 
-// Carries the shader stages of a pipeline, one source per shading language.
+// Carries the shader stages of a pipeline as GLSL for Vulkan, compiled to SPIR-V by the device.
 //
-// The portable layer supplies every language it has; a backend compiles the one it reads, given
-// by [[Prism.DeviceFeatures.shaderLanguage]], and fails when that one is missing. Vulkan and
-// Direct3D 12 read SPIR-V modules whose entry point is `main`. OpenGL reads GLSL: version 3.30
-// for graphics stages, 4.30 for a compute stage.
-//
-// A device of the SPIR-V language takes a stage either as SPIR-V or as GLSL source for Vulkan 1.3,
-// version 4.60 (4.50 without ray queries), written against `bindless.glsl` and with every
-// `#include` expanded, which it compiles through `std/shader` and its cache. Techniques that only
-// explicit backends run, such as screen-space and ray-traced lighting, supply only these stages;
-// `tools/prism-shaders.py` compiles every one of them to SPIR-V to check it.
+// A stage is GLSL 4.50 with the Prism prelude (see the device contract) inserted after its
+// `#version` line; the device replaces that line with its own, `#version 460` on a device with
+// [[Prism.DeviceFeatures.rayQuery]]. The prelude defines `PRISM_STORAGE_TEXTURES` and
+// `PRISM_RAY_QUERY` when the device has those features, with the macros that reach their tables.
+// The entry point is `main`. A stage whose SPIR-V ships precompiled loads without the compiler.
 struct ShaderSources
 {
     public
     {
-        glslVertex:         string        = ""     // GLSL vertex stage.
-        glslFragment:       string        = ""     // GLSL fragment stage.
-        glslCompute:        string        = ""     // GLSL compute stage of a compute pipeline.
-        spirvVertex:        [..] const u8 = []     // SPIR-V vertex stage.
-        spirvFragment:      [..] const u8 = []     // SPIR-V fragment stage.
-        spirvCompute:       [..] const u8 = []     // SPIR-V compute stage of a compute pipeline.
-        glslVulkanVertex:   string        = ""     // GLSL vertex stage for Vulkan, compiled to SPIR-V when `spirvVertex` is empty.
-        glslVulkanFragment: string        = ""     // GLSL fragment stage for Vulkan, compiled to SPIR-V when `spirvFragment` is empty.
-        glslVulkanCompute:  string        = ""     // GLSL compute stage for Vulkan, compiled to SPIR-V when `spirvCompute` is empty.
+        glslVertex:   string = ""     // Vertex stage.
+        glslFragment: string = ""     // Fragment stage.
+        glslCompute:  string = ""     // Compute stage of a compute pipeline.
     }
 }
 
@@ -394,10 +383,10 @@ struct ShaderSources
 //
 // Vulkan and Direct3D 12 compile them into the pipeline. A sample count of zero leaves them
 // unknown: such a backend then specializes the pipeline when it first draws into a target, which
-// is a compilation on the frame path that std.prism.021 forbids, so state them. OpenGL ignores
-// them. A pipeline that writes several color images states them as its target or texture pass
-// has them: `colorCount` images, the first of format `color` and the others of `extraColors`.
-// Blending and color writes apply to every color image.
+// is a compilation on the frame path that std.prism.021 forbids, so state them. A pipeline that writes several
+// color images states them as its target or texture pass has them: `colorCount` images, the
+// first of format `color` and the others of `extraColors`. Blending and color writes apply to every
+// color image.
 struct AttachmentLayout
 {
     public
@@ -431,29 +420,27 @@ struct PassRegion
 //
 // A pipeline of the explicit binding model reads its per-draw values from push constants
 // ([[Prism.CommandList.setPushConstants]]) and its resources from the bindless tables through
-// descriptor indices those values carry. `descriptorSlots` tells backends without bindless tables
-// where those indices are; see [[Prism.DescriptorSlot]].
+// descriptor indices those values carry.
 struct PipelineDesc
 {
     public
     {
-        shaders:           ShaderSources                            // Shader stages.
-        attributes:        [..] const VertexAttribute = []          // Vertex inputs.
-        uniformBlocks:     [..] const string          = []          // Uniform block names, by binding.
-        samplers:          [..] const string          = []          // Sampler names, by texture unit.
-        cullMode:          CullMode                   = .Back       // Faces discarded by the rasterizer.
-        frontFace:         FrontFace                  = .CounterClockwise     // Winding of front faces on screen.
-        depthTest:         bool                       = true        // Whether fragments are tested against the depth image.
-        depthWrite:        bool                       = true        // Whether drawn fragments store their depth, when `depthTest` is set.
-        depthCompare:      CompareOp                  = .Less       // Test that keeps a fragment, when `depthTest` is set.
-        colorWrite:        bool                       = true        // Whether drawn fragments store their color; off for a depth-only pass.
-        alphaToCoverage:   bool                                     // Whether fragment alpha selects the samples covered in a multisampled target.
-        blend:             BlendMode                  = .Opaque     // How drawn colors combine with the target.
-        depthBias:         f32                                      // Constant added to drawn depths, in units of the smallest depth step.
-        slopeBias:         f32                                      // Factor of the depth slope of a triangle added to its depths.
-        attachments:       AttachmentLayout                         // Formats of the images drawn into.
-        pushConstantBytes: u32                                      // Size of the push constants, at most [[Prism.DeviceFeatures.maxPushConstantBytes]].
-        descriptorSlots:   [..] const DescriptorSlot  = []          // Descriptor indices among the push constants.
+        shaders:           ShaderSources                             // Shader stages.
+        attributes:        [..] const VertexAttribute = []           // Vertex inputs.
+        uniformBlocks:     [..] const string = []                    // Uniform block names, by binding.
+        samplers:          [..] const string = []                    // Sampler names, by texture unit.
+        cullMode:          CullMode          = .Back                 // Faces discarded by the rasterizer.
+        frontFace:         FrontFace         = .CounterClockwise     // Winding of front faces on screen.
+        depthTest:         bool              = true                  // Whether fragments are tested against the depth image.
+        depthWrite:        bool              = true                  // Whether drawn fragments store their depth, when `depthTest` is set.
+        depthCompare:      CompareOp         = .Less                 // Test that keeps a fragment, when `depthTest` is set.
+        colorWrite:        bool              = true                  // Whether drawn fragments store their color; off for a depth-only pass.
+        alphaToCoverage:   bool                                      // Whether fragment alpha selects the samples covered in a multisampled target.
+        blend:             BlendMode         = .Opaque               // How drawn colors combine with the target.
+        depthBias:         f32                                       // Constant added to drawn depths, in units of the smallest depth step.
+        slopeBias:         f32                                       // Factor of the depth slope of a triangle added to its depths.
+        attachments:       AttachmentLayout                          // Formats of the images drawn into.
+        pushConstantBytes: u32                                       // Size of the push constants, at most [[Prism.DeviceFeatures.maxPushConstantBytes]].
     }
 }
 
@@ -466,17 +453,16 @@ struct ComputePipelineDesc
 {
     public
     {
-        shaders:           ShaderSources     // Only the compute stages are read.
+        shaders: ShaderSources     // Only the compute stages are read.
         pushConstantBytes: u32     // Size of the push constants.
-        descriptorSlots:   [..] const DescriptorSlot = []     // Descriptor indices among the push constants.
     }
 }
 
 // Executes rendering work on one GPU through one graphics API.
 //
 // Every backend implements this explicit contract; nothing above the device layer talks to a
-// graphics API. The contract is shaped after Vulkan and Direct3D 12, and OpenGL implements it as
-// a fallback; [[Prism.DeviceFeatures]] says what a device supports. Resources are named by
+// graphics API. The contract is shaped after Vulkan and Direct3D 12, and Vulkan 1.3 is the one
+// backend; [[Prism.DeviceFeatures]] says what a device supports. Resources are named by
 // handles that only the device creating them understands. A device is used from one thread at a
 // time, the thread that created it unless the backend says otherwise. Creation reports driver
 // failures through `fail`. Destroying an invalid handle does nothing.
@@ -526,6 +512,15 @@ interface IDevice
     // Returns the GPU address of a buffer created with `deviceAddress`, zero when the device has
     // no buffer addresses ([[Prism.DeviceFeatures.deviceAddress]]).
     mtd bufferAddress(buffer: BufferHandle)->u64
+
+    // Replaces `data.count` bytes of a buffer of device memory from byte `offset`.
+    //
+    // The bytes reach the buffer after the work submitted before the call and before the work
+    // submitted after it, on every queue, like the initial data of a creation. The buffer is in
+    // its resting state and stays in it. Fails when the range does not fit the buffer, or when
+    // the buffer lives in upload or readback memory, which the CPU writes through
+    // [[Prism.IDevice.mapBuffer]].
+    mtd writeBuffer(buffer: BufferHandle, offset: u64, data: [..] const u8) fail
 
     // Releases a buffer.
     mtd destroyBuffer(buffer: BufferHandle)
@@ -618,9 +613,10 @@ interface IDevice
 
     // Writes one level of a texture created with `storage` into the bindless storage texture table.
     //
-    // Shaders load and store its texels by the entry's index, through the image array of its
-    // format and dimension in `bindless.glsl`: every face of a cube and every layer of an array
-    // as layers of a 2D array image, every slice of a 3D texture. The texture is in the
+    // Shaders load and store its texels by the entry's index, through an image array of its
+    // format and dimension that they declare with the `PRISM_IMAGE` macro of the prelude: every
+    // face of a cube and every layer of an array as layers of a 2D array image, every slice of a
+    // 3D texture. The texture is in the
     // `ShaderWrite` state while shaders write it and in `ShaderRead` while they only load it.
     // Fails without [[Prism.DeviceFeatures.storageTextures]], or when the level is missing.
     mtd createStorageTextureDescriptor(texture: TextureHandle, level: u32)->Descriptor fail

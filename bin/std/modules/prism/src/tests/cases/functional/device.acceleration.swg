@@ -49,8 +49,9 @@ struct TraceConstants
     let traced = expect gpu.createAccelerationStructureDescriptor(scene)
     Swag.require(traced.kind == .AccelerationStructure and traced.index == 1)
 
-    let slots: [1] DescriptorSlot = [{name: "scene", kind: .AccelerationStructure, offset: 0}]
-    let trace = expect gpu.createComputePipeline({shaders: {glslVulkanCompute: "compute"}, pushConstantBytes: 8, descriptorSlots: slots})
+    let trace = expect gpu.createComputePipeline({shaders: {glslCompute: "compute"}, pushConstantBytes: 8})
+    let slots: [1] RecordedSlot = [{kind: .AccelerationStructure, offset: 0}]
+    device.declareSlots(trace, slots)
 
     var commands: CommandList
     commands.declareExplicit()
@@ -103,7 +104,7 @@ struct TraceConstants
     Swag.require(device.liveEntries(.AccelerationStructure) == 0)
 }
 
-// A device without ray queries refuses acceleration structures, as OpenGL does, and gives them no
+// A device without ray queries refuses acceleration structures, and gives them no
 // address.
 #test
 {

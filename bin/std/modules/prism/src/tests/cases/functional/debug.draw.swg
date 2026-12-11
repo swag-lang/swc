@@ -48,7 +48,7 @@ using Core, Core.Math
     Swag.require(lines == 300 and points == 300 and front == 1)
 }
 
-// The shapes write the lines they are made of.
+// The shapes drawn with lines write their lines; a box or a sphere is one instance.
 #test
 {
     var frame: DebugDraw.Frame
@@ -58,25 +58,30 @@ using Core, Core.Math
     bounds.add({-1, -1, -1})
     bounds.add({1, 1, 1})
     writer.box(bounds, {1, 1, 1, 1})
-    Swag.require(frame.recordCount() == 12)
+    Swag.require(frame.recordCount() == 2)
     writer.box(Bounds{}, {1, 1, 1, 1})
-    Swag.require(frame.recordCount() == 12)
+    Swag.require(frame.recordCount() == 2)
     writer.axes(Matrix4x4.createIdentity())
     writer.circle({0, 0, 0}, {0, 1, 0}, 2, {1, 1, 1, 1}, segments: 16)
-    writer.sphere({0, 0, 0}, 1, {1, 1, 1, 1}, segments: 8)
+    writer.sphere({0, 0, 0}, 1, {1, 1, 1, 1})
     writer.arrow({0, 0, 0}, {0, 0, 5}, {1, 1, 1, 1})
     writer.cross({0, 0, 0}, 1, {1, 1, 1, 1})
     writer.frustum(Matrix4x4.createIdentity(), {1, 1, 1, 1})
     let polyline: [4] Vector3 = [{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}]
     writer.polyline(polyline, {1, 1, 1, 1}, closed: true)
     writer.lines(polyline, {1, 1, 1, 1})
-    Swag.require(frame.recordCount() == 12 + 3 + 16 + 24 + 5 + 3 + 12 + 4 + 2)
+    Swag.require(frame.recordCount() == 2 + 3 + 16 + 2 + 5 + 3 + 12 + 4 + 2)
 
     // Circle points lie at the radius, in the plane facing the normal.
     for i in frame.blockCount()
     {
         let block = frame.block(i)
-        for j in 15 until 31
+        if block.kind != .Line
+        {
+            continue
+        }
+
+        for j in 3 until 19
         {
             let record = block.records[j]
             Swag.require(Math.isEqualEpsilon(record.a.length(), 2, 1e-4) and Math.abs(record.a.y) < 1e-5)
@@ -168,8 +173,8 @@ impl DebugDraw.IEmitter for LineEmitter
     }
 }
 
-// The overlay declares one draw pass that reads its upload buffer as storage and as indirect
-// arguments, and draws each group of blocks with one indirect draw: x-ray twice.
+// Without culling, the overlay declares one draw pass that reads its upload buffer as storage and
+// as indirect arguments, and draws each group of blocks with one indirect draw: x-ray twice.
 #test
 {
     var scene:     Scene
@@ -204,6 +209,8 @@ impl DebugDraw.IEmitter for LineEmitter
         Memory.delete(overlay)
         Memory.delete(emitter)
     }
+
+    overlay.setCulling(false)
 
     overlay.addEmitter(emitter)
     let frame  = overlay.begin()

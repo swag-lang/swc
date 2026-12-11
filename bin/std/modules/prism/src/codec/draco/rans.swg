@@ -106,25 +106,43 @@ impl RansSymbolDecoder
             index += 1
         }
 
-        let precision = 1_u32 << .precisionBits
+        // Every slot of the lookup is written below before the sum is checked against the precision.
+        let precision     = 1_u32 << .precisionBits
+        let probabilities = .probabilities.storage()
         .cumulative.resize(cast(u64, .symbolCount))
-        .lookup.resize(cast(u64, precision))
-        var total = 0_u32
+        let cumulative = .cumulative.storage()
+        .lookup.clear()
+        let lookup = .lookup.emplaceAddress(precision)
+        var total  = 0_u32
         for symbol in .symbolCount
         {
-            let probability = .probabilities[symbol]
-            .cumulative[symbol] = total
+            let probability = probabilities[symbol]
+            cumulative[symbol] = total
             if probability > precision - total
             {
                 fail InvalidFormatError{"Draco symbol probabilities exceed their precision"}
             }
 
-            for slot in total until total + probability
+            // Four slots per store while the run lasts, then one by one.
+            let end  = total + probability
+            var slot = total
+            if probability >= 4
             {
-                .lookup[slot] = symbol
+                let symbols = Math.Simd.splat(symbol)
+                while slot + 4 <= end
+                {
+                    Math.Simd.store(lookup + slot, symbols)
+                    slot += 4
+                }
             }
 
-            total += probability
+            while slot < end
+            {
+                lookup[slot] = symbol
+                slot += 1
+            }
+
+            total = end
         }
 
         if total != precision
@@ -145,6 +163,36 @@ impl RansSymbolDecoder
         .data = reader.source[reader.position until reader.position + size]
         try reader.skip(size)
         .state = try ransInitialState(.data, size, 4, .base, ref .offset)
+    }
+
+    // Decodes one symbol per value of `values`.
+    mtd decodeAll(values: [..] u32)
+    {
+        let lookup        = .lookup.storage()
+        let probabilities = .probabilities.storage()
+        let cumulative    = .cumulative.storage()
+        let data          = .data.buffer
+        let base          = .base
+        let precisionBits = .precisionBits
+        let mask          = (1_u32 << precisionBits) - 1
+        var state         = .state
+        var offset        = .offset
+        for index in values.count
+        {
+            while state < base and offset > 0
+            {
+                offset -= 1
+                state = state * 256 + data[offset]
+            }
+
+            let remainder = state & mask
+            let symbol    = lookup[remainder]
+            state         = (state >> precisionBits) * probabilities[symbol] + remainder - cumulative[symbol]
+            values[index] = symbol
+        }
+
+        .state  = state
+        .offset = offset
     }
 
     #[Swag.Inline]
@@ -208,6 +256,33 @@ impl RansBitDecoder
         .state = isOne ? product + remainder : state - product - probOne
         return isOne
     }
+
+    // Decodes one bit per element of `bits`, as [[Prism.Draco.RansBitDecoder.decodeBit]] does.
+    mtd decodeInto(bits: [..] bool)
+    {
+        let probOne = cast(u32, cast #wrap (u8, 256 - cast(u32, .probZero)))
+        let data    = .data.buffer
+        var state   = .state
+        var offset  = .offset
+        for index in bits.count
+        {
+            if state < 4096 and offset > 0
+            {
+                offset -= 1
+                state = state * 256 + data[offset]
+            }
+
+            let quotient  = state >> 8
+            let remainder = state & 255
+            let product   = quotient * probOne
+            let isOne     = remainder < probOne
+            state         = isOne ? product + remainder : state - product - probOne
+            bits[index]   = isOne
+        }
+
+        .state  = state
+        .offset = offset
+    }
 }
 
 // Decodes `values.count` integers of a symbol block, `componentCount` values per entry.
@@ -233,11 +308,14 @@ func decodeSymbols(reader: *Reader, values: [..] u32, componentCount: u32) fail
             fail InvalidFormatError{"Draco tagged symbols have an empty table"}
         }
 
+        // The tags and the raw bits are separate streams: the tags decode first, one per entry.
+        var lengths: Array!{u32}
+        lengths.resize((values.count + componentCount - 1) / componentCount)
+        tags.decodeAll(lengths.toSlice())
         var bits = reader.startBits()
         var at   = 0_u64
-        while at < values.count
+        for length in lengths
         {
-            let length = tags.decode()
             for componentCount
             {
                 let value = try bits.readBits(length)
@@ -267,10 +345,7 @@ func decodeSymbols(reader: *Reader, values: [..] u32, componentCount: u32) fail
         }
 
         try symbols.start(reader)
-        for index in values.count
-        {
-            values[index] = symbols.decode()
-        }
+        symbols.decodeAll(values)
 
     default:
         fail InvalidFormatError{"Draco symbol block has an unknown coding"}

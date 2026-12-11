@@ -1,10 +1,11 @@
 # The device contract
 
 Prism talks to the GPU through one contract, [[Prism.IDevice]], shaped after Vulkan and
-Direct3D 12. Vulkan is the reference backend. OpenGL implements the contract as a fallback until
-Vulkan reaches parity, then freezes. Direct3D 12 follows. Nothing above `src/device/` names a
-graphics API: a feature that works on one backend works on every backend that reports it in
-[[Prism.DeviceFeatures]].
+Direct3D 12. Vulkan 1.3 is the one backend, [[Prism.VulkanDevice]]; [[Prism.openDevice]] fails
+with the reason when the system has no such device. OpenGL was removed rather than kept as a
+fallback: one backend is maintained. Direct3D 12 may follow behind the same contract. Nothing
+above `src/device/` names a graphics API: a feature that works on one backend works on every
+backend that reports it in [[Prism.DeviceFeatures]].
 
 ## Recording and submission
 
@@ -13,14 +14,12 @@ handle and never calls the device, so any job of the frame's task graph records 
 thread submits lists in order to a queue with [[Prism.IDevice.submit]] and a
 [[Prism.SubmitDesc]]. A backend translates each list when it is submitted:
 
-- OpenGL replays it command by command on the context thread.
 - Vulkan encodes each list of a submission into its own primary command buffer, from command pools
   owned per worker, as parallel jobs, then submits them with one `vkQueueSubmit2`.
 - Direct3D 12 does the same with one command list and allocator per list and frame.
 
 Keeping the recorder portable costs one linear translation per list. It buys recording without
-the device, the same recorder for a single-threaded OpenGL context, and tests that read the
-recorded commands. If the translation ever shows in a profile, a backend can encode while the
+the device and tests that read the recorded commands. If the translation ever shows in a profile, a backend can encode while the
 list records, behind the same recording methods.
 
 Each submission returns a [[Prism.SubmitTicket]], a point on the queue's timeline. The CPU polls
@@ -66,23 +65,28 @@ constants carry ([[Prism.CommandList.setPushConstants]], at most 128 bytes). Pus
 hold only 32-bit scalars, `vec4` and `mat4`, which std140 and std430 lay out the same way. Index
 zero of each table is a null entry.
 
-OpenGL emulates the tables. They live on the CPU, and a pipeline declares a
-[[Prism.DescriptorSlot]] for each index it reads from its push constants. Before each draw or
-dispatch, the device reads those indices and binds the indexed entries:
+Shaders are GLSL 4.50 written against the Prism prelude, which the device inserts after the
+`#version` line:
 
-- texture slots to units 16 and above, with the sampler whose index the slot names;
-- buffer slots to storage bindings 0 and above.
+- `PRISM_PUSH_CONSTANTS { ... };` declares the push constant block;
+- `prismTexture2D(name, texture, sampler)` and `prismTextureCube(name, texture, sampler)` combine
+  a texture index and a sampler index into a sampler of that shape;
+- `PRISM_BUFFER(Block) { ... } PRISM_BUFFER_INSTANCE(name);` declares the storage buffer table,
+  and `prismBuffer(name, index)` selects one entry.
 
-The push constants are the uniform block `PrismPushConstants` at binding 30. An index that a
-shader reads from memory instead of from the push constants cannot be emulated. The visibility
-buffer and GPU-driven rendering therefore need a native backend.
+Passes written before the tables still list uniform blocks and samplers in
+[[Prism.PipelineDesc]] and bind them per draw with [[Prism.CommandList.setUniforms]] and
+[[Prism.CommandList.setTexture]]. Their blocks, samplers and varyings may omit bindings and
+locations: the device gives them the bindings of the description by name. This path stays until
+the passes move to push constants and the tables (std.prism.029).
 
 ## Buffers and uploads
 
 [[Prism.BufferDesc]] combines usages (vertex, index, uniform, storage, indirect, copy) with a
 [[Prism.MemoryKind]]:
 
-- Device memory, filled by copies or by shaders.
+- Device memory, filled by copies, by shaders, or in submission order by
+  [[Prism.IDevice.writeBuffer]].
 - Upload memory, written by the CPU through [[Prism.IDevice.mapBuffer]] and
   [[Prism.IDevice.flushBuffer]].
 - Readback memory, read by the CPU after [[Prism.IDevice.invalidateBuffer]].
@@ -94,22 +98,19 @@ queue move the data into buffers ([[Prism.CommandList.copyBuffer]]) and texture 
 ## Pipelines and shaders
 
 Graphics and compute pipelines are immutable objects. Explicit backends compile the formats of
-the images a graphics pipeline draws into, from [[Prism.AttachmentLayout]]. Vulkan and Direct3D 12
-take SPIR-V and its reflection. OpenGL takes GLSL source: version 3.30 for graphics stages and
-4.30 for compute.
+the images a graphics pipeline draws into, from [[Prism.AttachmentLayout]].
 
-OpenGL does not take SPIRV-Cross output, for three reasons. OpenGL 3.3 cannot read SPIR-V.
-SPIRV-Cross is a C++ dependency that the Swag toolchain does not need anywhere else. The fallback
-freezes once Vulkan reaches parity, so cross-compilation tooling built for it would be spent on a
-backend that is going away. Each shader is written once in GLSL against a Prism prelude. The
-prelude maps push constants, table accesses and slots to Vulkan GLSL, which compiles to SPIR-V,
-or to the OpenGL form. Tests compile every shader both ways.
+Vulkan takes SPIR-V. The device finds it through `Shader.Cache`: in the precompiled set that ships
+with a program, built offline by `tools/shaders.py`, then in the on-disk cache, then by compiling
+the source with shaderc. shaderc is needed only to develop shaders and for permutations the set
+does not hold: a device runs without it from the set alone. Clip depth runs from -1 to 1, and row
+zero of [[Prism.IDevice.readTarget]] is the bottom row, at clip y -1.
 
 ## Resources of the lighting
 
 The lighting of the explicit backends (screen-space and probe global illumination, reflections,
 ray-traced shadows, temporal denoisers) needs more than the forward renderer. The contract states
-it once, and [[Prism.DeviceFeatures]] says what a device has; OpenGL has none of it.
+it once, and [[Prism.DeviceFeatures]] says what a device has.
 
 - Formats for lighting data ([[Prism.TextureFormat]]): `R8`, `R16Float`, `R32Float`, `Rg32Float`,
   `R32Uint`, the packed HDR `Rg11B10Float` and the packed `Rgb10A2`, beside the 8-bit, 16-bit and
@@ -202,43 +203,30 @@ python3 tools/prism-shaders.py path/to/gtao.comp --define TAPS=8
 
 ## Mapping
 
-| Prism | Vulkan 1.3 | Direct3D 12 | OpenGL fallback |
-|---|---|---|---|
-| `QueueKind` | graphics, async compute and transfer queue families | direct, compute and copy queues | one context; every kind runs in order |
-| `CommandList` | one primary `VkCommandBuffer` per list, encoded in parallel | one command list per list | replayed on the context thread |
-| `submit`, `SubmitTicket` | `vkQueueSubmit2`, timeline semaphore per queue | `ExecuteCommandLists`, `Signal`/`Wait` on a fence per queue | fence sync object per submission |
-| `FrameRing` | waits on timeline values | waits on fence values | `glClientWaitSync` |
-| `ResourceState` | image layout, access and stage masks (synchronization2) | enhanced barrier layout, access and sync | implicit |
-| `Barrier` | `vkCmdPipelineBarrier2` | `Barrier` groups | `glMemoryBarrier` after storage writes, otherwise nothing |
-| queue transfer | queue family release and acquire | fence wait only | nothing |
-| `discardContent` | old layout `UNDEFINED` | layout `UNDEFINED` | nothing |
-| bindless tables | one descriptor set of partially bound, update-after-bind arrays | shader-visible resource and sampler heaps | CPU tables bound per draw through slots |
-| push constants | `vkCmdPushConstants`, 128 bytes | root constants | uniform block at binding 30 |
-| `MemoryKind` | device-local, host-visible write-combined, host-cached | default, upload, readback heaps | buffer plus CPU copy; flush uploads the range |
-| `bufferAddress` | `vkGetBufferDeviceAddress` | `GetGPUVirtualAddress` | none |
-| pipelines | `VkPipeline` with dynamic rendering, `VkPipelineCache` | pipeline state object, one root signature | program object |
-| `dispatch`, `dispatchIndirect` | `vkCmdDispatch`, `vkCmdDispatchIndirect` | `Dispatch`, `ExecuteIndirect` | `glDispatchCompute*`, OpenGL 4.3 |
-| `drawIndirect`, `drawIndexedIndirect` | `vkCmdDraw*Indirect` | `ExecuteIndirect` | `glMultiDraw*Indirect`, OpenGL 4.3 |
-| timestamps | timestamp query pool, `timestampPeriod` | timestamp query heap, queue frequency | `glQueryCounter` |
-| uploads | staging buffer, `vkCmdCopyBufferToImage` | upload heap, `CopyTextureRegion` | pixel unpack buffer, `glTexSubImage2D` |
-| shaders | SPIR-V | DXIL from SPIR-V | GLSL |
-| storage textures | storage image arrays, `GENERAL` layout | UAV descriptors | none |
-| several color images | color attachments of dynamic rendering | render target views | none |
-| 3D textures, 2D arrays | `VK_IMAGE_TYPE_3D`, array layers | 3D and array resources | none |
-| acceleration structures | `VK_KHR_acceleration_structure` | raytracing acceleration structures | none |
-| ray queries | `VK_KHR_ray_query` | inline ray tracing, DXR 1.1 | none |
-
-## What OpenGL cannot do
-
-With OpenGL 3.3 only, the fallback has no compute, storage buffers or indirect commands. It
-gains them when the driver offers 4.3. Mesa llvmpipe offers 4.5, and so does every desktop driver
-of the last decade. At any version, OpenGL has:
-
-- no bindless index read from memory;
-- no buffer device addresses;
-- one queue, so no async compute and no copy queue;
-- no persistent mapping: mapped memory is a CPU copy, which costs one more copy per flush;
-- no pipeline cache;
-- none of the resources of the lighting: no storage textures, 3D or array textures, sampled
-  depth, targets of several color images or ray queries. The fallback keeps the forward lighting
-  of today and freezes.
+| Prism | Vulkan 1.3 | Direct3D 12 |
+|---|---|---|
+| `QueueKind` | graphics, async compute and transfer queue families | direct, compute and copy queues |
+| `CommandList` | one primary `VkCommandBuffer` per submission | one command list per list |
+| `submit`, `SubmitTicket` | `vkQueueSubmit2`, timeline semaphore per queue | `ExecuteCommandLists`, `Signal`/`Wait` on a fence per queue |
+| `FrameRing` | waits on timeline values | waits on fence values |
+| `ResourceState` | image layout, access and stage masks (synchronization2) | enhanced barrier layout, access and sync |
+| `Barrier` | `vkCmdPipelineBarrier2` | `Barrier` groups |
+| queue transfer | queue family release and acquire | fence wait only |
+| `discardContent` | old layout `UNDEFINED` | layout `UNDEFINED` |
+| bindless tables | one descriptor set of partially bound, update-after-bind arrays | shader-visible resource and sampler heaps |
+| push constants | `vkCmdPushConstants`, 128 bytes | root constants |
+| `MemoryKind` | device-local, host-visible, host-cached | default, upload, readback heaps |
+| `bufferAddress` | `vkGetBufferDeviceAddress` | `GetGPUVirtualAddress` |
+| pipelines | `VkPipeline` with dynamic rendering, `VkPipelineCache` | pipeline state object, one root signature |
+| `beginDepthPass`, `PassRegion` | `vkCmdBeginRendering` with a depth attachment only, render area, viewport and scissor on the region | depth-only render pass, viewport and scissor on the region |
+| `SamplerDesc.compare` | `compareEnable`, `VK_COMPARE_OP_LESS_OR_EQUAL` | comparison filter, `D3D12_COMPARISON_FUNC_LESS_EQUAL` |
+| `dispatch`, `dispatchIndirect` | `vkCmdDispatch`, `vkCmdDispatchIndirect` | `Dispatch`, `ExecuteIndirect` |
+| `drawIndirect`, `drawIndexedIndirect` | `vkCmdDraw*Indirect` | `ExecuteIndirect` |
+| timestamps | timestamp query pool, `timestampPeriod` | timestamp query heap, queue frequency |
+| uploads | staging buffer, `vkCmdCopyBufferToImage` | upload heap, `CopyTextureRegion` |
+| shaders | SPIR-V | DXIL from SPIR-V |
+| storage textures | storage image arrays, `GENERAL` layout | UAV descriptors |
+| several color images | color attachments of dynamic rendering | render target views |
+| 3D textures, 2D arrays | `VK_IMAGE_TYPE_3D`, array layers | 3D and array resources |
+| acceleration structures | `VK_KHR_acceleration_structure` | raytracing acceleration structures |
+| ray queries | `VK_KHR_ray_query` | inline ray tracing, DXR 1.1 |

@@ -1249,6 +1249,12 @@ void X64Encoder::setUnwindFrameRegister(const MicroReg reg)
         hostUnwind_->setFrameRegister(reg);
 }
 
+void X64Encoder::beginUnwindRange(const uint32_t offset)
+{
+    SWC_ASSERT(unwind_);
+    unwind_->beginRange(offset);
+}
+
 void X64Encoder::onInstructionEncoded(const MicroInstr& inst, const MicroInstrOperand* ops, const uint32_t codeStartOffset, const uint32_t codeEndOffset)
 {
     SWC_ASSERT(unwind_);

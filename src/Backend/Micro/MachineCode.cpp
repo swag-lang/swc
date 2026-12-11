@@ -94,6 +94,12 @@ const ByteArray& MachineCode::jitUnwindInfo(const TaskContext& ctx) const
     return ctx.cmdLine().targetOs == hostTargetOs() ? unwindInfo : hostUnwindInfo;
 }
 
+uint32_t MachineCode::jitUnwindBeginOffset(const TaskContext& ctx) const
+{
+    // A cross-target host frame has its own format and covers the whole function.
+    return ctx.cmdLine().targetOs == hostTargetOs() ? unwindBeginOffset : 0;
+}
+
 Result MachineCode::emit(TaskContext& ctx, MicroBuilder& builder, MicroReg debugStackBaseVirtualReg, uint16_t sanitizerSafetyMask, const SymbolFunction* function)
 {
     const Runtime::BuildCfgBackend& backendBuildCfg = ctx.compiler().buildCfg().backend;
@@ -163,6 +169,7 @@ Result MachineCode::emit(TaskContext& ctx, MicroBuilder& builder, MicroReg debug
 
     debugStackBasePhysReg = passContext.debugStackBasePhysReg;
     codeAlignment         = passContext.codeAlignment;
+    unwindBeginOffset     = passContext.windowsUnwindBeginOffset;
     callClobbers          = leafCallClobbers(builder, encoder, passContext.callConvKind);
 
     // Diagnostics can abort lowering before any encodable instruction is produced.
@@ -177,6 +184,7 @@ Result MachineCode::emit(TaskContext& ctx, MicroBuilder& builder, MicroReg debug
     {
         encoder.buildUnwindInfo(unwindInfo);
         encoder.buildHostUnwindInfo(hostUnwindInfo);
+        SWC_INTERNAL_CHECK(!unwindBeginOffset || (!unwindInfo.empty() && unwindBeginOffset < codeSize));
     }
     else
     {

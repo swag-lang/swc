@@ -1454,13 +1454,13 @@ namespace
     }
 }
 
-Result JIT::prepare(TaskContext& ctx, JITMemory& outExecutableMemory, const ByteArray& linearCode, const ByteArray& unwindInfo, const std::span<const MicroRelocation> relocations, const std::span<const X64TlsAccess> tlsAccesses)
+Result JIT::prepare(TaskContext& ctx, JITMemory& outExecutableMemory, const ByteArray& linearCode, const ByteArray& unwindInfo, const std::span<const MicroRelocation> relocations, const std::span<const X64TlsAccess> tlsAccesses, const uint32_t unwindBeginOffset)
 {
-    prepare(ctx.compiler().jitMemMgr(), outExecutableMemory, linearCode, unwindInfo, relocations, tlsAccesses);
+    prepare(ctx.compiler().jitMemMgr(), outExecutableMemory, linearCode, unwindInfo, relocations, tlsAccesses, unwindBeginOffset);
     return Result::Continue;
 }
 
-void JIT::prepare(JITMemoryManager& memoryManager, JITMemory& outExecutableMemory, const ByteArray& linearCode, const ByteArray& unwindInfo, const std::span<const MicroRelocation> relocations, const std::span<const X64TlsAccess> tlsAccesses)
+void JIT::prepare(JITMemoryManager& memoryManager, JITMemory& outExecutableMemory, const ByteArray& linearCode, const ByteArray& unwindInfo, const std::span<const MicroRelocation> relocations, const std::span<const X64TlsAccess> tlsAccesses, const uint32_t unwindBeginOffset)
 {
     SWC_ASSERT(!linearCode.empty());
     SWC_ASSERT(linearCode.size() <= std::numeric_limits<uint32_t>::max());
@@ -1529,7 +1529,7 @@ void JIT::prepare(JITMemoryManager& memoryManager, JITMemory& outExecutableMemor
     std::memcpy(writableCode.data(), linearCode.data(), linearCode.size());
 
     if (registerUnwind)
-        JITMemoryManager::copyUnwindInfo(outExecutableMemory, unwindInfo.span());
+        JITMemoryManager::copyUnwindInfo(outExecutableMemory, unwindInfo.span(), unwindBeginOffset);
 #ifdef __linux__
     uint32_t        tlsIsland = static_cast<uint32_t>(islandBaseU64) + relocationIslandSize;
     const std::span patchableCode{static_cast<std::byte*>(outExecutableMemory.entryPoint()), allocationSize};
@@ -1632,10 +1632,10 @@ void JIT::finalize(JITMemory& executableMemory)
     JITMemoryManager::registerUnwindInfo(executableMemory);
 }
 
-Result JIT::emit(TaskContext& ctx, JITMemory& outExecutableMemory, const ByteArray& linearCode, std::span<const MicroRelocation> relocations, const ByteArray& unwindInfo, const SymbolFunction* ownerFunction)
+Result JIT::emit(TaskContext& ctx, JITMemory& outExecutableMemory, const ByteArray& linearCode, std::span<const MicroRelocation> relocations, const ByteArray& unwindInfo, const SymbolFunction* ownerFunction, const uint32_t unwindBeginOffset)
 {
     const TaskScopedContext scopedContext(ctx);
-    SWC_RESULT(prepare(ctx, outExecutableMemory, linearCode, unwindInfo, relocations));
+    SWC_RESULT(prepare(ctx, outExecutableMemory, linearCode, unwindInfo, relocations, {}, unwindBeginOffset));
     SWC_RESULT(patch(ctx, outExecutableMemory, relocations, ownerFunction));
     finalize(outExecutableMemory);
     return Result::Continue;
@@ -1657,7 +1657,7 @@ Result JIT::emitForeignTargetGuard(TaskContext& ctx, JITMemory& outExecutableMem
     builder.emitTrap();
     MachineCode lowered;
     SWC_RESULT(lowered.emit(ctx, builder, MicroReg::invalid(), 0, &targetFunction));
-    return emit(ctx, outExecutableMemory, lowered.bytes, lowered.codeRelocations, lowered.jitUnwindInfo(ctx));
+    return emit(ctx, outExecutableMemory, lowered.bytes, lowered.codeRelocations, lowered.jitUnwindInfo(ctx), nullptr, lowered.jitUnwindBeginOffset(ctx));
 }
 
 bool JIT::resolveForeignFunctionAddress(TaskContext& ctx, void*& outFunctionAddress, const SymbolFunction& targetFunction)
@@ -1733,7 +1733,7 @@ void* JIT::getNativeInterfaceAdapter(TaskContext& ctx, void* targetFn, const uin
     SWC_ASSERT(loweredCode.codeRelocations.empty());
 
     JITMemory executableMemory;
-    prepare(cache.memoryManager, executableMemory, loweredCode.bytes, loweredCode.jitUnwindInfo(ctx), {});
+    prepare(cache.memoryManager, executableMemory, loweredCode.bytes, loweredCode.jitUnwindInfo(ctx), {}, {}, loweredCode.jitUnwindBeginOffset(ctx));
     finalize(executableMemory);
 
     void* const entryPoint = executableMemory.entryPoint();
@@ -1922,7 +1922,7 @@ Result JIT::emitAndCall(TaskContext& ctx, void* targetFn, std::span<const JITArg
         SWC_ASSERT(loweredCode.codeRelocations.empty());
 
         JITMemory executableMemory;
-        prepare(cache.memoryManager, executableMemory, loweredCode.bytes, loweredCode.jitUnwindInfo(ctx), {});
+        prepare(cache.memoryManager, executableMemory, loweredCode.bytes, loweredCode.jitUnwindInfo(ctx), {}, {}, loweredCode.jitUnwindBeginOffset(ctx));
         finalize(executableMemory);
 
         invoker = executableMemory.entryPoint();

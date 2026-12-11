@@ -1441,6 +1441,7 @@ namespace
             NativeSectionRelocation beginReloc;
             beginReloc.offset     = pdataOffset + 0;
             beginReloc.symbolName = function.symbolName;
+            beginReloc.addend     = function.machineCode->unwindBeginOffset;
             beginReloc.kind       = NativeRelocationKind::Rva32;
             pdataSection.relocations.push_back(beginReloc);
 

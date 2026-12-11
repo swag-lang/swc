@@ -61,6 +61,11 @@ struct MicroPassContext
     // when it placed code against a window wider than the default function alignment.
     uint32_t codeAlignment = 16;
 
+    // Windows metadata covers the framed suffix after an entry guard and leaf return.
+    // Emission resolves the instruction reference again after branch relaxation.
+    MicroInstrRef windowsUnwindBeginRef    = MicroInstrRef::invalid();
+    uint32_t      windowsUnwindBeginOffset = 0;
+
     // The function being lowered, for sanitizer checks that need its signature (return
     // type nullability, ...). Null for compiler-generated code.
     const SymbolFunction* sanitizerFunction = nullptr;

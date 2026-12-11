@@ -26,6 +26,7 @@ struct MachineCode
 
     ByteArray bytes;
     ByteArray unwindInfo;
+    uint32_t  unwindBeginOffset = 0; // Windows offset from entry to the framed suffix.
     // Present only across host/target OS boundaries; native output keeps unwindInfo.
     ByteArray                     hostUnwindInfo;
     std::vector<X64TlsAccess>     tlsAccesses;
@@ -44,6 +45,7 @@ struct MachineCode
     uint64_t callClobbers = MicroInstr::K_CALL_CLOBBERS_ALL;
 
     const ByteArray&        jitUnwindInfo(const TaskContext& ctx) const;
+    uint32_t                jitUnwindBeginOffset(const TaskContext& ctx) const;
     const DebugSourceRange* findDebugSourceRangeAtOffset(uint32_t codeOffset) const;
     static bool             tryResolveDebugSourceRange(const TaskContext& ctx, ResolvedDebugSourceRange& outResolvedRange, const DebugSourceRange& range);
     bool                    tryResolveDebugSourceRangeAtOffset(const TaskContext& ctx, ResolvedDebugSourceRange& outResolvedRange, uint32_t codeOffset) const;

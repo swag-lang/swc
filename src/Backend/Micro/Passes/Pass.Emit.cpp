@@ -1348,6 +1348,7 @@ Result MicroEmitPass::run(MicroPassContext& context)
     for (;;)
     {
         encoder.resetCode();
+        context.windowsUnwindBeginOffset = 0;
 
         // The unwind builder has to tell the frame register from the other copies of
         // the stack pointer a prologue makes, and only the calling convention knows
@@ -1366,6 +1367,11 @@ Result MicroEmitPass::run(MicroPassContext& context)
         // Emit with the short branches already proved by the preceding layout.
         for (auto it = context.instructions->view().begin(), endIt = context.instructions->view().end(); it != endIt; ++it)
         {
+            if (it.current == context.windowsUnwindBeginRef)
+            {
+                context.windowsUnwindBeginOffset = static_cast<uint32_t>(encoder.currentOffset());
+                encoder.beginUnwindRange(context.windowsUnwindBeginOffset);
+            }
             if (isReturningCall(it->op))
                 callOffsets_.push_back(static_cast<uint32_t>(encoder.currentOffset()));
             encodeInstruction(context, it.current, *it);
@@ -1430,6 +1436,8 @@ Result MicroEmitPass::run(MicroPassContext& context)
         nextShortJumpEpoch();
         barrierLayouts = 0;
     }
+
+    SWC_INTERNAL_CHECK(context.windowsUnwindBeginRef.isInvalid() || context.windowsUnwindBeginOffset != 0);
 
     // Offsets are relative to the function. Its final placement must preserve
     // the widest branch/fetch window used by a pinned header.

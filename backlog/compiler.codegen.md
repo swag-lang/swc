@@ -93,18 +93,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   register pool and packed promotion while correcting local allocation costs.
 - Done when: these local increases are removed or explained by a necessary tradeoff.
 
-### compiler.codegen.008 — Defer Windows register saves past an early exit
-
-- Evidence: Linux’s `sinkPrologueBelowEarlyExit` keeps the null fast paths of `Core.Memory.free`
-  and `HashTable.tryFind` free of stack traffic. Windows native and JIT unwind metadata describe
-  one range per function, so some early paths still pay for both saved GPRs and saved XMMs.
-  [Windows x64 chained unwind data](https://learn.microsoft.com/en-us/cpp/build/exception-handling-x64#chained-unwind-info-structures) supports a distinct unwind state after deferred saves.
-- Next: preserve separate unwind ranges in `MachineCode` and publish them in native `.pdata`
-  and the JIT function table. Move only saves that the early return does not need, while retaining
-  correct stack slots and restored state on every path. Compare emitted code with MSVC.
-- Done when: eligible Windows fast paths skip unused nonvolatile register saves, nested calls
-  unwind correctly on both arms in native and JIT code, and hot paths gain no spill traffic.
-
 ### compiler.codegen.009 — General value-web normalization still extends live ranges too far
 
 - Intent: give independent def-use webs separate virtual registers so LICM, value numbering

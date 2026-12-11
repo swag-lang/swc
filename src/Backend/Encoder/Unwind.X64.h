@@ -34,6 +34,7 @@ public:
     // only that one is guaranteed to still hold the frame when the unwinder
     // reads it. See X64UnwindWindows::tryTrackSetFramePointer.
     virtual void setFrameRegister(MicroReg reg) { SWC_UNUSED(reg); }
+    virtual void beginRange(uint32_t offset) { SWC_UNUSED(offset); }
 
     // Restart byte-offset tracking when branch shrinking lays out the function again.
     // Target analyses prepared from physical IR survive until the next prepare().

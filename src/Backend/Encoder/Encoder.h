@@ -88,6 +88,7 @@ public:
     // unwind builder can tell it from the other stack-pointer copies a prologue
     // makes.
     virtual void        setUnwindFrameRegister(MicroReg reg) { SWC_UNUSED(reg); }
+    virtual void        beginUnwindRange(uint32_t offset) { SWC_UNUSED(offset); }
     virtual std::string formatRegisterName(MicroReg reg) const;
     virtual MicroReg    stackPointerReg() const = 0;
 

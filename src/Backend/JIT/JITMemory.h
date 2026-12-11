@@ -40,7 +40,8 @@ private:
     uint32_t size_           = 0;
     uint32_t allocationSize_ = 0;
 
-    uint32_t unwindInfoOffset_ = 0;
+    uint32_t unwindInfoOffset_  = 0;
+    uint32_t unwindBeginOffset_ = 0;
     uint32_t unwindInfoSize_   = 0;
 
     // Nearby fallback thunks for relative calls whose final target lies outside rel32 reach.

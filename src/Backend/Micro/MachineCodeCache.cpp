@@ -27,8 +27,8 @@ SWC_BEGIN_NAMESPACE();
 
 namespace
 {
-    constexpr uint64_t K_MAGIC                  = 0x3845444f434d5753; // SWMCODE8
-    constexpr uint32_t K_CHECKSUM_OFFSET        = 56;
+    constexpr uint64_t K_MAGIC                  = 0x3945444f434d5753; // SWMCODE9
+    constexpr uint32_t K_CHECKSUM_OFFSET        = 60;
     constexpr uint32_t K_HEADER_SIZE            = K_CHECKSUM_OFFSET + 32;
     constexpr uint32_t K_RELOCATION_SIZE        = 28;
     constexpr uint32_t K_SOURCE_SIZE            = 12;
@@ -673,6 +673,9 @@ bool MachineCodeCache::read(MachineCode& out) const
     code.debugStackBasePhysReg = MicroReg::fromPacked(bytes.readLe32(16));
     code.codeAlignment         = bytes.readLe32(20);
     code.callClobbers          = bytes.readLe64(32);
+    code.unwindBeginOffset     = bytes.readLe32(56);
+    if (code.unwindBeginOffset && (!unwindSize || code.unwindBeginOffset >= codeSize || ctx_->cmdLine().targetOs != Runtime::TargetOs::Windows))
+        return false;
     if (!std::has_single_bit(code.codeAlignment) || code.codeAlignment > 4096)
         return false;
     size_t cursor = K_HEADER_SIZE;
@@ -834,6 +837,7 @@ void MachineCodeCache::write(const MachineCode& code) const
     bytes.appendLe32(static_cast<uint32_t>(constants.bytes.size()));
     bytes.appendLe32(static_cast<uint32_t>(code.hostUnwindInfo.size()));
     bytes.appendLe32(static_cast<uint32_t>(code.tlsAccesses.size()));
+    bytes.appendLe32(code.unwindBeginOffset);
     bytes.resize(K_HEADER_SIZE, std::byte{0});
     bytes.append(image);
     bytes.append(code.unwindInfo);

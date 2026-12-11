@@ -1458,13 +1458,13 @@ namespace Os
 
     bool addHostJitFunctionTable(JITMemory& executableMemory)
     {
-        if (!executableMemory.ptr_ || !executableMemory.size_)
+        if (!executableMemory.ptr_ || !executableMemory.size_ || executableMemory.unwindBeginOffset_ >= executableMemory.size_)
             return false;
 
         SWC_ASSERT(executableMemory.hostRuntimeFunction_ == nullptr);
         auto* runtimeFunction = new RUNTIME_FUNCTION{};
 
-        runtimeFunction->BeginAddress = 0;
+        runtimeFunction->BeginAddress = executableMemory.unwindBeginOffset_;
         runtimeFunction->EndAddress   = executableMemory.size_;
         runtimeFunction->UnwindData   = executableMemory.unwindInfoOffset_;
 

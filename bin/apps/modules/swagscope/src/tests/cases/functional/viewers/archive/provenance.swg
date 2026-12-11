@@ -33,22 +33,19 @@ func checkArchiveProvenance(test: ArchiveProvenanceCase)
     explorer.selected = 0
     window.toggleInformation()
     completeInformation(ref host, window)
-    let sheet   = window.infoSheet.text()
-    let strings = Archive.texts()
-    let unpacked = Format.toString("\n%\n%\n", strings.ui_Unpacked,
-                                   Format.toString(strings.ui_ByteCount, test.unpacked))
+    let sheet    = window.infoSheet.text()
+    let strings  = Archive.texts()
+    let unpacked = Format.toString("\n%\n%\n", strings.ui_Unpacked, Format.toString(strings.ui_ByteCount, test.unpacked))
     Swag.require(Utf8.contains(sheet, unpacked.toString()))
     Swag.require(Utf8.contains(sheet, test.compression))
     Swag.require(Utf8.contains(sheet, strings.ui_SourceRange) == (test.range.count != 0))
-    let packed = Format.toString("\n%\n", appStrings().explore_Compressed)
-    Swag.require(Utf8.contains(sheet, packed.toString()) == (test.range.count != 0))
+    let packedText = test.range.count ? Format.toString(strings.ui_ByteCount, test.packed) : String.from(strings.ui_NotRecorded)
+    let packed     = Format.toString("\n%\n%\n", appStrings().explore_Compressed, packedText)
+    Swag.require(Utf8.contains(sheet, packed.toString()))
     Swag.require(Utf8.contains(sheet, "CRC-32") == (test.checksum.count != 0))
     if test.range.count
     {
         Swag.require(Utf8.contains(sheet, test.range))
-        let packedSize = Format.toString("\n%\n%\n", appStrings().explore_Compressed,
-                                          Format.toString(strings.ui_ByteCount, test.packed))
-        Swag.require(Utf8.contains(sheet, packedSize.toString()))
     }
 
     if test.checksum.count

@@ -16,6 +16,12 @@ ui_Entries           % entrées
 ui_Details           % · % décompressés · % compressés
 ui_SearchPlaceholder Filtrer les entrées de l'archive
 ui_Unpacked           Décompressé
+ui_ColPackedBytes     Compressé (o)
+ui_ColRawBytes        Décompressé (o)
+ui_ColMethod          Méthode
+ui_Permissions        Permissions
+ui_NotRecorded        Non renseigné
+ui_StoredShort        Stocké
 ui_OneByte            1 octet
 ui_ByteCount          % octets
 ui_SourceRange        Plage d’octets

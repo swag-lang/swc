@@ -422,9 +422,15 @@ impl ExplorerListing
                     continue
                 }
 
-                let found = folders.tryFind(name)
+                let recorded = entry.isDirectory and (slash == Swag.U64.Max or slash + 1 == relative.count)
+                let found    = folders.tryFind(name)
                 if found
                 {
+                    if recorded and result[found.value].archiveIndex == Swag.U64.Max
+                    {
+                        result[found.value].archiveIndex = index
+                    }
+
                     if entry.modified > latest[found.value]
                     {
                         latest[found.value] = entry.modified
@@ -438,7 +444,8 @@ impl ExplorerListing
                 var path = String.from(folder)
                 path += name
                 path += '/'_u8
-                result.add({name: name, path: #move path, directory: true})
+                result.add({name: name, path: #move path, directory: true,
+                            archiveIndex: recorded ? index : Swag.U64.Max})
             }
             else
             {

@@ -22,6 +22,8 @@ struct ZipEntry
     crc32:            u32
     method:           u16
     flags:            u16
+    unixMode:         u16     // POSIX mode recorded by the archive, including type bits when supplied.
+    unixModeKnown:    bool
     isDirectory:      bool
     isSymbolicLink:   bool
     isTar:            bool     // Payload is an uncompressed TAR member addressed by dataOffset.
@@ -236,8 +238,13 @@ impl Zip
         let creator  = data[at + 5]
         let external = try readU32(data, at + 38)
         let unixMode = external >> 16
-        entry.isSymbolicLink = (creator == CreatorUnix or creator == CreatorMacOs) and
-                               (unixMode & UnixTypeMask) == UnixSymbolicLink
+        if (creator == CreatorUnix or creator == CreatorMacOs) and unixMode
+        {
+            entry.unixMode      = cast(u16, unixMode)
+            entry.unixModeKnown = true
+        }
+
+        entry.isSymbolicLink = entry.unixModeKnown and (unixMode & UnixTypeMask) == UnixSymbolicLink
         let hasDirectorySuffix = nameBytes.count and
                                  (nameBytes[nameBytes.count - 1] == '/'_u8 or nameBytes[nameBytes.count - 1] == '\\'_u8)
         entry.isDirectory = not entry.isSymbolicLink and (hasDirectorySuffix or cast(bool, external & 0x10))
@@ -690,6 +697,25 @@ private impl Zip
         if not digits
         {
             return 0
+        }
+
+        return result
+    }
+
+    // A missing or unreadable optional mode does not prevent listing the TAR member.
+    func tarMode(bytes: [..] const u8)->{mode: u16, known: bool}
+    {
+        var result: #returntype
+        if not Latin1.trim(tarField(bytes)).count
+        {
+            return result
+        }
+
+        let mode = catch tarOctal(bytes) { return result; }
+        if mode <= Swag.U16.Max
+        {
+            result.mode  = cast(u16, mode)
+            result.known = true
         }
 
         return result
@@ -1163,6 +1189,9 @@ private impl Zip
                 entry.uncompressedSize = kind == '5' ? 0 : size
                 entry.isDirectory      = kind == '5' or Utf8.endsWith(path, "/")
                 entry.isTar            = true
+                let mode = tarMode(header[100 until 108])
+                entry.unixMode      = mode.mode
+                entry.unixModeKnown = mode.known
                 if not entry.isDirectory
                 {
                     if size > Swag.U64.Max - result.uncompressedSize or

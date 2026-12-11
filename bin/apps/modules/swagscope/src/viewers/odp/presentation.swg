@@ -142,6 +142,7 @@ private struct Reader
     height:       f32    = 720
     encodedBytes: u64
     textBytes:    u64
+    textPreview:  bool
 }
 
 private impl Reader
@@ -584,7 +585,7 @@ private impl Reader
             }
         }
 
-        if not paths.isEmpty()
+        if not .textPreview and not paths.isEmpty()
         {
             result.picture = true
             result.html.clear()
@@ -664,7 +665,7 @@ private impl Reader
                 depth += 1
                 if skip == Swag.U64.Max
                 {
-                    if token.isElement("notes") and not masterMode
+                    if token.isElement("notes") and not masterMode and not .textPreview
                     {
                         notesAt = at
                     }
@@ -1050,17 +1051,31 @@ func loadFlatGraphics(fileName, invalid, tooLarge: string)->Pptx.Presentation fa
 // Impress pages adapt to the same fitted slide and text-reading controls as PowerPoint.
 func load(fileName: string)->Pptx.Presentation fail
 {
+    return try loadPresentation(fileName, textPreview: false)
+}
+
+func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fail
+{
+    if textPreview and (Swag.isCancelled() or (try File.info(fileName)).size > Pptx.ThumbnailPackageLimit)
+    {
+        return {}
+    }
+
     let archive = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.presentation", texts().err_Invalid, texts().err_TooLarge, texts().err_Encrypted)
     let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
-    let content = try parts.text("content.xml")
+
+    // ODP stores all slide markup in this one member. The preview scans only a bounded member
+    // and stops building the presentation after its first page.
+    let content = try parts.text("content.xml", limit: textPreview ? Pptx.ThumbnailXmlLimit : 16 * 1024 * 1024_u64)
     var styles: Styles
-    try styles.read(try parts.text("styles.xml", required: false, limit: 8 * 1024 * 1024))
+    try styles.read(try parts.text("styles.xml", required: false, limit: textPreview ? Pptx.ThumbnailXmlLimit : 8 * 1024 * 1024_u64))
     try styles.read(content)
     styles.typography.finish()
     var reader: Reader
-    reader.fileName = fileName
-    reader.archive  = ref archive
-    reader.styles   = ref styles
+    reader.fileName    = fileName
+    reader.archive     = ref archive
+    reader.styles      = ref styles
+    reader.textPreview = textPreview
     var result:     Pptx.Presentation
     var scan         = Package.Scanner.create(content)
     var token:      Package.Token
@@ -1074,6 +1089,11 @@ func load(fileName: string)->Pptx.Presentation fail
     var pageStyle:  String
     while true
     {
+        if textPreview and Swag.isCancelled()
+        {
+            return {}
+        }
+
         let at = scan.offset
         if not scan.next(ref token)
         {
@@ -1194,6 +1214,11 @@ func load(fileName: string)->Pptx.Presentation fail
 
                 result.omittedImages += page.omittedImages
                 result.slides.add(page)
+                if textPreview
+                {
+                    return result
+                }
+
                 if result.slides.count > 200
                 {
                     fail Errors.UnsupportedFormatError{texts().err_TooLarge}

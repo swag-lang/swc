@@ -16,6 +16,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconIndex    = cast(s32, ViewerIcons.Pptx)
         .create       = ref createViewer
         .smokeFixture = "viewer.pptx"
+        .thumbnail    = ref loadThumbnail
         .addSelectors(".pptx;.ppsx;.pptm;.ppt;.pps;.pot;.potx;.potm")
     }
 

@@ -16,14 +16,16 @@ private struct OglBuffer
 
 private struct OglTarget
 {
-    framebuffer: GLuint     // Framebuffer drawn into, multisampled when `samples` exceeds one.
-    color:       GLuint
+    framebuffer: GLuint         // Framebuffer drawn into, multisampled when `samples` exceeds one.
+    color:       GLuint         // Color renderbuffer, unless a single-sample target draws into `texture`.
     depth:       GLuint
-    resolve:     GLuint     // Single-sample framebuffer read back after a multisampled pass.
-    resolved:    GLuint
+    resolve:     GLuint         // Single-sample framebuffer a multisampled color image resolves into.
+    resolved:    GLuint         // Color renderbuffer of `resolve`, unless it holds `texture`.
+    texture:     GLuint         // Single-sample color texture of a sampled target.
     width:       s32
     height:      s32
     samples:     s32
+    desc:        TargetDesc     // Description, with the sample count chosen.
 }
 
 private struct OglPipeline
@@ -33,6 +35,8 @@ private struct OglPipeline
     cullMode:   CullMode
     frontFace:  FrontFace
     depthTest:  bool
+    depthWrite: bool
+    blend:      BlendMode
 }
 
 private struct OglVertexBinding
@@ -333,9 +337,12 @@ impl IDevice for OglDevice
 
         let id = allocate(ref .targets, func(t: *const OglTarget)->bool => t.framebuffer == 0)
         let target = ref .targets[id - 1]
-        target.width   = cast(s32, desc.width)
-        target.height  = cast(s32, desc.height)
-        target.samples = Math.clamp(cast(s32, desc.samples), 1, Math.max(.maxSamples, 1))
+        target.width        = cast(s32, desc.width)
+        target.height       = cast(s32, desc.height)
+        target.samples      = Math.clamp(cast(s32, desc.samples), 1, Math.max(.maxSamples, 1))
+        target.desc         = desc
+        target.desc.samples = cast(u32, target.samples)
+        let colorFormat     = desc.format == .Rgba16Float ? GL_RGBA16F : GL_RGBA8
 
         func attach(attachment: GLenum, format: GLenum, samples, width, height: s32)->GLuint
         {
@@ -355,16 +362,47 @@ impl IDevice for OglDevice
             return renderbuffer
         }
 
+        // A sampled color image is a texture read without mips, texel for texel or filtered.
+        func attachTexture(format: GLenum, width, height: s32)->GLuint
+        {
+            var texture: GLuint
+            glGenTextures(1, ref texture)
+            glBindTexture(GL_TEXTURE_2D, texture)
+            glTexImage2D(GL_TEXTURE_2D, 0, cast(GLint, format), width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, cast(GLint, GL_CLAMP_TO_EDGE))
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, cast(GLint, GL_CLAMP_TO_EDGE))
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, cast(GLint, GL_LINEAR))
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, cast(GLint, GL_LINEAR))
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0)
+            return texture
+        }
+
         glGenFramebuffers(1, ref target.framebuffer)
         glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer)
-        target.color = attach(GL_COLOR_ATTACHMENT0, GL_RGBA8, target.samples, target.width, target.height)
+        if desc.sampled and target.samples == 1
+        {
+            target.texture = attachTexture(colorFormat, target.width, target.height)
+        }
+        else
+        {
+            target.color = attach(GL_COLOR_ATTACHMENT0, colorFormat, target.samples, target.width, target.height)
+        }
+
         target.depth = attach(GL_DEPTH_ATTACHMENT, GL_DEPTH_COMPONENT24, target.samples, target.width, target.height)
         var complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE
         if target.samples > 1
         {
             glGenFramebuffers(1, ref target.resolve)
             glBindFramebuffer(GL_FRAMEBUFFER, target.resolve)
-            target.resolved = attach(GL_COLOR_ATTACHMENT0, GL_RGBA8, 1, target.width, target.height)
+            if desc.sampled
+            {
+                target.texture = attachTexture(colorFormat, target.width, target.height)
+            }
+            else
+            {
+                target.resolved = attach(GL_COLOR_ATTACHMENT0, colorFormat, 1, target.width, target.height)
+            }
+
             complete = complete and glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE
         }
 
@@ -373,7 +411,7 @@ impl IDevice for OglDevice
         {
             let device: IDevice = me
             device.destroyTarget({id})
-            fail Swag.SystemError{"the OpenGL driver cannot render to an RGBA8 and depth target"}
+            fail Swag.SystemError{"the OpenGL driver cannot render to a target of this color format with depth"}
         }
 
         return {id}
@@ -391,7 +429,17 @@ impl IDevice for OglDevice
             glDeleteRenderbuffers(1, ref owned.resolved)
         }
 
+        if owned.texture
+        {
+            glDeleteTextures(1, ref owned.texture)
+        }
+
         deref owned = {}
+    }
+
+    mtd impl targetDesc(target: TargetHandle)->TargetDesc fail
+    {
+        return (try .target(target)).desc
     }
 
     mtd impl createPipeline(desc: PipelineDesc)->PipelineHandle fail
@@ -439,7 +487,9 @@ impl IDevice for OglDevice
             .program   = program
             .cullMode  = desc.cullMode
             .frontFace = desc.frontFace
-            .depthTest = desc.depthTest
+            .depthTest  = desc.depthTest
+            .depthWrite = desc.depthWrite
+            .blend      = desc.blend
             .attributes.clear()
             .attributes.add(desc.attributes)
         }
@@ -462,6 +512,7 @@ impl IDevice for OglDevice
 
         var bindings:   [MaxVertexSlots] OglVertexBinding
         var pipeline:   maybe *OglPipeline
+        var pass:       maybe *OglTarget
         var enabled:    u32
         var indexWidth: u64 = 2
         var indexType:  GLenum = GL_UNSIGNED_SHORT
@@ -473,14 +524,27 @@ impl IDevice for OglDevice
             {
             case .BeginPass:
                 let target = try .target(command.target)
+                pass = target
                 glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer)
                 glViewport(0, 0, target.width, target.height)
-                glDepthMask(GL_TRUE)
-                glClearColor(command.clearColor.x, command.clearColor.y, command.clearColor.z, command.clearColor.w)
-                glClearDepth(command.clearDepth)
-                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+                if not command.keep
+                {
+                    glDepthMask(GL_TRUE)
+                    glClearColor(command.clearColor.x, command.clearColor.y, command.clearColor.z, command.clearColor.w)
+                    glClearDepth(command.clearDepth)
+                    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+                }
 
             case .EndPass:
+                // A sampled multisampled image is resolved once, for every pass that reads it.
+                if pass and pass.texture and pass.resolve
+                {
+                    glBindFramebuffer(GL_READ_FRAMEBUFFER, pass.framebuffer)
+                    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, pass.resolve)
+                    glBlitFramebuffer(0, 0, pass.width, pass.height, 0, 0, pass.width, pass.height, GL_COLOR_BUFFER_BIT, GL_NEAREST)
+                }
+
+                pass = null
                 glBindFramebuffer(GL_FRAMEBUFFER, 0)
 
             case .SetPipeline:
@@ -505,6 +569,16 @@ impl IDevice for OglDevice
                 }
 
                 glFrontFace(pipeline.frontFace == .Clockwise ? GL_CW : GL_CCW)
+                glDepthMask(pipeline.depthWrite ? GL_TRUE : GL_FALSE)
+                if pipeline.blend == .Alpha
+                {
+                    glEnable(GL_BLEND)
+                    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+                }
+                else
+                {
+                    glDisable(GL_BLEND)
+                }
 
             case .SetVertexBuffer:
                 if command.slot >= MaxVertexSlots
@@ -526,6 +600,16 @@ impl IDevice for OglDevice
             case .SetTexture:
                 glActiveTexture(GL_TEXTURE0 + command.slot)
                 glBindTexture(GL_TEXTURE_2D, try .texture(command.texture))
+
+            case .SetTargetTexture:
+                let target = try .target(command.target)
+                if not target.texture
+                {
+                    fail Errors.BadParameterError{"the command list samples a target that was not created sampled"}
+                }
+
+                glActiveTexture(GL_TEXTURE0 + command.slot)
+                glBindTexture(GL_TEXTURE_2D, target.texture)
 
             case .Draw:
                 if not pipeline

@@ -14,26 +14,38 @@ enum RecordedKind
 }
 
 // A device that runs nothing: it hands out handles, checks every handle it is given, and keeps the
-// commands of the last submission, so the portable layer can be tested without a graphics driver.
+// commands of every submission, so the portable layer can be tested without a graphics driver.
 struct RecordingDevice
 {
-    kinds:       Array!{RecordedKind}        // Kind of the resource named by each id, at index id - 1.
-    commands:    Array!{Prism.Command}       // Commands of the last submission.
-    uniforms:    Array!{u8}                  // Uniform data of the last submission.
-    cullModes:   Array!{Prism.CullMode}      // Cull mode of each created pipeline, in creation order.
-    pipelines:   Array!{RecordedPipeline}    // Every created pipeline, in creation order.
-    textures:    Array!{RecordedTexture}     // Every created texture, in creation order.
-    contents:    Array!{Array!{u8}}          // Bytes of each buffer, at index id - 1.
-    submissions: u32                         // Number of submitted command lists.
-    bufferQuota: u32 = Swag.U32.Max          // Buffers created before creation starts to fail.
+    kinds:          Array!{RecordedKind}          // Kind of the resource named by each id, at index id - 1.
+    commands:       Array!{Prism.Command}         // Commands of the last submission.
+    uniforms:       Array!{u8}                    // Uniform data of the last submission.
+    submissions:    Array!{RecordedSubmission}    // Every submitted command list, in order.
+    cullModes:      Array!{Prism.CullMode}        // Cull mode of each created pipeline, in creation order.
+    pipelines:      Array!{RecordedPipeline}      // Every created pipeline, in creation order.
+    textures:       Array!{RecordedTexture}       // Every created texture, in creation order.
+    contents:       Array!{Array!{u8}}            // Bytes of each buffer, at index id - 1.
+    targetDescs:    Array!{Prism.TargetDesc}      // Description of each target, at index id - 1.
+    targetsCreated: u32                           // Number of targets created.
+    bufferQuota:    u32 = Swag.U32.Max            // Buffers created before creation starts to fail.
+}
+
+// One command list submitted to a [[RecordingDevice]].
+struct RecordedSubmission
+{
+    commands: Array!{Prism.Command}     // Recorded commands.
+    uniforms: Array!{u8}                // Uniform data the commands point into.
 }
 
 // One pipeline created by a [[RecordingDevice]].
 struct RecordedPipeline
 {
-    id:        u32                 // Id of its handle.
-    cullMode:  Prism.CullMode      // Faces it discards.
-    frontFace: Prism.FrontFace     // Winding of its front faces.
+    id:         u32                 // Id of its handle.
+    cullMode:   Prism.CullMode      // Faces it discards.
+    frontFace:  Prism.FrontFace     // Winding of its front faces.
+    depthTest:  bool                // Whether it tests depth.
+    depthWrite: bool                // Whether it writes depth.
+    blend:      Prism.BlendMode     // How it combines colors with the target.
 }
 
 // One texture created by a [[RecordingDevice]].
@@ -50,6 +62,22 @@ impl RecordingDevice
     {
         .kinds.add(kind)
         return cast(u32, .kinds.count)
+    }
+
+    // Returns the last submission whose pass draws into a target of `format`.
+    mtd const lastPassInto(format: Prism.TargetFormat)->RecordedSubmission
+    {
+        for submission in .submissions.reversed()
+        {
+            let first = submission.commands[0]
+            if first.kind == .BeginPass and .targetDescs[first.target.id - 1].format == format
+            {
+                return submission
+            }
+        }
+
+        Swag.require(false, "no pass draws into a target of this format")
+        return {}
     }
     // Returns the pipeline named by `id`.
     mtd const pipeline(id: u32)->RecordedPipeline
@@ -130,7 +158,21 @@ impl Prism.IDevice for RecordingDevice
     mtd impl createTarget(desc: Prism.TargetDesc)->Prism.TargetHandle fail
     {
         Swag.require(desc.width > 0 and desc.height > 0, "an empty target is created")
-        return {.add(.Target)}
+        let id = .add(.Target)
+        .targetDescs.resize(id)
+        .targetDescs[id - 1] = desc
+        .targetsCreated += 1
+        return {id}
+    }
+
+    mtd impl targetDesc(target: Prism.TargetHandle)->Prism.TargetDesc fail
+    {
+        if not .owns(target.id, .Target)
+        {
+            fail Swag.SystemError{"the recording device does not own this target"}
+        }
+
+        return .targetDescs[target.id - 1]
     }
 
     mtd impl destroyTarget(target: Prism.TargetHandle)
@@ -143,7 +185,7 @@ impl Prism.IDevice for RecordingDevice
         Swag.require(desc.shaders.glslVertex.count > 0 and desc.shaders.glslFragment.count > 0, "a pipeline has no shader")
         .cullModes.add(desc.cullMode)
         let id = .add(.Pipeline)
-        .pipelines.add({id, desc.cullMode, desc.frontFace})
+        .pipelines.add({id, desc.cullMode, desc.frontFace, desc.depthTest, desc.depthWrite, desc.blend})
         return {id}
     }
 
@@ -158,12 +200,18 @@ impl Prism.IDevice for RecordingDevice
         .commands.clear()
         .uniforms.clear()
         .uniforms.add(list.data.toSlice())
+        var pass: Prism.TargetHandle
         for command in list.commands
         {
             switch command.kind
             {
             case .BeginPass:
                 Swag.require(.owns(command.target.id, .Target), "a pass names an unknown target")
+                pass = command.target
+            case .SetTargetTexture:
+                Swag.require(.owns(command.target.id, .Target), "an unknown target is sampled")
+                Swag.require(.targetDescs[command.target.id - 1].sampled, "a target that is not sampled is read")
+                Swag.require(command.target.id != pass.id, "a pass reads the target it draws into")
             case .SetPipeline:
                 Swag.require(.owns(command.pipeline.id, .Pipeline), "an unknown pipeline is bound")
             case .SetVertexBuffer, .SetIndexBuffer:
@@ -177,7 +225,7 @@ impl Prism.IDevice for RecordingDevice
             .commands.add(command)
         }
 
-        .submissions += 1
+        .submissions.add(RecordedSubmission{commands: .commands, uniforms: .uniforms})
     }
 
     mtd impl readTarget(target: Prism.TargetHandle)->Pixel.Image fail

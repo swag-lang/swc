@@ -77,6 +77,13 @@ enum FrontFace
     Clockwise            // Faces wound clockwise on screen are front faces.
 }
 
+// How a pipeline combines the colors it draws with those of the target.
+enum BlendMode
+{
+    Opaque      // The drawn color replaces the target color.
+    Alpha       // Premultiplied alpha: the target keeps `1 - alpha` of its color and alpha, and the drawn color is added.
+}
+
 // Describes the pixels of a texture created by [[Prism.IDevice.createTexture]].
 struct TextureDesc
 {
@@ -89,14 +96,27 @@ struct TextureDesc
     }
 }
 
-// Describes an offscreen target: one RGBA8 color image and a depth image of the same size.
+// Storage of the color image of a target.
+enum TargetFormat
+{
+    Rgba8           // Linear 8-bit red, green, blue and alpha, written and read back as is.
+    Rgba16Float     // 16-bit floats per channel, for linear high-dynamic-range color.
+}
+
+// Describes an offscreen target: one color image and a depth image of the same size.
+//
+// A sampled target can be read by later passes as a texture, bound with
+// [[Prism.CommandList.setTexture]]. When it has several samples per pixel, the device resolves
+// its color image to one sample when the pass that draws into it ends.
 struct TargetDesc
 {
     public
     {
-        width:   u32         // Width in pixels, at least one.
-        height:  u32         // Height in pixels, at least one.
-        samples: u32 = 1     // Samples per pixel; the device may lower an unsupported count.
+        width:   u32                       // Width in pixels, at least one.
+        height:  u32                       // Height in pixels, at least one.
+        samples: u32 = 1                   // Samples per pixel; the device may lower an unsupported count.
+        format:  TargetFormat = .Rgba8     // Storage of the color image.
+        sampled: bool                      // Whether later passes read the color image as a texture.
     }
 }
 
@@ -141,6 +161,8 @@ struct PipelineDesc
         cullMode:      CullMode = .Back               // Faces discarded by the rasterizer.
         frontFace:     FrontFace = .CounterClockwise  // Winding of front faces on screen.
         depthTest:     bool = true                    // Whether fragments farther than the depth image are discarded.
+        depthWrite:    bool = true                    // Whether drawn fragments store their depth, when `depthTest` is set.
+        blend:         BlendMode = .Opaque            // How drawn colors combine with the target.
     }
 }
 
@@ -172,6 +194,11 @@ interface IDevice
     // Releases a target.
     mtd destroyTarget(target: TargetHandle)
 
+    // Returns the description of `target`, with the sample count the device chose.
+    //
+    // Fails when the device does not own `target`.
+    mtd targetDesc(target: TargetHandle)->TargetDesc fail
+
     // Compiles a pipeline state.
     //
     // Fails with the compiler log when no shader source of the device's language compiles.
@@ -187,6 +214,7 @@ interface IDevice
 
     // Copies the color image of `target`, resolved to one sample, into a new RGBA8 image.
     //
-    // Waits for the GPU. The image rows follow the [[Pixel.Image]] convention.
+    // Waits for the GPU. The image rows follow the [[Pixel.Image]] convention. Floating-point
+    // colors are clamped to the range from 0 to 1.
     mtd readTarget(target: TargetHandle)->Pixel.Image fail
 }

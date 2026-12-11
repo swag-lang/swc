@@ -13,6 +13,7 @@ enum CommandKind
     SetIndexBuffer
     SetUniforms
     SetTexture
+    SetTargetTexture
     Draw
     DrawIndexed
 }
@@ -37,6 +38,7 @@ struct Command
     dataSize:    u64
     clearColor:  Vector4
     clearDepth:  f32
+    keep:        bool       // Whether a pass keeps the content of its target instead of clearing it.
 }
 
 // Records GPU work for [[Prism.IDevice.submit]], independently of any backend.
@@ -68,7 +70,14 @@ impl CommandList
         .commands.add(Command{kind: .BeginPass, target: target, clearColor: clearColor, clearDepth: clearDepth})
     }
 
-    // Finishes the pass started by the last [[Prism.CommandList.beginPass]].
+    // Starts drawing into `target`, keeping the color and depth earlier passes left in it.
+    mtd resumePass(target: TargetHandle)
+    {
+        .commands.add(Command{kind: .BeginPass, target: target, keep: true})
+    }
+
+    // Finishes the pass started by the last [[Prism.CommandList.beginPass]] or
+    // [[Prism.CommandList.resumePass]].
     mtd endPass()
     {
         .commands.add(Command{kind: .EndPass})
@@ -109,7 +118,19 @@ impl CommandList
         .commands.add(Command{kind: .SetTexture, slot: unit, texture: texture})
     }
 
+    // Binds the color image of `target` to texture unit `unit` of following draws.
+    //
+    // `target` must be sampled and must not be the target of the current pass. Its texels are
+    // read with `texelFetch` or sampled with linear filtering, clamped at the edges, without mips.
+    mtd setTexture(unit: u32, target: TargetHandle)
+    {
+        .commands.add(Command{kind: .SetTargetTexture, slot: unit, target: target})
+    }
+
     // Draws `vertexCount` vertices as triangles, starting at vertex `first`.
+    //
+    // A pipeline without vertex attributes draws from no buffer: its vertex shader builds each
+    // vertex from its index, as a full-screen pass does.
     mtd draw(vertexCount: u32, first: u32 = 0)
     {
         .commands.add(Command{kind: .Draw, count: vertexCount, first: first})

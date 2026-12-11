@@ -108,6 +108,7 @@ impl HtmlStyleResolver
     {
         let node   = .document.constNode(element)
         let parent = context.length.fontSize
+        style.setDirection(.document.attribute(element, "dir"))
 
         switch node.tag
         {
@@ -544,9 +545,8 @@ impl HtmlStyleResolver
         return result
     }
 
-    // Applies the sorted declarations, in the three rounds the language requires: the custom
-    // properties they may reference, then the font size every relative length depends on, then
-    // everything else.
+    // Resolves custom properties first, followed by the font size and direction. The remaining
+    // declarations can then apply relative lengths and logical edges in their cascade order.
     private mtd applyEntries(style: *HtmlComputedStyle, context: *HtmlDeclarationContext, inlineBlock: maybe *const HtmlDeclarationBlock)->u64
     {
         var pushed = 0_u64
@@ -576,7 +576,7 @@ impl HtmlStyleResolver
         for entry in .entries
         {
             let declaration = ref .sheet.blocks[entry.block].declarations[entry.declaration]
-            if declaration.property == .FontSize
+            if declaration.property == .FontSize or declaration.property == .Direction
             {
                 .apply(style, context, declaration)
             }
@@ -584,7 +584,7 @@ impl HtmlStyleResolver
 
         if inlineBlock
         {
-            for value in inlineBlock.declarations where value.property == .FontSize
+            for value in inlineBlock.declarations where value.property == .FontSize or value.property == .Direction
             {
                 .apply(style, context, value)
             }
@@ -593,7 +593,9 @@ impl HtmlStyleResolver
         for entry in .entries
         {
             let declaration = ref .sheet.blocks[entry.block].declarations[entry.declaration]
-            if declaration.property != .FontSize and declaration.property != .Custom
+            if declaration.property != .FontSize and
+               declaration.property != .Direction and
+               declaration.property != .Custom
             {
                 .apply(style, context, declaration)
             }
@@ -601,7 +603,9 @@ impl HtmlStyleResolver
 
         if inlineBlock
         {
-            for value in inlineBlock.declarations where value.property != .FontSize and value.property != .Custom
+            for value in inlineBlock.declarations where value.property != .FontSize and
+                                                        value.property != .Direction and
+                                                        value.property != .Custom
             {
                 .apply(style, context, value)
             }

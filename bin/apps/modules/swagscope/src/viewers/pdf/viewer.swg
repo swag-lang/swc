@@ -311,7 +311,7 @@ private func loadViewerContent(fileName: string, progress: *PdfLoadingProgress)-
     }
 
     progress.publish(.ReadingFirstPage)
-    result.page = #move try result.reader.loadPage(0)
+    result.page = #move try result.reader.loadPage(0, includeLinks: true)
 
     let metadata = result.reader.metadata()
     with result.facts
@@ -803,13 +803,18 @@ private impl Panel
         }
 
         let entry = ref .bookmarks[index]
-        if entry.pageIndex >= .pdfView.pageCount()
+        .showPagePosition(entry.pageIndex, entry.position)
+    }
+
+    mtd showPagePosition(index: u64, point: Math.Point)
+    {
+        if index >= .pdfView.pageCount()
         {
             return
         }
 
         .history.visit(.pdfView.readingPosition())
-        .pdfView.showPosition(entry.pageIndex, entry.position)
+        .pdfView.showPosition(index, point)
     }
 
     // Returns to the place the last jump left, at the zoom it was read at.
@@ -1266,6 +1271,11 @@ private impl Panel
             .sigPageChanged += func|view = me|(_)
             {
                 view.refreshNavigation()
+            }
+
+            .sigLocalLinkActivated += func|view = me|(_, index, point)
+            {
+                view.showPagePosition(index, point)
             }
 
             // The text layer of every page is known; the information sheet can state it.

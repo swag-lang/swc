@@ -724,14 +724,17 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 - Evidence: the existing vectorizer retains scalar tails and proves disjointness or checks
   a runtime address window for accesses involving a store. It handles dynamic-bound byte sums,
-  wrapping integer sums and bitwise reductions, 32-bit signed/unsigned min and max, and
-  narrow 8/16-bit elementwise arithmetic. The `reduce` and `bytes` kernels in
-  `tools/codegen-benchmark` isolate two of these shapes. The byte kernel still trails GCC and
-  Clang despite emitting four-register AVX2 groups.
+  wrapping integer sums and bitwise reductions, 32-bit signed/unsigned min and max,
+  and narrow 8/16-bit elementwise arithmetic. Signed 64-bit reductions use AVX2 compare
+  and blend for sufficiently long loops. In matched Release loops over 16,387 elements,
+  the minimum alone gains 3.35x and the min/max pair gains 2.46x. The 31-element scalar
+  control is flat. The paired function grows from 50 to 549 bytes.
+  The current Linux `bytes` kernel executes 99.1M instructions versus 144.4M for GCC 14.2
+  `-O2 -march=x86-64-v3` on the same input. Timing did not resolve the remaining gap.
 - Next: compare the byte kernel's alignment, window checks, and executed memory operations
   with GCC and Clang. Use the same input and a scalar control before changing the cost model.
-  Extend min/max beyond 32-bit lanes where the target has a profitable implementation and
-  recognize legal mixed-width loads and conversions. Treat reassociated float sums under the
+  Extend unsigned min/max beyond 32-bit lanes where the target has a profitable
+  implementation and recognize legal mixed-width loads and conversions. Treat reassociated float sums under the
   separate arithmetic policy in compiler.optimization.145.
 - Done when: the byte kernel's remaining gap is measured or removed, and supported additional
   reduction widths and conversions vectorize with proven memory behavior and scalar-equivalent
@@ -891,6 +894,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence (failed attempt): lifting the guard for `.x` carries it but spills one float register
   per trip, and the post-RA contraction then fuses all three `dot` products on the `acc.x`
   recurrence: `vec3` runs 105 ms against 76 (min of 11, interleaved, `chrt -f 50`).
+- Evidence: a scalar add directly following its next-lane load can consume that loaded lane
+  and the old carry, then update the carry. A reconstructed Vec3 loop loses three vector
+  copies per iteration with identical bits under both FMA policies. The remaining copies
+  and the higher-pressure `.x` case still need a separate control.
 - Next: let the carried register stand in a memory operand's place only where the reader can
   take a register operand without a copy, which frees float registers; then retry the `.x` lane
   with the pressure this leaves, keeping the `dot` contraction off the `acc.x` chain.

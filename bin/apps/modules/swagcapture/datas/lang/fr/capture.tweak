@@ -169,6 +169,8 @@ act_PlayAnimation      Lire
 act_PauseAnimation     Pause
 act_PreviousFrame      Image précédente
 act_NextFrame          Image suivante
+act_SeekBackward       Reculer de 10 secondes
+act_SeekForward        Avancer de 10 secondes
 act_ShowFromHere       Afficher à partir d'ici
 act_ShowUntilHere      Afficher jusqu'ici
 act_ShowAlways         Afficher tout le temps

@@ -246,6 +246,48 @@ using Core, Gui, Viewers
     Swag.require(drawing.slides[0].simplified)
 }
 
+// A wide master canvas and positions beyond the text-length limit stay fitted together.
+#test
+{
+    let styles     = """
+        <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0">
+          <office:automatic-styles>
+            <style:page-layout style:name="Poster"><style:page-layout-properties fo:page-width="60cm" fo:page-height="45cm"/></style:page-layout>
+            <style:style style:name="Pen" style:family="graphic"><style:graphic-properties draw:stroke="solid" svg:stroke-color="#223344" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"/></style:style>
+          </office:automatic-styles>
+          <office:master-styles><style:master-page style:name="Poster" style:page-layout-name="Poster"/></office:master-styles>
+        </office:document-styles>
+        """
+    let body       = """
+        <draw:rect svg:x="1cm" svg:y="1cm" svg:width="56.65cm" svg:height="2cm"><text:p>Wide drawing</text:p></draw:rect>
+        <draw:g draw:transform="translate(57cm 0cm)"><draw:rect svg:x="0.4cm" svg:y="5cm" svg:width="2cm" svg:height="1cm"><text:p>Right edge</text:p></draw:rect></draw:g>
+        <draw:line draw:style-name="Pen" svg:x1="57cm" svg:y1="9cm" svg:x2="59.25cm" svg:y2="10cm"/>
+        """
+    let attributes = "draw:master-page-name=\"Poster\""
+    let path       = odgTestPackage(body, styles, attributes)
+    defer discard catch File.delete(path)
+    let drawing = expect Odg.load(path)
+    Swag.require(drawing.slides.count == 1)
+    let page = ref drawing.slides[0]
+    Swag.require(not page.simplified and page.shapes.count == 3)
+
+    let pixelsPerCm = 96.0_f32 / 2.54
+    Swag.require(Math.isEqualEpsilon(drawing.width, 60 * pixelsPerCm, 0.01))
+    Swag.require(Math.isEqualEpsilon(drawing.height, 45 * pixelsPerCm, 0.01))
+    Swag.require(Math.isEqualEpsilon(page.shapes[0].bounds.width, 56.65 * pixelsPerCm, 0.01))
+    Swag.require(Math.isEqualEpsilon(page.shapes[1].bounds.x, 57.4 * pixelsPerCm, 0.01))
+    Swag.require(Math.isEqualEpsilon(page.shapes[2].bounds.right(), 59.25 * pixelsPerCm, 0.01))
+    Swag.require(Utf8.contains(page.readingHtml(), "Right edge"))
+
+    var oversizeStyles = String.from(styles)
+    oversizeStyles.replace("60cm", "10000pt")
+    let oversize = odgTestPackage(body, oversizeStyles, attributes)
+    defer discard catch File.delete(oversize)
+    var error: Swag.Error
+    discard catch Odg.load(oversize) into error
+    Swag.require(error.value() is Errors.InvalidFormatError)
+}
+
 // Pages using a different master-page size keep an explicit simplification notice.
 #test
 {

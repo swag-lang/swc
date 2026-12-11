@@ -119,9 +119,10 @@ impl Reader
     // Decodes and returns the page at zero-based `index`.
     //
     // The returned page owns its content and remains valid after this reader is released.
-    // Use [[Gui.Pdf.Reader.loadPageLinks]] to read link annotations. An out-of-range index
-    // reports [[Core.Errors.BadParameterError]].
-    mtd loadPage(index: u64)->Page fail
+    // `includeLinks` reads passive link annotations into the page. Use
+    // [[Gui.Pdf.Reader.loadPageLinks]] to read them independently of page content.
+    // An out-of-range index reports [[Core.Errors.BadParameterError]].
+    mtd loadPage(index: u64, includeLinks = false)->Page fail
     {
         if index >= .sources.count
         {
@@ -129,15 +130,17 @@ impl Reader
         }
 
         let source = .sources[index]
-        var page   = #move try decodePage(ref .parser, source, .Complete)
-        page.decodedAllocator = Swag.getContext().allocator
-        return #move page
-    }
+        var page: Page
+        if includeLinks
+        {
+            page = #move try decodePage(ref .parser, source, .Complete, .sources.toSlice(), ref .destinations)
+        }
+        else
+        {
+            page = #move try decodePage(ref .parser, source, .Complete)
+        }
 
-    internal mtd loadPageWithLinks(index: u64)->Page fail
-    {
-        let source = .sources[index]
-        var page   = #move try decodePage(ref .parser, source, .Complete, .sources.toSlice(), ref .destinations)
+        page.decodedAllocator = Swag.getContext().allocator
         return #move page
     }
 

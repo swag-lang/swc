@@ -222,6 +222,7 @@ const ToolMenuIds       = [ActionToolMode.Selection, ActionToolMode.Shape, Actio
                            ActionToolMode.Text, ActionToolMode.Callout, ActionToolMode.Draw, ActionToolMode.Highlight, ActionToolMode.Step,
                            ActionToolMode.Img, ActionToolMode.PixSel, ActionToolMode.Favorites, ActionQuickStyle.Reset]
 const TimelineIds = [ActionTimeline.Play, ActionTimeline.PrevFrame, ActionTimeline.NextFrame,
+                     ActionTimeline.SeekBackward, ActionTimeline.SeekForward,
                      ActionTimeline.ShowFrom, ActionTimeline.ShowUntil, ActionTimeline.ShowAlways,
                      ActionTimeline.TrimStart, ActionTimeline.TrimEnd, ActionTimeline.KeepAll]
 const NudgeIds = [ActionMoveSel.Left1, ActionMoveSel.Right1, ActionMoveSel.Top1, ActionMoveSel.Bottom1,
@@ -1613,6 +1614,11 @@ impl MainWnd
     mtd updateState()
     {
         .updateWindowTitle()
+        let capture    = .editWnd.getCapture()
+        let seeksVideo = not .libraryMode and not .inPlaceEdit and capture and
+                         capture.media == .Video and capture.frames and capture.selection.isEmpty()
+        .registerKeyShortcut(.None, .Left, seeksVideo ? ActionTimeline.SeekBackward : ActionMoveSel.Left1)
+        .registerKeyShortcut(.None, .Right, seeksVideo ? ActionTimeline.SeekForward : ActionMoveSel.Right1)
 
         // The tool in use stands in the dock, in the cell of its group when it has one.
         if .dock != null
@@ -1636,7 +1642,6 @@ impl MainWnd
 
         // The selection tool has no model to edit until an object is chosen. Leave the canvas
         // clear instead of showing the Shape model as though it belonged to the selection.
-        let capture       = .getCapture()
         let showInspector = .editMode != .Selection or (capture and not capture.selection.isEmpty())
         if .inspector != null and .inspector.isLocallyVisible() != showInspector
         {
@@ -2308,6 +2313,8 @@ impl MainWnd
         .registerKeyShortcut(.Control, .Oem6, ActionAlign.SendToFront)
         .registerKeyShortcut(.Control, .Oem4, ActionAlign.SendToBack)
         .registerKeyShortcut(.None, .Space, ActionTimeline.Play)
+        .registerKeyShortcut(.Control, .Left, ActionTimeline.PrevFrame)
+        .registerKeyShortcut(.Control, .Right, ActionTimeline.NextFrame)
         .registerKeyShortcut(.None, .OemComma, ActionTimeline.PrevFrame)
         .registerKeyShortcut(.None, .OemPeriod, ActionTimeline.NextFrame)
         .registerKeyShortcut(.Shift, .Oem4, ActionTimeline.ShowFrom)

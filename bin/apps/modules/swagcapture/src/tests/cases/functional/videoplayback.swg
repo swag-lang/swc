@@ -12,6 +12,77 @@ func waitForPlaybackBuffer(timeline: *TimelineBar)
     }
 }
 
+// The editor seeks by ten seconds or one frame, even when keys arrive before decoding finishes.
+#test
+{
+    var host: Testing.HeadlessHost
+    let main = testSetupSurfaceMain(ref host)
+    defer host.shutdown()
+    let source = Testing.tempFilePath("capture-video-keys-", ".mp4")
+    defer discard catch File.delete(source)
+
+    var picture = Image.create(32, 24, .BGRA8)
+    picture.fill(Argb.White)
+    var writer = expect Mp4.SoftwareRecording.createVideoOnly(source, 32, 24, 1_000_000)
+    for frame in 26_u64
+    {
+        expect writer.addFrame(ref picture, FrameSlot{frame, frame * 1_000_000, 1_000_000, 0})
+    }
+
+    expect writer.end()
+    main.loadExternalMedia(source)
+    let capture  = unwrap main.getCapture()
+    let timeline = unwrap main.timeline
+    let document = String.from(capture.file)
+    defer
+    {
+        main.releaseCaptureMedia(document)
+        discard catch Capture.deleteFiles(document)
+    }
+
+    host.focus(main.editWnd.editView)
+
+    func settleSeek(host: *Testing.HeadlessHost, timeline: *TimelineBar)
+    {
+        var watch: Time.Stopwatch
+        watch.start()
+        while timeline.seekTimer and watch.elapsedMilliseconds() < 3_000
+        {
+            Swag.require(not timeline.decoder.hasFailed())
+            host.fireTimer(timeline.seekTimer)
+            Threading.Thread.yield()
+        }
+
+        Swag.require(not timeline.seekTimer)
+    }
+
+    host.shortcut(.Right, .None)
+    host.shortcut(.Right, .None)
+    host.shortcut(.Right, .Control)
+    settleSeek(ref host, timeline)
+    Swag.require(capture.playhead == 21)
+
+    timeline.togglePlay()
+    host.shortcut(.Left, .None)
+    Swag.require(timeline.isPlaying() and timeline.navigationFrame(capture) == 11)
+    host.shortcut(.Left, .Control)
+    settleSeek(ref host, timeline)
+    Swag.require(not timeline.isPlaying() and capture.playhead == 10)
+
+    let shape = testAddShape(capture, 10, 4, 8, 8)
+    capture.selection.add(0)
+    capture.selectionHasChanged()
+    host.shortcut(.Right, .None)
+    Swag.require(shape.x == 11 and capture.playhead == 10)
+
+    capture.selection.clear()
+    capture.selectionHasChanged()
+    host.shortcut(.Left, .None)
+    host.shortcut(.Left, .None)
+    settleSeek(ref host, timeline)
+    Swag.require(capture.playhead == 0)
+}
+
 // Reaching the end of a short sound track must not freeze the remaining video pictures.
 #test
 {

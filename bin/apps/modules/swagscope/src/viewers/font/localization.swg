@@ -37,6 +37,14 @@ struct Texts
     ui_InvalidFace:       string = "The selected font face is invalid"
     ui_UnreadableFaces:   string = "% of % collection faces could not be read"
     ui_NoValidFaces:      string = "The font collection has no readable faces"
+    ui_FullName:          string = "Full name"
+    ui_PostScriptName:    string = "PostScript name"
+    ui_UniqueIdentifier:  string = "Unique identifier"
+    ui_Manufacturer:      string = "Manufacturer"
+    ui_VendorId:          string = "Vendor ID"
+    ui_Description:       string = "Description"
+    ui_License:           string = "License"
+    ui_LicenseUrl:        string = "License URL"
 
     // Weight classes of the OS/2 table, by hundreds from 100; 400 is `ui_Regular`.
     ui_WeightThin:       string = "Thin"

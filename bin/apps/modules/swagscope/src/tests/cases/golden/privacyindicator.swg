@@ -3,7 +3,7 @@
 
 using Core, Gui, Pixel
 
-// A private folder carries the red Vault mark beside its navigation, in Encre.
+// A private folder carries the theme's red padlock beside its navigation, in Encre.
 #[Swag.TestTag("golden")]
 #test
 {

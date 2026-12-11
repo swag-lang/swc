@@ -7350,6 +7350,165 @@ SWC_TEST_BEGIN(InstCombine_ExtractsOnlyPrivateBoundedWideLanes)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(InstCombine_UpdatesOnlyPrivateBoundedWideLanes)
+{
+    const CallConv& conv = CallConv::get(CallConvKind::Swag);
+    constexpr MicroReg frame   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg index   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg data    = MicroReg::virtualIntReg(3);
+    constexpr MicroReg address = MicroReg::virtualIntReg(4);
+    constexpr MicroReg vector  = MicroReg::virtualFloatReg(1);
+    constexpr MicroReg updated = MicroReg::virtualFloatReg(2);
+
+    enum class Scenario
+    {
+        Private,
+        UnprovenLane,
+        PartialObject,
+        OverlappingRead,
+        EscapingAddress,
+        RedefinedVector,
+    };
+    for (const Scenario scenario : {Scenario::Private, Scenario::UnprovenLane, Scenario::PartialObject, Scenario::OverlappingRead, Scenario::EscapingAddress, Scenario::RedefinedVector})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadRegReg(frame, conv.stackPointer, MicroOpBits::B64);
+        builder.emitLoadRegReg(data, conv.intArgRegs[1], MicroOpBits::B32);
+        builder.emitLoadRegReg(vector, conv.floatArgRegs[0], MicroOpBits::B256);
+        builder.emitStoreVecMemReg(frame, 0, vector, MicroOpBits::B256);
+        builder.emitLoadRegReg(index, conv.intArgRegs[0], MicroOpBits::B32);
+        const uint32_t mask = scenario == Scenario::UnprovenLane ? 15 : 7;
+        builder.emitOpBinaryRegImm(index, ApInt(mask, 32), MicroOp::And, MicroOpBits::B32);
+        if (scenario == Scenario::RedefinedVector)
+            builder.emitLoadRegReg(vector, conv.floatArgRegs[1], MicroOpBits::B256);
+        builder.emitLoadAmcMemReg(frame, index, 4, 0, MicroOpBits::B64, data, MicroOpBits::B32);
+        builder.emitLoadVecRegMem(updated, frame, 0, MicroOpBits::B256);
+        builder.emitLoadRegReg(conv.floatReturn, updated, MicroOpBits::B256);
+        if (scenario == Scenario::OverlappingRead)
+            builder.emitLoadRegMem(conv.intReturn, frame, 12, MicroOpBits::B32);
+        if (scenario == Scenario::EscapingAddress)
+        {
+            builder.emitLoadAddressRegMem(address, frame, 8, MicroOpBits::B64);
+            builder.emitLoadMemReg(conv.intArgRegs[2], 0, address, MicroOpBits::B64);
+        }
+        builder.emitRet();
+
+        MicroInstructionCombinePass pass;
+        MicroPassManager            passManager;
+        passManager.addStartPass(pass);
+
+        MicroPassContext context;
+        context.callConvKind             = CallConvKind::Swag;
+        context.debugStackBaseVirtualReg = frame;
+        context.frameObjectsReady        = true;
+        const uint64_t objectBytes       = scenario == Scenario::PartialObject ? 64 : 32;
+        context.frameObjects.push_back({.offset = 0, .size = objectBytes});
+        SWC_RESULT(builder.runPasses(passManager, nullptr, context));
+
+        bool keepsStore   = false;
+        bool keepsUpdate  = false;
+        bool keepsLoad    = false;
+        bool blendsLane   = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            keepsStore |= inst.op == MicroInstrOpcode::StoreVecMemReg;
+            keepsUpdate |= inst.op == MicroInstrOpcode::LoadAmcMemReg;
+            keepsLoad |= inst.op == MicroInstrOpcode::LoadVecRegMem;
+            if (inst.op == MicroInstrOpcode::OpTernaryRegRegReg)
+                blendsLane |= inst.ops(builder.operands())[4].microOp == MicroOp::VecBlendVB;
+        }
+        const bool optimized = scenario == Scenario::Private;
+        if (blendsLane != optimized || keepsStore == optimized || keepsUpdate == optimized || keepsLoad == optimized)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(InstCombine_UpdatesWideLaneOnDominatingBoundedEdge)
+{
+    const CallConv& conv = CallConv::get(CallConvKind::Swag);
+    constexpr MicroReg frame   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg index   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg data    = MicroReg::virtualIntReg(3);
+    constexpr MicroReg vector  = MicroReg::virtualFloatReg(1);
+    constexpr MicroReg updated = MicroReg::virtualFloatReg(2);
+
+    enum class Scenario
+    {
+        Taken,
+        Fallthrough,
+        Bypass,
+        InclusiveEight,
+        HighIndexBits,
+        SignedComparison,
+    };
+    for (const Scenario scenario : {Scenario::Taken, Scenario::Fallthrough, Scenario::Bypass, Scenario::InclusiveEight, Scenario::HighIndexBits, Scenario::SignedComparison})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadRegReg(frame, conv.stackPointer, MicroOpBits::B64);
+        builder.emitLoadRegReg(data, conv.intArgRegs[1], MicroOpBits::B32);
+        const MicroOpBits indexBits = scenario == Scenario::HighIndexBits ? MicroOpBits::B64 : MicroOpBits::B32;
+        builder.emitLoadRegReg(index, conv.intArgRegs[0], indexBits);
+        builder.emitLoadRegReg(vector, conv.floatArgRegs[0], MicroOpBits::B256);
+        const MicroLabelRef updateLabel = builder.createLabel();
+        const MicroLabelRef exitLabel   = builder.createLabel();
+        if (scenario == Scenario::Bypass)
+        {
+            builder.emitCmpRegImm(data, ApInt(0, 32), MicroOpBits::B32);
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, updateLabel);
+        }
+        builder.emitCmpRegImm(index, ApInt(8, 32), MicroOpBits::B32);
+        MicroCond cond = MicroCond::Below;
+        if (scenario == Scenario::InclusiveEight)
+            cond = MicroCond::BelowOrEqual;
+        if (scenario == Scenario::SignedComparison)
+            cond = MicroCond::Less;
+        if (scenario == Scenario::Fallthrough)
+            builder.emitJumpToLabel(MicroCond::AboveOrEqual, MicroOpBits::B32, exitLabel);
+        else
+        {
+            builder.emitJumpToLabel(cond, MicroOpBits::B32, updateLabel);
+            builder.emitRet();
+        }
+        builder.placeLabel(updateLabel);
+        builder.emitStoreVecMemReg(frame, 0, vector, MicroOpBits::B256);
+        builder.emitLoadAmcMemReg(frame, index, 4, 0, MicroOpBits::B64, data, MicroOpBits::B32);
+        builder.emitLoadVecRegMem(updated, frame, 0, MicroOpBits::B256);
+        builder.emitLoadRegReg(conv.floatReturn, updated, MicroOpBits::B256);
+        builder.emitRet();
+        if (scenario == Scenario::Fallthrough)
+        {
+            builder.placeLabel(exitLabel);
+            builder.emitRet();
+        }
+
+        MicroInstructionCombinePass pass;
+        MicroPassManager            passManager;
+        passManager.addStartPass(pass);
+
+        MicroPassContext context;
+        context.callConvKind             = CallConvKind::Swag;
+        context.debugStackBaseVirtualReg = frame;
+        context.frameObjectsReady        = true;
+        context.frameObjects.push_back({.offset = 0, .size = 32});
+        SWC_RESULT(builder.runPasses(passManager, nullptr, context));
+
+        bool     keepsUpdate = false;
+        uint32_t branches    = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            keepsUpdate |= inst.op == MicroInstrOpcode::LoadAmcMemReg;
+            branches += inst.op == MicroInstrOpcode::JumpCond;
+        }
+        const bool optimized = scenario == Scenario::Taken || scenario == Scenario::Fallthrough;
+        if (keepsUpdate == optimized || branches != (scenario == Scenario::Bypass ? 2u : 1u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(InstCombine_BuildsFullWidthQwordPairsInPrivateFrameObjects)
 {
     const CallConv& conv = CallConv::get(CallConvKind::Swag);

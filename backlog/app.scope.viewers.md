@@ -439,11 +439,12 @@ for the `VisioDocument` stream, a 49,664 byte container and a SHA-256 of
 `007e91fe957a03e07ab038ce799d3a28523bce84838feffe1616906dde51e405`. Use it to verify bounded stream
 inventory. Preserve the deck's attribution and verify embedded asset rights before standalone
 redistribution. The separate VSDX fixture contains two named pages with simple labelled shapes
-and a layer. LibreOffice reads the labels in authored order and Scope exposes the package parts
-in Archive. A reader must report unsupported shapes and linked resources. The Project MSPDI XML
-fixture opens in Code. Its optional Binary report shows the saved task outline, dates,
-predecessors and milestone fields with links to their source byte ranges. Inspection accepts up
-to 1 MiB of XML and 256 tasks. The `.mpp` schedule reader still needs a redistributable specimen.
+and a layer. Binary reports authored page order, labels and layers with source ranges, and names
+unsupported shapes or linked resources. Inspection is bounded to 32 pages, 16 labels per page,
+256 KiB per part and 2 MiB of XML. The Project MSPDI XML fixture opens in Code. Its optional Binary
+report shows the saved task outline, dates, predecessors and milestone fields with links to their
+source byte ranges. Inspection accepts up to 1 MiB of XML and 256 tasks. The `.mpp` schedule reader
+still needs a redistributable specimen.
 [Fixture attribution](../bin/apps/modules/swagscope/src/tests/datas/THIRDPARTY.md)
 
 For CAD, the generated ASCII R12 DXF opens as selectable Text. Its optional Binary report exposes

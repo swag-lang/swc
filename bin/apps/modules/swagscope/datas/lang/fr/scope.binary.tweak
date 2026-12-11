@@ -181,6 +181,14 @@ xps_InvalidPage Impossible de lire cette page à mise en page fixe.
 xps_InspectionLimit L’inspection du document à mise en page fixe a atteint sa limite de taille.
 xps_OmittedPreview Cette page contient des dessins ou des ressources que l’aperçu ne prend pas en charge.
 xps_PreviewLimit Les aperçus sont limités aux % premières pages.
+visio_Pages Pages du dessin
+visio_PageNumber Page %
+visio_ShapeLabel Libellé de forme
+visio_OmittedShapes Formes écartées du rendu
+visio_OmittedResources Relations de page laissées de côté
+visio_InvalidPackage Le paquet VSDX est endommagé ou contient des éléments non pris en charge.
+visio_InvalidPage La partie de page est indisponible.
+visio_InspectionLimit L’inspection du dessin a atteint sa limite de taille ou de structure.
 rep_Empty         fichier vide
 
 pe_DosHeader      En-tête DOS

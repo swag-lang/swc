@@ -476,9 +476,15 @@ namespace SemaGeneric
             return *static_cast<MAP*>(cache.get());
         }
 
-        std::unordered_map<GenericNodeRunKey, CachedSemaRun, GenericNodeRunKeyHash>& genericNodeRuns(TaskContext& ctx)
+        struct GenericNodeRunCache
         {
-            return taskLocalRunCache<std::unordered_map<GenericNodeRunKey, CachedSemaRun, GenericNodeRunKeyHash>>(ctx.genericNodeRunCache());
+            std::unordered_map<GenericNodeRunKey, CachedSemaRun, GenericNodeRunKeyHash>           runs;
+            std::unordered_map<const Symbol*, std::vector<SymbolInternal::GenericEvalEntry>> pending;
+        };
+
+        GenericNodeRunCache& genericNodeRunCache(TaskContext& ctx)
+        {
+            return taskLocalRunCache<GenericNodeRunCache>(ctx.genericNodeRunCache());
         }
 
         std::unordered_map<GenericInstanceNodeRunKey, CachedSemaRun, GenericInstanceNodeRunKeyHash>& genericInstanceNodeRuns(TaskContext& ctx)
@@ -548,7 +554,7 @@ namespace SemaGeneric
             const GenericNodeRunKey         key{&sema.ctx(), &sema.ast(), nodeRef.get()};
             const GenericNodeRunInitializer initRun{.sema = &sema, .root = &root, .nodeRef = nodeRef};
 
-            return runCachedSema(sema, genericNodeRuns(sema.ctx()), key, root, initRun);
+            return runCachedSema(sema, genericNodeRunCache(sema.ctx()).runs, key, root, initRun);
         }
     }
 
@@ -646,6 +652,7 @@ namespace SemaGeneric
             if (nodeRef.isInvalid())
                 return false;
 
+            nodeRef = sema.resolvedNodeRef(nodeRef);
             switch (readyKind)
             {
                 case GenericEvalReadyKind::Constant:
@@ -676,6 +683,45 @@ namespace SemaGeneric
                 return function->genericEvalRunMutex(sema.ctx());
 
             return root.cast<SymbolStruct>().genericEvalRunMutex();
+        }
+
+        template<typename MAKE_NODE>
+        Result evalGenericNode(Sema& sema, const Symbol& root, AstNodeRef sourceRef, std::span<const SemaClone::ParamBinding> bindings, GenericEvalReadyKind readyKind, AstNodeRef& outNodeRef, const MAKE_NODE& makeNode)
+        {
+            const std::scoped_lock lock(genericEvalRunMutex(sema, root));
+            auto&                  cache          = genericNodeRunCache(sema.ctx());
+            const NodePayload*     payloadContext = &sema.currentNodePayloadContext();
+            const Ast&             ast            = sema.ast();
+            const auto             pending        = cache.pending.find(&root);
+            outNodeRef = pending == cache.pending.end() ? AstNodeRef::invalid() : SymbolInternal::findGenericEvalNode(pending->second, payloadContext, ast, sourceRef, bindings);
+            if (outNodeRef.isInvalid())
+            {
+                outNodeRef = findCachedGenericEvalNode(sema, root, sourceRef, bindings);
+                if (hasCachedGenericEvalResult(sema, outNodeRef, readyKind))
+                    return Result::Continue;
+
+                outNodeRef = makeNode();
+                if (outNodeRef.isInvalid())
+                    return Result::Error;
+
+                // A suspended visitor can still replace nodes in this clone. Keep the
+                // clone with that job until its result is ready for other callers.
+                SymbolInternal::cacheGenericEvalNode(cache.pending[&root], payloadContext, ast, sourceRef, bindings, outNodeRef);
+            }
+
+            const Result            result = runGenericNode(sema, root, outNodeRef);
+            const GenericNodeRunKey key{&sema.ctx(), &ast, outNodeRef.get()};
+            if (cache.runs.contains(key))
+                return result; // Paused, or re-entered by an evaluation still on this task's stack.
+
+            auto& entries = cache.pending.at(&root);
+            std::erase_if(entries, [&](const SymbolInternal::GenericEvalEntry& entry) { return entry.ownerAst == &ast && entry.evalRef == outNodeRef; });
+            if (entries.empty())
+                cache.pending.erase(&root);
+
+            if (result == Result::Continue && hasCachedGenericEvalResult(sema, outNodeRef, readyKind))
+                cacheGenericEvalNode(sema, root, sourceRef, bindings, outNodeRef);
+            return result;
         }
 
         std::unordered_map<GenericImplBlockRunKey, CachedSemaRun, GenericImplBlockRunKeyHash>& genericImplBlockRuns(TaskContext& ctx)
@@ -825,32 +871,10 @@ namespace SemaGeneric
                 return Result::Continue;
 
             if (const auto* constraintExpr = sema.node(constraintRef).safeCast<AstConstraintExpr>())
-            {
-                outEvalRef = findCachedGenericEvalNode(sema, root, constraintExpr->nodeExprRef, bindings);
-                if (hasCachedGenericEvalResult(sema, outEvalRef, GenericEvalReadyKind::Constant))
-                    return Result::Continue;
-
                 return evalGenericClonedNode(sema, root, constraintExpr->nodeExprRef, bindings, GenericEvalReadyKind::Constant, outEvalRef);
-            }
 
             if (sema.node(constraintRef).is(AstNodeId::ConstraintBlock))
-            {
-                const std::scoped_lock lock(genericEvalRunMutex(sema, root));
-                outEvalRef = findCachedGenericEvalNode(sema, root, constraintRef, bindings);
-                if (hasCachedGenericEvalResult(sema, outEvalRef, GenericEvalReadyKind::Constant))
-                    return Result::Continue;
-
-                if (outEvalRef.isInvalid())
-                {
-                    outEvalRef = makeConstraintBlockRunNode(sema, constraintRef, bindings);
-                    if (outEvalRef.isInvalid())
-                        return Result::Error;
-
-                    cacheGenericEvalNode(sema, root, constraintRef, bindings, outEvalRef);
-                }
-
-                return runGenericNode(sema, root, outEvalRef);
-            }
+                return evalGenericNode(sema, root, constraintRef, bindings, GenericEvalReadyKind::Constant, outEvalRef, [&] { return makeConstraintBlockRunNode(sema, constraintRef, bindings); });
 
             return Result::Continue;
         }
@@ -1079,22 +1103,7 @@ namespace SemaGeneric
             if (sourceRef.isInvalid())
                 return Result::Continue;
 
-            const std::scoped_lock lock(genericEvalRunMutex(sema, root));
-            outClonedRef = findCachedGenericEvalNode(sema, root, sourceRef, bindings);
-            if (hasCachedGenericEvalResult(sema, outClonedRef, readyKind))
-                return Result::Continue;
-
-            if (outClonedRef.isInvalid())
-            {
-                const SemaClone::CloneContext cloneContext{bindings};
-                outClonedRef = SemaClone::cloneAst(sema, sourceRef, cloneContext);
-                if (outClonedRef.isInvalid())
-                    return Result::Error;
-
-                cacheGenericEvalNode(sema, root, sourceRef, bindings, outClonedRef);
-            }
-
-            return runGenericNode(sema, root, outClonedRef);
+            return evalGenericNode(sema, root, sourceRef, bindings, readyKind, outClonedRef, [&] { return SemaClone::cloneAst(sema, sourceRef, SemaClone::CloneContext{bindings}); });
         }
     }
 }

@@ -303,3 +303,25 @@ hierarchical Field / Value / Offset / Meaning report with previews. Archive brow
   an absent maximum is explicit, and a truncated descriptor cannot consume
   bytes outside the import section.
 - Related: app.scope.binary.003, app.scope.binary.006
+
+### app.scope.binary.024 — Show the Mach-O code signature byte range
+
+- Evidence: Scope Binary expands `LC_CODE_SIGNATURE` at `0x830` in the
+  published fd v10.3.0 macOS ARM64 executable, showing only `cmd` and
+  `cmdsize`. LLVM `llvm-objdump` 19.1.7 reports data offset `0x2CFD40` and
+  size 23,184, placing the stored signature at `[0x2CFD40, 0x2D57D0)`.
+  The two fields occupy `[0x838, 0x83C)` and `[0x83C, 0x840)`.
+  [fd v10.3.0 macOS ARM64 release](https://github.com/sharkdp/fd/releases/download/v10.3.0/fd-v10.3.0-aarch64-apple-darwin.tar.gz) ·
+  [LLVM llvm-objdump](https://llvm.org/docs/CommandGuide/llvm-objdump.html)
+- To reproduce, read `fd-v10.3.0-aarch64-apple-darwin/fd` from the release
+  with `tar -xOzf`. Expand `Load commands → LC_CODE_SIGNATURE` in Scope
+  Binary and compare `llvm-objdump --macho --private-headers fd` on the same
+  executable. Its SHA-256 is
+  `14134aadba85ab2cfe4494d0f44253145f897b77a23fd4d7df2cb4929b53c786`.
+- Next: decode the `dataoff` and `datasize` fields with their exact sources
+  and expose the resulting file range. Treat the offset as slice-relative
+  and keep the command and data reads within their declared bounds.
+- Done when: the raw fields and data range agree with LLVM for the original,
+  universal slices select their own signature bytes, and invalid ranges
+  produce a bounded diagnostic. Signature decoding and verification remain separate.
+- Related: app.scope.binary.003, app.scope.binary.006, app.scope.binary.013

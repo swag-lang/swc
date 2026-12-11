@@ -246,26 +246,42 @@ func pageListEpub()->String
 }
 
 // A closed outline does not follow the chapter as it scrolls; it marks the entry in view as it
-// opens again, and follows the scroll while open.
+// opens again, and follows the scroll while open. The reading line still tracks authored titles.
 #test
 {
     var host: HeadlessHost
     let window  = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true)
     let view    = assume cast(*Epub.Panel, window.currentView)
     let outline = view.outline
+    let details = ref window.instances[window.activeChoiceIndex].details
+    let prefix  = Epub.texts().ui_Name
+    Swag.require(deref details == Format.toString("% · First & foremost", prefix))
     view.followLink("one.xhtml#passage")
     completeQueuedViewerFile(ref host, window)
     Swag.require(outline.markedTarget() == 1)
+    Swag.require(deref details == Format.toString("% · A quiet passage", prefix))
+    Swag.require(view.chapterLabel.text() == Viewer.pageReading(.Chapter, 0, 2))
 
     let chapter = unwrap view.view
     Swag.require(chapter.navigateToFragment("#"))
-    Swag.require(outline.markedTarget() == 1)
+    Swag.require(outline.markedTarget() == 1 and view.readingTimer)
+    host.fireTimer(view.readingTimer)
+    Swag.require(not view.readingTimer and outline.markedTarget() == 1)
+    Swag.require(deref details == Format.toString("% · First & foremost", prefix))
     outline.toggle.setChecked(true)
     outline.toggle.sigCheckedChanged.call(outline.toggle)
     Swag.require(outline.markedTarget() == 0)
 
     Swag.require(chapter.navigateToFragment("#passage"))
     Swag.require(outline.markedTarget() == 1)
+    Swag.require(deref details == Format.toString("% · A quiet passage", prefix))
+
+    view.turn(1)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(deref details == prefix)
+    view.followLink("two.xhtml#arrival")
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(deref details == Format.toString("% · The second chapter", prefix))
 }
 
 // Book-owned link navigation updates the chapter counter and keeps external targets local.

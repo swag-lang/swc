@@ -38,7 +38,7 @@ using Core, Viewers
 // Referenced comments appear once in first-reference order, with escaped authors and text.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.comments.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/comments.docx"))
     Swag.require(Utf8.contains(document.html, "Opening <a id=\"docx-comment-range-2\"></a> second span <sup class=\"docx-comment-reference\"><a href=\"#docx-comment-2\">2</a></sup> middle <a id=\"docx-comment-range-1\"></a> first span <sup class=\"docx-comment-reference\"><a href=\"#docx-comment-1\">1</a></sup>"))
     Swag.require(Utf8.contains(document.html, "repeated <sup class=\"docx-comment-reference\"><a href=\"#docx-comment-2\">2</a></sup> missing [Comment not shown]"))
     Swag.require(Utf8.contains(document.html, "<section class=\"docx-comments\"><h2>Comments</h2><div id=\"docx-comment-2\"><p class=\"docx-comment-author\"><strong>Équipe &lt;R&amp;D&gt;</strong></p><p>Second comment.</p><p><a href=\"#docx-comment-range-2\">Return to comment range</a></p></div>"), document.html)
@@ -50,7 +50,7 @@ using Core, Viewers
 // A damaged optional comments part leaves body text readable and marks unresolved references.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.bad-comments.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/bad-comments.docx"))
     Swag.require(Utf8.contains(document.html, "Opening [Comment not shown]"))
     Swag.require(document.commentsSimplified)
 }

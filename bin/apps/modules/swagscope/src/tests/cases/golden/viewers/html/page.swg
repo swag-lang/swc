@@ -22,7 +22,7 @@ using Core, Pixel, Gui, Viewers
                    <p>The full outline is available from its window command.</p>
                    </body></html>
                    """
-    let source = Format.toString(Source, scopeTestDataPath("markdown.images.svg"))
+    let source = Format.toString(Source, scopeTestFixturePath("svg/markdown-images.svg"))
     discard expect File.writeAllText(file, source)
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, file, false, 1280, 680)
@@ -35,5 +35,5 @@ using Core, Pixel, Gui, Viewers
     Swag.require(panel.children.count == 1 and panel.children[0] == cast(*Wnd, panel.view))
     Swag.require(not window.currentSidePanelHost!.isLocallyVisible())
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.html.centered.encre")
+    assertScopeImageGolden(ref image, "sample.html.centered.encre")
 }

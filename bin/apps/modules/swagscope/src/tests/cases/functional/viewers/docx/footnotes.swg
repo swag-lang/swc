@@ -102,7 +102,7 @@ using Core, Viewers
 // Referenced notes render at the end of their page and return to each inline reference.
 #test
 {
-    let fileName  = scopeTestDataPath("viewer.footnotes.docx")
+    let fileName  = scopeTestFixturePath("docx/footnotes.docx")
     let archive   = expect Archive.Zip.load(fileName)
     let parts     = Package.PartReader{fileName, ref archive, Docx.texts().err_Invalid, Docx.texts().err_TooLarge}
     let docSource = expect parts.text("word/document.xml")
@@ -121,7 +121,7 @@ using Core, Viewers
     let catalog = expect Docx.FootnoteCatalog.parse(source)
     Swag.require(catalog.lookup("1").found and catalog.lookup("2").found)
 
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.footnotes.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/footnotes.docx"))
     Swag.require(Utf8.contains(document.html, "display:flex;flex-direction:column;"), document.html)
     Swag.require(Utf8.contains(document.html, "Opening <sup id=\"docx-footnote-ref-1\"><a href=\"#docx-footnote-2\">1</a></sup> middle <sup id=\"docx-footnote-ref-2\"><a href=\"#docx-footnote-1\">2</a></sup> ending <sup id=\"docx-footnote-ref-3\"><a href=\"#docx-footnote-2\">1</a></sup>again."))
     Swag.require(Utf8.contains(document.html, "<div class=\"docx-page-body\" style=\"width:100%;box-sizing:border-box;flex:1 0 auto;\"><p>Opening"), document.html)
@@ -221,7 +221,7 @@ using Core, Viewers
 // A damaged optional footnotes part leaves the text available and marks the missing reference.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.bad-footnotes.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/bad-footnotes.docx"))
     Swag.require(Utf8.contains(document.html, "Opening <sup>2</sup>"), document.html)
     Swag.require(Utf8.contains(document.html, "[Footnote not shown]"))
     Swag.require(not Utf8.contains(document.html, "truncated"))

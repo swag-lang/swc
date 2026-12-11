@@ -163,7 +163,7 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
             .setTextAlignment(.Left, .Center)
         }
 
-        let image = expect Image.decode(".jpg", #include("datas/taquin/lighthouse.jpg"))
+        let image = expect Image.decode(".jpg", #include("assets/taquin/lighthouse.jpg"))
         g_Texture = wnd.app().renderer.addImage(image)
         let extent = Math.min(image.width, image.height)
         g_Source = {(image.width - extent) * 0.5, (image.height - extent) * 0.5, extent, extent}

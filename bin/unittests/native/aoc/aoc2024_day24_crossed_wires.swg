@@ -148,7 +148,7 @@ struct Circuit
 func circuitInit()->Circuit
 {
     var c: Circuit
-    c.wireVal = cast(maybe [*] u8, testAlloc(cast(u64, MaxWireIdx) * #sizeof(u8)))
+    c.wireVal = cast(maybe [*] u8, test-alloc(cast(u64, MaxWireIdx) * #sizeof(u8)))
     let total   = MaxWireIdx
     let wireVal = unwrap c.wireVal
     for index in total { wireVal[index] = 255 }

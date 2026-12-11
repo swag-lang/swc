@@ -9,9 +9,9 @@ using Core, Gui, Pixel
 {
     var journey: ScopeJourney
     journey.setup()
-    let pdf     = journey.copyData("viewer.pdf", "A-document.pdf")
-    let archive = journey.copyData("viewer.archive.zip", "B-archive.zip")
-    let picture = journey.copyData("appicon.png", "C-picture.png")
+    let pdf     = journey.copyData("pdf/sample.pdf", "A-document.pdf")
+    let archive = journey.copyData("zip/archive.zip", "B-archive.zip")
+    let picture = journey.copyData("png/appicon.png", "C-picture.png")
     let window  = journey.window
 
     window.openFile(pdf)

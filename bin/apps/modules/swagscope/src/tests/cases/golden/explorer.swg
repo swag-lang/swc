@@ -18,7 +18,7 @@ internal func archiveSheetPage(host: *Testing.HeadlessHost, light: bool)->*Viewe
     explorer.navigate(explorer.listing.path, "docs/")
     completeExplorer(host, explorer)
     explorer.address.breadcrumb.clear()
-    explorer.address.breadcrumb.addItem("viewer.archive.zip")
+    explorer.address.breadcrumb.addItem("zip/archive.zip")
     explorer.address.breadcrumb.addItem("docs", hasArrow: false)
     explorer.address.refreshPath()
     for ref entry in explorer.entries
@@ -60,7 +60,7 @@ internal func archiveSheetPage(host: *Testing.HeadlessHost, light: bool)->*Viewe
     host.notify(.ThemeChanged)
 
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    window.openExplorer(Path.combine(testSourceRoot(#curlocation), "datas"))
+    window.openExplorer(Path.combine(testSourceRoot(#curlocation), "fixtures"))
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
     explorer.setStatus("")

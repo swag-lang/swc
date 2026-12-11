@@ -18,7 +18,7 @@ using Audio, Core, Gui
     for name in ["clip01.avi", "clip02.avi", "clip03.avi", "clip04.avi", "clip05.avi",
                  "clip06.avi", "clip07.avi", "clip08.avi", "clip09.avi", "clip10.avi"]
     {
-        films.add(journey.copyData("viewer.avi", Path.combine("Films", name)))
+        films.add(journey.copyData("avi/sample.avi", Path.combine("Films", name)))
     }
 
     workspace.openDocument(folder)

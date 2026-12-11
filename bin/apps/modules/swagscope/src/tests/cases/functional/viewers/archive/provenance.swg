@@ -20,7 +20,7 @@ func checkArchiveProvenance(test: ArchiveProvenanceCase)
     host.setup(960, 680)
     defer host.shutdown()
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    window.openExplorer(scopeTestDataPath(test.file))
+    window.openExplorer(scopeTestFixturePath(test.file))
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
     if test.folder.count
@@ -57,7 +57,7 @@ func checkArchiveProvenance(test: ArchiveProvenanceCase)
 // TAR members have physical byte ranges. GZIP and TAR.GZ have different member provenance.
 #test
 {
-    checkArchiveProvenance({"viewer.field-kit.tar", "notes/", appStrings().explore_Stored, "[1536, 1565)", "", 29, 29})
-    checkArchiveProvenance({"viewer.field-notes.txt.gz", "", "GZIP", "[62, 110)", "391F 00B9", 48, 49})
-    checkArchiveProvenance({"viewer.field-kit.tar.gz", "notes/", Archive.texts().ui_GzipContainer, "", "", 0, 29})
+    checkArchiveProvenance({"tar/field-kit.tar", "notes/", appStrings().explore_Stored, "[1536, 1565)", "", 29, 29})
+    checkArchiveProvenance({"gz/field-notes.txt.gz", "", "GZIP", "[62, 110)", "391F 00B9", 48, 49})
+    checkArchiveProvenance({"gz/field-kit.tar.gz", "notes/", Archive.texts().ui_GzipContainer, "", "", 0, 29})
 }

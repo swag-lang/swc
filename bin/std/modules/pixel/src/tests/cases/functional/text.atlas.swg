@@ -26,7 +26,7 @@ using Swag, Core
 private func testAtlasUpload(mode: FontRenderMode)
 {
     var cache: FontCache
-    let face = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    let face = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
     let font = cache.createFont(face, 24, mode)
     discard font.getGlyphDesc('A')
     let atlas = ref font.cache.atlases[0]
@@ -69,7 +69,7 @@ private func testAtlasUpload(mode: FontRenderMode)
 #test
 {
     var cache: FontCache
-    let face = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    let face = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
     let font = cache.createFont(face, 24, .Bitmap)
 
     var cpu:      RenderCpu
@@ -97,7 +97,7 @@ private func testAtlasUpload(mode: FontRenderMode)
 // The same reference advance is available before a glyph allocates atlas storage.
 #test
 {
-    let face = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    let face = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
     for mode in [FontRenderMode.Bitmap, .Msdf]
     {
         var cache: FontCache
@@ -124,7 +124,7 @@ private func glyphCell(font: *Font, desc: *const GlyphDesc)->{x: u64, y: u64, at
 // whatever was packed before it. A text drawn after other texts renders as it does alone.
 #test
 {
-    let face   = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    let face   = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
     var alone, crowded: FontCache
     let first  = alone.createFont(face, 40, .Msdf)
     let second = crowded.createFont(face, 40, .Msdf)

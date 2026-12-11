@@ -198,7 +198,7 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
         Testing.assertRenderersAgree(ref expected, ref actual, "compressed.texture.cpu-ogl")
     }
 
-    var bc7Bytes = expect File.readAllBytes(getTestDataPath("bc7-srgb-clipped.ktx2"))
+    var bc7Bytes = expect File.readAllBytes(getTestFixturePath("bc7-srgb-clipped.ktx2"))
     Swag.require(deref cast(*const u32, bc7Bytes.storage() + 12) == 146 and bc7Bytes.storage()[168] == 'd')
     deref cast(*u32, bc7Bytes.storage() + 12) = 145
     bc7Bytes.storage()[168] = 'u'
@@ -229,7 +229,7 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
     gpu.removeTexture(ref bc7Texture)
     Testing.assertRenderersAgree(ref bc7Expected, ref bc7Actual, "compressed.texture.bc7.cpu-ogl")
 
-    var bc7SrgbReader = expect ImageReader.load(getTestDataPath("bc7-srgb-clipped.ktx2"))
+    var bc7SrgbReader = expect ImageReader.load(getTestFixturePath("bc7-srgb-clipped.ktx2"))
     var bc7Source     = expect bc7SrgbReader.readCompressedTexture(0)
     bc7SrgbReader.close()
     var bc7SrgbDirect = compressedRenderer.addCompressedImage(cast(*const CompressedTextureSource, ref bc7Source))

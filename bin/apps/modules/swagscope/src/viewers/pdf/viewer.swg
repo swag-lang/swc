@@ -19,7 +19,7 @@ func viewerPlugin()->Viewer.Plugin
         .create       = ref createViewer
         .thumbnail    = ref loadThumbnail
         .probe        = ref pluginProbe
-        .smokeFixture = "viewer.pdf"
+        .smokeFixture = "pdf/sample.pdf"
         .addSelectors(".pdf")
     }
 

@@ -90,7 +90,7 @@ func distance(a, b: Pixel.Color)->s32
     defer Prism.OglDevice.close(device)
     let gpu: Prism.IDevice = device
 
-    var scene    = expect Prism.Scene.load(testDataPath("materialmaps.gltf"))
+    var scene    = expect Prism.Scene.load(testFixturePath("materialmaps.gltf"))
     let mapped   = expect frontColor(gpu, ref scene)
     let material = ref scene.materials[0]
 

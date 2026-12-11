@@ -161,7 +161,6 @@ impl DifferentialStyle
 {
     mtd const applyFont(font: *CellFont)
     {
-        let oldStyle = font.familyStyle()
         if .bold >= 0
         {
             font.bold = .bold != 0
@@ -188,13 +187,6 @@ impl DifferentialStyle
             font.color = .fontColor
         }
 
-        if font.familyStyle() != oldStyle
-        {
-            if let face = font.face
-            {
-                font.resolveFamily(face.familyName())
-            }
-        }
     }
 
     mtd const applyEdges(look: *CellLook)

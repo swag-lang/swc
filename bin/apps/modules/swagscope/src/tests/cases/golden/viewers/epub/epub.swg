@@ -7,7 +7,7 @@ using Core, Gui, Pixel, Viewers
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.epub"), true, "viewer.epub.chapter")
+    picturedViewer(scopeTestFixturePath("epub/sample.epub"), true, "sample.epub.chapter")
 }
 
 // The book's authored hierarchy remains readable beside a chapter in Encre.
@@ -15,7 +15,7 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), false, 900, 600)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("epub/navigation.epub"), false, 900, 600)
     let view   = assume cast(*Epub.Panel, window.currentView)
     window.sendCommandEvent(ViewerCommands.Outline)
     Swag.require(view.outline.rows.count == 4)
@@ -23,5 +23,5 @@ using Core, Gui, Pixel, Viewers
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.epub.contents.encre")
+    assertScopeImageGolden(ref image, "sample.epub.contents.encre")
 }

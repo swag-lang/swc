@@ -4,7 +4,7 @@ Use complementary test families. A passing startup smoke is not a completed user
 
 Every `.swg` file that defines a test case belongs under `src/tests/cases/`. The first directory
 below `cases/` names the test family. `src/tests/helpers/` contains shared setup and assertions,
-`src/tests/datas/` contains fixture inputs, and `src/tests/goldens/` contains reference outputs;
+`src/tests/fixtures/` contains fixture inputs, and `src/tests/goldens/` contains reference outputs;
 none of these three directories defines a test case. A viewer folder, when useful, goes below the
 family: `cases/<family>/viewers/<viewer>/`. A plan spanning several viewers stays at the family root.
 
@@ -58,7 +58,7 @@ Give each independently finishable journey its own file and its own `#test`, wit
 in this order:
 
 1. A short comment naming the user's task and the regression it protects.
-2. Owned temporary data, seeded from the application's immutable `src/tests/datas` fixtures or
+2. Owned temporary data, seeded from the application's immutable `src/tests/fixtures` fixtures or
    generated as a small deterministic image when its pixels are the entire input contract.
    Large libraries may repeat small real files; state that this stresses volume and lifecycle,
    not format diversity. Never depend on a personal drive, live service, or private document.

@@ -15,7 +15,7 @@ using Core, Gui
     let selected  = Path.combine(folder, "Selected.txt")
     expect Directory.create(folder)
     discard expect File.writeAllText(selected, "Linked content")
-    let previous = journey.copyData("comprehensive.txt", "Previous.txt")
+    let previous = journey.copyData("txt/comprehensive.txt", "Previous.txt")
 
     window.openExplorer(folder)
     let explorer = unwrap window.explorer

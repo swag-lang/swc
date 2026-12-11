@@ -79,7 +79,7 @@ func makeEpsonFixture(jpeg: [..] const u8, withRgb: bool, invalidPreview = false
 
 #test
 {
-    let jpeg = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
+    let jpeg = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
     let file = makeEpsonFixture(jpeg.toSlice(), withRgb: true)
     let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-epson-%.ERF", Guid128.random()))
     defer discard catch File.delete(path)
@@ -104,7 +104,7 @@ func makeEpsonFixture(jpeg: [..] const u8, withRgb: bool, invalidPreview = false
 
 #test
 {
-    let jpeg     = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
+    let jpeg     = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
     let hasRgb   = makeEpsonFixture(jpeg.toSlice(), withRgb: true, invalidPreview: true)
     let fallback = expect Image.decode("fallback.erf", hasRgb.toSlice())
     Swag.require(fallback.width == 1 and fallback.height == 1 and fallback.byteCount == 3)

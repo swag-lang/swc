@@ -30,5 +30,5 @@ html,body{margin:0;width:100%;height:100%}.page{position:relative;width:100%;hei
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.epub.fixedlayout")
+    assertScopeImageGolden(ref image, "sample.epub.fixedlayout")
 }

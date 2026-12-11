@@ -6,7 +6,7 @@ using Core, Pixel, Gui, Viewers
 private var g_CodeReportedDetails: String
 private func reportCodeDetails(_: *Wnd, details: string) { g_CodeReportedDetails = details }
 
-func codeFixturePath(name: string)->String => Path.combine(scopeTestDataDirectory(), name)
+func codeFixturePath(name: string)->String => Path.combine(scopeTestFixtureDirectory(), name)
 
 // Source views expose the same line wrapping and numbering choices as basic text.
 #test
@@ -21,7 +21,7 @@ func codeFixturePath(name: string)->String => Path.combine(scopeTestDataDirector
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var view = Code.Panel.create(ref host.root, codeFixturePath("sample.cpp"))
+    var view = Code.Panel.create(ref host.root, codeFixturePath("cpp/sample.cpp"))
     Swag.require(not view.editor.flags.has(.WordWrap) and view.editor.flags.has(.LineNumbers))
     view.toggleWrap()
     view.toggleLineNumbers()
@@ -30,7 +30,7 @@ func codeFixturePath(name: string)->String => Path.combine(scopeTestDataDirector
     Swag.require(not view.editor.flags.has(.LineNumbers))
     view.destroy()
 
-    view = Code.Panel.create(ref host.root, codeFixturePath("sample.cpp"))
+    view = Code.Panel.create(ref host.root, codeFixturePath("cpp/sample.cpp"))
     Swag.require(view.editor.flags.has(.WordWrap) and not view.editor.flags.has(.LineNumbers))
     view.destroy()
     host.shutdown()
@@ -103,7 +103,7 @@ func codeFixturePath(name: string)->String => Path.combine(scopeTestDataDirector
 // A generated field-station sample colors realistic C++ declarations, literals, and comments.
 #test
 {
-    let source = expect File.readAllText(codeFixturePath("viewer.field-station.cpp"))
+    let source = expect File.readAllText(codeFixturePath("cpp/field-station.cpp"))
 
     var host: Testing.HeadlessHost
     host.setup(640, 180)
@@ -240,7 +240,7 @@ struct CodeLanguageSample
 // The code zoom value keeps the shared information-band air outside its button frame.
 #test
 {
-    let fileName = codeFixturePath("sample.cpp")
+    let fileName = codeFixturePath("cpp/sample.cpp")
 
     var host: Testing.HeadlessHost
     host.setup(640, 420)
@@ -432,9 +432,9 @@ struct CodeLanguageSample
 
 #test
 {
-    Swag.require(File.exists(codeFixturePath("sample.cpp")))
-    Swag.require(File.exists(codeFixturePath("sample.json")))
-    Swag.require(Code.detectLanguage("sample.cpp") == .Cpp)
+    Swag.require(File.exists(codeFixturePath("cpp/sample.cpp")))
+    Swag.require(File.exists(codeFixturePath("json/sample.json")))
+    Swag.require(Code.detectLanguage("cpp/sample.cpp") == .Cpp)
     Swag.require(Code.detectLanguage("sample.cs") == .CSharp)
     Swag.require(Code.detectLanguage("sample.tsx") == .TypeScript)
     Swag.require(Code.detectLanguage("sample.py") == .Python)
@@ -469,7 +469,7 @@ struct CodeLanguageSample
     Swag.require(Code.detectLanguage("Dockerfile") == .Dockerfile)
     Swag.require(Code.detectLanguage("sample.nix") == .Nix)
     Swag.require(Code.detectionEvidence("Dockerfile") == Format.toString(Code.texts().ui_FilenameEvidence, "dockerfile"))
-    Swag.require(Code.detectionEvidence("sample.cpp") == Format.toString(Code.texts().ui_ExtensionEvidence, ".cpp"))
+    Swag.require(Code.detectionEvidence("cpp/sample.cpp") == Format.toString(Code.texts().ui_ExtensionEvidence, ".cpp"))
 
     var lexer: Code.GenericLexer
     var host:  Testing.HeadlessHost
@@ -725,7 +725,7 @@ struct CodeLanguageSample
 // Plain Text is a manual language choice that removes all syntax colors from a generated C++ sample.
 #test
 {
-    let fileName = codeFixturePath("viewer.field-station.cpp")
+    let fileName = codeFixturePath("cpp/field-station.cpp")
     let source   = expect File.readAllText(fileName)
     var host: Testing.HeadlessHost
     host.setup(640, 420)

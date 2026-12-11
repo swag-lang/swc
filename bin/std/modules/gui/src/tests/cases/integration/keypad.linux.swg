@@ -48,7 +48,7 @@ using Core
     }
 
     defer surface.wnd.view.hookOnEvent = null
-    let script = Path.combine(testSourceRoot(), "datas/keypad.x11.peer.py")
+    let script = Path.combine(testSourceRoot(), "fixtures/py/keypad.x11.peer.py")
     let id     = Format.toString("%", surface.windowId)
     var peer   = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [script.toString(), id.toString()],
                                                        standardOutput: .Pipe, standardError: .Pipe})

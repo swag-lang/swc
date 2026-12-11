@@ -44,7 +44,7 @@ impl CaptureJourney
         .app.setStatePath(Library.getStatePath())
         .app.setAppIcon(expect Image.decode(".png", AppIcon))
         registerAppStrings(ref .app.resources)
-        .surface = expect .app.createSurface(40, 40, 1100, 760, surfaceId: "capture-test-journey")
+        .surface = expect .app.createSurface(40, 40, 1100, 760, surfaceId: "capture-testJourney")
         .surface.setTitle(ProductName)
         .main    = MainWnd.create(.surface.wnd)
         .started = true

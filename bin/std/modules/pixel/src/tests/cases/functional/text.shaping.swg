@@ -4,14 +4,14 @@ using Swag, Core
 
 func makeShapingTestFont(cache: *FontCache)->*Font
 {
-    let face = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    let face = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
     return cache.createFont(face, 32, .Bitmap)
 }
 
 // Typeface outline builders return complete values, including the rune advance.
 #test
 {
-    let face  = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    let face  = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
     let glyph = expect face.buildRuneOutline('A', 32)
     Swag.require(glyph.outline.count() != 0)
     Swag.require(glyph.advance > 0)

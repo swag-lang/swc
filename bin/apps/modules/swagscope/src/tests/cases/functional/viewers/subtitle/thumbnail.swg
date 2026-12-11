@@ -6,12 +6,12 @@ using Core, Gui, Viewers
 // Each subtitle syntax shows the first decoded cue without source markup or later text.
 #test
 {
-    let names     = ["viewer.srt", "viewer.field-notes.vtt", "viewer.ass"]
+    let names     = ["srt/sample.srt", "vtt/field-notes.vtt", "ass/sample.ass"]
     let first     = ["The first caption.", "Good morning from North Basin; the boardwalk is clear today.", "The north gauge reads 1.42 metres."]
     let thumbnail = unwrap Captions.viewerPlugin().thumbnail
     for name, index in names
     {
-        let fileName = scopeTestDataPath(name)
+        let fileName = scopeTestFixturePath(name)
         let cue      = expect Captions.loadPreviewCue(fileName)
         Swag.require(cue == first[index])
         let image = expect thumbnail(fileName, 96)

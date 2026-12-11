@@ -69,7 +69,7 @@ func cellIndex(x, y, width: u32)->u32
 
 func allocBytes(size: u32)->[*] u8
 {
-    let ptr = cast(maybe [*] u8, testAlloc(cast(u64, size)))
+    let ptr = cast(maybe [*] u8, test-alloc(cast(u64, size)))
     Swag.assert(ptr != null)
     return ptr
 }
@@ -102,7 +102,7 @@ func initIndexBuffer(initialCapacity: u32)->IndexBuffer
 {
     var result: IndexBuffer
     result.capacity = initialCapacity
-    result.data     = cast(maybe [*] u32, testAlloc(cast(u64, initialCapacity) * cast(u64, #sizeof(u32))))
+    result.data     = cast(maybe [*] u32, test-alloc(cast(u64, initialCapacity) * cast(u64, #sizeof(u32))))
     Swag.assert(result.data != null)
     return result
 }

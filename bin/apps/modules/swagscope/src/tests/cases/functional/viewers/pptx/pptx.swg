@@ -46,7 +46,7 @@ using Core, Gui, Gui.Testing, Viewers
 // The declared slide list, not ZIP member order, determines the reading sequence.
 #test
 {
-    let presentation = expect Pptx.Presentation.load(scopeTestDataPath("viewer.slides.pptx"))
+    let presentation = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/slides.pptx"))
     Swag.require(presentation.slides.count == 2 and presentation.omittedImages == 1)
     Swag.require(Utf8.contains(presentation.slides[0].readingHtml(), "Opens first"))
     Swag.require(Utf8.contains(presentation.slides[1].readingHtml(), "First &amp; final"))
@@ -57,7 +57,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.pptx"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/sample.pptx"), true)
     Swag.require(window.choices[window.activeChoiceIndex].key == "pptx")
     let view = assume cast(*Pptx.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.view != null and view.presentation.slides.count == 1)
@@ -68,7 +68,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.ppsx"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("ppsx/sample.ppsx"), true)
     Swag.require(window.choices[window.activeChoiceIndex].key == "pptx")
     let view = assume cast(*Pptx.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.presentation.slides.count == 1)
@@ -79,7 +79,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.macros.pptm"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptm/macros.pptm"), true)
     Swag.require(window.choices[window.activeChoiceIndex].key == "pptx")
     let view = assume cast(*Pptx.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.presentation.slides.count == 1)
@@ -90,7 +90,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.pptx"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/geometry.pptx"), false)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     Swag.require(not view.gallery.isVisible())
     view.openPages()
@@ -104,7 +104,7 @@ using Core, Gui, Gui.Testing, Viewers
 // An embedded slide picture appears inline in the declared slide order.
 #test
 {
-    let presentation = expect Pptx.Presentation.load(scopeTestDataPath("viewer.pictures.pptx"))
+    let presentation = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/pictures.pptx"))
     Swag.require(presentation.slides.count == 2 and presentation.omittedImages == 0)
     let first = presentation.slides[0].readingHtml()
     Swag.require(Utf8.indexOf(first, "Opens first") < Utf8.indexOf(first, "data:image/jpeg;base64,"))
@@ -116,7 +116,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Direct run styling and paragraph alignment survive the slide reading projection.
 #test
 {
-    let presentation = expect Pptx.Presentation.load(scopeTestDataPath("viewer.formatted.pptx"))
+    let presentation = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/formatted.pptx"))
     Swag.require(presentation.slides.count == 2 and presentation.omittedImages == 0)
     Swag.require(Utf8.contains(presentation.slides[0].readingHtml(),
                                "<p style=\"text-align:center\"><b>Opens first</b><i> styled</i></p>"))
@@ -127,7 +127,7 @@ using Core, Gui, Gui.Testing, Viewers
 // A PowerPoint deck from the Apache POI corpus keeps the slide sequence and text.
 #test
 {
-    let presentation = expect Pptx.Presentation.load(scopeTestDataPath("viewer.poi-sample.pptx"))
+    let presentation = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/poi-sample.pptx"))
     Swag.require(presentation.slides.count == 2)
     Swag.require(Utf8.contains(presentation.slides[0].readingHtml(), "Title of the first slide"))
     Swag.require(Utf8.contains(presentation.slides[1].readingHtml(), "This is the second slide"))
@@ -137,7 +137,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var loadError: Swag.Error
-    discard catch Pptx.Presentation.load(scopeTestDataPath("viewer.damaged.pptx")) into loadError
+    discard catch Pptx.Presentation.load(scopeTestFixturePath("pptx/damaged.pptx")) into loadError
     Swag.require(loadError.value() is Errors.InvalidFormatError)
 }
 
@@ -180,7 +180,7 @@ using Core, Gui, Gui.Testing, Viewers
             var other: maybe *Pptx.Panel
             if grid
             {
-                workspace.openScene([file, scopeTestDataPath("viewer.geometry.pptx")], .Grid2)
+                workspace.openScene([file, scopeTestFixturePath("pptx/geometry.pptx")], .Grid2)
                 openViews(ref host, workspace)
                 let scene = unwrap workspace.scene()
                 window = unwrap scene.views[0].document

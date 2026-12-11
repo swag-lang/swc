@@ -4,7 +4,7 @@ using Core, Pixel, Pdf
 
 private func loadPdfFixture(name: string, pageCount: u64)->Document
 {
-    let result = expect Document.load(guiTestDataPath(name))
+    let result = expect Document.load(guiTestFixturePath(name))
     Swag.require(result.pages.count == pageCount)
     for page in result.pages
     {
@@ -696,7 +696,7 @@ private func buildIncrementalPdf(word, updated: string, looseXrefRow: bool)->Arr
 // fall through to the other rather than cost the document.
 #test
 {
-    var bytes = expect File.readAllBytes(guiTestDataPath("llvm-polly-passes-only.pdf").toString())
+    var bytes = expect File.readAllBytes(guiTestFixturePath("llvm-polly-passes-only.pdf").toString())
 
     // Blunt the pointer the file ends with, leaving every object where it was.
     var found = false

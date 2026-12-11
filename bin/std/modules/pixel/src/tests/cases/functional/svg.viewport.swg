@@ -183,7 +183,7 @@ private func differingPixels(a, b: *const Image, rect: Math.Rectangle)->u64
 #test
 {
     // Viewport clipping uses the checked-in face, independent of installed system fonts.
-    let fontPath = getTestDataPath("segoeui.ttf")
+    let fontPath = getTestFixturePath("segoe-ui.ttf")
     var options: Svg.ParseOptions
     options.fontFileName      = fontPath.toString()
     options.serifFontFileName = ""
@@ -303,7 +303,7 @@ private func differingPixels(a, b: *const Image, rect: Math.Rectangle)->u64
 #test
 {
     // Viewport clipping uses the checked-in face, independent of installed system fonts.
-    let fontPath = getTestDataPath("segoeui.ttf")
+    let fontPath = getTestFixturePath("segoe-ui.ttf")
     var options: Svg.ParseOptions
     options.fontFileName      = fontPath.toString()
     options.serifFontFileName = ""
@@ -324,7 +324,7 @@ private func differingPixels(a, b: *const Image, rect: Math.Rectangle)->u64
 // A text block measured outside the first viewport appears when a later viewport reaches it.
 #test
 {
-    let fontPath = getTestDataPath("segoeui.ttf")
+    let fontPath = getTestFixturePath("segoe-ui.ttf")
     let options  = Svg.ParseOptions{fontFileName: fontPath.toString()}
     var source   = String.from("<svg viewBox='0 0 120 12000' fill='white' font-size='16'>")
     for i in 520

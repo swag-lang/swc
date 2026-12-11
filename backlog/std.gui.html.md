@@ -106,8 +106,14 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   containing block, and its visible region, pointer hit, selection and wheel target agree.
 - Related: std.gui.html.013, std.gui.html.023
 
-### std.gui.html.007 — Right-to-left text is drawn left-to-right
+### std.gui.html.007 — Respect bidirectional order and alignment in HTML
 
+- Evidence: the Arabic Debian Administrator’s Handbook declares `dir="rtl"` around its
+  APT chapter. From left to right, Chromium displays `apt`, `apt-get`, `aptitude` in the
+  title. Scope displays `aptitude`, `apt-get`, `apt`, matching a Chromium diagnostic that
+  sets only the heading to `direction: ltr`. This comparison isolates ordering using the
+  Latin runs. Scope also shows placeholders for Arabic glyphs on the same page.
+  [Debian Administrator’s Handbook 11, `ar-MA/sect.apt-get.html`](https://deb.debian.org/debian/pool/main/d/debian-handbook/debian-handbook_11.20220922_all.deb)
 - Evidence: `dir` and `direction` map logical margin and padding in horizontal flow. The
   text layout still draws Arabic and Hebrew in logical order and treats `text-align: start`
   as left. `dir="auto"` and `unicode-bidi` are unhandled, and the toolkit's text stack lacks
@@ -115,9 +121,10 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Next: carry paragraph direction into bidirectional run ordering and start/end alignment while
   identifying the residual shaping limit.
 - Done when: the paragraph direction follows `dir`/`direction`, RTL runs within a line are
-  reordered per the bidirectional algorithm's paragraph-and-run level, `start`/`end` alignment
-  follows direction, and the residual shaping limit is recorded against the text stack rather
-  than silently absorbed here.
+  reordered per the bidirectional algorithm's paragraph-and-run level, and `start`/`end`
+  alignment follows direction. The original APT title serves as the mixed-run ordering check,
+  with font fallback and shaping covered by their own tests.
+- Related: platform.portability.058, std.truetype.012
 
 ### std.gui.html.009 — Extend inline SVG sizing and document integration
 

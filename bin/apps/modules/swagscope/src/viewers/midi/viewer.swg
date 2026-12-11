@@ -53,7 +53,7 @@ func viewerPlugin()->Viewer.Plugin
         .options      = ref addViewerOptions
         .probe        = ref pluginProbe
         .thumbnail    = ref loadThumbnail
-        .smokeFixture = "viewer.mid"
+        .smokeFixture = "mid/sample.mid"
         .addSelectors(".mid;.midi")
     }
 

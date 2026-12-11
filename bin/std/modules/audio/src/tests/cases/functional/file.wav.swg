@@ -17,7 +17,7 @@ using Swag, Core
 // A data chunk cannot extend beyond the declared RIFF container or the physical file.
 #test
 {
-    let source    = expect File.readAllBytes(audioGetTestDataPath("pcm16_stereo.wav"))
+    let source    = expect File.readAllBytes(audioGetTestFixturePath("pcm16-stereo.wav"))
     let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
                                  Format.toString("audio-wav-bounds-%.wav", Guid128.random()))
     defer discard catch File.delete(temporary)
@@ -39,7 +39,7 @@ using Swag, Core
 // Multiple data chunks are rejected instead of returning only the first segment.
 #test
 {
-    var bytes = expect File.readAllBytes(audioGetTestDataPath("pcm16_stereo.wav"))
+    var bytes = expect File.readAllBytes(audioGetTestFixturePath("pcm16-stereo.wav"))
     bytes.add(cast([..] const u8, "data"))
     bytes.add([8_u8, 0, 0, 0, 0x01, 0, 0x02, 0, 0x03, 0, 0x04, 0])
 
@@ -60,7 +60,7 @@ using Swag, Core
 // PCM audio data must contain a whole number of sample frames across all channels.
 #test
 {
-    let source    = expect File.readAllBytes(audioGetTestDataPath("pcm16_stereo.wav"))
+    let source    = expect File.readAllBytes(audioGetTestFixturePath("pcm16-stereo.wav"))
     let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
                                  Format.toString("audio-wav-frame-alignment-%.wav", Guid128.random()))
     defer discard catch File.delete(temporary)
@@ -88,8 +88,8 @@ using Swag, Core
 
     for index in 2
     {
-        let path = index == 0 ? audioGetTestDataPath("pcm16_stereo.wav") :
-                   audioGetTestDataPath("float32_extensible_mono.wav")
+        let path = index == 0 ? audioGetTestFixturePath("pcm16-stereo.wav") :
+                   audioGetTestFixturePath("float32-extensible-mono.wav")
         let source = expect File.readAllBytes(path)
         for fieldOffset in [28_u64, 32]
         {
@@ -116,7 +116,7 @@ using Swag, Core
 
 #test
 {
-    let path = audioGetTestDataPath("pcm16_stereo.wav")
+    let path = audioGetTestFixturePath("pcm16-stereo.wav")
 
     let bytes = expect File.readAllBytes(path)
     Swag.require(bytes.count == 52)
@@ -152,7 +152,7 @@ using Swag, Core
 
 #test
 {
-    let path = audioGetTestDataPath("pcm16_stereo.wav")
+    let path = audioGetTestFixturePath("pcm16-stereo.wav")
 
     let file = expect SoundFile.load(path, preloadData: false)
     Swag.require(file.encoding == .Pcm16)
@@ -184,7 +184,7 @@ using Swag, Core
 
 #test
 {
-    let path = audioGetTestDataPath("pcm8_mono_odd.wav")
+    let path = audioGetTestFixturePath("pcm8-mono-odd.wav")
 
     let file = expect SoundFile.load(path)
     Swag.require(file.encoding == .Pcm8)
@@ -200,7 +200,7 @@ using Swag, Core
 
 #test
 {
-    let path = audioGetTestDataPath("pcm24_extensible_stereo.wav")
+    let path = audioGetTestFixturePath("pcm24-extensible-stereo.wav")
 
     let file = expect SoundFile.load(path)
     Swag.require(file.encoding == .Pcm24)
@@ -219,7 +219,7 @@ using Swag, Core
 // WAVEFORMATEXTENSIBLE cannot claim more significant sample bits than its container holds.
 #test
 {
-    let source    = expect File.readAllBytes(audioGetTestDataPath("pcm24_extensible_stereo.wav"))
+    let source    = expect File.readAllBytes(audioGetTestFixturePath("pcm24-extensible-stereo.wav"))
     let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
                                  Format.toString("audio-wav-valid-bits-%.wav", Guid128.random()))
     defer discard catch File.delete(temporary)
@@ -237,7 +237,7 @@ using Swag, Core
 
 #test
 {
-    let path = audioGetTestDataPath("float32_extensible_mono.wav")
+    let path = audioGetTestFixturePath("float32-extensible-mono.wav")
 
     let file = expect SoundFile.load(path)
     Swag.require(file.encoding == .Float32)
@@ -254,7 +254,7 @@ using Swag, Core
 
 #test
 {
-    let path = audioGetTestDataPath("pcm16_with_unknown_chunk.wav")
+    let path = audioGetTestFixturePath("pcm16-with-unknown-chunk.wav")
 
     let file = expect SoundFile.load(path)
     Swag.require(file.encoding == .Pcm16)
@@ -270,7 +270,7 @@ using Swag, Core
 // Unknown RIFF chunks with an odd payload include one padding byte before the next chunk header.
 #test
 {
-    let source = expect File.readAllBytes(audioGetTestDataPath("pcm16_stereo.wav"))
+    let source = expect File.readAllBytes(audioGetTestFixturePath("pcm16-stereo.wav"))
     var bytes  = Array!{u8}{}
     bytes.add(source.toSlice()[0 until 36])     // RIFF and fmt chunks.
     bytes.add(cast([..] const u8, "JUNK"))
@@ -328,17 +328,17 @@ using Swag, Core
 #test
 {
     var err10Outcome: Swag.Error
-    discard catch SoundFile.load(audioGetTestDataPath("malformed_adpcm.wav")) into err10Outcome
+    discard catch SoundFile.load(audioGetTestFixturePath("malformed-adpcm.wav")) into err10Outcome
     let err10 = err10Outcome.value()
     Swag.require((err10 is Errors.InvalidFormatError))
 
     var err11Outcome: Swag.Error
-    discard catch SoundFile.load(audioGetTestDataPath("not_wave.wav")) into err11Outcome
+    discard catch SoundFile.load(audioGetTestFixturePath("not-wave.wav")) into err11Outcome
     let err11 = err11Outcome.value()
     Swag.require((err11 is Errors.InvalidFormatError))
 
     var err12Outcome: Swag.Error
-    discard catch SoundFile.load(audioGetTestDataPath("truncated_fmt.wav")) into err12Outcome
+    discard catch SoundFile.load(audioGetTestFixturePath("truncated-fmt.wav")) into err12Outcome
     let err12 = err12Outcome.value()
     Swag.require((err12 is Errors.InvalidFormatError))
 }
@@ -346,7 +346,7 @@ using Swag, Core
 // A streamed PCM24 decode rejects a partial frame when its file shrinks after loading.
 #test
 {
-    let source = expect File.readAllBytes(audioGetTestDataPath("pcm24_extensible_stereo.wav"))
+    let source = expect File.readAllBytes(audioGetTestFixturePath("pcm24-extensible-stereo.wav"))
     let path   = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pcm24-truncated-%.wav", Guid128.random()))
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, source.toSlice())

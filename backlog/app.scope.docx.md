@@ -126,3 +126,17 @@ lives in `app.scope.viewers.003`.
 - Done when: all three Arabic examples are readable right-to-left within the Russian paragraph,
   with diacritics, punctuation and logical text order preserved.
 - Related: std.gui.html.007, std.truetype.012
+
+### app.scope.docx.010 — Honor explicit left tab stops in Word body paragraphs
+
+- Evidence: page 1 of the published TGM-HET supervision protocol uses `w:tabs` and inline
+  `w:tab` runs to align five form values at the same 3,119-twip left stop. Writer places all
+  five values 208 px from their labels at 96 DPI. Scope uses a fixed em space for ordinary
+  body tabs, placing the values 47–98 px from their labels depending on label width and tab count.
+  [Diploma supervision protocol](https://github.com/TGM-HET/diploma_thesis-word-template/blob/d7eb75e92780dff591268faaae0a86dd086d3fa9/templates/05_Betreuungsprotokoll.docx).
+- Next: resolve explicit left stops from paragraph geometry and advance each inline tab to the
+  next applicable stop using the current text position. Preserve the handling of right-dot leaders.
+- Done when: the values for `Jahrgang`, `Betreuer/in`, `Ort`, `Datum` and `Zeit` share the saved
+  left alignment, including the lines that advance through two stops. The document text keeps
+  its logical reading and selection order.
+- Related: app.scope.docx.001

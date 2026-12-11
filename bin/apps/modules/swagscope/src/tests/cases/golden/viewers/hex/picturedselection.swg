@@ -9,7 +9,7 @@ using Core, Pixel, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = picturedWindowAs(ref host, picturedFixture("title.png"), "hex", false)
+    let window = picturedWindowAs(ref host, picturedFixture("png/title.png"), "hex", false)
     let view   = assume cast(*Viewers.Hex.Panel, window.currentView)
 
     var labels: Array!{String}

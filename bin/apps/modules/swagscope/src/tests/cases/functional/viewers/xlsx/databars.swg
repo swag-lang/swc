@@ -5,7 +5,7 @@ using Core, Viewers
 
 #test
 {
-    let workbook = expect Xlsx.Workbook.load(scopeTestDataPath("viewer.monthly-budget.xlsx"))
+    let workbook = expect Xlsx.Workbook.load(scopeTestFixturePath("xlsx/monthly-budget.xlsx"))
     let sheet    = ref workbook.sheets[0]
     let cell     = unwrap sheet.cellAt({3, 4})
     let bar      = unwrap sheet.dataBarAt({3, 4})

@@ -21,7 +21,7 @@ using Core, Ogl
     for mode in ["meet", "slice", "none"]
     {
         let fileName = Format.toString("svg.root.aspect.%.svg", mode)
-        let source   = expect File.readAllText(getTestDataPath(fileName.toString()))
+        let source   = expect File.readAllText(getTestFixturePath(fileName.toString()))
         let drawing  = expect Svg.Drawing.parse(source.toString())
         let gpu      = drawing.rasterize(renderer, 96, 48, 2)
         let cpu      = drawing.rasterize(96, 48, 2)

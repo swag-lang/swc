@@ -9,7 +9,7 @@ using Core, Gui, Pixel, Viewers
 {
     var journey: ScopeJourney
     journey.setup()
-    let first  = journey.copyData("viewer.srt", "A-dialogue.srt")
+    let first  = journey.copyData("srt/sample.srt", "A-dialogue.srt")
     let second = Path.combine(journey.root, "B-dialogue.vtt")
     expect File.writeAllText(second, "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nAgain in another file.\n")
     let window = journey.window

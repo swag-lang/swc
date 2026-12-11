@@ -52,8 +52,8 @@ var g_Formulas:          [FormulaCount] MathExpression
 
 func initContent() fail
 {
-    let regular = try TypeFace.create("Inter Regular", #include("../../../assets/inter-regular.ttf"))
-    let bold    = try TypeFace.create("Inter Bold", #include("../../../assets/inter-bold.ttf"))
+    let regular = try TypeFace.create("Inter Regular", #include("../../../../std/modules/gui/src/theme/inter-regular.ttf"))
+    let bold    = try TypeFace.create("Inter Bold", #include("../../../../std/modules/gui/src/theme/inter-bold.ttf"))
     g_TitleFont    = g_Renderer.fonts.createFont(bold, 32, .Auto)
     g_SubtitleFont = g_Renderer.fonts.createFont(regular, 15, .Auto)
     g_LabelFont    = g_Renderer.fonts.createFont(bold, 15, .Auto)

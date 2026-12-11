@@ -67,7 +67,7 @@ impl ISceneImporter for TwinImporter
     Swag.require(formats[1].name == "Triangle test format")
 
     // The registry selects the custom importer by signature, whatever the extension.
-    let scene = expect Scene.load(testDataPath("triangle.tri"))
+    let scene = expect Scene.load(testFixturePath("triangle.tri"))
     Swag.require(scene.triangleCount() == 1)
     let renamed = expect Scene.decode("TRI!", "triangle.gltf")
     Swag.require(renamed.meshes.count == 1)
@@ -82,7 +82,7 @@ impl ISceneImporter for TwinImporter
     Swag.require(Utf8.startsWith(decodeNamedFailure("no signature", "model.gltf"), "glTF JSON is malformed: "))
 
     // A signature wins over the extension of another importer.
-    let glb  = expect File.readAllBytes(testDataPath("cube.glb"))
+    let glb  = expect File.readAllBytes(testFixturePath("cube.glb"))
     let cube = expect Scene.decode(glb.toSlice(), "cube.tri")
     Swag.require(cube.triangleCount() == 12)
 
@@ -133,6 +133,6 @@ func decodeNamedFailure(content: string, fileName: string)->String
 #test
 {
     var error: Swag.Error
-    discard catch Scene.load(testDataPath("cube.gltf"), {maxInputBytes: 64}) into error
+    discard catch Scene.load(testFixturePath("cube.gltf"), {maxInputBytes: 64}) into error
     Swag.require(error.value() is Errors.OverflowError)
 }

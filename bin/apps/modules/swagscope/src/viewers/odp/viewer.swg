@@ -14,7 +14,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Odp)
         .create       = func(host) { Pptx.createPresentationViewer(host, ref load) }
-        .smokeFixture = "viewer.odp"
+        .smokeFixture = "odp/sample.odp"
         .thumbnail    = ref loadThumbnail
         .addSelectors(".odp")
     }

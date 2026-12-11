@@ -12,7 +12,7 @@ using Core, Gui, Pixel, Audio, Viewers
 
     var journey: ScopeJourney
     journey.setup()
-    let file   = journey.copyData("pacman_beginning.wav", "short-recording.wav")
+    let file   = journey.copyData("wav/pacman-beginning.wav", "short-recording.wav")
     let window = journey.window
 
     window.openFile(file)

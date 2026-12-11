@@ -3,7 +3,7 @@
 
 using Core, Gui, Pixel
 
-func fixture(name: string)->String => scopeTestDataPath(name, #curlocation)
+func fixture(name: string)->String => scopeTestFixturePath(name, #curlocation)
 
 internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
@@ -43,10 +43,10 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 // Filesystem and ZIP locations expose the same immediate-child model, including implicit folders.
 #test
 {
-    var listing = expect ExplorerListing.load(unwrap Path.directoryName(fixture("comprehensive.txt")))
+    var listing = expect ExplorerListing.load(unwrap Path.directoryName(fixture("txt/comprehensive.txt")))
     Swag.require(not listing.isArchive and listing.entries.count > 10)
     var found = false
-    for ref entry in listing.entries where entry.name == "comprehensive.txt"
+    for ref entry in listing.entries where entry.name == "txt/comprehensive.txt"
     {
         found = true
         Swag.require(not entry.directory and entry.size > 0 and not entry.modified.isEmpty())
@@ -54,7 +54,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 
     Swag.require(found)
 
-    var archive = expect ExplorerListing.load(fixture("viewer.archive.zip"))
+    var archive = expect ExplorerListing.load(fixture("zip/archive.zip"))
     Swag.require(archive.isArchive)
     let roots = archive.children("")
     Swag.require(roots.count == 2)
@@ -85,7 +85,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     var host: Testing.HeadlessHost
     host.setup(960, 640)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    window.queueFile(fixture("comprehensive.txt"))
+    window.queueFile(fixture("txt/comprehensive.txt"))
     completeQueuedViewerFile(ref host, window)
     Swag.require(not window.explorerActive and window.explorer == null)
     window.exploreFolder()
@@ -103,7 +103,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     completeExplorer(ref host, explorer)
     Swag.require(explorer.filter.text() == ".txt" and window.searchBox.text() == ".txt")
     var selected = Swag.U64.Max
-    for ref entry, index in explorer.entries where entry.name == "comprehensive.txt"
+    for ref entry, index in explorer.entries where entry.name == "txt/comprehensive.txt"
     {
         selected = index
     }
@@ -299,12 +299,12 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     var host: Testing.HeadlessHost
     host.setup(960, 640)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    window.openExplorer(unwrap Path.directoryName(fixture("viewer.epub")))
+    window.openExplorer(unwrap Path.directoryName(fixture("epub/sample.epub")))
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
     Swag.require(not window.viewerCaptionButton.isLocallyVisible())
 
-    const Cases: [2] string = ["viewer.epub", "viewer.cbz"]
+    const Cases: [2] string = ["epub/sample.epub", "cbz/sample.cbz"]
     for name in Cases
     {
         var selected = Swag.U64.Max
@@ -317,7 +317,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
         explorer.activate(selected)
         completeQueuedViewerFile(ref host, window)
         Swag.require(not window.isExploring() and not explorer.isLocallyVisible(), name)
-        Swag.require(window.choices[window.activeChoiceIndex].key == (name == "viewer.epub" ? "epub" : "comic"))
+        Swag.require(window.choices[window.activeChoiceIndex].key == (name == "epub/sample.epub" ? "epub" : "comic"))
         Swag.require(window.currentView == window.instances[window.activeChoiceIndex].view, name)
         window.closeFile()
         host.pump()
@@ -332,14 +332,14 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     var host: Testing.HeadlessHost
     host.setup(960, 640)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    window.openExplorer(unwrap Path.directoryName(fixture("comprehensive.txt")))
+    window.openExplorer(unwrap Path.directoryName(fixture("txt/comprehensive.txt")))
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
     window.toggleInformation()
     Swag.require(window.infoSheet.isLocallyVisible())
 
     var exploredInformation: String
-    for ref entry, index in explorer.entries where entry.name == "comprehensive.txt"
+    for ref entry, index in explorer.entries where entry.name == "txt/comprehensive.txt"
     {
         explorer.selected = index
         window.infoSheet.clear()
@@ -353,7 +353,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.infoSheet.isLocallyVisible())
-    Swag.require(Utf8.contains(window.infoSheet.text(), "comprehensive.txt"))
+    Swag.require(Utf8.contains(window.infoSheet.text(), "txt/comprehensive.txt"))
     Swag.require(explorer.describesFile(window.currentFile))
     completeInformation(ref host, window)
     Swag.require(window.infoSheet.text() == exploredInformation)
@@ -361,14 +361,14 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     host.pump()
     Swag.require(window.isExploring())
     Swag.require(window.infoSheet.isLocallyVisible())
-    Swag.require(Utf8.contains(window.infoSheet.text(), "comprehensive.txt"))
+    Swag.require(Utf8.contains(window.infoSheet.text(), "txt/comprehensive.txt"))
 
-    window.openExplorer(fixture("viewer.archive.zip"))
+    window.openExplorer(fixture("zip/archive.zip"))
     Swag.require(window.infoSheet.isLocallyVisible())
     completeExplorer(ref host, explorer)
     Swag.require(window.isExploring())
     Swag.require(window.infoSheet.isLocallyVisible())
-    Swag.require(Utf8.contains(window.infoSheet.text(), "viewer.archive.zip"))
+    Swag.require(Utf8.contains(window.infoSheet.text(), "zip/archive.zip"))
     window.closeFile()
     Swag.require(window.home.isLocallyVisible() and not window.infoSheet.isLocallyVisible())
 }
@@ -379,17 +379,17 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     var host: Testing.HeadlessHost
     host.setup(960, 640)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    const Cases: [2] string = ["viewer.epub", "viewer.cbz"]
+    const Cases: [2] string = ["epub/sample.epub", "cbz/sample.cbz"]
     for name in Cases
     {
-        if name == "viewer.cbz"
+        if name == "cbz/sample.cbz"
         {
             host.theme.setLight()
             host.notify(.ThemeChanged)
         }
 
         let file   = fixture(name)
-        let native = name == "viewer.epub" ? "epub" : "comic"
+        let native = name == "epub/sample.epub" ? "epub" : "comic"
         window.openFile(file)
         completeQueuedViewerFile(ref host, window)
         Swag.require(window.choices[window.activeChoiceIndex].key == native)
@@ -442,7 +442,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
         host.pump()
     }
 
-    window.openExplorer(fixture("viewer.archive.zip"))
+    window.openExplorer(fixture("zip/archive.zip"))
     completeExplorer(ref host, unwrap window.explorer)
     Swag.require(window.viewerCaptionButton.isLocallyVisible() and not window.viewerCaptionButton.isChecked)
 }
@@ -453,12 +453,12 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     var host: Testing.HeadlessHost
     host.setup(960, 640)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    window.openExplorer(unwrap Path.directoryName(fixture("comprehensive.txt")))
+    window.openExplorer(unwrap Path.directoryName(fixture("txt/comprehensive.txt")))
     let explorer = unwrap window.explorer
     explorer.setMode(.Names)
-    explorer.navigate(fixture("viewer.archive.zip"))
+    explorer.navigate(fixture("zip/archive.zip"))
     completeExplorer(ref host, explorer)
-    Swag.require(explorer.listing.isArchive and explorer.listing.path == (expect Path.absolute(fixture("viewer.archive.zip"))))
+    Swag.require(explorer.listing.isArchive and explorer.listing.path == (expect Path.absolute(fixture("zip/archive.zip"))))
     explorer.goBack()
     completeExplorer(ref host, explorer)
     Swag.require(not explorer.listing.isArchive)
@@ -482,13 +482,13 @@ internal func archivePage(host: *Testing.HeadlessHost, light: bool)->*ViewerWind
     host.notify(.ThemeChanged)
 
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    window.openExplorer(fixture("viewer.archive.zip"))
+    window.openExplorer(fixture("zip/archive.zip"))
     let explorer = unwrap window.explorer
     explorer.setMode(.Details)
     completeExplorer(host, explorer)
     explorer.address.breadcrumb.clear()
     explorer.address.breadcrumb.addItem("Home")
-    explorer.address.breadcrumb.addItem("viewer.archive.zip")
+    explorer.address.breadcrumb.addItem("zip/archive.zip")
     explorer.address.refreshPath()
     window.applyLayout()
     return window
@@ -566,7 +566,7 @@ func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explorer)
     var host: Testing.HeadlessHost
     host.setup(960, 640)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    window.openExplorer(fixture("viewer.archive.zip"))
+    window.openExplorer(fixture("zip/archive.zip"))
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
 
@@ -605,10 +605,10 @@ func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explorer)
     var host: Testing.HeadlessHost
     host.setup(960, 640)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    window.openExplorer(fixture("viewer.archive.zip"))
+    window.openExplorer(fixture("zip/archive.zip"))
     let explorer = unwrap window.explorer
     explorer.setMode(.Names)
-    explorer.navigate(fixture("viewer.archive.zip"), "docs/")
+    explorer.navigate(fixture("zip/archive.zip"), "docs/")
     completeExplorer(ref host, explorer)
     explorer.selected = 0
     explorer.activate(0)
@@ -669,13 +669,13 @@ func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explorer)
 
         host.notify(.ThemeChanged)
         let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-        window.openExplorer(fixture("viewer.archive.zip"))
+        window.openExplorer(fixture("zip/archive.zip"))
         let explorer = unwrap window.explorer
         explorer.setMode(.Names)
         completeExplorer(ref host, explorer)
         explorer.entries.clear()
         explorer.entries.add({name: "Documents", directory: true, attempted: true})
-        for name in ["qrcode.png", "title.png", "sample.cpp", "A document with a long descriptive filename.pdf"]
+        for name in ["png/qrcode.png", "png/title.png", "cpp/sample.cpp", "A document with a long descriptive filename.pdf"]
         {
             with var entry: ExplorerEntry
             {
@@ -757,14 +757,14 @@ func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explorer)
     var host: Testing.HeadlessHost
     host.setup(960, 640)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    window.openExplorer(fixture("viewer.archive.zip"))
+    window.openExplorer(fixture("zip/archive.zip"))
     let explorer = unwrap window.explorer
     explorer.setMode(.Names)
     completeExplorer(ref host, explorer)
-    window.queueFile(fixture("comprehensive.txt"))
+    window.queueFile(fixture("txt/comprehensive.txt"))
     completeQueuedViewerFile(ref host, window)
     window.exploreFolder()
     completeExplorer(ref host, explorer)
     Swag.require(window.isExploring() and not explorer.listing.isArchive)
-    Swag.require(explorer.listing.path == (expect Path.absolute(unwrap Path.directoryName(fixture("comprehensive.txt")))))
+    Swag.require(explorer.listing.path == (expect Path.absolute(unwrap Path.directoryName(fixture("txt/comprehensive.txt")))))
 }

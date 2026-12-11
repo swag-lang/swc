@@ -50,7 +50,7 @@ using Core, Gui, Pixel
 
     Swag.require(errorPresented, "the broken image never reached the native error surface")
 
-    var document = scopeTestDataPath("markdown.images.md", #curlocation)
+    var document = scopeTestFixturePath("md/markdown-images.md", #curlocation)
     Path.normalize(ref document)
     window.openFile(document, remember: false)
     let documentReady = func|window, ref document|()->bool

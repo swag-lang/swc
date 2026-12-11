@@ -19,7 +19,7 @@ func assertJpgPixelNear(img: Image, b, g, r: u8, tolerance: u8)
 
 func assertLoadedJpg(fileName: string, width, height: s32, b, g, r: u8)
 {
-    let img = expect Image.load(getTestDataPath(fileName))
+    let img = expect Image.load(getTestFixturePath(fileName))
     Swag.require(img.isValid())
     Swag.require(img.width == width)
     Swag.require(img.height == height)
@@ -36,7 +36,7 @@ func assertLoadedJpg(fileName: string, width, height: s32, b, g, r: u8)
     for name in ["gray.jpg", "h1v1.jpg", "h2v1.jpg", "h2v2.jpg", "restart-sequential.jpg", "restart-progressive.jpg",
                  "sampling-thirds.jpg", "progh1v1.jpg", "cmyk.jpg", "ycck-odd-grid.jpg"]
     {
-        let input    = expect File.readAllBytes(getTestDataPath(name))
+        let input    = expect File.readAllBytes(getTestFixturePath(name))
         let expected = (expect Image.decode(name, input.toSlice())).convertedTo(.RGB8)
         var actual: Image
         expect Jpg.decodeRgbInto(ref actual, input.toSlice(), expected.width, expected.height)
@@ -175,7 +175,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // The decoder registry accepts JPEG aliases, including stereoscopic JPEG containers.
 #test
 {
-    let bytes     = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
+    let bytes     = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
     let reference = expect Image.decode("photo.jpg", bytes.toSlice())
     for name in ["photo.jpeg", "photo.JPE", "photo.jfif", "photo.jif", "photo.jfi", "photo.JPS", "photo.PJP", "photo.pjpeg"]
     {
@@ -228,7 +228,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // Cb has the widest sampling grid and Cr the tallest. Both axes use ratios of three.
 #test
 {
-    let image = expect Image.load(getTestDataPath("sampling-thirds.jpg"))
+    let image = expect Image.load(getTestFixturePath("sampling-thirds.jpg"))
     Swag.require(image.width == 43 and image.height == 35 and image.pixelFormat == .BGR8)
     Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 14265801161445841991_u64)
 }
@@ -237,7 +237,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // and sampling factors 1x1, 3x1, and 1x3. The odd dimensions leave padded MCU blocks.
 #test
 {
-    let image = expect Image.load(getTestDataPath("sampling-thirds-progressive.jpg"))
+    let image = expect Image.load(getTestFixturePath("sampling-thirds-progressive.jpg"))
     Swag.require(image.width == 43 and image.height == 35 and image.pixelFormat == .BGR8)
     Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 16640517855835253306_u64)
 }
@@ -246,7 +246,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // The short scan reaches the end of the input window during marker lookahead.
 #test
 {
-    let image = expect Image.load(getTestDataPath("pillow-gray-1x1.jpg"))
+    let image = expect Image.load(getTestFixturePath("pillow-gray-1x1.jpg"))
     Swag.require(image.width == 1 and image.height == 1 and image.pixelFormat == .BGR8)
     assertJpgPixelNear(image, 128, 128, 128, 0)
 }
@@ -255,7 +255,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 #test
 {
     assertLoadedJpg("gray.jpg", 660, 441, 202_u8, 202_u8, 202_u8)
-    let gray = expect Image.load(getTestDataPath("gray.jpg"))
+    let gray = expect Image.load(getTestFixturePath("gray.jpg"))
     for pixel in cast(u64, gray.width) * cast(u64, gray.height)
     {
         let offset = pixel * 3
@@ -264,7 +264,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     }
 
     assertLoadedJpg("progh1v1.jpg", 660, 441, 202_u8, 206_u8, 195_u8)
-    assertLoadedJpg("testA.jpg", 1200, 704, 30_u8, 30_u8, 30_u8)
+    assertLoadedJpg("test-a.jpg", 1200, 704, 30_u8, 30_u8, 30_u8)
 }
 
 // Progressive scans may replace a Huffman table used by an earlier scan.
@@ -272,7 +272,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // encoded by ImageMagick at quality 87 with progressive scans and stripped metadata.
 #test
 {
-    let image = expect Image.load(getTestDataPath("progressive-huffman-redefine.jpg"))
+    let image = expect Image.load(getTestFixturePath("progressive-huffman-redefine.jpg"))
     Swag.require(image.width == 13 and image.height == 11 and image.pixelFormat == .BGR8)
     Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 15585297770857937225_u64)
 }
@@ -283,8 +283,8 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     let options = DecodeOptions{keepJpegGrayscale: true}
     for name in ["gray.jpg", "pillow-gray-1x1.jpg", "progressive-huffman-redefine.jpg"]
     {
-        let expected = expect Image.load(getTestDataPath(name))
-        let actual   = expect Image.load(getTestDataPath(name), options)
+        let expected = expect Image.load(getTestFixturePath(name))
+        let actual   = expect Image.load(getTestFixturePath(name), options)
         Swag.require(actual.isValid() and actual.pixelFormat == .Gray8)
         Swag.require(actual.width == expected.width and actual.height == expected.height)
         for index in actual.byteCount
@@ -293,7 +293,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
         }
     }
 
-    let rgb = expect Image.load(getTestDataPath("h1v1.jpg"), options)
+    let rgb = expect Image.load(getTestFixturePath("h1v1.jpg"), options)
     Swag.require(rgb.isValid() and rgb.pixelFormat == .BGR8)
 }
 
@@ -304,7 +304,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // three bands are what proves the complement and the ink-to-screen conversion agree.
 #test
 {
-    let img = expect Image.load(getTestDataPath("cmyk.jpg"))
+    let img = expect Image.load(getTestFixturePath("cmyk.jpg"))
     Swag.require(img.width == 48 and img.height == 32)
     Swag.require(img.pixelFormat == .BGR8)
 
@@ -328,7 +328,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // The four direct ink tables map the unsubsampled Adobe bands before mixing black.
 #test
 {
-    let bytes = expect File.readAllBytes(getTestDataPath("cmyk.jpg"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("cmyk.jpg"))
     let image = expect Jpg.decodeCmyk(bytes.toSlice(), [{0.25, 1}, {0.75, 0}, {0.25, 0.75}, {0.95, 0.05}])
     Swag.require(image.pixelColor(8, 16) == Color.fromRgb(0, 61, 181))
     Swag.require(image.pixelColor(24, 16) == Color.fromRgb(181, 242, 181))
@@ -338,7 +338,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // A single padded MCU has 2×2 cyan and black sampling, with constant ink values 20, 80, 140 and 50.
 #test
 {
-    let bytes    = expect File.readAllBytes(getTestDataPath("cmyk-subsampled-11x13.jpg"))
+    let bytes    = expect File.readAllBytes(getTestFixturePath("cmyk-subsampled-11x13.jpg"))
     let standard = expect Image.decode(".jpg", bytes.toSlice())
     Swag.require(standard.isValid() and standard.width == 11 and standard.height == 13)
 
@@ -382,8 +382,8 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // Channel c of pixel (x, y) is (23*x + 17*y + c*(7*x + 3*y + 43)) % 256.
 #test
 {
-    let bytes = expect File.readAllBytes(getTestDataPath("ycck-odd-grid.jpg"))
-    let image = expect Image.load(getTestDataPath("ycck-odd-grid.jpg"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("ycck-odd-grid.jpg"))
+    let image = expect Image.load(getTestFixturePath("ycck-odd-grid.jpg"))
     Swag.require(image.width == 13 and image.height == 11 and image.pixelFormat == .BGR8)
     Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 12978266227832538400_u64)
 
@@ -412,7 +412,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // Decode from preloaded bytes and verify .jpeg extension routing.
 #test
 {
-    let bytes = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
     let img   = expect Image.decode("fixture.jpeg", bytes.toSlice(), {})
     Swag.require(img.width == 660)
     Swag.require(img.height == 441)
@@ -442,7 +442,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // An odd height can end on the first row of a directly written 4:2:0 pair.
 #test
 {
-    var bytes = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    var bytes = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
     let full  = expect Image.decode("full.jpg", bytes.toSlice())
     Swag.require(full.width == 1024 and full.height == 768)
 
@@ -461,7 +461,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // Metadata-only decode must populate dimensions without allocating pixels.
 #test
 {
-    let bytes = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
     var opts: DecodeOptions
     opts.decodePixels = false
 
@@ -575,7 +575,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     let err8 = err8Outcome.value()
     Swag.require(err8 != null)
 
-    let bytes = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
     var err10Outcome: Swag.Error
     catch { img = try Image.decode("truncated.jpg", Swag.makeSlice(bytes.buffer, 32), {}) } into err10Outcome
     let err10 = err10Outcome.value()
@@ -585,7 +585,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // Indexing a progressive JPEG reads its headers. Reading the frame checks the scans and EOI.
 #test
 {
-    let bytes = expect File.readAllBytes(getTestDataPath("progh1v1.jpg"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("progh1v1.jpg"))
     let end   = bytes.count - 2
     Swag.require(bytes[end] == 0xFF and bytes[end + 1] == 0xD9)
     var reader = expect ImageReader.decode("progressive.jpg", bytes.toSlice()[until end])
@@ -603,7 +603,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     const ExpectedPixels = 17371034535124610586_u64
     for name in ["restart-sequential.jpg", "restart-progressive.jpg"]
     {
-        let bytes = expect File.readAllBytes(getTestDataPath(name))
+        let bytes = expect File.readAllBytes(getTestFixturePath(name))
         for marker in [0_u8, 0xD0]
         {
             var offset = U64.Max
@@ -641,7 +641,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // (47*x + 23*y + x*y) % 256. All other samples are 96.
 #test
 {
-    let image = expect Image.load(getTestDataPath("progressive-refinement-restart-run.jpg"))
+    let image = expect Image.load(getTestFixturePath("progressive-refinement-restart-run.jpg"))
     Swag.require(image.width == 129 and image.height == 49 and image.pixelFormat == .BGR8)
     Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 1293689605102947012_u64)
 }
@@ -649,7 +649,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // A DC Huffman symbol can request at most fifteen amplitude bits.
 #test
 {
-    var bytes  = expect File.readAllBytes(getTestDataPath("restart-sequential.jpg"))
+    var bytes  = expect File.readAllBytes(getTestFixturePath("restart-sequential.jpg"))
     var symbol = U64.Max
     for i in bytes.count - 21
     {
@@ -670,7 +670,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // The final MCU must be followed by an actual EOI marker, not synthetic EOF padding.
 #test
 {
-    let bytes = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
     Swag.require(bytes.count > 2)
     var image:        Image
     var errorOutcome: Swag.Error
@@ -680,7 +680,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 
 #test
 {
-    var bytes     = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
+    var bytes     = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
     var sofOffset = Swag.U64.Max
 
     // EXIF thumbnails can contain their own SOF marker before the main image.
@@ -703,7 +703,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 
 #test
 {
-    var bytes     = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
+    var bytes     = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
     var sosOffset = Swag.U64.Max
     for i in bytes.count - 7
     {
@@ -725,7 +725,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 
 #test
 {
-    var bytes     = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
+    var bytes     = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
     var sofOffset = Swag.U64.Max
     for i in bytes.count - 11
     {
@@ -759,7 +759,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 
 #test
 {
-    var bytes     = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
+    var bytes     = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
     var dhtOffset = Swag.U64.Max
 
     // EXIF thumbnails can define their own Huffman tables before the main image.
@@ -782,7 +782,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 
 #test
 {
-    var bytes     = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
+    var bytes     = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
     var sosOffset = Swag.U64.Max
 
     // EXIF thumbnails can contain their own scan markers before the main image.
@@ -805,7 +805,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 
 #test
 {
-    var bytes     = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
+    var bytes     = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
     var sosOffset = Swag.U64.Max
 
     // EXIF thumbnails can contain their own scan markers before the main image.
@@ -1064,7 +1064,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 {
     for name in ["restart-sequential.jpg", "restart-progressive.jpg"]
     {
-        let input = expect File.readAllBytes(getTestDataPath(name))
+        let input = expect File.readAllBytes(getTestFixturePath(name))
         let image = expect Image.decode(name, input.toSlice(), {keepJpegRgbSamples: true})
         Swag.require(image.width == 29 and image.height == 19)
         let top = image.pixelColor(0, 0)
@@ -1075,7 +1075,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 
     for name in ["h1v1.jpg", "gray.jpg", "cmyk.jpg"]
     {
-        let input = expect File.readAllBytes(getTestDataPath(name))
+        let input = expect File.readAllBytes(getTestFixturePath(name))
         let plain = expect Image.decode(name, input.toSlice())
         let image = expect Image.decode(name, input.toSlice(), {keepJpegRgbSamples: true})
         Swag.require(Slice.equals(plain.pixels.toSlice(), image.pixels.toSlice()))

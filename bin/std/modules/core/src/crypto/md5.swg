@@ -15,7 +15,7 @@ internal func addInputLength(count: *[2] u32, length: u64)
 
 // Computes an MD5 digest incrementally.
 //
-// MD5 is suitable for compatibility and non-adversarial checksums only. Do not
+// MD5 is suitable for compatibility and non-adversarial-regular checksums only. Do not
 // use it for passwords, signatures, or other security-sensitive verification.
 public struct Md5
 {

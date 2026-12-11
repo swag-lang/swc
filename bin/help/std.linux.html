@@ -45,7 +45,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">334</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">338</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#Linux_Cups_cups_dest_t">Cups.cups_dest_t</a></li>
@@ -136,6 +136,7 @@
 <li><a href="#Linux_pthread_mutex_t">Linux.pthread_mutex_t</a></li>
 <li><a href="#Linux_pthread_t">Linux.pthread_t</a></li>
 <li><a href="#Linux_PthreadEntry">Linux.PthreadEntry</a></li>
+<li><a href="#Linux_rlimit64">Linux.rlimit64</a></li>
 <li><a href="#Linux_sched_param">Linux.sched_param</a></li>
 <li><a href="#Linux_sd_bus_add_match_fn">Linux.sd_bus_add_match_fn</a></li>
 <li><a href="#Linux_sd_bus_call_method_fn">Linux.sd_bus_call_method_fn</a></li>
@@ -154,9 +155,12 @@
 <li><a href="#Linux_sd_bus_set_method_call_timeout_fn">Linux.sd_bus_set_method_call_timeout_fn</a></li>
 <li><a href="#Linux_sd_bus_unref_fn">Linux.sd_bus_unref_fn</a></li>
 <li><a href="#Linux_sd_pid_get_session_fn">Linux.sd_pid_get_session_fn</a></li>
+<li><a href="#Linux_seccomp_data">Linux.seccomp_data</a></li>
 <li><a href="#Linux_sigaction_t">Linux.sigaction_t</a></li>
 <li><a href="#Linux_siginfo_t">Linux.siginfo_t</a></li>
 <li><a href="#Linux_sigset_t">Linux.sigset_t</a></li>
+<li><a href="#Linux_sock_filter">Linux.sock_filter</a></li>
+<li><a href="#Linux_sock_fprog">Linux.sock_fprog</a></li>
 <li><a href="#Linux_sockaddr">Linux.sockaddr</a></li>
 <li><a href="#Linux_sockaddr_in">Linux.sockaddr_in</a></li>
 <li><a href="#Linux_sockaddr_in6">Linux.sockaddr_in6</a></li>
@@ -385,7 +389,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Constants</span><span class="toc-count">249</span></summary>
+<summary><span class="toc-label">Constants</span><span class="toc-count">295</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-constants">All Constants</a></li>
 <li><a href="#Linux_Cups_CUPS_MEDIA_FLAGS_DEFAULT">Cups.CUPS_MEDIA_FLAGS_DEFAULT</a></li>
@@ -405,6 +409,14 @@
 <li><a href="#Linux_AT_FDCWD">Linux.AT_FDCWD</a></li>
 <li><a href="#Linux_AT_REMOVEDIR">Linux.AT_REMOVEDIR</a></li>
 <li><a href="#Linux_AT_SYMLINK_NOFOLLOW">Linux.AT_SYMLINK_NOFOLLOW</a></li>
+<li><a href="#Linux_AUDIT_ARCH_X86_64">Linux.AUDIT_ARCH_X86_64</a></li>
+<li><a href="#Linux_BPF_ABS">Linux.BPF_ABS</a></li>
+<li><a href="#Linux_BPF_JEQ">Linux.BPF_JEQ</a></li>
+<li><a href="#Linux_BPF_JMP">Linux.BPF_JMP</a></li>
+<li><a href="#Linux_BPF_K">Linux.BPF_K</a></li>
+<li><a href="#Linux_BPF_LD">Linux.BPF_LD</a></li>
+<li><a href="#Linux_BPF_RET">Linux.BPF_RET</a></li>
+<li><a href="#Linux_BPF_W">Linux.BPF_W</a></li>
 <li><a href="#Linux_BTN_DPAD_DOWN">Linux.BTN_DPAD_DOWN</a></li>
 <li><a href="#Linux_BTN_DPAD_LEFT">Linux.BTN_DPAD_LEFT</a></li>
 <li><a href="#Linux_BTN_DPAD_RIGHT">Linux.BTN_DPAD_RIGHT</a></li>
@@ -500,6 +512,7 @@
 <li><a href="#Linux_IN_ACCESS">Linux.IN_ACCESS</a></li>
 <li><a href="#Linux_IN_ATTRIB">Linux.IN_ATTRIB</a></li>
 <li><a href="#Linux_IN_CLOEXEC">Linux.IN_CLOEXEC</a></li>
+<li><a href="#Linux_IN_CLOSE_WRITE">Linux.IN_CLOSE_WRITE</a></li>
 <li><a href="#Linux_IN_CREATE">Linux.IN_CREATE</a></li>
 <li><a href="#Linux_IN_DELETE">Linux.IN_DELETE</a></li>
 <li><a href="#Linux_IN_DELETE_SELF">Linux.IN_DELETE_SELF</a></li>
@@ -535,6 +548,7 @@
 <li><a href="#Linux_MS_SYNC">Linux.MS_SYNC</a></li>
 <li><a href="#Linux_MSG_NOSIGNAL">Linux.MSG_NOSIGNAL</a></li>
 <li><a href="#Linux_MSG_TRUNC">Linux.MSG_TRUNC</a></li>
+<li><a href="#Linux_O_ACCMODE">Linux.O_ACCMODE</a></li>
 <li><a href="#Linux_O_CLOEXEC">Linux.O_CLOEXEC</a></li>
 <li><a href="#Linux_O_CREAT">Linux.O_CREAT</a></li>
 <li><a href="#Linux_O_DIRECTORY">Linux.O_DIRECTORY</a></li>
@@ -557,6 +571,8 @@
 <li><a href="#Linux_POSIX_SPAWN_SETSID">Linux.POSIX_SPAWN_SETSID</a></li>
 <li><a href="#Linux_POSIX_SPAWN_SETSIGDEF">Linux.POSIX_SPAWN_SETSIGDEF</a></li>
 <li><a href="#Linux_POSIX_SPAWN_SETSIGMASK">Linux.POSIX_SPAWN_SETSIGMASK</a></li>
+<li><a href="#Linux_PR_SET_DUMPABLE">Linux.PR_SET_DUMPABLE</a></li>
+<li><a href="#Linux_PR_SET_NO_NEW_PRIVS">Linux.PR_SET_NO_NEW_PRIVS</a></li>
 <li><a href="#Linux_PRIO_PGRP">Linux.PRIO_PGRP</a></li>
 <li><a href="#Linux_PRIO_PROCESS">Linux.PRIO_PROCESS</a></li>
 <li><a href="#Linux_PRIO_USER">Linux.PRIO_USER</a></li>
@@ -564,6 +580,11 @@
 <li><a href="#Linux_PROT_NONE">Linux.PROT_NONE</a></li>
 <li><a href="#Linux_PROT_READ">Linux.PROT_READ</a></li>
 <li><a href="#Linux_PROT_WRITE">Linux.PROT_WRITE</a></li>
+<li><a href="#Linux_RLIMIT_AS">Linux.RLIMIT_AS</a></li>
+<li><a href="#Linux_RLIMIT_CORE">Linux.RLIMIT_CORE</a></li>
+<li><a href="#Linux_RLIMIT_CPU">Linux.RLIMIT_CPU</a></li>
+<li><a href="#Linux_RLIMIT_DATA">Linux.RLIMIT_DATA</a></li>
+<li><a href="#Linux_RLIMIT_FSIZE">Linux.RLIMIT_FSIZE</a></li>
 <li><a href="#Linux_RTLD_LAZY">Linux.RTLD_LAZY</a></li>
 <li><a href="#Linux_RTLD_LOCAL">Linux.RTLD_LOCAL</a></li>
 <li><a href="#Linux_RTLD_NODELETE">Linux.RTLD_NODELETE</a></li>
@@ -571,6 +592,7 @@
 <li><a href="#Linux_S_IFBLK">Linux.S_IFBLK</a></li>
 <li><a href="#Linux_S_IFCHR">Linux.S_IFCHR</a></li>
 <li><a href="#Linux_S_IFDIR">Linux.S_IFDIR</a></li>
+<li><a href="#Linux_S_IFIFO">Linux.S_IFIFO</a></li>
 <li><a href="#Linux_S_IFLNK">Linux.S_IFLNK</a></li>
 <li><a href="#Linux_S_IFMT">Linux.S_IFMT</a></li>
 <li><a href="#Linux_S_IFREG">Linux.S_IFREG</a></li>
@@ -578,6 +600,11 @@
 <li><a href="#Linux_S_IWOTH">Linux.S_IWOTH</a></li>
 <li><a href="#Linux_S_IWUSR">Linux.S_IWUSR</a></li>
 <li><a href="#Linux_SCHED_OTHER">Linux.SCHED_OTHER</a></li>
+<li><a href="#Linux_SECCOMP_FILTER_FLAG_TSYNC">Linux.SECCOMP_FILTER_FLAG_TSYNC</a></li>
+<li><a href="#Linux_SECCOMP_RET_ALLOW">Linux.SECCOMP_RET_ALLOW</a></li>
+<li><a href="#Linux_SECCOMP_RET_ERRNO">Linux.SECCOMP_RET_ERRNO</a></li>
+<li><a href="#Linux_SECCOMP_RET_KILL_PROCESS">Linux.SECCOMP_RET_KILL_PROCESS</a></li>
+<li><a href="#Linux_SECCOMP_SET_MODE_FILTER">Linux.SECCOMP_SET_MODE_FILTER</a></li>
 <li><a href="#Linux_SEEK_CUR">Linux.SEEK_CUR</a></li>
 <li><a href="#Linux_SEEK_END">Linux.SEEK_END</a></li>
 <li><a href="#Linux_SEEK_SET">Linux.SEEK_SET</a></li>
@@ -604,9 +631,32 @@
 <li><a href="#Linux_STATX_ATTR_ENCRYPTED">Linux.STATX_ATTR_ENCRYPTED</a></li>
 <li><a href="#Linux_STATX_BASIC_STATS">Linux.STATX_BASIC_STATS</a></li>
 <li><a href="#Linux_STATX_BTIME">Linux.STATX_BTIME</a></li>
+<li><a href="#Linux_STATX_CTIME">Linux.STATX_CTIME</a></li>
+<li><a href="#Linux_STATX_INO">Linux.STATX_INO</a></li>
 <li><a href="#Linux_STATX_MODE">Linux.STATX_MODE</a></li>
 <li><a href="#Linux_STATX_MTIME">Linux.STATX_MTIME</a></li>
+<li><a href="#Linux_STATX_SIZE">Linux.STATX_SIZE</a></li>
 <li><a href="#Linux_STATX_TYPE">Linux.STATX_TYPE</a></li>
+<li><a href="#Linux_SYS_brk">Linux.SYS_brk</a></li>
+<li><a href="#Linux_SYS_clock_gettime">Linux.SYS_clock_gettime</a></li>
+<li><a href="#Linux_SYS_close_range">Linux.SYS_close_range</a></li>
+<li><a href="#Linux_SYS_execve">Linux.SYS_execve</a></li>
+<li><a href="#Linux_SYS_exit">Linux.SYS_exit</a></li>
+<li><a href="#Linux_SYS_exit_group">Linux.SYS_exit_group</a></li>
+<li><a href="#Linux_SYS_fork">Linux.SYS_fork</a></li>
+<li><a href="#Linux_SYS_futex">Linux.SYS_futex</a></li>
+<li><a href="#Linux_SYS_getpid">Linux.SYS_getpid</a></li>
+<li><a href="#Linux_SYS_madvise">Linux.SYS_madvise</a></li>
+<li><a href="#Linux_SYS_mmap">Linux.SYS_mmap</a></li>
+<li><a href="#Linux_SYS_mprotect">Linux.SYS_mprotect</a></li>
+<li><a href="#Linux_SYS_mremap">Linux.SYS_mremap</a></li>
+<li><a href="#Linux_SYS_munmap">Linux.SYS_munmap</a></li>
+<li><a href="#Linux_SYS_prctl">Linux.SYS_prctl</a></li>
+<li><a href="#Linux_SYS_prlimit64">Linux.SYS_prlimit64</a></li>
+<li><a href="#Linux_SYS_read">Linux.SYS_read</a></li>
+<li><a href="#Linux_SYS_rt_sigreturn">Linux.SYS_rt_sigreturn</a></li>
+<li><a href="#Linux_SYS_seccomp">Linux.SYS_seccomp</a></li>
+<li><a href="#Linux_SYS_write">Linux.SYS_write</a></li>
 <li><a href="#Linux_TCP_NODELAY">Linux.TCP_NODELAY</a></li>
 <li><a href="#Linux_TIMER_ABSTIME">Linux.TIMER_ABSTIME</a></li>
 <li><a href="#Linux_UTIME_NOW">Linux.UTIME_NOW</a></li>
@@ -640,7 +690,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">176</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">177</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Linux_accept4">Linux.accept4</a></li>
@@ -807,6 +857,7 @@
 <li><a href="#Linux_statx">Linux.statx</a></li>
 <li><a href="#Linux_strerror">Linux.strerror</a></li>
 <li><a href="#Linux_symlinkat">Linux.symlinkat</a></li>
+<li><a href="#Linux_syscall">Linux.syscall</a></li>
 <li><a href="#Linux_tgkill">Linux.tgkill</a></li>
 <li><a href="#Linux_timegm">Linux.timegm</a></li>
 <li><a href="#Linux_unlinkat">Linux.unlinkat</a></li>
@@ -944,6 +995,7 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Linux_PthreadEntry">Linux.PthreadEntry</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>C entry point passed to pthread_create; its result can be retrieved by pthread_join.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Linux_rlimit64">Linux.rlimit64</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sched_param">Linux.sched_param</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sd_bus_add_match_fn">Linux.sd_bus_add_match_fn</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sd_bus_call_method_fn">Linux.sd_bus_call_method_fn</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td></td></tr>
@@ -965,12 +1017,15 @@
 <tr><td class="code-type"><a href="#Linux_sd_bus_set_method_call_timeout_fn">Linux.sd_bus_set_method_call_timeout_fn</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sd_bus_unref_fn">Linux.sd_bus_unref_fn</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sd_pid_get_session_fn">Linux.sd_pid_get_session_fn</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_seccomp_data">Linux.seccomp_data</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sigaction_t">Linux.sigaction_t</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>glibc x86-64 sigaction layout, with the handler pointer in the first union slot.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Linux_siginfo_t">Linux.siginfo_t</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Opaque glibc x86-64 signal information; optional when only the signal number is needed.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Linux_sigset_t">Linux.sigset_t</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Opaque glibc x86-64 signal set; manipulate it through the native sigset functions.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Linux_sock_filter">Linux.sock_filter</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_sock_fprog">Linux.sock_fprog</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sockaddr">Linux.sockaddr</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sockaddr_in">Linux.sockaddr_in</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sockaddr_in6">Linux.sockaddr_in6</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
@@ -1241,6 +1296,14 @@
 <tr><td class="code-type"><a href="#Linux_AT_FDCWD">Linux.AT_FDCWD</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_AT_REMOVEDIR">Linux.AT_REMOVEDIR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_AT_SYMLINK_NOFOLLOW">Linux.AT_SYMLINK_NOFOLLOW</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_AUDIT_ARCH_X86_64">Linux.AUDIT_ARCH_X86_64</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_BPF_ABS">Linux.BPF_ABS</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_BPF_JEQ">Linux.BPF_JEQ</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_BPF_JMP">Linux.BPF_JMP</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_BPF_K">Linux.BPF_K</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_BPF_LD">Linux.BPF_LD</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_BPF_RET">Linux.BPF_RET</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_BPF_W">Linux.BPF_W</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_BTN_DPAD_DOWN">Linux.BTN_DPAD_DOWN</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_BTN_DPAD_LEFT">Linux.BTN_DPAD_LEFT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_BTN_DPAD_RIGHT">Linux.BTN_DPAD_RIGHT</a></td><td></td></tr>
@@ -1336,6 +1399,7 @@
 <tr><td class="code-type"><a href="#Linux_IN_ACCESS">Linux.IN_ACCESS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IN_ATTRIB">Linux.IN_ATTRIB</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IN_CLOEXEC">Linux.IN_CLOEXEC</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IN_CLOSE_WRITE">Linux.IN_CLOSE_WRITE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IN_CREATE">Linux.IN_CREATE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IN_DELETE">Linux.IN_DELETE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IN_DELETE_SELF">Linux.IN_DELETE_SELF</a></td><td></td></tr>
@@ -1371,6 +1435,7 @@
 <tr><td class="code-type"><a href="#Linux_MS_SYNC">Linux.MS_SYNC</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_MSG_NOSIGNAL">Linux.MSG_NOSIGNAL</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_MSG_TRUNC">Linux.MSG_TRUNC</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_O_ACCMODE">Linux.O_ACCMODE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_O_CLOEXEC">Linux.O_CLOEXEC</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_O_CREAT">Linux.O_CREAT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_O_DIRECTORY">Linux.O_DIRECTORY</a></td><td></td></tr>
@@ -1393,6 +1458,8 @@
 <tr><td class="code-type"><a href="#Linux_POSIX_SPAWN_SETSID">Linux.POSIX_SPAWN_SETSID</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_POSIX_SPAWN_SETSIGDEF">Linux.POSIX_SPAWN_SETSIGDEF</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_POSIX_SPAWN_SETSIGMASK">Linux.POSIX_SPAWN_SETSIGMASK</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_PR_SET_DUMPABLE">Linux.PR_SET_DUMPABLE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_PR_SET_NO_NEW_PRIVS">Linux.PR_SET_NO_NEW_PRIVS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_PRIO_PGRP">Linux.PRIO_PGRP</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_PRIO_PROCESS">Linux.PRIO_PROCESS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_PRIO_USER">Linux.PRIO_USER</a></td><td></td></tr>
@@ -1400,6 +1467,11 @@
 <tr><td class="code-type"><a href="#Linux_PROT_NONE">Linux.PROT_NONE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_PROT_READ">Linux.PROT_READ</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_PROT_WRITE">Linux.PROT_WRITE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_RLIMIT_AS">Linux.RLIMIT_AS</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_RLIMIT_CORE">Linux.RLIMIT_CORE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_RLIMIT_CPU">Linux.RLIMIT_CPU</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_RLIMIT_DATA">Linux.RLIMIT_DATA</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_RLIMIT_FSIZE">Linux.RLIMIT_FSIZE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_RTLD_LAZY">Linux.RTLD_LAZY</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_RTLD_LOCAL">Linux.RTLD_LOCAL</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_RTLD_NODELETE">Linux.RTLD_NODELETE</a></td><td></td></tr>
@@ -1407,6 +1479,7 @@
 <tr><td class="code-type"><a href="#Linux_S_IFBLK">Linux.S_IFBLK</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_S_IFCHR">Linux.S_IFCHR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_S_IFDIR">Linux.S_IFDIR</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_S_IFIFO">Linux.S_IFIFO</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_S_IFLNK">Linux.S_IFLNK</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_S_IFMT">Linux.S_IFMT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_S_IFREG">Linux.S_IFREG</a></td><td></td></tr>
@@ -1414,6 +1487,11 @@
 <tr><td class="code-type"><a href="#Linux_S_IWOTH">Linux.S_IWOTH</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_S_IWUSR">Linux.S_IWUSR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SCHED_OTHER">Linux.SCHED_OTHER</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SECCOMP_FILTER_FLAG_TSYNC">Linux.SECCOMP_FILTER_FLAG_TSYNC</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SECCOMP_RET_ALLOW">Linux.SECCOMP_RET_ALLOW</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SECCOMP_RET_ERRNO">Linux.SECCOMP_RET_ERRNO</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SECCOMP_RET_KILL_PROCESS">Linux.SECCOMP_RET_KILL_PROCESS</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SECCOMP_SET_MODE_FILTER">Linux.SECCOMP_SET_MODE_FILTER</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SEEK_CUR">Linux.SEEK_CUR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SEEK_END">Linux.SEEK_END</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SEEK_SET">Linux.SEEK_SET</a></td><td></td></tr>
@@ -1440,9 +1518,32 @@
 <tr><td class="code-type"><a href="#Linux_STATX_ATTR_ENCRYPTED">Linux.STATX_ATTR_ENCRYPTED</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_BASIC_STATS">Linux.STATX_BASIC_STATS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_BTIME">Linux.STATX_BTIME</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_STATX_CTIME">Linux.STATX_CTIME</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_STATX_INO">Linux.STATX_INO</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_MODE">Linux.STATX_MODE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_MTIME">Linux.STATX_MTIME</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_STATX_SIZE">Linux.STATX_SIZE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_TYPE">Linux.STATX_TYPE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_brk">Linux.SYS_brk</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_clock_gettime">Linux.SYS_clock_gettime</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_close_range">Linux.SYS_close_range</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_execve">Linux.SYS_execve</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_exit">Linux.SYS_exit</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_exit_group">Linux.SYS_exit_group</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_fork">Linux.SYS_fork</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_futex">Linux.SYS_futex</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_getpid">Linux.SYS_getpid</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_madvise">Linux.SYS_madvise</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_mmap">Linux.SYS_mmap</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_mprotect">Linux.SYS_mprotect</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_mremap">Linux.SYS_mremap</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_munmap">Linux.SYS_munmap</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_prctl">Linux.SYS_prctl</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_prlimit64">Linux.SYS_prlimit64</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_read">Linux.SYS_read</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_rt_sigreturn">Linux.SYS_rt_sigreturn</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_seccomp">Linux.SYS_seccomp</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_write">Linux.SYS_write</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_TCP_NODELAY">Linux.TCP_NODELAY</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_TIMER_ABSTIME">Linux.TIMER_ABSTIME</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_UTIME_NOW">Linux.UTIME_NOW</a></td><td></td></tr>
@@ -1667,6 +1768,7 @@
 <tr><td class="code-type"><a href="#Linux_statx">Linux.statx</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_strerror">Linux.strerror</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_symlinkat">Linux.symlinkat</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_syscall">Linux.syscall</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_tgkill">Linux.tgkill</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_timegm">Linux.timegm</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_unlinkat">Linux.unlinkat</a></td><td></td></tr>
@@ -1789,6 +1891,7 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Linux_PthreadEntry">Linux.PthreadEntry</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>C entry point passed to pthread_create; its result can be retrieved by pthread_join.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Linux_rlimit64">Linux.rlimit64</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sched_param">Linux.sched_param</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sd_bus_add_match_fn">Linux.sd_bus_add_match_fn</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sd_bus_call_method_fn">Linux.sd_bus_call_method_fn</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td></td></tr>
@@ -1810,12 +1913,15 @@
 <tr><td class="code-type"><a href="#Linux_sd_bus_set_method_call_timeout_fn">Linux.sd_bus_set_method_call_timeout_fn</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sd_bus_unref_fn">Linux.sd_bus_unref_fn</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sd_pid_get_session_fn">Linux.sd_pid_get_session_fn</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_seccomp_data">Linux.seccomp_data</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sigaction_t">Linux.sigaction_t</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>glibc x86-64 sigaction layout, with the handler pointer in the first union slot.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Linux_siginfo_t">Linux.siginfo_t</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Opaque glibc x86-64 signal information; optional when only the signal number is needed.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Linux_sigset_t">Linux.sigset_t</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Opaque glibc x86-64 signal set; manipulate it through the native sigset functions.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Linux_sock_filter">Linux.sock_filter</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_sock_fprog">Linux.sock_fprog</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sockaddr">Linux.sockaddr</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sockaddr_in">Linux.sockaddr_in</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_sockaddr_in6">Linux.sockaddr_in6</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
@@ -2084,6 +2190,14 @@
 <tr><td class="code-type"><a href="#Linux_AT_FDCWD">Linux.AT_FDCWD</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_AT_REMOVEDIR">Linux.AT_REMOVEDIR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_AT_SYMLINK_NOFOLLOW">Linux.AT_SYMLINK_NOFOLLOW</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_AUDIT_ARCH_X86_64">Linux.AUDIT_ARCH_X86_64</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_BPF_ABS">Linux.BPF_ABS</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_BPF_JEQ">Linux.BPF_JEQ</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_BPF_JMP">Linux.BPF_JMP</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_BPF_K">Linux.BPF_K</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_BPF_LD">Linux.BPF_LD</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_BPF_RET">Linux.BPF_RET</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_BPF_W">Linux.BPF_W</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_BTN_DPAD_DOWN">Linux.BTN_DPAD_DOWN</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_BTN_DPAD_LEFT">Linux.BTN_DPAD_LEFT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_BTN_DPAD_RIGHT">Linux.BTN_DPAD_RIGHT</a></td><td></td></tr>
@@ -2179,6 +2293,7 @@
 <tr><td class="code-type"><a href="#Linux_IN_ACCESS">Linux.IN_ACCESS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IN_ATTRIB">Linux.IN_ATTRIB</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IN_CLOEXEC">Linux.IN_CLOEXEC</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_IN_CLOSE_WRITE">Linux.IN_CLOSE_WRITE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IN_CREATE">Linux.IN_CREATE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IN_DELETE">Linux.IN_DELETE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_IN_DELETE_SELF">Linux.IN_DELETE_SELF</a></td><td></td></tr>
@@ -2214,6 +2329,7 @@
 <tr><td class="code-type"><a href="#Linux_MS_SYNC">Linux.MS_SYNC</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_MSG_NOSIGNAL">Linux.MSG_NOSIGNAL</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_MSG_TRUNC">Linux.MSG_TRUNC</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_O_ACCMODE">Linux.O_ACCMODE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_O_CLOEXEC">Linux.O_CLOEXEC</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_O_CREAT">Linux.O_CREAT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_O_DIRECTORY">Linux.O_DIRECTORY</a></td><td></td></tr>
@@ -2236,6 +2352,8 @@
 <tr><td class="code-type"><a href="#Linux_POSIX_SPAWN_SETSID">Linux.POSIX_SPAWN_SETSID</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_POSIX_SPAWN_SETSIGDEF">Linux.POSIX_SPAWN_SETSIGDEF</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_POSIX_SPAWN_SETSIGMASK">Linux.POSIX_SPAWN_SETSIGMASK</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_PR_SET_DUMPABLE">Linux.PR_SET_DUMPABLE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_PR_SET_NO_NEW_PRIVS">Linux.PR_SET_NO_NEW_PRIVS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_PRIO_PGRP">Linux.PRIO_PGRP</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_PRIO_PROCESS">Linux.PRIO_PROCESS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_PRIO_USER">Linux.PRIO_USER</a></td><td></td></tr>
@@ -2243,6 +2361,11 @@
 <tr><td class="code-type"><a href="#Linux_PROT_NONE">Linux.PROT_NONE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_PROT_READ">Linux.PROT_READ</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_PROT_WRITE">Linux.PROT_WRITE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_RLIMIT_AS">Linux.RLIMIT_AS</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_RLIMIT_CORE">Linux.RLIMIT_CORE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_RLIMIT_CPU">Linux.RLIMIT_CPU</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_RLIMIT_DATA">Linux.RLIMIT_DATA</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_RLIMIT_FSIZE">Linux.RLIMIT_FSIZE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_RTLD_LAZY">Linux.RTLD_LAZY</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_RTLD_LOCAL">Linux.RTLD_LOCAL</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_RTLD_NODELETE">Linux.RTLD_NODELETE</a></td><td></td></tr>
@@ -2250,6 +2373,7 @@
 <tr><td class="code-type"><a href="#Linux_S_IFBLK">Linux.S_IFBLK</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_S_IFCHR">Linux.S_IFCHR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_S_IFDIR">Linux.S_IFDIR</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_S_IFIFO">Linux.S_IFIFO</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_S_IFLNK">Linux.S_IFLNK</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_S_IFMT">Linux.S_IFMT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_S_IFREG">Linux.S_IFREG</a></td><td></td></tr>
@@ -2257,6 +2381,11 @@
 <tr><td class="code-type"><a href="#Linux_S_IWOTH">Linux.S_IWOTH</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_S_IWUSR">Linux.S_IWUSR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SCHED_OTHER">Linux.SCHED_OTHER</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SECCOMP_FILTER_FLAG_TSYNC">Linux.SECCOMP_FILTER_FLAG_TSYNC</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SECCOMP_RET_ALLOW">Linux.SECCOMP_RET_ALLOW</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SECCOMP_RET_ERRNO">Linux.SECCOMP_RET_ERRNO</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SECCOMP_RET_KILL_PROCESS">Linux.SECCOMP_RET_KILL_PROCESS</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SECCOMP_SET_MODE_FILTER">Linux.SECCOMP_SET_MODE_FILTER</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SEEK_CUR">Linux.SEEK_CUR</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SEEK_END">Linux.SEEK_END</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SEEK_SET">Linux.SEEK_SET</a></td><td></td></tr>
@@ -2283,9 +2412,32 @@
 <tr><td class="code-type"><a href="#Linux_STATX_ATTR_ENCRYPTED">Linux.STATX_ATTR_ENCRYPTED</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_BASIC_STATS">Linux.STATX_BASIC_STATS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_BTIME">Linux.STATX_BTIME</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_STATX_CTIME">Linux.STATX_CTIME</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_STATX_INO">Linux.STATX_INO</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_MODE">Linux.STATX_MODE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_MTIME">Linux.STATX_MTIME</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_STATX_SIZE">Linux.STATX_SIZE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_TYPE">Linux.STATX_TYPE</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_brk">Linux.SYS_brk</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_clock_gettime">Linux.SYS_clock_gettime</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_close_range">Linux.SYS_close_range</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_execve">Linux.SYS_execve</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_exit">Linux.SYS_exit</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_exit_group">Linux.SYS_exit_group</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_fork">Linux.SYS_fork</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_futex">Linux.SYS_futex</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_getpid">Linux.SYS_getpid</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_madvise">Linux.SYS_madvise</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_mmap">Linux.SYS_mmap</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_mprotect">Linux.SYS_mprotect</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_mremap">Linux.SYS_mremap</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_munmap">Linux.SYS_munmap</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_prctl">Linux.SYS_prctl</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_prlimit64">Linux.SYS_prlimit64</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_read">Linux.SYS_read</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_rt_sigreturn">Linux.SYS_rt_sigreturn</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_seccomp">Linux.SYS_seccomp</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_SYS_write">Linux.SYS_write</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_TCP_NODELAY">Linux.TCP_NODELAY</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_TIMER_ABSTIME">Linux.TIMER_ABSTIME</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_UTIME_NOW">Linux.UTIME_NOW</a></td><td></td></tr>
@@ -2510,6 +2662,7 @@
 <tr><td class="code-type"><a href="#Linux_statx">Linux.statx</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_strerror">Linux.strerror</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_symlinkat">Linux.symlinkat</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_syscall">Linux.syscall</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_tgkill">Linux.tgkill</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_timegm">Linux.timegm</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_unlinkat">Linux.unlinkat</a></td><td></td></tr>
@@ -3122,7 +3275,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Linux_inotify_event" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.inotify_event</span> <a class="api-item-permalink" href="#Linux_inotify_event" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L24">src</a></div>
+<div class="api-item api-item-struct"><span id="Linux_inotify_event" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.inotify_event</span> <a class="api-item-permalink" href="#Linux_inotify_event" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L25">src</a></div>
 <p>Fixed header followed by len bytes containing a zero-terminated name and padding.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> inotify_event</span></div>
 </section>
@@ -3274,6 +3427,18 @@
 <span class="SKwd">alias</span> <span class="SCst">PthreadEntry</span> = <span class="SKwd">func</span>(<span class="SKwd">maybe</span> *<span class="STpe">void</span>)-&gt;<span class="SKwd">maybe</span> *<span class="STpe">void</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Linux_rlimit64" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.rlimit64</span> <a class="api-item-permalink" href="#Linux_rlimit64" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/resource.swg#L14">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> rlimit64</span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Linux_rlimit64_rlim_cur" class="code-type">rlim_cur</td><td class="code-type">u64</td><td></td></tr>
+<tr><td id="Linux_rlimit64_rlim_max" class="code-type">rlim_max</td><td class="code-type">u64</td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Linux_sched_param" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.sched_param</span> <a class="api-item-permalink" href="#Linux_sched_param" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sched.swg#L6">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> sched_param</span></div>
 </section>
@@ -3374,6 +3539,20 @@
 <span class="SKwd">alias</span> sd_pid_get_session_fn             = <span class="SKwd">func</span>(<span class="STpe">s32</span>, *<span class="SKwd">maybe</span> [*]<span class="STpe">u8</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Linux_seccomp_data" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.seccomp_data</span> <a class="api-item-permalink" href="#Linux_seccomp_data" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.seccomp.swg#L10">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> seccomp_data</span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Linux_seccomp_data_arch" class="code-type">arch</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Linux_seccomp_data_args" class="code-type">args</td><td class="code-type">[6] u64</td><td></td></tr>
+<tr><td id="Linux_seccomp_data_instruction_pointer" class="code-type">instruction_pointer</td><td class="code-type">u64</td><td></td></tr>
+<tr><td id="Linux_seccomp_data_nr" class="code-type">nr</td><td class="code-type">s32</td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Linux_sigaction_t" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.sigaction_t</span> <a class="api-item-permalink" href="#Linux_sigaction_t" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/signal.swg#L26">src</a></div>
 <p>glibc x86-64 sigaction layout, with the handler pointer in the first union slot.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> sigaction_t</span></div>
@@ -3399,6 +3578,32 @@
 <p>Opaque glibc x86-64 signal set; manipulate it through the native sigset functions.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> sigset_t</span></div>
 </section>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Linux_sock_filter" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.sock_filter</span> <a class="api-item-permalink" href="#Linux_sock_filter" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.filter.swg#L12">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> sock_filter</span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Linux_sock_filter_code" class="code-type">code</td><td class="code-type">u16</td><td></td></tr>
+<tr><td id="Linux_sock_filter_jf" class="code-type">jf</td><td class="code-type">u8</td><td></td></tr>
+<tr><td id="Linux_sock_filter_jt" class="code-type">jt</td><td class="code-type">u8</td><td></td></tr>
+<tr><td id="Linux_sock_filter_k" class="code-type">k</td><td class="code-type">u32</td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Linux_sock_fprog" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.sock_fprog</span> <a class="api-item-permalink" href="#Linux_sock_fprog" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.filter.swg#L23">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> sock_fprog</span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Linux_sock_fprog_filter" class="code-type">filter</td><td class="code-type">[*] <a href="#Linux_sock_filter">Linux.sock_filter</a></td><td></td></tr>
+<tr><td id="Linux_sock_fprog_len" class="code-type">len</td><td class="code-type">u16</td><td></td></tr>
+</tbody>
+</table>
 <section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Linux_sockaddr" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.sockaddr</span> <a class="api-item-permalink" href="#Linux_sockaddr" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.socket.swg#L6">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> sockaddr</span></div>
@@ -3458,7 +3663,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Linux_stat" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.stat</span> <a class="api-item-permalink" href="#Linux_stat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L17">src</a></div>
+<div class="api-item api-item-struct"><span id="Linux_stat" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.stat</span> <a class="api-item-permalink" href="#Linux_stat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L18">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> stat</span></div>
 </section>
 <h3>Fields</h3>
@@ -3504,7 +3709,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Linux_statx_timestamp" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.statx_timestamp</span> <a class="api-item-permalink" href="#Linux_statx_timestamp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L13">src</a></div>
+<div class="api-item api-item-struct"><span id="Linux_statx_timestamp" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.statx_timestamp</span> <a class="api-item-permalink" href="#Linux_statx_timestamp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L16">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> statx_timestamp</span></div>
 </section>
 <h3>Fields</h3>
@@ -5432,7 +5637,7 @@
 <span class="SKwd">alias</span> <span class="SCst">XSync_fn</span>                  = <span class="SKwd">func</span>(*<span class="STpe">void</span>, <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Linux_Structs_statx" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Structs.statx</span> <a class="api-item-permalink" href="#Linux_Structs_statx" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L23">src</a></div>
+<div class="api-item api-item-struct"><span id="Linux_Structs_statx" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Structs.statx</span> <a class="api-item-permalink" href="#Linux_Structs_statx" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L26">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> statx</span></div>
 </section>
 <h3>Fields</h3>
@@ -5535,6 +5740,38 @@
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_AT_SYMLINK_NOFOLLOW" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.AT_SYMLINK_NOFOLLOW</span> <a class="api-item-permalink" href="#Linux_AT_SYMLINK_NOFOLLOW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L5">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">AT_SYMLINK_NOFOLLOW</span> = <span class="SNum">0x100_</span><span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_AUDIT_ARCH_X86_64" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.AUDIT_ARCH_X86_64</span> <a class="api-item-permalink" href="#Linux_AUDIT_ARCH_X86_64" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.audit.swg#L4">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">AUDIT_ARCH_X86_64</span> = <span class="SNum">0xC000003E_</span><span class="STpe">u32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_BPF_ABS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.BPF_ABS</span> <a class="api-item-permalink" href="#Linux_BPF_ABS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.filter.swg#L6">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">BPF_ABS</span> = <span class="SNum">0x20_</span><span class="STpe">u16</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_BPF_JEQ" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.BPF_JEQ</span> <a class="api-item-permalink" href="#Linux_BPF_JEQ" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.filter.swg#L8">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">BPF_JEQ</span> = <span class="SNum">0x10_</span><span class="STpe">u16</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_BPF_JMP" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.BPF_JMP</span> <a class="api-item-permalink" href="#Linux_BPF_JMP" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.filter.swg#L7">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">BPF_JMP</span> = <span class="SNum">0x05_</span><span class="STpe">u16</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_BPF_K" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.BPF_K</span> <a class="api-item-permalink" href="#Linux_BPF_K" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.filter.swg#L9">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">BPF_K</span>   = <span class="SNum">0x00_</span><span class="STpe">u16</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_BPF_LD" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.BPF_LD</span> <a class="api-item-permalink" href="#Linux_BPF_LD" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.filter.swg#L4">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">BPF_LD</span>  = <span class="SNum">0x00_</span><span class="STpe">u16</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_BPF_RET" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.BPF_RET</span> <a class="api-item-permalink" href="#Linux_BPF_RET" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.filter.swg#L10">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">BPF_RET</span> = <span class="SNum">0x06_</span><span class="STpe">u16</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_BPF_W" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.BPF_W</span> <a class="api-item-permalink" href="#Linux_BPF_W" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.filter.swg#L5">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">BPF_W</span>   = <span class="SNum">0x00_</span><span class="STpe">u16</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_BTN_DPAD_DOWN" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.BTN_DPAD_DOWN</span> <a class="api-item-permalink" href="#Linux_BTN_DPAD_DOWN" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.input.swg#L30">src</a></div>
@@ -5913,35 +6150,39 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IN_ATTRIB</span>      = <span class="SNum">0x00000004_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_IN_CLOEXEC" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_CLOEXEC</span> <a class="api-item-permalink" href="#Linux_IN_CLOEXEC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L21">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_IN_CLOEXEC" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_CLOEXEC</span> <a class="api-item-permalink" href="#Linux_IN_CLOEXEC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L22">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IN_CLOEXEC</span>     = <span class="SCst">O_CLOEXEC</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_IN_CREATE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_CREATE</span> <a class="api-item-permalink" href="#Linux_IN_CREATE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L9">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_IN_CLOSE_WRITE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_CLOSE_WRITE</span> <a class="api-item-permalink" href="#Linux_IN_CLOSE_WRITE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L7">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IN_CLOSE_WRITE</span> = <span class="SNum">0x00000008_</span><span class="STpe">u32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_IN_CREATE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_CREATE</span> <a class="api-item-permalink" href="#Linux_IN_CREATE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L10">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IN_CREATE</span>      = <span class="SNum">0x00000100_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_IN_DELETE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_DELETE</span> <a class="api-item-permalink" href="#Linux_IN_DELETE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L10">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_IN_DELETE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_DELETE</span> <a class="api-item-permalink" href="#Linux_IN_DELETE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L11">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IN_DELETE</span>      = <span class="SNum">0x00000200_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_IN_DELETE_SELF" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_DELETE_SELF</span> <a class="api-item-permalink" href="#Linux_IN_DELETE_SELF" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L11">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_IN_DELETE_SELF" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_DELETE_SELF</span> <a class="api-item-permalink" href="#Linux_IN_DELETE_SELF" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L12">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IN_DELETE_SELF</span> = <span class="SNum">0x00000400_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_IN_DONT_FOLLOW" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_DONT_FOLLOW</span> <a class="api-item-permalink" href="#Linux_IN_DONT_FOLLOW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L17">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_IN_DONT_FOLLOW" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_DONT_FOLLOW</span> <a class="api-item-permalink" href="#Linux_IN_DONT_FOLLOW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L18">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IN_DONT_FOLLOW</span> = <span class="SNum">0x02000000_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_IN_EXCL_UNLINK" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_EXCL_UNLINK</span> <a class="api-item-permalink" href="#Linux_IN_EXCL_UNLINK" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L18">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_IN_EXCL_UNLINK" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_EXCL_UNLINK</span> <a class="api-item-permalink" href="#Linux_IN_EXCL_UNLINK" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L19">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IN_EXCL_UNLINK</span> = <span class="SNum">0x04000000_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_IN_IGNORED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_IGNORED</span> <a class="api-item-permalink" href="#Linux_IN_IGNORED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L15">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_IN_IGNORED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_IGNORED</span> <a class="api-item-permalink" href="#Linux_IN_IGNORED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L16">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IN_IGNORED</span>     = <span class="SNum">0x00008000_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_IN_ISDIR" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_ISDIR</span> <a class="api-item-permalink" href="#Linux_IN_ISDIR" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L19">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_IN_ISDIR" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_ISDIR</span> <a class="api-item-permalink" href="#Linux_IN_ISDIR" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L20">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IN_ISDIR</span>       = <span class="SNum">0x40000000_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -5949,31 +6190,31 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IN_MODIFY</span>      = <span class="SNum">0x00000002_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_IN_MOVE_SELF" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_MOVE_SELF</span> <a class="api-item-permalink" href="#Linux_IN_MOVE_SELF" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L12">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_IN_MOVE_SELF" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_MOVE_SELF</span> <a class="api-item-permalink" href="#Linux_IN_MOVE_SELF" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L13">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IN_MOVE_SELF</span>   = <span class="SNum">0x00000800_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_IN_MOVED_FROM" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_MOVED_FROM</span> <a class="api-item-permalink" href="#Linux_IN_MOVED_FROM" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L7">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_IN_MOVED_FROM" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_MOVED_FROM</span> <a class="api-item-permalink" href="#Linux_IN_MOVED_FROM" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L8">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IN_MOVED_FROM</span>  = <span class="SNum">0x00000040_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_IN_MOVED_TO" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_MOVED_TO</span> <a class="api-item-permalink" href="#Linux_IN_MOVED_TO" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L8">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_IN_MOVED_TO" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_MOVED_TO</span> <a class="api-item-permalink" href="#Linux_IN_MOVED_TO" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L9">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IN_MOVED_TO</span>    = <span class="SNum">0x00000080_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_IN_NONBLOCK" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_NONBLOCK</span> <a class="api-item-permalink" href="#Linux_IN_NONBLOCK" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L20">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_IN_NONBLOCK" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_NONBLOCK</span> <a class="api-item-permalink" href="#Linux_IN_NONBLOCK" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L21">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IN_NONBLOCK</span>    = <span class="SCst">O_NONBLOCK</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_IN_ONLYDIR" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_ONLYDIR</span> <a class="api-item-permalink" href="#Linux_IN_ONLYDIR" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L16">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_IN_ONLYDIR" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_ONLYDIR</span> <a class="api-item-permalink" href="#Linux_IN_ONLYDIR" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L17">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IN_ONLYDIR</span>     = <span class="SNum">0x01000000_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_IN_Q_OVERFLOW" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_Q_OVERFLOW</span> <a class="api-item-permalink" href="#Linux_IN_Q_OVERFLOW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L14">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_IN_Q_OVERFLOW" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_Q_OVERFLOW</span> <a class="api-item-permalink" href="#Linux_IN_Q_OVERFLOW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L15">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IN_Q_OVERFLOW</span>  = <span class="SNum">0x00004000_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_IN_UNMOUNT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_UNMOUNT</span> <a class="api-item-permalink" href="#Linux_IN_UNMOUNT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L13">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_IN_UNMOUNT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.IN_UNMOUNT</span> <a class="api-item-permalink" href="#Linux_IN_UNMOUNT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L14">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IN_UNMOUNT</span>     = <span class="SNum">0x00002000_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -6057,35 +6298,39 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MSG_TRUNC</span>    = <span class="SNum">0x20_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_O_CLOEXEC" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_CLOEXEC</span> <a class="api-item-permalink" href="#Linux_O_CLOEXEC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L25">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_O_ACCMODE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_ACCMODE</span> <a class="api-item-permalink" href="#Linux_O_ACCMODE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L17">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_ACCMODE</span>   = <span class="SNum">3_</span><span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_O_CLOEXEC" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_CLOEXEC</span> <a class="api-item-permalink" href="#Linux_O_CLOEXEC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L26">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_CLOEXEC</span>   = <span class="SNum">0x80000_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_O_CREAT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_CREAT</span> <a class="api-item-permalink" href="#Linux_O_CREAT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L17">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_O_CREAT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_CREAT</span> <a class="api-item-permalink" href="#Linux_O_CREAT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L18">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_CREAT</span>     = <span class="SNum">0x40_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_O_DIRECTORY" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_DIRECTORY</span> <a class="api-item-permalink" href="#Linux_O_DIRECTORY" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L23">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_O_DIRECTORY" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_DIRECTORY</span> <a class="api-item-permalink" href="#Linux_O_DIRECTORY" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L24">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_DIRECTORY</span> = <span class="SNum">0x10000_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_O_EXCL" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_EXCL</span> <a class="api-item-permalink" href="#Linux_O_EXCL" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L18">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_O_EXCL" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_EXCL</span> <a class="api-item-permalink" href="#Linux_O_EXCL" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L19">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_EXCL</span>      = <span class="SNum">0x80_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_O_NOCTTY" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_NOCTTY</span> <a class="api-item-permalink" href="#Linux_O_NOCTTY" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L19">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_O_NOCTTY" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_NOCTTY</span> <a class="api-item-permalink" href="#Linux_O_NOCTTY" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L20">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_NOCTTY</span>    = <span class="SNum">0x100_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_O_NOFOLLOW" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_NOFOLLOW</span> <a class="api-item-permalink" href="#Linux_O_NOFOLLOW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L24">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_O_NOFOLLOW" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_NOFOLLOW</span> <a class="api-item-permalink" href="#Linux_O_NOFOLLOW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L25">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_NOFOLLOW</span>  = <span class="SNum">0x20000_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_O_NONBLOCK" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_NONBLOCK</span> <a class="api-item-permalink" href="#Linux_O_NONBLOCK" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L22">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_O_NONBLOCK" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_NONBLOCK</span> <a class="api-item-permalink" href="#Linux_O_NONBLOCK" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L23">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_NONBLOCK</span>  = <span class="SNum">0x800_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_O_PATH" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_PATH</span> <a class="api-item-permalink" href="#Linux_O_PATH" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L26">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_O_PATH" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_PATH</span> <a class="api-item-permalink" href="#Linux_O_PATH" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L27">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_PATH</span>      = <span class="SNum">0x200000_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -6093,11 +6338,11 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_RDONLY</span>    = <span class="SNum">0_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_O_RDWR" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_RDWR</span> <a class="api-item-permalink" href="#Linux_O_RDWR" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L21">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_O_RDWR" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_RDWR</span> <a class="api-item-permalink" href="#Linux_O_RDWR" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L22">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_RDWR</span>      = <span class="SNum">2_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_O_TRUNC" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_TRUNC</span> <a class="api-item-permalink" href="#Linux_O_TRUNC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L20">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_O_TRUNC" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.O_TRUNC</span> <a class="api-item-permalink" href="#Linux_O_TRUNC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L21">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">O_TRUNC</span>     = <span class="SNum">0x200_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -6145,6 +6390,14 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">POSIX_SPAWN_SETSIGMASK</span> = <span class="SNum">0x08_</span><span class="STpe">s16</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_PR_SET_DUMPABLE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.PR_SET_DUMPABLE</span> <a class="api-item-permalink" href="#Linux_PR_SET_DUMPABLE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.prctl.swg#L4">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">PR_SET_DUMPABLE</span>     = <span class="SNum">4_</span><span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_PR_SET_NO_NEW_PRIVS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.PR_SET_NO_NEW_PRIVS</span> <a class="api-item-permalink" href="#Linux_PR_SET_NO_NEW_PRIVS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.prctl.swg#L5">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">PR_SET_NO_NEW_PRIVS</span> = <span class="SNum">38_</span><span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_PRIO_PGRP" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.PRIO_PGRP</span> <a class="api-item-permalink" href="#Linux_PRIO_PGRP" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/resource.swg#L5">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">PRIO_PGRP</span>    = <span class="SNum">1_</span><span class="STpe">s32</span></span></div>
 </section>
@@ -6171,6 +6424,26 @@
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_PROT_WRITE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.PROT_WRITE</span> <a class="api-item-permalink" href="#Linux_PROT_WRITE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.mman.swg#L6">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">PROT_WRITE</span> = <span class="SNum">2_</span><span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_RLIMIT_AS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.RLIMIT_AS</span> <a class="api-item-permalink" href="#Linux_RLIMIT_AS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/resource.swg#L12">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">RLIMIT_AS</span>    = <span class="SNum">9_</span><span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_RLIMIT_CORE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.RLIMIT_CORE</span> <a class="api-item-permalink" href="#Linux_RLIMIT_CORE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/resource.swg#L11">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">RLIMIT_CORE</span>  = <span class="SNum">4_</span><span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_RLIMIT_CPU" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.RLIMIT_CPU</span> <a class="api-item-permalink" href="#Linux_RLIMIT_CPU" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/resource.swg#L8">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">RLIMIT_CPU</span>   = <span class="SNum">0_</span><span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_RLIMIT_DATA" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.RLIMIT_DATA</span> <a class="api-item-permalink" href="#Linux_RLIMIT_DATA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/resource.swg#L10">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">RLIMIT_DATA</span>  = <span class="SNum">2_</span><span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_RLIMIT_FSIZE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.RLIMIT_FSIZE</span> <a class="api-item-permalink" href="#Linux_RLIMIT_FSIZE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/resource.swg#L9">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">RLIMIT_FSIZE</span> = <span class="SNum">1_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_RTLD_LAZY" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.RTLD_LAZY</span> <a class="api-item-permalink" href="#Linux_RTLD_LAZY" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/dlfcn.swg#L5">src</a></div>
@@ -6201,6 +6474,10 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">S_IFDIR</span> = <span class="SNum">0x4000_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_S_IFIFO" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.S_IFIFO</span> <a class="api-item-permalink" href="#Linux_S_IFIFO" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L13">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">S_IFIFO</span> = <span class="SNum">0x1000_</span><span class="STpe">u32</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_S_IFLNK" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.S_IFLNK</span> <a class="api-item-permalink" href="#Linux_S_IFLNK" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L10">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">S_IFLNK</span> = <span class="SNum">0xA000_</span><span class="STpe">u32</span></span></div>
 </section>
@@ -6213,20 +6490,40 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">S_IFREG</span> = <span class="SNum">0x8000_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_S_IWGRP" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.S_IWGRP</span> <a class="api-item-permalink" href="#Linux_S_IWGRP" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L14">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_S_IWGRP" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.S_IWGRP</span> <a class="api-item-permalink" href="#Linux_S_IWGRP" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L15">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">S_IWGRP</span> = <span class="SNum">0x10_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_S_IWOTH" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.S_IWOTH</span> <a class="api-item-permalink" href="#Linux_S_IWOTH" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L15">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_S_IWOTH" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.S_IWOTH</span> <a class="api-item-permalink" href="#Linux_S_IWOTH" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L16">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">S_IWOTH</span> = <span class="SNum">0x2_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_S_IWUSR" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.S_IWUSR</span> <a class="api-item-permalink" href="#Linux_S_IWUSR" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L13">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_S_IWUSR" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.S_IWUSR</span> <a class="api-item-permalink" href="#Linux_S_IWUSR" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L14">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">S_IWUSR</span> = <span class="SNum">0x80_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SCHED_OTHER" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SCHED_OTHER</span> <a class="api-item-permalink" href="#Linux_SCHED_OTHER" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sched.swg#L4">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SCHED_OTHER</span> = <span class="SNum">0_</span><span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SECCOMP_FILTER_FLAG_TSYNC" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SECCOMP_FILTER_FLAG_TSYNC</span> <a class="api-item-permalink" href="#Linux_SECCOMP_FILTER_FLAG_TSYNC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.seccomp.swg#L5">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SECCOMP_FILTER_FLAG_TSYNC</span> = <span class="SNum">1_</span><span class="STpe">u32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SECCOMP_RET_ALLOW" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SECCOMP_RET_ALLOW</span> <a class="api-item-permalink" href="#Linux_SECCOMP_RET_ALLOW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.seccomp.swg#L7">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SECCOMP_RET_ALLOW</span>         = <span class="SNum">0x7FFF0000_</span><span class="STpe">u32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SECCOMP_RET_ERRNO" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SECCOMP_RET_ERRNO</span> <a class="api-item-permalink" href="#Linux_SECCOMP_RET_ERRNO" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.seccomp.swg#L8">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SECCOMP_RET_ERRNO</span>         = <span class="SNum">0x00050000_</span><span class="STpe">u32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SECCOMP_RET_KILL_PROCESS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SECCOMP_RET_KILL_PROCESS</span> <a class="api-item-permalink" href="#Linux_SECCOMP_RET_KILL_PROCESS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.seccomp.swg#L6">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SECCOMP_RET_KILL_PROCESS</span>  = <span class="SNum">0x80000000_</span><span class="STpe">u32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SECCOMP_SET_MODE_FILTER" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SECCOMP_SET_MODE_FILTER</span> <a class="api-item-permalink" href="#Linux_SECCOMP_SET_MODE_FILTER" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.seccomp.swg#L4">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SECCOMP_SET_MODE_FILTER</span>   = <span class="SNum">1_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_SEEK_CUR" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SEEK_CUR</span> <a class="api-item-permalink" href="#Linux_SEEK_CUR" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/unistd.swg#L5">src</a></div>
@@ -6317,11 +6614,11 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_ATIME</span>           = <span class="SNum">0x20_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_STATX_ATTR_COMPRESSED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_ATTR_COMPRESSED</span> <a class="api-item-permalink" href="#Linux_STATX_ATTR_COMPRESSED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L10">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_STATX_ATTR_COMPRESSED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_ATTR_COMPRESSED</span> <a class="api-item-permalink" href="#Linux_STATX_ATTR_COMPRESSED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L13">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_ATTR_COMPRESSED</span> = <span class="SNum">0x4_</span><span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_STATX_ATTR_ENCRYPTED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_ATTR_ENCRYPTED</span> <a class="api-item-permalink" href="#Linux_STATX_ATTR_ENCRYPTED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L11">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_STATX_ATTR_ENCRYPTED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_ATTR_ENCRYPTED</span> <a class="api-item-permalink" href="#Linux_STATX_ATTR_ENCRYPTED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L14">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_ATTR_ENCRYPTED</span>  = <span class="SNum">0x800_</span><span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
@@ -6333,6 +6630,14 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_BTIME</span>           = <span class="SNum">0x800_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_STATX_CTIME" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_CTIME</span> <a class="api-item-permalink" href="#Linux_STATX_CTIME" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L10">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_CTIME</span>           = <span class="SNum">0x80_</span><span class="STpe">u32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_STATX_INO" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_INO</span> <a class="api-item-permalink" href="#Linux_STATX_INO" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L11">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_INO</span>             = <span class="SNum">0x100_</span><span class="STpe">u32</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_STATX_MODE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_MODE</span> <a class="api-item-permalink" href="#Linux_STATX_MODE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L5">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_MODE</span>            = <span class="SNum">0x2_</span><span class="STpe">u32</span></span></div>
 </section>
@@ -6341,8 +6646,92 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_MTIME</span>           = <span class="SNum">0x40_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_STATX_SIZE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_SIZE</span> <a class="api-item-permalink" href="#Linux_STATX_SIZE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L12">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_SIZE</span>            = <span class="SNum">0x200_</span><span class="STpe">u32</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_STATX_TYPE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_TYPE</span> <a class="api-item-permalink" href="#Linux_STATX_TYPE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L4">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_TYPE</span>            = <span class="SNum">0x1_</span><span class="STpe">u32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_brk" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_brk</span> <a class="api-item-permalink" href="#Linux_SYS_brk" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L9">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_brk</span>           = <span class="SNum">12_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_clock_gettime" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_clock_gettime</span> <a class="api-item-permalink" href="#Linux_SYS_clock_gettime" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L19">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_clock_gettime</span> = <span class="SNum">228_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_close_range" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_close_range</span> <a class="api-item-permalink" href="#Linux_SYS_close_range" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L23">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_close_range</span>   = <span class="SNum">436_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_execve" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_execve</span> <a class="api-item-permalink" href="#Linux_SYS_execve" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L15">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_execve</span>        = <span class="SNum">59_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_exit" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_exit</span> <a class="api-item-permalink" href="#Linux_SYS_exit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L16">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_exit</span>          = <span class="SNum">60_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_exit_group" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_exit_group</span> <a class="api-item-permalink" href="#Linux_SYS_exit_group" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L20">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_exit_group</span>    = <span class="SNum">231_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_fork" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_fork</span> <a class="api-item-permalink" href="#Linux_SYS_fork" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L14">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_fork</span>          = <span class="SNum">57_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_futex" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_futex</span> <a class="api-item-permalink" href="#Linux_SYS_futex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L18">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_futex</span>         = <span class="SNum">202_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_getpid" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_getpid</span> <a class="api-item-permalink" href="#Linux_SYS_getpid" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L13">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_getpid</span>        = <span class="SNum">39_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_madvise" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_madvise</span> <a class="api-item-permalink" href="#Linux_SYS_madvise" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L12">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_madvise</span>       = <span class="SNum">28_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_mmap" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_mmap</span> <a class="api-item-permalink" href="#Linux_SYS_mmap" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L6">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_mmap</span>          = <span class="SNum">9_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_mprotect" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_mprotect</span> <a class="api-item-permalink" href="#Linux_SYS_mprotect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L7">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_mprotect</span>      = <span class="SNum">10_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_mremap" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_mremap</span> <a class="api-item-permalink" href="#Linux_SYS_mremap" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L11">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_mremap</span>        = <span class="SNum">25_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_munmap" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_munmap</span> <a class="api-item-permalink" href="#Linux_SYS_munmap" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L8">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_munmap</span>        = <span class="SNum">11_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_prctl" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_prctl</span> <a class="api-item-permalink" href="#Linux_SYS_prctl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L17">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_prctl</span>         = <span class="SNum">157_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_prlimit64" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_prlimit64</span> <a class="api-item-permalink" href="#Linux_SYS_prlimit64" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L21">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_prlimit64</span>     = <span class="SNum">302_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_read" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_read</span> <a class="api-item-permalink" href="#Linux_SYS_read" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L4">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_read</span>          = <span class="SNum">0_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_rt_sigreturn" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_rt_sigreturn</span> <a class="api-item-permalink" href="#Linux_SYS_rt_sigreturn" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L10">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_rt_sigreturn</span>  = <span class="SNum">15_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_seccomp" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_seccomp</span> <a class="api-item-permalink" href="#Linux_SYS_seccomp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L22">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_seccomp</span>       = <span class="SNum">317_</span><span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_SYS_write" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.SYS_write</span> <a class="api-item-permalink" href="#Linux_SYS_write" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L5">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SYS_write</span>         = <span class="SNum">1_</span><span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Linux_TCP_NODELAY" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.TCP_NODELAY</span> <a class="api-item-permalink" href="#Linux_TCP_NODELAY" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/netinet.in.swg#L6">src</a></div>
@@ -6500,7 +6889,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">chdir</span>(path: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_chmod" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.chmod</span> <a class="api-item-permalink" href="#Linux_chmod" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L50">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_chmod" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.chmod</span> <a class="api-item-permalink" href="#Linux_chmod" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L51">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">chmod</span>(pathname: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>, mode: <span class="STpe">u32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -6662,7 +7051,7 @@
 <span class="SKwd">func</span> <span class="SFct">explicit_bzero</span>(s: *<span class="STpe">void</span>, n: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_fcntl" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.fcntl</span> <a class="api-item-permalink" href="#Linux_fcntl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L32">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_fcntl" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.fcntl</span> <a class="api-item-permalink" href="#Linux_fcntl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L33">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Foreign">Foreign</a>(module: "libc.so.6", link: "c", callconv: .C)]</span>
 <span class="SKwd">func</span> <span class="SFct">fcntl</span>(fd: <span class="STpe">s32</span>, cmd: <span class="STpe">s32</span>, args: ...)-&gt;<span class="STpe">s32</span></span></div>
 </section>
@@ -6684,11 +7073,11 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">freeifaddrs</span>(ifa: *<a href="#Linux_ifaddrs">ifaddrs</a>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_fstat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.fstat</span> <a class="api-item-permalink" href="#Linux_fstat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L53">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_fstat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.fstat</span> <a class="api-item-permalink" href="#Linux_fstat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L54">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">fstat</span>(fd: <span class="STpe">s32</span>, statbuf: *<a href="#Linux_stat">stat</a>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_fstatat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.fstatat</span> <a class="api-item-permalink" href="#Linux_fstatat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L54">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_fstatat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.fstatat</span> <a class="api-item-permalink" href="#Linux_fstatat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L55">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">fstatat</span>(dirfd: <span class="STpe">s32</span>, pathname: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>, statbuf: *<a href="#Linux_stat">stat</a>, flags: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -6745,7 +7134,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">getpid</span>()-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_getpriority" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.getpriority</span> <a class="api-item-permalink" href="#Linux_getpriority" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/resource.swg#L10">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_getpriority" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.getpriority</span> <a class="api-item-permalink" href="#Linux_getpriority" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/resource.swg#L27">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">getpriority</span>(which: <span class="STpe">s32</span>, who: <span class="STpe">u32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -6787,15 +7176,15 @@
 <span class="SKwd">func</span> <span class="SFct">if_nametoindex</span>(ifname: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_inotify_add_watch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.inotify_add_watch</span> <a class="api-item-permalink" href="#Linux_inotify_add_watch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L41">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_inotify_add_watch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.inotify_add_watch</span> <a class="api-item-permalink" href="#Linux_inotify_add_watch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L42">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">inotify_add_watch</span>(fd: <span class="STpe">s32</span>, pathname: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>, mask: <span class="STpe">u32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_inotify_init1" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.inotify_init1</span> <a class="api-item-permalink" href="#Linux_inotify_init1" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L40">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_inotify_init1" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.inotify_init1</span> <a class="api-item-permalink" href="#Linux_inotify_init1" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L41">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">inotify_init1</span>(flags: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_inotify_rm_watch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.inotify_rm_watch</span> <a class="api-item-permalink" href="#Linux_inotify_rm_watch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L42">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_inotify_rm_watch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.inotify_rm_watch</span> <a class="api-item-permalink" href="#Linux_inotify_rm_watch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.inotify.swg#L43">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">inotify_rm_watch</span>(fd: <span class="STpe">s32</span>, wd: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -6832,7 +7221,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">memfd_create</span>(name: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>, flags: <span class="STpe">u32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_mkdirat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.mkdirat</span> <a class="api-item-permalink" href="#Linux_mkdirat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L49">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_mkdirat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.mkdirat</span> <a class="api-item-permalink" href="#Linux_mkdirat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L50">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">mkdirat</span>(dirfd: <span class="STpe">s32</span>, pathname: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>, mode: <span class="STpe">u32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -6864,7 +7253,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">ntohs</span>(value: <span class="STpe">u16</span>)-&gt;<span class="STpe">u16</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_openat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.openat</span> <a class="api-item-permalink" href="#Linux_openat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L29">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_openat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.openat</span> <a class="api-item-permalink" href="#Linux_openat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/fcntl.swg#L30">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Foreign">Foreign</a>(module: "libc.so.6", link: "c", callconv: .C)]</span>
 <span class="SKwd">func</span> <span class="SFct">openat</span>(dirfd: <span class="STpe">s32</span>, pathname: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>, flags: <span class="STpe">s32</span>, args: ...)-&gt;<span class="STpe">s32</span></span></div>
 </section>
@@ -7086,7 +7475,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">setenv</span>(name: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>, value: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>, overwrite: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_setpriority" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.setpriority</span> <a class="api-item-permalink" href="#Linux_setpriority" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/resource.swg#L11">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_setpriority" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.setpriority</span> <a class="api-item-permalink" href="#Linux_setpriority" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/resource.swg#L28">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">setpriority</span>(which: <span class="STpe">s32</span>, who: <span class="STpe">u32</span>, priority: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -7152,7 +7541,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">socket</span>(domain: <span class="STpe">s32</span>, kind: <span class="STpe">s32</span>, protocol: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_statx" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.statx</span> <a class="api-item-permalink" href="#Linux_statx" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L52">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_statx" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.statx</span> <a class="api-item-permalink" href="#Linux_statx" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L53">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">statx</span>(dirfd: <span class="STpe">s32</span>, pathname: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>, flags: <span class="STpe">s32</span>, mask: <span class="STpe">u32</span>, statxbuf: *<span class="SCst"><a href="#namespace_Linux_Structs">Structs</a></span>.<a href="#Linux_Structs_statx">statx</a>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -7163,6 +7552,11 @@
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Linux_symlinkat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.symlinkat</span> <a class="api-item-permalink" href="#Linux_symlinkat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/unistd.swg#L23">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">symlinkat</span>(target: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>, newdirfd: <span class="STpe">s32</span>, linkpath: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Linux_syscall" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.syscall</span> <a class="api-item-permalink" href="#Linux_syscall" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.syscall.swg#L26">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Foreign">Foreign</a>(module: "libc.so.6", link: "c", callconv: .C)]</span>
+<span class="SKwd">func</span> <span class="SFct">syscall</span>(number: <span class="STpe">s64</span>, arguments: ...)-&gt;<span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Linux_tgkill" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.tgkill</span> <a class="api-item-permalink" href="#Linux_tgkill" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/signal.swg#L50">src</a></div>
@@ -7181,7 +7575,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">unsetenv</span>(name: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Linux_utimensat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.utimensat</span> <a class="api-item-permalink" href="#Linux_utimensat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L51">src</a></div>
+<div class="api-item api-item-func"><span id="Linux_utimensat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Linux.utimensat</span> <a class="api-item-permalink" href="#Linux_utimensat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/sys.stat.swg#L52">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">utimensat</span>(dirfd: <span class="STpe">s32</span>, pathname: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>, times: <span class="SKwd">maybe</span> [*] <span class="SKwd">const</span> <a href="#Linux_timespec">timespec</a>, flags: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -7650,8 +8044,16 @@
 "s|Linux.pthread_cond_t|Linux_pthread_cond_t|Opaque glibc x86-64 condition storage; initialize it with pthread_cond_init.",
 "s|Linux.pthread_condattr_t|Linux_pthread_condattr_t|Opaque glibc x86-64 condition attributes; initialize them with pthread_condattr_init.",
 "s|Linux.pthread_mutex_t|Linux_pthread_mutex_t|Opaque glibc x86-64 mutex storage; initialize it with pthread_mutex_init.",
+"s|Linux.rlimit64|Linux_rlimit64|",
+"v|Linux.rlimit64.rlim_cur|Linux_rlimit64_rlim_cur|",
+"v|Linux.rlimit64.rlim_max|Linux_rlimit64_rlim_max|",
 "s|Linux.sched_param|Linux_sched_param|",
 "v|Linux.sched_param.sched_priority|Linux_sched_param_sched_priority|",
+"s|Linux.seccomp_data|Linux_seccomp_data|",
+"v|Linux.seccomp_data.arch|Linux_seccomp_data_arch|",
+"v|Linux.seccomp_data.args|Linux_seccomp_data_args|",
+"v|Linux.seccomp_data.instruction_pointer|Linux_seccomp_data_instruction_pointer|",
+"v|Linux.seccomp_data.nr|Linux_seccomp_data_nr|",
 "s|Linux.sigaction_t|Linux_sigaction_t|glibc x86-64 sigaction layout, with the handler pointer in the first union slot.",
 "v|Linux.sigaction_t.flags|Linux_sigaction_t_flags|",
 "v|Linux.sigaction_t.handler|Linux_sigaction_t_handler|",
@@ -7660,6 +8062,14 @@
 "v|Linux.sigaction_t.restorer|Linux_sigaction_t_restorer|",
 "s|Linux.siginfo_t|Linux_siginfo_t|Opaque glibc x86-64 signal information; optional when only the signal number is needed.",
 "s|Linux.sigset_t|Linux_sigset_t|Opaque glibc x86-64 signal set; manipulate it through the native sigset functions.",
+"s|Linux.sock_filter|Linux_sock_filter|",
+"v|Linux.sock_filter.code|Linux_sock_filter_code|",
+"v|Linux.sock_filter.jf|Linux_sock_filter_jf|",
+"v|Linux.sock_filter.jt|Linux_sock_filter_jt|",
+"v|Linux.sock_filter.k|Linux_sock_filter_k|",
+"s|Linux.sock_fprog|Linux_sock_fprog|",
+"v|Linux.sock_fprog.filter|Linux_sock_fprog_filter|",
+"v|Linux.sock_fprog.len|Linux_sock_fprog_len|",
 "s|Linux.sockaddr|Linux_sockaddr|",
 "v|Linux.sockaddr.sa_data|Linux_sockaddr_sa_data|",
 "v|Linux.sockaddr.sa_family|Linux_sockaddr_sa_family|",
@@ -8284,6 +8694,14 @@
 "c|Linux.AT_FDCWD|Linux_AT_FDCWD|",
 "c|Linux.AT_REMOVEDIR|Linux_AT_REMOVEDIR|",
 "c|Linux.AT_SYMLINK_NOFOLLOW|Linux_AT_SYMLINK_NOFOLLOW|",
+"c|Linux.AUDIT_ARCH_X86_64|Linux_AUDIT_ARCH_X86_64|",
+"c|Linux.BPF_ABS|Linux_BPF_ABS|",
+"c|Linux.BPF_JEQ|Linux_BPF_JEQ|",
+"c|Linux.BPF_JMP|Linux_BPF_JMP|",
+"c|Linux.BPF_K|Linux_BPF_K|",
+"c|Linux.BPF_LD|Linux_BPF_LD|",
+"c|Linux.BPF_RET|Linux_BPF_RET|",
+"c|Linux.BPF_W|Linux_BPF_W|",
 "c|Linux.BTN_DPAD_DOWN|Linux_BTN_DPAD_DOWN|",
 "c|Linux.BTN_DPAD_LEFT|Linux_BTN_DPAD_LEFT|",
 "c|Linux.BTN_DPAD_RIGHT|Linux_BTN_DPAD_RIGHT|",
@@ -8380,6 +8798,7 @@
 "c|Linux.IN_ACCESS|Linux_IN_ACCESS|",
 "c|Linux.IN_ATTRIB|Linux_IN_ATTRIB|",
 "c|Linux.IN_CLOEXEC|Linux_IN_CLOEXEC|",
+"c|Linux.IN_CLOSE_WRITE|Linux_IN_CLOSE_WRITE|",
 "c|Linux.IN_CREATE|Linux_IN_CREATE|",
 "c|Linux.IN_DELETE|Linux_IN_DELETE|",
 "c|Linux.IN_DELETE_SELF|Linux_IN_DELETE_SELF|",
@@ -8415,6 +8834,7 @@
 "c|Linux.MS_SYNC|Linux_MS_SYNC|",
 "c|Linux.MSG_NOSIGNAL|Linux_MSG_NOSIGNAL|",
 "c|Linux.MSG_TRUNC|Linux_MSG_TRUNC|",
+"c|Linux.O_ACCMODE|Linux_O_ACCMODE|",
 "c|Linux.O_CLOEXEC|Linux_O_CLOEXEC|",
 "c|Linux.O_CREAT|Linux_O_CREAT|",
 "c|Linux.O_DIRECTORY|Linux_O_DIRECTORY|",
@@ -8437,6 +8857,8 @@
 "c|Linux.POSIX_SPAWN_SETSID|Linux_POSIX_SPAWN_SETSID|",
 "c|Linux.POSIX_SPAWN_SETSIGDEF|Linux_POSIX_SPAWN_SETSIGDEF|",
 "c|Linux.POSIX_SPAWN_SETSIGMASK|Linux_POSIX_SPAWN_SETSIGMASK|",
+"c|Linux.PR_SET_DUMPABLE|Linux_PR_SET_DUMPABLE|",
+"c|Linux.PR_SET_NO_NEW_PRIVS|Linux_PR_SET_NO_NEW_PRIVS|",
 "c|Linux.PRIO_PGRP|Linux_PRIO_PGRP|",
 "c|Linux.PRIO_PROCESS|Linux_PRIO_PROCESS|",
 "c|Linux.PRIO_USER|Linux_PRIO_USER|",
@@ -8444,6 +8866,11 @@
 "c|Linux.PROT_NONE|Linux_PROT_NONE|",
 "c|Linux.PROT_READ|Linux_PROT_READ|",
 "c|Linux.PROT_WRITE|Linux_PROT_WRITE|",
+"c|Linux.RLIMIT_AS|Linux_RLIMIT_AS|",
+"c|Linux.RLIMIT_CORE|Linux_RLIMIT_CORE|",
+"c|Linux.RLIMIT_CPU|Linux_RLIMIT_CPU|",
+"c|Linux.RLIMIT_DATA|Linux_RLIMIT_DATA|",
+"c|Linux.RLIMIT_FSIZE|Linux_RLIMIT_FSIZE|",
 "c|Linux.RTLD_LAZY|Linux_RTLD_LAZY|",
 "c|Linux.RTLD_LOCAL|Linux_RTLD_LOCAL|",
 "c|Linux.RTLD_NODELETE|Linux_RTLD_NODELETE|",
@@ -8451,6 +8878,7 @@
 "c|Linux.S_IFBLK|Linux_S_IFBLK|",
 "c|Linux.S_IFCHR|Linux_S_IFCHR|",
 "c|Linux.S_IFDIR|Linux_S_IFDIR|",
+"c|Linux.S_IFIFO|Linux_S_IFIFO|",
 "c|Linux.S_IFLNK|Linux_S_IFLNK|",
 "c|Linux.S_IFMT|Linux_S_IFMT|",
 "c|Linux.S_IFREG|Linux_S_IFREG|",
@@ -8458,6 +8886,11 @@
 "c|Linux.S_IWOTH|Linux_S_IWOTH|",
 "c|Linux.S_IWUSR|Linux_S_IWUSR|",
 "c|Linux.SCHED_OTHER|Linux_SCHED_OTHER|",
+"c|Linux.SECCOMP_FILTER_FLAG_TSYNC|Linux_SECCOMP_FILTER_FLAG_TSYNC|",
+"c|Linux.SECCOMP_RET_ALLOW|Linux_SECCOMP_RET_ALLOW|",
+"c|Linux.SECCOMP_RET_ERRNO|Linux_SECCOMP_RET_ERRNO|",
+"c|Linux.SECCOMP_RET_KILL_PROCESS|Linux_SECCOMP_RET_KILL_PROCESS|",
+"c|Linux.SECCOMP_SET_MODE_FILTER|Linux_SECCOMP_SET_MODE_FILTER|",
 "c|Linux.SEEK_CUR|Linux_SEEK_CUR|",
 "c|Linux.SEEK_END|Linux_SEEK_END|",
 "c|Linux.SEEK_SET|Linux_SEEK_SET|",
@@ -8484,9 +8917,32 @@
 "c|Linux.STATX_ATTR_ENCRYPTED|Linux_STATX_ATTR_ENCRYPTED|",
 "c|Linux.STATX_BASIC_STATS|Linux_STATX_BASIC_STATS|",
 "c|Linux.STATX_BTIME|Linux_STATX_BTIME|",
+"c|Linux.STATX_CTIME|Linux_STATX_CTIME|",
+"c|Linux.STATX_INO|Linux_STATX_INO|",
 "c|Linux.STATX_MODE|Linux_STATX_MODE|",
 "c|Linux.STATX_MTIME|Linux_STATX_MTIME|",
+"c|Linux.STATX_SIZE|Linux_STATX_SIZE|",
 "c|Linux.STATX_TYPE|Linux_STATX_TYPE|",
+"c|Linux.SYS_brk|Linux_SYS_brk|",
+"c|Linux.SYS_clock_gettime|Linux_SYS_clock_gettime|",
+"c|Linux.SYS_close_range|Linux_SYS_close_range|",
+"c|Linux.SYS_execve|Linux_SYS_execve|",
+"c|Linux.SYS_exit|Linux_SYS_exit|",
+"c|Linux.SYS_exit_group|Linux_SYS_exit_group|",
+"c|Linux.SYS_fork|Linux_SYS_fork|",
+"c|Linux.SYS_futex|Linux_SYS_futex|",
+"c|Linux.SYS_getpid|Linux_SYS_getpid|",
+"c|Linux.SYS_madvise|Linux_SYS_madvise|",
+"c|Linux.SYS_mmap|Linux_SYS_mmap|",
+"c|Linux.SYS_mprotect|Linux_SYS_mprotect|",
+"c|Linux.SYS_mremap|Linux_SYS_mremap|",
+"c|Linux.SYS_munmap|Linux_SYS_munmap|",
+"c|Linux.SYS_prctl|Linux_SYS_prctl|",
+"c|Linux.SYS_prlimit64|Linux_SYS_prlimit64|",
+"c|Linux.SYS_read|Linux_SYS_read|",
+"c|Linux.SYS_rt_sigreturn|Linux_SYS_rt_sigreturn|",
+"c|Linux.SYS_seccomp|Linux_SYS_seccomp|",
+"c|Linux.SYS_write|Linux_SYS_write|",
 "c|Linux.TCP_NODELAY|Linux_TCP_NODELAY|",
 "c|Linux.TIMER_ABSTIME|Linux_TIMER_ABSTIME|",
 "c|Linux.UTIME_NOW|Linux_UTIME_NOW|",
@@ -8913,6 +9369,7 @@
 "f|Linux.statx|Linux_statx|",
 "f|Linux.strerror|Linux_strerror|",
 "f|Linux.symlinkat|Linux_symlinkat|",
+"f|Linux.syscall|Linux_syscall|",
 "f|Linux.tgkill|Linux_tgkill|",
 "f|Linux.timegm|Linux_timegm|",
 "f|Linux.unlinkat|Linux_unlinkat|",

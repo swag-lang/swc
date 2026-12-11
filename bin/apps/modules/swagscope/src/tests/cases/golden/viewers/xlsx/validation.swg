@@ -34,7 +34,7 @@ using Core, Gui, Viewers
         deref captured = true
         host.finishAnimations()
         var image = host.render(ref host.surfaceWnd)
-        assertScopeImageGolden(ref image, "viewer.xlsx.validation-list.paper")
+        assertScopeImageGolden(ref image, "sample.xlsx.validation-list.paper")
         Swag.require(host.dismissPopupMenu())
     }
 

@@ -6,7 +6,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 // Relationship-resolved styles and theme colors retain the character of an authored worksheet.
 #test
 {
-    let workbook = expect Xlsx.Workbook.load(scopeTestDataPath("viewer.styles.xlsx"))
+    let workbook = expect Xlsx.Workbook.load(scopeTestFixturePath("xlsx/styles.xlsx"))
     Swag.require(not workbook.sheets[0].simplifiedStyles and not workbook.sheets[0].showGridLines)
     let title  = workbook.styles.look(2)
     let header = workbook.styles.look(3)
@@ -78,47 +78,37 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(styles.look(0).font.size == 24 and styles.normalFont.size == 9)
 }
 
-// Authored cell families and traits select installed faces through the renderer's font cache.
+// Workbook font names use the bundled theme faces on every host.
 #test
 {
     var host: HeadlessHost
     let access = Pixel.FontFamily.hasSystemFontAccess()
-    Pixel.FontFamily.setSystemFontAccess(true)
+    Pixel.FontFamily.setSystemFontAccess(false)
     defer Pixel.FontFamily.setSystemFontAccess(access)
 
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.named-fonts.xlsx"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/named-fonts.xlsx"), false)
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     let grid   = unwrap panel.grid
     let sheet  = unwrap grid.sheet
-    let cache  = host.app.renderer.fontCache()
-
-    struct Case {address: Xlsx.Address; family: string; style: Pixel.FontFamilyStyle}
-    let cases = [Case{{0, 0}, "DejaVu Serif", .Regular},
-                 Case{{4, 4}, "Liberation Mono", .Bold},
-                 Case{{4, 5}, "Liberation Sans", .Italic},
-                 Case{{8, 5}, "Swag Test Unavailable Font", .Regular}]
+    struct Case {address: Xlsx.Address; mono: bool; style: Pixel.FontFamilyStyle}
+    let cases = [Case{{0, 0}, false, .Regular},
+                 Case{{4, 4}, true, .Bold},
+                 Case{{4, 5}, false, .Italic},
+                 Case{{8, 5}, false, .Regular}]
     for item in cases
     {
         let cell     = unwrap sheet.cellAt(item.address)
         let font     = grid.styles.look(cell.style).font
-        let expected = expect Pixel.FontFamily.createTypeFace(item.family, item.style)
-        Swag.require(font.face == expected and font.familyStyle() == item.style)
-        let displayed = font.create(grid.theme(), cache)
-        if let face = expected
-        {
-            Swag.require(displayed == cache.createFont(face, 16))
-        }
-        else
-        {
-            Swag.require(displayed == grid.theme().createDefaultFont(16, item.style))
-        }
+        Swag.require(font.mono == item.mono and font.familyStyle() == item.style)
+        let displayed = Xlsx.createCellFont(font, grid.theme())
+        let expected  = item.mono ? grid.theme().createDefaultFontFs(16, item.style) : grid.theme().createDefaultFont(16, item.style)
+        Swag.require(displayed == expected)
     }
 
     var theme = Package.OfficeTheme.defaults()
     theme.minorFont = "DejaVu Serif"
     let styles    = expect Xlsx.CellStyles.parse("<styleSheet><fonts><font><name val='Swag Test Unavailable Font'/><scheme val='minor'/></font></fonts></styleSheet>", ref theme)
-    let themeFace = expect Pixel.FontFamily.createTypeFace("DejaVu Serif", .Regular)
-    Swag.require(styles.normalFont.face == themeFace)
+    Swag.require(not styles.normalFont.mono)
 }
 
 // An accounting prefix stays at the leading edge, while its amount remains right-aligned.
@@ -160,7 +150,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let grid   = unwrap panel.grid
     let sheet  = unwrap grid.sheet
     Swag.require(not FontFamily.hasSystemFontAccess())
-    Swag.require(grid.styles.normalFont.size == 11 and grid.styles.normalFont.face!.familyName() == "Carlito")
+    Swag.require(grid.styles.normalFont.size == 11 and not grid.styles.normalFont.mono)
     Swag.require(sheet.columns[3].width == 81 and sheet.columns[4].width == 28)
 
     var painter = Painter.create(host.app.renderer)

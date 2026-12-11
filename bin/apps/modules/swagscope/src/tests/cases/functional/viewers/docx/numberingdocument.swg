@@ -6,7 +6,7 @@ using Core, Viewers
 // Numbered, nested and bulleted Word paragraphs retain list semantics in reading order.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.numbering.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/numbering.docx"))
     Swag.require(document.paragraphs == 5)
     Swag.require(Utf8.contains(document.html, "First item"))
     Swag.require(Utf8.contains(document.html, "Nested item"))
@@ -37,7 +37,7 @@ using Core, Viewers
 // A paragraph that references a missing numbering ID stays readable and discloses simplification.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.numbering-missing.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/numbering-missing.docx"))
     Swag.require(Utf8.contains(document.html, "Bullet item"))
     Swag.require(document.stylesSimplified)
     Swag.require(not Utf8.contains(document.html, "</>"))
@@ -47,7 +47,7 @@ using Core, Viewers
 // Number overrides restart an abstract sequence and can replace an individual level.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.numbering-overrides.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/numbering-overrides.docx"))
     Swag.require(Utf8.contains(document.html, "<ol type=\"1\" start=\"4\"><li><p>Restarted first</p></li><li><p>Restarted second</p></li></ol>"))
     Swag.require(Utf8.contains(document.html, "<ol type=\"a\" style=\"list-style:none;padding-left:2em;\" start=\"2\"><li><span style=\"display:inline-block;min-width:2em;margin-left:-2em;margin-right:.5em;text-align:right;\">b)</span><p>Replacement first</p></li><li><span style=\"display:inline-block;min-width:2em;margin-left:-2em;margin-right:.5em;text-align:right;\">c)</span><p>Replacement second</p></li></ol>"))
     Swag.require(not document.stylesSimplified)

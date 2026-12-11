@@ -180,7 +180,7 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
 // Adaptive prediction lowers the file size and RGB error on a photographic fixture.
 #test
 {
-    let image    = expect Image.load(getTestDataPath("testA.jpg"))
+    let image    = expect Image.load(getTestFixturePath("test-a.jpg"))
     let standard = expect image.encodeToBytes("photo-standard.webp",
                                               Webp.EncodeOptions{compression: .Lossy, quality: 90})
     let adaptive = expect image.encodeToBytes("photo-adaptive.webp",
@@ -288,12 +288,12 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
 // Compact VP8 keeps the same reconstruction on photographic RGB and alpha sources.
 #test
 {
-    const FileNames:     [2] string = ["jpeg-440-odd.jpg", "yellow_rose.lossy-with-alpha.webp"]
+    const FileNames:     [2] string = ["jpeg-440-odd.jpg", "yellow-rose.lossy-with-alpha.webp"]
     const StandardSizes: [2] u64    = [1212, 19890]
     const CompactSizes:  [2] u64    = [978, 19112]
     for fileName, index in FileNames
     {
-        let image    = expect Image.load(getTestDataPath(fileName))
+        let image    = expect Image.load(getTestFixturePath(fileName))
         let standard = expect image.encodeToBytes("photo.webp", Webp.EncodeOptions{compression: .Lossy, quality: 75})
         let compact  = expect image.encodeToBytes("photo-compact.webp",
                                                   Webp.EncodeOptions{compression: .Lossy, quality: 75, compactLossy: true})

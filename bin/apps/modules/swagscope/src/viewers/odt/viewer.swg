@@ -15,7 +15,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Odt)
         .create       = ref createViewer
-        .smokeFixture = "viewer.odt"
+        .smokeFixture = "odt/sample.odt"
         .thumbnail    = ref loadThumbnail
         .addSelectors(".odt")
     }

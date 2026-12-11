@@ -11,7 +11,7 @@ func openMenuExplorer(host: *Testing.HeadlessHost, width = 1280_f32)->*ViewerWin
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = false
     window.onlineMusic  = false
-    window.openExplorer(scopeTestDataDirectory())
+    window.openExplorer(scopeTestFixtureDirectory())
 
     // Menu tests do not need thumbnails; names mode keeps media preview workers out of the host.
     let explorer = unwrap window.explorer

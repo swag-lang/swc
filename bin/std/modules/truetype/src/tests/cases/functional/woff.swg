@@ -6,7 +6,7 @@ using Swag, Core
 // Only up to three zero alignment bytes may follow the final WOFF block.
 #test
 {
-    let original = loadFontBytes("arial.ttf")
+    let original = loadFontBytes("arial-regular.ttf")
     var woff     = expect buildWoffFont(original.toSlice())
     woff.add(0)
     woff.add(0)
@@ -35,7 +35,7 @@ using Swag, Core
 // WOFF1 reconstruction preserves the face and outline even when sfnt padding bytes differ.
 #test
 {
-    let original = loadFontBytes("arial.ttf")
+    let original = loadFontBytes("arial-regular.ttf")
     var woff     = expect buildWoffFont(original.toSlice())
     let restored = expect inflateWoff(woff.toSlice())
 
@@ -106,7 +106,7 @@ using Swag, Core
 // Source metadata and faces share the reconstructed WOFF1 bytes.
 #test
 {
-    let original = loadFontBytes("arial.ttf")
+    let original = loadFontBytes("arial-regular.ttf")
     var woff     = expect buildWoffFont(original.toSlice())
     var allocator: Swag.Allocator
     allocator.setup()
@@ -140,7 +140,7 @@ using Swag, Core
 // WOFF1 declarations cannot extend beyond the file or disagree with its declared length.
 #test
 {
-    let original = loadFontBytes("arial.ttf")
+    let original = loadFontBytes("arial-regular.ttf")
     var woff     = expect buildWoffFont(original.toSlice())
 
     var outcome: Swag.Error
@@ -179,7 +179,7 @@ using Swag, Core
 // Metadata follows all font tables, and private data follows metadata at end of file.
 #test
 {
-    let original = loadFontBytes("arial.ttf")
+    let original = loadFontBytes("arial-regular.ttf")
     var woff     = expect buildWoffFont(original.toSlice())
 
     var zlib: Compress.ZLib
@@ -228,7 +228,7 @@ using Swag, Core
 // A compressed table may not expand past or stop short of its declared original length.
 #test
 {
-    let original         = loadFontBytes("arial.ttf")
+    let original         = loadFontBytes("arial-regular.ttf")
     var woff             = expect buildWoffFont(original.toSlice())
     var compressedRecord = Swag.U64.Max
     for index in readBigU16(ref woff, 12)

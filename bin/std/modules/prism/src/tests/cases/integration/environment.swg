@@ -1,0 +1,269 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// Evaluates the image-based lighting chunk once per column of a 4 by 1 texture.
+const ProbeFragment = """
+    out vec4 fragment;
+
+    void main()
+    {
+        vec3 n      = normalize(vec3(0.3, 0.8, -0.5));
+        vec3 v      = normalize(vec3(0.1, 0.6, 0.2));
+        int  column = int(gl_FragCoord.x);
+        vec3 value;
+        if (column == 0)
+            value = iblDiffuseLight(n);
+        else if (column == 1)
+            value = iblSpecularLight(n, v, 0.6);
+        else if (column == 2)
+            value = iblGgxFresnel(n, v, 0.6, vec3(1.0), 1.0);
+        else
+            value = iblMetallicRoughness(n, v, vec3(1.0), 0.0, 0.6, vec3(0.04), 1.0);
+        fragment = vec4(value, 1.0);
+    }
+    """
+
+const FullScreenVertex = """
+    #version 330 core
+    void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }
+    """
+
+// Returns an equirectangular image whose texels take the color `paint` gives their direction,
+// as `u` from left to right and `v` from the top row.
+func equirectImage(width, height: s32, paint: func||(f32, f32)->Vector3)->Pixel.Image
+{
+    var result = Pixel.Image.create(width, height, .RGBF32)
+    let texels = cast([*] f32, result.pixels.storage())
+    for row in height
+    {
+        for column in width
+        {
+            let color = paint((cast(f32, column) + 0.5) / cast(f32, width), (cast(f32, row) + 0.5) / cast(f32, height))
+            // Pixel.Image stores the bottom row first.
+            let index = cast(u64, (height - 1 - row) * width + column) * 3
+            texels[index]     = color.x
+            texels[index + 1] = color.y
+            texels[index + 2] = color.z
+        }
+    }
+
+    return result
+}
+
+// Returns the split-sum scale and bias of F0 at one point of the BRDF table, integrated on a
+// fine grid of light directions instead of by importance sampling.
+func referenceBrdf(nv, roughness: f64)->(f64, f64)
+{
+    const ThetaSteps = 512
+    const PhiSteps   = 1024
+    let a2 = roughness * roughness * roughness * roughness
+    let vx = Math.sqrt(1 - nv * nv)
+
+    var scale, bias: f64
+    let dTheta = Math.ConstF64.PiBy2 / ThetaSteps
+    let dPhi   = Math.ConstF64.Pi / PhiSteps
+    for i in ThetaSteps
+    {
+        let theta = (cast(f64, i) + 0.5) * dTheta
+        let nl    = Math.cos(theta)
+        let sinL  = Math.sin(theta)
+        for j in PhiSteps
+        {
+            // The integrand is symmetric in phi: half the circle counts twice.
+            let phi = (cast(f64, j) + 0.5) * dPhi
+            let lx  = sinL * Math.cos(phi)
+            let ly  = sinL * Math.sin(phi)
+            let hx  = vx + lx
+            let hy  = ly
+            let hz  = nv + nl
+            let hl  = Math.sqrt(hx * hx + hy * hy + hz * hz)
+            let nh  = hz / hl
+            let vh  = (vx * hx + nv * hz) / hl
+
+            let d          = nh * nh * (a2 - 1) + 1
+            let ggx        = a2 / (Math.ConstF64.Pi * d * d)
+            let visibility = 0.5 / (nl * Math.sqrt(nv * nv * (1 - a2) + a2) + nv * Math.sqrt(nl * nl * (1 - a2) + a2))
+            let fc         = Math.pow(1 - vh, 5.0)
+            let weight     = ggx * visibility * nl * sinL * dTheta * dPhi * 2
+            scale += (1 - fc) * weight
+            bias  += fc * weight
+        }
+    }
+
+    return (scale, bias)
+}
+
+// A constant environment, read from a Radiance file, stays that constant through every step: the
+// radiance cube, every level of the specular cube, the band-zero spherical harmonic alone, and
+// the shader functions, whose GGX reflectance of a white metal conserves energy exactly.
+#[Swag.TestTag("integration.renderer.opengl")]
+#test
+{
+    let device = expect OglDevice.open()
+    defer OglDevice.close(device)
+    let gpu: IDevice = device
+
+    let radiance = Vector3{0.25, 0.5, 1}
+    let image    = equirectImage(32, 16, func|radiance|(_, _: f32)->Vector3 => radiance)
+    let bytes    = expect image.encodeToBytes("sky.hdr")
+    let decoded  = expect Pixel.Image.decode("sky.hdr", bytes.toSlice())
+
+    var baker   = expect EnvironmentBaker.create(gpu, {brdfTableSize: 32, brdfTableSamples: 256})
+    var options = EnvironmentOptions{cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 64, irradianceSize: 8}
+    var environment = expect baker.bake(decoded, options)
+    Swag.require(environment.specular.levels == 4)
+
+    // RGBE decodes each mantissa at the center of its step, so the file reads slightly above.
+    let stored   = cast([*] const f32, decoded.pixels.toSlice().buffer)
+    let expected = Vector4{stored[0], stored[1], stored[2], 1}
+    Swag.require(Math.abs(expected.x - radiance.x) < 0.01 and Math.abs(expected.z - radiance.z) < 0.01)
+    for face in 6
+    {
+        let cube = expect gpu.readTexture({environment.radiance.texture, 0, face})
+        requireTexel(cube, 0, 0, expected, 0.002)
+        requireTexel(cube, 17, 9, expected, 0.002)
+        for level in environment.specular.levels
+        {
+            let specular = expect gpu.readTexture({environment.specular.texture, level, face})
+            let last     = specular.width - 1
+            requireTexel(specular, 0, 0, expected, 0.002)
+            requireTexel(specular, last, last, expected, 0.002)
+            requireTexel(specular, last / 2, last, expected, 0.002)
+        }
+    }
+
+    // A constant radiance projects on the first harmonic only: c times 0.282095 times 4 pi.
+    let harmonics = expect gpu.readTexture({environment.irradiance})
+    let band0     = 0.282095 * 4 * Math.ConstF32.Pi
+    requireTexel(harmonics, 0, 0, {expected.x * band0, expected.y * band0, expected.z * band0, 1}, 0.001)
+    for index in 1 until 9
+    {
+        requireTexel(harmonics, index, 0, {0, 0, 0, 1}, 0.001)
+    }
+
+    // The shader functions, with the intensity doubled.
+    environment.intensity = 2
+    var source = String.from("#version 330 core\n")
+    source += Environment.glslSource()
+    source += ProbeFragment
+    let blocks: [1] string = [Environment.UniformBlockName]
+    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, source},
+                                              uniformBlocks: blocks,
+                                              samplers: Environment.SamplerNames,
+                                              cullMode: .None,
+                                              depthTest: false})
+    defer gpu.destroyPipeline(pipeline)
+    let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
+    defer gpu.destroyTexture(output)
+
+    var commands: CommandList
+    commands.beginTexturePass({output}, {})
+    commands.setPipeline(pipeline)
+    baker.bind(ref commands, ref environment, 0, 0)
+    commands.draw(3)
+    commands.endPass()
+    expect gpu.submit(ref commands)
+
+    let lit     = expect gpu.readTexture({output})
+    let doubled = Vector4{expected.x * 2, expected.y * 2, expected.z * 2, 1}
+    requireTexel(lit, 0, 0, doubled, 0.003)
+    requireTexel(lit, 1, 0, doubled, 0.003)
+    requireTexel(lit, 2, 0, {1, 1, 1, 1}, 0.003)
+    requireTexel(lit, 3, 0, doubled, 0.003)
+}
+
+// The image maps to the cube as the glTF Sample Viewer maps it: the top row to +Y, the center
+// column to +X, a quarter right of it to +Z, and the first row of face +X looks up.
+#[Swag.TestTag("integration.renderer.opengl")]
+#test
+{
+    let device = expect OglDevice.open()
+    defer OglDevice.close(device)
+    let gpu: IDevice = device
+
+    let sky    = Vector3{1, 1, 0}
+    let ground = Vector3{0, 0, 0.25}
+    let paint = func(u, v: f32)->Vector3
+    {
+        // Sky above, ground below, then four quarters of the horizon: +X red, +Z green, -Z blue,
+        // -X white.
+        var result = Vector3{1, 1, 1}
+        if v < 0.3
+        {
+            result = {1, 1, 0}
+        }
+        else if v > 0.7
+        {
+            result = {0, 0, 0.25}
+        }
+        else if u >= 0.375 and u < 0.625
+        {
+            result = {1, 0, 0}
+        }
+        else if u >= 0.625 and u < 0.875
+        {
+            result = {0, 1, 0}
+        }
+        else if u >= 0.125 and u < 0.375
+        {
+            result = {0, 0, 1}
+        }
+
+        return result
+    }
+
+    var baker = expect EnvironmentBaker.create(gpu, {brdfTableSize: 4, brdfTableSamples: 4})
+    let environment = expect baker.bake(equirectImage(64, 32, paint), {cubeSize: 16, specularSize: 16, specularSamples: 4, irradianceSize: 4})
+
+    func center(gpu: IDevice, cube: TextureHandle, face: u32)->Pixel.Image => expect gpu.readTexture({cube, 0, face})
+    let cube = environment.radiance.texture
+    requireTexel(center(gpu, cube, 0), 7, 7, {1, 0, 0, 1}, 0.002)
+    requireTexel(center(gpu, cube, 1), 7, 7, {1, 1, 1, 1}, 0.002)
+    requireTexel(center(gpu, cube, 2), 7, 7, {sky.x, sky.y, sky.z, 1}, 0.002)
+    requireTexel(center(gpu, cube, 3), 7, 7, {ground.x, ground.y, ground.z, 1}, 0.002)
+    requireTexel(center(gpu, cube, 4), 7, 7, {0, 1, 0, 1}, 0.002)
+    requireTexel(center(gpu, cube, 5), 7, 7, {0, 0, 1, 1}, 0.002)
+    requireTexel(center(gpu, cube, 0), 7, 0, {sky.x, sky.y, sky.z, 1}, 0.002)
+    requireTexel(center(gpu, cube, 0), 7, 15, {ground.x, ground.y, ground.z, 1}, 0.002)
+
+    // Brighter above than below: the linear harmonic along +Y is positive in red and green.
+    let harmonics = expect gpu.readTexture({environment.irradiance})
+    let up        = texelAt(harmonics, 1, 0)
+    Swag.require(up.x > 0.1 and up.y > 0.1)
+}
+
+// The split-sum table matches an independent integration of the same BRDF.
+#[Swag.TestTag("integration.renderer.opengl")]
+#test
+{
+    let device = expect OglDevice.open()
+    defer OglDevice.close(device)
+    let gpu: IDevice = device
+
+    const Size = 32
+    let baker = expect EnvironmentBaker.create(gpu, {brdfTableSize: Size, brdfTableSamples: 1024})
+    let table = expect gpu.readTexture({baker.brdfTable})
+    Swag.require(table.width == Size and table.height == Size)
+
+    // Columns are the cosine between view and normal, rows the perceptual roughness.
+    let columns: [4] s32 = [24, 31, 8, 16]
+    let rows:    [4] s32 = [16, 31, 24, 10]
+    for index in 4
+    {
+        let column = columns[index]
+        let row    = rows[index]
+        let (scale, bias) = referenceBrdf((cast(f64, column) + 0.5) / Size, (cast(f64, row) + 0.5) / Size)
+        let texel = texelAt(table, column, row)
+        if Math.abs(texel.x - scale) > 0.01 or Math.abs(texel.y - bias) > 0.01
+        {
+            Console.printf("BRDF table (%, %): % % expected % %\n", column, row, texel.x, texel.y, scale, bias)
+            Swag.require(false, "the BRDF table differs from the reference")
+        }
+    }
+
+    // A smooth surface seen head-on reflects everything: the scale is one and the bias zero.
+    let smooth = texelAt(table, Size - 1, 0)
+    Swag.require(Math.abs(smooth.x + smooth.y - 1) < 0.01 and smooth.y < 0.01)
+}

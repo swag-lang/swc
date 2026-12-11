@@ -19,7 +19,7 @@ func postPicturePreview(host: *Testing.HeadlessHost, view: *Picture.Panel, width
     var host: Testing.HeadlessHost
     host.setup(720, 520)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    window.openFile(scopeTestDataPath("title.png"), remember: false)
+    window.openFile(scopeTestFixturePath("png/title.png"), remember: false)
     completeQueuedViewerFile(ref host, window)
 
     Swag.require(window.currentView is Picture.Panel)
@@ -44,7 +44,7 @@ func postPicturePreview(host: *Testing.HeadlessHost, view: *Picture.Panel, width
     host.setup(720, 520)
     registerAppStrings(ref host.app.resources)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    window.openFile(scopeTestDataPath("viewer.heif-j2k.heif"), remember: false)
+    window.openFile(scopeTestFixturePath("heif/heif-j2k.heif"), remember: false)
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView is Picture.Panel)
     let view = assume cast(*Picture.Panel, window.currentView)
@@ -87,7 +87,7 @@ func postPicturePreview(host: *Testing.HeadlessHost, view: *Picture.Panel, width
     view.imageView.setZoom(2)
     Swag.require(not view.imageView.isFitted and view.imageView.zoom == 2)
 
-    window.openFile(scopeTestDataPath("viewer.md"), remember: false)
+    window.openFile(scopeTestFixturePath("md/sample.md"), remember: false)
     host.fireTimer(window.startupTimer)
     window.choiceLoad.task.wait()
     host.pump()

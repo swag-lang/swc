@@ -16,7 +16,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconIndex    = cast(s32, ViewerIcons.Comic)
         .create       = ref createViewer
         .thumbnail    = ref loadThumbnail
-        .smokeFixture = "viewer.comic.cbz"
+        .smokeFixture = "cbz/comic.cbz"
         .addSelectors(".cbz")
     }
 

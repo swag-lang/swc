@@ -355,7 +355,7 @@ func loadBindTextures()
     func loadSound(name: string)->Audio.SoundFile fail => try Audio.SoundFile.load(Path.combine(g_DataPath, name), true)
 
     g_DataPath = Path.directoryName(#curlocation.fileName)
-    g_DataPath = Path.combine(g_DataPath, "datas")
+    g_DataPath = Path.combine(g_DataPath, "assets")
     g_DataPath = Path.combine(g_DataPath, "invaders")
 
     expect

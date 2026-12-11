@@ -10,11 +10,11 @@ using Core, Gui, Audio, Viewers
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
 
-    for name in ["viewer.wav", "viewer.flac"]
+    for name in ["wav/sample.wav", "flac/sample.flac"]
     {
         let temporary = Testing.tempFilePath("scope-sound-signature-", ".dat")
         defer discard catch File.delete(temporary)
-        let bytes = expect File.readAllBytes(scopeTestDataPath(name))
+        let bytes = expect File.readAllBytes(scopeTestFixturePath(name))
         expect File.writeAllBytes(temporary, bytes.toSlice())
 
         let choices = registry.choices(temporary)

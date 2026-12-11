@@ -31,7 +31,7 @@ func assertSpan(editor: *RichEditCtrl, token: string, style: Style, sample: stri
 {
     const Samples: [58] HighlightSample = [
         {.C, "sample.c", "_Generic(value, int: 1)", "_Generic"},
-        {.Cpp, "sample.cpp", "template<class T> concept Value = requires { T{}; };", "requires"},
+        {.Cpp, "cpp/sample.cpp", "template<class T> concept Value = requires { T{}; };", "requires"},
         {.CSharp, "sample.cs", "public required string Name { get; init; }", "required"},
         {.Java, "sample.java", "record Sample(int reading) {}", "record"},
         {.JavaScript, "sample.mjs", "const type = () => 1;", "type", .Default},
@@ -45,7 +45,7 @@ func assertSpan(editor: *RichEditCtrl, token: string, style: Style, sample: stri
         {.Php, "sample.php", "#[Entry]\nreadonly class Item {} # reading", "# reading", .Comment},
         {.Lua, "sample.lua", "local value = [=[a ] another]=]", "a ] another", .String},
         {.Sql, "sample.sql", "SELECT count(*) OVER (PARTITION BY entry)", "PARTITION"},
-        {.Json, "sample.json", "{\"enabled\": true}", "\"enabled\"", .Type},
+        {.Json, "json/sample.json", "{\"enabled\": true}", "\"enabled\"", .Type},
         {.Xml, "sample.xml", "<root value=\"a > b\">text</root>", "a > b", .String},
         {.Css, "sample.css", "@starting-style { body { --tone: red; } }", "@starting-style"},
         {.Yaml, "sample.yaml", "enabled: TRUE # reading", "TRUE"},

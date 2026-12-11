@@ -14,9 +14,9 @@ using Audio, Core, Gui
     let workspace = unwrap journey.window.workspace
     let folder    = Path.combine(journey.root, "Library")
     expect Directory.create(folder)
-    let other = journey.copyData("sample.cpp", "other.cpp")
-    let image = journey.copyData("viewer.png", "image.png")
-    let film  = journey.copyData("viewer.avi", "film.avi")
+    let other = journey.copyData("cpp/sample.cpp", "other.cpp")
+    let image = journey.copyData("png/sample.png", "image.png")
+    let film  = journey.copyData("avi/sample.avi", "film.avi")
 
     workspace.openScene([folder, other], .Grid4, manual: true)
     let grid        = unwrap workspace.scene()

@@ -179,9 +179,9 @@ impl ViewerPluginRegistry
             fail InvalidFormatError{Errors.mkString(Format.toString("viewer plugin '%' has no creation callback", plugin.key))}
         }
 
-        if plugin.smokeFixture.isEmpty() or (Path.fileName(plugin.smokeFixture) orelse "") != plugin.smokeFixture.toString()
+        if plugin.smokeFixture.isEmpty() or not Utf8.contains(plugin.smokeFixture.toString(), "/")
         {
-            fail InvalidFormatError{Errors.mkString(Format.toString("viewer plugin '%' needs one smoke-fixture basename", plugin.key))}
+            fail InvalidFormatError{Errors.mkString(Format.toString("viewer plugin '%' needs an extension-qualified smoke-fixture path", plugin.key))}
         }
 
         if plugin.selectors.isEmpty() and not plugin.probe

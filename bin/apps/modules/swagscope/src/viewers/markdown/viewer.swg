@@ -43,7 +43,7 @@ func viewerPlugin()->Viewer.Plugin
         .thumbnail    = ref loadThumbnail
         .options      = ref addViewerOptions
         .textual      = true
-        .smokeFixture = "comprehensive.md"
+        .smokeFixture = "md/comprehensive.md"
         .addSelectors(".markdown;.md;.mdown;.mdwn;.mkd;.mkdn;.rmd")
     }
 

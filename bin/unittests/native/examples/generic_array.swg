@@ -15,7 +15,7 @@ func create!{T}()->DynArray!{T}
 {
     var result: DynArray!{T}
     result.capacity = DefaultCapacity
-    result.data     = cast(maybe [*] T, testAlloc(DefaultCapacity * #sizeof(T)))
+    result.data     = cast(maybe [*] T, test-alloc(DefaultCapacity * #sizeof(T)))
     return result
 }
 

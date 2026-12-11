@@ -21,7 +21,7 @@ func metadataTableRecord(bytes: *Array!{u8}, tag: u32)->u64
 // Collection record offsets refer to the original file and the stored checksum stays exact.
 #test
 {
-    var bytes      = buildFontCollection(["arial.ttf", "arialbd.ttf"])
+    var bytes      = buildFontCollection(["arial-regular.ttf", "arial-regular-regularbd.ttf"])
     let faceOffset = cast(u64, readBigU32(ref bytes, 16))
     let collection = FontSource.copy(bytes.toSlice())
     let dir        = expect collection.sfntTableDirectory(1)
@@ -50,7 +50,7 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
 
 #test
 {
-    var bytes  = loadFontBytes("arial.ttf")
+    var bytes  = loadFontBytes("arial-regular.ttf")
     let record = metadataTableRecord(ref bytes, TAG_POST)
     let table  = cast(u64, readBigU32(ref bytes, record + 8))
 
@@ -70,7 +70,7 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
 
 #test
 {
-    var bytes  = loadFontBytes("arial.ttf")
+    var bytes  = loadFontBytes("arial-regular.ttf")
     let record = metadataTableRecord(ref bytes, TAG_POST)
     let table  = cast(u64, readBigU32(ref bytes, record + 8))
 
@@ -90,7 +90,7 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
 
 #test
 {
-    var bytes  = loadFontBytes("arial.ttf")
+    var bytes  = loadFontBytes("arial-regular.ttf")
     let record = metadataTableRecord(ref bytes, TAG_POST)
     let table  = cast(u64, readBigU32(ref bytes, record + 8))
 
@@ -113,7 +113,7 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
 
 #test
 {
-    var bytes  = loadFontBytes("arial.ttf")
+    var bytes  = loadFontBytes("arial-regular.ttf")
     let record = metadataTableRecord(ref bytes, TAG_POST)
     writeBigU32(ref bytes, record, imageTag('x'_u32, 'o'_u32, 's'_u32, 't'_u32))
 
@@ -128,7 +128,7 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
 
 #test
 {
-    var bytes   = buildFontCollection(["arial.ttf", "arialbd.ttf"])
+    var bytes   = buildFontCollection(["arial-regular.ttf", "arial-regular-regularbd.ttf"])
     let regular = expect Face.metadataAt(bytes.toSlice(), 0)
     let bold    = expect Face.metadataAt(bytes.toSlice(), 1)
     Swag.require(regular.familyName == "Arial" and bold.familyName == "Arial")
@@ -146,7 +146,7 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
 
 #test
 {
-    var bytes      = loadFontBytes("arial.ttf")
+    var bytes      = loadFontBytes("arial-regular.ttf")
     let os2Record  = metadataTableRecord(ref bytes, TAG_OS2)
     let headRecord = metadataTableRecord(ref bytes, TAG_HEAD)
     let os2        = cast(u64, readBigU32(ref bytes, os2Record + 8))
@@ -179,7 +179,7 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
 
 #test
 {
-    var bytes = loadFontBytes("arial.ttf")
+    var bytes = loadFontBytes("arial-regular.ttf")
     var outcome: Swag.Error
     discard catch Face.metadataAt(bytes.toSlice(), 1) into outcome
     Swag.require(outcome.value() != null)
@@ -205,7 +205,7 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
 // A catalog can inspect metadata even when glyph data is unavailable.
 #test
 {
-    var bytes = loadFontBytes("arial.ttf")
+    var bytes = loadFontBytes("arial-regular.ttf")
     let glyf  = metadataTableRecord(ref bytes, TAG_GLYF)
     let loca  = metadataTableRecord(ref bytes, TAG_LOCA)
     writeBigU32(ref bytes, glyf, 0)
@@ -220,7 +220,7 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
 // Typographic records do not replace the legacy names used by the existing Face API.
 #test
 {
-    var bytes  = loadFontBytes("arialbd.ttf")
+    var bytes  = loadFontBytes("arial-regular-regularbd.ttf")
     let record = metadataTableRecord(ref bytes, TAG_NAME)
     let table  = cast(u64, readBigU32(ref bytes, record + 8))
     for index in readBigU16(ref bytes, table + 2)
@@ -256,7 +256,7 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
 // Broken display names fall back without preventing a usable face from loading.
 #test
 {
-    var bytes  = loadFontBytes("arial.ttf")
+    var bytes  = loadFontBytes("arial-regular.ttf")
     let record = metadataTableRecord(ref bytes, TAG_NAME)
     let table  = cast(u64, readBigU32(ref bytes, record + 8))
     for index in readBigU16(ref bytes, table + 2)
@@ -277,7 +277,7 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
 // Optional records stay tied to their collection member and own their text.
 #test
 {
-    var bytes = buildFontCollection(["arial.ttf", "arialbd.ttf"])
+    var bytes = buildFontCollection(["arial-regular.ttf", "arial-regular-regularbd.ttf"])
     let regular = expect Face.identityAt(bytes.toSlice(), 0)
     let bold    = expect Face.identityAt(bytes.toSlice(), 1)
     bytes.fill(0)
@@ -293,7 +293,7 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
 // A damaged optional name does not hide the rest of the identity or invalidate the face.
 #test
 {
-    var bytes  = loadFontBytes("arial.ttf")
+    var bytes  = loadFontBytes("arial-regular.ttf")
     let record = metadataTableRecord(ref bytes, TAG_NAME)
     let table  = cast(u64, readBigU32(ref bytes, record + 8))
     for index in readBigU16(ref bytes, table + 2)

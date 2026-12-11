@@ -106,8 +106,8 @@ private func makeCr3TestFile(jpeg, preview: [..] const u8, extended, wrongOffset
 
 #test
 {
-    let large = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
-    let small = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let large = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
+    let small = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     for index in 2
     {
         let file = makeCr3TestFile(large.toSlice(), small.toSlice(), index != 0, false)
@@ -124,7 +124,7 @@ private func makeCr3TestFile(jpeg, preview: [..] const u8, extended, wrongOffset
 
 #test
 {
-    let jpeg  = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let jpeg  = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let wrong = makeCr3TestFile(jpeg.toSlice(), jpeg.toSlice(), true, true)
     var offsetError: Swag.Error
     catch { discard try Raw.findCr3Preview(wrong.toSlice(), 0) } into offsetError
@@ -138,8 +138,8 @@ private func makeCr3TestFile(jpeg, preview: [..] const u8, extended, wrongOffset
 
 #test
 {
-    let large    = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
-    let small    = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let large    = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
+    let small    = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let file     = makeCr3TestFile(large.toSlice()[0 until large.count - 2], small.toSlice(), false, false)
     let selected = expect Raw.findCr3Preview(file.toSlice(), 0)
     Swag.require(selected.jpeg.width == 1 and selected.jpeg.height == 1)
@@ -147,7 +147,7 @@ private func makeCr3TestFile(jpeg, preview: [..] const u8, extended, wrongOffset
 
 #test
 {
-    let jpeg   = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let jpeg   = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     var file   = makeCr3TestFile(jpeg.toSlice(), jpeg.toSlice(), false, false)
     var writer = ByteStream.openWrite(ref file)
     writer.setPosition(file.count)

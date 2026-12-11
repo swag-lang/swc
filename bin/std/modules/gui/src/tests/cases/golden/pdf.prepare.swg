@@ -7,7 +7,7 @@ using Core, Pixel, Pdf
 func heaviestPage(name: string)->{ reader: Reader, index: u64 }
 {
     var result: #returntype
-    result.reader = #move expect Reader.open(guiTestDataPath(name))
+    result.reader = #move expect Reader.open(guiTestFixturePath(name))
     var best = 0_u64
     for pageIndex in result.reader.pageCount()
     {

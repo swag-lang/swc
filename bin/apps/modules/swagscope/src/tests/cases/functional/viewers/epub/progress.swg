@@ -7,7 +7,7 @@ using Core, Gui, Viewers
 #test
 {
     var milestones: Array!{Viewer.LoadingProgress}
-    let path = scopeTestDataPath("viewer.christmas-carol.epub")
+    let path = scopeTestFixturePath("epub/christmas-carol.epub")
     let book = expect Epub.Book.load(path, func|ref milestones|(progress) { milestones.add(progress) })
     Swag.require(book.chapters.count == 4 and milestones.count > 3)
     Swag.require(milestones[0].phase == .IndexingDocument and milestones[0].percent == -1)
@@ -36,10 +36,10 @@ using Core, Gui, Viewers
     }
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.epub"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("epub/sample.epub"), true)
     Swag.require(window.currentView is Epub.Panel)
     let view = assume cast(*Epub.Panel, window.currentView)
-    let path = scopeTestDataPath("viewer.christmas-carol.epub")
+    let path = scopeTestFixturePath("epub/christmas-carol.epub")
     let name = path.toString()
 
     var entered = Sync.Event.create()
@@ -77,7 +77,7 @@ using Core, Gui, Viewers
     Swag.require(overlay.progress.percent > 0 and overlay.progress.percent < 100)
     Swag.require(Utf8.startsWith(overlay.label.text(), appStrings().ui_ExtractingResources))
 
-    window.openFile(scopeTestDataPath("viewer.md"), remember: false)
+    window.openFile(scopeTestFixturePath("md/sample.md"), remember: false)
     host.fireTimer(window.startupTimer)
     window.choiceLoad.task.wait()
     host.pump()

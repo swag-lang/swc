@@ -36,7 +36,7 @@ func viewerPlugin()->Viewer.Plugin
         .create       = ref createViewer
         .probe        = ref pluginProbe
         .thumbnail    = ref loadThumbnail
-        .smokeFixture = "font-fixture-cjk.otf"
+        .smokeFixture = "otf/cjk.otf"
         .addSelectors(".ttf;.ttc;.otf")
     }
 

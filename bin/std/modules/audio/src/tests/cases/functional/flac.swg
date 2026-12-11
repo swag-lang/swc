@@ -509,13 +509,13 @@ private func flacFrameWithInvalidSampleNumberContinuation()->Array!{u8}
 // output, so a decoder that is merely self-consistent cannot pass.
 private func flacAssertLossless(name: string, sampleRate, channels: u32)
 {
-    let path  = audioGetTestDataPath(Format.toString("%.flac", name).toString())
+    let path  = audioGetTestFixturePath(Format.toString("%.flac", name).toString())
     var sound = expect SoundFile.load(path.toString())
     Swag.require(sound.sampleEncoding() == .Flac)
     Swag.require(sound.sampleRateHz() == sampleRate and sound.numChannels() == channels)
 
     let decoded = expect flacDecodeAll(ref sound)
-    let wanted  = expect File.readAllBytes(audioGetTestDataPath(Format.toString("%.pcm", name).toString()).toString())
+    let wanted  = expect File.readAllBytes(audioGetTestFixturePath(Format.toString("%.pcm", name).toString()).toString())
     Swag.require(sound.sampleFrameCount() * cast(u64, channels) * #sizeof(s16) == wanted.count)
     Swag.require(decoded.count == wanted.count)
 
@@ -984,7 +984,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 // with the length the stream information states.
 #test
 {
-    var sound = expect SoundFile.load(audioGetTestDataPath("flac-5.1-48000.flac").toString())
+    var sound = expect SoundFile.load(audioGetTestFixturePath("flac-5.1-48000.flac").toString())
     Swag.require(sound.isPacketStream() and not sound.isDataPreloaded())
     Swag.require(sound.packetCount() == 6)
     Swag.require((expect sound.packet(0)).sampleFrameCount == 4608)
@@ -1013,7 +1013,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 // The first byte of a frame header can be the last byte in a read window.
 #test
 {
-    let original = audioGetTestDataPath("flac-stereo-44100.flac")
+    let original = audioGetTestFixturePath("flac-stereo-44100.flac")
     let sound    = expect SoundFile.load(original.toString())
     let second   = expect sound.packet(1)
     let bytes    = expect File.readAllBytes(original.toString())
@@ -1044,7 +1044,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 // STREAMINFO's nonzero total sample count must match the indexed frame lengths exactly.
 #test
 {
-    let source = expect File.readAllBytes(audioGetTestDataPath("flac-5.1-48000.flac").toString())
+    let source = expect File.readAllBytes(audioGetTestFixturePath("flac-5.1-48000.flac").toString())
     let path   = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
                               Format.toString("audio-flac-total-samples-%.flac", Guid128.random()).toString())
     defer discard catch File.delete(path.toString())
@@ -1065,7 +1065,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 // A final frame with its CRC16 trailer truncated is rejected while the file is indexed.
 #test
 {
-    let source = expect File.readAllBytes(audioGetTestDataPath("flac-stereo-44100.flac").toString())
+    let source = expect File.readAllBytes(audioGetTestFixturePath("flac-stereo-44100.flac").toString())
     var bytes: Array!{u8}
     bytes.add(source.toSlice()[until source.count - 1])
 
@@ -1083,7 +1083,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 // the start of the same reference stream.
 #test
 {
-    var sound = expect SoundFile.load(audioGetTestDataPath("flac-5.1-48000.flac").toString())
+    var sound = expect SoundFile.load(audioGetTestFixturePath("flac-5.1-48000.flac").toString())
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
@@ -1092,7 +1092,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     let decoded = expect voice.readBuffer()
     Swag.require(decoded.size != 0)
 
-    let wanted = expect File.readAllBytes(audioGetTestDataPath("flac-5.1-48000.pcm").toString())
+    let wanted = expect File.readAllBytes(audioGetTestFixturePath("flac-5.1-48000.pcm").toString())
     let bytes  = cast([*] const u8, unwrap decoded.buffer)
     let count  = Math.min(cast(u64, decoded.size), wanted.count)
     for index in count
@@ -1104,7 +1104,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 // Older muxers can add an empty packet after the last FLAC frame on the EOS page.
 #test
 {
-    let originalPath = audioGetTestDataPath("flac-stereo-44100.oga")
+    let originalPath = audioGetTestFixturePath("flac-stereo-44100.oga")
     let source       = expect File.readAllBytes(originalPath.toString())
     let original     = expect SoundFile.load(originalPath, preloadData: false)
 
@@ -1158,7 +1158,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 {
     for name in ["flac-stereo-44100.flac", "flac-stereo-44100.oga"]
     {
-        let original = expect SoundFile.load(audioGetTestDataPath(name), preloadData: false)
+        let original = expect SoundFile.load(audioGetTestFixturePath(name), preloadData: false)
         let packet   = expect original.packet(0)
         let channels = original.numChannels()
         let frames   = cast(u64, packet.sampleFrameCount)
@@ -1226,7 +1226,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 // A failure from speculative read-ahead is observed only after earlier callbacks accept the data.
 #test
 {
-    let original    = expect SoundFile.load(audioGetTestDataPath("flac-stereo-44100.flac"), preloadData: false)
+    let original    = expect SoundFile.load(audioGetTestFixturePath("flac-stereo-44100.flac"), preloadData: false)
     let packet      = expect original.packet(0)
     let frames      = cast(u64, packet.sampleFrameCount)
     let channels    = original.numChannels()

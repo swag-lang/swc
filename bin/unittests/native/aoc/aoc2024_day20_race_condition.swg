@@ -47,8 +47,8 @@ struct Grid
 func gridInit()->Grid
 {
     var g: Grid
-    g.cells = cast(maybe [*] u8, testAlloc(cast(u64, MaxCells)))
-    g.dist  = cast(maybe [*] u32, testAlloc(cast(u64, MaxCells) * #sizeof(u32)))
+    g.cells = cast(maybe [*] u8, test-alloc(cast(u64, MaxCells)))
+    g.dist  = cast(maybe [*] u32, test-alloc(cast(u64, MaxCells) * #sizeof(u32)))
     let cells = unwrap g.cells
     let dist  = unwrap g.dist
     for index in MaxCells
@@ -238,7 +238,7 @@ func countCheats(g: *Grid, maxCheat: u32, minSaving: u32)->u64
 
     // Collect path cells into array for efficient pairwise iteration
     let pathSize = g.pathLen + 1
-    let pathBuf  = cast([*] Pos, unwrap testAlloc(cast(u64, pathSize) * #sizeof(Pos)))
+    let pathBuf  = cast([*] Pos, unwrap test-alloc(cast(u64, pathSize) * #sizeof(Pos)))
     defer testFree(pathBuf)
 
     // Fill path buffer in distance order

@@ -82,7 +82,7 @@ internal func previewWav()->Array!{u8}
     return result
 }
 
-func waveformFixturePath()->String => scopeTestDataPath("waveform.samples.txt")
+func waveformFixturePath()->String => scopeTestFixturePath("txt/waveform-samples.txt")
 
 func writeU16(bytes: *Array!{u8}, offset: u64, value: u16)
 {
@@ -443,7 +443,7 @@ func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, 
 // on whether a playback device can be opened.
 #test
 {
-    let pacmanWav = scopeTestDataPath("pacman_beginning.wav")
+    let pacmanWav = scopeTestFixturePath("wav/pacman-beginning.wav")
     let sound     = expect SoundFile.load(pacmanWav)
     Swag.require(sound.sampleRateHz() == 11_025)
     Swag.require(sound.numChannels() == 1)
@@ -477,7 +477,7 @@ func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, 
 // The canonical WAV carries the generated stereo station recording, RIFF INFO tags, and a full waveform decode.
 #test
 {
-    let fileName = scopeTestDataPath("viewer.wav")
+    let fileName = scopeTestFixturePath("wav/sample.wav")
     let bytes    = expect File.readAllBytes(fileName)
     Swag.require(Utf8.contains(cast(string, bytes.toSlice()), "North Basin field station ambience"))
 
@@ -519,7 +519,7 @@ func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, 
     defer Sound.releaseEngine()
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.wav"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("wav/sample.wav"), false)
     let view   = assume cast(*Sound.Panel, window.currentView)
     waitForSoundOpen(ref host, view)
     finishWaveform(view)
@@ -566,7 +566,7 @@ func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, 
     defer Sound.releaseEngine()
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.wav"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("wav/sample.wav"), false)
     let view   = assume cast(*Sound.Panel, window.currentView)
     waitForSoundOpen(ref host, view)
     finishWaveform(view)
@@ -740,7 +740,7 @@ func answerSoundEnd(wnd: *Wnd)->Viewer.Continuation
     Swag.require(not Sound.localSleeve(fileName).isValid())
 
     let sleeve  = Path.combine(folder, "cover.png")
-    let picture = expect File.readAllBytes(scopeTestDataPath("title.png"))
+    let picture = expect File.readAllBytes(scopeTestFixturePath("png/title.png"))
     expect File.writeAllBytes(sleeve, picture.toSlice())
     defer discard catch File.delete(sleeve)
     let image = Sound.localSleeve(fileName)
@@ -759,7 +759,7 @@ func answerSoundEnd(wnd: *Wnd)->Viewer.Continuation
 #test
 {
     var tags: SoundTags
-    tags.picture = expect File.readAllBytes(scopeTestDataPath("title.png"))
+    tags.picture = expect File.readAllBytes(scopeTestFixturePath("png/title.png"))
     tags.pictureExtension = ".png"
     let image = Sound.embeddedSleeve(ref tags)
     Swag.require(image.isValid() and Math.max(image.width, image.height) <= cast(s32, Sound.CoverSize * 2))
@@ -775,7 +775,7 @@ func answerSoundEnd(wnd: *Wnd)->Viewer.Continuation
 // rather than a waveform.
 #test
 {
-    let png = expect File.readAllBytes(scopeTestDataPath("title.png"))
+    let png = expect File.readAllBytes(scopeTestFixturePath("png/title.png"))
     var frame: Array!{u8}
     frame.add(0_u8)
     for byte in "image/png"
@@ -884,7 +884,7 @@ func answerSoundEnd(wnd: *Wnd)->Viewer.Continuation
     defer Sound.releaseEngine()
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("pacman_beginning.wav"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("wav/pacman-beginning.wav"), false)
     let view   = assume cast(*Sound.Panel, window.instances[window.activeChoiceIndex].view)
     waitForSoundOpen(ref host, view)
     Swag.require(view.playButton.isEnabled() and view.duration > 3)
@@ -1293,7 +1293,7 @@ func soundInformation(bytes: [..] const u8)->String
     defer Sound.releaseEngine()
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("pacman_beginning.wav"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("wav/pacman-beginning.wav"), false)
     let view   = assume cast(*Sound.Panel, window.instances[window.activeChoiceIndex].view)
     waitForSoundOpen(ref host, view)
     window.layoutViewerBar()

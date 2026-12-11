@@ -564,16 +564,16 @@ rows to its own options through `PlaybackApi.addOptionRows`, beside its speed, s
 subtitles. The host stores the shared policy and handles file continuation; it creates no
 playback button or options.
 
-The fixture lives in `src/tests/datas`, is unique to that descriptor, and is a valid file the
+The fixture lives in `src/tests/fixtures/<extension>`, is unique to that descriptor, and is a valid file the
 plugin can open. The key is never translated or reused because reading-state records refer to it.
 A built-in glyph remains a 24-unit cell in `datas/icons.svg` with a matching `ViewerIcons`
 case in grid order; a separately built plugin would name a cell of the document it embeds itself.
 
 Keep every viewer's tests under `src/tests/cases/`, separated by type; preserve viewer-specific
 grouping in an area folder such as `functional/viewers/<viewer>`. Keep its checked-in fixtures in
-`src/tests/datas`, and image goldens in `src/tests/goldens`. Viewer plans use
+`src/tests/fixtures/<extension>`, and image goldens in `src/tests/goldens`. Viewer plans use
 `assertScopeImageGolden` to compare the application goldens. External fixtures record their source URLs, license, and hashes in
-`datas/THIRDPARTY.md`.
+[`src/tests/README.md`](src/tests/README.md).
 The [feature audit](FEATURE_AUDIT.md) maps every registered viewer to its category references and
 remaining backlog work.
 Run a focused test with:

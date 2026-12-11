@@ -106,8 +106,13 @@ the professional listening and inspection surface; decoder and output-engine wor
 
 ### app.scope.audio.006 — Audio has no spectrogram or frequency probe
 
-- Evidence: the only signal view is a time-domain peak/body waveform. [Sonic Visualiser](https://github.com/sonic-visualiser/sonic-visualiser#readme)
-  offers a spectrogram with interactive display controls, exposing pitch, noise bands and harmonics.
+- Evidence: Scope shows time-domain envelopes and signed samples on supported narrow ranges.
+  The first four seconds of Versilian Studios' published sustained flute recording show a steady
+  envelope in Scope. Audacity's spectrogram on the same range separates persistent bands near
+  880, 1,760 and 2,640 Hz, confirmed by a Hann-windowed analysis of the original left channel.
+  [Published flute WAV](https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Flute/susNV/LDFlute_susNV_A4_v3_1.wav)
+  [Sonic Visualiser](https://github.com/sonic-visualiser/sonic-visualiser#readme) also offers
+  interactive spectrogram controls for pitch, noise bands and harmonics.
 - Next: add cancellable multiresolution STFT tiles for the visible range with documented window,
   overlap, FFT size, scale, and magnitude units.
 - Done when: linear/log frequency and amplitude scales are selectable, time/frequency probes
@@ -149,6 +154,15 @@ the professional listening and inspection surface; decoder and output-engine wor
   The Technical sheet shows the Broadcast Wave source date, time, originator, timestamp in
   sample frames and extension version from the WAV `bext` chunk. FFprobe reads the originator,
   date, time and reference in [Microlag's published bass loop](https://raw.githubusercontent.com/stargatedaw/stargate-sample-pack/dbfd6ec52d4ed53b60bdbea5fc6adf295127c027/stargate-sample-pack/microlag/Loops/Bass_C_Minor_76BPM.wav).
+  In Fugue State Audio's original coin recording, FFprobe reads the RIFF `LIST/INFO` date
+  `2006-11-09` and both versions of Sound Forge from `ISFT`. On the guitar recording it reads
+  the `bext` coding history for 44.1 kHz, 24-bit PCM from Sound Forge Pro 13.0. Scope shows the
+  guitar's BWF origination date and omits those additional fields. The same author's tom has
+  `LIST/INFO` date `2021-12-05` and `bext` origination date `2021-11-30`, supporting separate
+  provenance for the two source fields.
+  [Coin recording](https://raw.githubusercontent.com/stargatedaw/stargate-sample-pack/dbfd6ec52d4ed53b60bdbea5fc6adf295127c027/stargate-sample-pack/fugue-state-audio/found-sounds/coinshake2.wav)
+  · [Guitar recording](https://raw.githubusercontent.com/stargatedaw/stargate-sample-pack/dbfd6ec52d4ed53b60bdbea5fc6adf295127c027/stargate-sample-pack/fugue-state-audio/guitar-fx/a-dive1.wav)
+  · [Tom sample](https://raw.githubusercontent.com/stargatedaw/stargate-sample-pack/dbfd6ec52d4ed53b60bdbea5fc6adf295127c027/stargate-sample-pack/fugue-state-audio/drums/toms/synthkit-lotom.wav)
   The first published Untrusted copy of Skizofonik's *System* has a 128-byte ID3v1 trailer
   without an ID3v2 header. FFprobe and MediaInfo show `System`, `Skizofonik`, `Demo`, `2006`
   and `Electronic`. Scope opens the audio and falls back to its filename.
@@ -160,8 +174,9 @@ the professional listening and inspection surface; decoder and output-engine wor
   inspection with metadata export. Its [format list](https://fileviewerplus.com/file_types)
   includes M4A, AIFF and WMA.
 - Next: read the bounded ID3v1 trailer as a fallback for missing ID3v2 fields and identify its
-  source. Extend original-field inspection to ID3v2, then add AAC-in-M4A metadata alongside
-  app.scope.viewers.009 and keep stream facts separate from descriptive tags.
+  source. Expose bounded RIFF `LIST/INFO` fields and BWF coding history using their original
+  keys and provenance. Extend original-field inspection to ID3v2, then add AAC-in-M4A metadata
+  alongside app.scope.viewers.009 and keep stream facts separate from descriptive tags.
 - Done when: original tag keys/values and normalized common fields coexist, artwork is bounded
   and opens in Image, technical stream facts include provenance, suspicious or malformed metadata
   warns, and no tag is rewritten.
@@ -170,11 +185,16 @@ the professional listening and inspection surface; decoder and output-engine wor
 ### app.scope.audio.009 — Explain audible trim and play compatible tracks gaplessly
 
 - Evidence: `SoundFile` uses audible frame zero. The MP3 reader applies its decoder delay and
-  recognized encoder padding, and the Ogg Opus reader supplies pre-skip. The viewer omits the
-  coded duration, applied trim and provenance, and continues to siblings without pre-queuing the
-  next compatible track.
-- Next: expose the engine's existing trim fields and test displayed durations against fixtures,
-  then prebuffer compatible adjacent files for an optional gapless transition.
+  recognized encoder padding. The Ogg Opus reader passes through `OpusHead` pre-skip and caps
+  the final indexed run at the Ogg granule position. On Jitsi's published French recording-start
+  notification, Scope shows the correctly rounded 1.76-second audible duration. FFprobe exposes
+  312 leading and 421 trailing frames removed from 85,440 coded frames at 48 kHz. Audacity shows
+  the resulting 84,707 audible frames. Scope's Technical sheet omits these counts and their
+  provenance. Playback continues to siblings without pre-queuing the next compatible track.
+  [Published Ogg Opus notification](https://raw.githubusercontent.com/jitsi/jitsi-meet/44a47696f5904555130bcd196766518c8ae41d6e/sounds/recordingOn_fr.opus)
+- Next: retain coded and audible counts plus trim provenance through Ogg indexing and expose
+  the available fields in Technical. Validate both endpoints on published media and prebuffer
+  compatible adjacent files for an optional gapless transition.
 - Done when: delay/padding are visible and excluded according to declared policy, duration
   disagreements warn, gapless albums transition without duplicate/missing samples, and seek uses the
   same logical timeline.

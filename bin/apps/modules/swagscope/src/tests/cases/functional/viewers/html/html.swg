@@ -3,12 +3,12 @@
 
 using Core, Pixel, Gui, Viewers
 
-func htmlViewerFixturePath()->String => Path.combine(scopeTestDataDirectory(), "viewer.html")
+func htmlViewerFixturePath()->String => Path.combine(scopeTestFixtureDirectory(), "html/sample.html")
 
 // A generated handbook exercises navigation and search inside a long, structured reading page.
 #test
 {
-    let fileName = scopeTestDataPath("viewer.field-guide.html")
+    let fileName = scopeTestFixturePath("html/field-guide.html")
     let source   = expect File.readAllText(fileName)
 
     var host: Testing.HeadlessHost
@@ -65,7 +65,7 @@ func finishHtmlViewer(host: *Testing.HeadlessHost, result: *ViewerSession)
 // The reader sheet is reversible, keeps the rendered DOM alive, and retains fragment navigation.
 #test
 {
-    let fileName = scopeTestDataPath("viewer.field-guide.html")
+    let fileName = scopeTestFixturePath("html/field-guide.html")
     let source   = expect File.readAllText(fileName)
     var host: Testing.HeadlessHost
     host.setup(820, 560)

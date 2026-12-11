@@ -7,7 +7,7 @@ using Core, Pixel, Gui, Viewers
 #[Swag.TestTag("golden")]
 #test
 {
-    let file = scopeTestDataPath("viewer.page.html")
+    let file = scopeTestFixturePath("html/page.html")
 
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, file, true, 900, 600)
@@ -22,5 +22,5 @@ using Core, Pixel, Gui, Viewers
     Swag.require(outline.surfaceRect().right() <= window.surfaceRect().right())
 
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.html.filtered-outline.paper")
+    assertScopeImageGolden(ref image, "sample.html.filtered-outline.paper")
 }

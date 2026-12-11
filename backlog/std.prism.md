@@ -193,12 +193,17 @@ modern engine that the first slice must not prevent; they are not part of that s
 
 ### std.prism.016 — Honor glTF samplers
 
-- Evidence: the importer reads no `samplers` entry, and every texture is sampled with the
-  device's default repeat wrap and linear filtering. The Khronos `TextureSettingsTest` fixture
-  (`src/tests/datas/khronos/TextureSettingsTest.glb`) shows red crosses on its "texture clamp" and
-  "texture mirror" rows in Swag Scope, where conforming viewers show green checks.
-- Next: import each texture's sampler (wrap S and T, minification and magnification filters) into
-  the scene, create device textures or sampler objects with those modes, and add a rendered
+- Evidence: the device contract has sampler states: `Prism.IDevice.createSampler` takes a
+  `Prism.SamplerDesc` (wrap U, V and W among repeat, mirrored repeat and clamp; magnification,
+  minification and mip filters; anisotropy clamped to the driver), and
+  `Prism.CommandList.setTexture` binds one beside each texture, the zero handle keeping the
+  texture's own state. OpenGL implements them with sampler objects (`ogltexture.swg` checks each
+  wrap mode). The importer still reads no `samplers` entry and the renderer binds no sampler, so
+  the Khronos `TextureSettingsTest` fixture shows red crosses on its "texture clamp" and "texture
+  mirror" rows in Swag Scope, where conforming viewers show green checks.
+- Next: import each texture's sampler (wrap S and T, minification and magnification filters, the
+  glTF minification enum split into `minFilter` and `mipFilter`) into the scene, create one device
+  sampler per distinct glTF sampler at upload, bind it in the forward pass, and add a rendered
   assertion over the fixture's check column.
 - Done when: every row of `TextureSettingsTest` shows a green check in the model viewer.
 - Related: std.prism.013
@@ -236,16 +241,37 @@ modern engine that the first slice must not prevent; they are not part of that s
 ### std.prism.019 — Shade like the reference glTF renderers
 
 - Evidence: the forward shader lights a surface with one key light and a sky and ground
-  hemisphere. It has no image-based lighting, no multiple scattering, no exposure or tone mapping,
-  and writes display values directly. The Compare* conformance scenes of the corpus look flat
-  next to their reference images.
-- Next: render in linear HDR, add image-based lighting from an environment map (prefiltered
-  specular mips, irradiance, a split-sum BRDF table) with multiple-scattering energy
-  compensation, physical camera exposure, and the Khronos PBR Neutral tone mapper as the default,
-  with ACES and AgX as options. Follow the glTF Sample Viewer's BRDF exactly.
+  hemisphere, with no exposure or tone mapping, and writes display values directly. The Compare*
+  conformance scenes of the corpus look flat next to their reference images. The image-based
+  lighting it needs exists beside it in `src/lighting/`: `Prism.EnvironmentBaker` turns an
+  equirectangular radiance image (Radiance `.hdr` and OpenEXR already decode to float
+  `Pixel.Image`) into a `Prism.Environment` on the GPU through the device contract, with no compute
+  shader: a radiance cube with its mips, a GGX-prefiltered specular cube (filtered importance
+  sampling, one level per roughness, the Sample Viewer's defaults of 256 texels, 16-texel last
+  level and 1024 samples), and the split-sum BRDF table in RG16F. `Prism.Environment.glslSource`
+  holds the Sample Viewer's `getDiffuseLight`, `getIBLRadianceGGX` and `getIBLGGXFresnel` with
+  Fdez-Aguera multiple-scattering compensation, and their metallic-roughness composition;
+  `Prism.EnvironmentBaker.bind` binds an environment to a pipeline that includes it. The
+  `record*` passes take any radiance cube, so a reflection or lighting probe that draws its own
+  cube prefilters it with the same code inside a frame.
+- Decision: diffuse light is nine spherical-harmonic coefficients (bands 0 to 2, convolved with
+  the clamped cosine over pi) in a 9 by 1 float texture, not the Sample Viewer's Lambertian cube.
+  Irradiance is low-frequency, so L2 harmonics keep its average error near one percent
+  (Ramamoorthi and Hanrahan 2001, also Filament's choice); 27 floats per probe let a grid of
+  thousands of lighting probes (std.prism.023) share the representation and its GPU projection,
+  where a cube per probe would not fit. Very directional environments (an unclipped sun) can ring
+  negative; the shader clamps at zero.
+- Next: have the forward pass of the render world (std.prism.015) render to an HDR
+  target, include `Environment.glslSource`, bind an environment and replace the hemisphere term by
+  `iblMetallicRoughness` times occlusion; draw the radiance cube as the background; add physical
+  camera exposure and the Khronos PBR Neutral tone mapper as the default, with ACES and AgX as
+  options. Then: the Charlie sheen table and prefiltered cube for KHR_materials_sheen
+  (std.prism.020), extracting the sun of an HDR environment into a directional light instead of
+  clamping radiance beyond the 16-bit float range, deringing the harmonics, and caching baked
+  environments on disk (KTX2 with float cubes) so they are not baked on every load.
 - Done when: the Compare* scenes and the assets tier match the glTF Sample Viewer under the same
   environment within an agreed FLIP score.
-- Related: std.prism.018, std.prism.020
+- Related: std.prism.018, std.prism.020, std.prism.023
 
 ### std.prism.020 — Support every ratified glTF material extension
 
@@ -301,14 +327,36 @@ modern engine that the first slice must not prevent; they are not part of that s
 ### std.prism.024 — Stream resources by priority, with mipmaps and levels of detail
 
 - Evidence: import decodes every buffer and image before the first frame, the whole scene is
-  uploaded at once, and textures are decoded to RGBA8. The streaming tier uses Draco and meshopt
-  geometry and KTX2 BasisU textures, which Prism cannot read, and FlightHelmet and Sponza wait for
-  every texture before showing anything.
-- Next: read KTX2 and transcode BasisU to the device's block formats (BC7, ASTC, ETC2), decode
-  Draco and meshopt and quantized attributes, and load through background I/O jobs of the task
-  graph (std.core.064) whose priority comes from screen coverage and distance. Stream texture mips
-  from the smallest up and mesh levels of detail from the coarsest up, within a GPU memory budget
-  that evicts what is least visible. Show the scene as soon as its coarsest data is resident.
+  uploaded at once, and textures are decoded to RGBA8; FlightHelmet and Sponza wait for every
+  texture before showing anything. The decoders exist as standalone components:
+  `Prism.Meshopt` (`src/codec/meshopt.swg`) decodes every `KHR_`/`EXT_meshopt_compression`
+  bitstream and filter, bit-exact with the reference scalar decoder on BrainStem and
+  MeshoptCubeTest, at about 600 MB/s of output against 810 MB/s for the reference scalar C++
+  and 2.2 GB/s for its SIMD path. `std/pixel` decodes KTX2 UASTC (Zstandard or not) to RGBA8
+  for every level (`decode/basisu/uastc.swg` through `TextureBlocks`), 51 Mtexel/s with
+  Zstandard on FlightHelmet. Missing: BasisLZ/ETC1S (5 of the 15 FlightHelmet textures fail
+  with `UnsupportedFormatError`), transcoding to GPU block formats instead of RGBA8, and Draco.
+- Next: transcode UASTC directly to BC7 (mode-by-mode, as the reference transcoder does, with
+  RGBA8 kept as the fallback) and to ASTC 4x4 and ETC2 for other devices, behind one
+  `transcode(target block format)` entry next to `Uastc.decodeBlock`. Then ETC1S: read the
+  BasisLZ global data (endpoint and selector codebooks, Huffman tables, per-image slice
+  descriptors) from the KTX2 supercompression global data, decode slices to ETC1 blocks, and
+  transcode ETC1 to BC1/BC7. Speed up the meshopt attribute codec with the byte-shuffle group
+  decode of the reference SIMD path through `Math.Simd`. Then load through background I/O jobs
+  of the task graph (std.core.064) whose priority comes from screen coverage and distance,
+  stream texture mips from the smallest up and mesh levels of detail from the coarsest up,
+  within a GPU memory budget that evicts what is least visible, and show the scene as soon as
+  its coarsest data is resident.
+- Draco (`KHR_draco_mesh_compression`, Sponza and others of the streaming tier): port the
+  decoder of the Draco bitstream specification as its own `src/codec/draco/` family, not a
+  binding to the C++ library, so it runs in the task graph and stays bounds-checked. Order:
+  the decoder buffer and varint/rANS entropy decoders; sequential connectivity (used by small
+  meshes) then Edgebreaker with the valence and standard traversals; the attribute decoders
+  (sequential integer and quantized, normal octahedron prediction, parallelogram and
+  multi-parallelogram prediction, texture-coordinate portable prediction); dequantization into
+  the importer's vertex layout. Validate per mesh against the uncompressed glTF variant of each
+  sample model (positions within the quantization step, identical triangle sets up to vertex
+  order) and fuzz truncated streams like the meshopt tests.
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
   within a fixed time from its coarsest data whatever the scene size, and GPU memory stays within
   the configured budget while the camera moves through Sponza.
@@ -333,3 +381,30 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Done when: a benchmark report gives, per scene, the time of each pass and job, and the sum
   matches the measured frame.
 - Related: std.prism.009, std.prism.018
+
+### std.prism.027 — Keep debug drawing apart from the renderer
+
+- Evidence: tools need drawings a shipped game never shows: the reference grid of Swag Scope,
+  and later bounds, normals, light volumes, wireframes, cascade and cluster views, and the pass
+  timings of std.prism.026. Drawn inside the renderer, each of them would add a branch to the
+  frame code and stay in every game.
+- Decision: debug drawing lives in `src/debug/` under the `Prism.DebugDraw` namespace, and
+  nothing else in the module refers to it. The renderer knows only a generic overlay pass,
+  recorded after the opaque scene into the same HDR color and depth, depth-tested, with alpha
+  blending, and free when no overlay is given. A game that never builds a `DebugDraw` overlay
+  draws nothing more and pays nothing; deleting `src/debug/` and its tests leaves the module
+  compiling. The namespace is not `Debug`, which would hide `Core.Debug` in generic code
+  instantiated inside the module.
+- Progress: `DebugDraw.GridSettings` and its shaders draw an infinite ground grid. A full-screen
+  triangle casts a ray per pixel onto the plane, so the grid reaches the horizon without a mesh,
+  writes the depth of the plane so the scene hides it, and keeps a vanishing depth beyond the far
+  plane. Lines are analytic and anti-aliased from screen-space derivatives. The minor, major and
+  next coarser levels fade out as they crowd below a few pixels apart, so the grid stays readable
+  at every zoom. It also fades with distance in camera heights and at grazing angles. The
+  X and Z axis lines are colored. Swag Scope shows it from its options and the lens (G), with
+  the cell size on a 1-2-5 series or following the scene radius, and the major spacing.
+- Next: wire the grid as an overlay pass once the render graph of std.prism.009 lands. Then add
+  the next debug views on the same overlay: bounds, normals, wireframe, light volumes.
+- Done when: Swag Scope shows the grid over every benchmark scene, a test renders it through
+  OpenGL and finds it hidden behind a model, and the renderer has no debug-specific code.
+- Related: std.prism.009, std.prism.026, app.scope.model.008

@@ -20,7 +20,7 @@ var g_FontInfo:       String
 
 func loadFonts() fail
 {
-    const Bytes = #include("../../../assets/segoeui.ttf")
+    const Bytes = #include("../../../../std/modules/gui/src/theme/inter-regular.ttf")
     let face = try Face.load(Bytes)
     defer face.destroy()
 
@@ -30,7 +30,7 @@ func loadFonts() fail
                                  face.glyphCount,
                                  Bytes.count)
 
-    let typeface = try TypeFace.create("segoeui.ttf", Bytes)
+    let typeface = try TypeFace.create("Inter Regular", Bytes)
     g_TitleFont = g_Renderer.fonts.createFont(typeface, 54)
     g_BodyFont  = g_Renderer.fonts.createFont(typeface, 34)
     g_InfoFont  = g_Renderer.fonts.createFont(typeface, 18)
@@ -48,7 +48,7 @@ func drawScene(painter: *Pixel.Painter)
     painter.drawString(64, 154, "Sphinx of black quartz, judge my vow.", g_BodyFont, Argb.LightCyan)
 
     painter.fillRect(64, 223, W - 128, 1, Argb.SlateBlue)
-    painter.drawString(64, 246, "Bundled font  /  segoeui.ttf", g_InfoFont, Argb.LightSteelBlue)
+    painter.drawString(64, 246, "Bundled theme font  /  Inter Regular", g_InfoFont, Argb.LightSteelBlue)
     painter.drawString(64, 276, g_FontInfo, g_InfoFont, Argb.PaleGoldenrod)
 }
 

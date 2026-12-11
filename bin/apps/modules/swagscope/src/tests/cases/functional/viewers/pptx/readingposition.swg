@@ -44,7 +44,7 @@ func writeSlideResumeDrawing()->String
 #test
 {
     let slides = writeSlideResumeDeck()
-    let odp    = isolatedScopeFixture("viewer.watershed.odp")
+    let odp    = isolatedScopeFixture("odp/watershed.odp")
     let odg    = writeSlideResumeDrawing()
     defer discard catch File.delete(slides)
     defer discardIsolatedScopeFixture(odp)

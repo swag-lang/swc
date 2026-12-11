@@ -176,7 +176,7 @@ func makeGposKernFixture()->Array!{u8}
 #test
 {
     var faceScope: FaceScope
-    faceScope.init("arial.ttf")
+    faceScope.init("arial-regular.ttf")
     let face = unwrap faceScope.face
 
     let glyphA = face.glyphIndex('A')
@@ -214,7 +214,7 @@ func makeGposKernFixture()->Array!{u8}
 #test
 {
     var faceScope: FaceScope
-    faceScope.init("arial.ttf")
+    faceScope.init("arial-regular.ttf")
     let face     = unwrap faceScope.face
     let faceData = getFaceData(face)
 
@@ -237,7 +237,7 @@ func makeGposKernFixture()->Array!{u8}
 #test
 {
     var faceScope: FaceScope
-    faceScope.init("segoeui.ttf")
+    faceScope.init("segoe-ui.ttf")
     let face     = unwrap faceScope.face
     let faceData = getFaceData(face)
 
@@ -260,7 +260,7 @@ func makeGposKernFixture()->Array!{u8}
 #test
 {
     var faceScope: FaceScope
-    faceScope.init("segoeui.ttf")
+    faceScope.init("segoe-ui.ttf")
     let face     = unwrap faceScope.face
     let faceData = getFaceData(face)
 
@@ -296,7 +296,7 @@ func makeGposKernFixture()->Array!{u8}
 #test
 {
     var faceScope: FaceScope
-    faceScope.init("arial.ttf")
+    faceScope.init("arial-regular.ttf")
     let face = unwrap faceScope.face
 
     discard expect face.setPixelSize(0, 100)

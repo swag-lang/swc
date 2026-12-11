@@ -34,5 +34,5 @@ using Core, Pixel, Gui, Viewers
     Swag.require(view.searchRow == 3 and view.list.focusIndex == view.lineOfRow(3))
     view.list.selectLine(view.lineOfRow(3))
     var image = host.renderSettled(ref host.root)
-    assertScopeImageGolden(ref image, "viewer.table.sorted-search.paper")
+    assertScopeImageGolden(ref image, "sample.table.sorted-search.paper")
 }

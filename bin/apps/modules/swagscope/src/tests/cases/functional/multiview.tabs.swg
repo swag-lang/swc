@@ -27,7 +27,7 @@ using Core, Gui, Pixel
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    let paths = [scopeTestDataPath("comprehensive.txt"), scopeTestDataPath("sample.cpp")]
+    let paths = [scopeTestFixturePath("txt/comprehensive.txt"), scopeTestFixturePath("cpp/sample.cpp")]
     workspace.openScene(paths, .SideBySide)
     openViews(ref host, workspace)
     let pair = unwrap workspace.scene()
@@ -36,11 +36,11 @@ using Core, Gui, Pixel
     host.clickWnd(workspace.newTabButton)
     Swag.require(workspace.scenes.count == 2 and workspace.scene()!.views.isEmpty())
     Swag.require(workspace.tabs.isVisible() and workspace.activeDocument().home.isVisible())
-    host.acceptModalFileDialog(scopeTestDataPath("viewer.md"))
+    host.acceptModalFileDialog(scopeTestFixturePath("md/sample.md"))
     host.shortcut(.O, .Control)
     openViews(ref host, workspace)
     Swag.require(host.autoHandled and workspace.scenes.count == 2 and workspace.documentCount() == 1)
-    Swag.require(Path.fileName(workspace.activeDocument().currentFile) == "viewer.md")
+    Swag.require(Path.fileName(workspace.activeDocument().currentFile) == "md/sample.md")
 
     workspace.selectScene(0)
     openViews(ref host, workspace)
@@ -112,7 +112,7 @@ using Core, Gui, Pixel
 
     var point = workspace.localToSurface(workspace.gridCellRect(restored, 2).center())
     host.surface.surfaceToScreen(ref point)
-    let paths  = [scopeTestDataPath("comprehensive.txt"), scopeTestDataPath("sample.cpp")]
+    let paths  = [scopeTestFixturePath("txt/comprehensive.txt"), scopeTestFixturePath("cpp/sample.cpp")]
     let effect = host.dropFiles(point, [paths[0].toString(), paths[1].toString()])
     Swag.require(effect == .Copy and workspace.scenes.count == 1 and workspace.documentCount() == 2)
     Swag.require(restored.cellOf(0) == 2 and restored.cellOf(1) == 3 and restored.layout == .Grid2)
@@ -130,15 +130,15 @@ using Core, Gui, Pixel
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    workspace.openDocument(scopeTestDataPath("sample.cpp"))
+    workspace.openDocument(scopeTestFixturePath("cpp/sample.cpp"))
     openViews(ref host, workspace)
     let first = unwrap workspace.scene()
 
-    host.acceptModalFileDialog(scopeTestDataPath("viewer.md"))
+    host.acceptModalFileDialog(scopeTestFixturePath("md/sample.md"))
     let opened = workspace.activeDocument().runCommand(TabCommands.OpenFile)
     openViews(ref host, workspace)
     Swag.require(opened and host.autoHandled and workspace.scenes.count == 2 and workspace.active == 1)
-    Swag.require(workspace.scene()!.manual and Path.fileName(workspace.activeDocument().currentFile) == "viewer.md")
+    Swag.require(workspace.scene()!.manual and Path.fileName(workspace.activeDocument().currentFile) == "md/sample.md")
 
     let tabs  = workspace.tabs
     var point = tabs.localToSurface(tabs.items[0].rect.center())
@@ -147,7 +147,7 @@ using Core, Gui, Pixel
     host.click(point, .Right)
     Swag.require(host.autoHandled and workspace.scenes.count == 1 and workspace.scene() == first)
     openViews(ref host, workspace)
-    Swag.require(Path.fileName(workspace.activeDocument().currentFile) == "sample.cpp")
+    Swag.require(Path.fileName(workspace.activeDocument().currentFile) == "cpp/sample.cpp")
 }
 
 #test
@@ -209,7 +209,7 @@ using Core, Gui, Pixel
     let workspace = testWorkspace(ref host, dpiScale: 1.5)
     defer host.shutdown()
     host.setReducedMotion(false)
-    let code   = expect Path.absolute(scopeTestDataPath("sample.cpp"))
+    let code   = expect Path.absolute(scopeTestFixturePath("cpp/sample.cpp"))
     let folder = unwrap Path.directoryName(code)
     workspace.openScene([code], .Auto)
     openViews(ref host, workspace)
@@ -247,7 +247,7 @@ using Core, Gui, Pixel
     Swag.require(scene.views.count == 2 and scene.cellOf(scene.active) == 0)
     Swag.require(scene.views[scene.viewInCell(1)].document == document and Path.equals(document.currentFile, code))
 
-    workspace.openDocument(scopeTestDataPath("viewer.txt"), newTab: true)
+    workspace.openDocument(scopeTestFixturePath("txt/sample.txt"), newTab: true)
     Swag.require(workspace.sceneCaptionPending)
     host.activateOptionRowWhenShown(appStrings().scene_Stacked)
     host.clickWnd(grid)
@@ -261,7 +261,7 @@ using Core, Gui, Pixel
     let folder = Testing.tempFilePath("scope-tab-location-", "")
     expect Directory.create(folder)
     defer discard catch Directory.delete(folder, recurse: true)
-    let file      = expect Path.absolute(scopeTestDataPath("sample.cpp"))
+    let file      = expect Path.absolute(scopeTestFixturePath("cpp/sample.cpp"))
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
@@ -344,7 +344,7 @@ using Core, Gui, Pixel
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    workspace.openScene([folder, scopeTestDataPath("viewer.txt")], .SideBySide)
+    workspace.openScene([folder, scopeTestFixturePath("txt/sample.txt")], .SideBySide)
     openViews(ref host, workspace)
     let scene    = unwrap workspace.scene()
     let explorer = unwrap scene.views[0].document
@@ -388,11 +388,11 @@ using Core, Gui, Pixel
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, width: 900)
     defer host.shutdown()
-    let names = ["sample.cpp", "comprehensive.txt", "viewer.png", "viewer.srt", "title.png", "sample.svg",
-                 "viewer.txt", "viewer.odt", "viewer.ods", "viewer.docx", "viewer.wav", "viewer.epub"]
+    let names = ["cpp/sample.cpp", "txt/comprehensive.txt", "png/sample.png", "srt/sample.srt", "png/title.png", "svg/sample.svg",
+                 "txt/sample.txt", "odt/sample.odt", "ods/sample.ods", "docx/sample.docx", "wav/sample.wav", "epub/sample.epub"]
     for name in names
     {
-        workspace.openDocument(scopeTestDataPath(name), newTab: true)
+        workspace.openDocument(scopeTestFixturePath(name), newTab: true)
         openViews(ref host, workspace)
     }
 
@@ -435,9 +435,9 @@ using Core, Gui, Pixel
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, width: 520)
     defer host.shutdown()
-    for name in ["comprehensive.txt", "viewer.srt", "sample.cpp", "viewer.txt", "sample.svg"]
+    for name in ["txt/comprehensive.txt", "srt/sample.srt", "cpp/sample.cpp", "txt/sample.txt", "svg/sample.svg"]
     {
-        workspace.openDocument(scopeTestDataPath(name), newTab: true)
+        workspace.openDocument(scopeTestFixturePath(name), newTab: true)
         openViews(ref host, workspace)
     }
 
@@ -455,9 +455,9 @@ using Core, Gui, Pixel
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    let first  = scopeTestDataPath("comprehensive.txt")
-    let second = scopeTestDataPath("sample.cpp")
-    let third  = scopeTestDataPath("viewer.md")
+    let first  = scopeTestFixturePath("txt/comprehensive.txt")
+    let second = scopeTestFixturePath("cpp/sample.cpp")
+    let third  = scopeTestFixturePath("md/sample.md")
     workspace.openDocument(first)
     openViews(ref host, workspace)
     workspace.openScene([first, second], .SideBySide)

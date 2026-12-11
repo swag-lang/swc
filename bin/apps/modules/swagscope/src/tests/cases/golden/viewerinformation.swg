@@ -10,7 +10,7 @@ using Core, Gui, Pixel, Audio
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, picturedFixture("glint-aac-mjpeg.mp4"), false, 960, 640)
+    let window = framedViewerWindow(ref host, picturedFixture("mp4/glint-aac-mjpeg.mp4"), false, 960, 640)
     window.onlineMovies = false
     window.concealViewerBar()
     window.toggleInformation()
@@ -33,7 +33,7 @@ using Core, Gui, Pixel, Audio
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, picturedFixture("pacman_beginning.wav"), true, 960, 640)
+    let window = framedViewerWindow(ref host, picturedFixture("wav/pacman-beginning.wav"), true, 960, 640)
     window.onlineMusic = false
     window.toggleInformation()
     completeInformation(ref host, window)
@@ -52,7 +52,7 @@ using Core, Gui, Pixel, Audio
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, picturedFixture("glint-aac-mjpeg.mp4"), true, 960, 640)
+    let window = framedViewerWindow(ref host, picturedFixture("mp4/glint-aac-mjpeg.mp4"), true, 960, 640)
     window.onlineMovies = false
     window.toggleInformation()
     completeInformation(ref host, window)

@@ -332,7 +332,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     var host: HeadlessHost
     host.setup(900, 600)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    window.openFile(scopeTestDataPath("viewer.navigation.epub"))
+    window.openFile(scopeTestFixturePath("epub/navigation.epub"))
     completeViewerWindowClassification(ref host, window)
     let view = assume cast(*Epub.Panel, window.currentView)
     Swag.require(view.load.isPending())
@@ -387,7 +387,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     var host: Testing.HeadlessHost
     host.setup(960, 680)
 
-    let fileName = Path.combine(testSourceRoot(#curlocation), "datas/comprehensive.md")
+    let fileName = Path.combine(testSourceRoot(#curlocation), "fixtures/md/comprehensive.md")
     var index    = createViewerPluginRegistry()
     let window   = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.resize(960, 680)
@@ -569,8 +569,8 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.txt"), false)
-    window.openFile(scopeTestDataPath("viewer.damaged.xlsx"))
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/sample.txt"), false)
+    window.openFile(scopeTestFixturePath("xlsx/damaged.xlsx"))
     completeViewerWindowClassification(ref host, window)
     Swag.require(window.choices[window.activeChoiceIndex].key == "xlsx")
 
@@ -656,13 +656,13 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 // find, not none that match. A document with text keeps the plain answer.
 #test
 {
-    for name, index in ["viewer.jpeg.pdf", "viewer.pdf"]
+    for name, index in ["pdf/jpeg.pdf", "pdf/sample.pdf"]
     {
         var host: HeadlessHost
         host.setup(960, 680)
         let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         window.resize(960, 680)
-        window.openFile(scopeTestDataPath(name))
+        window.openFile(scopeTestFixturePath(name))
         completeQueuedViewerFile(ref host, window)
         window.applyLayout()
 
@@ -689,7 +689,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     host.setup(960, 680)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.resize(960, 680)
-    window.openFile(scopeTestDataPath("viewer.mixed-text-scan.pdf"))
+    window.openFile(scopeTestFixturePath("pdf/mixed-text-scan.pdf"))
     completeQueuedViewerFile(ref host, window)
     window.applyLayout()
 

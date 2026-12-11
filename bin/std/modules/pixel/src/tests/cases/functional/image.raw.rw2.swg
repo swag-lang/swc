@@ -69,9 +69,9 @@ private func makeRw2TestFile(preview, largest: [..] const u8, padded = false, co
 
 #test
 {
-    let largest = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
-    let medium  = expect File.readAllBytes(getTestDataPath("h2v1.jpg"))
-    let small   = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let largest = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
+    let medium  = expect File.readAllBytes(getTestFixturePath("h2v1.jpg"))
+    let small   = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let preview = addRw2TestThumbnail(medium.toSlice(), small.toSlice())
     let file    = makeRw2TestFile(preview.toSlice(), largest.toSlice(), padded: true)
     let name    = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-rw2-%.Rw2", Guid128.random()))
@@ -100,8 +100,8 @@ private func makeRw2TestFile(preview, largest: [..] const u8, padded = false, co
 
 #test
 {
-    let first   = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
-    let largest = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    let first   = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
+    let largest = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
     let invalid = makeRw2TestFile(first.toSlice(), largest.toSlice(), corrupt: true)
     let preview = expect Image.decode("damaged.rw2", invalid.toSlice())
     Swag.require(preview.width == 1 and preview.height == 1)

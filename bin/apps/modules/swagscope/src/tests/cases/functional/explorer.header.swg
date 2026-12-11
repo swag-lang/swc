@@ -124,8 +124,8 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    let file = scopeTestDataPath("sample.cpp")
-    workspace.openScene([file, scopeTestDataPath("viewer.png")], .SideBySide)
+    let file = scopeTestFixturePath("cpp/sample.cpp")
+    workspace.openScene([file, scopeTestFixturePath("png/sample.png")], .SideBySide)
     openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     let left  = unwrap scene.views[0].document
@@ -177,7 +177,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    workspace.openScene([scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.png")], .SideBySide)
+    workspace.openScene([scopeTestFixturePath("cpp/sample.cpp"), scopeTestFixturePath("png/sample.png")], .SideBySide)
     openViews(ref host, workspace)
     let document = workspace.activeDocument()
     document.openExplorer(root)

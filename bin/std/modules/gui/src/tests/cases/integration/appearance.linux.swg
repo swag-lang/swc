@@ -43,7 +43,7 @@ func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)-
     var temporary = Path.combine(Env.getSpecialDirectory(.Temp), "swag-native-theme-XXXXXX")
     Swag.require(Linux.mkdtemp(temporary.storage()) == temporary.buffer)
     defer expect Directory.delete(temporary, recurse: true)
-    let script = Path.combine(testSourceRoot(), "datas/xsettings.x11.peer.py")
+    let script = Path.combine(testSourceRoot(), "fixtures/py/xsettings.x11.peer.py")
     var peer   = expect Env.startProcess(Env.StartInfo{fileName: "python3",
                                                        arguments: [script.toString(), temporary.toString()],
                                                        standardOutput: .Pipe, standardError: .Pipe})

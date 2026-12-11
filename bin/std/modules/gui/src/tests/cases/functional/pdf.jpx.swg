@@ -61,7 +61,7 @@ private func jpxPage(properties: string, samples: [..] const u8, mask: [..] cons
 // Five independent JPX components feed the third output channel through the exact PDF tint program.
 #test
 {
-    let encoded = expect File.readAllBytes(guiTestDataPath("pdfjs-jpx-numcomps-device5.j2k"))
+    let encoded = expect File.readAllBytes(guiTestFixturePath("pdfjs-jpx-numcomps-device5.j2k"))
     var objects: Array!{u8}
     const ImageProperties    = "/Type /XObject /Subtype /Image /Width 32 /Height 32 /ColorSpace [/DeviceN [/A /B /C /D /E] /DeviceRGB 6 0 R] /Filter /JPXDecode"
     const FunctionProperties = "/FunctionType 4 /Domain [0 1 0 1 0 1 0 1 0 1] /Range [0 1 0 1 0 1]"

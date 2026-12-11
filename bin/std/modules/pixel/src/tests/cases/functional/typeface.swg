@@ -18,7 +18,7 @@ private func checkTypeFaceCreation(name: string, bytes: [..] const u8) fail { di
 // only retained copy, so the Pixel cache does not need to keep the complete font a second time.
 #test
 {
-    var bytes = expect File.readAllBytes(getTestDataPath("segoeui.ttf"))
+    var bytes = expect File.readAllBytes(getTestFixturePath("segoe-ui.ttf"))
     let face  = expect TypeFace.create("pixel-test-owned-font-bytes", bytes.toSlice())
     bytes.fill(0)
     bytes.free()

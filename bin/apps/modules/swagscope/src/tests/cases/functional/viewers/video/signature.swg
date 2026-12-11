@@ -7,11 +7,11 @@ using Core, Gui, Video, Audio, Viewers
 {
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
-    for fixture in ["viewer.avi", "viewer.y4m", "ffmpeg-h264-two-aac.mkv"]
+    for fixture in ["avi/sample.avi", "y4m/sample.y4m", "mkv/ffmpeg-h264-two-aac.mkv"]
     {
         let renamed = Testing.tempFilePath("scope-video-signature-", ".dat")
         defer discard catch File.delete(renamed)
-        let encoded = expect File.readAllBytes(scopeTestDataPath(fixture))
+        let encoded = expect File.readAllBytes(scopeTestFixturePath(fixture))
         discard expect File.writeAllBytes(renamed, encoded.toSlice())
         Swag.require(not Reader.canOpen(renamed))
         var format: StreamFormat

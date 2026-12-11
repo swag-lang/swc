@@ -50,7 +50,7 @@ using Swag, Core
 {
     const Config: [2] u8 = [0x11, 0x90]
     const Packet: [1] SoundPacket = [SoundPacket{51, 2, 1}]
-    let path = audioGetTestDataPath("pcm16_stereo.wav")
+    let path = audioGetTestFixturePath("pcm16-stereo.wav")
 
     var outcome: Swag.Error
     discard catch SoundFile.openPacketStream(path, .AacLc, 48_000, 1, 1, Packet, Config) into outcome
@@ -64,7 +64,7 @@ using Swag, Core
     const Packets: [2] SoundPacket = [
         SoundPacket{0, 0, Swag.U32.Max},
         SoundPacket{0, 0, 1}]
-    let path = audioGetTestDataPath("pcm16_stereo.wav")
+    let path = audioGetTestFixturePath("pcm16-stereo.wav")
 
     var outcome: Swag.Error
     discard catch SoundFile.openPacketStream(path, .Mp3, 44_100, 1, Frames, Packets, [], PacketStreamOptions{leadingTrimFrames: Frames}) into outcome
@@ -81,7 +81,7 @@ using Swag, Core
 
     let silence: [1] SoundPacket = [SoundPacket{0, 0, cast(u32, Frames)}]
     var config:  Array!{u8}
-    var sound = expect SoundFile.openPacketStream(audioGetTestDataPath("pcm16_stereo.wav"), .Mp3, 44_100, 1, Frames, silence, config.toSlice())
+    var sound = expect SoundFile.openPacketStream(audioGetTestFixturePath("pcm16-stereo.wav"), .Mp3, 44_100, 1, Frames, silence, config.toSlice())
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
@@ -99,7 +99,7 @@ using Swag, Core
 // PCM ranges address audible frames, preserve interleaving and do not call back for an empty span.
 #test
 {
-    let sound = expect SoundFile.load(audioGetTestDataPath("pcm16_stereo.wav"))
+    let sound = expect SoundFile.load(audioGetTestFixturePath("pcm16-stereo.wav"))
     var whole, selected: Array!{s16}
     expect sound.decodePcm16(func|ref whole|(part: [..] const s16)->bool
     {

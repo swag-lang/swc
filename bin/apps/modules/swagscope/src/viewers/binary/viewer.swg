@@ -15,7 +15,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Binary)
         .create       = ref createViewer
-        .smokeFixture = "appicon.ico"
+        .smokeFixture = "ico/appicon.ico"
         .probe        = func(probe: Viewer.ProbeContent)->bool => isDicomPart10(probe.head) or isDjvuFile(probe.head) or isSqliteDatabase(probe.head)
         .addSelectors([
             ".exe", ".dll", ".sys", ".ocx", ".cpl", ".scr", ".efi", ".drv", ".mui", ".mun",

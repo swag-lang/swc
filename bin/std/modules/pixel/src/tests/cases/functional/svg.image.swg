@@ -111,7 +111,7 @@ using Swag, Core
 // Relative raster references are decoded through Pixel only inside the configured resource root.
 #test
 {
-    let imagePath = getTestDataPath("basi2c08.png")
+    let imagePath = getTestFixturePath("basi2c08.png")
     let dataRoot  = unwrap Path.directoryName(imagePath.toString())
     var options: Svg.ParseOptions
     options.externalResourceRoot = dataRoot
@@ -145,7 +145,7 @@ using Swag, Core
     Swag.require(err != null)
 
     var options: Svg.ParseOptions
-    options.externalResourceRoot = unwrap Path.directoryName(getTestDataPath("basi2c08.png").toString())
+    options.externalResourceRoot = unwrap Path.directoryName(getTestFixturePath("basi2c08.png").toString())
     const Escape = "<svg width='4' height='4'><image width='4' height='4' href='../basi2c08.png'/></svg>"
     var escapeErrOutcome: Swag.Error
     discard catch Svg.Drawing.parse(Escape, options) into escapeErrOutcome
@@ -210,7 +210,7 @@ using Swag, Core
 // crops before the transform. An authored none stretches all the way to the viewport edges.
 #test
 {
-    let path    = getTestDataPath("svg.image.aspect-ratio.svg")
+    let path    = getTestFixturePath("svg.image.aspect-ratio.svg")
     let source  = expect File.readAllText(path.toString())
     let drawing = expect Svg.Drawing.parse(source.toString())
     let image   = drawing.rasterize(144, 32, 1)

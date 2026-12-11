@@ -17,7 +17,7 @@ func completeWorksheetFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 #test
 {
     var host: HeadlessHost
-    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.xlsx"), false)
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("xlsx/sample.xlsx"), false)
     let view   = assume cast(*Xlsx.Panel, window.currentView)
     Swag.require(window.searchBox.isEnabled())
 
@@ -43,7 +43,7 @@ func completeWorksheetFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 #test
 {
     var host: HeadlessHost
-    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.xlsx"), false)
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("xlsx/navigation.xlsx"), false)
     let view   = assume cast(*Xlsx.Panel, window.currentView)
     window.showSearch()
     window.searchBox.setText("Intermediate result")
@@ -62,7 +62,7 @@ func completeWorksheetFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 #test
 {
     var host: HeadlessHost
-    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.xlsx"), false)
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("xlsx/sample.xlsx"), false)
     window.instances[window.activeChoiceIndex].collectMatches = func(query, _, _, matches)->bool
     {
         matches.resize(query == "exact" ? 100_000 : 100_001)

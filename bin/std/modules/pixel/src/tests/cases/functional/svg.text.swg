@@ -19,7 +19,7 @@ private func countTextPixels(image: *const Image, left, right: s32)->u32
 // Text and a positioned tspan use the configured typeface, baseline, size and inherited paint.
 #test
 {
-    let fontPath = getTestDataPath("segoeui.ttf")
+    let fontPath = getTestFixturePath("segoe-ui.ttf")
     var options: Svg.ParseOptions
     options.fontFileName = fontPath.toString()
     const Source = """\
@@ -48,7 +48,7 @@ private func countTextPixels(image: *const Image, left, right: s32)->u32
 // A hidden text run is skipped while a tspan can restore visibility.
 #test
 {
-    let fontPath = getTestDataPath("segoeui.ttf")
+    let fontPath = getTestFixturePath("segoe-ui.ttf")
     let options  = Svg.ParseOptions{fontFileName: fontPath.toString()}
     const Source = """\
         <svg width='64' height='24'>\
@@ -86,7 +86,7 @@ private func textInkWidth(source: string, options: Svg.ParseOptions)->s32
 // `letter-spacing` and `word-spacing` widen a run by exactly what they state.
 #test
 {
-    let fontPath = getTestDataPath("segoeui.ttf")
+    let fontPath = getTestFixturePath("segoe-ui.ttf")
     var options: Svg.ParseOptions
     options.fontFileName = fontPath.toString()
 
@@ -114,7 +114,7 @@ private func textInkWidth(source: string, options: Svg.ParseOptions)->s32
 // without it.
 #test
 {
-    let fontPath = getTestDataPath("segoeui.ttf")
+    let fontPath = getTestFixturePath("segoe-ui.ttf")
     var options: Svg.ParseOptions
     options.fontFileName = fontPath.toString()
 
@@ -128,13 +128,13 @@ private func textInkWidth(source: string, options: Svg.ParseOptions)->s32
 // table knows reach their own file, and everything else reaches the default one.
 #test
 {
-    let fontPath = getTestDataPath("segoeui.ttf")
+    let fontPath = getTestFixturePath("segoe-ui.ttf")
     var options: Svg.ParseOptions
     options.fontFileName = fontPath.toString()
 
     // A file that exists and is not a font, so a family that selects it fails to parse while a
     // family that does not select it is unaffected.
-    let notAFont = getTestDataPath("THIRDPARTY.md")
+    let notAFont = getTestFixturePath("not-a-font.txt")
     options.serifFontFileName = notAFont.toString()
 
     const Serif   = "<svg width='200' height='32'><text x='4' y='24' font-size='18' fill='white' font-family='Georgia, serif'>Hi</text></svg>"
@@ -167,7 +167,7 @@ private func textInkWidth(source: string, options: Svg.ParseOptions)->s32
 // rasterizes to nothing at all.
 #test
 {
-    let fontPath = getTestDataPath("segoeui.ttf")
+    let fontPath = getTestFixturePath("segoe-ui.ttf")
     var options: Svg.ParseOptions
     options.fontFileName = fontPath.toString()
 
@@ -195,10 +195,10 @@ private func textInkWidth(source: string, options: Svg.ParseOptions)->s32
 // Named, decimal and hexadecimal XML references produce the same glyphs as literal UTF-8 and punctuation.
 #test
 {
-    let fontPath = getTestDataPath("segoeui.ttf")
+    let fontPath = getTestFixturePath("segoe-ui.ttf")
     let options  = Svg.ParseOptions{fontFileName: fontPath.toString()}
-    let source   = expect File.readAllText(getTestDataPath("svg.text.references.svg"))
-    let plain    = expect File.readAllText(getTestDataPath("svg.text.equivalent.svg"))
+    let source   = expect File.readAllText(getTestFixturePath("svg.text.references.svg"))
+    let plain    = expect File.readAllText(getTestFixturePath("svg.text.equivalent.svg"))
     let drawing  = expect Svg.Drawing.parse(source, options)
     let expected = expect Svg.Drawing.parse(plain, options)
     let image    = drawing.rasterize(320, 36, 1)
@@ -210,7 +210,7 @@ private func textInkWidth(source: string, options: Svg.ParseOptions)->s32
 // Unsupported references keep their text, including where decoding an ampersand would expose one.
 #test
 {
-    let fontPath = getTestDataPath("segoeui.ttf")
+    let fontPath = getTestFixturePath("segoe-ui.ttf")
     let options  = Svg.ParseOptions{fontFileName: fontPath.toString()}
     const Pattern   = "<svg width='1280' height='32'><text x='4' y='24' font-size='16' fill='white'>Intro % end</text></svg>"
     const Malformed = "&#0; &#xD800; &#65534; &#x110000; &#x; &#xQ; &#65 &swag; &#X41; &"

@@ -3,16 +3,16 @@
 
 using Core, Core.Math
 
-// Imports from the Khronos glTF sample models in `datas/khronos`. Each expected value is read
+// Imports from the Khronos glTF sample models in `fixtures/glb/khronos`. Each expected value is read
 // from the file's own JSON, independently of this importer: node and mesh counts follow the
 // default scene, triangle counts sum the index accessors of the placed meshes, and boxes transform
 // the corners of each POSITION accessor's declared bounds through the node hierarchy. Other
 // viewers that load these files report the same values.
 
-// Loads `datas/khronos/<name>.glb`.
+// Loads `fixtures/glb/khronos/<name>.glb`.
 func loadKhronos(name: string)->Scene
 {
-    return expect Scene.load(testDataPath(Format.toString("khronos/%.glb", name)))
+    return expect Scene.load(testFixturePath(Format.toString("khronos/%.glb", name)))
 }
 
 // Requires the counts every viewer reports for a scene.
@@ -48,7 +48,7 @@ func materialNamed(scene: Scene, name: string)->u64
 // A grid of 98 spheres, from dielectric to metal and from smooth to rough, without textures.
 #test
 {
-    let scene = loadKhronos("MetalRoughSpheresNoTextures")
+    let scene = loadKhronos("metal-rough-spheres-no-textures")
     requireCounts(scene, 119, 102, 98, 0, 1040409)
     requireBounds(scene, {-0.0009, -0.001, -0.0033}, {0.0065, 0.0065, 0.0003})
 
@@ -65,7 +65,7 @@ func materialNamed(scene: Scene, name: string)->u64
 // Arrows rotated onto each axis around a target: the box only matches when every rotation does.
 #test
 {
-    let scene = loadKhronos("OrientationTest")
+    let scene = loadKhronos("orientation-test")
     requireCounts(scene, 13, 13, 7, 0, 524)
     requireBounds(scene, {-5.3307, -5.3307, -5.3307}, {5.3307, 5.3307, 5.3307})
 
@@ -82,7 +82,7 @@ func materialNamed(scene: Scene, name: string)->u64
 // Nodes mirrored by a scale of -1, alone and through a parent.
 #test
 {
-    let scene = loadKhronos("NegativeScaleTest")
+    let scene = loadKhronos("negative-scale-test")
     requireCounts(scene, 14, 8, 6, 2, 7724)
     requireBounds(scene, {-5.1617, -4.4535, -0.5}, {5.1617, 4.4535, 0.5})
 
@@ -99,7 +99,7 @@ func materialNamed(scene: Scene, name: string)->u64
 // Four quads labelled by corner: texture coordinate (0, 0) is the top left of the image.
 #test
 {
-    let scene = loadKhronos("TextureCoordinateTest")
+    let scene = loadKhronos("texture-coordinate-test")
     requireCounts(scene, 5, 5, 5, 1, 10)
     requireBounds(scene, {-1.2, -1.2, -0.0526}, {1.2, 1.2, 0})
 
@@ -121,7 +121,7 @@ func materialNamed(scene: Scene, name: string)->u64
 // Single-sided and double-sided materials, and the wrap modes of five samplers.
 #test
 {
-    let scene = loadKhronos("TextureSettingsTest")
+    let scene = loadKhronos("texture-settings-test")
     requireCounts(scene, 11, 10, 10, 3, 72)
     requireBounds(scene, {-5.1617, -5.6186, -0.15}, {5.1617, 4.4535, 0.1})
     Swag.require(scene.materials[materialNamed(scene, "DoubleSidedMaterial")].doubleSided)
@@ -132,7 +132,7 @@ func materialNamed(scene: Scene, name: string)->u64
 // bitangent sign that tells the halves apart.
 #test
 {
-    let scene = loadKhronos("NormalTangentMirrorTest")
+    let scene = loadKhronos("normal-tangent-mirror-test")
     requireCounts(scene, 1, 1, 1, 3, 5240)
     requireBounds(scene, {-1.4246, -1.2, -0.01}, {1.4139, 1.0468, 0.0805})
 
@@ -166,7 +166,7 @@ func materialNamed(scene: Scene, name: string)->u64
 // Positions and normals interleaved in one buffer view with a byte stride.
 #test
 {
-    let scene = loadKhronos("BoxInterleaved")
+    let scene = loadKhronos("box-interleaved")
     requireCounts(scene, 2, 1, 1, 0, 12)
     requireBounds(scene, {-0.5, -0.5, -0.5}, {0.5, 0.5, 0.5})
     Swag.require(scene.materials[0].baseColor.isEqualEpsilon({0.8, 0, 0, 1}, Tolerance))

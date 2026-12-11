@@ -63,7 +63,7 @@ using Core, Gui, Pixel, Viewers
 {
     var journey: ScopeJourney
     journey.setup(withWorkspace: true)
-    let file   = journey.copyData("viewer.ten-second.mp4", "Paused film.mp4")
+    let file   = journey.copyData("mp4/ten-second.mp4", "Paused film.mp4")
     let window = journey.window
     window.openFile(file)
     journey.waitForFile(file)

@@ -182,9 +182,10 @@ impl Presentation
         }
 
         var textBytes = 0_u64
+        var backgrounds: ThemeBackgroundCache
         for slide in order
         {
-            let page = try SlidePage.load(ref parts, slide.path, result.width)
+            let page = try SlidePage.load(ref parts, slide.path, result.width, ref backgrounds)
             textBytes += page.notesHtml.count
             for shape in page.shapes
             {

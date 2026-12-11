@@ -1,0 +1,123 @@
+#global public
+
+using Core, Core.Math
+
+// Kind of one recorded command.
+#[Swag.NoDoc]
+enum CommandKind
+{
+    BeginPass
+    EndPass
+    SetPipeline
+    SetVertexBuffer
+    SetIndexBuffer
+    SetUniforms
+    SetTexture
+    Draw
+    DrawIndexed
+}
+
+// One recorded command; only the fields of its kind are meaningful.
+#[Swag.NoDoc]
+struct Command
+{
+    kind:        CommandKind
+    target:      TargetHandle
+    pipeline:    PipelineHandle
+    buffer:      BufferHandle
+    texture:     TextureHandle
+    indexFormat: IndexFormat
+    slot:        u32
+    stride:      u32
+    count:       u32
+    first:       u32
+    baseVertex:  s32
+    offset:      u64
+    dataOffset:  u64
+    dataSize:    u64
+    clearColor:  Vector4
+    clearDepth:  f32
+}
+
+// Records GPU work for [[Prism.IDevice.submit]], independently of any backend.
+//
+// Draws happen between [[Prism.CommandList.beginPass]] and [[Prism.CommandList.endPass]]. Uniform
+// data is copied when recorded, so the source may change afterwards. A list can be submitted
+// several times and recorded again after [[Prism.CommandList.clear]].
+struct CommandList
+{
+    commands: Array!{Command}
+    data:     Array!{u8}
+}
+
+impl CommandList
+{
+    // Byte alignment of each uniform block in `data`, the largest offset alignment drivers ask for.
+    internal const UniformAlignment = 256_u64
+
+    // Forgets every recorded command.
+    mtd clear()
+    {
+        .commands.clear()
+        .data.clear()
+    }
+
+    // Starts drawing into `target` after clearing its color and depth.
+    mtd beginPass(target: TargetHandle, clearColor: Vector4, clearDepth: f32 = 1)
+    {
+        .commands.add({kind: .BeginPass, target: target, clearColor: clearColor, clearDepth: clearDepth})
+    }
+
+    // Finishes the pass started by the last [[Prism.CommandList.beginPass]].
+    mtd endPass()
+    {
+        .commands.add({kind: .EndPass})
+    }
+
+    // Selects the pipeline state of following draws.
+    mtd setPipeline(pipeline: PipelineHandle)
+    {
+        .commands.add({kind: .SetPipeline, pipeline: pipeline})
+    }
+
+    // Binds `buffer` to vertex buffer `slot`, with `stride` bytes between vertices.
+    mtd setVertexBuffer(slot: u32, buffer: BufferHandle, stride: u32, offset: u64 = 0)
+    {
+        .commands.add({kind: .SetVertexBuffer, slot: slot, buffer: buffer, stride: stride, offset: offset})
+    }
+
+    // Binds the index buffer of following indexed draws.
+    mtd setIndexBuffer(buffer: BufferHandle, format: IndexFormat, offset: u64 = 0)
+    {
+        .commands.add({kind: .SetIndexBuffer, buffer: buffer, indexFormat: format, offset: offset})
+    }
+
+    // Copies `value` into uniform block `binding` of following draws.
+    //
+    // `T` must follow the std140 layout of the shader block.
+    mtd setUniforms!{T}(binding: u32, value: T)
+    {
+        let dataOffset = (.data.count + UniformAlignment - 1) & ~(UniformAlignment - 1)
+        .data.resize(dataOffset + #sizeof(T))
+        Memory.copy(.data.storage() + dataOffset, cast(*const u8, ref value), #sizeof(T))
+        .commands.add({kind: .SetUniforms, slot: binding, dataOffset: dataOffset, dataSize: #sizeof(T)})
+    }
+
+    // Binds `texture` to texture unit `unit` of following draws.
+    mtd setTexture(unit: u32, texture: TextureHandle)
+    {
+        .commands.add({kind: .SetTexture, slot: unit, texture: texture})
+    }
+
+    // Draws `vertexCount` vertices as triangles, starting at vertex `first`.
+    mtd draw(vertexCount: u32, first: u32 = 0)
+    {
+        .commands.add({kind: .Draw, count: vertexCount, first: first})
+    }
+
+    // Draws `indexCount` indices as triangles, starting at index `first`.
+    mtd drawIndexed(indexCount: u32, first: u32 = 0, baseVertex: s32 = 0)
+    {
+        .commands.add({kind: .DrawIndexed, count: indexCount, first: first, baseVertex: baseVertex})
+    }
+}

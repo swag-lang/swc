@@ -9,6 +9,7 @@
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroRelocation.h"
 #include "Backend/Micro/MicroStorage.h"
+#include <set>
 
 // Full unrolling of small counted loops, pre-RA.
 //
@@ -4797,9 +4798,9 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
                 const MicroInstr* latchAdd = storage.ptr(order[jccOrdinal - 2]);
                 if ((cond == MicroCond::Less || cond == MicroCond::Below) && latchCmp && latchAdd && latchAdd->op == MicroInstrOpcode::OpBinaryRegImm &&
                     (latchCmp->op == MicroInstrOpcode::CmpRegReg || latchCmp->op == MicroInstrOpcode::CmpRegImm) &&
-                    !vectorizedHeaders_.contains(headerId) && vectorizeFloatElementwise(context, order, relocsBySlot, h, jccOrdinal))
+                    !context.vectorizedLoopHeaders.contains(headerId) && vectorizeFloatElementwise(context, order, relocsBySlot, h, jccOrdinal))
                 {
-                    vectorizedHeaders_.insert(headerId);
+                    context.vectorizedLoopHeaders.insert(headerId);
                     unrolledOne = true;
                     break;
                 }
@@ -4825,12 +4826,12 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
 
             // A vectorized loop stays as the remainder under its own header: that loop is not
             // vectorized again, even when the checks ahead of it fold away and leave it alone.
-            const bool vectorizedBefore = vectorizedHeaders_.contains(headerId);
+            const bool vectorizedBefore = context.vectorizedLoopHeaders.contains(headerId);
             if (cmp->op == MicroInstrOpcode::CmpRegImm && !vectorizedBefore &&
                 (vectorizeIndexedXorLoop(context, storage, operands, builder, order, relocsBySlot, h, jccOrdinal) ||
                  vectorizeFloatElementwise(context, order, relocsBySlot, h, jccOrdinal)))
             {
-                vectorizedHeaders_.insert(headerId);
+                context.vectorizedLoopHeaders.insert(headerId);
                 unrolledOne = true;
                 break;
             }
@@ -4839,7 +4840,7 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
                  vectorizeIndexedStream(context, order, relocsBySlot, h, jccOrdinal) ||
                  vectorizeFloatElementwise(context, order, relocsBySlot, h, jccOrdinal)))
             {
-                vectorizedHeaders_.insert(headerId);
+                context.vectorizedLoopHeaders.insert(headerId);
                 unrolledOne = true;
                 break;
             }

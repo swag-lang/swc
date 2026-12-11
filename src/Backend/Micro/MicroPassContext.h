@@ -5,6 +5,7 @@
 #include "Support/Core/RefTypes.h"
 #include "Support/Core/SmallVector.h"
 #include "Support/Core/Utf8.h"
+#include <set>
 
 SWC_BEGIN_NAMESPACE();
 
@@ -128,6 +129,9 @@ struct MicroPassContext
     uint32_t optimizationIterationLimit = 0;
     size_t   printInstrCountBefore      = 0;
     bool     passChanged                = false;
+
+    // Both loop passes leave an already vectorized loop's scalar remainder alone.
+    std::set<uint64_t> vectorizedLoopHeaders;
 
     // Keep scalar XOR load/modify/store triples visible until SLP has seen
     // their adjacent stores. The cleanup sweep folds any triples left scalar.

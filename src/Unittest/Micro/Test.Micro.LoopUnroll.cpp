@@ -61,6 +61,56 @@ SWC_TEST_BEGIN(MicroLoopUnroll_UsesConfiguredTripBudget)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(LoopUnroll_ScalarRemainderLabelsAreFunctionLocal)
+{
+    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg count = MicroReg::virtualIntReg(2);
+    constexpr MicroReg index = MicroReg::virtualIntReg(3);
+    constexpr MicroReg acc   = MicroReg::virtualIntReg(4);
+    constexpr MicroReg value = MicroReg::virtualIntReg(5);
+    const auto&        conv  = CallConv::get(CallConvKind::Swag);
+
+    MicroLoopUnrollPass vectorize(true);
+    MicroPassManager    manager;
+    // The first pass leaves a scalar remainder that the second visit keeps.
+    manager.addVectorizePass(vectorize);
+    manager.addVectorizePass(vectorize);
+    MicroPassContext passContext;
+
+    for (uint32_t function = 0; function < 2; ++function)
+    {
+        MicroBuilder             builder(ctx);
+        Runtime::BuildCfgBackend config{};
+        config.vectorize = true;
+        builder.setBackendBuildCfg(config);
+        const auto header = builder.createLabel();
+        const auto exit   = builder.createLabel();
+        builder.emitLoadRegReg(base, conv.intArgRegs[0], MicroOpBits::B64);
+        builder.emitLoadRegReg(count, conv.intArgRegs[1], MicroOpBits::B64);
+        builder.emitLoadRegReg(acc, conv.intArgRegs[2], MicroOpBits::B32);
+        builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+        builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+        builder.placeLabel(header);
+        builder.emitLoadAmcRegMem(value, MicroOpBits::B32, base, index, 4, 0, MicroOpBits::B64);
+        builder.emitCmpRegReg(value, acc, MicroOpBits::B32);
+        builder.emitLoadCondRegReg(acc, value, MicroCond::Less, MicroOpBits::B32);
+        builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegReg(index, count, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+        builder.placeLabel(exit);
+        builder.emitLoadRegReg(conv.intReturn, acc, MicroOpBits::B32);
+        builder.emitRet();
+
+        SWC_RESULT(builder.runPasses(manager, nullptr, passContext));
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::VecUnaryRegReg) != 1 ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadCondRegReg) != 1)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(MicroLoopUnroll_VectorizesFilteredSumAndPreservesScalarPath)
 {
     constexpr MicroReg base      = MicroReg::virtualIntReg(1);

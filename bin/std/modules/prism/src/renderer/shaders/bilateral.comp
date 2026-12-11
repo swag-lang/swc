@@ -1,0 +1,67 @@
+// Blurs a screen-space signal over five by five texels without crossing geometric edges: each
+// neighbor counts by a binomial kernel, times its closeness in view depth and in normal to the
+// center. A step above one spreads the taps apart, as one level of an a-trous wavelet. The
+// signal may have half the resolution of the G-buffer; each of its texels then reads the
+// G-buffer texel it was computed at.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uint  view;          // Record of the view buffer.
+    uint  depth;         // Depth of the G-buffer.
+    uint  normals;       // Normals and roughness of the G-buffer.
+    uint  source;        // Signal blurred, sampled.
+    uint  destination;   // Storage view of the result.
+    uint  scale;         // Full-resolution texels per signal texel along each axis: 1 or 2.
+    uvec2 size;          // Texels of the signal.
+    uint  stride;        // Texels between taps.
+    float depthSigma;    // Relative depth difference that halves a weight, about.
+    float normalPower;   // Exponent of the cosine between normals.
+} pc;
+
+void main()
+{
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(uvec2(cell), pc.size)))
+        return;
+
+    ScreenView view   = SCREEN_VIEW(pc.view);
+    uint       frame  = uint(view.camera.w);
+    ivec2      offset = pc.scale > 1u ? ivec2(frame & 1u, (frame >> 1) & 1u) : ivec2(0);
+    ivec2      last   = ivec2(view.viewport.xy) - 1;
+    ivec2      p      = min(cell * int(pc.scale) + offset, last);
+    float      d      = fetchTexel(pc.depth, p, 0).x;
+    vec4       center = fetchTexel(pc.source, cell, 0);
+    if (d >= 1.0)
+    {
+        imageStore(IMAGE_RGBA16F(pc.destination), cell, center);
+        return;
+    }
+
+    float depth  = linearDepth(view, d);
+    vec3  normal = readGBuffer(pc.normals, p).normal;
+    const float kernel[5] = float[5](1.0, 4.0, 6.0, 4.0, 1.0);
+    vec4  sum    = vec4(0.0);
+    float total  = 0.0;
+    for (int y = -2; y <= 2; ++y)
+    {
+        for (int x = -2; x <= 2; ++x)
+        {
+            ivec2 tap = cell + ivec2(x, y) * int(pc.stride);
+            if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(uvec2(tap), pc.size)))
+                continue;
+
+            ivec2 q          = min(tap * int(pc.scale) + offset, last);
+            float tapDepth   = linearDepth(view, fetchTexel(pc.depth, q, 0).x);
+            vec3  tapNormal  = readGBuffer(pc.normals, q).normal;
+            float depthTerm  = exp(-abs(tapDepth - depth) / (pc.depthSigma * depth));
+            float normalTerm = pow(max(dot(normal, tapNormal), 0.0), pc.normalPower);
+            float weight     = kernel[x + 2] * kernel[y + 2] * depthTerm * normalTerm;
+            sum += fetchTexel(pc.source, tap, 0) * weight;
+            total += weight;
+        }
+    }
+
+    imageStore(IMAGE_RGBA16F(pc.destination), cell, total > 0.0 ? sum / total : center);
+}

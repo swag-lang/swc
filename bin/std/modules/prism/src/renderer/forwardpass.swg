@@ -12,6 +12,7 @@ struct FrameUniforms
     lightColor:            Vector4     // Radiance of the headlight; black for none.
     exposure:              Vector4     // Exposure scale in X.
     viewport:              Vector4     // Width and height of the scene color, levels of the transmission source.
+    screenTextures:        [4] u32     // Screen-space occlusion, reflections and diffuse light, then a clamped sampler, in the tables; zero for none.
 }
 
 // Where one texture of a material reads: its coordinate set and its `KHR_texture_transform`, as

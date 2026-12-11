@@ -12,7 +12,7 @@ BLOCK(2, 1) uniform Deform
 {
     ivec4 deformRange;     // First joint element, joint count, first weight element, morph target count.
     ivec4 morphLayout;     // Vertex count, elements per vertex and target, then the element of the normal and of the tangent offsets, -1 when absent; position offsets come first when present.
-    uvec4 deformBuffers;   // Buffer table entries of the frame's joint matrices and morph weights, then of the position, normal and tangent offsets, per target, then vertex.
+    uvec4 deformBuffers;   // Buffer table entries of the frame's joint matrices and morph weights, then of the position, normal and tangent offsets, per target, then vertex, then of the previous frame's joint matrices and morph weights.
 };
 
 PRISM_BUFFER(DeformationElements) { vec4 elements[]; } PRISM_BUFFER_INSTANCE(prismDeformationBuffers);
@@ -25,21 +25,22 @@ vec4 deformationElement(uint source, int index)
     return prismBuffer(prismDeformationBuffers, source).elements[index];
 }
 
-float morphWeight(int target)
+float morphWeight(uint frameBuffer, int target)
 {
-    vec4 weights = deformationElement(deformBuffers.x, deformRange.z + target / 4);
+    vec4 weights = deformationElement(frameBuffer, deformRange.z + target / 4);
     int lane     = target % 4;
     return lane == 0 ? weights.x : lane == 1 ? weights.y : lane == 2 ? weights.z : weights.w;
 }
 
-void deformVertex(inout vec3 position, inout vec3 normal, inout vec3 tangent)
+// Moves a vertex by the joint matrices and morph weights of the frame array `frameBuffer`.
+void deformVertexWith(uint frameBuffer, inout vec3 position, inout vec3 normal, inout vec3 tangent)
 {
     // Morph targets: the offsets of each target, scaled by its weight.
     int  stride      = morphLayout.y;
     bool hasPosition = stride > int(morphLayout.z >= 0) + int(morphLayout.w >= 0);
     for (int target = 0; target < deformRange.w; ++target)
     {
-        float weight = morphWeight(target);
+        float weight = morphWeight(frameBuffer, target);
         if (weight == 0.0)
         {
             continue;
@@ -78,9 +79,9 @@ void deformVertex(inout vec3 position, inout vec3 normal, inout vec3 tangent)
             }
 
             int joint = deformRange.x + int(inJoints[influence]) * 3;
-            column0 += weight * deformationElement(deformBuffers.x, joint);
-            column1 += weight * deformationElement(deformBuffers.x, joint + 1);
-            column2 += weight * deformationElement(deformBuffers.x, joint + 2);
+            column0 += weight * deformationElement(frameBuffer, joint);
+            column1 += weight * deformationElement(frameBuffer, joint + 1);
+            column2 += weight * deformationElement(frameBuffer, joint + 2);
         }
 
         mat3 linear = mat3(column0.x, column1.x, column2.x,
@@ -90,4 +91,14 @@ void deformVertex(inout vec3 position, inout vec3 normal, inout vec3 tangent)
         normal   = transpose(inverse(linear)) * normal;
         tangent  = linear * tangent;
     }
+}
+
+void deformVertex(inout vec3 position, inout vec3 normal, inout vec3 tangent)
+{
+    deformVertexWith(deformBuffers.x, position, normal, tangent);
+}
+
+void deformPreviousVertex(inout vec3 position, inout vec3 normal, inout vec3 tangent)
+{
+    deformVertexWith(deformBuffers.z, position, normal, tangent);
 }

@@ -1,0 +1,119 @@
+#global public
+
+using Core
+
+// Resolution a screen-space technique traces or searches at.
+enum ScreenSpaceResolution
+{
+    Half     // Half the width and height of the frame: each texel takes in turn, frame after frame, one pixel of its two by two block.
+    Full     // The resolution of the frame.
+}
+
+// What a frame shows instead of its lit image, to inspect the screen-space lighting.
+//
+// The values are written to the display as they are, without tone mapping or sRGB encoding, so
+// that a readback of the target measures them: a visibility of one half shows as code 128.
+enum ScreenSpaceDebugView
+{
+    None                 // The lit frame.
+    AmbientOcclusion     // Ambient visibility, after accumulation: white is unoccluded.
+    BentNormals          // Mean unoccluded direction, in world space, mapped from -1..1 to 0..1.
+    Reflections          // Screen-space reflected light, tone mapped by x / (1 + x), times the share of the lobe it covers.
+    IndirectDiffuse      // Screen-space diffuse light, tone mapped the same way, times the share of the hemisphere it covers.
+    ReflectionHits       // Share of each reflection lobe that screen-space hits cover: black falls back to the environment.
+    MotionVectors        // Motion since the previous frame, X in red and Y in green, one half for none.
+    Normals              // Shading normals of the G-buffer, in world space, mapped from -1..1 to 0..1.
+    Roughness            // Perceptual roughness of the G-buffer.
+}
+
+// Ground-truth ambient occlusion: how much of the hemisphere of each visible surface point the
+// nearby geometry hides, and the mean direction of what it leaves open.
+//
+// It darkens the indirect diffuse light, with the light that bounces in the occluded crevices
+// added back from the surface's color, and it occludes the indirect specular light by the cone
+// left open around the bent normal.
+struct AmbientOcclusionSettings
+{
+    public
+    {
+        enabled:    bool = true                          // Whether frames compute it, where the device can.
+        resolution: ScreenSpaceResolution = .Half        // Resolution of the horizon search.
+        radius:     f32 = 1                              // World distance searched for occluders, in meters.
+        falloff:    f32 = 0.6                            // Part of the radius over which occluders fade out, from 0 to 1.
+        slices:     u32 = 2                              // Directions searched per pixel and frame.
+        steps:      u32 = 6                              // Depth samples per side of each direction.
+        power:      f32 = 1                              // Exponent of the visibility: above one darkens, one leaves it as measured.
+    }
+}
+
+// Stochastic screen-space reflections: specular light gathered from what the screen shows along
+// rays drawn from each surface's GGX lobe, reused between neighbors and accumulated over frames.
+//
+// Rays that miss, leave the screen, or start from a surface rougher than `maxRoughness` take the
+// indirect specular light of the environment instead.
+struct ReflectionSettings
+{
+    public
+    {
+        enabled:      bool = true                          // Whether frames compute them, where the device can.
+        resolution:   ScreenSpaceResolution = .Half        // Resolution of the traced rays; light is resolved at full resolution.
+        maxRoughness: f32 = 0.6                            // Roughest perceptual roughness that traces rays.
+        thickness:    f32 = 0.05                           // Depth behind a surface still counted as a hit, relative to its view depth.
+        distance:     f32 = 50                             // Longest ray, in meters.
+        iterations:   u32 = 64                             // Most steps of one ray through the hierarchical depth.
+        samples:      u32 = 4                              // Rays of neighboring pixels each pixel reuses, from 1 to 8.
+    }
+}
+
+// Screen-space diffuse global illumination: the short-range bounce of the light the previous
+// frame showed, gathered along cosine-distributed rays from each surface.
+//
+// It is the short-range complement of world-space irradiance: for the share of the hemisphere its
+// hits cover, it replaces the indirect diffuse light of the environment or the probes, which keep
+// lighting the rest.
+struct IndirectDiffuseSettings
+{
+    public
+    {
+        enabled:    bool                                 // Whether frames compute it, where the device can.
+        resolution: ScreenSpaceResolution = .Half        // Resolution of the traced rays.
+        thickness:  f32 = 0.1                            // Depth behind a surface still counted as a hit, relative to its view depth.
+        distance:   f32 = 3                              // Longest ray, in meters.
+        iterations: u32 = 32                             // Most steps of one ray through the hierarchical depth.
+        samples:    u32 = 8                              // Rays of neighboring pixels each pixel reuses, from 1 to 8.
+    }
+}
+
+// Accumulation of the screen-space results over frames.
+struct TemporalSettings
+{
+    public
+    {
+        jitter:         bool                       // Whether the projection moves by a sub-pixel Halton offset each frame, for an anti-aliasing pass to resolve.
+        blend:          f32 = 0.1                  // Weight of the current frame in a steady state, from 0 to 1.
+        depthTolerance: f32 = 0.05                 // Relative change of depth past which a pixel's history is dropped.
+        clipGamma:      f32 = 1.25                 // Deviations of the current neighborhood a reflection's history may stay from its mean.
+    }
+}
+
+// The screen-space half of the renderer's global illumination (std.prism.023): ambient
+// occlusion, reflections and diffuse light computed from a G-buffer of the opaque surfaces and
+// from the previous frame's lit image.
+//
+// The techniques run on a device with compute, storage textures, sampled depth and several color
+// images per target; elsewhere, and while `enabled` is false, frames are lit by the environment
+// alone, as without them. They work at one sample per pixel whatever the samples of the scene
+// color, and every multisampled pixel reads the result of its pixel.
+struct ScreenSpaceSettings
+{
+    public
+    {
+        enabled:      bool = true                     // Whether frames compute the screen-space lighting at all.
+        occlusion:    AmbientOcclusionSettings
+        reflections:  ReflectionSettings
+        diffuse:      IndirectDiffuseSettings
+        temporal:     TemporalSettings
+        debugView:    ScreenSpaceDebugView = .None    // What the frame shows instead of its lit image.
+        motionRange:  f32 = 0.05                      // Motion, in texture units, that the motion debug view shows at full intensity.
+    }
+}

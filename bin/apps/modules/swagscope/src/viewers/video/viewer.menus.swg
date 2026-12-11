@@ -13,6 +13,7 @@ impl FrameAction
     newCmdId("Copy")
     newCmdId("Save")
     newCmdId("Time")
+    newCmdId("Inspect")
 }
 
 impl Panel
@@ -28,14 +29,49 @@ impl Panel
             .addItem(texts().cmd_CopyFrame, FrameAction.Copy, copyIcon, rightName: me.keyShortcutName("scope.video.copyFrame", Input.formatKeyShortcut(.Control, .C)), disabled: me.frameExporting)
             .addItem(texts().cmd_SaveFrame, FrameAction.Save, theme.icon(.SaveAs, theme.metrics.menuPopup_IconSize), disabled: me.frameExporting)
             .addSeparator()
+            .addItem(texts().cmd_InspectFrame, FrameAction.Inspect, theme.icon(.Information, theme.metrics.menuPopup_IconSize))
             .addItem(timeText, FrameAction.Time, copyIcon)
         }
 
         switch menu.doModal(surfacePos, autoDestroy: true, dispatchCommand: false)
         {
-        case FrameAction.Copy: .copyFrame()
-        case FrameAction.Save: .promptSaveFrame()
-        case FrameAction.Time: Clipboard.setString(time)
+        case FrameAction.Copy:    .copyFrame()
+        case FrameAction.Save:    .promptSaveFrame()
+        case FrameAction.Inspect: .inspectDisplayedFrame()
+        case FrameAction.Time:    Clipboard.setString(time)
+        }
+    }
+
+    // Describes the last picture published to the display, independently of the transport clock.
+    mtd displayedFrameDetails()->String
+    {
+        let strings = texts()
+        var result  = Format.toString(strings.ui_FrameRank, .frameIndex + 1)
+        let frame   = .video.frameDiagnostics(.frameIndex)
+        if not frame.isValid()
+        {
+            result += Format.toString("\n\n%", strings.ui_FrameTimingUnavailable)
+            return result
+        }
+
+        let playbackSeconds = cast(f64, frame.playback.ticks) / frame.playback.timescale
+        let mediaSeconds    = cast(f64, frame.media.ticks) / frame.media.timescale
+        result += Format.toString("\n\n%", Format.toString(strings.ui_FramePlaybackPts, playbackSeconds, frame.playback.ticks, frame.playback.timescale))
+        result += Format.toString("\n%", Format.toString(strings.ui_FrameMediaPts, mediaSeconds, frame.media.ticks, frame.media.timescale))
+        if frame.syncSample != .Unavailable
+        {
+            let value = frame.syncSample == .Sync ? Gui.strings().dlg_Yes : Gui.strings().dlg_No
+            result += Format.toString("\n%", Format.toString(strings.ui_FrameSyncSample, value))
+        }
+
+        return result
+    }
+
+    mtd inspectDisplayedFrame()
+    {
+        if .hasFrame and .surface
+        {
+            MessageDlg.ok(.surface, .displayedFrameDetails(), {title: texts().cmd_InspectFrame})
         }
     }
 

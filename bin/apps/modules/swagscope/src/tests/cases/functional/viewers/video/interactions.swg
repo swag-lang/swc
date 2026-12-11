@@ -133,6 +133,40 @@ func finishManualSubtitle(view: *Film.Panel)
     playing.surface!.destroy()
 }
 
+// The frame inspector follows the picture published by ordinary frame stepping.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("ffmpeg-h264-baseline.mp4"), false)
+    let view   = assume cast(*Film.Panel, window.currentView)
+    waitForVideoFrame(view)
+    if view.playing
+    {
+        view.togglePlayback()
+    }
+
+    view.seekFrame(0)
+    waitForVideoFrame(view)
+    Swag.require(view.frameIndex == 0 and not view.playing)
+    Swag.require(Utf8.contains(view.displayedFrameDetails(), "Frame 1 in presentation order"))
+    Swag.require(Utf8.contains(view.displayedFrameDetails(), "Container sync sample · Yes"))
+
+    Swag.require(view.stepFrame(true))
+    waitForVideoFrame(view)
+    let details = view.displayedFrameDetails()
+    Swag.require(view.frameIndex == 1 and not view.playing)
+    Swag.require(Utf8.contains(details, "Frame 2 in presentation order"))
+    Swag.require(Utf8.contains(details, "Playback PTS · 0.040000 s · 512 ticks at 1/12800 s"))
+    Swag.require(Utf8.contains(details, "Media PTS · 0.040000 s · 512 ticks at 1/12800 s"))
+    Swag.require(Utf8.contains(details, "Container sync sample · No"))
+
+    window.lens.open(">Inspect Displayed Frame")
+    host.finishAnimations()
+    let command = unwrap window.lens.chosenEntry()
+    Swag.require(command.bindId == "scope.video.inspectFrame" and not command.disabled)
+    window.lens.close()
+}
+
 // A subtitle dropped over the picture is attached to the movie; a bad replacement leaves it intact.
 #test
 {

@@ -161,7 +161,7 @@ Some redistributions are documented closer to the files they cover:
 - Copyright: Copyright (C) 2019-2026 Binomial LLC. All Rights Reserved.
 - Origin: <https://github.com/BinomialLLC/basis_universal>
 - Used by: the BasisLZ (ETC1S) bit stream, Huffman table, codebook and slice decoders, and the
-  UASTC to BC7 transcoder, in `std/modules/pixel/src/image/decode/basisu/`.
+  UASTC to BC7, ASTC 4x4 and ETC2 transcoders, in `std/modules/pixel/src/image/decode/basisu/`.
 
 "Basis Universal" is a trademark of Binomial LLC. The decoders are a port of the Basis Universal
 transcoder, distributed under the Apache License, Version 2.0, whose text is in

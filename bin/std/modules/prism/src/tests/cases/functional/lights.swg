@@ -137,3 +137,97 @@ func litScene()->Scene
     world.setLightTransform(second, Matrix4x4.createTranslation({0, 5, 0}))
     requireVector(world.lightPosition(second), {0, 5, 0})
 }
+
+// Luminous flux and intensity convert both ways in the unit of each kind: candela for point,
+// spot and tube lights, nits for rect and disk lights, from each face of a two-sided one.
+#test
+{
+    let point = Light{kind: .Point, intensity: 100}
+    Swag.require(Math.abs(point.power() - 400 * Math.ConstF32.Pi) < 1e-2)
+
+    var spot = Light{kind: .Spot, outerConeAngle: Angle.fromDegrees(60)}
+    spot.setPower(1000)
+    Swag.require(Math.abs(spot.intensity - 1000 / Math.ConstF32.Pi) < 1e-2)
+
+    var rect = Light{kind: .Rect, width: 2, height: 0.5}
+    rect.setPower(800)
+    Swag.require(Math.abs(rect.area() - 1) < 1e-6 and Math.abs(rect.intensity - 800 / Math.ConstF32.Pi) < 1e-2)
+    rect.twoSided = true
+    Swag.require(Math.abs(rect.power() - 1600) < 1e-1)
+
+    var disk = Light{kind: .Disk, radius: 0.5, intensity: 1000}
+    Swag.require(Math.abs(disk.power() - 1000 * Math.ConstF32.Pi * Math.ConstF32.Pi * 0.25) < 1e-1)
+    disk.setPower(disk.power() * 2)
+    Swag.require(Math.abs(disk.intensity - 2000) < 1e-2)
+
+    // A sphere spreads its intensity over its disk; a tube is a Lambertian capsule of the flux.
+    let sphere = Light{kind: .Point, radius: 0.1, intensity: 10}
+    Swag.require(Math.abs(sphere.luminance() - 10 / (Math.ConstF32.Pi * 0.01)) < 1e-1)
+    let tube = Light{kind: .Tube, radius: 0.05, length: 1, intensity: 10}
+    Swag.require(Math.abs(tube.luminance() * tube.area() * Math.ConstF32.Pi - tube.power()) < 1e-2)
+
+    // The sun: 100000 lux over a disk of 0.53 degrees is about 1.6 gigacandela per square meter.
+    let sun = Light{kind: .Directional, intensity: 100000, angularDiameter: Angle.fromDegrees(0.53)}
+    Swag.require(Math.abs(sun.luminance() / 1.5e9 - 1) < 0.1)
+
+    // An area light without area emits nothing.
+    var empty = Light{kind: .Rect, width: 0}
+    empty.setPower(100)
+    Swag.require(empty.intensity == 0 and RenderLight.from(Light{kind: .Rect, width: 0}).radiance.isZero())
+}
+
+// A node orients the shape of an area light: its X axis carries the width or the tube, its Y axis
+// the height, and the light faces its -Z axis; the light data carries the axes, the extents and
+// the two-sided flag.
+#test
+{
+    var world: RenderWorld
+    let turn  = Matrix4x4.createTRS({1, 2, 3}, Quaternion.fromAxisAngle({0, 1, 0}, Math.ConstF32.Pi / 2), {3, 3, 3})
+    let rect  = world.addLight(Light{kind: .Rect, width: 2, height: 1, twoSided: true, intensity: 5}, turn)
+    let tube  = world.addLight(Light{kind: .Tube, length: 4, radius: 0, intensity: 5}, Matrix4x4.createIdentity())
+    let sun   = world.addLight(Light{kind: .Directional, angularDiameter: Angle.fromDegrees(2)}, Matrix4x4.createIdentity())
+
+    // Turned a quarter around Y: X becomes -Z and -Z becomes -X; the scale changes no size.
+    requireVector(world.lightPosition(rect), {1, 2, 3})
+    requireVector(world.lightAxis(rect), {0, 0, -1})
+    requireVector(world.lightDirection(rect), {-1, 0, 0})
+    let record = world.lights.records[rect.slot]
+    requireVector(record.axisY, {0, 1, 0})
+    Swag.require(record.extentX == 1 and record.extentY == 0.5 and record.isOneSided() == false)
+
+    // A tube is at least a millimeter thick.
+    Swag.require(Math.abs(world.lights.records[tube.slot].extentY - 0.001) < 1e-7)
+
+    var grid: LightGrid
+    grid.build(ref world, gridView())
+    let words = grid.gpuLights[grid.lightIndex(rect.slot)].words
+    Swag.require(words[7] == (cast(u32, LightKind.Rect) | 0x100))
+    Swag.require(cast #bit (f32, words[19]) == 1 and cast #bit (f32, words[23]) == 0.5)
+    Swag.require(cast #bit (f32, words[18]) == record.axisX.z)
+
+    // The sun keeps the sine and cosine of its angular radius.
+    let sunWords = grid.gpuLights[grid.lightIndex(sun.slot)].words
+    Swag.require(Math.abs(cast #bit (f32, sunWords[19]) - Angle.fromDegrees(1).sin()) < 1e-6)
+    Swag.require(Math.abs(cast #bit (f32, sunWords[23]) - Angle.fromDegrees(1).cos()) < 1e-6)
+}
+
+// Changing a light's parameters keeps where it stands; an area light reaches as far as a point
+// of its peak intensity, from anywhere on its surface.
+#test
+{
+    var world: RenderWorld
+    let place  = Matrix4x4.createTranslation({0, 3, 0})
+    let handle = world.addLight(Light{kind: .Point, intensity: 1}, place)
+    world.setLight(handle, Light{kind: .Rect, width: 2, height: 2, intensity: 25})
+    requireVector(world.lightPosition(handle), {0, 3, 0})
+
+    let record = world.lights.records[handle.slot]
+    Swag.require(record.kind == .Rect and record.isOneSided())
+    Swag.require(Math.abs(record.peakIntensity() - 100) < 1e-4)
+    Swag.require(Math.abs(record.reach(1) - (10 + Math.ConstF32.Sqrt2)) < 1e-4)
+
+    let sphere = RenderLight.from(Light{kind: .Point, radius: 0.5, intensity: 100})
+    Swag.require(Math.abs(sphere.reach(1) - 10.5) < 1e-4 and sphere.shadowRadius() == 0.5)
+    let tube = RenderLight.from(Light{kind: .Tube, radius: 0.5, length: 3, intensity: 100})
+    Swag.require(Math.abs(tube.reach(1) - 12) < 1e-4)
+}

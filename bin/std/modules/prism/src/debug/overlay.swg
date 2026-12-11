@@ -14,7 +14,8 @@ interface IEmitter
 }
 
 /*
-Draws large amounts of debug lines and points over a frame, as a [[Prism.IRenderOverlay]].
+Draws large amounts of debug lines, points, shapes and text over a frame, as a
+[[Prism.IRenderOverlay]].
 
 A producer writes a frame from any thread, with as many writers as it has jobs, then publishes
 it:
@@ -31,6 +32,11 @@ and the last one published waits between them, so neither side waits for the oth
 frame is drawn until the next one replaces it. [[Prism.DebugDraw.IEmitter]]s add the geometry
 that follows the camera on the device thread, each frame drawn.
 
+Shapes are instances: each is a transform and a color, which the shaders apply to the edges or
+the faces of a [[Prism.DebugDraw.Shape]] stored once on the device. The built-in shapes are always
+there; a mesh registered with [[Prism.DebugDraw.Overlay.registerShape]], such as a collision
+mesh, joins them on the next frame drawn.
+
 Text is laid out on the CPU into one record per glyph, and a rectangle behind it, all placed in
 pixels from an anchor in the scene or on the view. Glyphs come from an atlas of multi-channel
 distance fields that TrueType renders once from a small embedded font, so they stay sharp at
@@ -38,7 +44,7 @@ every size.
 
 Each frame is copied into an upload buffer of its frame slot, block after block, grouped by kind
 and depth mode. The shaders pull the records from it, six vertices a record, and each group is
-one indirect draw over its blocks, in one pass of the render graph that reads the buffer as
+one indirect draw over its blocks, a block of shapes drawing its shape once a shape, in one pass of the render graph that reads the buffer as
 storage and as indirect arguments. The overlay draws nothing on a device without native bindless
 tables, storage buffers and indirect draws.
 */
@@ -54,18 +60,30 @@ struct Overlay
     budget:    Budget
     emitters:  Array!{IEmitter}
     lastStats: Stats
+    shapes:    Array!{maybe *ShapeGeometry}     // Registered shapes, from [[BuiltinShapes]]; null once released.
+    shapesSeq: u32     // Changes of the registered shapes.
 
     // Owned by the device thread.
     active:    Array!{IEmitter}     // Emitters of the frame being declared.
     slots:     [FrameRing.MaxFramesInFlight] UploadSlot
     drawer:    DrawRecorder
     font:      FontResources
+    library:   ShapeBuffer
+    retired:   Array!{ShapeBuffer}     // Shape buffers the frames in flight may still read.
     created:   bool     // Whether the pipelines were created.
     supported: bool     // Whether the device can draw them.
 }
 
 impl Overlay
 {
+    mtd opDrop()
+    {
+        for shape in .shapes
+        {
+            Memory.delete(shape)
+        }
+    }
+
     // Starts a new frame for the producer, empty, and returns it.
     //
     // The frame belongs to the producer until [[Prism.DebugDraw.Overlay.publish]].
@@ -122,6 +140,38 @@ impl Overlay
         }
     }
 
+    // Registers a mesh to draw as a [[Prism.DebugDraw.Shape]], from its triangles: `indices`,
+    // three a face, into `positions`.
+    //
+    // Its edges are its outline and its creases: faces that lie in one plane draw no edge between
+    // them. The mesh is copied, and drawn from the next frame on. Any thread may register.
+    mtd registerShape(positions: [..] const Vector3, indices: [..] const u32)->Shape
+    {
+        let geometry = Memory.new!{ShapeGeometry}()
+        buildMesh(geometry, positions, indices)
+        Sync.scopedLock(ref .mutex)
+        .shapes.add(geometry)
+        .shapesSeq += 1
+        return {BuiltinShapes + cast(u32, .shapes.count - 1)}
+    }
+
+    // Forgets a shape registered before: instances of it draw nothing from the next frame on.
+    //
+    // The identifier of a released shape is never given again.
+    mtd releaseShape(shape: Shape)
+    {
+        Sync.scopedLock(ref .mutex)
+        if shape.id < BuiltinShapes or shape.id - BuiltinShapes >= .shapes.count
+        {
+            return
+        }
+
+        let index = shape.id - BuiltinShapes
+        Memory.delete(.shapes[index])
+        .shapes[index] = null
+        .shapesSeq     += 1
+    }
+
     // Returns what the last frame drawn held.
     mtd stats()->Stats
     {
@@ -166,6 +216,7 @@ impl IRenderOverlay for Overlay
             return
         }
 
+        try .updateShapes(device, context)
         let slot = ref .slots[context.frameSlot]
         try slot.reserve(device, blocks)
         stats.bytes = .upload(frame, slot)
@@ -180,15 +231,19 @@ impl IRenderOverlay for Overlay
             .push.viewport       = {cast(f32, context.width), cast(f32, context.height), 1, 1 / Math.max(context.exposure, 1e-6)}
             .push.records        = slot.records.index
             .push.styles         = slot.styles.index
+            .push.edges          = me.library.edges.index
+            .push.vertices       = me.library.vertices.index
             .push.glyphs         = me.font.glyphs.index
             .push.atlas          = me.font.atlas.index
             .push.sampler        = me.font.sampler.index
         }
 
         let buffer = graph.importBuffer("debug draw", slot.buffer)
+        let shapes = graph.importBuffer("debug shapes", .library.buffer)
         let pass   = graph.addDraw("debug draw", ref .drawer)
         graph.use(pass, buffer, .StorageRead)
         graph.use(pass, buffer, .IndirectArgument)
+        graph.use(pass, shapes, .StorageRead)
     }
 
     mtd impl release(device: IDevice)
@@ -204,6 +259,13 @@ impl IRenderOverlay for Overlay
         }
 
         .font.release(device)
+        .library.release(device)
+        for ref retired in .retired
+        {
+            retired.release(device)
+        }
+
+        .retired.clear()
         for i in GroupCount
         {
             .drawer.pipelines[i] = {}
@@ -231,11 +293,11 @@ struct DrawPush
     viewport:       Vector4     // Width, height, alpha scale, inverse exposure.
     records:        u32         // Buffer descriptor of the records.
     styles:         u32         // Buffer descriptor of the block styles.
-    pad0:           u32
-    pad1:           u32
-    glyphs:         u32     // Buffer descriptor of the glyph table.
-    atlas:          u32     // Texture descriptor of the font atlas.
-    sampler:        u32     // Sampler descriptor of the font atlas.
+    edges:          u32         // Buffer descriptor of the edges of the shapes.
+    vertices:       u32         // Buffer descriptor of the faces of the shapes.
+    glyphs:         u32         // Buffer descriptor of the glyph table.
+    atlas:          u32         // Texture descriptor of the font atlas.
+    sampler:        u32         // Sampler descriptor of the font atlas.
     pad2:           u32
 }
 
@@ -255,12 +317,16 @@ const DepthModes: [3] DepthMode = [.Test, .Front, .Xray]
 #[Swag.NoDoc]
 const DepthPipelines: [3] DepthPipeline = [.Test, .Front, .Hidden]
 
-// Kinds of record, and groups of the blocks: by kind, then by depth mode. Rectangles draw after
-// lines and points, and glyphs last, over the backgrounds of text.
+// Kinds of record, and groups of the blocks: by kind, then by depth mode.
 #[Swag.NoDoc]
-const KindCount = 4_u32
+const KindCount = 6_u32
 #[Swag.NoDoc]
 const GroupCount = KindCount * 3
+
+// Kinds in the order they draw: faces first, under the lines and points, then rectangles, and
+// glyphs last, over the backgrounds of text.
+#[Swag.NoDoc]
+const DrawOrder: [KindCount] RecordKind = [.Solid, .Line, .Wire, .Point, .Rect, .Glyph]
 
 // Alpha of what the scene hides, drawn in the x-ray depth mode.
 #[Swag.NoDoc]
@@ -281,8 +347,9 @@ impl IOverlayRecorder for DrawRecorder
 {
     mtd impl record(commands: *CommandList)
     {
-        for kind in KindCount
+        for drawn in DrawOrder
         {
+            let kind = cast(u32, drawn)
             for depth in 3
             {
                 let group = .groups[kind * 3 + depth]
@@ -408,8 +475,8 @@ private impl Overlay
     const Prelude = #include("shaders/debug.glsl")
 
     // Vertex and fragment shaders of each kind of record.
-    const VertexShaders:   [KindCount] string = [#include("shaders/lines.vert"), #include("shaders/points.vert"), #include("shaders/rects.vert"), #include("shaders/glyphs.vert")]
-    const FragmentShaders: [KindCount] string = [#include("shaders/lines.frag"), #include("shaders/points.frag"), #include("shaders/rects.frag"), #include("shaders/glyphs.frag")]
+    const VertexShaders:   [KindCount] string = [#include("shaders/lines.vert"), #include("shaders/points.vert"), #include("shaders/rects.vert"), #include("shaders/glyphs.vert"), #include("shaders/wire.vert"), #include("shaders/solid.vert")]
+    const FragmentShaders: [KindCount] string = [#include("shaders/lines.frag"), #include("shaders/points.frag"), #include("shaders/rects.frag"), #include("shaders/glyphs.frag"), #include("shaders/lines.frag"), #include("shaders/solid.frag")]
 
     // Creates the pipelines once, when the device can draw them.
     mtd createPipelines(device: IDevice) fail
@@ -425,8 +492,10 @@ private impl Overlay
         try .font.create(device)
 
         // The entries the push constants name; a device of the native model only checks them.
-        let slots: [4] DescriptorSlot = [{name: "DebugTable", kind: .Buffer, offset: 96},
+        let slots: [6] DescriptorSlot = [{name: "DebugTable", kind: .Buffer, offset: 96},
                                          {name: "DebugTable", kind: .Buffer, offset: 100},
+                                         {name: "DebugTable", kind: .Buffer, offset: 104},
+                                         {name: "DebugTable", kind: .Buffer, offset: 108},
                                          {name: "DebugTable", kind: .Buffer, offset: 112},
                                          {name: "debugTextures", kind: .Texture, offset: 116, samplerOffset: 120}]
         for kind in KindCount
@@ -494,8 +563,31 @@ private impl Overlay
             let style: [4] u32 = [cast #bit (u32, block.style.fadeDistance), flags, block.used, 0]
             Memory.copy(slot.data.buffer + styles + cast(u64, position) * UploadSlot.StyleBytes, ref style[0], UploadSlot.StyleBytes)
 
-            // Vertex count, instance count, first vertex, first instance.
-            let draw: [4] u32 = [block.used * RecordVertices, 1, position * BlockRecords * RecordVertices, 0]
+            // Vertex count, instance count, first vertex, first instance: a block of shapes draws
+            // its shape once an instance, its records two an instance.
+            var draw: [4] u32
+            switch block.kind
+            {
+            case .Wire, .Solid:
+                if block.shape < .library.ranges.count
+                {
+                    let range     = .library.ranges[block.shape]
+                    let instances = block.used / 2
+                    let first     = position * BlockRecords / 2
+                    if block.kind == .Wire
+                    {
+                        draw = [range.edgeCount * RecordVertices, instances, range.firstEdge * RecordVertices, first]
+                    }
+                    else
+                    {
+                        draw = [range.vertexCount, instances, range.firstVertex, first]
+                    }
+                }
+
+            default:
+                draw = [block.used * RecordVertices, 1, position * BlockRecords * RecordVertices, 0]
+            }
+
             Memory.copy(slot.data.buffer + args + cast(u64, position) * UploadSlot.StyleBytes, ref draw[0], UploadSlot.StyleBytes)
             bytes += recordBytes + 2 * UploadSlot.StyleBytes
         }
@@ -521,10 +613,73 @@ private impl Overlay
             case .Point: result.points += block.used
             case .Rect:  result.rects += block.used
             case .Glyph: result.glyphs += block.used
+            case .Wire:  result.wires += block.used / 2
+            case .Solid: result.solids += block.used / 2
             }
         }
 
         return result
+    }
+
+    // Uploads the shapes again when the registered ones changed, keeping the previous buffer
+    // until no frame in flight reads it.
+    mtd updateShapes(device: IDevice, context: *const OverlayContext) fail
+    {
+        var i = .retired.count
+        while i
+        {
+            i -= 1
+            if .retired[i].frame + context.framesInFlight <= context.frameIndex
+            {
+                .retired[i].release(device)
+                .retired.removeAt(i)
+            }
+        }
+
+        if .library.buffer.isValid() and .library.sequence == .shapesSequence()
+        {
+            return
+        }
+
+        var packing: ShapePacking
+        .packShapes(ref packing)
+        var fresh = try ShapeBuffer.create(device, ref packing)
+        swap(ref .library, ref fresh)
+        if fresh.buffer.isValid()
+        {
+            fresh.frame = context.frameIndex
+            .retired.add(#move fresh)
+        }
+    }
+
+    // Returns the change of the registered shapes.
+    mtd shapesSequence()->u32
+    {
+        Sync.scopedLock(ref .mutex)
+        return .shapesSeq
+    }
+
+    // Gathers the edges and faces of every shape, built-in then registered.
+    mtd packShapes(packing: *ShapePacking)
+    {
+        Sync.scopedLock(ref .mutex)
+        packing.sequence = .shapesSeq
+        for ref geometry in builtinShapes()
+        {
+            packing.add(geometry)
+        }
+
+        for geometry in .shapes
+        {
+            if geometry
+            {
+                packing.add(geometry)
+            }
+            else
+            {
+                packing.ranges.add(ShapeRange{})
+            }
+        }
     }
 
     // Returns the view depth where lines are clipped: half the near plane in perspective, none
@@ -608,6 +763,103 @@ impl FontResources
             device.destroySampler(.samplerState)
         }
 
+        deref me = {}
+    }
+}
+
+// Where the edges and faces of one shape lie in the shape buffer.
+#[Swag.NoDoc]
+struct ShapeRange
+{
+    firstEdge:   u32
+    edgeCount:   u32
+    firstVertex: u32
+    vertexCount: u32     // Corners of its faces, three a triangle.
+}
+
+// The edges and faces of every shape, gathered for the device.
+#[Swag.NoDoc]
+struct ShapePacking
+{
+    ranges:   Array!{ShapeRange}     // By shape.
+    edges:    Array!{Vector4}        // Ends of the edges, two an edge.
+    vertices: Array!{Vector4}        // Corners of the faces, three a triangle.
+    sequence: u32     // Change of the registered shapes gathered.
+}
+
+impl ShapePacking
+{
+    // Appends the edges and faces of `geometry`, as the next shape.
+    mtd add(geometry: *const ShapeGeometry)
+    {
+        .ranges.add(ShapeRange{firstEdge: cast(u32, .edges.count / 2),
+                               edgeCount: cast(u32, geometry.edges.count / 2),
+                               firstVertex: cast(u32, .vertices.count),
+                               vertexCount: cast(u32, geometry.triangles.count)})
+        for point in geometry.edges
+        {
+            .edges.add(Vector4{point.x, point.y, point.z, 1})
+        }
+
+        for point in geometry.triangles
+        {
+            .vertices.add(Vector4{point.x, point.y, point.z, 1})
+        }
+    }
+}
+
+// The shapes on the device: their edges, then their faces, in one storage buffer.
+#[Swag.NoDoc]
+struct ShapeBuffer
+{
+    buffer:   BufferHandle
+    edges:    Descriptor             // The ends of the edges, as storage.
+    vertices: Descriptor             // The corners of the faces, as storage.
+    ranges:   Array!{ShapeRange}     // By shape.
+    sequence: u32                    // Change of the registered shapes it holds.
+    frame:    u64                    // Frame it was replaced in.
+}
+
+impl ShapeBuffer
+{
+    // Uploads `packing`.
+    func create(device: IDevice, packing: *ShapePacking)->ShapeBuffer fail
+    {
+        let edgeBytes   = cast(u64, Math.max(packing.edges.count, 1)) * #sizeof(Vector4)
+        let vertexStart = (edgeBytes + 255) & ~255_u64
+        let vertexBytes = cast(u64, Math.max(packing.vertices.count, 1)) * #sizeof(Vector4)
+        var bytes: Array!{u8}
+        bytes.resize(vertexStart + vertexBytes)
+        let target = unwrap bytes.buffer
+        if packing.edges.count
+        {
+            Memory.copy(target, unwrap packing.edges.buffer, cast(u64, packing.edges.count) * #sizeof(Vector4))
+        }
+
+        if packing.vertices.count
+        {
+            Memory.copy(target + vertexStart, unwrap packing.vertices.buffer, cast(u64, packing.vertices.count) * #sizeof(Vector4))
+        }
+
+        var result: ShapeBuffer
+        result.sequence = packing.sequence
+        result.ranges   = #move packing.ranges
+        result.buffer   = try device.createBuffer(BufferDesc{size: bytes.count, usage: .Storage}, bytes.toSlice())
+        result.edges    = try device.createBufferDescriptor(result.buffer, 0, edgeBytes)
+        result.vertices = try device.createBufferDescriptor(result.buffer, vertexStart, vertexBytes)
+        return result
+    }
+
+    mtd release(device: IDevice)
+    {
+        if not .buffer.isValid()
+        {
+            return
+        }
+
+        device.destroyDescriptor(.edges)
+        device.destroyDescriptor(.vertices)
+        device.destroyBuffer(.buffer)
         deref me = {}
     }
 }

@@ -495,8 +495,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   (`decode/basisu/uastc.bc7.swg`, a port of the reference transcoder): each of the 19 modes becomes
   the BC7 mode that keeps its weights, with p-bits picked per endpoint. Random blocks of every mode
   decode within 42 to 55 dB of the UASTC texels and the FlightHelmet normal crop within 53 dB; a
-  2048x2048 texture of random blocks takes about 54 ms (77 Mtexel/s, one thread), against 28 ms to
-  decode it to RGBA8. The ETC1S global codebooks are decoded again for each
+  2048x2048 texture of random blocks takes about 16 ms (260 Mtexel/s, one thread), against 17 ms
+  to decode it to RGBA8, with table-driven p-bit searches, indices packed as one word, and the
+  fused rounding of the release build reproduced exactly so every configuration writes the same
+  blocks. The ETC1S global codebooks are decoded again for each
   image read; cache them per file when mip streaming needs it. `Prism.Draco` (`src/codec/draco/`)
   is a native port of Draco 2.2 mesh decoding: sequential and Edgebreaker connectivity
   (standard and valence traversals, attribute seams), rANS and tagged/raw symbol coding, and
@@ -629,12 +631,32 @@ modern engine that the first slice must not prevent; they are not part of that s
   `Writer.rect` and `screenRect`, and `DebugDraw.measureText`. Tests cover the font atlas, the
   measures, the records and the draws through the renderer. A CPU copy of the glyph shader
   renders the font cleanly from 9 to 64 pixels.
+- Decision: shapes are instances of a shape stored once on the device, not lines written by the
+  CPU. A shape instance is two records (a 3x4 transform, RGBA8 color, edge width) in a block of
+  one shape, so it shares the budget, the writers and the stats. The overlay keeps one storage
+  buffer of shape geometry: each shape's edges (two `vec4` each) and its faces (three `vec4` a
+  triangle). The built-in shapes (box, sphere, half sphere, cylinder, tube, cone, disc, plane) are
+  always in it, and `Overlay.registerShape` adds a mesh, such as a collision mesh, with its
+  corners merged by position and only its outline and creases kept as edges. A block of shapes
+  is one indirect draw entry {shape vertices, shapes in the block, first shape vertex, first
+  shape}, so one `drawIndirect` still draws a whole group; wire shapes reuse the line expansion of
+  the line records, and solid shapes take a flat light from their face normal toward the camera,
+  both sides alike. Faces draw first, under the lines. A change of the registered shapes uploads
+  the buffer again; the one it replaces is destroyed once no frame in flight reads it. Draws use
+  `firstInstance`, which Vulkan exposes as the `drawIndirectFirstInstance` feature.
+- Progress: step 2, shapes. `DebugDraw.Shape`, `ShapeMode` (wire, solid, both), `Writer.shape`,
+  `box`, `sphere`, `cylinder`, `cone`, `capsule` (a tube and two half spheres) and `disc`, and
+  `Overlay.registerShape` and `releaseShape`; `Stats` counts wire and solid shapes. Tests cover
+  the built-in geometry, mesh edges, instance records, eight parallel writers, the draws and
+  their arguments through the renderer, and the replacement of the shape buffer. A stress test
+  writes a million shapes with 8 writers in 10 ms on 4 cores. Every debug shader now compiles to
+  SPIR-V for Vulkan 1.2 with `glslangValidator`, and each vertex and fragment pair links.
 - Next: run the debug shaders on the Vulkan backend and add a pixel test (line coverage, depth
   test, front and x-ray modes, text); give pipelines the attachment layout of the scene color,
   which `OverlayContext` does not carry yet. The glyph shader samples the atlas without mipmaps,
-  so text far below 9 pixels may shimmer; measure it on the GPU first. Step 2: shape templates
-  (wire and solid) and registered meshes drawn flat or as wireframe (collision views), instanced
-  from records. Step 3: retained batches in device memory for static debug geometry. Step 4: GPU
+  so text far below 9 pixels may shimmer; measure it on the GPU first. A registered mesh uploads
+  the whole shape buffer again; past a few large meshes, append them in place instead. Step 3:
+  retained batches in device memory for static debug geometry. Step 4: GPU
   culling of blocks in a compute pass before the draws, and icons. Step 5: Swag Scope views
   (bounds, normals, wireframe) and the stats on screen, in debug text. The per-record write cost and the single-threaded upload copy are
   the first things to measure again at scale.

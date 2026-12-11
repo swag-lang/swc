@@ -1275,6 +1275,7 @@ impl Panel
         entries.add(texts.cmd_Stop, .Stop, func|view = me|() { view.requestPlaybackStop() }, disabled: not .stopButton.isEnabled(), bindId: "scope.sound.stop")
         entries.add(texts.cmd_SeekBackward, .SeekBackward, func|view = me|() { view.seekRelative(-SeekSeconds) }, defaultKey: {modifiers: .None, key: .Left}, bindId: "scope.sound.seekBackward")
         entries.add(texts.cmd_SeekForward, .SeekForward, func|view = me|() { view.seekRelative(SeekSeconds) }, defaultKey: {modifiers: .None, key: .Right}, bindId: "scope.sound.seekForward")
+        entries.add(strings.cmd_GoToBeginning, .GoTo, func|view = me|() { view.goToBeginning() }, disabled: not .canGoToBeginning(), defaultKey: {key: .Home}, bindId: "scope.sound.goToBeginning")
         entries.add(Sound.texts().cmd_GoToTime, .GoTo, func|view = me|() { view.promptGoToTime() }, disabled: not ready, defaultKey: {modifiers: .Control, key: .G}, bindId: "scope.sound.goToTime")
         entries.add(strings.cmd_NavigationBack, .GoTo, func|view = me|() { view.navigateBack() }, disabled: .backHistory.isEmpty(), bindId: "scope.sound.navigationBack")
         entries.add(strings.cmd_NavigationForward, .GoTo, func|view = me|() { view.navigateForward() }, disabled: .forwardHistory.isEmpty(), bindId: "scope.sound.navigationForward")
@@ -1288,6 +1289,8 @@ impl Panel
         }
 
         entries.add(texts.cmd_Mute, .VolumeMute, func|view = me|() { view.setMuted(not view.muted) }, checked: .muted, disabled: not .muteButton.isEnabled(), defaultKey: {modifiers: .None, key: .M}, bindId: "scope.sound.mute")
+        entries.add(strings.cmd_VolumeUp, .Volume, func|view = me|() { view.stepVolume(1) }, disabled: not .canStepVolume(1), defaultKey: {key: .Up}, bindId: "scope.sound.volumeUp")
+        entries.add(strings.cmd_VolumeDown, .Volume, func|view = me|() { view.stepVolume(-1) }, disabled: not .canStepVolume(-1), defaultKey: {key: .Down}, bindId: "scope.sound.volumeDown")
 
         entries.add(texts.cmd_PlayMode,
                     .RepeatAll,
@@ -1440,6 +1443,16 @@ impl Panel
 
     mtd seekRelative(seconds: f32) => .jumpTo(.playbackPosition() + seconds)
 
+    mtd canGoToBeginning()->bool => .duration > 0 and (.engineReady or .sceneSilent) and (.sceneSeek != null or .playbackPosition() > 0)
+
+    mtd goToBeginning()
+    {
+        if .canGoToBeginning()
+        {
+            .jumpTo(0)
+        }
+    }
+
     mtd setSceneSilent(silent: bool)
     {
         if .sceneSilent == silent
@@ -1487,6 +1500,16 @@ impl Panel
         if .voice and not .muted and not .sceneSilent
         {
             catch .voice.setVolume(.volume)
+        }
+    }
+
+    mtd canStepVolume(direction: s32)->bool => .volumeSlider.isEnabled() and (direction > 0 ? .volume < 1 : .volume > 0)
+
+    mtd stepVolume(direction: s32)
+    {
+        if .canStepVolume(direction)
+        {
+            .setVolume(.volume + cast(f32, direction) * Viewer.VolumeStep)
         }
     }
 
@@ -1782,9 +1805,9 @@ impl IWnd for Panel
         case .Left:                   .seekRelative(-SeekSeconds)
         case .Right:                  .seekRelative(SeekSeconds)
         case .M, .VolumeMute:         .setMuted(not .muted)
-        case .Up:                     .setVolume(Math.min(.volume + Viewer.VolumeStep, 1))
-        case .Down:                   .setVolume(Math.max(.volume - Viewer.VolumeStep, 0))
-        case .Home:                   .jumpTo(0)
+        case .Up:                     .stepVolume(1)
+        case .Down:                   .stepVolume(-1)
+        case .Home:                   .goToBeginning()
         case .Oem4:                   .setLoopStart()
         case .Oem6:                   .setLoopEnd()
         case .MediaStop:              .requestPlaybackStop()
@@ -1947,9 +1970,9 @@ impl Panel
                                                                icon: view.theme().icon(.VolumeMute, size))
                                                 page.addStepper(texts().ui_TipVolume,
                                                                 Viewer.zoomText(cast(u32, Math.round(view.volume * 100))),
-                                                                func|view|(step) { view.setVolume(Math.clamp(view.volume + cast(f32, step) * Viewer.VolumeStep, 0, 1)) },
-                                                                view.volumeSlider.isEnabled() and view.volume > 0,
-                                                                view.volumeSlider.isEnabled() and view.volume < 1)
+                                                                func|view|(step) { view.stepVolume(step) },
+                                                                view.canStepVolume(-1),
+                                                                view.canStepVolume(1))
                                                 view.services.playback.addOptionRows(page, view)
                                             },
                                             owner: me)

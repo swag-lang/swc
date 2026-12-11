@@ -38,7 +38,7 @@ defer vki.vkDestroyInstance(instance, null)
 let devices = try Vulkan.enumerate!{VkPhysicalDevice}(func|enumerateDevices = vki.vkEnumeratePhysicalDevices, instance|(count: *u32, items: maybe [*] VkPhysicalDevice)->VkResult => enumerateDevices(instance, count, items))
 ```
 
-Shaders come from the [[Shader]] toolchain as SPIR-V. [[Vulkan.PipelineLayout.create]] turns a
+Shaders come from the shader toolchain module, `std/shader`, as SPIR-V. [[Vulkan.PipelineLayout.create]] turns a
 [[Shader.Layout]] reflected from them into descriptor set layouts and a pipeline layout, and
 [[Vulkan.descriptorType]] and [[Vulkan.shaderStages]] translate its resource kinds and stages.
 

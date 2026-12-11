@@ -18,7 +18,7 @@ struct ResultError
 {
     public
     {
-        using base: Swag.BaseError
+        using base: Swag.BaseError     // Error state.
         result:     VkResult     // The negative result code the command returned.
     }
 }
@@ -28,7 +28,7 @@ struct EntryPointError
 {
     public
     {
-        using base: Swag.BaseError
+        using base: Swag.BaseError     // Error state.
         name:       string     // Name of the missing command, such as `vkCmdBeginRendering`.
     }
 }

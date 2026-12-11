@@ -18,7 +18,7 @@ struct CompileError
 {
     public
     {
-        using base: Swag.BaseError
+        using base: Swag.BaseError     // Error state; the message holds the diagnostics.
     }
 }
 
@@ -54,6 +54,7 @@ struct Compiler
 
 impl Compiler
 {
+    // Releases the shaderc compiler, then the library.
     mtd opDrop()
     {
         if .handle

@@ -20,14 +20,14 @@ enum Stage: u32
 #[Swag.EnumFlags]
 enum StageFlags: u32
 {
-    Vertex
-    TessellationControl
-    TessellationEvaluation
-    Geometry
-    Fragment
-    Compute
-    Task
-    Mesh
+    Vertex                     // Bit of [[Shader.Stage.Vertex]].
+    TessellationControl        // Bit of [[Shader.Stage.TessellationControl]].
+    TessellationEvaluation     // Bit of [[Shader.Stage.TessellationEvaluation]].
+    Geometry                   // Bit of [[Shader.Stage.Geometry]].
+    Fragment                   // Bit of [[Shader.Stage.Fragment]].
+    Compute                    // Bit of [[Shader.Stage.Compute]].
+    Task                       // Bit of [[Shader.Stage.Task]].
+    Mesh                       // Bit of [[Shader.Stage.Mesh]].
 }
 
 impl Stage

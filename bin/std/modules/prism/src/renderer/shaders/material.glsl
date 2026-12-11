@@ -8,12 +8,11 @@
 // the BRDF terms, the image-based lighting chunk and, with PRISM_LIGHTS, the lights. Features and
 // maps are selected by the `MATERIAL_*` and `HAS_*_MAP` defines of the permutation.
 //
-// PRISM_ADVANCED_LIGHTING, which the renderer defines for SPIR-V devices, adds what the OpenGL
-// frames do without: specular anti-aliasing of normal-mapped surfaces (Tokuyoshi and Kaplanyan),
-// the multiple-scattering energy of the GGX lobe on analytic lights, and a specular occlusion
-// apart from the diffuse one (Lagarde). PRISM_AMBIENT_OCCLUSION lets the including stage provide
-// `vec4 ambientOcclusion(Surface s)`, a bent normal and a visibility, which a screen-space pass
-// computes; the material's own occlusion stands alone without it.
+// Beyond the Sample Viewer, the lighting adds specular anti-aliasing of normal-mapped surfaces
+// (Tokuyoshi and Kaplanyan), the multiple-scattering energy of the GGX lobe on analytic lights,
+// and a specular occlusion apart from the diffuse one (Lagarde). PRISM_AMBIENT_OCCLUSION lets the
+// including stage provide `vec4 ambientOcclusion(Surface s)`, a bent normal and a visibility,
+// which a screen-space pass computes; the material's own occlusion stands alone without it.
 
 // One material record of the material table, as Prism.MaterialRecord packs it.
 BLOCK(1, 0) uniform Material
@@ -209,7 +208,6 @@ vec3 tiltNormal(vec3 mapped, float scale, vec3 t, vec3 b, vec3 ng)
     return normalize(mat3(t, b, ng) * vec3(tilted.xy * scale, tilted.z));
 }
 
-#ifdef PRISM_ADVANCED_LIGHTING
 // Widens a perceptual `roughness` by the variation of the unit normal `n` across the pixel, so
 // that a lobe narrower than the normals it covers does not alias: Tokuyoshi and Kaplanyan,
 // "Improved Geometric Specular Antialiasing" (2019), with their kernel variance and clamp.
@@ -222,7 +220,6 @@ float filteredRoughness(vec3 n, float roughness)
     float alpha2   = roughness * roughness * roughness * roughness;
     return sqrt(sqrt(clamp(alpha2 + kernel, 0.0, 1.0)));
 }
-#endif
 
 // Reads every input of the material at `s`.
 MaterialInfo evaluateMaterial(Surface s)
@@ -271,9 +268,7 @@ MaterialInfo evaluateMaterial(Surface s)
 #endif
     m.metallic            = clamp(m.metallic, 0.0, 1.0);
     m.perceptualRoughness = clamp(m.perceptualRoughness, 0.0, 1.0);
-#ifdef PRISM_ADVANCED_LIGHTING
     m.perceptualRoughness = filteredRoughness(m.n, m.perceptualRoughness);
-#endif
     m.alphaRoughness      = m.perceptualRoughness * m.perceptualRoughness;
 
     m.ior            = matDielectric.x;
@@ -324,9 +319,7 @@ MaterialInfo evaluateMaterial(Surface s)
         m.clearcoatNormal = tiltNormal(texture(clearcoatNormalMap, materialTexCoord(s, SlotClearcoatNormal)).rgb, matClearcoat.z, m.t, m.b, m.ng);
 #endif
     m.clearcoatRoughness = clamp(m.clearcoatRoughness, 0.0, 1.0);
-#ifdef PRISM_ADVANCED_LIGHTING
     m.clearcoatRoughness = filteredRoughness(m.clearcoatNormal, m.clearcoatRoughness);
-#endif
 #endif
 
     m.sheenColor     = vec3(0.0);
@@ -645,10 +638,8 @@ void applyOcclusion(inout MaterialInfo m, Surface s, vec3 v)
         m.bentNormal = normalize(ambient.xyz);
 #endif
     m.specularOcclusion = m.occlusion;
-#ifdef PRISM_ADVANCED_LIGHTING
     float nv = clamp(dot(m.n, v), 0.0, 1.0);
     m.specularOcclusion = clamp(pow(nv + m.occlusion, exp2(-16.0 * m.alphaRoughness - 1.0)) - 1.0 + m.occlusion, 0.0, 1.0);
-#endif
 }
 
 // What one light brings to a surface point for each lobe of the material, integrated over the
@@ -870,14 +861,12 @@ vec3 shadeLight(MaterialInfo m, vec3 v, LightIncidence li)
 
     vec3 specular      = li.specular;
     vec3 metalSpecular = specular;
-#ifdef PRISM_ADVANCED_LIGHTING
     // The energy the single-scattering lobe loses comes back by multiple scattering, tinted by
     // F0 (Kulla and Conty; Fdez-Aguera's term for the environment).
     vec2  albedo = texture(environmentBrdfTable, clamp(vec2(nv, m.perceptualRoughness), 0.0, 1.0)).rg;
     float lost   = 1.0 / max(albedo.x + albedo.y, 1e-4) - 1.0;
     metalSpecular = specular * (vec3(1.0) + baseColor * lost);
     specular      = specular * (vec3(1.0) + dielectricF0 * lost);
-#endif
 
     vec3 metal      = metalFresnel * metalSpecular;
     vec3 dielectric = mix(diffuse, specular, dielectricFresnel);

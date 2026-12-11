@@ -13,55 +13,53 @@ struct ExplicitConstants
 }
 
 const FullScreenVertex = """
-    #version 330 core
+    #version 450
     void main()
     {
-        vec2 corner = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+        vec2 corner = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
         gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
     }
     """
 
-// Samples the texture of its slot: under emulation, the device binds the indexed entry to it.
+// Samples the texture and the sampler its push constants index.
 const SampleFragment = """
-    #version 330 core
-    layout(std140) uniform PrismPushConstants { uint textureIndex; uint samplerIndex; uint unused0; uint unused1; };
-    uniform sampler2D image;
-    out vec4 fragment;
-    void main() { fragment = texture(image, vec2(0.5)); }
+    #version 450
+    PRISM_PUSH_CONSTANTS { uint textureIndex; uint samplerIndex; uint unused0; uint unused1; };
+    layout(location = 0) out vec4 fragment;
+    void main() { fragment = texture(prismTexture2D(image, textureIndex, samplerIndex), vec2(0.5)); }
     """
 
-// Writes the value `base` plus its invocation index into the storage buffer of its slot.
+// Writes the value `base` plus its invocation index into the storage buffer its push constants
+// index.
 const FillCompute = """
-    #version 430 core
+    #version 450
     layout(local_size_x = 4) in;
-    layout(std140) uniform PrismPushConstants { uint valuesIndex; uint base; uint unused0; uint unused1; };
-    layout(std430) buffer Values { uint values[]; };
-    void main() { values[gl_GlobalInvocationID.x] = base + gl_GlobalInvocationID.x; }
+    PRISM_PUSH_CONSTANTS { uint valuesIndex; uint base; uint unused0; uint unused1; };
+    PRISM_BUFFER(Values) { uint values[]; } PRISM_BUFFER_INSTANCE(buffers);
+    void main() { prismBuffer(buffers, valuesIndex).values[gl_GlobalInvocationID.x] = base + gl_GlobalInvocationID.x; }
     """
 
-// The OpenGL fallback reports its version and the features it offers, and keeps OpenGL 3.3 as its
-// floor: compute, storage buffers and indirect commands come together with OpenGL 4.3.
-#[Swag.TestTag("integration.renderer.opengl")]
+// The device reports Vulkan, its driver, and the features Prism relies on: compute, storage
+// buffers, indirect commands and timestamps, with the push constant block every backend offers.
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect OglDevice.open()
-    defer OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: IDevice = device
     let features = gpu.features()
     Console.printf("prism device: %, compute %\n", features.name, features.compute)
-    Swag.require(Utf8.startsWith(features.name, "OpenGL"))
-    Swag.require(features.shaderLanguage == .Glsl and features.bindless == .Emulated and features.timestamps)
-    Swag.require(features.compute == features.storageBuffers and features.compute == features.indirect)
-    Swag.require(features.maxPushConstantBytes == 128 and not features.deviceAddress and not features.asyncCompute)
+    Swag.require(Utf8.startsWith(features.name, "Vulkan"))
+    Swag.require(features.compute and features.storageBuffers and features.indirect and features.timestamps)
+    Swag.require(features.maxPushConstantBytes == 128 and features.maxBindlessTextures > 0)
 }
 
-// Bindless entries reach a draw through the slots of its pipeline: the push constants pick the
-// texture and the sampler, and an indirect draw reads its arguments from a buffer.
-#[Swag.TestTag("integration.renderer.opengl")]
+// Bindless entries reach a draw through its push constants, which pick the texture and the sampler, and an indirect draw reads its arguments from a buffer.
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect OglDevice.open()
-    defer OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: IDevice = device
 
     let redPixel:   [4] u8 = [255, 0, 0, 255]
@@ -74,12 +72,11 @@ const FillCompute = """
     let samplerEntry = expect gpu.createSamplerDescriptor(sampler)
     let target = expect gpu.createTarget({width: 8, height: 8})
 
-    let slots: [1] DescriptorSlot = [{name: "image", kind: .Texture, offset: 0, samplerOffset: 4}]
     let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, SampleFragment},
                                               cullMode: .None,
                                               depthTest: false,
                                               pushConstantBytes: cast(u32, #sizeof(ExplicitConstants)),
-                                              descriptorSlots: slots})
+                                              attachments: {color: .Rgba8, samples: 1}})
 
     func drawWith(gpu: IDevice, pipeline: PipelineHandle, target: TargetHandle, constants: ExplicitConstants, indirect: BufferHandle)->u32
     {
@@ -124,11 +121,11 @@ const FillCompute = """
 // A compute pass fills a storage buffer through its descriptor, directly and from indirect
 // arguments, a barrier makes the writes visible to a copy, and the copy reaches readback memory
 // the CPU reads once the ticket completes. Timestamps around the work increase.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect OglDevice.open()
-    defer OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: IDevice = device
     if not gpu.features().compute
     {
@@ -144,8 +141,7 @@ const FillCompute = """
     let indirect = expect gpu.createBuffer(BufferDesc{size: 12, usage: .Indirect}, Swag.makeSlice(cast([*] const u8, ref groups[0]), 12))
     let entry    = expect gpu.createBufferDescriptor(values, 0, 0)
     let timer    = expect gpu.createQueryPool(2)
-    let slots: [1] DescriptorSlot = [{name: "Values", kind: .Buffer, offset: 0}]
-    let fill = expect gpu.createComputePipeline({shaders: {glslCompute: FillCompute}, pushConstantBytes: cast(u32, #sizeof(ExplicitConstants)), descriptorSlots: slots})
+    let fill     = expect gpu.createComputePipeline({shaders: {glslCompute: FillCompute}, pushConstantBytes: cast(u32, #sizeof(ExplicitConstants))})
 
     // Sixteen values from 100, then the first eight again from 200 through the indirect grid.
     var commands: CommandList
@@ -184,11 +180,11 @@ const FillCompute = """
 }
 
 // Bytes staged in an upload ring reach a texture through a copy, the path of streamed mips.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect OglDevice.open()
-    defer OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: IDevice = device
     var frames = FrameRing.create(2)
     var ring = expect UploadRing.create(gpu, 1024, frames.count())

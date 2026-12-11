@@ -22,13 +22,29 @@ struct Binding
 {
     public
     {
-        set:     u32              // Descriptor set index.
-        binding: u32              // Binding index inside the set.
-        kind:    ResourceKind     // Kind of resource bound.
-        count:   u32              // Array size: 1 for one resource, 0 for a runtime-sized array.
-        stages:  StageFlags       // Stages that declare the binding.
-        name:    String           // Variable name, or the block name of an unnamed block; empty when stripped.
+        set:       u32                       // Descriptor set index.
+        binding:   u32                       // Binding index inside the set.
+        kind:      ResourceKind              // Kind of resource bound.
+        count:     u32                       // Array size: 1 for one resource, 0 for a runtime-sized array.
+        stages:    StageFlags                // Stages that declare the binding.
+        name:      String                    // Variable name, or the block name of an unnamed block; empty when stripped.
+        dimension: ImageDimension = .None    // Dimension of an image resource; `None` for other resources.
     }
+}
+
+// Dimension of the image a descriptor reads, as SPIR-V declares it.
+//
+// Backends bind a default image of the matching view type to a binding nothing else fills.
+enum ImageDimension: u32
+{
+    None            // The resource is not an image.
+    Image1D         // One-dimensional image.
+    Image2D         // Two-dimensional image.
+    Image3D         // Three-dimensional image.
+    Cube            // Cube of six square faces.
+    Rect            // Rectangle image, addressed by texel coordinates.
+    Buffer          // Texel buffer.
+    SubpassData     // Input attachment.
 }
 
 // The push-constant range a shader or a pipeline reads.
@@ -42,19 +58,33 @@ struct PushConstantRange
     }
 }
 
-// The resource interface of one SPIR-V shader: its stage, descriptor bindings and push constants.
+// One input or output variable of a stage, placed at a location.
+struct InterfaceVariable
+{
+    public
+    {
+        name:     String     // Variable name; empty when stripped.
+        location: u32        // First location the variable occupies.
+    }
+}
+
+// The resource interface of one SPIR-V shader: its stage, descriptor bindings, push constants and
+// the locations of its inputs and outputs.
 //
 // [[Shader.Reflection.parse]] reads the SPIR-V words directly. Bindings are sorted by set, then
-// by binding. A pipeline combines the reflections of its stages with [[Shader.Layout.merge]].
+// by binding, and interface variables by location; built-in variables, such as `gl_Position`, are
+// not listed. A pipeline combines the reflections of its stages with [[Shader.Layout.merge]].
 struct Reflection
 {
     public readonly
     {
-        stage:         Stage                 // Stage of the first entry point.
-        entryPoint:    String                // Name of the first entry point.
-        bindings:      Array!{Binding}       // Descriptor bindings, sorted by set and binding.
-        pushConstants: PushConstantRange     // Push-constant range; its size is zero when there is none.
-        workgroupSize: [3] u32               // Local workgroup size of a compute, task or mesh shader.
+        stage:         Stage                        // Stage of the first entry point.
+        entryPoint:    String                       // Name of the first entry point.
+        bindings:      Array!{Binding}              // Descriptor bindings, sorted by set and binding.
+        pushConstants: PushConstantRange            // Push-constant range; its size is zero when there is none.
+        workgroupSize: [3] u32                      // Local workgroup size of a compute, task or mesh shader.
+        inputs:        Array!{InterfaceVariable}    // Input variables with a location, sorted by location.
+        outputs:       Array!{InterfaceVariable}    // Output variables with a location, sorted by location.
     }
 }
 
@@ -92,7 +122,7 @@ func wordsFromBytes(bytes: [..] const u8)->Array!{u32} fail
 }
 
 // SPIR-V opcodes, storage classes, decorations and dimensions read by the reflection.
-private namespace Spv
+internal namespace Spv
 {
     const OpName                 = 5_u32
     const OpMemberName           = 6_u32
@@ -129,9 +159,12 @@ private namespace Spv
     const DecorationBinding       = 33_u32
     const DecorationDescriptorSet = 34_u32
     const DecorationOffset        = 35_u32
+    const DecorationLocation      = 30_u32
 
     const StorageUniformConstant = 0_u32
+    const StorageInput           = 1_u32
     const StorageUniform         = 2_u32
+    const StorageOutput          = 3_u32
     const StoragePushConstant    = 9_u32
     const StorageStorageBuffer   = 12_u32
 
@@ -140,20 +173,24 @@ private namespace Spv
 }
 
 // What the parser records about one SPIR-V id.
-private struct IdInfo
+internal struct IdInfo
 {
     opcode:      u32              // Opcode of the instruction that defines the id; zero when unseen.
     operand:     u32              // Word index of the first operand after the result id.
     nameAt:      u32              // Word index of the OpName literal; zero without a name.
     set:         u32 = Swag.U32.Max
     binding:     u32 = Swag.U32.Max
+    location:    u32 = Swag.U32.Max
+    setAt:       u32              // Word index of the literal of each decoration, zero without it.
+    bindingAt:   u32
+    locationAt:  u32
     arrayStride: u32
     isBlock:     bool
     isBuffer:    bool
 }
 
 // A decoration on one member of a structure.
-private struct MemberInfo
+internal struct MemberInfo
 {
     structId:     u32
     member:       u32
@@ -161,11 +198,18 @@ private struct MemberInfo
     matrixStride: u32
 }
 
-private struct SpirvParser
+// Indexes the ids, names and decorations of a SPIR-V module, for the reflection and the remap.
+internal struct SpirvParser
 {
-    words:   [..] const u32
-    ids:     Array!{IdInfo}
-    members: Array!{MemberInfo}
+    words:        [..] const u32
+    ids:          Array!{IdInfo}
+    members:      Array!{MemberInfo}
+    variables:    Array!{u32}       // Ids of every module variable, in declaration order.
+    entryId:      u32               // Function of the first entry point; zero without one.
+    entryModel:   u32               // Execution model of the first entry point.
+    entryNameAt:  u32               // Word index of the name of the first entry point.
+    localSize:    [3] u32           // Workgroup size of the first entry point, as literals or constant ids.
+    localSizeIds: bool              // Whether `localSize` holds constant ids.
 }
 
 impl Reflection
@@ -176,90 +220,51 @@ impl Reflection
     // entry point is described; resources are those of the whole module.
     func parse(words: [..] const u32)->Reflection fail
     {
-        if words.count < 5 or words[0] != SpirvMagic
-        {
-            fail Errors.InvalidFormatError{"the data is not a SPIR-V module"}
-        }
-
         var parser = SpirvParser{words: words}
-        parser.ids.resize(words[3])
-
-        var result:     #returntype
-        var entryId     = 0_u32
-        var variables:  Array!{u32}
-        var cursor      = 5_u64
-        while cursor < words.count
-        {
-            let count  = cast(u64, words[cursor] >> 16)
-            let opcode = words[cursor] & 0xFFFF
-            if count == 0 or cursor + count > words.count
-            {
-                fail Errors.InvalidFormatError{"a SPIR-V instruction runs past the end of the module"}
-            }
-
-            switch opcode
-            {
-            case Spv.OpEntryPoint where entryId == 0:
-                result.stage      = try stageOf(words[cursor + 1])
-                entryId           = words[cursor + 2]
-                result.entryPoint = parser.literal(cast(u32, cursor + 3))
-            case Spv.OpExecutionMode where words[cursor + 1] == entryId and words[cursor + 2] == Spv.ExecutionModeLocalSize:
-                for axis in 3
-                {
-                    result.workgroupSize[axis] = words[cursor + 3 + axis]
-                }
-            case Spv.OpExecutionMode where words[cursor + 1] == entryId and words[cursor + 2] == Spv.ExecutionModeLocalSizeId:
-                for axis in 3
-                {
-                    result.workgroupSize[axis] = parser.constant(words[cursor + 3 + axis])
-                }
-            case Spv.OpName:
-                parser.idOf(words[cursor + 1]).nameAt = cast(u32, cursor + 2)
-            case Spv.OpDecorate:
-                parser.decorate(cast(u32, cursor))
-            case Spv.OpMemberDecorate:
-                parser.decorateMember(cast(u32, cursor))
-            case Spv.OpTypeVoid, Spv.OpTypeBool, Spv.OpTypeInt, Spv.OpTypeFloat, Spv.OpTypeVector, Spv.OpTypeMatrix,
-                 Spv.OpTypeImage, Spv.OpTypeSampler, Spv.OpTypeSampledImage, Spv.OpTypeArray, Spv.OpTypeRuntimeArray,
-                 Spv.OpTypeStruct, Spv.OpTypePointer, Spv.OpTypeAccelerationKhr:
-                with let info = parser.idOf(words[cursor + 1])
-                {
-                    .opcode  = opcode
-                    .operand = cast(u32, cursor + 2)
-                }
-            case Spv.OpConstant, Spv.OpSpecConstant, Spv.OpVariable:
-                with let info = parser.idOf(words[cursor + 2])
-                {
-                    .opcode  = opcode
-                    .operand = cast(u32, cursor + 3)
-                }
-
-                if opcode == Spv.OpVariable
-                {
-                    variables.add(words[cursor + 2])
-                }
-            }
-
-            cursor += count
-        }
-
-        if entryId == 0
+        try parser.scan()
+        if parser.entryId == 0
         {
             fail Errors.InvalidFormatError{"the SPIR-V module declares no entry point"}
         }
 
-        // Describe the descriptors and the push-constant block among the module variables.
+        var result: #returntype
+        result.stage      = try stageOf(parser.entryModel)
+        result.entryPoint = parser.literal(parser.entryNameAt)
+        for axis in 3
+        {
+            result.workgroupSize[axis] = parser.localSizeIds ? parser.constant(parser.localSize[axis]) : parser.localSize[axis]
+        }
+
+        // Describe the descriptors, the push-constant block and the stage interface among the module
+        // variables.
         let stages = result.stage.toFlags()
-        for id in variables
+        for id in parser.variables
         {
             let variable = parser.ids[id]
             let storage  = words[variable.operand]
-            let pointer  = parser.ids[words[variable.operand - 2]]
-            let pointee  = words[pointer.operand + 1]
+            let pointee  = parser.pointeeOf(id)
             if storage == Spv.StoragePushConstant
             {
                 let range = try parser.blockRange(pointee)
                 result.pushConstants = {range.offset, range.size, stages}
+                continue
+            }
+
+            if storage == Spv.StorageInput or storage == Spv.StorageOutput
+            {
+                if variable.location != Swag.U32.Max
+                {
+                    let located = InterfaceVariable{parser.literal(variable.nameAt), variable.location}
+                    if storage == Spv.StorageInput
+                    {
+                        result.inputs.add(located)
+                    }
+                    else
+                    {
+                        result.outputs.add(located)
+                    }
+                }
+
                 continue
             }
 
@@ -287,10 +292,12 @@ impl Reflection
                 name = parser.literal(parser.ids[resource].nameAt)
             }
 
-            result.bindings.add({variable.set, variable.binding, try parser.kindOf(storage, resource), count, stages, #move name})
+            result.bindings.add({variable.set, variable.binding, try parser.kindOf(storage, resource), count, stages, #move name, parser.dimensionOf(resource)})
         }
 
         result.bindings.sort(func(a, b: Binding)->s32 => compareSlots(a, b))
+        result.inputs.sort(func(a, b: InterfaceVariable)->s32 => compareLocations(a, b))
+        result.outputs.sort(func(a, b: InterfaceVariable)->s32 => compareLocations(a, b))
         return result
     }
 
@@ -327,8 +334,117 @@ internal func compareSlots(a, b: Binding)->s32
     return 0
 }
 
-private impl SpirvParser
+// Orders interface variables by location.
+internal func compareLocations(a, b: InterfaceVariable)->s32
 {
+    if a.location != b.location
+    {
+        return a.location < b.location ? -1 : 1
+    }
+
+    return 0
+}
+
+internal impl SpirvParser
+{
+    // Indexes every instruction of the module.
+    //
+    // Fails when the words are not a SPIR-V module or an instruction runs past their end.
+    mtd scan() fail
+    {
+        let words = .words
+        if words.count < 5 or words[0] != SpirvMagic
+        {
+            fail Errors.InvalidFormatError{"the data is not a SPIR-V module"}
+        }
+
+        .ids.resize(words[3])
+        var cursor = 5_u64
+        while cursor < words.count
+        {
+            let count  = cast(u64, words[cursor] >> 16)
+            let opcode = words[cursor] & 0xFFFF
+            if count == 0 or cursor + count > words.count
+            {
+                fail Errors.InvalidFormatError{"a SPIR-V instruction runs past the end of the module"}
+            }
+
+            switch opcode
+            {
+            case Spv.OpEntryPoint where .entryId == 0:
+                .entryModel  = words[cursor + 1]
+                .entryId     = words[cursor + 2]
+                .entryNameAt = cast(u32, cursor + 3)
+            case Spv.OpExecutionMode where words[cursor + 1] == .entryId and words[cursor + 2] == Spv.ExecutionModeLocalSize:
+                for axis in 3
+                {
+                    .localSize[axis] = words[cursor + 3 + axis]
+                }
+            case Spv.OpExecutionMode where words[cursor + 1] == .entryId and words[cursor + 2] == Spv.ExecutionModeLocalSizeId:
+                for axis in 3
+                {
+                    .localSize[axis] = words[cursor + 3 + axis]
+                }
+
+                .localSizeIds = true
+            case Spv.OpName:
+                .idOf(words[cursor + 1]).nameAt = cast(u32, cursor + 2)
+            case Spv.OpDecorate:
+                .decorate(cast(u32, cursor))
+            case Spv.OpMemberDecorate:
+                .decorateMember(cast(u32, cursor))
+            case Spv.OpTypeVoid, Spv.OpTypeBool, Spv.OpTypeInt, Spv.OpTypeFloat, Spv.OpTypeVector, Spv.OpTypeMatrix,
+                 Spv.OpTypeImage, Spv.OpTypeSampler, Spv.OpTypeSampledImage, Spv.OpTypeArray, Spv.OpTypeRuntimeArray,
+                 Spv.OpTypeStruct, Spv.OpTypePointer, Spv.OpTypeAccelerationKhr:
+                with let info = .idOf(words[cursor + 1])
+                {
+                    .opcode  = opcode
+                    .operand = cast(u32, cursor + 2)
+                }
+            case Spv.OpConstant, Spv.OpSpecConstant, Spv.OpVariable:
+                with let info = .idOf(words[cursor + 2])
+                {
+                    .opcode  = opcode
+                    .operand = cast(u32, cursor + 3)
+                }
+
+                if opcode == Spv.OpVariable
+                {
+                    .variables.add(words[cursor + 2])
+                }
+            }
+
+            cursor += count
+        }
+    }
+
+    // Returns the type a variable points to.
+    mtd const pointeeOf(variable: u32)->u32
+    {
+        let pointer = .ids[.words[.ids[variable].operand - 2]]
+        return .words[pointer.operand + 1]
+    }
+
+    // Returns the name a remap matches a resource variable by: the block name of a uniform or storage
+    // block, the variable name of anything else.
+    mtd const resourceName(variable: u32)->String
+    {
+        var resource = .pointeeOf(variable)
+        let opcode   = .ids[resource].opcode
+        if opcode == Spv.OpTypeArray or opcode == Spv.OpTypeRuntimeArray
+        {
+            resource = .words[.ids[resource].operand]
+        }
+
+        let type = .ids[resource]
+        if type.opcode == Spv.OpTypeStruct and (type.isBlock or type.isBuffer)
+        {
+            return .literal(type.nameAt)
+        }
+
+        return .literal(.ids[variable].nameAt)
+    }
+
     mtd idOf(id: u32)->*IdInfo
     {
         Swag.assert(id < .ids.count)
@@ -366,8 +482,15 @@ private impl SpirvParser
         let info = .idOf(.words[at + 1])
         switch .words[at + 2]
         {
-        case Spv.DecorationDescriptorSet: info.set = .words[at + 3]
-        case Spv.DecorationBinding:       info.binding = .words[at + 3]
+        case Spv.DecorationDescriptorSet:
+            info.set   = .words[at + 3]
+            info.setAt = at + 3
+        case Spv.DecorationBinding:
+            info.binding   = .words[at + 3]
+            info.bindingAt = at + 3
+        case Spv.DecorationLocation:
+            info.location   = .words[at + 3]
+            info.locationAt = at + 3
         case Spv.DecorationBlock:         info.isBlock = true
         case Spv.DecorationBufferBlock:   info.isBuffer = true
         case Spv.DecorationArrayStride:   info.arrayStride = .words[at + 3]
@@ -438,6 +561,33 @@ private impl SpirvParser
         }
 
         fail Errors.UnsupportedFormatError{"a SPIR-V descriptor has an unsupported type"}
+    }
+
+    // Returns the dimension of an image or sampled image type, `None` for any other type.
+    mtd const dimensionOf(typeId: u32)->ImageDimension
+    {
+        var info = .ids[typeId]
+        if info.opcode == Spv.OpTypeSampledImage
+        {
+            info = .ids[.words[info.operand]]
+        }
+
+        if info.opcode != Spv.OpTypeImage
+        {
+            return .None
+        }
+
+        switch .words[info.operand + 1]
+        {
+        case 0:                 return .Image1D
+        case 1:                 return .Image2D
+        case 2:                 return .Image3D
+        case 3:                 return .Cube
+        case 4:                 return .Rect
+        case Spv.DimBuffer:     return .Buffer
+        case Spv.DimSubpassData: return .SubpassData
+        default:                return .None
+        }
     }
 
     // Returns the first byte and the extent of a push-constant block.

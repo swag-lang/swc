@@ -67,11 +67,11 @@ impl IRenderPass for FillPass
 
 // The output pass maps a uniform HDR scene color with each tone mapper as the reference formulas
 // do, encodes it as sRGB, and shows the background where nothing covers the scene color.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect OglDevice.open()
-    defer OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: IDevice = device
 
     var renderer = expect Renderer.create(gpu)

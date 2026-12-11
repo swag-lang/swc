@@ -25,9 +25,10 @@ using Core, Core.Math
     let target = expect gpu.createTarget({width: 16, height: 16})
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
 
-    // The frame array holds whole rows of joint matrices.
-    let frame = device.texture(renderer.deformation.frame.texture.id)
-    Swag.require(frame.format == .Rgba32Float and frame.width == RenderWorld.DeformationRow and not frame.mipmaps)
+    // The frame array is a storage buffer of whole rows of joint matrices, in the buffer table.
+    let frame = renderer.deformation.frame
+    Swag.require(device.owns(frame.buffer.id, .Buffer) and frame.descriptor.kind == .Buffer and frame.descriptor.index != 0)
+    Swag.require(frame.count % RenderWorld.DeformationRow == 0)
 
     // The depth prepass and the shading pass both draw it through deformed pipelines.
     let passes = device.framePasses()
@@ -48,6 +49,7 @@ using Core, Core.Math
                 deformUniforms += 1
                 let uniforms = cast(*const DeformUniforms, ref submission.uniforms[command.dataOffset])
                 Swag.require(uniforms.range[1] == 19 and uniforms.range[3] == 0)
+                Swag.require(uniforms.buffers[0] == frame.descriptor.index and uniforms.buffers[1] == 0)
             }
             else if command.kind == .DrawIndexed
             {
@@ -70,7 +72,7 @@ using Core, Core.Math
     expect renderer.upload(ref plain)
     Swag.require(renderer.deformation.primitives.isEmpty())
     Swag.require(not device.owns(skin, .Buffer))
-    Swag.require(device.owns(renderer.deformation.frame.texture.id, .Texture))
+    Swag.require(device.owns(renderer.deformation.frame.buffer.id, .Buffer))
 }
 
 // Morph offsets are laid out target by target, vertex by vertex, position then normal then
@@ -84,8 +86,7 @@ using Core, Core.Math
     let gpu = ref renderer.deformation.primitives[0]
     Swag.require(not gpu.skin.isValid() and gpu.targetCount == 2)
     Swag.require(gpu.layout[0] == 24 and gpu.layout[1] == 3 and gpu.layout[2] == 1 and gpu.layout[3] == 2)
-    let desc = device.texture(gpu.offsets.texture.id)
-    Swag.require(desc.format == .Rgba32Float and desc.width == RenderWorld.DeformationRow and desc.height == 1)
+    Swag.require(device.owns(gpu.offsets.buffer.id, .Buffer) and gpu.offsets.count == RenderWorld.DeformationRow)
 }
 
 // Joint influences keep the four heaviest joints of a vertex, renormalized only when some were

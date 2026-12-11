@@ -181,10 +181,6 @@ impl LightGrid
     // padded to a texel.
     const PushConstantBytes = 16_u32
 
-    // Descriptor slot of the light data, for a pipeline that reads it on a device without
-    // bindless tables.
-    const DescriptorSlots: [1] DescriptorSlot = [{name: "LightData", kind: .Buffer, offset: 0}]
-
     // Texels of one light and of one shadow view in the light data.
     internal const LightTexels      = 6_u32
     internal const ShadowViewTexels = 7_u32
@@ -209,17 +205,15 @@ impl LightGrid
     //   light that reaches the point, from the shadow atlas, one without a shadow; a sized light
     //   casts a contact-hardening soft shadow.
     //
-    // Sized lights are integrated over their shape: `lightLtcMatrix` reads the table of
-    // [[Prism.LtcTable]], `lightLtcRect`, `lightLtcDisk` and `lightLtcSphere` return the form
-    // factor of a shape through a linearly transformed cosine, horizon clipped, and
-    // `lightSunDirection` the representative point of the sun disk. The material functions of
+    // Sized lights are integrated over their shape: `lightLtcEntry` reads the table of
+    // [[Prism.LtcTable]], `lightLtcTransform` builds the transform of a lobe, and
+    // `lightShapeFormFactor` returns the form factor of the light through it, horizon clipped;
+    // `lightSunDirection` is the representative point of the sun disk. The material functions of
     // the renderer turn them into the radiance of each layer.
     //
     // Insert it after the prelude of a stage that defines `PRISM_LIGHTS`. It reads the light data
-    // from the storage buffer [[Prism.LightGrid.DescriptorSlots]] names, indexed by the push
-    // constants of [[Prism.LightGrid.bind]], and its textures through the samplers
-    // [[Prism.LightGrid.SamplerNames]]. GLSL 4.50 indexes the bindless buffer table instead; an
-    // OpenGL stage below 4.30 needs `GL_ARB_shader_storage_buffer_object`.
+    // from the bindless buffer table, at the index the push constants of [[Prism.LightGrid.bind]]
+    // carry, and its textures through the samplers [[Prism.LightGrid.SamplerNames]].
     func glslSource()->string => cast(string, LightsSource)
 
     mtd opDrop()
@@ -357,9 +351,8 @@ impl LightGrid
     // and its textures to the units from `firstUnit`, in the order of
     // [[Prism.LightGrid.SamplerNames]].
     //
-    // A pipeline that reads them declares [[Prism.LightGrid.PushConstantBytes]] of push constants,
-    // the slots [[Prism.LightGrid.DescriptorSlots]], and the [[Prism.LightGrid.SamplerNames]] at
-    // the units from `firstUnit`.
+    // A pipeline that reads them declares [[Prism.LightGrid.PushConstantBytes]] of push constants
+    // and the [[Prism.LightGrid.SamplerNames]] at the units from `firstUnit`.
     mtd const bind(commands: *CommandList, firstUnit: u32)
     {
         let atlas = .shadowAtlas.isValid() ? .shadowAtlas : .emptyAtlas

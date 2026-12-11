@@ -35,9 +35,17 @@ struct PipelineLayoutOptions
         // Descriptor count of a runtime-sized array binding, such as a bindless texture table.
         //
         // Zero rejects runtime-sized arrays. Otherwise such a binding is created partially bound,
-        // updatable after bind and with a variable count up to this value, which needs the
-        // matching descriptor indexing features on the device.
+        // updatable after bind and while unused entries are pending, which needs the matching
+        // descriptor indexing features on the device. The runtime-sized array of highest binding number in its set also has a
+        // variable count up to this value, as Vulkan allows for that binding only: allocate its
+        // set with a `VkDescriptorSetVariableDescriptorCountAllocateInfo`.
         runtimeArrayCount: u32
+
+        // Set index created for `vkCmdPushDescriptorSet` rather than allocated from a pool.
+        //
+        // The default names no set. A push descriptor set cannot hold runtime-sized arrays, and
+        // needs `VK_KHR_push_descriptor` on the device.
+        pushDescriptorSet: u32 = Swag.U32.Max
     }
 }
 
@@ -61,7 +69,8 @@ impl PipelineLayout
     //
     // Fails with a [[Vulkan.ResultError]] when the device rejects a layout, or with a
     // [[Core.Errors.UnsupportedFormatError]] for a runtime-sized array while
-    // `options.runtimeArrayCount` is zero. Nothing is left created on failure.
+    // `options.runtimeArrayCount` is zero or in the push descriptor set. Nothing is left created
+    // on failure.
     func create(vkd: DeviceTable, device: VkDevice, shaders: Shader.Layout, options: PipelineLayoutOptions = {})->PipelineLayout fail
     {
         var result: #returntype
@@ -72,19 +81,20 @@ impl PipelineLayout
             var bindings: Array!{VkDescriptorSetLayoutBinding}
             var flags:    Array!{VkDescriptorBindingFlags}
             var updateAfterBind = false
+            let pushed          = set == options.pushDescriptorSet
             for binding in shaders.bindings where binding.set == set
             {
                 var count = binding.count
                 var bindingFlags: VkDescriptorBindingFlags
                 if count == 0
                 {
-                    if options.runtimeArrayCount == 0
+                    if options.runtimeArrayCount == 0 or pushed
                     {
-                        fail Errors.UnsupportedFormatError{"a runtime-sized descriptor array needs PipelineLayoutOptions.runtimeArrayCount"}
+                        fail Errors.UnsupportedFormatError{"a runtime-sized descriptor array needs PipelineLayoutOptions.runtimeArrayCount, outside the push descriptor set"}
                     }
 
                     count           = options.runtimeArrayCount
-                    bindingFlags    = .VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | .VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | .VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT
+                    bindingFlags    = .VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | .VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | .VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT
                     updateAfterBind = true
                 }
 
@@ -95,16 +105,33 @@ impl PipelineLayout
                 flags.add(bindingFlags)
             }
 
+            // Bindings are sorted, so the last one has the highest number: the only one Vulkan lets
+            // vary in count.
+            if flags.count and flags.back().has(.VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT)
+            {
+                flags[flags.count - 1] |= VkDescriptorBindingFlagBits.VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT
+            }
+
             with var flagsInfo: VkDescriptorSetLayoutBindingFlagsCreateInfo
             {
                 .bindingCount  = cast(u32, flags.count)
                 .pBindingFlags = flags.buffer
             }
 
+            var layoutFlags: VkDescriptorSetLayoutCreateFlags
+            if updateAfterBind
+            {
+                layoutFlags = .VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT
+            }
+            else if pushed
+            {
+                layoutFlags = .VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR
+            }
+
             with var info: VkDescriptorSetLayoutCreateInfo
             {
                 .pNext        = updateAfterBind ? ref flagsInfo : null
-                .flags        = updateAfterBind ? .VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT : cast(VkDescriptorSetLayoutCreateFlags, 0)
+                .flags        = layoutFlags
                 .bindingCount = cast(u32, bindings.count)
                 .pBindings    = bindings.buffer
             }

@@ -8,6 +8,8 @@ const VK_EXT_MESH_SHADER_SPEC_VERSION           = 1_u32
 const VK_EXT_MESH_SHADER_EXTENSION_NAME         = "VK_EXT_mesh_shader"
 const VK_EXT_DEBUG_UTILS_SPEC_VERSION           = 2_u32
 const VK_EXT_DEBUG_UTILS_EXTENSION_NAME         = "VK_EXT_debug_utils"
+const VK_EXT_DEPTH_CLIP_CONTROL_SPEC_VERSION    = 1_u32
+const VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME  = "VK_EXT_depth_clip_control"
 
 #[Swag.Strict]
 alias VkDebugUtilsMessengerEXT = u64
@@ -52,109 +54,153 @@ alias VkDescriptorSetVariableDescriptorCountLayoutSupportEXT = VkDescriptorSetVa
 
 struct VkPhysicalDeviceMeshShaderFeaturesEXT
 {
-    sType:                                  VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT
-    pNext:                                  maybe *void
-    taskShader:                             VkBool32
-    meshShader:                             VkBool32
-    multiviewMeshShader:                    VkBool32
-    primitiveFragmentShadingRateMeshShader: VkBool32
-    meshShaderQueries:                      VkBool32
+    public
+    {
+        sType:                                  VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT
+        pNext:                                  maybe *void
+        taskShader:                             VkBool32
+        meshShader:                             VkBool32
+        multiviewMeshShader:                    VkBool32
+        primitiveFragmentShadingRateMeshShader: VkBool32
+        meshShaderQueries:                      VkBool32
+    }
 }
 
 struct VkPhysicalDeviceMeshShaderPropertiesEXT
 {
-    sType:                                 VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_PROPERTIES_EXT
-    pNext:                                 maybe *void
-    maxTaskWorkGroupTotalCount:            u32
-    maxTaskWorkGroupCount:                 [3] u32
-    maxTaskWorkGroupInvocations:           u32
-    maxTaskWorkGroupSize:                  [3] u32
-    maxTaskPayloadSize:                    u32
-    maxTaskSharedMemorySize:               u32
-    maxTaskPayloadAndSharedMemorySize:     u32
-    maxMeshWorkGroupTotalCount:            u32
-    maxMeshWorkGroupCount:                 [3] u32
-    maxMeshWorkGroupInvocations:           u32
-    maxMeshWorkGroupSize:                  [3] u32
-    maxMeshSharedMemorySize:               u32
-    maxMeshPayloadAndSharedMemorySize:     u32
-    maxMeshOutputMemorySize:               u32
-    maxMeshPayloadAndOutputMemorySize:     u32
-    maxMeshOutputComponents:               u32
-    maxMeshOutputVertices:                 u32
-    maxMeshOutputPrimitives:               u32
-    maxMeshOutputLayers:                   u32
-    maxMeshMultiviewViewCount:             u32
-    meshOutputPerVertexGranularity:        u32
-    meshOutputPerPrimitiveGranularity:     u32
-    maxPreferredTaskWorkGroupInvocations:  u32
-    maxPreferredMeshWorkGroupInvocations:  u32
-    prefersLocalInvocationVertexOutput:    VkBool32
-    prefersLocalInvocationPrimitiveOutput: VkBool32
-    prefersCompactVertexOutput:            VkBool32
-    prefersCompactPrimitiveOutput:         VkBool32
+    public
+    {
+        sType:                                 VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_PROPERTIES_EXT
+        pNext:                                 maybe *void
+        maxTaskWorkGroupTotalCount:            u32
+        maxTaskWorkGroupCount:                 [3] u32
+        maxTaskWorkGroupInvocations:           u32
+        maxTaskWorkGroupSize:                  [3] u32
+        maxTaskPayloadSize:                    u32
+        maxTaskSharedMemorySize:               u32
+        maxTaskPayloadAndSharedMemorySize:     u32
+        maxMeshWorkGroupTotalCount:            u32
+        maxMeshWorkGroupCount:                 [3] u32
+        maxMeshWorkGroupInvocations:           u32
+        maxMeshWorkGroupSize:                  [3] u32
+        maxMeshSharedMemorySize:               u32
+        maxMeshPayloadAndSharedMemorySize:     u32
+        maxMeshOutputMemorySize:               u32
+        maxMeshPayloadAndOutputMemorySize:     u32
+        maxMeshOutputComponents:               u32
+        maxMeshOutputVertices:                 u32
+        maxMeshOutputPrimitives:               u32
+        maxMeshOutputLayers:                   u32
+        maxMeshMultiviewViewCount:             u32
+        meshOutputPerVertexGranularity:        u32
+        meshOutputPerPrimitiveGranularity:     u32
+        maxPreferredTaskWorkGroupInvocations:  u32
+        maxPreferredMeshWorkGroupInvocations:  u32
+        prefersLocalInvocationVertexOutput:    VkBool32
+        prefersLocalInvocationPrimitiveOutput: VkBool32
+        prefersCompactVertexOutput:            VkBool32
+        prefersCompactPrimitiveOutput:         VkBool32
+    }
 }
 
 struct VkDrawMeshTasksIndirectCommandEXT
 {
-    groupCountX: u32
-    groupCountY: u32
-    groupCountZ: u32
+    public
+    {
+        groupCountX: u32
+        groupCountY: u32
+        groupCountZ: u32
+    }
 }
 
 struct VkDebugUtilsMessengerCallbackDataEXT
 {
-    sType:            VkStructureType                               = .VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CALLBACK_DATA_EXT
-    pNext:            maybe *const void
-    flags:            VkDebugUtilsMessengerCallbackDataFlagsEXT
-    pMessageIdName:   maybe [*] const u8
-    messageIdNumber:  s32
-    pMessage:         maybe [*] const u8
-    queueLabelCount:  u32
-    pQueueLabels:     maybe [*] const VkDebugUtilsLabelEXT
-    cmdBufLabelCount: u32
-    pCmdBufLabels:    maybe [*] const VkDebugUtilsLabelEXT
-    objectCount:      u32
-    pObjects:         maybe [*] const VkDebugUtilsObjectNameInfoEXT
+    public
+    {
+        sType:            VkStructureType                               = .VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CALLBACK_DATA_EXT
+        pNext:            maybe *const void
+        flags:            VkDebugUtilsMessengerCallbackDataFlagsEXT
+        pMessageIdName:   maybe [*] const u8
+        messageIdNumber:  s32
+        pMessage:         maybe [*] const u8
+        queueLabelCount:  u32
+        pQueueLabels:     maybe [*] const VkDebugUtilsLabelEXT
+        cmdBufLabelCount: u32
+        pCmdBufLabels:    maybe [*] const VkDebugUtilsLabelEXT
+        objectCount:      u32
+        pObjects:         maybe [*] const VkDebugUtilsObjectNameInfoEXT
+    }
 }
 
 struct VkDebugUtilsLabelEXT
 {
-    sType:      VkStructureType    = .VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT
-    pNext:      maybe *const void
-    pLabelName: maybe [*] const u8
-    color:      [4] f32
+    public
+    {
+        sType:      VkStructureType    = .VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT
+        pNext:      maybe *const void
+        pLabelName: maybe [*] const u8
+        color:      [4] f32
+    }
 }
 
 struct VkDebugUtilsObjectNameInfoEXT
 {
-    sType:        VkStructureType    = .VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT
-    pNext:        maybe *const void
-    objectType:   VkObjectType
-    objectHandle: u64
-    pObjectName:  maybe [*] const u8
+    public
+    {
+        sType:        VkStructureType    = .VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT
+        pNext:        maybe *const void
+        objectType:   VkObjectType
+        objectHandle: u64
+        pObjectName:  maybe [*] const u8
+    }
 }
 
 struct VkDebugUtilsMessengerCreateInfoEXT
 {
-    sType:           VkStructureType                            = .VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT
-    pNext:           maybe *const void
-    flags:           VkDebugUtilsMessengerCreateFlagsEXT
-    messageSeverity: VkDebugUtilsMessageSeverityFlagsEXT
-    messageType:     VkDebugUtilsMessageTypeFlagsEXT
-    pfnUserCallback: maybe PFN_vkDebugUtilsMessengerCallbackEXT
-    pUserData:       maybe *void
+    public
+    {
+        sType:           VkStructureType                            = .VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT
+        pNext:           maybe *const void
+        flags:           VkDebugUtilsMessengerCreateFlagsEXT
+        messageSeverity: VkDebugUtilsMessageSeverityFlagsEXT
+        messageType:     VkDebugUtilsMessageTypeFlagsEXT
+        pfnUserCallback: maybe PFN_vkDebugUtilsMessengerCallbackEXT
+        pUserData:       maybe *void
+    }
 }
 
 struct VkDebugUtilsObjectTagInfoEXT
 {
-    sType:        VkStructureType   = .VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_TAG_INFO_EXT
-    pNext:        maybe *const void
-    objectType:   VkObjectType
-    objectHandle: u64
-    tagName:      u64
-    tagSize:      u64
-    pTag:         maybe *const void
+    public
+    {
+        sType:        VkStructureType   = .VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_TAG_INFO_EXT
+        pNext:        maybe *const void
+        objectType:   VkObjectType
+        objectHandle: u64
+        tagName:      u64
+        tagSize:      u64
+        pTag:         maybe *const void
+    }
+}
+
+struct VkPhysicalDeviceDepthClipControlFeaturesEXT
+{
+    public
+    {
+        sType:            VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT
+        pNext:            maybe *void
+        depthClipControl: VkBool32
+    }
+}
+
+struct VkPipelineViewportDepthClipControlCreateInfoEXT
+{
+    public
+    {
+        sType:            VkStructureType   = .VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_DEPTH_CLIP_CONTROL_CREATE_INFO_EXT
+        pNext:            maybe *const void
+        negativeOneToOne: VkBool32
+    }
 }
 
 #[Swag.CallingConvention(.C)]

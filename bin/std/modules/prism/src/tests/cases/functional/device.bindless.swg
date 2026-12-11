@@ -13,8 +13,8 @@ struct BindlessConstants
 }
 
 // Slots of a pipeline that samples one texture and reads one storage buffer.
-const BindlessSlots: [2] DescriptorSlot = [{name: "image", kind: .Texture, offset: 0, samplerOffset: 4},
-                                           {name: "Values", kind: .Buffer, offset: 8}]
+const BindlessSlots: [2] RecordedSlot = [{kind: .Texture, offset: 0, samplerOffset: 4},
+                                         {kind: .Buffer, offset: 8}]
 
 // Each table hands out indices from one, keeps zero for its null entry, and reuses the index of a
 // destroyed entry.
@@ -61,10 +61,11 @@ const BindlessSlots: [2] DescriptorSlot = [{name: "image", kind: .Texture, offse
 
     let draw = expect gpu.createPipeline({shaders: {"vertex", "fragment"},
                                           pushConstantBytes: cast(u32, #sizeof(BindlessConstants)),
-                                          descriptorSlots: BindlessSlots,
                                           attachments: {color: .Rgba8, samples: 1}})
-    let slots: [1] DescriptorSlot = [{name: "Values", kind: .Buffer, offset: 8}]
-    let fill = expect gpu.createComputePipeline({shaders: {glslCompute: "compute"}, pushConstantBytes: cast(u32, #sizeof(BindlessConstants)), descriptorSlots: slots})
+    let slots: [1] RecordedSlot = [{kind: .Buffer, offset: 8}]
+    let fill = expect gpu.createComputePipeline({shaders: {glslCompute: "compute"}, pushConstantBytes: cast(u32, #sizeof(BindlessConstants))})
+    device.declareSlots(draw, BindlessSlots)
+    device.declareSlots(fill, slots)
 
     var commands: CommandList
     commands.declareExplicit()
@@ -101,7 +102,7 @@ const BindlessSlots: [2] DescriptorSlot = [{name: "image", kind: .Texture, offse
     Swag.require(device.stateOf(values.id) == .AnyRead)
 }
 
-// A device without storage buffers or compute refuses them at creation, as OpenGL 3.3 does.
+// A device without storage buffers or compute refuses them at creation.
 #test
 {
     var device: RecordingDevice

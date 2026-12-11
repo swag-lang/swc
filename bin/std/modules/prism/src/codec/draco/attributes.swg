@@ -258,22 +258,26 @@ impl Decoder
             try traversal.depthFirst()
         }
 
-        for corner in .faces.count
+        traversal.finish()
+        let view         = traversal.view
+        let vertexToData = encoding.vertexToData.storage()
+        let dataCount    = encoding.vertexToData.count
+        let pointToValue = decoder.pointToValue.storage()
+        for point, corner in .faces
         {
-            let point  = .faces[corner]
-            let vertex = traversal.view.vertex(cast(u32, corner))
-            if cast(u64, vertex) >= encoding.vertexToData.count
+            let vertex = view.vertex(cast(u32, corner))
+            if cast(u64, vertex) >= dataCount
             {
                 fail InvalidFormatError{"Draco corner has no attribute vertex"}
             }
 
-            let entry = encoding.vertexToData[vertex]
+            let entry = vertexToData[vertex]
             if point >= .pointCount or entry >= .pointCount
             {
                 fail InvalidFormatError{"Draco attribute value index is out of range"}
             }
 
-            decoder.pointToValue[point] = entry
+            pointToValue[point] = entry
         }
     }
 
@@ -295,10 +299,10 @@ impl Decoder
         let dataId = .decoders[decoderIndex].dataId
         if dataId >= 0 and .attributeData[cast(u64, dataId)].isConnectivityUsed
         {
-            return {ref .table, ref .attributeData[cast(u64, dataId)].table}
+            return .attributeData[cast(u64, dataId)].table.view()
         }
 
-        return {ref .table, null}
+        return .table.view()
     }
 
     // Reads the portable values of one attribute: raw bytes for a generic attribute, integers
@@ -382,13 +386,23 @@ impl Decoder
             try .reader.skip(byteCount * valueCount)
         }
 
+        // Signed values are coded with their sign in bit 0: `-half - 1` is the complement of `half`.
         if not hasPrediction or not prediction.areCorrectionsPositive()
         {
-            for index in valueCount
+            let symbols = cast([*] u32, values)
+            var index   = 0_u64
+            while index + 4 <= valueCount
             {
-                let symbol = cast #wrap (u32, values[index])
-                let half   = cast #wrap (s32, symbol >> 1)
-                values[index] = (symbol & 1) ? -half - 1 : half
+                let symbol = Math.Simd.load(symbols + index)
+                Math.Simd.store(symbols + index, (symbol >> 1) ^ (Math.Simd.splat(0_u32) - (symbol & 1)))
+                index += 4
+            }
+
+            while index < valueCount
+            {
+                let symbol = symbols[index]
+                symbols[index] = (symbol >> 1) ^ (0 - (symbol & 1))
+                index += 1
             }
         }
 
@@ -514,13 +528,15 @@ impl Decoder
             let maxQuantized = cast(f32, (1_u32 << attribute.quantizationBits) - 1)
             let delta        = attribute.range / maxQuantized
             let target       = cast([*] f32, unwrap attribute.values.buffer)
+            let source       = portable.buffer
+            let minimums     = attribute.minimums.storage()
             let components   = cast(u64, attribute.components)
             for entry in entries
             {
                 for component in components
                 {
                     let at = entry * components + component
-                    target[at] = cast(f32, portable[at]) * delta + attribute.minimums[component]
+                    target[at] = cast(f32, source[at]) * delta + minimums[component]
                 }
             }
 

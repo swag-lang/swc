@@ -23,8 +23,15 @@ namespace PreRaPeephole
         // would leave the relocation unbound, so claimAll refuses them.
         MicroPeephole::LazyU32Set relocated;
         bool                      relocationsReady = false;
+        // The stack pointer of the calling convention, and the registers that
+        // may hold an address into the frame it bounds, collected on the first
+        // question.
+        MicroReg   stackPointer = MicroReg::invalid();
+        FlatKeySet frameDerived;
+        bool       frameDerivedReady = false;
 
         bool isRelocated(MicroInstrRef ref);
+        bool isFrameDerived(MicroReg reg);
         bool claimAll(std::initializer_list<MicroInstrRef> refs);
     };
 

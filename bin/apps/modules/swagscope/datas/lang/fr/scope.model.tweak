@@ -38,3 +38,6 @@ cmd_IncreaseExposure Augmenter l'exposition
 cmd_DecreaseExposure Diminuer l'exposition
 cmd_TurnEnvironmentLeft Tourner l'environnement vers la gauche
 cmd_TurnEnvironmentRight Tourner l'environnement vers la droite
+ui_FrameRate      Images par seconde
+cmd_ShowFrameRate Afficher les images par seconde
+cmd_HideFrameRate Masquer les images par seconde

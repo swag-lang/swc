@@ -34,7 +34,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     let window = openFramedViewerWindow(ref host, scopeTestFixturePath("glb/scene.glb"), false)
     let view   = assume cast(*Viewers.Model.ModelView, window.currentView)
     Swag.require(view.views.bounds.id != 0 and view.views.counts.boxes >= 2)
-    Swag.require(view.views.counts.wires != 0 and not view.views.statistics.isVisible())
+    Swag.require(view.views.counts.wires != 0 and not view.views.statistics.showsStatistics())
 
     let strings = Viewers.Model.texts()
     discard host.render(window)
@@ -49,9 +49,9 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     Swag.require(Viewers.Model.g_ViewerSettings.normalsVisible and Viewers.Model.g_ViewerSettings.wireframeVisible)
 
     discard runModelLensRow(ref host, view, strings.cmd_ShowStatistics)
-    Swag.require(Viewers.Model.g_ViewerSettings.statisticsVisible and view.views.statistics.isVisible())
+    Swag.require(Viewers.Model.g_ViewerSettings.statisticsVisible and view.views.statistics.showsStatistics())
     discard runModelLensRow(ref host, view, strings.cmd_HideStatistics)
-    Swag.require(not view.views.statistics.isVisible())
+    Swag.require(not view.views.statistics.showsStatistics())
 
     discard runModelLensRow(ref host, view, strings.cmd_ShowEnvironmentBackground)
     Swag.require(Viewers.Model.g_ViewerSettings.environmentBackground)
@@ -61,7 +61,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     var page: OptionSheet.Page
     view.describeOptions(ref page)
     let rows = page.rows.toSlice()
-    Swag.require(rows.count >= 12)
+    Swag.require(rows.count >= 13)
     Swag.require(rows[0].kind == .Heading and rows[0].label.text == strings.ui_Light)
     Swag.require(rows[1].kind == .Toggle and
                  rows[1].checked and
@@ -75,4 +75,9 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     Swag.require(rows[10].label.text == strings.ui_Wireframe and
                  rows[11].label.text == strings.ui_Statistics and
                  not rows[11].checked)
+    Swag.require(rows[12].label.text == strings.ui_FrameRate and not rows[12].checked)
+
+    // The frame rate joins the statistics in the text of the view.
+    discard runModelLensRow(ref host, view, strings.cmd_ShowFrameRate)
+    Swag.require(Viewers.Model.g_ViewerSettings.frameRateVisible and view.views.statistics.showsFrameRate())
 }

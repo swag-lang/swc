@@ -44,6 +44,9 @@ struct Texts
     cmd_HideWireframe:             string = "Hide Wireframe"
     cmd_ShowStatistics:            string = "Show Debug Statistics"
     cmd_HideStatistics:            string = "Hide Debug Statistics"
+    ui_FrameRate:                  string = "Frame Rate"
+    cmd_ShowFrameRate:             string = "Show Frame Rate"
+    cmd_HideFrameRate:             string = "Hide Frame Rate"
 }
 
 private const FrenchStringsName = "lang/fr/scope.model.tweak"

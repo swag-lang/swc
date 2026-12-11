@@ -660,7 +660,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   retained batches when a scene shows, removes them and releases the shapes when another shows,
   and shows or hides each batch from its options; an emitter writes `Overlay.stats` in debug
   text at the bottom left of the view. Tests cover the records, the budget of the normals, the
-  batches replaced and released, and the statistics text; nothing is visible until Vulkan runs.
+  batches replaced and released, and the statistics text; the pictures are not checked on a
+  GPU yet.
 - Next: run the debug shaders on the Vulkan backend and add a pixel test (line coverage, depth
   test, front and x-ray modes, text); give pipelines the attachment layout of the scene color,
   which `OverlayContext` does not carry yet. The glyph shader samples the atlas without mipmaps,
@@ -668,8 +669,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   the whole shape buffer again; past a few large meshes, append them in place instead. A batch
   has no transform of its own yet, so geometry that moves as one is written again. Step 4: GPU
   culling of blocks in a compute pass before the draws, which would also replace the arguments
-  batches write each frame, and icons. Overlay.addBatch adds a batch shown; a hidden one (Swag
-  Scope adds its views hidden, then hides them with showBatch) would take a visibility argument.
+  batches write each frame, and icons. `Overlay.addBatch` adds a batch shown, so Swag Scope hides
+  its views with `showBatch` right after; a visibility argument would close that gap.
   The per-record write cost and the single-threaded upload copy are the first things to measure
   again at scale.
 - Done when: Swag Scope shows the grid and its debug views through Vulkan, a test renders debug

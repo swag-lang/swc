@@ -48,6 +48,8 @@ struct ViewerSettings
     wireframeVisible: bool
     #[Properties.Category("Inspection"), Properties.Name("Debug Statistics"), Properties.Description("Shows what the debug drawing holds in a corner of the view.")]
     statisticsVisible: bool
+    #[Properties.Category("Inspection"), Properties.Name("Frame Rate"), Properties.Description("Shows the frames per second and the milliseconds a frame in a corner of the view.")]
+    frameRateVisible: bool
 }
 
 // A setting of the model viewer that is on or off: a toggle in the options and a command of the
@@ -60,10 +62,11 @@ enum ViewSwitch: u8
     Normals
     Wireframe
     Statistics
+    FrameRate
 }
 
 // Switches of the inspection drawings, in the order the options and the lens list them.
-const InspectionSwitches: [?] ViewSwitch = [.Grid, .Bounds, .Normals, .Wireframe, .Statistics]
+const InspectionSwitches: [?] ViewSwitch = [.Grid, .Bounds, .Normals, .Wireframe, .Statistics, .FrameRate]
 
 impl ViewerSettings
 {
@@ -78,6 +81,7 @@ impl ViewerSettings
         case .Normals:    return .normalsVisible
         case .Wireframe:  return .wireframeVisible
         case .Statistics: return .statisticsVisible
+        case .FrameRate:  return .frameRateVisible
         }
     }
 
@@ -92,6 +96,7 @@ impl ViewerSettings
         case .Normals:    .normalsVisible = on
         case .Wireframe:  .wireframeVisible = on
         case .Statistics: .statisticsVisible = on
+        case .FrameRate:  .frameRateVisible = on
         }
     }
 
@@ -128,6 +133,7 @@ func switchWording(option: ViewSwitch)->SwitchWording
     case .Normals:    return {strings.ui_Normals, strings.cmd_ShowNormals, strings.cmd_HideNormals, .Whitespace, .N, "scope.model.normals"}
     case .Wireframe:  return {strings.ui_Wireframe, strings.cmd_ShowWireframe, strings.cmd_HideWireframe, .Outline, .W, "scope.model.wireframe"}
     case .Statistics: return {strings.ui_Statistics, strings.cmd_ShowStatistics, strings.cmd_HideStatistics, .Histogram, .None, "scope.model.statistics"}
+    case .FrameRate:  return {strings.ui_FrameRate, strings.cmd_ShowFrameRate, strings.cmd_HideFrameRate, .PlaybackSpeed, .None, "scope.model.frameRate"}
     }
 }
 
@@ -175,8 +181,10 @@ private func nearestStep!{T}(values: [..] const T, value: T)->u32
 A 3D scene shown as its own picture, after `scope.model`.
 
 The file is imported in the background, then the scene is rendered by `Prism` on a thread of its
-own and the window only shows the frames that come back, at the density of the display. Dragging
-turns the camera around the scene and the wheel brings it closer.
+own and the window only shows the frames that come back, at the density of the display. Like a
+rendering engine, the window asks for the next frame as soon as one comes back, every frame
+interval, whether or not anything changed, so what moves by itself keeps moving and the frame
+rate reads true. Dragging turns the camera around the scene and the wheel brings it closer.
 */
 struct ModelView
 {
@@ -197,9 +205,11 @@ struct ModelView
     failure:       Viewer.FailureDiagnostic
     camera:        Prism.OrbitCamera
     texture:       Texture
-    poll:          maybe *Timer
+    poll:          maybe *Timer     // Ticks every frame interval: collects what came back and asks for the next frame.
     frameWidth:    u32
     frameHeight:   u32
+    framesShown:   u64             // Frames that came back and were shown.
+    inFlight:      bool            // Whether a frame was asked for and has not come back yet.
     stale:         bool = true     // Whether the camera or the size changed since the last request.
     dragging:      bool
     dragOrigin:    Math.Point
@@ -213,7 +223,6 @@ struct ModelView
     clipNames:      Array!{String}
     clipDurations:  Array!{f32}
     player:         Prism.AnimationPlayer
-    animationTimer: maybe *Timer
     animationClock: Time.Stopwatch
 }
 
@@ -283,7 +292,11 @@ impl ModelView
     // Returns the line the host shows about this file.
     mtd identity()->String => Format.toString(texts().ui_Identity, .triangleCount, .meshCount, .nodeCount)
 
-    // Asks the render thread for a frame of the current size and camera, and polls until it comes.
+    // Interval between two frames asked for.
+    const FrameInterval: Time.Duration = 16_ms
+
+    // Asks the render thread for a frame of the current size and camera, and starts the ticks
+    // that collect it and ask for the next ones.
     mtd requestFrame()
     {
         let rect    = .clientRect()
@@ -301,11 +314,36 @@ impl ModelView
         .views.show(g_ViewerSettings)
         .view!.setRenderSettings(renderSettings())
         .view.request(.camera, width, height, background)
-        .stale = false
+        .stale    = false
+        .inFlight = true
         if not .poll
         {
-            .poll = .addTimer(Viewer.BackgroundPollInterval)
+            .poll = .addTimer(FrameInterval)
         }
+    }
+
+    // Shows the frame that came back, if any, then asks for the next one once none is on its way,
+    // with the clip moved by the time elapsed.
+    mtd tickFrame()
+    {
+        if .collectFrame()
+        {
+            .inFlight    = false
+            .framesShown += 1
+            .invalidate()
+        }
+
+        if .inFlight
+        {
+            return
+        }
+
+        if .isAnimationPlaying()
+        {
+            .advanceAnimation()
+        }
+
+        .requestFrame()
     }
 
     // Uploads the newest rendered frame, if one came back.
@@ -503,7 +541,6 @@ impl IWnd for ModelView
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
         .stopTimer(ref .poll)
-        .stopTimer(ref .animationTimer)
         if .texture.isValid()
         {
             .app().renderer.removeTexture(ref .texture)
@@ -558,16 +595,9 @@ impl IWnd for ModelView
 
     mtd impl onTimerEvent(evt: *TimerEvent)
     {
-        if .animationTimer and evt.timer == .animationTimer
+        if evt.timer == .poll
         {
-            .advanceAnimation()
-            return
-        }
-
-        if .collectFrame()
-        {
-            .stopTimer(ref .poll)
-            .invalidate()
+            .tickFrame()
         }
     }
 
@@ -628,9 +658,6 @@ impl IWnd for ModelView
 // and the options sheet pauses it or picks another clip.
 impl ModelView
 {
-    // Frames of animation per second the window asks for while a clip plays.
-    const AnimationInterval: Time.Duration = 16_ms
-
     // Remembers the clips of `scene` and starts playing the first one, if any.
     mtd prepareAnimation(scene: Prism.Scene)
     {
@@ -651,13 +678,15 @@ impl ModelView
         .applyAnimation()
     }
 
+    // Reports whether a clip plays: each frame asked for then moves it.
+    mtd isAnimationPlaying()->bool => .player.clip != Prism.NoAnimation and not .player.paused
+
     // Hands the player to the render thread, and keeps a clock running while it plays.
     mtd applyAnimation()
     {
         if .player.clip == Prism.NoAnimation
         {
             .view!.setAnimation([])
-            .stopTimer(ref .animationTimer)
             return
         }
 
@@ -667,19 +696,14 @@ impl ModelView
         .invalidate()
         if .player.paused
         {
-            .stopTimer(ref .animationTimer)
             .animationClock.stop()
             return
         }
 
         .animationClock.restart()
-        if not .animationTimer
-        {
-            .animationTimer = .addTimer(AnimationInterval)
-        }
     }
 
-    // Moves the clip by the time elapsed since the last tick and asks for the new pose.
+    // Moves the clip by the time elapsed since the last frame asked for, for the next one.
     mtd advanceAnimation()
     {
         let elapsed = cast(f32, .animationClock.elapsedMicroseconds()) / 1000000
@@ -687,8 +711,6 @@ impl ModelView
         .player.advance(elapsed, .clipDurations[.player.clip])
         let players: [1] Prism.AnimationPlayer = [.player]
         .view!.setAnimation(players)
-        .stale = true
-        .invalidate()
     }
 
     // Plays or pauses the clip.

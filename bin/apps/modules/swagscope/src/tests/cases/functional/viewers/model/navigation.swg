@@ -4,14 +4,16 @@
 using Core, Core.Math, Gui, Pixel
 
 // Paints the window, which must ask the render thread for a frame, then waits for that frame
-// and shows it.
+// and shows it. The view asks for frames without end, and the first one back may have been on
+// its way before the paint: the second one back was asked for after it.
 func awaitRequestedFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *Viewers.Model.ModelView)->Image
 {
     discard host.render(window)
     Swag.require(not view.stale and view.poll != null)
-    for 500
+    let first = view.framesShown
+    for 1000
     {
-        if not view.poll
+        if view.framesShown >= first + 2
         {
             break
         }
@@ -20,8 +22,30 @@ func awaitRequestedFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, vie
         host.tickTimer(view.poll)
     }
 
-    Swag.require(view.poll == null and view.texture.isValid())
+    Swag.require(view.framesShown >= first + 2 and view.texture.isValid() and view.poll != null)
     return host.render(window)
+}
+
+// The view keeps asking for frames once the first one is back, though nothing changes.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let {window: window, view: view, frame: _} = openModel(ref host)
+    let shown = view.framesShown
+    for 1000
+    {
+        if view.framesShown >= shown + 3
+        {
+            break
+        }
+
+        Threading.Thread.sleep(10_ms)
+        host.tickTimer(view.poll)
+    }
+
+    Swag.require(view.framesShown >= shown + 3 and not view.stale)
+    discard host.render(window)
 }
 
 // Opens the scene fixture in the framed window and waits for its first frame.

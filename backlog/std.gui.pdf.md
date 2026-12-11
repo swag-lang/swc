@@ -14,9 +14,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 ### std.gui.pdf.001 — Accept PDF user passwords and complete standard-handler coverage
 
 - Evidence: `Reader.open` handles supported empty-password Standard revisions 2–4 (RC4 and
-  the supported AESV2 crypt filter). `initializeEncryption` rejects a non-empty user password
-  as unsupported. Revisions 5–6, distinct password outcomes, and reader-visible permissions
-  remain open. [PDFium password and permission APIs](https://github.com/chromium/pdfium/blob/main/public/fpdfview.h).
+  the supported AESV2 crypt filter). With those credentials it reads PDF Info strings through
+  the string filter independently of the stream filter. Scope and Okular display the original
+  title, author, and dates of Adobe's RC4-protected note. Entered user passwords, revisions 5–6,
+  and reader-visible permissions remain open. A repair scan also needs to retain object numbers
+  and generations for decrypting strings and streams in files with a damaged cross-reference table.
+  [Adobe XMP TechNote](https://raw.githubusercontent.com/adobe/XMP-Toolkit-SDK/7093513bd3caaad29da01db0f275d88a39d6bcc2/docs/XMP-Technote-Delete-Internal-Props.pdf)
+  · [PDFium password and permission APIs](https://github.com/chromium/pdfium/blob/main/public/fpdfview.h)
 - Next: add an explicit credential input and typed required, rejected and unsupported outcomes.
   Preserve empty-password opening, add AES-256 standard-handler coverage, and expose the document's
   existing permission flags to the caller.

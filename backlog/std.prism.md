@@ -871,10 +871,48 @@ modern engine that the first slice must not prevent; they are not part of that s
   stay, implemented natively as a second descriptor set written per draw, so the renderer moved
   to Vulkan without a rewrite. Animation data already left them: joint matrices, morph weights and
   morph offsets are storage buffers of the buffer table.
+- Decision on the lighting of the explicit backends: the contract carries what screen-space and
+  probe global illumination, reflections, ray-traced shadows and temporal denoisers need, behind
+  feature flags (`storageTextures`, `rayQuery`, `volumeTextures`, `arrayTextures`, `sampledDepth`,
+  `maxColorImages`): lighting formats (`R8`, `R16Float`, `R32Float`, `Rg32Float`, `R32Uint`,
+  `Rg11B10Float`, `Rgb10A2`); 3D textures and 2D arrays with a `layer` in `TextureView`; storage
+  textures with one `StorageTexture` descriptor per level, kept by Vulkan in `GENERAL` so that
+  `ShaderRead` and `ShaderWrite` only order accesses; targets and texture passes of up to four
+  color images, which change state together, with a descriptor per color image and a sampled
+  depth image; acceleration structures (bottom level from vertex and index buffers, top level from
+  64-byte `AccelerationInstance` records), built and updated by command lists, in the states
+  `AccelerationInput`, `AccelerationWrite` and `AccelerationRead`, traced by ray queries through
+  the fifth table.
+- Decision on the shaders of these techniques: they are ordinary Prism shaders. The prelude gains
+  the 3D, array and integer texture arrays, and, only on a device with the feature, the storage
+  image macros (`PRISM_STORAGE_TEXTURES`, `PRISM_IMAGE`, `prismImage`) and the ray query ones
+  (`PRISM_RAY_QUERY`, `PRISM_ACCELERATION_STRUCTURES`, under `#version 460`). A shared include
+  file and a separate validation script were dropped for this: the device compiles every stage
+  through the shader cache, and the Vulkan integration tests run them under the validation layer.
+- Decision on the render graph for these techniques: it creates and pools transient textures and
+  buffers with their descriptors, imports persistent textures and acceleration structures with a
+  state, keeps histories (two textures swapped each frame, the previous one valid after a frame
+  wrote it and invalid after a resize or `resetHistories`), writes textures as storage from compute
+  passes, and orders builds and traces with the acceleration structure usages.
+- Progress: the Vulkan device implements the lighting contract and reports it per device; Mesa
+  25.2 lavapipe reports every feature, with four color images. `integration.renderer.vulkan`
+  covers, under the validation layer, a compute shader storing into float and integer storage
+  textures read back and then sampled, a texture pass of two outputs, a target of two color images
+  whose color image one and sampled depth a later pass reads, 3D and array sampling and per-layer
+  readback and writes, and a bottom and top level built, traced by a ray query, then updated in an
+  explicit list. The recording device and the functional tests cover the states and the render
+  graph additions.
+- Limit: the graph tracks one state per resource, not per level: a pass that writes the levels of
+  a texture in several dispatches orders them itself with `ShaderWrite` to `ShaderWrite` barriers,
+  and leaves the texture in the state the graph gave it.
+- Limit: index zero of the storage texture and acceleration structure tables is left empty, since
+  a null storage image has no format that fits every declaration and a null acceleration
+  structure needs `nullDescriptor`; shaders must not read it.
 - Limit: an imported resource first used on a queue other than graphics is treated as shared;
   the graph emits no ownership transfer for it.
-- Next: move the forward, background, tone mapping and environment passes from `setUniforms` and
-  `setTexture` to push constants and the tables, then remove the name-bound blocks and samplers,
+- Next: write the lighting passes against this contract (std.prism.023). Move the forward,
+  background, tone mapping and environment passes from `setUniforms` and `setTexture` to push
+  constants and the tables, then remove the name-bound blocks and samplers,
   the old `createBuffer(usage, data)` and `submit(commands)` in their own commits. Stream textures
   and meshes through `UploadRing` on the transfer queue (std.prism.024).
 - Done when: the renderer runs through this contract with push constants and the tables only,

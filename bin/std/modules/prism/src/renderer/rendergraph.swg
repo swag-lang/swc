@@ -2,7 +2,7 @@
 
 using Core
 
-// Names a target resource of a [[RenderGraph]] frame; the zero value names nothing.
+// Names a resource of a [[RenderGraph]] frame; the zero value names nothing.
 struct GraphResource
 {
     id: u32
@@ -22,9 +22,9 @@ struct GraphPass
 // Work a pass of a [[RenderGraph]] does, which decides the shader stages of its accesses.
 enum GraphPassKind
 {
-    Graphics    // Draws, between passes of the command list.
-    Compute     // Dispatches.
-    Copy        // Copies only.
+    Graphics     // Draws, between passes of the command list.
+    Compute      // Dispatches.
+    Copy         // Copies only.
 }
 
 // How a pass of a [[RenderGraph]] uses a resource.
@@ -32,23 +32,30 @@ enum GraphPassKind
 // Each usage needs one [[Prism.ResourceState]]; the graph moves the resource between them.
 enum GraphUsage
 {
-    Sampled             // A target's color image, or a texture, sampled by shaders.
-    ColorTarget         // A target drawn into: its color and depth images.
-    DepthRead           // A target's depth image, tested or sampled without writes.
-    StorageRead         // A buffer read as storage.
-    StorageWrite        // A buffer read and written as storage.
-    IndirectArgument    // A buffer of indirect draw or dispatch arguments.
-    VertexInput         // A buffer of vertex attributes or indices.
-    UniformRead         // A buffer of constants.
-    CopySource          // A resource read by a copy.
-    CopyDest            // A resource written by a copy.
-    DepthTarget         // A depth texture drawn into by a depth pass.
+    Sampled               // A target's color images, or a texture, sampled by shaders.
+    ColorTarget           // A target drawn into: its color and depth images; or a texture drawn into by a texture pass.
+    DepthRead             // A target's depth image, tested or sampled without writes.
+    StorageRead           // A buffer read as storage, or a storage texture loaded by shaders.
+    StorageWrite          // A buffer, or a storage texture, read and written by shaders.
+    IndirectArgument      // A buffer of indirect draw or dispatch arguments.
+    VertexInput           // A buffer of vertex attributes or indices.
+    UniformRead           // A buffer of constants.
+    CopySource            // A resource read by a copy.
+    CopyDest              // A resource written by a copy.
+    DepthTarget           // A depth texture drawn into by a depth pass.
+    AccelerationInput     // A buffer of vertices, indices or instances read by an acceleration structure build.
+    AccelerationBuild     // An acceleration structure built or updated.
+    AccelerationRead      // An acceleration structure traced by ray queries, or a bottom level read by the build of a top level.
 }
 
 impl GraphUsage
 {
     // Reports whether the usage writes the resource.
-    func isWrite(me)->bool => me == .ColorTarget or me == .StorageWrite or me == .CopyDest or me == .DepthTarget
+    func isWrite(me)->bool => me == .ColorTarget or
+                              me == .StorageWrite or
+                              me == .CopyDest or
+                              me == .DepthTarget or
+                              me == .AccelerationBuild
 }
 
 // Records the GPU work of one pass of a [[RenderGraph]].
@@ -69,54 +76,64 @@ enum GraphResourceKind
 {
     Target
     Buffer
-    Texture     // A texture of the caller, declared with [[RenderGraph.importTexture]].
+    Texture     // A texture: of the caller, transient, or an image of a history.
+    AccelerationStructure     // An acceleration structure of the caller.
 }
 
 // One resource declared for the frame.
 struct GraphResourceEntry
 {
-    name:        string               // Name for diagnostics.
-    kind:        GraphResourceKind
-    desc:        TargetDesc           // Description of a transient target.
-    physical:    TargetHandle         // Target used this frame: the imported one, or one of the pool.
-    buffer:      BufferHandle         // Imported buffer.
-    texture:     TextureHandle        // Texture declared with `importTexture`.
-    imported:    bool                 // Whether the resource belongs to the caller and outlives the frame.
-    written:     bool                 // Whether a pass declared so far writes it.
-    needed:      bool                 // Whether a live pass, or the caller, uses its content.
-    lastUse:     u32                  // Last live pass that uses it, in execution order.
-    importState: ResourceState        // State an imported resource enters and leaves the frame in.
-    state:       GraphState           // State while the frame's barriers are computed.
-    lastPass:    u32                  // One more than the last live pass whose barriers used it.
+    name:         string     // Name for diagnostics.
+    kind:         GraphResourceKind
+    desc:         TargetDesc        // Description of a transient target.
+    textureDesc:  TextureDesc       // Description of a transient texture.
+    bufferDesc:   BufferDesc        // Description of a transient buffer.
+    physical:     TargetHandle      // Target used this frame: the imported one, or one of the pool.
+    buffer:       BufferHandle      // Buffer used this frame: the imported one, or one of the pool.
+    texture:      TextureHandle     // Texture used this frame: the imported one, one of the pool, or an image of a history.
+    structure:    AccelerationStructureHandle     // Imported acceleration structure.
+    imported:     bool              // Whether the resource belongs to the caller and outlives the frame.
+    transient:    bool              // Whether the graph gives it a pooled resource for the frame.
+    descriptors:  bool              // Whether a transient target asks for bindless descriptors.
+    pooled:       u32               // One more than the pool entry it holds this frame.
+    history:      u32               // One more than the history whose image it is.
+    previous:     bool              // Whether it is the image of a history that the previous frame wrote.
+    discardFirst: bool              // Whether its first barrier of the frame may discard its content.
+    written:      bool              // Whether a pass declared so far writes it.
+    needed:       bool              // Whether a live pass, or the caller, uses its content.
+    lastUse:      u32               // Last live pass that uses it, in execution order.
+    importState:  ResourceState     // State an imported resource enters and leaves the frame in.
+    state:        GraphState        // State while the frame's barriers are computed.
+    lastPass:     u32               // One more than the last live pass whose barriers used it.
 }
 
 // State of one resource as the barriers of the frame leave it.
 struct GraphState
 {
-    main:   ResourceState             // Only image of a buffer or texture, or color image of a target.
-    depth:  ResourceState             // Depth image of a target.
-    stages: ShaderStages              // Stages of a shader state of `main`.
-    queue:  QueueKind                 // Queue that last used the resource.
+    main:   ResourceState     // Only image of a buffer or texture, or color image of a target.
+    depth:  ResourceState     // Depth image of a target.
+    stages: ShaderStages      // Stages of a shader state of `main`.
+    queue:  QueueKind         // Queue that last used the resource.
 }
 
 // One pass declared for the frame.
 struct GraphPassEntry
 {
-    name:        string
-    kind:        GraphPassKind
-    queue:       QueueKind
-    firstAccess: u32                  // First entry of the pass in `accesses`.
-    accessCount: u32
-    live:        bool                 // Whether the pass contributes to an imported resource.
-    firstBarrier: u32                 // First barrier recorded before the pass, in `barriers`.
+    name:         string
+    kind:         GraphPassKind
+    queue:        QueueKind
+    firstAccess:  u32     // First entry of the pass in `accesses`.
+    accessCount:  u32
+    live:         bool     // Whether the pass contributes to an imported resource.
+    firstBarrier: u32      // First barrier recorded before the pass, in `barriers`.
     barrierCount: u32
-    query:        u32                 // One more than the first of the two queries timing the pass, zero when untimed.
+    query:        u32     // One more than the first of the two queries timing the pass, zero when untimed.
 }
 
 // One resource a pass uses.
 struct GraphAccess
 {
-    resource: u32                     // Index in `resources`.
+    resource: u32     // Index in `resources`.
     usage:    GraphUsage
 }
 
@@ -135,25 +152,131 @@ struct GraphWait
     producer: u32
 }
 
-// A transient target kept between frames.
-struct PooledTarget
+// Bindless descriptors the graph keeps for one of its textures, buffers or targets.
+struct GraphDescriptors
 {
-    desc:     TargetDesc
-    handle:   TargetHandle
-    held:     bool                    // Whether a resource of the current frame uses it.
-    lastUsed: u64                     // Frame that last used it.
-    state:    GraphState              // State the last frame left it in.
+    sampled: Descriptor             // Texture, or color image zero of a sampled target.
+    colors:  [3] Descriptor         // Color images one and above of a sampled target.
+    depth:   Descriptor             // Depth image of a target with sampled depth.
+    buffer:  Descriptor             // Storage buffer.
+    storage: Array!{Descriptor}     // Each level of a storage texture.
+}
+
+impl GraphDescriptors
+{
+    // Writes the descriptors of `texture` into the tables of `device`.
+    mtd ofTexture(device: IDevice, texture: TextureHandle, desc: TextureDesc) fail
+    {
+        .sampled = try device.createTextureDescriptor(texture)
+        if desc.storage
+        {
+            var full = 1_u32
+            while (Math.max(Math.max(desc.width, desc.height), desc.dimension == .Texture3D ? desc.depth : 1) >> full) != 0
+            {
+                full += 1
+            }
+
+            let levels = desc.levels ? Math.min(desc.levels, full) : (desc.mipmaps ? full : 1)
+            for level in levels
+            {
+                .storage.add(try device.createStorageTextureDescriptor(texture, level))
+            }
+        }
+    }
+
+    // Writes the descriptors of the images of a sampled `target` into the tables of `device`.
+    mtd ofTarget(device: IDevice, target: TargetHandle, desc: TargetDesc) fail
+    {
+        if desc.sampled
+        {
+            .sampled = try device.createTargetDescriptor(target)
+            for color in 1 until desc.colorCount
+            {
+                .colors[color - 1] = try device.createTargetColorDescriptor(target, color)
+            }
+        }
+
+        if desc.sampledDepth
+        {
+            .depth = try device.createTargetDepthDescriptor(target)
+        }
+    }
+
+    // Releases every descriptor.
+    mtd release(device: IDevice)
+    {
+        device.destroyDescriptor(.sampled)
+        for color in .colors
+        {
+            device.destroyDescriptor(color)
+        }
+
+        device.destroyDescriptor(.depth)
+        device.destroyDescriptor(.buffer)
+        for descriptor in .storage
+        {
+            device.destroyDescriptor(descriptor)
+        }
+
+        .storage.clear()
+        .sampled = {}
+        .depth   = {}
+        .buffer  = {}
+        .colors  = [{}, {}, {}]
+    }
+}
+
+// A transient target, texture or buffer kept between frames.
+struct PooledResource
+{
+    kind:        GraphResourceKind
+    desc:        TargetDesc
+    textureDesc: TextureDesc
+    bufferDesc:  BufferDesc
+    handle:      TargetHandle
+    texture:     TextureHandle
+    buffer:      BufferHandle
+    descriptors: GraphDescriptors     // Descriptors of the resource, written once asked for.
+    described:   bool                 // Whether `descriptors` are written.
+    held:        bool                 // Whether a resource of the current frame uses it.
+    lastUsed:    u64                  // Frame that last used it.
+    state:       GraphState           // State the last frame left it in.
+}
+
+// The two textures of a history, kept between frames: one is written each frame, the other holds
+// what the previous frame wrote.
+struct GraphHistory
+{
+    name:        String
+    desc:        TextureDesc
+    textures:    [2] TextureHandle
+    descriptors: [2] GraphDescriptors
+    states:      [2] GraphState     // State the last frame left each texture in.
+    current:     u32                // Texture written this frame; the other holds the previous frame.
+    valid:       bool               // Whether the other texture holds what the previous frame wrote.
+    lastUsed:    u64                // Frame that last declared the history.
+    resources:   [2] u32            // Resources of the current and previous images in this frame, one more than their index.
+}
+
+// A texture of a resized history, destroyed once no frame in flight can read it.
+struct RetiredTexture
+{
+    texture:     TextureHandle
+    descriptors: GraphDescriptors
+    frame:       u64
 }
 
 // Orders the GPU passes of one frame from the resources they declare, owns their transient
-// targets, and computes the barriers between them.
+// targets, textures and buffers and their history textures, and computes the barriers between
+// them.
 //
-// Each frame, the renderer declares resources, imported from the caller or transient targets,
-// then the passes in the order they run with the usage each makes of each resource, and executes
-// the graph with one recorder per pass. Execution drops the passes whose output reaches no
-// imported resource, gives each transient target a physical target from a pool kept between
-// frames (two resources whose lifetimes do not overlap share one), and computes the state every
-// resource must be in for each pass and the [[Prism.Barrier]] values that move it there. It then
+// Each frame, the renderer declares resources, imported from the caller, transient, or the images
+// of histories, then the passes in the order they run with the usage each makes of each resource,
+// and executes the graph with one recorder per pass. Execution drops the passes whose output
+// reaches no imported resource or history, gives each transient resource a physical one from a
+// pool kept between frames (two resources whose lifetimes do not overlap share one), and computes
+// the state every resource must be in for each pass and the [[Prism.Barrier]] values that move it
+// there. It then
 // records every live pass into its own explicit command list, its barriers first, from parallel
 // jobs of a task graph, and submits the lists in order on the device thread, one submission per run
 // of passes on the same queue.
@@ -162,7 +285,7 @@ struct PooledTarget
 // release of a queue transfer after the last pass that used it, its acquisition before the next
 // pass, and makes the submission of that pass wait for the submission of the first. An imported
 // resource enters the frame in the state its import names and leaves it in that state again. The
-// state of a pooled target carries over from frame to frame, so its first barrier of a frame
+// state of a pooled resource carries over from frame to frame, so its first barrier of a frame
 // waits for the accesses of the previous frame; a transient resource never reads the content a
 // previous one left, so that barrier discards it.
 //
@@ -170,7 +293,20 @@ struct PooledTarget
 // every live pass that does not run on the copy queue with two timestamps: one before the barriers
 // that precede the pass, one after those that follow it.
 //
-// The graph owns pooled targets of the device it executes on; release them with
+// The graph writes the bindless descriptors of the textures and buffers it creates, once per
+// pooled resource: a pass reads them during recording with [[RenderGraph.textureDescriptor]],
+// [[RenderGraph.storageDescriptor]] and [[RenderGraph.bufferDescriptor]], and those of a transient
+// target declared with descriptors through [[RenderGraph.colorDescriptor]] and
+// [[RenderGraph.depthDescriptor]].
+//
+// A history ([[RenderGraph.createHistory]]) is the memory of a temporal technique: two textures
+// kept between frames, which the graph swaps each frame. A pass writes the current image, and reads
+// the image the previous frame wrote; [[RenderGraph.isHistoryValid]] says whether that image holds
+// such content, which it does not on the first frame, after a resize or after
+// [[RenderGraph.resetHistories]]. The current image is a result of the frame, like an imported
+// resource, so the passes that write it always run.
+//
+// The graph owns pooled resources and histories of the device it executes on; release them with
 // [[RenderGraph.release]] before the device goes.
 #[Swag.NoCopy]
 struct RenderGraph
@@ -178,20 +314,22 @@ struct RenderGraph
     resources:   Array!{GraphResourceEntry}
     passes:      Array!{GraphPassEntry}
     accesses:    Array!{GraphAccess}
-    barriers:    Array!{Barrier}               // Barriers before each pass, pass after pass.
-    post:        Array!{GraphPostBarrier}      // Barriers after passes, in pass order.
-    waits:       Array!{GraphWait}             // Cross-queue dependencies between passes.
-    lists:       Array!{CommandList}           // Command list of each pass, kept between frames.
-    submitted:   Array!{*const CommandList}    // Lists of one submission.
-    waitTickets: Array!{SubmitTicket}          // Waits of one submission.
-    passTickets: Array!{SubmitTicket}          // Ticket of the submission of each pass.
-    tickets:     Array!{SubmitTicket}          // Ticket of each submission of the last execution.
-    jobs:        Threading.TaskGraph           // Recording jobs.
-    pool:        Array!{PooledTarget}
+    barriers:    Array!{Barrier}                // Barriers before each pass, pass after pass.
+    post:        Array!{GraphPostBarrier}       // Barriers after passes, in pass order.
+    waits:       Array!{GraphWait}              // Cross-queue dependencies between passes.
+    lists:       Array!{CommandList}            // Command list of each pass, kept between frames.
+    submitted:   Array!{*const CommandList}     // Lists of one submission.
+    waitTickets: Array!{SubmitTicket}           // Waits of one submission.
+    passTickets: Array!{SubmitTicket}           // Ticket of the submission of each pass.
+    tickets:     Array!{SubmitTicket}           // Ticket of each submission of the last execution.
+    jobs:        Threading.TaskGraph            // Recording jobs.
+    pool:        Array!{PooledResource}
+    histories:   Array!{GraphHistory}
+    retired:     Array!{RetiredTexture}
     frame:       u64
-    badRead:     u32                           // One more than the first resource read before any write.
-    profiler:    maybe *FrameProfiler          // Measures the executions, when set.
-    queryPool:   QueryPoolHandle               // Pool of the timestamps of the execution, invalid when untimed.
+    badRead:     u32     // One more than the first resource read before any write.
+    profiler:    maybe *FrameProfiler     // Measures the executions, when set.
+    queryPool:   QueryPoolHandle          // Pool of the timestamps of the execution, invalid when untimed.
 }
 
 impl RenderGraph
@@ -201,23 +339,45 @@ impl RenderGraph
 
     mtd opDrop()
     {
-        Swag.assert(.pool.isEmpty(), "release the render graph's targets before dropping it")
+        Swag.assert(.pool.isEmpty() and .histories.isEmpty() and .retired.isEmpty(), "release the render graph's resources before dropping it")
     }
 
-    // Destroys every pooled target on `device`.
+    // Destroys every pooled resource and every history on `device`.
     mtd release(device: IDevice)
     {
-        for pooled in .pool
+        for ref pooled in .pool
         {
-            device.destroyTarget(pooled.handle)
+            destroyPooled(device, pooled)
+        }
+
+        for ref history in .histories
+        {
+            for i in 2
+            {
+                history.descriptors[i].release(device)
+                device.destroyTexture(history.textures[i])
+            }
+        }
+
+        for ref retired in .retired
+        {
+            retired.descriptors.release(device)
+            device.destroyTexture(retired.texture)
         }
 
         .pool.clear()
+        .histories.clear()
+        .retired.clear()
     }
 
     // Starts the declarations of a new frame, forgetting those of the previous one.
     mtd begin()
     {
+        for ref history in .histories
+        {
+            history.resources = [0, 0]
+        }
+
         .resources.clear()
         .passes.clear()
         .accesses.clear()
@@ -245,6 +405,24 @@ impl RenderGraph
         return {cast(u32, .resources.count)}
     }
 
+    // Declares the caller's `texture`, whose content outlives the frame, and which enters and leaves
+    // the frame in `state`.
+    //
+    // It is how persistent data that passes update in place, such as the irradiance atlas of
+    // probes or a cache of radiance, enters the graph: the passes that write it always run.
+    mtd importTexture(name: string, texture: TextureHandle, state: ResourceState)->GraphResource
+    {
+        .resources.add(GraphResourceEntry{name: name, kind: .Texture, texture: texture, imported: true, written: true, importState: state})
+        return {cast(u32, .resources.count)}
+    }
+
+    // Declares the caller's acceleration structure, which enters and leaves the frame in `state`.
+    mtd importAccelerationStructure(name: string, structure: AccelerationStructureHandle, state: ResourceState = .AccelerationRead)->GraphResource
+    {
+        .resources.add(GraphResourceEntry{name: name, kind: .AccelerationStructure, structure: structure, imported: true, written: true, importState: state})
+        return {cast(u32, .resources.count)}
+    }
+
     // Declares a renderable texture of the caller that passes draw into and read.
     //
     // Unlike an imported target, the texture is not a result of the frame: a pass that writes it
@@ -253,15 +431,100 @@ impl RenderGraph
     // transmission refracts, to the passes after it.
     mtd importTexture(name: string, texture: TextureHandle)->GraphResource
     {
-        .resources.add(GraphResourceEntry{name: name, kind: .Texture, texture: texture})
+        .resources.add(GraphResourceEntry{name: name, kind: .Texture, texture: texture, discardFirst: true})
         return {cast(u32, .resources.count)}
     }
 
     // Declares a target that lives within the frame, created or reused by the graph.
-    mtd createTarget(name: string, desc: TargetDesc)->GraphResource
+    //
+    // With `descriptors`, the graph also writes bindless descriptors of its sampled images, read
+    // with [[RenderGraph.textureDescriptor]], [[RenderGraph.colorDescriptor]] and
+    // [[RenderGraph.depthDescriptor]].
+    mtd createTarget(name: string, desc: TargetDesc, descriptors: bool = false)->GraphResource
     {
-        .resources.add(GraphResourceEntry{name: name, kind: .Target, desc: desc})
+        .resources.add(GraphResourceEntry{name: name, kind: .Target, desc: desc, transient: true, descriptors: descriptors, discardFirst: true})
         return {cast(u32, .resources.count)}
+    }
+
+    // Declares a texture that lives within the frame, created or reused by the graph, with its
+    // sampled descriptor and, for a storage texture, one storage descriptor per level.
+    mtd createTexture(name: string, desc: TextureDesc)->GraphResource
+    {
+        .resources.add(GraphResourceEntry{name: name, kind: .Texture, textureDesc: desc, transient: true, discardFirst: true})
+        return {cast(u32, .resources.count)}
+    }
+
+    // Declares a buffer of device memory that lives within the frame, created or reused by the
+    // graph, with its descriptor when it has the `Storage` usage.
+    mtd createBuffer(name: string, desc: BufferDesc)->GraphResource
+    {
+        .resources.add(GraphResourceEntry{name: name, kind: .Buffer, bufferDesc: desc, transient: true, discardFirst: true})
+        return {cast(u32, .resources.count)}
+    }
+
+    // Declares the two images of the history `name` this frame: `current`, which passes write
+    // this frame, and `previous`, which holds what the last frame wrote into its own current image.
+    //
+    // The graph keeps the two textures of a history between frames and swaps them after each
+    // frame whose passes wrote the current image. Declaring a history with another description,
+    // as after a resize, replaces its textures, and its previous image holds nothing until a frame
+    // writes it. The current image starts each frame with undefined content. A history that no
+    // frame declares for a few frames is destroyed.
+    mtd createHistory(name: string, desc: TextureDesc)->{current: GraphResource, previous: GraphResource}
+    {
+        var index = .histories.count
+        for history, i in .histories where history.name == name
+        {
+            index = i
+            break
+        }
+
+        if index == .histories.count
+        {
+            .histories.add(GraphHistory{name: String.from(name), desc: desc})
+        }
+
+        let history = ref .histories[index]
+        if not sameTexture(history.desc, desc)
+        {
+            for i in 2 where history.textures[i].isValid()
+            {
+                .retired.add(RetiredTexture{texture: history.textures[i], descriptors: #move history.descriptors[i], frame: .frame})
+                history.textures[i]    = {}
+                history.descriptors[i] = {}
+            }
+
+            history.desc  = desc
+            history.valid = false
+        }
+
+        Swag.assert(history.resources[0] == 0, "a history is declared twice in one frame")
+        history.lastUsed = .frame
+        let id = cast(u32, index) + 1
+        .resources.add(GraphResourceEntry{name: name, kind: .Texture, textureDesc: desc, history: id, written: true, needed: true, discardFirst: true})
+        .resources.add(GraphResourceEntry{name: name, kind: .Texture, textureDesc: desc, history: id, previous: true, written: true, discardFirst: not history.valid})
+        history.resources = [cast(u32, .resources.count) - 1, cast(u32, .resources.count)]
+        return {{history.resources[0]}, {history.resources[1]}}
+    }
+
+    // Reports whether the previous image of a history, declared by [[RenderGraph.createHistory]],
+    // holds what the previous frame wrote; when it does not, a temporal pass starts its
+    // accumulation over instead of reading it.
+    mtd const isHistoryValid(resource: GraphResource)->bool
+    {
+        let entry = .resources[resource.id - 1]
+        Swag.assert(entry.history != 0, "the resource is not the image of a history")
+        return .histories[entry.history - 1].valid
+    }
+
+    // Forgets the content of every history, as after a cut of the camera: the next frame finds
+    // their previous images invalid.
+    mtd resetHistories()
+    {
+        for ref history in .histories
+        {
+            history.valid = false
+        }
     }
 
     // Declares a pass of `kind` on `queue`, which runs after the passes declared before it.
@@ -272,19 +535,37 @@ impl RenderGraph
         return {cast(u32, .passes.count)}
     }
 
-    // Declares that `pass` reads the content of `resource`: samples a target, or reads a buffer as
-    // storage.
+    // Declares that `pass` reads the content of `resource`: samples a target or a texture, reads a
+    // buffer as storage, or traces an acceleration structure.
     //
     // A pass that reads and writes one target loads its content to draw over it.
     mtd read(pass: GraphPass, resource: GraphResource)
     {
-        .use(pass, resource, .resources[resource.id - 1].kind == .Buffer ? .StorageRead : .Sampled)
+        var usage = GraphUsage.Sampled
+        switch .resources[resource.id - 1].kind
+        {
+        case .Buffer: usage = .StorageRead
+        case .AccelerationStructure: usage = .AccelerationRead
+        default:      break
+        }
+
+        .use(pass, resource, usage)
     }
 
-    // Declares that `pass` draws into `resource`, or writes a buffer as storage.
+    // Declares that `pass` writes `resource`: draws into a target or a texture, writes a buffer or,
+    // from a compute pass, a texture as storage, or builds an acceleration structure.
     mtd write(pass: GraphPass, resource: GraphResource)
     {
-        .use(pass, resource, .resources[resource.id - 1].kind == .Buffer ? .StorageWrite : .ColorTarget)
+        var usage = GraphUsage.ColorTarget
+        switch .resources[resource.id - 1].kind
+        {
+        case .Buffer:  usage = .StorageWrite
+        case .AccelerationStructure: usage = .AccelerationBuild
+        case .Texture: usage = .passes[pass.id - 1].kind == .Compute ? .StorageWrite : .ColorTarget
+        default:       break
+        }
+
+        .use(pass, resource, usage)
     }
 
     // Declares that `pass` uses `resource` as `usage`.
@@ -309,11 +590,60 @@ impl RenderGraph
     // Returns the physical target of `resource` during [[RenderGraph.execute]].
     mtd const target(resource: GraphResource)->TargetHandle => .resources[resource.id - 1].physical
 
-    // Returns the buffer of `resource`.
+    // Returns the buffer of `resource`: the imported one, or during [[RenderGraph.execute]] the
+    // pooled one.
     mtd const buffer(resource: GraphResource)->BufferHandle => .resources[resource.id - 1].buffer
 
-    // Returns the texture of a resource declared with [[RenderGraph.importTexture]].
+    // Returns the texture of `resource`: the imported one, or during [[RenderGraph.execute]] the
+    // pooled one or the image of its history.
     mtd const texture(resource: GraphResource)->TextureHandle => .resources[resource.id - 1].texture
+
+    // Returns the acceleration structure of `resource`.
+    mtd const accelerationStructure(resource: GraphResource)->AccelerationStructureHandle => .resources[resource.id - 1].structure
+
+    // Returns the sampled descriptor of a texture the graph created, or of color image zero of a
+    // transient target declared with descriptors, during [[RenderGraph.execute]]; the zero
+    // descriptor for a resource of the caller.
+    mtd const textureDescriptor(resource: GraphResource)->Descriptor
+    {
+        let descriptors = .descriptorsOf(resource)
+        return descriptors ? descriptors.sampled : {}
+    }
+
+    // Returns the descriptor of color image `color` of a transient target declared with
+    // descriptors.
+    mtd const colorDescriptor(resource: GraphResource, color: u32)->Descriptor
+    {
+        let descriptors = .descriptorsOf(resource)
+        if not descriptors
+        {
+            return {}
+        }
+
+        return color == 0 ? descriptors.sampled : descriptors.colors[color - 1]
+    }
+
+    // Returns the descriptor of the depth image of a transient target declared with descriptors
+    // and created with `sampledDepth`.
+    mtd const depthDescriptor(resource: GraphResource)->Descriptor
+    {
+        let descriptors = .descriptorsOf(resource)
+        return descriptors ? descriptors.depth : {}
+    }
+
+    // Returns the storage descriptor of level `level` of a storage texture the graph created.
+    mtd const storageDescriptor(resource: GraphResource, level: u32 = 0)->Descriptor
+    {
+        let descriptors = .descriptorsOf(resource)
+        return descriptors and level < descriptors.storage.count ? descriptors.storage[level] : {}
+    }
+
+    // Returns the descriptor of a storage buffer the graph created.
+    mtd const bufferDescriptor(resource: GraphResource)->Descriptor
+    {
+        let descriptors = .descriptorsOf(resource)
+        return descriptors ? descriptors.buffer : {}
+    }
 
     // Reports whether the pass `pass` ran in the last execution.
     mtd const isLive(pass: GraphPass)->bool => .passes[pass.id - 1].live
@@ -380,11 +710,15 @@ impl RenderGraph
         let submitting = .beginJob("submit")
         try .submit(device)
         .endJob(submitting)
+        .swapHistories()
         .trimPool(device)
     }
 
-    // Returns the number of targets the pool holds.
+    // Returns the number of targets, textures and buffers the pool holds.
     mtd const pooledCount()->u64 => .pool.count
+
+    // Returns the number of histories the graph keeps.
+    mtd const historyCount()->u64 => .histories.count
 }
 
 private impl RenderGraph
@@ -400,7 +734,7 @@ private impl RenderGraph
 
         for ref resource in .resources
         {
-            resource.needed  = resource.imported
+            resource.needed  = resource.imported or (resource.history and not resource.previous)
             resource.lastUse = 0
         }
 
@@ -438,8 +772,6 @@ private impl RenderGraph
             pooled.held = false
         }
 
-        var holders: Array!{u32}     // Pool entry of each resource, while it holds one.
-        holders.resize(.resources.count)
         for ref resource in .resources
         {
             resource.lastPass = 0
@@ -460,28 +792,39 @@ private impl RenderGraph
 
             for i in passEntry.firstAccess until passEntry.firstAccess + passEntry.accessCount
             {
-                let access   = .accesses[i]
-                let resource = ref .resources[access.resource]
-                if resource.imported or resource.kind != .Target or resource.physical.isValid()
+                let resource = ref .resources[.accesses[i].resource]
+                if resource.history and not resource.texture.isValid()
                 {
-                    continue
+                    try .bindHistory(device, resource)
                 }
-
-                let entry = try .acquire(device, resource.desc)
-                holders[access.resource] = entry
-                resource.physical        = .pool[entry].handle
-                resource.state           = .pool[entry].state
+                else if resource.transient and not resource.pooled
+                {
+                    let entry  = try .acquire(device, resource)
+                    let pooled = .pool[entry]
+                    resource.pooled   = entry + 1
+                    resource.physical = pooled.handle
+                    resource.texture  = pooled.texture
+                    resource.buffer   = pooled.buffer
+                    resource.state    = pooled.state
+                }
             }
 
             .passBarriers(cast(u32, passIndex))
             passEntry.barrierCount = cast(u32, .barriers.count) - passEntry.firstBarrier
 
-            for ref resource, index in .resources where not resource.imported and resource.physical.isValid() and resource.lastUse == passIndex
+            for ref resource in .resources where resource.pooled and resource.lastUse == passIndex
             {
-                let pooled = ref .pool[holders[index]]
+                let pooled = ref .pool[resource.pooled - 1]
                 pooled.held  = false
                 pooled.state = resource.state
             }
+        }
+
+        // Histories keep the state the frame leaves their textures in.
+        for resource in .resources where resource.history and resource.texture.isValid()
+        {
+            let history = ref .histories[resource.history - 1]
+            history.states[resource.previous ? 1 - history.current : history.current] = resource.state
         }
 
         // Imported resources leave the frame in the state they entered it in.
@@ -511,24 +854,20 @@ private impl RenderGraph
     // Returns a barrier on the image `aspect` of `resource`.
     func barrierOf(resource: *const GraphResourceEntry, aspect: TargetAspect, before, after: ResourceState)->Barrier
     {
-        if resource.kind == .Buffer
+        switch resource.kind
         {
-            return Barrier.ofBuffer(resource.buffer, before, after)
+        case .Buffer:  return Barrier.ofBuffer(resource.buffer, before, after)
+        case .Texture: return Barrier.ofTexture(resource.texture, before, after)
+        case .AccelerationStructure: return Barrier.ofAccelerationStructure(resource.structure, before, after)
+        case .Target:  return Barrier.ofTarget(resource.physical, aspect, before, after)
         }
-
-        if resource.kind == .Texture
-        {
-            return Barrier.ofTexture(resource.texture, before, after)
-        }
-
-        return Barrier.ofTarget(resource.physical, aspect, before, after)
     }
 
     // Appends the barriers that move every resource of pass `pass` into the states it needs.
     mtd passBarriers(pass: u32)
     {
         let passEntry = .passes[pass]
-        var stages = ShaderStages.All
+        var stages    = ShaderStages.All
         switch passEntry.kind
         {
         case .Graphics: stages = .Vertex | .Fragment
@@ -548,7 +887,10 @@ private impl RenderGraph
             let need = .neededStates(passEntry, resourceIndex)
             if need.usesMain
             {
-                let shaderState = need.main == .ShaderRead or need.main == .ShaderWrite or need.main == .UniformRead
+                let shaderState = need.main == .ShaderRead or
+                                  need.main == .ShaderWrite or
+                                  need.main == .UniformRead or
+                                  need.main == .AccelerationRead
                 .transition(resource, .Color, need.main, shaderState ? stages : .All, pass)
             }
 
@@ -567,7 +909,7 @@ private impl RenderGraph
     mtd const neededStates(pass: GraphPassEntry, resourceIndex: u32)->{usesMain: bool, main: ResourceState, usesDepth: bool, depth: ResourceState}
     {
         var colorTarget, depthRead, write: bool
-        var reads:  u32                         // One bit per read state asked for.
+        var reads: u32     // One bit per read state asked for.
         var main = ResourceState.Undefined
         for j in pass.firstAccess until pass.firstAccess + pass.accessCount where .accesses[j].resource == resourceIndex
         {
@@ -576,25 +918,44 @@ private impl RenderGraph
             {
             case .ColorTarget:
                 colorTarget = true
+
             case .DepthRead:
                 depthRead = true
+
             case .StorageWrite:
                 main  = .ShaderWrite
                 write = true
+
             case .CopyDest:
                 main  = .CopyDest
                 write = true
+
             case .DepthTarget:
                 main  = .DepthWrite
                 write = true
+
+            case .AccelerationBuild:
+                main  = .AccelerationWrite
+                write = true
+
+            case .AccelerationRead:
+                read = .AccelerationRead
+
+            case .AccelerationInput:
+                read = .AccelerationInput
+
             case .Sampled, .StorageRead:
                 read = .ShaderRead
+
             case .IndirectArgument:
                 read = .IndirectArgument
+
             case .VertexInput:
                 read = .VertexInput
+
             case .UniformRead:
                 read = .UniformRead
+
             case .CopySource:
                 read = .CopySource
             }
@@ -602,7 +963,7 @@ private impl RenderGraph
             if read != .Undefined and not write
             {
                 reads |= 1_u32 << cast(u32, read)
-                main = Math.countOnes(reads) > 1 ? .AnyRead : read
+                main  = Math.countOnes(reads) > 1 ? .AnyRead : read
             }
         }
 
@@ -646,8 +1007,9 @@ private impl RenderGraph
         barrier.beforeStages = seen
         barrier.afterStages  = stages
 
-        // A transient resource never reads what the previous user of its pooled target left.
-        barrier.discardContent = firstUse and not resource.imported
+        // A transient resource never reads what the previous user of its pooled resource left,
+        // nor the current image of a history what it held two frames ago.
+        barrier.discardContent = firstUse and resource.discardFirst
         if usedQueue != queue
         {
             // Released after the last pass of the other queue, acquired here, and this
@@ -821,31 +1183,196 @@ private impl RenderGraph
         }
     }
 
-    // Returns the index of a free pooled target matching `desc`, creating one when none is.
-    mtd acquire(device: IDevice, desc: TargetDesc)->u32 fail
+    // Reports whether two texture descriptions create the same texture.
+    func sameTexture(a, b: TextureDesc)->bool
     {
-        for ref pooled, index in .pool where not pooled.held
+        return a.width == b.width and
+               a.height == b.height and
+               a.format == b.format and
+               a.mipmaps == b.mipmaps and
+               a.dimension == b.dimension and
+               a.levels == b.levels and
+               a.renderable == b.renderable and
+               a.depth == b.depth and
+               a.layers == b.layers and
+               a.storage == b.storage
+    }
+
+    // Reports whether two target descriptions create the same target.
+    func sameTarget(a, b: TargetDesc)->bool
+    {
+        if a.width != b.width or
+           a.height != b.height or
+           a.samples != b.samples or
+           a.format != b.format or
+           a.sampled != b.sampled or
+           a.colorCount != b.colorCount or
+           a.sampledDepth != b.sampledDepth
         {
-            let have = pooled.desc
-            if have.width == desc.width and
-               have.height == desc.height and
-               have.samples == desc.samples and
-               have.format == desc.format and
-               have.sampled == desc.sampled
+            return false
+        }
+
+        for color in 1 until a.colorCount where a.extraFormats[color - 1] != b.extraFormats[color - 1]
+        {
+            return false
+        }
+
+        return true
+    }
+
+    // Returns the index of a free pooled resource matching transient `resource`, creating one
+    // when none is, with its descriptors when the resource asks for them.
+    mtd acquire(device: IDevice, resource: *const GraphResourceEntry)->u32 fail
+    {
+        var found = Swag.U32.Max
+        for ref pooled, index in .pool where not pooled.held and pooled.kind == resource.kind
+        {
+            var same: bool
+            switch resource.kind
             {
-                pooled.held     = true
-                pooled.lastUsed = .frame
-                return cast(u32, index)
+            case .Target:
+                same = sameTarget(pooled.desc, resource.desc)
+
+            case .Texture:
+                same = sameTexture(pooled.textureDesc, resource.textureDesc)
+
+            case .Buffer:
+                let have = pooled.bufferDesc
+                let want = resource.bufferDesc
+                same = have.size == want.size and
+                       have.usage == want.usage and
+                       have.memory == want.memory and
+                       have.deviceAddress == want.deviceAddress
+
+            default:
+                break
+            }
+
+            if same
+            {
+                found = cast(u32, index)
+                break
             }
         }
 
-        // A new target rests with its images ready to be drawn into.
-        let handle = try device.createTarget(desc)
-        .pool.add(PooledTarget{desc: desc, handle: handle, held: true, lastUsed: .frame, state: {main: .ColorTarget, depth: .DepthWrite}})
-        return cast(u32, .pool.count - 1)
+        if found == Swag.U32.Max
+        {
+            // A new resource rests in the state its device creates it in.
+            var pooled = PooledResource{kind: resource.kind, desc: resource.desc, textureDesc: resource.textureDesc, bufferDesc: resource.bufferDesc}
+            switch resource.kind
+            {
+            case .Target:
+                pooled.handle = try device.createTarget(resource.desc)
+                pooled.state  = {main: .ColorTarget, depth: .DepthWrite}
+
+            case .Texture:
+                pooled.texture = try device.createTexture(resource.textureDesc, [])
+                pooled.state   = {main: .ShaderRead}
+
+            case .Buffer:
+                pooled.buffer = try device.createBuffer(resource.bufferDesc, [])
+                pooled.state  = {main: resource.bufferDesc.memory == .Readback ? .CopyDest : .AnyRead}
+
+            default:
+                Swag.assert(false, "the graph pools targets, textures and buffers only")
+            }
+
+            .pool.add(#move pooled)
+            found = cast(u32, .pool.count - 1)
+        }
+
+        let pooled = ref .pool[found]
+        pooled.held     = true
+        pooled.lastUsed = .frame
+        if not pooled.described and (resource.kind != .Target or resource.descriptors)
+        {
+            switch resource.kind
+            {
+            case .Target:
+                try pooled.descriptors.ofTarget(device, pooled.handle, pooled.desc)
+
+            case .Texture:
+                try pooled.descriptors.ofTexture(device, pooled.texture, pooled.textureDesc)
+
+            case .Buffer:
+                if pooled.bufferDesc.usage.has(.Storage)
+                {
+                    pooled.descriptors.buffer = try device.createBufferDescriptor(pooled.buffer, 0, 0)
+                }
+
+            default:
+                break
+            }
+
+            pooled.described = true
+        }
+
+        return found
     }
 
-    // Destroys the pooled targets that no recent frame used, such as those of a previous size.
+    // Gives the image of a history its texture, creating the textures of the history when it has
+    // none, and the state the last frame left that texture in.
+    mtd bindHistory(device: IDevice, resource: *GraphResourceEntry) fail
+    {
+        let history = ref .histories[resource.history - 1]
+        if not history.textures[0].isValid()
+        {
+            for i in 2
+            {
+                history.textures[i] = try device.createTexture(history.desc, [])
+                history.states[i]   = {main: .ShaderRead}
+                try history.descriptors[i].ofTexture(device, history.textures[i], history.desc)
+            }
+        }
+
+        let image = resource.previous ? 1 - history.current : history.current
+        resource.texture = history.textures[image]
+        resource.state   = history.states[image]
+    }
+
+    // Returns the descriptors the graph keeps for `resource`, none for a resource of the caller.
+    mtd const descriptorsOf(resource: GraphResource)->maybe *const GraphDescriptors
+    {
+        let entry = ref .resources[resource.id - 1]
+        if entry.history
+        {
+            let history = ref .histories[entry.history - 1]
+            return ref history.descriptors[entry.previous ? 1 - history.current : history.current]
+        }
+
+        if entry.pooled and .pool[entry.pooled - 1].described
+        {
+            return ref .pool[entry.pooled - 1].descriptors
+        }
+
+        return null
+    }
+
+    // Swaps the images of the histories whose current image a live pass wrote this frame.
+    mtd swapHistories()
+    {
+        for ref history in .histories where history.resources[0]
+        {
+            let current = .resources[history.resources[0] - 1]
+            if current.lastPass
+            {
+                history.current = 1 - history.current
+                history.valid   = true
+            }
+        }
+    }
+
+    // Destroys a pooled resource and its descriptors.
+    func destroyPooled(device: IDevice, pooled: *PooledResource)
+    {
+        pooled.descriptors.release(device)
+        device.destroyTarget(pooled.handle)
+        device.destroyTexture(pooled.texture)
+        device.destroyBuffer(pooled.buffer)
+    }
+
+    // Destroys the pooled resources and histories that no recent frame used, such as those of a
+    // previous size, and the textures of resized histories once no frame in flight reads them.
     mtd trimPool(device: IDevice)
     {
         var index = 0_u64
@@ -853,8 +1380,43 @@ private impl RenderGraph
         {
             if .frame - .pool[index].lastUsed >= RetainFrames
             {
-                device.destroyTarget(.pool[index].handle)
+                destroyPooled(device, ref .pool[index])
                 .pool.removeAt(index)
+            }
+            else
+            {
+                index += 1
+            }
+        }
+
+        index = 0
+        while index < .histories.count
+        {
+            let history = ref .histories[index]
+            if .frame - history.lastUsed >= RetainFrames
+            {
+                for i in 2
+                {
+                    history.descriptors[i].release(device)
+                    device.destroyTexture(history.textures[i])
+                }
+
+                .histories.removeAt(index)
+            }
+            else
+            {
+                index += 1
+            }
+        }
+
+        index = 0
+        while index < .retired.count
+        {
+            if .frame - .retired[index].frame >= RetainFrames
+            {
+                .retired[index].descriptors.release(device)
+                device.destroyTexture(.retired[index].texture)
+                .retired.removeAt(index)
             }
             else
             {

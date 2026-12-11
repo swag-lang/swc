@@ -59,11 +59,13 @@ frame to frame, and their first barrier of a frame discards their content.
 
 ## Binding model
 
-Shaders reach resources through three bindless tables, of textures, samplers and storage
-buffers. They index the tables with the [[Prism.Descriptor.index]] values that their push
-constants carry ([[Prism.CommandList.setPushConstants]], at most 128 bytes). Push constant blocks
-hold only 32-bit scalars, `vec4` and `mat4`, which std140 and std430 lay out the same way. Index
-zero of each table is a null entry.
+Shaders reach resources through up to five bindless tables ([[Prism.DescriptorKind]]): sampled
+textures, samplers, storage buffers, and on the devices that have them, storage textures and
+acceleration structures. They index the tables with the [[Prism.Descriptor.index]] values that
+their push constants carry ([[Prism.CommandList.setPushConstants]], at most 128 bytes). Push
+constant blocks hold only 32-bit scalars, `vec4` and `mat4`, which std140 and std430 lay out the
+same way. Index zero of the first three tables is a null entry; index zero of the storage texture
+and acceleration structure tables is empty and must not be read.
 
 Shaders are GLSL 4.50 written against the Prism prelude, which the device inserts after the
 `#version` line:
@@ -72,7 +74,19 @@ Shaders are GLSL 4.50 written against the Prism prelude, which the device insert
 - `prismTexture2D(name, texture, sampler)` and `prismTextureCube(name, texture, sampler)` combine
   a texture index and a sampler index into a sampler of that shape;
 - `PRISM_BUFFER(Block) { ... } PRISM_BUFFER_INSTANCE(name);` declares the storage buffer table,
-  and `prismBuffer(name, index)` selects one entry.
+  and `prismBuffer(name, index)` selects one entry;
+- `prismTexture3D(texture, sampler)` and `prismTextureArray(texture, sampler)` sample a 3D
+  texture and a 2D array, and `prismUTexture2D(texture)` is an `R32Uint` texture for
+  `texelFetch`; `prismTextures2D[index]` and its siblings are the raw arrays, for `texelFetch`
+  without a sampler.
+
+A device with [[Prism.DeviceFeatures.storageTextures]] defines `PRISM_STORAGE_TEXTURES`:
+`PRISM_IMAGE(format, type, name);` declares the storage textures of one format and shape, as
+`PRISM_IMAGE(rgba16f, image2D, lighting);`, and `prismImage(name, index)` selects one. A device
+with [[Prism.DeviceFeatures.rayQuery]] compiles every stage as GLSL 4.60 and defines
+`PRISM_RAY_QUERY`, with `GL_EXT_ray_query` enabled: `PRISM_ACCELERATION_STRUCTURES(name);`
+declares the acceleration structure table, indexed with a dynamically uniform index. A shader
+written for one of these features tests its macro, or is only created when the feature is there.
 
 Passes written before the tables still list uniform blocks and samplers in
 [[Prism.PipelineDesc]] and bind them per draw with [[Prism.CommandList.setUniforms]] and
@@ -106,6 +120,93 @@ the source with shaderc. shaderc is needed only to develop shaders and for permu
 does not hold: a device runs without it from the set alone. Clip depth runs from -1 to 1, and row
 zero of [[Prism.IDevice.readTarget]] is the bottom row, at clip y -1.
 
+## Resources of the lighting
+
+The lighting of the explicit backends (screen-space and probe global illumination, reflections,
+ray-traced shadows, temporal denoisers) needs more than the forward renderer. The contract states
+it once, and [[Prism.DeviceFeatures]] says what a device has.
+
+- Formats for lighting data ([[Prism.TextureFormat]]): `R8`, `R16Float`, `R32Float`, `Rg32Float`,
+  `R32Uint`, the packed HDR `Rg11B10Float` and the packed `Rgb10A2`, beside the 8-bit, 16-bit and
+  32-bit color formats. [[Prism.TextureFormat.supportsStorage]] says which shaders can store.
+- 3D textures and 2D arrays ([[Prism.TextureDimension]]), with `depth` and `layers` in
+  [[Prism.TextureDesc]] and a `layer` in [[Prism.TextureView]]: probe volumes, irradiance atlases,
+  lookup tables. Feature flags `volumeTextures` and `arrayTextures`.
+- Storage textures: a texture created with `storage` is written by compute and fragment shaders
+  through one storage descriptor per level, [[Prism.IDevice.createStorageTextureDescriptor]].
+  It is in `ShaderWrite` while shaders store into it and in `ShaderRead` while they only load or
+  sample it; two dispatches that write it one after the other are ordered by a barrier from
+  `ShaderWrite` to `ShaderWrite`. Feature flag `storageTextures`.
+- Several color images: a target of `colorCount` images ([[Prism.TargetDesc]]), drawn by one
+  pass, as a depth prepass that stores normals, roughness and motion next to the scene color; a
+  texture pass into several textures ([[Prism.CommandList.beginTexturePass]]); the pipeline states
+  them in [[Prism.AttachmentLayout]]. The color images of a target change state together.
+  [[Prism.IDevice.createTargetColorDescriptor]] gives each one a descriptor. Limit
+  `maxColorImages`, at most [[Prism.MaxColorImages]].
+- Sampled depth: a target created with `sampledDepth` gives its depth image a descriptor,
+  [[Prism.IDevice.createTargetDepthDescriptor]], read in the `DepthRead` state. Feature flag
+  `sampledDepth`.
+
+## Ray queries
+
+A device with `rayQuery` builds acceleration structures and lets shaders trace rays against them
+with ray queries, from any stage, without ray tracing pipelines.
+
+- [[Prism.IDevice.createAccelerationStructure]] creates a bottom level from the triangles of
+  vertex and index buffers ([[Prism.AccelerationGeometry]]: format, stride, opaque flag), or a top
+  level from a buffer of [[Prism.AccelerationInstance]] records, the 64-byte layout Vulkan and
+  Direct3D 12 share. An instance names its bottom level by
+  [[Prism.IDevice.accelerationStructureAddress]].
+- [[Prism.CommandList.buildAccelerationStructure]] builds a structure;
+  [[Prism.CommandList.updateAccelerationStructure]] refits one created with `allowUpdate`, the path
+  of skinned meshes and moving instances.
+- States: the buffers a build reads are in `AccelerationInput`, the structure it writes in
+  `AccelerationWrite`, and a structure that rays trace, or that the build of a top level reads, in
+  `AccelerationRead`, its resting state. [[Prism.Barrier.ofAccelerationStructure]] moves it.
+- [[Prism.IDevice.createAccelerationStructureDescriptor]] writes a top level into the acceleration
+  structure table that shaders index.
+
+## Resources of the render graph
+
+The render graph owns more than targets. A frame declares:
+
+- transient textures and buffers (`createTexture`, `createBuffer`), pooled between frames like
+  transient targets, with the bindless descriptors the graph writes for them once per pooled
+  resource: a pass reads them while it records (`textureDescriptor`, `storageDescriptor`,
+  `bufferDescriptor`, and for a transient target declared with descriptors `colorDescriptor` and
+  `depthDescriptor`);
+- persistent textures and acceleration structures of the caller (`importTexture` with a state,
+  `importAccelerationStructure`), which enter and leave the frame in that state and whose writers
+  always run;
+- histories (`createHistory`): two textures kept between frames and swapped after each frame,
+  whose current image a pass writes while it reads the previous image the last frame wrote.
+  `isHistoryValid` says whether that previous image holds content, which it does not on the first
+  frame, after a resize, or after `resetHistories`; the first barrier of an invalid previous image,
+  and of every current image, discards its content.
+
+A compute pass that writes a texture writes it as storage. The usages `StorageRead` and
+`StorageWrite` apply to textures as to buffers, and `AccelerationInput`, `AccelerationBuild` and
+`AccelerationRead` order the builds of acceleration structures and the rays that read them.
+
+## Shaders of the lighting
+
+Techniques that only the explicit backends run are written as every other Prism shader: GLSL 4.50
+against the prelude, given to a pipeline as [[Prism.ShaderSources]]. On Vulkan the prelude
+places the tables in set 0:
+
+| Binding | Table | Prelude names |
+|---|---|---|
+| 0 | sampled textures | `prismTextures2D`, `prismTexturesCube`, `prismTextures3D`, `prismTextures2DArray`, `prismUTextures2D` |
+| 1 | samplers | `prismSamplers` |
+| 2 | storage buffers | `PRISM_BUFFER`, `prismBuffer` |
+| 3 | storage textures | `PRISM_IMAGE`, `prismImage`, with `PRISM_STORAGE_TEXTURES` |
+| 4 | acceleration structures | `PRISM_ACCELERATION_STRUCTURES`, with `PRISM_RAY_QUERY` |
+
+The device compiles each stage through `Shader.Cache`, so a shader that does not compile fails
+the creation of its pipeline with the compiler log. The integration tests tagged
+`integration.renderer.vulkan` create these pipelines on the device, under the validation layer;
+`tools/shaders.py compile` precompiles the sources a run wrote with `SWAG_PRISM_SHADER_SOURCES`.
+
 ## Mapping
 
 | Prism | Vulkan 1.3 | Direct3D 12 |
@@ -130,3 +231,8 @@ zero of [[Prism.IDevice.readTarget]] is the bottom row, at clip y -1.
 | timestamps | timestamp query pool, `timestampPeriod` | timestamp query heap, queue frequency |
 | uploads | staging buffer, `vkCmdCopyBufferToImage` | upload heap, `CopyTextureRegion` |
 | shaders | SPIR-V | DXIL from SPIR-V |
+| storage textures | storage image arrays, `GENERAL` layout | UAV descriptors |
+| several color images | color attachments of dynamic rendering | render target views |
+| 3D textures, 2D arrays | `VK_IMAGE_TYPE_3D`, array layers | 3D and array resources |
+| acceleration structures | `VK_KHR_acceleration_structure` | raytracing acceleration structures |
+| ray queries | `VK_KHR_ray_query` | inline ray tracing, DXR 1.1 |

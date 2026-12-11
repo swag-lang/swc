@@ -288,11 +288,12 @@ struct HtmlView
         revealOffset:       u64
         hasReveal:          bool
         hasPendingFragment: bool
-        searchNode  = HtmlNoNode
+        fragmentTarget = HtmlNoNode
+        searchNode     = HtmlNoNode
         searchStart:        u64
         searchEnd:          u64
-        hovered     = HtmlNoNode
-        focusedLink = HtmlNoNode
+        hovered        = HtmlNoNode
+        focusedLink    = HtmlNoNode
 
         // The reader's selection, as the two ends of the drag that made it. The anchor is where
         // the press landed and the caret follows the pointer; both are a text node plus a byte
@@ -711,7 +712,12 @@ internal impl HtmlView
 
         let baseChanged = .updateResourceBase()
         .collectStyleSheets(baseChanged)
-        .resolver.resolve(ref .document, ref .sheet, ref .pool, .styleDefaults(), viewport, .darkScheme(), .parser.htmlElement)
+        if .hasPendingFragment
+        {
+            .fragmentTarget = .elementById(.pendingFragment.toString())
+        }
+
+        .resolver.resolve(ref .document, ref .sheet, ref .pool, .styleDefaults(), viewport, .darkScheme(), .parser.htmlElement, .fragmentTarget)
         .resolver.match.hoverNode = .hoverElement(.hovered)
         let fitPackagedSvg = .documentStyle.fitPackagedSvg and not .localResourceRoot.isEmpty()
         if .images.fitPackagedSvg != fitPackagedSvg
@@ -1096,6 +1102,7 @@ internal impl HtmlView
         .searchNode      = HtmlNoNode
         .hovered         = HtmlNoNode
         .focusedLink     = HtmlNoNode
+        .fragmentTarget  = HtmlNoNode
         .clearSelection()
 
         var source = String.from(.virtualPrefix.toString())
@@ -1293,12 +1300,11 @@ internal impl HtmlView
     {
         if .hasPendingFragment
         {
-            let node = .elementById(.pendingFragment.toString())
-            if node != HtmlNoNode
+            if .fragmentTarget != HtmlNoNode
             {
                 .hasPendingFragment = false
                 .pendingFragment.clear()
-                discard .scrollToNode(node, useScrollMargin: true)
+                discard .scrollToNode(.fragmentTarget, useScrollMargin: true)
             }
             else if .sourceDone
             {
@@ -1425,23 +1431,36 @@ internal impl HtmlView
         }
 
         let fragment = url[1 to]
-        if not fragment.count
+        let target   = .elementById(fragment)
+        let top      = not fragment.count
+        .hasPendingFragment = not top and target == HtmlNoNode and not .sourceDone
+        if .hasPendingFragment
+        {
+            .pendingFragment = fragment
+            .scheduleMore()
+        }
+        else
+        {
+            .pendingFragment.clear()
+        }
+
+        if target != .fragmentTarget
+        {
+            .fragmentTarget = target
+            if .sheet.hasTargetSelectors
+            {
+                .rebuild()
+            }
+        }
+
+        if top
         {
             let position = .scroll.scrollPosition()
             .scroll.setScrollPos(position.x, 0)
-            return true
         }
-
-        if .scrollToNode(.elementById(fragment), useScrollMargin: true)
+        else if target != HtmlNoNode
         {
-            return true
-        }
-
-        if not .sourceDone
-        {
-            .pendingFragment    = fragment
-            .hasPendingFragment = true
-            .scheduleMore()
+            discard .scrollToNode(target, useScrollMargin: true)
         }
 
         // A fragment belongs to this document even when no matching element exists.
@@ -2597,6 +2616,7 @@ internal impl HtmlView
         .hasReveal            = false
         .hasPendingFragment   = not fragmentCopy.isEmpty()
         .pendingFragment      = fragmentCopy
+        .fragmentTarget       = HtmlNoNode
         .searchNode           = HtmlNoNode
         .searchStart          = 0
         .searchEnd            = 0

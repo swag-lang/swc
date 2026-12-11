@@ -795,7 +795,7 @@ impl HtmlStyleResolver
     }
 
     // Recomputes every style, which is what a new document, a resize, or a theme change needs.
-    mtd resolve(document: *HtmlDocument, sheet: *HtmlStyleSheet, pool: *HtmlValuePool, defaults: HtmlStyleDefaults, viewport: Math.Point, darkScheme: bool, documentElement: u32)
+    mtd resolve(document: *HtmlDocument, sheet: *HtmlStyleSheet, pool: *HtmlValuePool, defaults: HtmlStyleDefaults, viewport: Math.Point, darkScheme: bool, documentElement: u32, targetNode = HtmlNoNode)
     {
         .document     = document
         .sheet        = sheet
@@ -812,8 +812,9 @@ impl HtmlStyleResolver
         .media = sheet.evaluateMedia(state)
 
         .match.prepare(document)
-        .match.mediaOn   = .media
-        .match.hoverNode = HtmlNoNode
+        .match.mediaOn    = .media
+        .match.hoverNode  = HtmlNoNode
+        .match.targetNode = targetNode
 
         .customNames.clear()
         .customValues.clear()

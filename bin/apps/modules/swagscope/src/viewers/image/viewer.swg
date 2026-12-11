@@ -764,6 +764,24 @@ impl Panel
     // Returns the scale the picture is painted at, in percent, as the zoom readout shows it.
     mtd zoomPercent()->u32 => cast(u32, Math.round(.imageView.effectiveZoom() * 100))
 
+    mtd picturePanTarget(direction: Math.Point)->Math.Point
+    {
+        let offset   = .imageView.panOffset
+        let viewport = .imageView.paddedClientRect()
+        let content  = .imageView.contentRect()
+        if content.isEmpty()
+        {
+            return offset
+        }
+
+        let rangeX = Math.abs(viewport.width - content.width) * 0.5
+        let rangeY = Math.abs(viewport.height - content.height) * 0.5
+        return {Math.clamp(offset.x + viewport.width * 0.125 * direction.x, -rangeX, rangeX),
+                Math.clamp(offset.y + viewport.height * 0.125 * direction.y, -rangeY, rangeY)}
+    }
+
+    mtd panPicture(direction: Math.Point) => .imageView.setPanOffset(.picturePanTarget(direction))
+
     // Keeps the zoom readout numeric and reports orientation at the transform menu.
     mtd refreshZoom()
     {
@@ -1359,6 +1377,7 @@ impl Panel
         entries.add(lens.cmd_ZoomIn, .ZoomIn, func|view = me|() { view.imageView.zoomIn() }, disabled: not .imageView.canZoomIn(), defaultKey: {modifiers: .Control, key: .OemPlus}, bindId: "scope.image.zoomIn")
         entries.add(lens.cmd_ZoomOut, .ZoomOut, func|view = me|() { view.imageView.zoomOut() }, disabled: not .imageView.canZoomOut(), defaultKey: {modifiers: .Control, key: .OemMinus}, bindId: "scope.image.zoomOut")
         entries.addZoom(.Reset, .zoomPercent(), func|view = me|() { view.imageView.actualSize() })
+        .describePanActions(entries)
         if .imageView.movie.frameCount > 1
         {
             // An animation steps by frames, an image set by pages.
@@ -1600,6 +1619,11 @@ private impl IWnd for Panel
                 evt.accepted = false
             }
 
+        case .Left where evt.modifiers == .Shift:  .panPicture({-1, 0})
+        case .Right where evt.modifiers == .Shift: .panPicture({1, 0})
+        case .Up where evt.modifiers == .Shift:    .panPicture({0, -1})
+        case .Down where evt.modifiers == .Shift:  .panPicture({0, 1})
+
         case .Add, .OemPlus where evt.modifiers == .Control:
             .imageView.zoomIn()
 
@@ -1797,6 +1821,7 @@ private impl Panel
         with let result = Wnd.create!{Panel}(host.contentParent(), "scope.image")
         {
             .backgroundStyle = .View
+            .focusPolicy     = .Tab
             .services        = services
         }
 

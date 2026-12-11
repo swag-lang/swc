@@ -141,9 +141,12 @@ are separate product capabilities.
   values, characters, the caret and selection, and uses the grid's existing focus, selection and
   copy operations. The font character map exposes the active face, visible Unicode cells and
   selected character, including the focused cell when it scrolls offscreen. Native tests exercise
-  selection, arrow navigation, copy and revision changes across font faces.
+  selection, arrow navigation, copy and revision changes across font faces. The image surface
+  exposes its file name, dimensions, current page or frame number and the available Lens actions.
+  Shift plus the arrow keys pans the picture. Native tests cover zoom, panning, rotation and
+  page navigation.
 - Next: expose the semantic models through the platform bridge in platform.portability.048.
-  Add models and keyboard fixtures for images, waveforms, piano rolls and video overlays.
+  Add models and keyboard fixtures for waveforms, piano rolls and video overlays.
 - Done when: each viewer has an accessibility fixture, all actions are keyboard reachable,
   focus order is stable, animation and playback state are announced without flooding, and the
   shipped platform bridge exposes the same model.

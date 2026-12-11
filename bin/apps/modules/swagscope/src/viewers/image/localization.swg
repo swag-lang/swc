@@ -12,6 +12,10 @@ struct Texts
     ui_TipPrevious:            string = "Previous Image"        // Tooltip of the previous-file button.
     ui_TipNext:                string = "Next Image"            // Tooltip of the next-file button.
     ui_TipFit:                 string = "Fit Image"             // Zoom-menu entry fitting the picture to the window.
+    ui_PanLeft:                string = "Pan Image Left"        // Move the displayed picture towards that edge.
+    ui_PanRight:               string = "Pan Image Right"
+    ui_PanUp:                  string = "Pan Image Up"
+    ui_PanDown:                string = "Pan Image Down"
     ui_ZoomMenu:               string = "Zoom…"                 // Tooltip of the zoom value menu.
     ui_TipTransform:           string = "Image Orientation"     // Tooltip of the orientation menu button.
     ui_TipPlay:                string = "Play or Pause"         // Tooltip of the animation transport button.

@@ -6,17 +6,21 @@ structured fields, and timelines across local logs.
 ### app.scope.log.001 — Log files have no dedicated view
 
 - Evidence: a log opens as Basic text at the beginning. End and Ctrl+End already seek to the file
-  tail, but there is no start-at-tail preference, severity/timestamp model or event navigation.
-- Next: add a log mode that recognizes common severity and timestamp spellings and groups
-  continuation lines into events, with an option to open at the tail.
+  tail. `LogDocument.parse` already groups recognized levels/timestamps and common stack-trace
+  continuations, but no viewer calls it or exposes event navigation. [lnav](https://github.com/tstack/lnav#readme)
+  supports recognized formats and previous/next error navigation.
+- Next: wire the existing detector into a bounded log viewer, preserving file byte coordinates
+  as events cross windows, and add an option to open at the tail.
 - Done when: common severity and timestamp spellings are recognized with confidence, the
   reader can start at the tail, entries rather than wrapped screen lines are navigable, multiline
   stack traces remain attached to their event, and uncertain parsing falls back to exact text.
 
 ### app.scope.log.002 — Live logs cannot follow append, truncation, or rotation
 
-- Evidence: opening a log snapshots its current size. Services can append, truncate in place, atomically replace, or rotate and
-  recreate a path; treating those events alike either loses records or joins unrelated files.
+- Evidence: opening a log snapshots its current size. Services can append, truncate in place,
+  atomically replace, or rotate and recreate a path. Treating those events alike can lose records
+  or join unrelated files.
+  [lnav](https://github.com/tstack/lnav#readme) follows both new lines and renamed sources.
 - Next: specialize the host replacement contract with a log cursor carrying file identity, byte
   offset, decoder state, and whether the reader has scrolled away from the tail.
 - Done when: append resumes on an encoding boundary, manual scrolling pauses auto-follow,
@@ -35,7 +39,7 @@ structured fields, and timelines across local logs.
   legible in every theme; filtered events retain source offsets and multiline boundaries; counts
   distinguish scanned versus pending input; query sets can be saved without file content; and
   disabling the projection restores source order immediately.
-- Related: app.scope.viewers.016, app.scope.text.027
+- Related: app.scope.viewers.016
 
 ### app.scope.log.004 — Structured logs collapse into undifferentiated lines
 
@@ -60,3 +64,13 @@ structured fields, and timelines across local logs.
 - Done when: source identity is always visible, timestamp assumptions and unplaced events are
   separated from ordered facts, equal timestamps have deterministic order, filters span sources,
   following remains bounded, and no source file is opened or discovered implicitly.
+
+### app.scope.log.006 — Show the distribution of events over time
+
+- Evidence: Basic text and the unwired `LogDocument` provide no volume or severity summary.
+  [lnav](https://github.com/tstack/lnav#readme) offers a timestamp histogram alongside log search.
+- Next: aggregate timestamped events into progressively populated buckets over the current filter,
+  with separate counts for unplaced events and incomplete scanning.
+- Done when: selecting a bucket navigates to its source events, counts honor filters and severity,
+  sparse and empty periods are distinguishable, and zooming the time range stays bounded.
+- Related: app.scope.log.001, app.scope.log.003, app.scope.log.005

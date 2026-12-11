@@ -3,14 +3,6 @@
 Application integration for PDF reading and inspection. Parser, layout, and renderer work
 lives in [std.gui.pdf.md](std.gui.pdf.md).
 
-### app.scope.pdf.003 — Put PDF page links and search reveals in navigation history
-
-- Next: route local annotation links from `Reader.loadPageLinks` through the same navigation
-  contract as `PdfDocument.Panel.showBookmark`. Record a search reveal as a jump and name
-  unresolved targets in place.
-- Done when: Back/Forward restores the page point and zoom after a link or search jump, and
-  invalid targets remain visible.
-
 ### app.scope.pdf.001 — A PDF the module cannot fully decode is shown as a failure, not as a page
 
 - Evidence: `PdfDocument.Panel` forwards any load or render failure to `services.failed`, so one
@@ -24,13 +16,16 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   navigation working across a page it could only partly decode.
 - Related: std.gui.pdf.002
 
-### app.scope.pdf.009 — Add PDF region selection, magnification, and table export
+### app.scope.pdf.003 — Put PDF page links and search reveals in navigation history
 
-- Next: add a bounded region selection and magnifier using the existing page transforms.
-  Export selected text and table cells with exact source bounds and report ambiguous layouts.
-- Done when: a reader can copy a region as an image, export a well-formed table as delimited
-  text and navigate its exact source bounds, and see when the table structure cannot be inferred.
-- Related: std.gui.pdf.039
+- Evidence: the outline, thumbnail gallery and page-label jumps record `PdfView.readingPosition`.
+  `Panel.revealMatch` calls `revealTextMatch` directly. `Reader.loadPageLinks` exposes annotations,
+  but the app does not expose their navigation.
+- Next: route local annotation hits and search reveals through the same navigation contract as
+  `PdfDocument.Panel.showBookmark`. Report unresolved destinations and disclose external targets
+  before opening them.
+- Done when: Back/Forward restores the page point and the relevant zoom and selection after a
+  link or search jump, and invalid or blocked targets can be inspected without running actions.
 
 ### app.scope.pdf.004 — PDF pages cannot be rotated or viewed with box and geometry overlays
 
@@ -38,7 +33,8 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   pages in a vector tile grid and reports page-space bounds for text selection and search; a
   rotation must keep each of those coordinate paths aligned without slowing the unrotated view.
   Crop/media/bleed box display, page-size readout, coordinate probe, and temporary crop-to-content
-  view are also absent.
+  view are also absent. [PDF.js](https://github.com/mozilla/pdf.js/blob/master/web/viewer.html)
+  exposes both directions of non-destructive rotation in its viewer.
 - Next: implement non-destructive per-document quarter-turn rotation in `PdfView`, including its
   page layout, vector and tile rendering, text selection, search bounds, thumbnails, and print
   behavior; keep the page-geometry overlays as a later step.
@@ -71,3 +67,24 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   to a stable viewer state, retry is bounded, permissions are shown, and secrets leave memory when
   the document closes.
 - Related: std.gui.pdf.001
+
+### app.scope.pdf.009 — Add PDF region selection, magnification, and table export
+
+- Next: add a bounded region selection and magnifier using the existing page transforms.
+  Export selected text and table cells with exact source bounds and report ambiguous layouts.
+- Done when: a reader can copy a region as an image, export a well-formed table as delimited
+  text and navigate its exact source bounds, and see when the table structure cannot be inferred.
+- Related: std.gui.pdf.039
+
+### app.scope.pdf.010 — Expose facing pages and page-fit presentation
+
+- Evidence: Scope's lens exposes continuous and single-page reading plus fit-to-page and
+  fit-to-width zoom. [PDF.js](https://github.com/mozilla/pdf.js/blob/master/web/viewer.html)
+  also exposes facing spreads with odd/even first-page placement and a full-screen presentation
+  command.
+- Next: connect the facing-page layout from std.gui.pdf.038 to the lens and reading state, then
+  add an explicit full-screen, fitted page-turning command.
+- Done when: either spread alignment can be chosen and restored for a document, page labels,
+  bookmarks and search still address logical pages, and leaving presentation restores the
+  preceding layout and reading position.
+- Related: std.gui.pdf.038, app.scope.viewers.003

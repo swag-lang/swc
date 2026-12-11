@@ -8,6 +8,39 @@ bounded large-file work. Shared viewer search lives in
 Engine work lives in [std.gui.markdown.md](std.gui.markdown.md), [std.gui.html.md](std.gui.html.md),
 and [std.gui.md](std.gui.md).
 
+### app.scope.text.003 — Mark line endings, control characters and BOMs in text
+
+- Evidence: the information sheet reports aggregate newline counts, but cannot locate each
+  occurrence. `RichEditFlags.DrawBlanks` marks spaces and tabs only.
+  [bat](https://github.com/sharkdp/bat#show-non-printable-characters) offers a separate mode
+  for exposing nonprinting characters.
+- Next: draw line-ending, control-character and BOM marks in the text's own advance.
+- Done when: mixed newline kinds and invalid or control bytes are distinguishable in place, and
+  copying returns only source text.
+
+### app.scope.text.004 — Character encoding choice is too narrow and cannot explain decoding damage
+
+- Evidence: the selector offers UTF-8, UTF-16/32 LE/BE, and Windows-1252. It cannot choose an OEM
+  code page, ISO-8859 family, Shift-JIS, GB18030, or EBCDIC; replacement characters do not reveal
+  their source byte range or why probing chose an encoding.
+- Next: separate encoding registry, probe confidence, and decoder diagnostics, then add the most
+  common legacy encodings supported by a bounded conversion path.
+- Done when: encoding can be searched and overridden, BOM and statistical evidence are shown,
+  invalid sequences identify their bytes, line/offset mapping survives every decoder, and the
+  choice persists through app.scope.viewers.003.
+
+### app.scope.text.005 — Streamed text cannot select, copy, or export a range outside its resident window
+
+- Evidence: app.scope.viewers.001 records that select-all means only the resident window. The same limitation
+  prevents a reader from naming two whole-file positions and extracting the text between them.
+  [File Viewer Plus 7](https://fileviewerplus.com/support/file_inspection) documents searchable
+  raw text inspection on large files. Compare navigation and selection on the same inputs.
+- Next: use the text lens's encoding-aware addresses to select a range across resident windows,
+  then stream it to the clipboard or a new file with a size estimate.
+- Done when: a non-resident range can be selected by endpoints, copied within a documented
+  clipboard bound, exported without that bound, and decoded consistently across chunk boundaries.
+- Related: app.scope.viewers.001
+
 ### app.scope.text.027 — Invalidate text bookmarks after replacements with identical metadata
 
 - Evidence: persisted bookmarks use byte offsets. Staleness uses path, size, creation time and
@@ -17,32 +50,6 @@ and [std.gui.md](std.gui.md).
 - Done when: a replacement with matching path and timestamps leaves the old bookmark listed as
   stale and permits rename or clear without navigating to it.
 - Related: app.scope.viewers.003, app.scope.viewers.005
-
-### app.scope.text.042 — Add wrap columns, rulers and spacing controls to text and code
-
-- Evidence: tab stops persist at widths 2, 4 and 8 but ignore file and `.editorconfig` settings.
-  Wrap follows the viewport and there is no column ruler, horizontal guide, line-spacing setting
-  or explicit fixed-font identity.
-- Next: define wrap-column, guide, spacing, font and ruler settings shared with Code. Decide how
-  file and editor settings interact with the reader's saved tab width.
-- Done when: fixed-column wrapping, ruler and spacing persist, tab alignment is diagnosable,
-  horizontal scrolling stays stable with wrap off, and copied text and byte/line/column
-  addressing are independent of presentation.
-- Related: app.scope.text.003, app.scope.text.028
-
-### app.scope.text.044 — One source view cannot pin two distant regions
-
-- Evidence: understanding a declaration and its use, two related log events, or the beginning and
-  end of a generated file requires repeatedly abandoning one location. A second synchronized view
-  of the same immutable byte source would add comparison context without introducing document tabs
-  or a second file lifecycle.
-- Next: let Text and Code split their content area horizontally or vertically into two bounded
-  resident windows sharing one file identity, search index, settings, and bookmark model.
-- Done when: either pane can navigate independently, the active pane is unambiguous, search and
-  bookmarks reveal in the intended pane, split orientation and ratio are keyboard accessible,
-  resident memory stays within a declared combined budget, and closing the split returns to the
-  surviving logical position without reopening the file.
-- Related: app.scope.text.027, app.scope.viewers.003
 
 ### app.scope.text.028 — Pathological long lines have no bounded rendering contract
 
@@ -73,40 +80,48 @@ and [std.gui.md](std.gui.md).
 ### app.scope.text.030 — Add cancellable sampled text profiling
 
 - Evidence: the background count reports source bytes and the longest line's source location.
-  Counts beyond the exact scan limit need a unified sampling and diagnostics contract.
+  It already checks cancellation between chunks but publishes no sample or progress while the
+  full-file pass is running, and the reported longest line cannot be opened from its summary.
 - Next: expose bounded sampled profiling with cancellable progress. Reconcile newline and decode
   totals with app.scope.text.003 and app.scope.text.004.
 - Done when: metrics give their unit and exact or sampled scope, newly reported extremes link to
   source, totals reconcile, and profiling can be cancelled without delaying first content.
 - Related: app.scope.text.003, app.scope.text.004, app.scope.viewers.004
 
-### app.scope.text.003 — Mark line endings, control characters and BOMs in text
+### app.scope.text.042 — Add wrap columns, rulers and spacing controls to text and code
 
-- Evidence: the information sheet reports aggregate newline counts, but cannot locate each
-  occurrence. `RichEditFlags.DrawBlanks` marks spaces and tabs only.
-- Next: draw line-ending, control-character and BOM marks in the text's own advance.
-- Done when: mixed newline kinds and invalid or control bytes are distinguishable in place, and
-  copying returns only source text.
+- Evidence: tab stops persist at widths 2, 4 and 8 but ignore file and `.editorconfig` settings.
+  Wrap follows the viewport and there is no column ruler, horizontal guide, line-spacing setting
+  or explicit fixed-font identity.
+- Next: define wrap-column, guide, spacing, font and ruler settings shared with Code. Decide how
+  file and editor settings interact with the reader's saved tab width.
+- Done when: fixed-column wrapping, ruler and spacing persist, tab alignment is diagnosable,
+  horizontal scrolling stays stable with wrap off, and copied text and byte/line/column
+  addressing are independent of presentation.
+- Related: app.scope.text.003, app.scope.text.028
 
-### app.scope.text.004 — Character encoding choice is too narrow and cannot explain decoding damage
+### app.scope.text.044 — One source view cannot pin two distant regions
 
-- Evidence: the selector offers UTF-8, UTF-16/32 LE/BE, and Windows-1252. It cannot choose an OEM
-  code page, ISO-8859 family, Shift-JIS, GB18030, or EBCDIC; replacement characters do not reveal
-  their source byte range or why probing chose an encoding.
-- Next: separate encoding registry, probe confidence, and decoder diagnostics, then add the most
-  common legacy encodings supported by a bounded conversion path.
-- Done when: encoding can be searched and overridden, BOM and statistical evidence are shown,
-  invalid sequences identify their bytes, line/offset mapping survives every decoder, and the
-  choice persists through app.scope.viewers.003.
+- Evidence: understanding a declaration and its use, two related log events, or the beginning and
+  end of a generated file requires repeatedly abandoning one location. A second synchronized view
+  of the same immutable byte source would add comparison context without introducing document tabs
+  or a second file lifecycle.
+- Next: let Text and Code split their content area horizontally or vertically into two bounded
+  resident windows sharing one file identity, search index, settings, and bookmark model.
+- Done when: either pane can navigate independently, the active pane is unambiguous, search and
+  bookmarks reveal in the intended pane, split orientation and ratio are keyboard accessible,
+  resident memory stays within a declared combined budget, and closing the split returns to the
+  surviving logical position without reopening the file.
+- Related: app.scope.text.027, app.scope.viewers.003
 
-### app.scope.text.005 — Streamed text cannot select, copy, or export a range outside its resident window
+### app.scope.text.046 — Resolve distant line addresses exactly and asynchronously
 
-- Evidence: app.scope.viewers.001 records that select-all means only the resident window. The same limitation
-  prevents a reader from naming two whole-file positions and extracting the text between them.
-  [File Viewer Plus 7](https://fileviewerplus.com/support/file_inspection) documents searchable
-  raw text inspection on large files. Compare navigation and selection on the same inputs.
-- Next: use the text lens's encoding-aware addresses to select a range across resident windows,
-  then stream it to the clipboard or a new file with a size estimate.
-- Done when: a non-resident range can be selected by endpoints, copied within a documented
-  clipboard bound, exported without that bound, and decoded consistently across chunk boundaries.
-- Related: app.scope.viewers.001
+- Evidence: `Viewer.LineCounter` remembers one exact anchor and limits each answer to a 64 MiB
+  scan. Basic text can offer a labelled sampled estimate; a cold jump to a distant line or a
+  second jump backward can still lack an exact result even when the file is unchanged.
+- Next: keep a bounded set of encoding-aware exact checkpoints and use a cancellable background
+  scan when a typed line cannot be resolved from them within the interactive budget.
+- Done when: entering a line and optional column in a multi-gigabyte file can resolve exactly
+  after visible progress, repeated forward and backward jumps reuse verified checkpoints, and
+  replacement, encoding changes and huge logical lines invalidate or bound the right work.
+- Related: app.scope.text.004, app.scope.text.028

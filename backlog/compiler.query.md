@@ -71,3 +71,16 @@ This file owns semantic queries, analyzed-snapshot comparison, and verified sour
   without changing the checkout. Overlay and on-disk checks agree for the same inputs,
   and incomplete or stale overlays produce explicit results.
 - Related: compiler.query.001, compiler.query.002, compiler.build.119, compiler.command.001.
+
+### compiler.query.005 — Inspect macro expansions with their source origins
+
+- Evidence: semantic analysis clones expansion declarations into the caller’s AST. The parser
+  and Sema keep source views for those clones, but the CLI cannot display the generated fragment
+  or explain which caller token, macro body or generated text supplied it. [Rust Analyzer
+  exposes recursive macro expansion](https://github.com/rust-lang/rust-analyzer/blob/master/editors/code/package.json#L162).
+- Next: add a source-position query for a macro invocation. Print the generated source and map
+  declarations and tokens to the caller, macro definition or generator where the compiler has
+  provenance. Report any compile-time execution that a read-only request disallows.
+- Done when: an expansion that introduces a name can be inspected with its origin and nesting,
+  generated text with no physical span is identified, and blocked expansion has a located diagnostic.
+- Related: compiler.query.001, compiler.query.004, language.design.063.

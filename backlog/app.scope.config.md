@@ -8,6 +8,8 @@ TOML trees and section/key inspection for INI, properties, and environment files
 - Evidence: YAML and TOML open as colored code. YAML mappings, sequences, anchors, aliases, tags,
   block scalars, multi-document streams, and duplicate keys are not exposed; TOML tables, arrays of
   tables, dotted keys, dates, integers, and spelling diagnostics likewise remain flat text.
+  [yq](https://github.com/mikefarah/yq#use-the--p--input-format-flag-to-specify-a-format-type)
+  exposes both formats to path-based inspection.
 - Next: define format-specific parsers behind one synchronized path/tree/source contract, shipping
   TOML before the substantially larger and riskier YAML surface.
 - Done when: nodes retain exact spelling and source ranges, paths are searchable and copyable,
@@ -26,3 +28,15 @@ TOML trees and section/key inspection for INI, properties, and environment files
   to source, dialect/encoding decisions are visible, masking never changes copy without an explicit
   choice, interpolation is displayed but never evaluated, and no environment variable or external
   file is read to resolve a value.
+
+### app.scope.config.003 — Inspect configuration against explicit local schemas
+
+- Evidence: Scope registers YAML and TOML with the Code lexer and has no schema association or
+  configuration diagnostics. [Taplo](https://github.com/tamasfe/taplo/blob/master/crates/taplo-cli/src/commands/lint.rs)
+  validates TOML syntax and optionally applies a JSON Schema.
+- Next: add opt-in schema selection and a shared diagnostic model over the typed tree in
+  app.scope.config.001. Keep URI resolution inside the chosen local schema set.
+- Done when: the viewer can show the applied schema, jump from a type, required-property or enum
+  diagnostic to the exact key/value range, and explain unresolved references without loading
+  network resources or dropping valid parsed nodes.
+- Related: app.scope.config.001, app.scope.json.003

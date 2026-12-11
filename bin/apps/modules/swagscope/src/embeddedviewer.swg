@@ -30,6 +30,7 @@ struct EmbeddedViewer
 
     late owner:        *ViewerWindow
     fileName:          String
+    archiveBudget:     Viewers.Archive.PreviewBudget
     title:             String
     choices:           Array!{ViewerPluginChoice}
     instances:         Array!{ViewerSession}
@@ -179,6 +180,7 @@ impl Viewer.Embedded for EmbeddedViewer
         .instances.clear()
         .choices.clear()
         .fileName.clear()
+        .archiveBudget = {}
         .title.clear()
         .viewerMenu.hide()
         .infoLane.hide()

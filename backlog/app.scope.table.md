@@ -4,39 +4,6 @@ This backlog covers the read-only table viewer for delimited text and planned su
 fixed-width records. Spreadsheet document viewers have separate
 [XLSX](app.scope.xlsx.md) and [ODS](app.scope.ods.md) backlogs.
 
-### app.scope.table.004 — Table type inference is a fixed sample with no override or formatting
-
-- Evidence: each column's kind (text, integer, decimal, or a date written year first) is inferred
-  from its first 128 rows and written under its name. The information sheet counts non-empty
-  values that contradict that sampled kind across all rows, so a late nonnumeric value is no longer
-  silently treated as an empty quantity. A quantity column is aligned on the right in
-  mono, sorted by value, summed in the foot and profiled in the information sheet; its cells keep
-  their original text. A value past the sample that does not read as a quantity sorts with the
-  empty cells but is counted as inconsistent. Times, booleans, nulls, and units are not recognized.
-  Complete year-first date columns are recognized before numeric punctuation, so ISO dates do not
-  become integers. They sort by year, month and day even when `-` and `/` separators are mixed;
-  timestamp text breaks ties on the same day, and invalid dates beyond the inference sample remain
-  last while the profile counts them as inconsistent. The reader cannot correct a kind or choose
-  how values are formatted.
-- Next: refine the sampled kind over every row, then add a per-column kind override and support
-  more declared date layouts and locale-aware formatting.
-- Done when: inferred kind and contradicting cells are counted, dates and times sort
-  chronologically, a kind can be overridden, formats are configurable, and mixed columns degrade
-  safely to text.
-
-### app.scope.table.008 — Fixed-width and whitespace-aligned records have no table view
-
-- Evidence: tables require comma, semicolon, tab, or pipe delimiters. Fixed-width exports, aligned
-  command output, and space-delimited scientific data therefore remain plain text even when a
-  stable column layout is visible, and naïve whitespace splitting would corrupt empty or padded
-  fields.
-- Next: add an explicit fixed-width mode with ruler-picked boundaries and a sampled whitespace
-  detector that never becomes the default without high confidence.
-- Done when: boundaries can be added, moved, removed, and named over a bounded preview; source
-  columns retain exact byte ranges; proportional fonts cannot disguise alignment; ragged and short
-  records publish diagnostics; and the virtual table features operate without rewriting input.
-- Related: app.scope.table.001, app.scope.table.002
-
 ### app.scope.table.001 — The table viewer is bounded to 32 MiB
 
 - Evidence: the table viewer detects comma, semicolon, tab or pipe separators, understands quoted
@@ -71,6 +38,19 @@ fixed-width records. Spreadsheet document viewers have separate
 - Done when: operations stay bounded through app.scope.table.001, source row numbers remain available,
   multi-column stable sort and composable filters can be cleared, and no operation rewrites the file.
 
+### app.scope.table.004 — Add declared types and precise sorting for table columns
+
+- Evidence: the first 128 rows infer text, integer, decimal or year-first date. The information
+  sheet reports contradictory cells and the displayed values keep their original spelling. Numeric
+  sort keys and sums go through `f64`. Distinct large integers can share a primary key and fall
+  back to spelling order, and sums can lose units. Same-day date values use
+  text for tie-breaking and there are no explicit time, boolean or null types.
+- Next: add a per-column type override, compare exact integers independently of floating point,
+  and define supported timestamp, decimal and locale input rules.
+- Done when: inferred and declared types report contradictions, large integers sort distinctly,
+  declared dates and times sort chronologically across valid spellings, and supported numeric
+  formats can be selected without changing source spelling.
+
 ### app.scope.table.005 — Add bounded cell-range copying and streamed table export
 
 - Evidence: clipboard commands act on whole rows or the sorted column. Column ranges, rectangles,
@@ -87,7 +67,8 @@ fixed-width records. Spreadsheet document viewers have separate
   columns over every row, counted once on the GUI thread the first time it asks: each column's
   kind, its empty cells and, for quantities, their range and mean. Distinct and error counts,
   distributions, top values, duplicate rows and lightweight groups are absent, and the profile
-  is not cancellable.
+  is not cancellable. [VisiData](https://github.com/saulpw/visidata#readme) demonstrates an
+  explorable frequency table over the selected data.
 - Next: build cancellable per-column sketches over the row stream, followed by exact calculations
   on demand for one column or filtered subset.
 - Done when: statistics state sampled versus exact scope, memory remains bounded for high
@@ -101,3 +82,40 @@ fixed-width records. Spreadsheet document viewers have separate
 - Next: define source and view coordinates before adding a name/address box and navigation history.
 - Done when: direct jumps identify their coordinate space, headers are searchable, current cell
   and source row remain visible, and back/forward survives sort and filter changes where possible.
+
+### app.scope.table.008 — Fixed-width and whitespace-aligned records have no table view
+
+- Evidence: tables require comma, semicolon, tab, or pipe delimiters. Fixed-width exports, aligned
+  command output, and space-delimited scientific data therefore remain plain text even when a
+  stable column layout is visible, and naïve whitespace splitting would corrupt empty or padded
+  fields.
+- Next: add an explicit fixed-width mode with ruler-picked boundaries and a sampled whitespace
+  detector that never becomes the default without high confidence.
+- Done when: boundaries can be added, moved, removed, and named over a bounded preview; source
+  columns retain exact byte ranges; proportional fonts cannot disguise alignment; ragged and short
+  records publish diagnostics; and the virtual table features operate without rewriting input.
+- Related: app.scope.table.001, app.scope.table.002
+
+### app.scope.table.009 — Navigate parse diagnostics and inspect the original record
+
+- Evidence: `parseDocument` stores ranges in a normalized cell buffer, removing quoting and
+  normalizing embedded CRLF. An unclosed quote can abort the table, and excess or short fields
+  have no navigable source diagnostics. Normalized cell copy cannot reconstruct the original row.
+- Next: retain record byte ranges in the streamed table index, and emit explicit diagnostics for
+  interrupted quoting, inconsistent field counts and unsupported encoding or field limits.
+- Done when: opening usable records can continue after a diagnosed record error where framing is
+  known, affected rows link to exact raw bytes and source line spans, and users can copy either the
+  parsed value or original record without ambiguity.
+- Related: app.scope.table.001, app.scope.table.002, app.scope.table.005
+
+### app.scope.table.010 — Compare tables by explicitly selected key columns
+
+- Evidence: `viewercomparison.swg` has no route for two delimited tables. The Table viewer cannot
+  align records by business key or locate additions, deletions and cell changes.
+  [csvkit](https://github.com/wireservice/csvkit/blob/master/docs/scripts/csvjoin.rst) supports
+  matching CSV records by named columns and retaining unmatched rows.
+- Next: build a read-only comparison projection over two selected tables and let the user choose
+  the key columns and exact or typed equality policy.
+- Done when: reordered records align by key, unmatched and duplicate keys remain visible, changed
+  fields link to both original cells, and large inputs can cancel or use bounded indexing.
+- Related: app.scope.table.001, app.scope.table.003, app.scope.table.007, app.scope.viewers.004

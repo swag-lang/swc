@@ -37,3 +37,16 @@ This file owns behavior shared across swc commands, including command effects an
   record stays program output, and failures and final command results remain identifiable
   when a child exits early or a JIT test panics.
 - Related: compiler.query.001, compiler.command.test.001, compiler.command.001.
+
+### compiler.command.003 — Explain resolved workspace dependencies
+
+- Evidence: `swc info` inventories project and cache locations. `--dry-run` prints planned stages
+  and paths but does not print resolved dependency edges or why a particular module or artifact
+  was selected. [Cargo can show selected dependencies and reverse paths](https://doc.rust-lang.org/cargo/commands/cargo-tree.html).
+- Next: expose the existing resolver result in a workspace dependency report. Include requested
+  roots, direct and transitive edges, source or artifact origin, target and configuration, and
+  the first unresolved setup phase. Offer a reverse query explaining why an item is selected.
+- Done when: a diamond workspace shows dependencies and their origins deterministically, the
+  reverse query identifies both importers, and the report distinguishes a complete graph from
+  one deliberately left partial because setup would execute project code.
+- Related: compiler.command.001, compiler.build.120.

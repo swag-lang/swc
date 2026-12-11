@@ -1,6 +1,7 @@
 # Swag Scope Comic Book Viewer Backlog
 
-CBZ reading and navigation.
+Read-only comic book navigation over image archive members. Archive format support belongs in
+[app.scope.archive.md](app.scope.archive.md).
 
 ### app.scope.comic.001 — CBZ has page turns but no complete comic reading modes
 
@@ -10,10 +11,8 @@ CBZ reading and navigation.
   `ComicInfo.xml` at the root of the book, read through the DTD-free package scanner, gives the
   information sheet its title, writer, series, number, volume, penciller, publisher and year, and a
   `Manga` value of `YesAndRightToLeft` starts the book in right-to-left order. There is still no
-  thumbnail index or multi-page reading layout. A dedicated reader such as
-  [OpenComic](https://github.com/ollm/OpenComic) offers right-to-left manga, double-page spreads,
-  continuous webtoon scroll, bookmarks and reading-position restore.
-  [File Viewer Plus 7](https://fileviewerplus.com/file_types) lists CBZ and CBR under Archive.
+  thumbnail index or multi-page reading layout. [OpenComic](https://github.com/ollm/OpenComic#features)
+  offers double-page spreads and continuous webtoon scroll.
 - Next: add a bounded page index with thumbnails and stable positions, then single/spread/continuous
   layouts, right-to-left spreads, cover alignment and per-page fit/zoom. Reuse the same index for
   CBR once Archive can read RAR members.
@@ -22,3 +21,26 @@ CBZ reading and navigation.
   named in place; page changes decode only the needed images. Once RAR member reading lands, apply
   the same checks to CBR.
 - Related: app.scope.image.005, app.scope.viewers.003, app.scope.archive.001
+
+### app.scope.comic.002 — Resume comic reading and keep page bookmarks
+
+- Evidence: the chosen page and reading-direction override live in `Viewers.Comic.Panel` for one
+  open book. [OpenComic](https://github.com/ollm/OpenComic#features) offers bookmarks and continue reading.
+- Next: identify pages by archive entry and bind opt-in progress and named bookmarks to the
+  shared viewer-state contract.
+- Done when: reopening an unchanged book restores its page and chosen direction, changed books
+  only restore a page when its identity still matches, and bookmarks can be listed, opened, removed
+  or forgotten with the book's progress.
+- Related: app.scope.comic.001, app.scope.viewers.003
+
+### app.scope.comic.003 — Navigate a panel-sized region without losing the page position
+
+- Evidence: comic pages embed the Image viewer, so readers can pan and zoom an entire page.
+  The comic command group has page turns and page jump only. [OpenComic](https://github.com/ollm/OpenComic#features)
+  offers Guided View and a floating magnifier.
+- Next: add a temporary region focus with a whole-page cue and deterministic stepping through
+  visible regions in the chosen reading direction.
+- Done when: keyboard and pointer can focus or advance through a wide and a tall page at a
+  readable scale, the overview shows the current region, and returning to page view restores the
+  previous fit and position.
+- Related: app.scope.comic.001, app.scope.image.005

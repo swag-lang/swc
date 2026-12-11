@@ -278,13 +278,26 @@ impl VulkanDevice
             return
         }
 
+        // Dynamic offsets follow the order of the bindings: uniform blocks are dynamic, in binding
+        // order, as far as the device allows, so a draw that changes only uniform data rebinds the
+        // set with other offsets instead of writing a new one.
+        pipeline.legacy.sort(func(a, b: VulkanLegacyBinding)->s32 => cast(s32, a.binding) - cast(s32, b.binding))
+        var dynamicCount = 0_u32
+        for ref binding in pipeline.legacy where binding.uniform and dynamicCount < .limits.maxDescriptorSetUniformBuffersDynamic
+        {
+            binding.dynamic = true
+            dynamicCount += 1
+        }
+
+        pipeline.dynamicCount = dynamicCount
+
         var bindings: Array!{VkDescriptorSetLayoutBinding}
         for binding in pipeline.legacy
         {
             with var item: VkDescriptorSetLayoutBinding
             {
                 .binding         = binding.binding
-                .descriptorType  = binding.uniform ? .VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : .VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+                .descriptorType  = binding.dynamic ? .VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC : binding.uniform ? .VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : .VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
                 .descriptorCount = 1
                 .stageFlags      = .VK_SHADER_STAGE_ALL_GRAPHICS
             }

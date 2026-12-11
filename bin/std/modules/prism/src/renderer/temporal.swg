@@ -1,0 +1,147 @@
+#global internal
+
+using Core, Core.Math
+
+// What the passes that reuse earlier frames need to know about the frame before the current one:
+// its view, its exposure, the transform of every instance it drew, and the sub-pixel jitter of
+// both frames' projections.
+//
+// The renderer owns one, and it holds the history of the one view the renderer draws; a renderer
+// that alternates between cameras makes every frame a cut, and the temporal passes start over.
+// [[TemporalState.begin]] records the view of the current frame before its passes are declared,
+// and [[TemporalState.finish]] keeps it, with the instance transforms of the world drawn, for the
+// next one. A frame is valid, that is it follows a frame of the same size, only after a finished
+// frame; the passes read their histories only then.
+//
+// Instance transforms are kept by slot, with the generation of the slot: an instance added in a
+// slot freed since the previous frame did not move from where the old one was.
+struct TemporalState
+{
+    frameIndex:             u64            // Frames begun so far, this one included.
+    width:                  u32
+    height:                 u32
+    jitter:                 Vector2        // Offset of this frame's projection, in clip units.
+    previousJitter:         Vector2
+    viewProjection:         Matrix4x4      // World to clip of this frame, without jitter.
+    previousViewProjection: Matrix4x4      // World to clip of the previous frame, without jitter.
+    exposure:               f32 = 1
+    previousExposure:       f32 = 1
+    valid:                  bool           // Whether the previous frame was finished and had this size.
+    finished:               bool           // Whether the last frame begun was finished.
+    previousTransforms:     Array!{Matrix4x4}     // Transform of each instance slot in the previous frame.
+    previousGenerations:    Array!{u32}           // Generation of each slot in the previous frame, zero for none.
+}
+
+impl TemporalState
+{
+    // Frames of the jitter sequence before it repeats.
+    const JitterPhases = 8_u32
+
+    // Returns element `index` of the Halton sequence of base `base`: the digits of `index` in that
+    // base mirrored around the radix point, from 0 to 1.
+    func halton(index: u32, base: u32)->f32
+    {
+        Swag.assert(base >= 2)
+        var result:   f32
+        var fraction = 1 / cast(f32, base)
+        var rest     = index
+        while rest
+        {
+            result   += cast(f32, rest % base) * fraction
+            rest     /= base
+            fraction /= cast(f32, base)
+        }
+
+        return result
+    }
+
+    // Returns the sub-pixel offset of frame `frame`, in clip units for an image of `width` by
+    // `height` pixels: the Halton points of bases 2 and 3 from index 1, centered on the pixel.
+    //
+    // The eight phases cover the pixel evenly, which is what an accumulation over a few frames
+    // converges with.
+    func jitterOf(frame: u64, width, height: u32)->Vector2
+    {
+        let index = cast(u32, frame % JitterPhases) + 1
+        let pixel = Vector2{halton(index, 2) - 0.5, halton(index, 3) - 0.5}
+        return {pixel.x * 2 / width, pixel.y * 2 / height}
+    }
+
+    // Returns `projection` with its image moved by `jitter` clip units: every clip position
+    // gains `jitter` times its W, so that the offset is the same at every depth.
+    func jittered(projection: Matrix4x4, jitter: Vector2)->Matrix4x4
+    {
+        var shift = Matrix4x4.createIdentity()
+        shift.m[3, 0] = jitter.x
+        shift.m[3, 1] = jitter.y
+        return projection.multiplied(shift)
+    }
+
+    // Starts a frame of `width` by `height` pixels seen through `viewProjection`, without jitter,
+    // and returns the transform its passes draw with: jittered when `jitter` is set.
+    mtd begin(viewProjection: Matrix4x4, width, height: u32, exposure: f32, jitter: bool)->Matrix4x4
+    {
+        .valid = .finished and .width == width and .height == height
+        if .valid
+        {
+            .previousViewProjection = .viewProjection
+            .previousJitter         = .jitter
+            .previousExposure       = .exposure
+        }
+        else
+        {
+            // Without a previous frame, it is this one: nothing moved.
+            .previousViewProjection = viewProjection
+            .previousJitter         = {}
+            .previousExposure       = exposure
+        }
+
+        .frameIndex     += 1
+        .finished       = false
+        .width          = width
+        .height         = height
+        .viewProjection = viewProjection
+        .exposure       = exposure
+        .jitter         = jitter ? jitterOf(.frameIndex, width, height) : Vector2{}
+        return jittered(viewProjection, .jitter)
+    }
+
+    // Returns the transform instance slot `slot` of `world` had in the previous frame: its
+    // current one when the slot held another instance then, or nothing.
+    mtd const previousTransform(world: *const RenderWorld, slot: u32)->Matrix4x4
+    {
+        if .valid and slot < .previousGenerations.count and .previousGenerations[slot] == world.generations[slot]
+        {
+            return .previousTransforms[slot]
+        }
+
+        return world.transforms[slot]
+    }
+
+    // Returns the transform from this frame's clip coordinates to the previous frame's, both
+    // without jitter, for a point that did not move.
+    mtd const reprojection()->Matrix4x4 => .viewProjection.inverted().multiplied(.previousViewProjection)
+
+    // Ends the frame begun last: keeps the transform and generation of every instance slot of
+    // `world`, so that the next frame knows where its instances were.
+    mtd finish(world: *const RenderWorld)
+    {
+        let slots = world.slotCount()
+        .previousTransforms.resize(slots)
+        .previousGenerations.resize(slots)
+        if slots
+        {
+            Memory.copy(unwrap .previousTransforms.buffer, unwrap world.transforms.buffer, slots * #sizeof(Matrix4x4))
+            Memory.copy(unwrap .previousGenerations.buffer, unwrap world.generations.buffer, slots * #sizeof(u32))
+        }
+
+        .finished = true
+    }
+
+    // Forgets the previous frame, as after a cut: the next frame starts every history over.
+    mtd reset()
+    {
+        .finished = false
+        .valid    = false
+    }
+}

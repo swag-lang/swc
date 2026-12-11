@@ -135,6 +135,7 @@ struct RenderSettings
         headlight:            f32                         // Irradiance of the headlight on a surface facing it; zero for none.
         shadows:              ShadowSettings              // Shadows of the scene's punctual lights.
         globalIllumination:   GlobalIlluminationSettings  // Diffuse indirect light from ray-traced probe volumes.
+        screenSpace:          ScreenSpaceSettings         // Ambient occlusion, reflections and diffuse light from the screen (std.prism.023).
         bloom:                BloomSettings               // Glow around light brighter than the display.
         autoExposure:         AutoExposure                // Exposure metered from the frame, instead of `exposure`.
         mode:                 RenderMode = .Raster        // Rasterized frames, or the path traced reference; set before uploading the scene.

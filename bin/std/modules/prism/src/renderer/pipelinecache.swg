@@ -9,6 +9,7 @@ enum ShadingPass: u64
     Opaque          // Shading of opaque and masked draws over the prepass depth, tested for equality.
     Transparent     // Shading of blended and transmissive draws, blended over the scene color.
     Shadow          // Depth of shadow casters into a view of the shadow atlas: no color, alpha-tested.
+    GBuffer         // Depth, normals, roughness and motion of opaque and masked draws, for the screen-space passes.
 }
 
 // Selects one permutation of the forward shaders and the pipeline state it is drawn with.
@@ -33,11 +34,11 @@ impl ShaderKey
     const TexCoordShift    = 34_u64      // Texture coordinate sets beyond the first, 2 bits.
     const DoubleSidedBit   = 1_u64 << 36 // Back faces are drawn and lit from their side.
     const MirroredBit      = 1_u64 << 37 // Front faces wind clockwise on screen.
-    const PassShift        = 38_u64      // ShadingPass, 2 bits.
-    const MultisampleBit   = 1_u64 << 40 // The scene color has several samples: masks use alpha to coverage.
-    const DeformedBit      = 1_u64 << 41 // The instance skins or morphs the primitive: kept in every pass.
-    const FlatNormalBit    = 1_u64 << 42 // The primitive has no normals: it is shaded with the normal of each triangle.
-    const ProbesBit        = 1_u64 << 45 // The shading reads the probe volume of global illumination.
+    const MultisampleBit   = 1_u64 << 38 // The scene color has several samples: masks use alpha to coverage.
+    const DeformedBit      = 1_u64 << 39 // The instance skins or morphs the primitive: kept in every pass.
+    const PassShift        = 40_u64      // ShadingPass, 3 bits.
+    const FlatNormalBit    = 1_u64 << 43 // The primitive has no normals: it is shaded with the normal of each triangle.
+    const ProbesBit        = 1_u64 << 44 // The shading reads the probe volume of global illumination.
 
     // Bits that come from the primitive's vertex streams.
     const PrimitiveMask = VertexColorBit | (3_u64 << TexCoordShift)
@@ -66,7 +67,8 @@ impl ShaderKey
     // Returns the key of the pipeline that draws `materialAndPrimitive` in `pass`.
     //
     // The depth prepass and the shadow pass keep only what decides coverage, so that every
-    // opaque material shares a few depth pipelines.
+    // opaque material shares a few depth pipelines. The G-buffer pass keeps the whole material,
+    // whose normal and roughness it stores.
     func forPass(materialAndPrimitive: u64, pass: ShadingPass, mirrored, multisample: bool)->ShaderKey
     {
         var bits = materialAndPrimitive
@@ -100,12 +102,13 @@ impl ShaderKey
 
     mtd const pass()->ShadingPass
     {
-        switch (.bits >> PassShift) & 3
+        switch (.bits >> PassShift) & 7
         {
-        case cast(u64, ShadingPass.Depth):  return .Depth
-        case cast(u64, ShadingPass.Opaque): return .Opaque
-        case cast(u64, ShadingPass.Shadow): return .Shadow
-        default:                            return .Transparent
+        case cast(u64, ShadingPass.Depth):   return .Depth
+        case cast(u64, ShadingPass.Opaque):  return .Opaque
+        case cast(u64, ShadingPass.Shadow):  return .Shadow
+        case cast(u64, ShadingPass.GBuffer): return .GBuffer
+        default:                             return .Transparent
         }
     }
 

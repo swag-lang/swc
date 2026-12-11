@@ -914,7 +914,7 @@ def measure_rig(args, manifest, job, frame):
     entry = args.corpus / scene_key(job["scene"]) / job["scene"]["entry"]
     command = [str(args.driver), str(entry), str(frame), str(args.width), str(args.height), str(args.frames),
                *camera_arguments(job["camera"]), *rig_arguments(job, manifest["gi"]["brackets"]),
-               *(args.prism_option or [])]
+               *(getattr(args, "prism_option", None) or [])]
     try:
         process = subprocess.run(command, capture_output=True, text=True, timeout=args.timeout)
     except subprocess.TimeoutExpired:
@@ -1227,7 +1227,7 @@ def main():
     gi_parser.add_argument("--output", type=Path, required=True, help="directory for images and reports")
     gi_parser.add_argument("--frames", type=int, default=5, help="steady frames measured after the first")
     gi_parser.add_argument("--prism-option", action="append",
-                           help="extra prismbench argument after the rig, such as -gi; repeatable")
+                           help="extra prismbench argument after the rig options, such as -gi true or -screen-space true; repeatable")
     compare_parser = commands.add_parser("compare", help="print the scenes that regressed between two results.json")
     compare_parser.add_argument("old", type=Path)
     compare_parser.add_argument("new", type=Path)

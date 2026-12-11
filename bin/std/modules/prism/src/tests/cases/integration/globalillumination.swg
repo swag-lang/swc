@@ -233,7 +233,8 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
 
 // A closed room lit only by its glowing ceiling: the probes trace it, so the floor receives the
 // light of the ceiling and of the walls, which tint the floor beside them. Without the glow, the
-// room stays black.
+// room stays black. With the screen-space lighting, the screen's light replaces the probes' within
+// its range rather than adding to it: the floor keeps about the same light.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -248,11 +249,14 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
     let target = expect gpu.createTarget({width: GiSize, height: GiSize})
     defer gpu.destroyTarget(target)
 
-    // Renders the room glowing with `glow` for `frames` frames, from 1.5 meters above its floor.
-    func renderRoom(gpu: IDevice, target: TargetHandle, glow: f32, frames: u32)->Pixel.Image fail
+    // Renders the room glowing with `glow` for `frames` frames, from 1.5 meters above its floor,
+    // with the screen-space lighting when `screen`.
+    func renderRoom(gpu: IDevice, target: TargetHandle, glow: f32, frames: u32, screen = false)->Pixel.Image fail
     {
         let scene    = cornellRoom(glow)
         var renderer = try giRenderer(gpu, [5, 6, 5], 0.5)
+        renderer.settings.screenSpace.enabled         = screen
+        renderer.settings.screenSpace.diffuse.enabled = screen
         try renderer.upload(scene)
         var world: RenderWorld
         world.extract(scene)
@@ -281,6 +285,11 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
     let left  = giLinear(lit, side, center, 0) - giLinear(lit, side, center, 1)
     let right = giLinear(lit, cast(s32, GiSize) - 1 - side, center, 0) - giLinear(lit, cast(s32, GiSize) - 1 - side, center, 1)
     Swag.require(left * right < 0, "the colored walls do not bleed onto the floor")
+
+    let screenDark = expect renderRoom(gpu, target, 0, 4, true)
+    Swag.require(giLinear(screenDark, center, center) < 0.005, "the room without light is not black with the screen-space lighting")
+    let screenLit = giLinear(expect renderRoom(gpu, target, 0.5, 8, true), center, center)
+    Swag.require(screenLit > floor * 0.6 and screenLit < floor * 1.4, "the screen-space lighting does not take over from the probes")
     Swag.require(device.stats().stateMismatches == 0)
 }
 

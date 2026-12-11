@@ -1,0 +1,146 @@
+// Turns the screen-space rays of the trace pass into light at every texel, with the ratio
+// estimator of stochastic screen-space reflections (Stachowiak 2015).
+//
+// Each texel reuses the rays of a few neighboring ray texels: a ray counts by this texel's BRDF
+// in the ray's direction (from this texel to the hit) over the density its own texel drew it with,
+// times the closeness in depth and normal of the two texels. A hit brings the light the previous
+// frame showed there, reprojected by the motion at the hit and read from a level of the lit scene
+// that follows the cone of the BRDF; rays that missed or left the screen bring nothing. The
+// output is the mean light of the hits, which estimates the light the BRDF lobe gathers (the
+// prefiltered radiance a split-sum shading multiplies), in RGB, and the share of the lobe the hits
+// cover in A: shading mixes the fallback toward this light by that share, so that screen-space
+// light replaces the fallback where it is valid and the fallback lights the rest. With
+// INDIRECT_DIFFUSE the lobe is the cosine of a Lambertian surface.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uint  view;          // Record of the view buffer.
+    uint  depth;         // Depth of the G-buffer.
+    uint  normals;       // Normals and roughness of the G-buffer.
+    uint  motion;        // Motion of the G-buffer.
+    uint  rays;          // Rays of the trace pass, sampled.
+    uint  lit;           // Lit scene of the previous frame, pre-exposed, with its mips.
+    uint  destination;   // Storage view of the result, at full resolution.
+    uint  scale;         // Full-resolution texels per ray texel along each axis: 1 or 2.
+    uvec2 raySize;       // Texels of the rays.
+    uint  samples;       // Rays reused per texel, at most 8.
+    float spread;        // Ray texels between the reused rays.
+} pc;
+
+const float MinAlpha = 0.005;
+
+// Offsets of the reused rays, in a disk, before the rotation of each texel.
+const vec2 Pattern[8] = vec2[8](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(-0.5, 0.87), vec2(-0.5, -0.87),
+                                vec2(0.0, 2.0), vec2(1.73, -1.0), vec2(-1.73, -1.0), vec2(2.0, 2.0));
+
+void main()
+{
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ScreenView view = SCREEN_VIEW(pc.view);
+    vec2 size = view.viewport.xy;
+    if (any(greaterThanEqual(p, ivec2(size))))
+        return;
+
+    float d = fetchTexel(pc.depth, p, 0).x;
+    if (d >= 1.0)
+    {
+        imageStore(IMAGE_RGBA16F(pc.destination), p, vec4(0.0));
+        return;
+    }
+
+    uint  frame    = uint(view.camera.w);
+    int   scale    = int(pc.scale);
+    ivec2 offset   = scale > 1 ? ivec2(frame & 1u, (frame >> 1) & 1u) : ivec2(0);
+    ivec2 last     = ivec2(size) - 1;
+    vec2  uv       = texelCenter(p, size);
+    vec3  position = worldPosition(view, uv, d);
+    vec3  v        = normalize(view.camera.xyz - position);
+    float depth    = linearDepth(view, d);
+    GBufferSample surface = readGBuffer(pc.normals, p);
+    vec3  n     = surface.normal;
+    float nv    = max(dot(n, v), 1e-4);
+    float alpha = max(surface.roughness * surface.roughness, MinAlpha);
+#ifdef INDIRECT_DIFFUSE
+    float coneTan = 0.5;
+#else
+    float coneTan = alpha;
+#endif
+
+    float angle  = interleavedGradientNoise(vec2(p), frame) * 2.0 * Pi;
+    mat2  rotate = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+    ivec2 center = ivec2((vec2(p - offset)) / float(scale) + 0.5);
+    ivec2 rayLast = ivec2(pc.raySize) - 1;
+
+    vec3  radiance  = vec3(0.0);
+    float hitWeight = 0.0;     // Weights of the hits, tamed.
+    float covered   = 0.0;     // Weights of the hits.
+    float total     = 0.0;     // Weights of every ray.
+    for (uint k = 0u; k < pc.samples; ++k)
+    {
+        ivec2 cell = clamp(center + ivec2(round(rotate * Pattern[k] * pc.spread)), ivec2(0), rayLast);
+        vec4  ray  = fetchTexel(pc.rays, cell, 0);
+        if (ray.w < 0.0)
+            continue;
+
+        // The texel that drew the ray, and how alike it is to this one.
+        ivec2 source        = min(cell * scale + offset, last);
+        float sourceD       = fetchTexel(pc.depth, source, 0).x;
+        GBufferSample other = readGBuffer(pc.normals, source);
+        float similarity    = exp(-abs(linearDepth(view, sourceD) - depth) / (0.05 * depth)) * pow(max(dot(other.normal, n), 0.0), 8.0);
+        if (similarity < 1e-3)
+            continue;
+
+        vec3 sourcePosition = worldPosition(view, texelCenter(source, size), sourceD);
+        bool hit            = ray.w > 0.5;
+        vec3 hitPosition    = hit ? worldPosition(view, ray.xy, ray.z) : vec3(0.0);
+        vec3 sourceL        = hit ? normalize(hitPosition - sourcePosition) : decodeOctahedral(ray.xy);
+        vec3 l              = hit ? normalize(hitPosition - position) : sourceL;
+        float nl            = dot(n, l);
+        if (nl <= 0.0)
+            continue;
+
+        // This texel's BRDF times the cosine, over the density of the ray where it was drawn.
+#ifdef INDIRECT_DIFFUSE
+        float density = max(dot(other.normal, sourceL), 1e-3) / Pi;
+        float value   = nl / Pi;
+#else
+        vec3  sourceV     = normalize(view.camera.xyz - sourcePosition);
+        float sourceAlpha = max(other.roughness * other.roughness, MinAlpha);
+        float sourceNv    = max(dot(other.normal, sourceV), 1e-4);
+        float sourceNh    = max(dot(other.normal, normalize(sourceV + sourceL)), 0.0);
+        float density     = max(visibleNormalDensity(sourceNv, sourceNh, sourceAlpha), 1e-4);
+        float nh          = max(dot(n, normalize(v + l)), 0.0);
+        float value       = ggxDistribution(nh, alpha) * smithVisibility(nl, nv, alpha) * nl;
+#endif
+        float weight = similarity * value / density;
+        total += weight;
+        if (!hit)
+            continue;
+
+        // Light the previous frame showed at the hit, at the level of the cone's footprint.
+        ivec2 hitTexel = clamp(ivec2(ray.xy * size), ivec2(0), last);
+        vec2  previous = ray.xy - fetchTexel(pc.motion, hitTexel, 0).xy;
+        float fade     = borderFade(previous, 0.05) * borderFade(ray.xy, 0.05);
+        if (fade <= 0.0)
+            continue;
+
+        float footprint = length((ray.xy - uv) * size) * coneTan;
+        float lod       = log2(max(footprint, 1.0));
+        vec3  light     = sampleTexture(pc.lit, view.samplers.y, previous, lod).rgb / max(view.exposure.y, 1e-8);
+
+        // Bright samples weigh less in the mean (Karis), so one firefly does not dominate it.
+        float luminance = dot(light, vec3(0.2126, 0.7152, 0.0722)) * view.exposure.x;
+        float tame      = 1.0 / (1.0 + luminance);
+        radiance  += light * weight * fade * tame;
+        hitWeight += weight * fade * tame;
+        covered   += weight * fade;
+    }
+
+    vec4 result = vec4(0.0);
+    if (total > 0.0 && hitWeight > 0.0)
+        result = vec4(radiance / hitWeight, clamp(covered / total, 0.0, 1.0));
+
+    imageStore(IMAGE_RGBA16F(pc.destination), p, result);
+}

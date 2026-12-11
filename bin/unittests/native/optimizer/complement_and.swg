@@ -18,8 +18,27 @@ func choose(e, f, g: u64)->u64 => (e & f) ^ ((~e & M32) & g)
 #[Swag.Optimize(true), Swag.NoInline]
 func keepSource(a, b: u64)->u64 => (~a & b) ^ a
 
+#[Swag.Optimize(true), Swag.NoInline]
+func selectAfterClearingBits(a, b, mask, value: u64, output: *u64)->u64
+{
+    let chooseLower = a < b
+    deref output = value & ~mask
+    return chooseLower ? a : b
+}
+
 #test
 {
+    // The complement and the AND may become ANDN, which clears the carry flag
+    // from the comparison before the selection reads it.
+    var cleared: u64
+    let selected = selectAfterClearingBits(1, 2, 0x55, 0x11, ref cleared)
+    Swag.require(selected == 1)
+    Swag.require(cleared == 0)
+
+    let reversed = selectAfterClearingBits(2, 1, 0x55, 0x88, ref cleared)
+    Swag.require(reversed == 1)
+    Swag.require(cleared == 0x88)
+
     for value in [0_u64, 1, 0x8000000000000000, 0xFFFFFFFFFFFFFFFF, 0x0123456789ABCDEF]
     {
         for mask in [0_u64, 0xFF, 0xF0F0F0F0F0F0F0F0, 0xFFFFFFFFFFFFFFFF]

@@ -432,6 +432,7 @@ bool MicroPassHelpers::instructionCpuFlagsDependOnOperands(const MicroInstr& ins
         case MicroInstrOpcode::OpBinaryRegReg:
         case MicroInstrOpcode::OpBinaryRegMem:
         case MicroInstrOpcode::OpBinaryMemReg:
+        case MicroInstrOpcode::OpBinaryRegRegReg:
         case MicroInstrOpcode::OpBinaryRegAmcMem:
         case MicroInstrOpcode::OpBinaryAmcMemReg:
         case MicroInstrOpcode::OpUnaryAmcMem:
@@ -472,6 +473,9 @@ bool MicroPassHelpers::instructionActuallyDefinesCpuFlags(const MicroInstr& inst
         case MicroInstrOpcode::OpBinaryRegMem:
         case MicroInstrOpcode::OpBinaryMemReg:
             return microOpWritesCpuFlags(ops[3].microOp);
+        case MicroInstrOpcode::OpBinaryRegRegReg:
+            // Of the three-register forms, only BMI1 ANDN changes EFLAGS.
+            return ops[4].microOp == MicroOp::AndNot;
         case MicroInstrOpcode::OpBinaryRegAmcMem:
         case MicroInstrOpcode::OpBinaryAmcMemReg:
         case MicroInstrOpcode::OpUnaryAmcMem:

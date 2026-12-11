@@ -25,9 +25,9 @@ namespace
 
     // Preserve control, memory, and stack effects. Integer flag writes may be
     // discarded only after both register and flag liveness have been checked.
-    bool hasObservableSideEffect(const MicroInstr& inst)
+    bool hasObservableSideEffect(const MicroInstr& inst, const MicroOperandStorage& operands)
     {
-        return MicroInstrInfo::hasObservableSideEffect(inst) ||
+        return MicroInstrInfo::hasObservableSideEffect(inst, operands) ||
                inst.op == MicroInstrOpcode::Push ||
                inst.op == MicroInstrOpcode::Pop;
     }
@@ -42,6 +42,8 @@ namespace
             return true;
         if (inst.op == MicroInstrOpcode::OpUnaryReg)
             return ops[2].microOp == MicroOp::Negate || ops[2].microOp == MicroOp::BitwiseNot || ops[2].microOp == MicroOp::ByteSwap;
+        if (inst.op == MicroInstrOpcode::OpBinaryRegRegReg)
+            return ops[4].microOp == MicroOp::AndNot;
         const bool immediate = inst.op == MicroInstrOpcode::OpBinaryRegImm;
         if (!immediate && inst.op != MicroInstrOpcode::OpBinaryRegReg)
             return false;
@@ -118,7 +120,7 @@ Result MicroPostRaDeadCodeElimPass::run(MicroPassContext& context)
             continue;
         if (!allDefsAreDead(liveness, i))
             continue;
-        if (hasObservableSideEffect(*inst) &&
+        if (hasObservableSideEffect(*inst, *context.operands) &&
             (!isDiscardableIntegerArithmetic(*inst, inst->ops(*context.operands)) ||
              !MicroPassHelpers::areCpuFlagsDeadAfter(storage, *context.operands, instructionRefs[i], context.builder)))
             continue;

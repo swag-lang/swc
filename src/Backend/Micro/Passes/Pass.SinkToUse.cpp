@@ -65,10 +65,10 @@ namespace
     // A definition this pass may move: writes exactly one virtual register,
     // reads and writes no CPU flags, has no side effect beyond that write,
     // and stays inside one block by construction of the checks around it.
-    bool isSinkableDefinition(const MicroInstr& inst, const MicroInstrUseDef& useDef)
+    bool isSinkableDefinition(const MicroInstr& inst, const MicroInstrUseDef& useDef, const MicroOperandStorage& operands)
     {
         const MicroInstrDef& info = MicroInstr::info(inst.op);
-        if (info.flags.has(MicroInstrFlagsE::DefinesCpuFlags) ||
+        if (MicroPassHelpers::instructionMayDefineCpuFlags(inst, operands) ||
             info.flags.has(MicroInstrFlagsE::UsesCpuFlags) ||
             info.flags.has(MicroInstrFlagsE::WritesMemory) ||
             info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
@@ -405,7 +405,7 @@ namespace
                 }
                 const MicroInstr*       member    = storage.ptr(instructionRefs[index]);
                 const MicroInstrUseDef& memberDef = scratch.useDefs[index];
-                if (!member || !isSinkableDefinition(*member, memberDef))
+                if (!member || !isSinkableDefinition(*member, memberDef, operands))
                     break;
                 const uint32_t denseIndex = scratch.virtualRegs.find(memberDef.defs[0]);
                 if (denseIndex == MicroDenseRegIndex::K_INVALID_INDEX)
@@ -426,7 +426,7 @@ namespace
                 continue;
 
             const MicroInstrUseDef* useDef = &scratch.useDefs[i];
-            if (!isSinkableDefinition(*inst, *useDef))
+            if (!isSinkableDefinition(*inst, *useDef, operands))
                 continue;
 
             const MicroReg value           = useDef->defs[0];

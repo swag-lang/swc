@@ -699,45 +699,7 @@ func load(fileName: string)->Xlsx.Workbook fail
     reader.parts  = ref parts
     var result = try reader.read(source)
     result.styles = #move styles.cells
-    let settings = try parts.text("settings.xml", required: false, limit: 2 * 1024 * 1024)
-    var scan     = Package.Scanner.create(settings)
-    var token: Package.Token
-    var item:  String
-    var value: String
-    while scan.next(ref token)
-    {
-        if token.kind == .Start and token.isElement("config-item")
-        {
-            item = token.attribute("name") orelse ""
-            value.clear()
-        }
-        else if token.kind == .Text and not item.isEmpty()
-        {
-            value += token.text
-        }
-
-        if (token.kind == .End or token.empty) and token.isElement("config-item")
-        {
-            if item == "ActiveTable"
-            {
-                for sheet, index in result.sheets where sheet.name == value
-                {
-                    result.activeSheet = index
-                }
-            }
-
-            if item == "ShowGrid"
-            {
-                for ref sheet in result.sheets
-                {
-                    sheet.showGridLines = value != "false"
-                }
-            }
-
-            item.clear()
-        }
-    }
-
+    readViewSettings(ref result, try parts.text("settings.xml", required: false, limit: 2 * 1024 * 1024))
     result.properties = Package.DocumentProperties.read(fileName, ref archive)
     return result
 }

@@ -5,6 +5,8 @@ using Core, Pixel, Serialization
 
 // Most images of one container that get a preview.
 private const PreviewLimit = 8_u64
+private const IconDirectoryHeaderSize = 6_u64
+private const IconDirectoryEntrySize  = 16_u64
 
 // One image understood inside a binary container, with the short label shown under it.
 struct Preview
@@ -25,7 +27,7 @@ private func writePreviewU32(bytes: *Array!{u8}, offset: u64, value: u32)
 // Returns whether the file begins with the directory of a Windows icon or cursor.
 func isIconContainer(image: *BinaryImage)->bool
 {
-    if not image.has(0, 6) or image.u16At(0) != 0 or not image.u16At(4)
+    if not image.has(0, IconDirectoryHeaderSize) or image.u16At(0) != 0 or not image.u16At(4)
     {
         return false
     }
@@ -34,65 +36,70 @@ func isIconContainer(image: *BinaryImage)->bool
     return kind == 1 or kind == 2
 }
 
-// Adds the directory of an icon or cursor file, and a preview of every image it holds.
+// Reports the directory and the stored payloads of an icon or cursor file.
 //
-// Each directory entry is rebuilt as a one-image ICO so the existing decoder can expose every size,
-// rather than selecting only the largest image from the original container.
+// A preview decodes a one-image file with a rebuilt directory. Its size is a derived value.
 func reportIconContainer(image: *BinaryImage, report: *Report, previews: *Array!{Preview})
 {
     image.bigEndian = false
-    let count      = cast(u64, image.u16At(4))
-    let kind       = image.u16At(2)
-    let texts      = texts()
-    let formatName = kind == 1 ? texts.fmt_Icon : texts.fmt_Cursor
+    let count             = cast(u64, image.u16At(4))
+    let kind              = image.u16At(2)
+    let texts             = texts()
+    let formatName        = kind == 1 ? texts.fmt_Icon : texts.fmt_Cursor
+    let directorySize     = IconDirectoryHeaderSize + count * IconDirectoryEntrySize
+    let completeDirectory = image.has(0, directorySize)
     report.formatName = formatName
     report.summary    = Format.toString("% · % %", formatName, count, count == 1 ? texts.word_Image : texts.word_Images)
-    report.beginGroup("ICONDIR", "", "", offset: 0, length: 6 + count * 16, open: true)
+    report.beginGroup("ICONDIR", "", "", offset: 0, length: completeDirectory ? directorySize : IconDirectoryHeaderSize, open: true)
+    defer report.endGroup()
     report.numField(0, 2, "Reserved", 0)
     report.numField(2, 2, "Type", cast(u64, kind), kind == 1 ? "Icon" : "Cursor")
     report.numField(4, 2, "ImageCount", count)
 
+    if not completeDirectory
+    {
+        image.truncated = true
+        return
+    }
+
+    const PreviewPayloadAt = IconDirectoryHeaderSize + IconDirectoryEntrySize
     let shown = Math.min(count, PreviewLimit)
     for index in shown
     {
-        let at = 6 + index * 16
-        if not image.has(at, 16)
-        {
-            break
-        }
+        let at         = IconDirectoryHeaderSize + index * IconDirectoryEntrySize
+        let width      = image.u8At(at) ? cast(u32, image.u8At(at)) : 256
+        let height     = image.u8At(at + 1) ? cast(u32, image.u8At(at + 1)) : 256
+        let bits       = image.u16At(at + 6)
+        let size       = cast(u64, image.u32At(at + 8))
+        let offset     = cast(u64, image.u32At(at + 12))
+        let label      = Format.toString("%×% · %b", width, height, bits)
+        let hasPayload = size and offset >= directorySize and image.has(offset, size)
 
-        let width  = image.u8At(at) ? cast(u32, image.u8At(at)) : 256
-        let height = image.u8At(at + 1) ? cast(u32, image.u8At(at + 1)) : 256
-        let bits   = image.u16At(at + 6)
-        let size   = cast(u64, image.u32At(at + 8))
-        let offset = cast(u64, image.u32At(at + 12))
-        let label  = Format.toString("%×% · %b", width, height, bits)
-
-        report.beginGroup(Format.toString(texts.rep_ImageNumber, index + 1), label, "", offset: offset, length: size)
+        report.beginGroup(Format.toString(texts.rep_ImageNumber, index + 1), label, "", offset: hasPayload ? offset : Swag.U64.Max, length: hasPayload ? size : 0)
+        defer report.endGroup()
         report.sizeField(at + 8, 4, "StoredSize", size)
         report.hexField(at + 12, 4, "Offset", offset)
-        report.endGroup()
 
-        if not size or not image.has(offset, size)
+        if not hasPayload
         {
             continue
         }
 
         var one: Array!{u8}
-        one.resize(22 + size)
+        one.resize(PreviewPayloadAt + size)
         one[2] = cast(u8, kind)
         one[4] = 1
-        Memory.copy(one.storage() + 6, image.bytes.buffer + at, 16)
-        writePreviewU32(ref one, 18, 22)
-        Memory.copy(one.storage() + 22, image.bytes.buffer + offset, size)
-        let decoded = catch Image.decode(kind == 1 ? "entry.ico" : "entry.cur", one.toSlice()) { continue }
+        Memory.copy(one.storage() + IconDirectoryHeaderSize, image.bytes.buffer + at, IconDirectoryEntrySize)
+        writePreviewU32(ref one, IconDirectoryHeaderSize + 12, cast(u32, PreviewPayloadAt))
+        Memory.copy(one.storage() + PreviewPayloadAt, image.bytes.buffer + offset, size)
+        let decoded    = catch Image.decode(kind == 1 ? "entry.ico" : "entry.cur", one.toSlice()) { continue }
+        let headerSize = StrConv.toDisplaySize(PreviewPayloadAt)
+        report.derived(texts.ui_Preview, hexAndDecimalText(one.count, 8), Format.toString("ICONDIR + ICONDIRENTRY · %", headerSize))
         var preview: Preview
         preview.image = #move decoded
         preview.label = #move label
         previews.add(#move preview)
     }
-
-    report.endGroup()
 }
 
 // Returns the identifier `text` spells, or the null identifier when it spells none.

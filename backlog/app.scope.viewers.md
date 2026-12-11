@@ -356,7 +356,8 @@ and open one ordinary file through the real decoder before enabling it in the ap
   budget into the information sheet and nested navigation. Preview extraction checks the listed
   revision before using source ranges. Binary bounds RIFF and RIFX records by the declared
   parent range. Its SCC records lead to the stored bytes, including when the preview decompresses
-  those bytes.
+  those bytes. ICO and CUR entries expose source payload ranges after validating the directory.
+  The reconstructed preview's size is a derived value without a source range.
 - Next: qualify reconstructed Binary report assets and the remaining container families. Extend
   incremental TAR.GZ reads above the cache cap.
 - Done when: sibling previews and history stay within the declared shared scratch and work

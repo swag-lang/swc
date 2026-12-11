@@ -495,3 +495,20 @@ ships; history lives in Git, not here.
   comma-separated alternatives apply independently, and existing simple-selector styling
   passes its raster checks.
 - Related: std.pixel.image.078
+
+### std.pixel.image.080 — Use document-embedded font faces in SVG
+
+- Evidence: OpenTelemetry’s published context propagation diagram embeds Nunito through
+  `@font-face` and a WOFF2 data URL. Chromium chooses that face. Replacing its container
+  with the equivalent TrueType program leaves Chromium’s pixels identical. Scope paints
+  identical fallback text for both embedded formats. Providing the same Nunito program as
+  a local font alias changes the rendered glyphs, isolating the missing document face
+  selection from the WOFF2 decoder and the system font fallback.
+  [Original OpenTelemetry diagram](https://raw.githubusercontent.com/open-telemetry/opentelemetry.io/17a61dcfe06c68c5028f45d2ecbd90dc9cc46e6d/content/en/docs/concepts/context-propagation/context-propagation-example.svg)
+- Next: register bounded `@font-face` data URLs in the SVG document and select a matching
+  local face before generic fallback. Reuse the font decoder for supported containers and
+  keep resource resolution local. Include WOFF2 when its decoder is available.
+- Done when: the TrueType witness selects its embedded face without a caller alias, the
+  untouched original selects the same face with WOFF2 support, and unavailable data keeps
+  the configured fallback usable.
+- Related: std.pixel.image.077, std.truetype.002

@@ -559,7 +559,7 @@ namespace
         {
             const auto&    node = codeGen.node(codeGen.curNodeRef()).cast<AstBinaryExpr>();
             const MicroReg lhs  = CodeGenVectorHelpers::loadVectorOperand(codeGen, *encodeCtx.leftPayload);
-            nodePayload.reg = CodeGenVectorHelpers::emitUnsignedWordDivision(codeGen, lhs, node.nodeRightRef, vectorBits, tokId == TokenId::SymPercent);
+            nodePayload.reg = CodeGenVectorHelpers::emitWordDivision(codeGen, lhs, node.nodeRightRef, laneType, vectorBits, tokId == TokenId::SymPercent);
             return Result::Continue;
         }
 

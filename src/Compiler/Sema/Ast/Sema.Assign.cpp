@@ -209,7 +209,8 @@ namespace
         if (binOp == TokenId::SymSlash || binOp == TokenId::SymPercent)
         {
             const TypeInfo& targetType = SemaHelpers::aliasEnumType(sema, targetLeftView);
-            if (targetType.isSimd() && targetType.payloadSimdLaneTypeRef() == sema.typeMgr().typeU16())
+            const TypeRef   laneRef    = targetType.isSimd() ? targetType.payloadSimdLaneTypeRef() : TypeRef::invalid();
+            if (laneRef == sema.typeMgr().typeU16() || laneRef == sema.typeMgr().typeS16())
             {
                 // A multi-assignment keeps the original scalar for its other targets.
                 CastRequest request(CastKind::Implicit);

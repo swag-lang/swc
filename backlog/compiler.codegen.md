@@ -191,8 +191,12 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   lowering uses shifts or unsigned multiply-high and corrective arithmetic. Tests sweep every
   dividend for ten divisors on 128- and 256-bit vectors. Both execution modes also pass the
   language reference and SIMD suites with Release and DevMode compilers.
-- Next: define the signed, wider-lane and variable-divisor contracts. Compare their candidate
-  sequences or fallbacks with scalar code before selecting a lowering.
+- Evidence: constant scalar divisors also work for signed 16-bit SIMD lanes. Quotients truncate
+  toward zero, nonzero remainders keep the dividend sign, and `Min / -1` wraps to `Min`.
+  The packed quotient for sixteen lanes divided by −7 uses 11 Micro instructions including
+  argument and result transfers. The scalar control uses 73, including sixteen divisions.
+- Next: lower runtime scalar word divisors and compare against scalar code. Define wider-lane
+  and per-lane divisor behavior with measured candidate sequences or explicit fallbacks.
 - Done when: signed/unsigned lanes, zero divisors, `Min / -1`, constant and variable divisors,
   constant folding, and runtime execution have one documented contract and the cost model declines
   transformations that would lose to scalar code.
@@ -299,6 +303,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   12-picture sample with four workers, `applySaoBlock` executes 1.78 million fewer instructions
   over two passes. The one-worker whole-picture SAO kernels execute the same instructions.
   The decoded planes match for both worker counts on 12- and 90-picture streams.
+- Evidence: motion storage snapshots the block's motion before filling its grid cells, and
+  picture setup resets the motion grid with typed initialization. On the 12-picture single-worker
+  control over two passes, `storeMotion` executes 5.44 million fewer instructions and
+  `startPicture` 6.27 million fewer. The whole process saves 11.71 million instructions.
+  The 12- and 90-picture plane digests match with one and four workers.
 - Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
   blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
   directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse

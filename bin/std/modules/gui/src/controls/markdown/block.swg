@@ -34,6 +34,7 @@ internal struct Block
     kind:         BlockKind
     text:         String
     sourceOffset: u64
+    fenceInfo:    String
 }
 
 private func visualHeadingKind(level: u32)->BlockKind
@@ -329,7 +330,10 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
                 index += 1
             }
 
-            appendBlock(ref result, .Code, #move code)
+            if not code.isEmpty()
+            {
+                result.add(Block{kind: .Code, text: #move code, fenceInfo: fence.info})
+            }
             continue
         }
 

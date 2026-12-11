@@ -23,19 +23,23 @@ The engine lives beside its widget inside `gui`. Application-level zoom and prin
 - Done when: fixtures cover lists in quotes, fences and multiple paragraphs in list items, two
   levels of quotes, lazy continuation and a container crossing a chunk boundary.
 
-### std.gui.markdown.003 — Color fenced code through the shared lexer
+### std.gui.markdown.003 — Complete fenced-code highlighting and wrap cues
 
-- Evidence: `parseFence` retains the info string and the view labels code blocks. The view creates
-  an `InlineView` for them without calling the existing RichEdit lexers. At the same 640 px
-  reading width, Scope labels the JavaScript, CSS and HTML fences but draws their code in one
-  color. Markdown-it-py with Pygments distinguishes JavaScript keywords and strings, CSS
-  properties and values, and HTML tag and attribute syntax.
+- Evidence: Scope sends the first fence info word to its existing Code lexer for `js`,
+  `javascript`, `css`, and `html`. At the same 640 px reading width, the original markdown-it
+  README now distinguishes JavaScript keywords and strings. In the original MDN Grid guide,
+  HTML tag and attribute syntax share a color, and quoted values and CSS declaration names
+  each have another. Bare CSS values such as `grid` and selectors such as `.wrapper` use the
+  default color. Pygments colors those tokens and distinguishes tags from attribute names.
+  Fences beyond the 64 KiB displayed-text budget stay plain.
   [markdown-it README](https://github.com/markdown-it/markdown-it/blob/63ec56af172ee98653a40c8418d1af4446cb0d3e/README.md#usage).
   [MDN CSS Grid guide](https://github.com/mdn/content/blob/be35405059b9fb289689a9c168e0833fb76faa29/files/en-us/web/css/guides/grid_layout/basic_concepts/index.md#grid-container).
-- Next: map the first info-string word to a registered lexer and carry its spans through code
-  layout. Give soft wraps a visible treatment distinct from authored newlines.
-- Done when: supported fences color with the active theme, unknown languages stay readable,
-  wrapping preserves source selection, and a long fence remains responsive while loading.
+- Next: broaden the supported aliases and lexer coverage, refine CSS and HTML token roles,
+  and schedule highlighting of long fences within the stream budget. Give soft wraps a
+  visual cue distinct from authored newlines.
+- Done when: registered fences color in the active theme, unknown languages stay readable,
+  wrapping preserves source selection and copying, and long fences color without delaying
+  scrolling or loading.
 
 ### std.gui.markdown.004 — Resolve streamed reference definitions document-wide
 

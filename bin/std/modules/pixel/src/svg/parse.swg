@@ -6978,9 +6978,9 @@ impl Drawing
             {
                 painter.fillPath(paths, deref .gradientBrushAt(shape.fillGradient))
             }
-            else if not painter.recordScanFill(paths, shape.fillColor, shape.evenOdd ? .EvenOdd : .NonZero)
+            else
             {
-                painter.fillPath(paths, shape.fillColor)
+                painter.fillPath(paths, shape.fillColor, shape.evenOdd ? .EvenOdd : .NonZero)
             }
         }
 

@@ -303,10 +303,7 @@ impl Decoder
         Memory.set(.cbfLuma.storage(), 0, blocks)
         Memory.set(.edgeFlags.storage(), 0, blocks)
         Memory.set(.qpY.storage(), 0, blocks)
-        for index in blocks
-        {
-            .motion[index] = {}
-        }
+        Swag.init(.motion.storage(), blocks)
 
         if sps.saoEnabled
         {

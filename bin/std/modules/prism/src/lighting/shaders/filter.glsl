@@ -1,13 +1,11 @@
 // Shared code of the environment filter passes, after the Khronos glTF Sample Viewer
-// (source/shaders/ibl_filtering.frag).
+// (source/shaders/ibl_filtering.frag). Inserted after the BRDF terms of brdf.glsl.
 
 layout(std140) uniform Filter
 {
     ivec4 filterConfig;     // Cube face drawn, sample count, face size of the source, unused.
     vec4  filterParams;     // Roughness, level bias, size of the level drawn, largest value written.
 };
-
-const float Pi = 3.14159265358979;
 
 // Returns the direction through point `uv` of cube face `face`, with `uv` from -1 to 1 along the
 // face's `s` and `t` coordinates. The table is the face selection of the OpenGL, Vulkan and
@@ -61,15 +59,6 @@ mat3 tangentFrame(vec3 normal)
     return mat3(tangent, cross(normal, tangent), normal);
 }
 
-// GGX normal distribution of a half vector at cosine `nh` from the normal, for `alpha`, the
-// square of the perceptual roughness.
-float ggxDistribution(float nh, float alpha)
-{
-    float a = nh * alpha;
-    float k = alpha / (1.0 - nh * nh + a * a);
-    return k * k / Pi;
-}
-
 // Returns GGX half vector `index` of `count` around `normal`, and in `w` the density of the
 // reflected direction it gives when the view is the normal.
 vec4 ggxSample(int index, int count, vec3 normal, float roughness)
@@ -80,5 +69,5 @@ vec4 ggxSample(int index, int count, vec3 normal, float roughness)
     float sinTheta = sqrt(1.0 - cosTheta * cosTheta);
     float phi      = 2.0 * Pi * xi.x;
     vec3  local    = vec3(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta);
-    return vec4(normalize(tangentFrame(normal) * local), ggxDistribution(cosTheta, alpha) / 4.0);
+    return vec4(normalize(tangentFrame(normal) * local), distributionGgx(cosTheta, alpha) / 4.0);
 }

@@ -51,14 +51,29 @@ func spells(source: string, start, end: u64, name: string)->bool
     return true
 }
 
-// Returns the first graphics API identifier that `source` names, or an empty string.
+// Returns the first graphics API identifier that `source` names outside comments, or an empty
+// string. Prose may name an API, as the contract documents how each backend maps it.
 func graphicsApiNamed(source: string)->string
 {
     var start = 0_u64
-    for i in 0 to source.count
+    var i     = 0_u64
+    while i <= source.count
     {
+        if i + 1 < source.count and source[i] == '/' and source[i + 1] == '/'
+        {
+            while i < source.count and source[i] != '\n'
+            {
+                i += 1
+            }
+
+            start = i + 1
+            i += 1
+            continue
+        }
+
         if i < source.count and (Latin1.isLetterOrDigit(source[i]) or source[i] == '_')
         {
+            i += 1
             continue
         }
 
@@ -71,6 +86,7 @@ func graphicsApiNamed(source: string)->string
         }
 
         start = i + 1
+        i += 1
     }
 
     return ""
@@ -83,6 +99,8 @@ func graphicsApiNamed(source: string)->string
     Swag.require(graphicsApiNamed("using Core, Ogl\nfunc f() {}") == "Ogl")
     Swag.require(graphicsApiNamed("let x = Vulkan.createInstance()") == "Vulkan")
     Swag.require(graphicsApiNamed("let device: OglDevice") == "")
+    Swag.require(graphicsApiNamed("// Vulkan holds it in a descriptor set.\nlet x = 1") == "")
+    Swag.require(graphicsApiNamed("let x = 1 // Ogl\nusing Vulkan") == "Vulkan")
     Swag.require(graphicsApiNamed("") == "")
     Swag.require(mayNameGraphicsApi("device/ogl/device.swg"))
     Swag.require(mayNameGraphicsApi("tests/cases/integration/ogldevice.swg"))

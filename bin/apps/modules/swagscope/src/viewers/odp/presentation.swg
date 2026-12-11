@@ -561,7 +561,7 @@ private impl Reader
                     inlineData.add(String{})
                     if paths.count > 8
                     {
-                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                        fail Errors.OverflowError{texts().err_TooLarge}
                     }
                 }
 
@@ -606,7 +606,7 @@ private impl Reader
                     binaryData.append(byte)
                     if binaryData.count > 4 * 1024 * 1024
                     {
-                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                        fail Errors.OverflowError{texts().err_TooLarge}
                     }
                 }
             }
@@ -628,7 +628,7 @@ private impl Reader
 
             if description.count > 1024
             {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                fail Errors.OverflowError{texts().err_TooLarge}
             }
         }
 
@@ -715,7 +715,7 @@ private impl Reader
         .textBytes += result.html.count
         if .textBytes > 32 * 1024 * 1024
         {
-            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            fail Errors.OverflowError{texts().err_TooLarge}
         }
 
         return result
@@ -921,7 +921,7 @@ private impl Reader
                         .textBytes       += result.notesHtml.count
                         if .textBytes > 32 * 1024 * 1024
                         {
-                            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                            fail Errors.OverflowError{texts().err_TooLarge}
                         }
 
                         notesAt = Swag.U64.Max
@@ -954,7 +954,7 @@ private impl Reader
                         result.omittedImages += shape.omittedImages
                         if result.shapes.count > 2048
                         {
-                            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                            fail Errors.OverflowError{texts().err_TooLarge}
                         }
                     }
 
@@ -1126,7 +1126,7 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
 
                 if page.shapes.count > 2048 or page.title.count > 4096
                 {
-                    fail Errors.UnsupportedFormatError{tooLarge}
+                    fail Errors.OverflowError{tooLarge}
                 }
 
                 result.omittedImages += page.omittedImages
@@ -1138,7 +1138,7 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
 
                 if result.slides.count > 200
                 {
-                    fail Errors.UnsupportedFormatError{tooLarge}
+                    fail Errors.OverflowError{tooLarge}
                 }
 
                 pageAt    = Swag.U64.Max
@@ -1213,7 +1213,7 @@ func loadFlatGraphics(fileName, invalid, tooLarge: string, textPreview = false)-
         let info = try File.info(fileName)
         if info.size > FlatLimit
         {
-            fail Errors.UnsupportedFormatError{tooLarge}
+            fail Errors.OverflowError{tooLarge}
         }
 
         content = try File.readAllText(fileName)
@@ -1394,7 +1394,7 @@ func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fa
 
                 if page.shapes.count > 2048 or page.title.count > 4096
                 {
-                    fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                    fail Errors.OverflowError{texts().err_TooLarge}
                 }
 
                 result.omittedImages += page.omittedImages
@@ -1406,7 +1406,7 @@ func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fa
 
                 if result.slides.count > 200
                 {
-                    fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                    fail Errors.OverflowError{texts().err_TooLarge}
                 }
 
                 pageAt    = Swag.U64.Max

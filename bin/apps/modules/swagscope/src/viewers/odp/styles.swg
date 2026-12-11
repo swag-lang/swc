@@ -559,7 +559,7 @@ impl Styles
                     isDefault = token.isElement("default-style")
                     if current.name.count > 256 or current.parent.count > 256
                     {
-                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                        fail Errors.OverflowError{texts().err_TooLarge}
                     }
                 }
                 else if token.isElement("fill-image")
@@ -720,7 +720,7 @@ impl Styles
                .masters.count > 200 or
                .layouts.count > 200
             {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                fail Errors.OverflowError{texts().err_TooLarge}
             }
         }
     }

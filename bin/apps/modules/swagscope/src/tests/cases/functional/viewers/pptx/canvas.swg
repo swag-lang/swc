@@ -458,7 +458,7 @@ using Core, Gui, Gui.Testing, Viewers
     var theme  = Pptx.SlideTheme.defaults()
     var error: Swag.Error
     discard catch Pptx.SlidePage.parse(source, ref theme) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    Swag.require(error.value() is Errors.OverflowError)
 }
 
 // Horizontal DrawingML merges render as true spanning HTML cells.

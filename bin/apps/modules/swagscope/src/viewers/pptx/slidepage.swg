@@ -259,7 +259,7 @@ impl SlidePage
                     result.shapes.add(group.shapes.toSlice())
                     if result.shapes.count > 2048
                     {
-                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                        fail Errors.OverflowError{texts().err_TooLarge}
                     }
 
                     groupStart = Swag.U64.Max
@@ -305,7 +305,7 @@ impl SlidePage
                     result.shapes.add(shape)
                     if result.shapes.count > 2048
                     {
-                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                        fail Errors.OverflowError{texts().err_TooLarge}
                     }
                 }
 
@@ -502,7 +502,7 @@ impl SlidePage
         result.shapes.insertAt(0, inherited.toSlice())
         if result.shapes.count > 2048
         {
-            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            fail Errors.OverflowError{texts().err_TooLarge}
         }
 
         for shape in result.shapes where not shape.plainText.isEmpty()

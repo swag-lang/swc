@@ -301,7 +301,7 @@ private impl SlideChart
 
             if scan.offset > ChartSourceLimit
             {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                fail Errors.OverflowError{texts().err_TooLarge}
             }
         }
 
@@ -457,7 +457,7 @@ private impl SlideChart
         let image   = drawing.rasterize(LineChartWidth, LineChartHeight, 2)
         if not image.isValid()
         {
-            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            fail Errors.OverflowError{texts().err_TooLarge}
         }
 
         var encoded = try Png.encode(image)
@@ -465,7 +465,7 @@ private impl SlideChart
         let bytes = unwrap encoded.toSlice()
         if bytes.count > ChartPngLimit
         {
-            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            fail Errors.OverflowError{texts().err_TooLarge}
         }
 
         var result = SlideChart{relationshipId: relationshipId}
@@ -564,7 +564,7 @@ private impl SlideChart
         let image   = drawing.rasterize(LineChartWidth, LineChartHeight, 2)
         if not image.isValid()
         {
-            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            fail Errors.OverflowError{texts().err_TooLarge}
         }
 
         var encoded = try Png.encode(image)
@@ -572,7 +572,7 @@ private impl SlideChart
         let bytes = unwrap encoded.toSlice()
         if bytes.count > ChartPngLimit
         {
-            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            fail Errors.OverflowError{texts().err_TooLarge}
         }
 
         var result = SlideChart{relationshipId: relationshipId}
@@ -666,7 +666,7 @@ private impl SlideChart
         let image   = drawing.rasterize(PieChartWidth, PieChartHeight, 2)
         if not image.isValid()
         {
-            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            fail Errors.OverflowError{texts().err_TooLarge}
         }
 
         var encoded = try Png.encode(image)
@@ -674,7 +674,7 @@ private impl SlideChart
         let bytes = unwrap encoded.toSlice()
         if bytes.count > ChartPngLimit
         {
-            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            fail Errors.OverflowError{texts().err_TooLarge}
         }
 
         var result = SlideChart{relationshipId: relationshipId}
@@ -823,7 +823,7 @@ func chartsForSlide(source: string, parts: *const Package.PartReader, path: stri
 
         if chartIds.count > ChartSeriesLimit
         {
-            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            fail Errors.OverflowError{texts().err_TooLarge}
         }
     }
 
@@ -841,7 +841,7 @@ func chartsForSlide(source: string, parts: *const Package.PartReader, path: stri
             sourceBytes += source.count
             if sourceBytes > 4 * ChartSourceLimit
             {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                fail Errors.OverflowError{texts().err_TooLarge}
             }
 
             let chart = try SlideChart.parse(source, id.toString())

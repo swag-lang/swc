@@ -18,6 +18,7 @@ struct Texts
     ui_In:                string = "In [%]"
     ui_Output:            string = "Output"
     ui_SavedRaster:       string = "Saved image"
+    ui_AttachmentOmitted: string = "Notebook attachment unavailable"
     ui_Error:             string = "Error"
     ui_RichOmitted:       string = "Rich output omitted"
     ui_RichOmittedDetail: string = "Open the notebook source to inspect unavailable MIME representations."

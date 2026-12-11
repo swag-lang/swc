@@ -120,8 +120,9 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Evidence: bounded, complete inline SVG vectors use the existing SVG raster and tile path.
   Scope and Chromium render the menu, home and sign-in icons from the same original Octicons
   HTML, including authored dimensions and inherited `currentColor`. The vector parser
-  applies SVG styles separately from the HTML cascade. Raster references inside inline SVG
-  use the missing-image path.
+  applies SVG styles separately from the HTML cascade. Ordinary inline SVG files use the
+  missing-image path for raster references. A marked first-spine Calibre cover can resolve
+  a bounded local raster through an explicit publication resource policy.
   [Primer Octicons](https://github.com/primer/octicons).
 - Next: support HTML-to-SVG descendant cascade and viewport sizing. Normalize names and
   attributes in SVG embedded in HTML and resolve raster references within the document's

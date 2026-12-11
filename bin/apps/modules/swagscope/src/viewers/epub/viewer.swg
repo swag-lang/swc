@@ -928,9 +928,9 @@ private impl Panel
         result.bodyFontSize = cast(u32, Math.max(Math.round(18.0 * cast(f32, zoom) / 100), 1))
         result.codeFontSize = cast(u32, Math.max(Math.round(14.0 * cast(f32, zoom) / 100), 1))
 
-        // Fixed-layout XHTML owns its authored page coordinates; only reflowable chapters get
-        // the reader's text measure injected as a body max-width.
-        result.maxContentWidth = fixed ? 0 : .columnWidth()
+        // Fixed-layout pages and viewport-sized covers keep the full authored measure.
+        result.fitPackagedSvg  = .chapter == 0 and .resource.isEmpty() and .book.calibreRasterCover
+        result.maxContentWidth = fixed or result.fitPackagedSvg ? 0 : .columnWidth()
         return result
     }
 

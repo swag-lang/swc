@@ -14,6 +14,7 @@ ui_CodeCell Cellule de code %
 ui_In Entrée [%]
 ui_Output Sortie
 ui_SavedRaster Image enregistrée
+ui_AttachmentOmitted Pièce jointe du notebook indisponible
 ui_Error Erreur
 ui_RichOmitted Sortie enrichie non affichée
 ui_RichOmittedDetail Ouvrez le fichier source du carnet pour consulter les représentations MIME indisponibles.

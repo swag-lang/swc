@@ -81,6 +81,32 @@ struct Cell
     executionCount: String
     source:         Array!{String}
     outputs:        Array!{StoredOutput}
+    #[Serialization.NoSerialize]
+    attachments: String
+}
+
+impl Serialization.ISerialize for Cell
+{
+    mtd impl read(_: Serialization.IDecoder)->bool fail                                                  => false
+    mtd impl write(_: Serialization.IEncoder)->bool fail                                                 => false
+    mtd impl readElement(_: Swag.TypeValue, _: maybe *void, _: Serialization.IDecoder)->bool fail        => false
+    mtd impl writeElement(_: Swag.TypeValue, _: maybe *const void, _: Serialization.IEncoder)->bool fail => false
+
+    mtd impl postRead(_: maybe *void, decoder: Serialization.IDecoder) fail
+    {
+        if .cellType != "markdown"
+        {
+            return
+        }
+
+        if decoder is NotebookDecoder as json
+        {
+            if let source = try json.serializer.objectPropertySource("attachments")
+            {
+                .attachments = source
+            }
+        }
+    }
 }
 
 struct KernelMetadata
@@ -395,7 +421,7 @@ func renderMarkdown(document: *const Document)->String
         let number = index + 1
         if cell.cellType == "markdown"
         {
-            let source = markdownSafe(boundedText(joinLines(cell.source).toString()).toString())
+            let source = markdownSafe(boundedText(joinLines(cell.source).toString()).toString(), cell.attachments, ref rasters)
             if not startsWithHeading(source.toString())
             {
                 result += Format.toString("## %\n\n", Format.toString(labels.ui_MarkdownCell, number))

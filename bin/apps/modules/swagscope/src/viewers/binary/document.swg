@@ -70,7 +70,9 @@ impl Document
         case .Elf:        reportElfImage(ref .image, ref .report)
         case .MachO:      reportMachO(ref .image, ref .report)
         case .Wasm:       reportWasmModule(ref .image, ref .report)
-        case .Zip:        reportZipArchive(ref .image, ref .report)
+        case .Zip:
+            reportZipArchive(ref .image, ref .report)
+            reportXpsPackage(fileName, .image.fileSize, ref .report, ref .previews)
         case .Riff:       reportRiffContainer(ref .image, ref .report)
         case .Midi:       reportMidiFile(ref .image, ref .report)
         case .Font:       reportSfntFont(ref .image, ref .report)

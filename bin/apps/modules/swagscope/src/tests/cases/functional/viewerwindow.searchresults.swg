@@ -3,7 +3,7 @@
 
 using Core, Gui, Gui.Testing
 
-func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults)
+internal func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults)
 {
     for 4_096 where pane.timer
     {
@@ -173,8 +173,8 @@ func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults)
                  window.searchBox.hasFocus())
 }
 
-// A wide Code line marks both clipped sides and keeps supplementary characters whole. Closing
-// during a new context request drops both the request and its presentation.
+// A wide Code line keeps supplementary characters whole at each context length. Changing the
+// length leaves focus and numbering intact, and closing drops any new request.
 #test
 {
     let path = tempFilePath("scope-search-wide-context-", ".swg")
@@ -206,15 +206,45 @@ func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults)
     host.keyPress(.Return, .Control)
     completeResultRows(ref host, pane)
 
-    let context = pane.contextLabel.text()
-    Swag.require(pane.contextReady and Utf8.startsWith(context, "…🌊") and Utf8.endsWith(context, "𐐷…"))
-    Swag.require(Utf8.contains(context, "🌊LneedleR𐐷") and not Utf8.contains(context, "\uFFFD"))
-    Swag.require(Utf8.countRunes(context) == 2 * 24 + 6 + 2)
+    let checkContext = func|pane|(radius: u64)
+    {
+        let context = pane.contextLabel.text()
+        Swag.require(pane.contextReady and Utf8.startsWith(context, "…🌊") and Utf8.endsWith(context, "𐐷…"))
+        Swag.require(Utf8.contains(context, "🌊LneedleR𐐷") and not Utf8.contains(context, "\uFFFD"))
+        Swag.require(Utf8.countRunes(context) == 2 * radius + 6 + 2)
+        Swag.require(pane.contextLabel.toolTip == context)
+    }
+
+    checkContext(24)
+    let numbered = pane.lineCursor.offset
+    let match    = window.searchIndex
+    registerAppStrings(ref host.app.resources)
+    expect host.app.setLanguage("fr")
+    defer discard catch host.app.setLanguage(ReferenceLanguage)
+    Swag.require(Format.toString(appStrings().ui_SearchResultContextRadius, 12) == "12 caractères de chaque côté")
+
+    host.clickPopupMenuItemWhenShown(ViewerSearchResults.contextRadiusCommand(12))
+    host.keyPress(.F10, .Shift)
+    completeResultRows(ref host, pane)
+    checkContext(12)
 
     host.keyPress(.Return, .Control)
     host.keyPress(.Return, .Control)
     host.tickTimer(pane.timer)
-    Swag.require(pane.loadContextIndex == 0 and (pane.load.isPending() or pane.load.isDone()))
+    Swag.require(pane.loadContext.radius == 12 and (pane.load.isPending() or pane.load.isDone()))
+    host.clickPopupMenuItemWhenShown(ViewerSearchResults.contextRadiusCommand(48))
+    pane.showContextMenu({60, 60})
+    Swag.require(not pane.contextReady and pane.contextLabel.toolTip.isEmpty())
+    completeResultRows(ref host, pane)
+    checkContext(48)
+    Swag.require(pane.lineCursor.offset == numbered and pane.lineNumbers[0] == 1)
+    Swag.require(pane.list.focusIndex == 0 and pane.list.listView.hasFocus() and window.searchIndex == match)
+
+    host.keyPress(.Return, .Control)
+    host.keyPress(.Return, .Control)
+    host.tickTimer(pane.timer)
+    Swag.require(pane.loadContextIndex == 0 and pane.loadContext.radius == 48)
+    Swag.require(pane.load.isPending() or pane.load.isDone())
     window.sendCommandEvent(ViewerCommands.SearchResults)
     completeResultRows(ref host, pane)
     Swag.require(not pane.contextLabel.isLocallyVisible() and not pane.contextReady)
@@ -241,7 +271,8 @@ func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults)
     completeResultRows(ref host, pane)
     Swag.require(pane.snippets.count == 1 and pane.snippets[0] == "needle")
 
-    host.keyPress(.Return, .Control)
+    host.clickPopupMenuItemWhenShown(ViewerSearchResults.contextRadiusCommand(48))
+    pane.showContextMenu({60, 60})
     expect File.move(path, replacement)
     completeResultRows(ref host, pane)
     Swag.require(pane.unavailable and not pane.contextReady and not pane.contextLabel.isLocallyVisible())

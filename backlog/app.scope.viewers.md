@@ -293,10 +293,10 @@ and open one ordinary file through the real decoder before enabling it in the ap
   counts lines on a worker only as far as requested rows need, in chunks of up to 4 MiB,
   with CR, LF and CRLF handled in the file encoding. It checks the source revision, reveals
   occurrences on activation and cancels loading when the pane closes. The selected match
-  can expand up to 24 Unicode code points on each side on the same line and reports clipping.
+  can expand 12, 24 or 48 Unicode code points on each side on the same line and reports clipping.
   [ripgrep result context](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md)
-- Next: add bounded configurable context, a whole-file overview, and an optional
-  matches-only projection over immutable source ranges.
+- Next: add a whole-file overview and an optional matches-only projection over immutable source
+  ranges.
 - Done when: results show line, byte offset, matched text, and bounded before/after context;
   activating a row reveals the source; the overview represents the whole file; duplicate or
   overlapping matches remain unambiguous; context can be expanded locally; and closing the pane
@@ -388,16 +388,14 @@ outside that scope. Qualify `.msg` through [app.scope.binary.016](app.scope.bina
 and defer archived HTML resource behavior to [app.scope.html.004](app.scope.html.md).
 
 The XPS and OpenXPS fixtures have two authored pages with different dimensions and vector
-fills. Their declared reading order reverses the physical ZIP member order. Scope opens both
-as Archive and verifies the page records through the package. Show page count, fit and
-navigation with authored page sizes,
-static paths and locally resolved images and glyphs. Preserve selectable text where Unicode text
-is available. Report missing local fonts, unsupported markup and external relationships at the
-affected page. Keep resources local and leave printing, signing and conversion outside the first
-reader. DjVu has a single-page JB2 fixture and a bundled DJVM fixture with that page followed by
-an IW44 color page. Both are covered by native Hex tests for dimensions, page order and chunk
-offsets, with decoding verified separately using DjVuLibre. Start with inspection of those
-records. Keep external files and indirect bundles outside the first slice.
+fills. Their declared reading order reverses the physical ZIP member order. Archive opens by
+default. Binary shows authored page order and dimensions and previews supported filled polygons
+on the first two pages. It names omissions for individual pages and reports malformed or external
+relationships. Next, add fitted page navigation, local images and glyphs, and selectable text
+when Unicode text is available. DjVu has a single-page JB2 fixture and a bundled DJVM fixture
+with that page followed by an IW44 color page. Native Hex tests cover dimensions, page order
+and chunk offsets, with decoding verified separately using DjVuLibre. Start with inspection of
+those records. Keep external files and indirect bundles outside the first slice.
 
 Two original DICOM Part 10 fixtures carry the same generated 32 x 48 grayscale frame in
 Explicit VR Little Endian and Deflated Explicit VR Little Endian. Binary shows file metadata,
@@ -469,7 +467,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | Comic book | `.cbz` | natural-order single image pages, page jump, ComicInfo reading-direction default and revision-checked resume | spreads, continuous scroll and bookmarks | [app.scope.comic.001](app.scope.comic.md), [app.scope.comic.002](app.scope.comic.md) |
 | RTF | `.rtf` | formatted prose, inline PNG/JPEG pictures, simple tables and named omissions | richer fidelity and encoding coverage | [app.scope.rtf.001](app.scope.rtf.md) |
 | Mail | `.eml` `.msg` | printable mail as text; generic binary fallback for MSG | MIME body and attachment qualification | [app.scope.viewers.022](app.scope.viewers.md) |
-| Notebook | `.ipynb` | ordered Markdown/code cells, plain text outputs/errors, bounded saved PNG/JPEG images and flat tables, heading outline | cell search, metadata, complex saved tables and cell-local attachments | [app.scope.notebook.001](app.scope.notebook.md), [app.scope.notebook.003](app.scope.notebook.md) |
+| Notebook | `.ipynb` | ordered Markdown/code cells, plain text outputs/errors, bounded PNG/JPEG outputs and direct Markdown attachments, flat saved tables, heading outline | cell search, metadata, complex saved tables and reference-style attachments | [app.scope.notebook.001](app.scope.notebook.md), [app.scope.notebook.003](app.scope.notebook.md) |
 | reStructuredText, AsciiDoc | `.rst` `.adoc` | text | — | — |
 
 #### Images

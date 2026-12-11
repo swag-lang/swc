@@ -80,10 +80,58 @@ private func markerEnd(source: string, start: u64)->u64
     return end
 }
 
-func markdownSafe(source: string)->String
+// The direct Markdown image form is resolved against its own cell's attachment dictionary.
+private func attachmentImage(source: string)->{alt: string, name: string, length: u64}
 {
-    // Keep literal code out of the substitution pass. All source bytes then take the same
-    // inert Markdown escapes as ordinary notebook prose.
+    let result: #returntype = {alt: "", name: "", length: 0}
+    const Destination = "](attachment:"
+    if not Utf8.startsWith(source, "![")
+    {
+        return result
+    }
+
+    let close = Utf8.indexOf(source, ']'_rune, 2)
+    if close == Swag.U64.Max or not Utf8.startsWith(source[close to], Destination)
+    {
+        return result
+    }
+
+    let alt = source[2 until close]
+    for character in alt where character == '[' or character == '\\' or character == '<' or character == '>'
+    {
+        return result
+    }
+
+    let start = close + Destination.count
+    let end   = Utf8.indexOf(source, ')'_rune, start)
+    if end == Swag.U64.Max or end == start or end - start > 512
+    {
+        return result
+    }
+
+    return {alt: alt, name: source[start until end], length: end + 1}
+}
+
+private func openAttachments(reader: *Serialization.Read.Json, source: string)->bool fail
+{
+    if not source.count or source[0] != '{'
+    {
+        return false
+    }
+
+    try reader.startRead(source)
+    try reader.beginSection(.Unordered)
+    return true
+}
+
+func markdownSafe(source, attachments: string, rasters: *SavedRasterBudget)->String
+{
+    // Keep literal code out of the substitution pass. The remaining source bytes take the
+    // same inert Markdown escapes as ordinary notebook prose.
+    var reader:      Serialization.Read.Json
+    let hasAttachments     = catch openAttachments(ref reader, attachments) orelse false
+    var attachmentAttempts = 32_u32
+    var omittedAttachment  = false
     var result:      #returntype
     var previousEnd, fenceLength, inlineLength: u64
     var fenceMarker: u8
@@ -147,14 +195,40 @@ func markdownSafe(source: string)->String
                 continue
             }
 
-            if not literal and not inlineLength and not escaped and value == '<'
+            if not literal and not inlineLength and not escaped
             {
-                let control = toolbarControl(line[index to])
-                if control.length
+                if value == '<'
                 {
-                    result += Format.toString("“%”", control.label)
-                    index  += control.length
-                    continue
+                    let control = toolbarControl(line[index to])
+                    if control.length
+                    {
+                        result += Format.toString("“%”", control.label)
+                        index  += control.length
+                        continue
+                    }
+                }
+                else if value == '!'
+                {
+                    let image = attachmentImage(line[index to])
+                    if image.length
+                    {
+                        if hasAttachments and attachmentAttempts
+                        {
+                            attachmentAttempts -= 1
+                            if let bundle = catch reader.objectPropertySource(image.name) orelse null
+                            {
+                                let markup = rasters.renderAttachment(bundle, image.alt)
+                                if not markup.isEmpty()
+                                {
+                                    result += markup
+                                    index  += image.length
+                                    continue
+                                }
+                            }
+                        }
+
+                        omittedAttachment = true
+                    }
                 }
             }
 
@@ -174,5 +248,10 @@ func markdownSafe(source: string)->String
     }
 
     result += source[previousEnd to]
+    if omittedAttachment
+    {
+        result += Format.toString("\n\n*%*", texts().ui_AttachmentOmitted)
+    }
+
     return result
 }

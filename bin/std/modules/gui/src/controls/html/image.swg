@@ -209,15 +209,16 @@ struct HtmlImageParse
 // and texture uploads belong to paint, when the surface renderer exists.
 struct HtmlImageCache
 {
-    basePath:     String
-    resourceRoot: String
-    entries:      Array!{HtmlImageEntry}
-    index:        HashTable!{String, u32}
-    inlineIndex:  HashTable!{u64, u32}
-    renderer:     maybe IRenderer
-    asynchronous: bool
-    parsing:      Array!{*HtmlImageParse}
-    loadingPhase: f32
+    basePath:       String
+    resourceRoot:   String
+    entries:        Array!{HtmlImageEntry}
+    index:          HashTable!{String, u32}
+    inlineIndex:    HashTable!{u64, u32}
+    renderer:       maybe IRenderer
+    asynchronous:   bool
+    parsing:        Array!{*HtmlImageParse}
+    loadingPhase:   f32
+    fitPackagedSvg: bool
 }
 
 impl HtmlImageCache
@@ -540,6 +541,31 @@ impl HtmlImageCache
         return ref .entries[slot]
     }
 
+    private mtd const loadPackagedSvgImage(href: string)->Image fail
+    {
+        let root = .resourceRoot.toString()
+        let path = htmlLocalResourcePath(.basePath.toString(), href, root)
+        if root.count == 0 or
+           path.isEmpty() or
+           Path.isRooted(href) or
+           not Env.isInsideDirectory(root, path.toString())
+        {
+            fail Swag.SystemError{"SVG raster reference must remain inside the publication"}
+        }
+
+        switch Path.lowercaseExtension(path.toString()).toString()
+        {
+        case ".png", ".jpg", ".jpeg", ".gif", ".webp": break
+        default: fail Swag.SystemError{"Unsupported publication cover image format"}
+        }
+
+        var limits: DecodeOptions
+        limits.maxInputBytes   = 2 * 1024 * 1024
+        limits.maxPixels       = 16 * 1024 * 1024
+        limits.maxDecodedBytes = 64 * 1024 * 1024
+        return try Image.load(path.toString(), limits)
+    }
+
     // An inline SVG uses the root's computed color, including changes from CSS media rules.
     mtd fetchReplaced(document: *const HtmlDocument, node: u32, color: Color)->maybe *HtmlImageEntry
     {
@@ -565,9 +591,23 @@ impl HtmlImageCache
         .entries.add({})
         .inlineIndex.add(key, slot)
 
-        // External and embedded raster resources are never acquired for an inline vector.
-        let drawing = catch Svg.Drawing.parseVector(markup, {inheritedColor: color}) { return null }
-        let entry   = ref .entries[slot]
+        var drawing: Svg.Drawing
+        let options = Svg.ParseOptions{inheritedColor: color}
+        if .fitPackagedSvg
+        {
+            drawing = catch Svg.Drawing.parseWithRasterResolver(markup,
+                                                                func|cache = me|(href: string)->Image fail => try cache.loadPackagedSvgImage(href),
+                                                                options)
+            {
+                return null
+            }
+        }
+        else
+        {
+            drawing = catch Svg.Drawing.parseVector(markup, options) { return null }
+        }
+
+        let entry = ref .entries[slot]
         entry.naturalSize = drawing.naturalSize()
         entry.drawing     = #move drawing
         entry.loaded      = true

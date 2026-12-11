@@ -180,6 +180,39 @@ using Core, Gui, Pixel, Viewers
     Swag.require(not Utf8.contains(rendered, "first alternative") and not Utf8.contains(rendered, "second alternative"))
 }
 
+// Markdown images use the named bundle in their own cell while fenced examples and external URLs remain inert.
+#test
+{
+    let red       = Image.create(1, 1, .RGBA8, [0xFF_u8, 0, 0, 0xFF])
+    let pngBytes  = expect Png.encodeToBytes(red)
+    let png       = Base64.encode(pngBytes.toSlice())
+    let jpegBytes = (expect ImageCodecs.jpgEncoder().encode(ref red)).toArray()
+    let jpeg      = Base64.encode(jpegBytes.toSlice())
+    let input     = Format.toString(#raw """
+        {"cells":[
+          {"cell_type":"markdown","source":["Before ![Figure](attachment:plot.png) after.\n",
+              "`![Literal](attachment:plot.png)`\n", "![Outside](https://example.org/image.png)\n",
+              "![Active](attachment:plot.svg)\n"],"attachments":{
+              "plot.png":{"image/png":"%"},"plot.svg":{"image/svg+xml":"<svg/>"}}},
+          {"cell_type":"markdown","source":"![Missing](attachment:plot.png)"},
+          {"cell_type":"markdown","source":"![Second](attachment:plot.png)",
+              "attachments":{"plot.png":{"image/png":"invalid","image/jpeg":"%"}}}
+        ],"nbformat":4}
+        """, png, jpeg)
+    let document  = expect Notebook.parseNotebook(input)
+    let rendered  = Notebook.renderMarkdown(ref document)
+    let markup    = Format.toString("Before ![Figure](data:image/png;base64,%) after.", png)
+    let next      = Format.toString("![Second](data:image/jpeg;base64,%)", jpeg)
+    Swag.require(Utf8.contains(rendered.toString(), markup.toString()))
+    Swag.require(Utf8.contains(rendered.toString(), next.toString()))
+    Swag.require(Utf8.contains(rendered, "](attachment:plot.png)"))
+    Swag.require(Utf8.contains(rendered, "Notebook attachment unavailable"))
+    Swag.require(not Utf8.contains(rendered, "![Missing](data:") and
+                 not Utf8.contains(rendered, "![Literal](data:") and
+                 not Utf8.contains(rendered, "![Outside](https:") and
+                 not Utf8.contains(rendered, "data:image/svg+xml"))
+}
+
 // A flat saved table becomes readable Markdown, while an unsupported HTML alternative uses text.
 #test
 {

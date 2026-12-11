@@ -32,6 +32,27 @@ using Core, Viewers
     Swag.require(Utf8.contains(page.readingHtml(), "Actual page text") and not Utf8.contains(page.readingHtml(), "Master placeholder"))
 }
 
+// Imported master banners and straight rules stay on the fitted slide, including flat strokes.
+#test
+{
+    let styles = """<styles><page-layout name="Wide"><page-layout-properties page-width="10in" page-height="5.625in"/></page-layout><style name="Banner" family="graphic"><graphic-properties fill="solid" fill-color="#33cccc" stroke="none"/></style><style name="Rule" family="graphic"><graphic-properties fill="none" stroke="solid" stroke-color="#33cccc" stroke-width="1pt" stroke-linejoin="round"/></style><master-page name="Master" page-layout-name="Wide"><custom-shape style-name="Banner" x="0in" y="0in" width="10in" height="0.3in"><enhanced-geometry type="ooxml-rect"/></custom-shape><custom-shape style-name="Rule" x="0in" y="5in" width="0.3in" height="0in"><enhanced-geometry type="mso-spt32" viewBox="0 0 21600 21600" enhanced-path="M 0 0 L 21600 21600 N"/></custom-shape></master-page></styles>"""
+    let path   = odpTestPackage("""<draw:page draw:name="Master design" draw:master-page-name="Master"><draw:frame svg:x="0.5in" svg:y="0.5in" svg:width="8in" svg:height="1in"><draw:text-box><text:p>Published slide title</text:p></draw:text-box></draw:frame></draw:page><draw:page draw:name="Other shape"><draw:custom-shape draw:style-name="Rule" svg:x="1in" svg:y="1in" svg:width="1in" svg:height="1in"><draw:enhanced-geometry draw:type="mso-spt32" svg:viewBox="0 0 21600 21600" draw:enhanced-path="M 0 0 L 21600 21600 N" draw:mirror-horizontal="true"/></draw:custom-shape><draw:custom-shape draw:style-name="Rule" svg:x="2in" svg:y="1in" svg:width="1in" svg:height="1in"><draw:enhanced-geometry draw:type="rectangle"/></draw:custom-shape></draw:page>""", styles)
+    defer discard catch File.delete(path)
+    let presentation = expect Odp.load(path)
+    let page         = ref presentation.slides[0]
+    Swag.require(page.usesFittedCanvas() and page.shapes.count == 3)
+    Swag.require(page.shapes[0].fill == "33cccc" and Math.abs(page.shapes[0].bounds.width - 960) < 0.01)
+    let rule = ref page.shapes[1]
+    Swag.require(rule.positioned and rule.picture and rule.bounds.height == 0)
+    Swag.require(rule.pathPadding > 0 and Utf8.contains(rule.html, "data:image/svg+xml;base64,"))
+    let html = page.canvasHtml(960, 540)
+    Swag.require(Utf8.contains(html, "display:block;width:") and Utf8.contains(html, "Published slide title"))
+    let unsupported = ref presentation.slides[1]
+    Swag.require(unsupported.simplified and
+                 unsupported.shapes[0].unsupported and
+                 unsupported.shapes[1].unsupported)
+}
+
 // ODF presentation styles and paragraph/span resets compose into scalable authored type.
 #test
 {

@@ -265,6 +265,7 @@ struct Book
     footnotes:                FootnoteCatalog
     metadata:                 BookMetadata
     coverFallback:            CoverFallback
+    calibreRasterCover:       bool
     renditionLayout:          RenditionLayout          = .Reflowable
     pageProgressionDirection: PageProgressionDirection = .Default
     renditionSpread:          RenditionSpread          = .Auto
@@ -338,11 +339,14 @@ impl Book
             }
 
             let bytes = try Archive.Zip.loadEntry(fileName, sourceEntry)
-            if sourceChapter == 0 and
-               bytes.count <= CoverDocumentLimit and
-               isSvgCoverDocument(cast(string, bytes.toSlice()))
+            if sourceChapter == 0 and bytes.count <= CoverDocumentLimit
             {
-                result.coverFallback = loadCoverFallback(fileName, index.coverPath, result.metadata.title, ref archive)
+                let source = cast(string, bytes.toSlice())
+                result.calibreRasterCover = chapter.renditionLayout == .Reflowable and isCalibreRasterCover(source)
+                if not result.calibreRasterCover and isSvgCoverDocument(source)
+                {
+                    result.coverFallback = loadCoverFallback(fileName, index.coverPath, result.metadata.title, ref archive)
+                }
             }
 
             if hasViewport

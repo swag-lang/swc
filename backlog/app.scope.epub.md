@@ -88,25 +88,25 @@ EPUB book navigation, layout, and reading position.
   statements, with fixtures for books supplying each of those cases.
 - Related: app.scope.viewers.006, app.scope.viewers.007
 
-### app.scope.epub.008 — Render authored SVG publication covers
+### app.scope.epub.008 — Extend authored SVG publication covers beyond Calibre raster wrappers
 
-- Evidence: Scope opens Pro Git 2.1.450 on its original first chapter and displays the
-  package-declared PNG at its natural aspect ratio with a substitution notice. Foliate JS
-  renders the authored SVG viewport and local `xlink:href` in `EPUB/front-cover.xhtml` from the
-  same EPUB. Scope's alternative applies to marked first-spine XHTML with only an SVG (up to
-  256 KiB) and a declared PNG, JPEG, GIF, or WebP (up to 2 MiB compressed and expanded). A
-  missing or unreadable alternative shows its reason and leaves the next chapter available.
-  [Original EPUB](https://github.com/progit/progit2/releases/download/2.1.450/progit.epub).
-  In the published [A Byte of Python](https://github.com/swaroopch/byte-of-python/releases/download/v84f4dd8d6f09836fa58226eaafe922b8a7baabc6/byte-of-python.epub),
-  Foliate also displays the cover JPEG inside the Calibre div-wrapped SVG. Scope displays a blank
-  first chapter even though the package declares the JPEG and the cover XHTML separately.
+- Evidence: Scope shows the two distinct JPEG jackets from the original releases of *A Byte of
+  Python*, as Foliate JS does. The marked, first-spine Calibre XHTML keeps its authored SVG,
+  including a single div wrapper, and fits the view box in the reading area. Relative raster
+  references resolve inside the archive with a 2 MiB encoded limit and 16 megapixel decoded
+  limit. Chapter navigation still follows the original spine.
+  [Current EPUB](https://github.com/swaroopch/byte-of-python/releases/download/v84f4dd8d6f09836fa58226eaafe922b8a7baabc6/byte-of-python.epub).
+  [Earlier EPUB](https://github.com/swaroopch/byte-of-python/releases/download/v6ce69980e7449fcd7f24c2b20bcc1eadde8779e9/byte-of-python.epub).
+- Evidence: Scope still displays the package-declared PNG with a substitution notice for
+  Pro Git 2.1.450. Foliate JS displays its authored SVG and local `xlink:href`.
+  [Pro Git EPUB](https://github.com/progit/progit2/releases/download/2.1.450/progit.epub).
   [Foliate JS](https://github.com/johnfactotum/foliate-js).
-- Next: render the authored SVG through the document image path, including packaged raster
-  references, vector details, and the cover viewport. Preserve captions and surrounding XHTML,
-  and resolve references within the publication's resource root.
-- Done when: Pro Git displays its authored cover without substitution, a vector cover without
-  a declared raster renders, and unsupported or missing resources preserve the bounded fallback
-  and chapter navigation.
+- Next: support other publisher cover markers and SVG figures with vector details or
+  captions. Preserve the XHTML and its intended viewport, and keep raster references inside
+  the publication. Report unreadable or missing artwork in place.
+- Done when: Pro Git displays its authored SVG without substitution, a vector cover with a
+  caption renders without a declared raster, and missing artwork leaves the chapter readable
+  with its original navigation.
 - Related: app.scope.epub.004, std.gui.html.009.
 
 ### app.scope.epub.009 — Address whole-book reading locations independently of spine order

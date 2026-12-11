@@ -30,20 +30,21 @@ The read-only reader for Jupyter notebooks and their stored outputs.
   can be inspected as inert data within documented budgets.
 - Related: app.scope.notebook.001
 
-### app.scope.notebook.003 — Render notebook Markdown attachments and complex stored tables offline
+### app.scope.notebook.003 — Preserve complex stored tables and more attachment markup
 
-- Evidence: Scope and the static nbconvert export display the same saved sinusoid from the
-  published *Python Data Science Handbook* notebook. In its concatenation chapter, both
-  readers preserve the single table's index, A–C columns and three data rows. Scope uses a
-  plain-text fallback for combined tables, merged cells and other unsupported HTML.
-  Markdown attachments still use inert text.
+- Evidence: Scope and the static nbconvert export display the same stored plots, flat
+  DataFrame tables, and cell-local Markdown figures. For the published *Physical Modeling
+  in MATLAB* chapter 9, the three original PNG figures match pixel for pixel. Direct
+  `attachment:` image destinations resolve by name within their own Markdown cell, using
+  the shared bounded PNG/JPEG decoder and a visible notice for rejected or missing images.
+  Combined tables, merged cells and unsupported HTML use the plain-text alternative.
+  [MATLAB chapter](https://github.com/AllenDowney/PhysicalModelingInMatlab/blob/430e45b7d379a46bbb07b9e1185ff4d8ef0f3603/site/notebooks/chap09.ipynb) ·
   [Line plots](https://github.com/jakevdp/PythonDataScienceHandbook/blob/d66231454ef753818dc9213c9b5942e067266966/notebooks/04.01-Simple-Line-Plots.ipynb) ·
   [Concatenation notebook](https://github.com/jakevdp/PythonDataScienceHandbook/blob/d66231454ef753818dc9213c9b5942e067266966/notebooks/03.06-Concat-And-Append.ipynb).
-- Next: extend the shared raster path to cell-local PNG/JPEG attachments and preserve table
-  captions, header groups, spans and multiple labelled tables in a single stored bundle.
-- Done when: safe attached images and tables remain readable offline and preserve cell/output
-  order, missing or rejected alternatives receive an explicit notice, and raw HTML, active SVG,
-  widgets and code stay inert.
+- Next: resolve reference-style attachment image destinations and retain table captions,
+  header groups, spans and multiple labelled tables in one stored bundle.
+- Done when: these images and tables remain readable offline in authored cell/output order,
+  unsupported forms remain explicit, and active SVG, raw HTML, widgets and code stay inert.
 - Related: app.scope.notebook.002, app.scope.markdown.003, app.scope.viewers.011
 
 ### app.scope.notebook.004 — Preserve passive prose markup and exact code examples

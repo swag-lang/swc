@@ -66,6 +66,11 @@ private func coverExtent(image: *const Image)->Math.Rectangle
         }
     }
 
+    if right <= left or bottom <= top
+    {
+        return {}
+    }
+
     return {cast(f32, left), cast(f32, top), cast(f32, right - left), cast(f32, bottom - top)}
 }
 
@@ -133,4 +138,71 @@ private func coverExtent(image: *const Image)->Math.Rectangle
 <html xmlns:epub="http://www.idpf.org/2007/ops"><body epub:type="cover">
 <svg/><p>Authored cover caption</p></body></html>
 """))
+}
+
+private const CalibreRasterCover = """
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head><meta name="calibre:cover" content="true"/><title>Authored jacket</title>
+<style>body{text-align:center;padding:0;margin:0}</style></head>
+<body><div><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+width="100%" height="100%" viewBox="0 0 240 360" preserveAspectRatio="none">
+<image width="240" height="360" xlink:href="jacket.png"/></svg></div></body></html>
+"""
+
+#test
+{
+    let path = coverBook(CalibreRasterCover, true)
+    defer discard catch File.delete(path)
+    var host: HeadlessHost
+
+    let window = framedViewerWindow(ref host, path, true, width: 900, height: 490)
+    let panel  = assume cast(*Epub.Panel, window.instances[window.activeChoiceIndex].view)
+    let view   = unwrap panel.view
+    let frame  = host.render(window)
+    let shape  = coverExtent(ref frame)
+    Swag.require(panel.chapter == 0 and
+                 panel.book.calibreRasterCover and
+                 panel.book.coverFallback.status == .None)
+    Swag.require(view.documentFacts().title == "Authored jacket")
+    Swag.require((expect File.readAllText(panel.currentPath)) == CalibreRasterCover)
+    Swag.require(shape.width > 100 and Math.abs(shape.width * 3 - shape.height * 2) <= 8)
+    Swag.require(shape.height < frame.height - 16 and Math.abs(shape.horzCenter() - cast(f32, frame.width) * 0.5) <= 3,
+                 Format.toString("Cover bounds %, frame %x%", shape, frame.width, frame.height))
+
+    panel.turn(1)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(panel.chapter == 1 and panel.view.findText("First reading passage"))
+    panel.turn(-1)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(panel.chapter == 0 and panel.view.documentFacts().title == "Authored jacket")
+}
+
+#test
+{
+    let external = Testing.tempFilePath("scope-epub-outside-cover-", ".png")
+    defer discard catch File.delete(external)
+    var image = Image.create(8, 12, .RGB8)
+    image.visitPixels()
+    {
+        pix[0] = 0x22
+        pix[1] = 0x9D
+        pix[2] = 0x5C
+    }
+
+    expect File.writeAllBytes(external, (expect image.encodeToBytes("outside.png")).toSlice())
+    var escaped = String.from(CalibreRasterCover)
+    let href    = Format.toString("../../swag-tests/%", Path.fileName(external.toString()) orelse "outside.png")
+    escaped.replace("jacket.png", href.toString())
+    let path = coverBook(escaped.toString(), false)
+    defer discard catch File.delete(path)
+    var host: HeadlessHost
+
+    let window = framedViewerWindow(ref host, path, true, width: 640, height: 400)
+    let panel  = assume cast(*Epub.Panel, window.instances[window.activeChoiceIndex].view)
+    let frame  = host.render(window)
+    Swag.require(File.exists(Path.combine(panel.book.root, "OPS", href)))
+    Swag.require(panel.book.calibreRasterCover and coverExtent(ref frame).isEmpty())
+    var caption = String.from(CalibreRasterCover)
+    caption.replace("</div></body>", "</div><p>Front matter stays in XHTML.</p></body>")
+    Swag.require(not Epub.isCalibreRasterCover(caption.toString()))
 }

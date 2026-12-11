@@ -118,10 +118,16 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.011 — Type3 glyph coverage is partial
 
-- Evidence: playback handles single-fill `d0` and `d1` glyphs and bounded Flate stencils.
-  Other content operations, general font matrices and glyph-local resources remain incomplete.
-- Next: cover general matrices, additional stream filters and glyphs using resources or multiple
-  paint operations. Include bitmap glyphs from older TeX producers.
+- Evidence: playback handles single-fill `d0` and `d1` glyphs, including bounded Flate
+  stencils. On physical page 3 of Artifex's GhostPDL manual, Okular renders the round
+  list bullets from a Type3 glyph that paints one inline 30 × 32 one-bit mask. Scope
+  previously fell back to an accent at each bullet. The bounded `d1` path now reads an
+  unfiltered one-bit inline stencil under the glyph's image matrix, including inverse
+  decode, and caches the resulting shape. Glyph-local resources, additional image filters
+  and programs with more than one paint operation remain incomplete.
+  [Artifex GhostPDL manual](https://raw.githubusercontent.com/ArtifexSoftware/ghostpdl/45f5dd5660d4ceabdc51171dde95daabd376e6c9/doc/pclxps/ghostpdl.pdf)
+- Next: cover additional stream filters and glyphs using resources, general matrices or multiple
+  paint operations. Keep unsupported bitmap forms on the fallback path.
 - Done when: Type3 glyphs use supported content operations under their own resources and matrix
   and preserve advance, search text, inherited opacity for colored `d0` and current fill for `d1`.
 

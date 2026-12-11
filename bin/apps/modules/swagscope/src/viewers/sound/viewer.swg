@@ -2599,7 +2599,7 @@ impl Panel
         result.openTask.submit(func|view|()->SoundOpenResult fail
         {
             var opened: SoundOpenResult
-            opened.tags = SoundTags.read(view.openFileName, SoundTagReadFlags.Picture | .OggComments | .BroadcastWave)
+            opened.tags = SoundTags.read(view.openFileName, SoundTagReadFlags.Picture | .OggComments | .BroadcastWave | .FlacComments)
             let cueSidecar = readCueSidecar(view.openFileName)
             opened.landmarks       = #move cueSidecar.markers
             opened.landmarkWarning = cueSidecar.invalid
@@ -2693,20 +2693,34 @@ impl Panel
             sheet.addReading(strings.ui_BroadcastVersion, version, copyValue: version)
         }
 
-        if .openFinished and (.tags.oggComments.count or .tags.skippedOggComments)
+        if .openFinished
         {
             let strings = texts()
-            sheet.addSection(strings.ui_OggSourceComments)
-            for ref comment in .tags.oggComments
-            {
-                sheet.addReading(comment.name, comment.value, mono: false, copyValue: comment.value)
-            }
-
-            if .tags.skippedOggComments
-            {
-                sheet.addNote(Format.toString(strings.ui_OggCommentsOmitted, .tags.skippedOggComments))
-            }
+            describeSoundComments(sheet, .tags.oggComments.toSlice(), .tags.skippedOggComments,
+                                  strings.ui_OggSourceComments, strings.ui_OggCommentsOmitted)
+            describeSoundComments(sheet, .tags.flacComments.toSlice(), .tags.skippedFlacComments,
+                                  strings.ui_FlacSourceComments, strings.ui_FlacCommentsOmitted)
         }
+    }
+}
+
+private func describeSoundComments(sheet: *InfoSheet, comments: [..] const SoundTagComment,
+                                   skipped: u32, title, omittedText: string)
+{
+    if not comments.count and not skipped
+    {
+        return
+    }
+
+    sheet.addSection(title)
+    for ref comment in comments
+    {
+        sheet.addReading(comment.name, comment.value, mono: false, copyValue: comment.value)
+    }
+
+    if skipped
+    {
+        sheet.addNote(Format.toString(omittedText, skipped))
     }
 }
 

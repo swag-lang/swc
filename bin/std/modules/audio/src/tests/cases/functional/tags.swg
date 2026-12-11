@@ -335,8 +335,7 @@ func appendLittle32(block: *Array!{u8}, value: u64)
     Swag.require(SoundTags.read(extendedPath).isEmpty())
 }
 
-// A FLAC file names its recording in a Vorbis comment block, whatever the case of its field names.
-#test
+func flacWithComments(fields: [..] const string)->Array!{u8}
 {
     var comment: Array!{u8}
     appendLittle32(ref comment, 4)
@@ -345,7 +344,6 @@ func appendLittle32(block: *Array!{u8}, value: u64)
         comment.add(byte)
     }
 
-    let fields = ["title=Clair de lune", "ARTIST=Debussy", "Album=Suite bergamasque", "DATE=1905-01-01", "albumartist=Various Artists", "TRACKNUMBER=3", "genre=Impressionism"]
     appendLittle32(ref comment, fields.count)
     for field in fields
     {
@@ -356,7 +354,7 @@ func appendLittle32(block: *Array!{u8}, value: u64)
         }
     }
 
-    var file: Array!{u8}
+    var file: #returntype
     for byte in "fLaC"
     {
         file.add(byte)
@@ -381,6 +379,13 @@ func appendLittle32(block: *Array!{u8}, value: u64)
         file.add(byte)
     }
 
+    return file
+}
+
+// A FLAC file names its recording in a Vorbis comment block, whatever the case of its field names.
+#test
+{
+    let file = flacWithComments(["title=Clair de lune", "ARTIST=Debussy", "Album=Suite bergamasque", "DATE=1905-01-01", "albumartist=Various Artists", "TRACKNUMBER=3", "genre=Impressionism"])
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag_audio_tags_%.flac", Guid64.random()).toString())
     defer discard catch File.delete(fileName)
     discard expect File.writeAllBytes(fileName, file.toSlice())
@@ -390,6 +395,33 @@ func appendLittle32(block: *Array!{u8}, value: u64)
     Swag.require(tags.album == "Suite bergamasque" and tags.year == "1905")
     Swag.require(tags.albumArtist == "Various Artists")
     Swag.require(tags.track == "3" and tags.genre == "Impressionism" and tags.disc.isEmpty())
+}
+
+// Native FLAC fields are opt-in, literal and separate from the original Ogg fields.
+#test
+{
+    var longValue = String.from("Comment=")
+    for 2049
+    {
+        longValue += "x"
+    }
+
+    let file = flacWithComments(["Title= Percussion loop ", "Software=Edison", "COMMENTS=Recorded on 11/25/2014 in Edison.",
+                                 "SOFTWARE=Second", "Note=", "=Invalid name", longValue.toString(), "COVERART=ignored"])
+    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag_audio_flac_comments_%.flac", Guid64.random()))
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, file.toSlice())
+
+    let usual = SoundTags.read(path, SoundTagReadFlags.OggComments)
+    Swag.require(usual.title == "Percussion loop" and usual.flacComments.isEmpty() and not usual.skippedFlacComments)
+    let tags = SoundTags.read(path, SoundTagReadFlags.FlacComments)
+    Swag.require(tags.title == usual.title and tags.picture.isEmpty() and tags.oggComments.isEmpty())
+    Swag.require(tags.flacComments.count == 5 and tags.skippedFlacComments == 2)
+    Swag.require(tags.flacComments[0].name == "Title" and tags.flacComments[0].value == " Percussion loop ")
+    Swag.require(tags.flacComments[1].name == "Software" and tags.flacComments[1].value == "Edison")
+    Swag.require(tags.flacComments[2].name == "COMMENTS" and tags.flacComments[2].value == "Recorded on 11/25/2014 in Edison.")
+    Swag.require(tags.flacComments[3].name == "SOFTWARE" and tags.flacComments[3].value == "Second")
+    Swag.require(tags.flacComments[4].name == "Note" and tags.flacComments[4].value.isEmpty())
 }
 
 // A file without tags, or one this reader does not know, simply names nothing.

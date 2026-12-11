@@ -78,6 +78,8 @@ struct Texts
 
     ui_OggSourceComments:  string = "Ogg Source Comments"
     ui_OggCommentsOmitted: string = "Ogg comments omitted · %"
+    ui_FlacSourceComments:  string = "FLAC Source Comments"
+    ui_FlacCommentsOmitted: string = "FLAC comments omitted · %"
 }
 
 private const FrenchStringsName = "lang/fr/scope.sound.tweak"

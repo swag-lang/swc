@@ -73,12 +73,25 @@ void SymbolVariable::setClosureCaptureByRef(bool value) noexcept
         removeExtraFlag(SymbolVariableFlagsE::ClosureCaptureByRef);
 }
 
-void SymbolVariable::setClosureCapturedSource(SymbolVariable* source) noexcept
+void SymbolVariable::setClosureCapturedSource(TaskContext& ctx, SymbolVariable* source) noexcept
 {
     // Captures are closure fields. Keep the original local or parameter so escape
     // analysis and debug information refer to the user-visible storage.
     addExtraFlag(SymbolVariableFlagsE::ClosureCapture);
-    closureCapturedSource_ = source;
+    ensureCold(ctx).closureCapturedSource = source;
+}
+
+SymbolVariable::ColdData& SymbolVariable::ensureCold(TaskContext& ctx) noexcept
+{
+    if (ColdData* data = cold_.load(std::memory_order_acquire))
+        return *data;
+
+    // A losing racer leaves its record in the arena; installation is rare and happens once.
+    ColdData* newData  = ctx.allocate<ColdData>();
+    ColdData* expected = nullptr;
+    if (!cold_.compare_exchange_strong(expected, newData, std::memory_order_acq_rel, std::memory_order_acquire))
+        return *expected;
+    return *newData;
 }
 
 void SymbolVariable::setGlobalStorage(DataSegmentKind kind, uint32_t offset)

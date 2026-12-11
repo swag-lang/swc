@@ -23,6 +23,27 @@ namespace SemaInline
     Result predeclareLocalFunctions(Sema& sema, AstNodeRef nodeRef);
 }
 
+// '#code' parameter declarations, call-site aliases and mixin '#uniq' names. Only an expansion
+// that declares '#code' parameters, or a mixin, owns one.
+struct SemaInlineCodeData
+{
+    std::array<IdentifierRef, 10> aliasIdentifiers = {};
+    std::array<SourceCodeRef, 10> aliasNameRefs    = {}; // where the call site wrote each alias
+
+    std::array<IdentifierRef, SemaScope::UNIQ_COUNT> uniqIdentifiers = {};
+
+    // Declared #code slot names provide fallbacks for missing call-site aliases/binders
+    // and define #inject value names. Type nodes belong to codeParamSourceAst;
+    // bit k of codeParamVarMask marks a var parameter.
+    std::span<const IdentifierRef> codeParamNames;
+    std::span<const AstNodeRef>    codeParamTypeNodes;
+
+    const Ast* codeParamSourceAst = nullptr;
+    uint32_t   codeParamVarMask   = 0;
+};
+
+// The binding lists are exact compiler-arena copies taken when the expansion is built; they never
+// grow afterwards. A nested expansion shares its parent's caller binding lists when they are equal.
 struct SemaInlinePayload
 {
     bool returnsToCallerSite() const { return sourceFunction && sourceFunction->attributes().hasRtFlag(RtAttributeFlagsE::CalleeReturn); }
@@ -41,28 +62,16 @@ struct SemaInlinePayload
 
     SymbolVariable* resultVar = nullptr;
 
-    SmallVector<SemaClone::ParamBinding, 6> argMappings;
-    SmallVector2<SymbolVariable*>           callerBindingVars;
-    SmallVector2<TypeRef>                   callerBindingTypes;
-    SmallVector2<AstNodeRef>                materializedArgRefs;
+    std::span<const SemaClone::ParamBinding> argMappings;
+    std::span<SymbolVariable* const>         callerBindingVars;
+    std::span<const TypeRef>                 callerBindingTypes;
+    std::span<const AstNodeRef>              materializedArgRefs;
 
     SmallVector2<SymbolVariable*> localVariables;
 
-    std::array<IdentifierRef, 10> aliasIdentifiers = {};
-    std::array<SourceCodeRef, 10> aliasNameRefs    = {}; // where the call site wrote each alias
+    SemaInlineCodeData* codeData = nullptr;
 
     TokenRef sourceEndRef = TokenRef::invalid(); // last token of 'sourceFunction', once asked
-
-    std::array<IdentifierRef, SemaScope::UNIQ_COUNT> uniqIdentifiers = {};
-
-    // Declared #code slot names provide fallbacks for missing call-site aliases/binders
-    // and define #inject value names. Type nodes belong to codeParamSourceAst;
-    // bit k of codeParamVarMask marks a var parameter.
-    SmallVector2<IdentifierRef> codeParamNames;
-    SmallVector2<AstNodeRef>    codeParamTypeNodes;
-
-    const Ast* codeParamSourceAst = nullptr;
-    uint32_t   codeParamVarMask   = 0;
 
     AstNodeRef callRef       = AstNodeRef::invalid();
     AstNodeRef inlineRootRef = AstNodeRef::invalid();

@@ -531,9 +531,13 @@ namespace
             const SemaInlinePayload* foundPayload = nullptr;
             for (const SemaInlinePayload* payload = rootPayload; payload && !foundPayload; payload = payload->parentInlinePayload)
             {
-                for (uint32_t paramIndex = 0; paramIndex < payload->codeParamNames.size(); ++paramIndex)
+                if (!payload->codeData)
+                    continue;
+
+                const std::span<const IdentifierRef> codeParamNames = payload->codeData->codeParamNames;
+                for (uint32_t paramIndex = 0; paramIndex < codeParamNames.size(); ++paramIndex)
                 {
-                    if (payload->codeParamNames[paramIndex] == bindingIdRef)
+                    if (codeParamNames[paramIndex] == bindingIdRef)
                     {
                         slot         = paramIndex;
                         foundPayload = payload;
@@ -565,15 +569,16 @@ namespace
             varPtr->nodeTypeRef    = AstNodeRef::invalid();
             varPtr->nodeInitRef    = bindingExprs[bindingIndex];
 
-            if (!(foundPayload->codeParamVarMask & (1u << slot)))
+            const SemaInlineCodeData& codeData = *foundPayload->codeData;
+            if (!(codeData.codeParamVarMask & (1u << slot)))
                 varPtr->addFlag(AstVarDeclFlagsE::Let);
 
             // A typed '#code' parameter ('#code(line: *String)') types the binding,
             // which is required for pointer bindings and checks the value otherwise.
-            if (slot < foundPayload->codeParamTypeNodes.size() && foundPayload->codeParamTypeNodes[slot].isValid() && foundPayload->codeParamSourceAst)
+            if (slot < codeData.codeParamTypeNodes.size() && codeData.codeParamTypeNodes[slot].isValid() && codeData.codeParamSourceAst)
             {
-                const SemaClone::CloneContext typeCloneContext{std::span<const SemaClone::ParamBinding>{}, std::span<const SemaClone::NodeReplacement>{}, false, foundPayload->codeParamSourceAst};
-                const AstNodeRef              typeCloneRef = SemaClone::cloneAst(sema, foundPayload->codeParamTypeNodes[slot], typeCloneContext);
+                const SemaClone::CloneContext typeCloneContext{std::span<const SemaClone::ParamBinding>{}, std::span<const SemaClone::NodeReplacement>{}, false, codeData.codeParamSourceAst};
+                const AstNodeRef              typeCloneRef = SemaClone::cloneAst(sema, codeData.codeParamTypeNodes[slot], typeCloneContext);
 
                 sema.node(varRef).cast<AstSingleVarDecl>().nodeTypeRef = typeCloneRef;
             }
@@ -621,7 +626,7 @@ namespace
         {
             // Mixin code arguments are re-cloned during #inject, so keep the active
             // inline bindings alive for that clone to preserve access to mixin params.
-            bindings = inlinePayload->argMappings.span();
+            bindings = inlinePayload->argMappings;
         }
 
         AstNodeRef clonedRef                     = AstNodeRef::invalid();

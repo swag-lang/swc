@@ -163,6 +163,51 @@ namespace Swag
         }
     }
 
+    // A parameter reflected from a function type. Its name and attributes borrow the descriptor.
+    struct TypeParameter
+    {
+        public
+        {
+            name:        maybe string
+            pointedType: maybe *const TypeInfo
+            attributes:  maybe [..] const Attribute
+        }
+    }
+
+    impl TypeParameter
+    {
+        // Copies the parameter into the common representation for reflected values.
+        #[Swag.Inline, Swag.ConstExpr]
+        public mtd const toValue()->TypeValue
+        {
+            return {name: .name, pointedType: .pointedType, attributes: .attributes}
+        }
+    }
+
+    // A named member of an enum. Its name, value and attributes borrow the descriptor.
+    struct TypeEnumValue
+    {
+        public
+        {
+            name:       maybe string
+            value:      maybe *const void
+            attributes: maybe [..] const Attribute
+            crc:        u32
+        }
+
+        private padding: u32
+    }
+
+    impl TypeEnumValue
+    {
+        // Copies the member into the common representation with its declaring enum type.
+        #[Swag.Inline, Swag.ConstExpr]
+        public mtd const toValue(owner: *const TypeInfoEnum)->TypeValue
+        {
+            return {name: .name, pointedType: cast(*const TypeInfo, owner), value: .value, attributes: .attributes, crc: .crc}
+        }
+    }
+
     struct TypeFieldDetails
     {
         name:        maybe [*] const u8
@@ -332,10 +377,10 @@ namespace Swag
         public
         {
             using base: TypeInfo
-            generics:   maybe [..] const TypeValue     // Generic parameters
-            parameters: maybe [..] const TypeValue     // Parameters
-            returnType: maybe *const TypeInfo          // The return type, or 'null'
-            attributes: maybe [..] const Attribute     // All the attributes
+            generics:   maybe [..] const TypeValue         // Generic parameters
+            parameters: maybe [..] const TypeParameter     // Parameters
+            returnType: maybe *const TypeInfo               // The return type, or 'null'
+            attributes: maybe [..] const Attribute          // All the attributes
         }
     }
 
@@ -344,9 +389,9 @@ namespace Swag
         public
         {
             using base: TypeInfo
-            values:     maybe [..] const TypeValue     // All the values
-            rawType:    maybe *const TypeInfo          // The underlying enum type
-            attributes: maybe [..] const Attribute     // All the attributes
+            values:     maybe [..] const TypeEnumValue     // All the values
+            rawType:    maybe *const TypeInfo              // The underlying enum type
+            attributes: maybe [..] const Attribute         // All the attributes
         }
     }
 

@@ -52,8 +52,8 @@ enum ReflectedState: u8
 }
 
 /**
-An enum descriptor reports the storage type and one 'TypeValue' per named
-value. 'TypeValue.value' is an untyped pointer to the exported constant; use a
+An enum descriptor reports the storage type and one 'TypeEnumValue' per named
+value. The 'value' field is an untyped pointer to the exported constant. Use a
 typed reflection helper before reading it in general-purpose code.
 */
 
@@ -70,7 +70,7 @@ typed reflection helper before reading it in general-purpose code.
     Swag.require(values[0].name == "Idle")
     Swag.require(values[1].name == "Running")
     Swag.require(values[2].name == "Done")
-    Swag.require(values[0].pointedType == ReflectedState)
+    Swag.require(values[0].toValue(type).pointedType == ReflectedState)
 }
 
 /**

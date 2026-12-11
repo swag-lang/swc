@@ -16,9 +16,9 @@ func enumUnderlyingType(type: typeinfo)->typeinfo
     return unwrap enumType.rawType
 }
 
-// Returns reflected information for a named enum value, or null.
+// Borrows the named value from an enum descriptor. Returns null when the type or name has no match.
 #[ConstExpr]
-func enumValue(type: maybe typeinfo, name: maybe string)->maybe *const TypeValue
+func enumValue(type: maybe typeinfo, name: maybe string)->maybe *const TypeEnumValue
 {
     if not isEnum(type)
     {

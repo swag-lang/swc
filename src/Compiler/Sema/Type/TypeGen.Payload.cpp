@@ -725,7 +725,7 @@ namespace
         if (values.empty())
             return;
 
-        const auto [valuesOffset, valuesPtr] = storage.reserveSpan<Runtime::TypeValue>(static_cast<uint32_t>(values.size()), DataSegmentAllocationKind::TypeMetadata);
+        const auto [valuesOffset, valuesPtr] = storage.reserveSpan<Runtime::TypeEnumValue>(static_cast<uint32_t>(values.size()), DataSegmentAllocationKind::TypeMetadata);
 
         rtType.values.ptr      = valuesPtr;
         entry.enumValuesOffset = valuesOffset;
@@ -742,16 +742,12 @@ namespace
             const SymbolEnumValue* symValue = values[i];
             SWC_ASSERT(symValue);
 
-            Runtime::TypeValue&    tv         = valuesPtr[i];
-            const uint32_t         elemOffset = valuesOffset + static_cast<uint32_t>(i * sizeof(Runtime::TypeValue));
-            const std::string_view name       = symValue->name(ctx);
+            Runtime::TypeEnumValue& value      = valuesPtr[i];
+            const uint32_t          elemOffset = valuesOffset + static_cast<uint32_t>(i * sizeof(Runtime::TypeEnumValue));
+            const std::string_view  name       = symValue->name(ctx);
 
-            tv.name.length = storage.addString(elemOffset, offsetof(Runtime::TypeValue, name.ptr), name);
-            tv.crc         = Math::crc32(name);
-
-            // Enum values keep their declared enum type, while the pointed payload stores the lowered raw bytes.
-            storage.addRelocation(elemOffset + offsetof(Runtime::TypeValue, pointedType), offset);
-            tv.pointedType = storage.ptr<Runtime::TypeInfo>(offset);
+            value.name.length = storage.addString(elemOffset, offsetof(Runtime::TypeEnumValue, name.ptr), name);
+            value.crc         = Math::crc32(name);
 
             if (!valueSize)
                 continue;
@@ -768,8 +764,8 @@ namespace
             SWC_ASSERT(materializeRes == Result::Continue);
             SWC_ASSERT(valueOffset != INVALID_REF);
 
-            storage.addRelocation(elemOffset + offsetof(Runtime::TypeValue, value), valueOffset);
-            tv.value = storage.ptr<std::byte>(valueOffset);
+            storage.addRelocation(elemOffset + offsetof(Runtime::TypeEnumValue, value), valueOffset);
+            value.value = storage.ptr<std::byte>(valueOffset);
         }
     }
 
@@ -1142,7 +1138,7 @@ namespace
 
         if (!parameters.empty())
         {
-            const auto [paramsOffset, paramsPtr] = storage.reserveSpan<Runtime::TypeValue>(entry.funcParamsCount, DataSegmentAllocationKind::TypeMetadata);
+            const auto [paramsOffset, paramsPtr] = storage.reserveSpan<Runtime::TypeParameter>(entry.funcParamsCount, DataSegmentAllocationKind::TypeMetadata);
 
             entry.funcParamsOffset  = paramsOffset;
             rtType.parameters.ptr   = paramsPtr;
@@ -1154,7 +1150,7 @@ namespace
                 const SymbolVariable* symParam = parameters[i];
                 SWC_ASSERT(symParam);
 
-                Runtime::TypeValue& tv = paramsPtr[i];
+                Runtime::TypeParameter& parameter = paramsPtr[i];
                 std::string_view    paramName;
                 if (symParam->idRef().isValid() && !symParam->isUnnamed())
                 {
@@ -1162,9 +1158,9 @@ namespace
                     paramName      = id.name;
                 }
 
-                const uint32_t elemOffset = paramsOffset + static_cast<uint32_t>(i * sizeof(Runtime::TypeValue));
+                const uint32_t elemOffset = paramsOffset + static_cast<uint32_t>(i * sizeof(Runtime::TypeParameter));
 
-                tv.name.length = storage.addString(elemOffset, offsetof(Runtime::TypeValue, name.ptr), paramName);
+                parameter.name.length = storage.addString(elemOffset, offsetof(Runtime::TypeParameter, name.ptr), paramName);
 
                 entry.funcParamTypes.push_back(symParam->typeRef());
             }
@@ -1343,9 +1339,9 @@ void TypeGen::wireRelocations(Sema& sema, const TypeGenCache& cache, DataSegment
 
                 for (uint32_t i = 0; i < entry.enumValuesCount; ++i)
                 {
-                    const uint32_t elemOffset = entry.enumValuesOffset + static_cast<uint32_t>(i * sizeof(Runtime::TypeValue));
+                    const uint32_t elemOffset = entry.enumValuesOffset + static_cast<uint32_t>(i * sizeof(Runtime::TypeEnumValue));
 
-                    exportAttributes(sema, cache, storage, elemOffset, offsetof(Runtime::TypeValue, attributes), values[i]->attributes());
+                    exportAttributes(sema, cache, storage, elemOffset, offsetof(Runtime::TypeEnumValue, attributes), values[i]->attributes());
                 }
             }
 
@@ -1472,7 +1468,6 @@ void TypeGen::wireRelocations(Sema& sema, const TypeGenCache& cache, DataSegment
             SWC_ASSERT(entry.funcParamTypes.size() == entry.funcParamsCount);
 
             wireTypeValueArrayPointedRelocations(cache, storage, entry.funcGenericTypes, entry.funcGenericsOffset);
-            wireTypeValueArrayPointedRelocations(cache, storage, entry.funcParamTypes, entry.funcParamsOffset);
 
             if (entry.funcReturnTypeRef.isValid())
             {
@@ -1490,9 +1485,10 @@ void TypeGen::wireRelocations(Sema& sema, const TypeGenCache& cache, DataSegment
                 const SymbolVariable* param = symFunc.parameters()[i];
                 SWC_ASSERT(param);
 
-                const uint32_t elemOffset = entry.funcParamsOffset + static_cast<uint32_t>(i * sizeof(Runtime::TypeValue));
-
-                exportAttributes(sema, cache, storage, elemOffset, offsetof(Runtime::TypeValue, attributes), param->attributes());
+                const uint32_t elemOffset    = entry.funcParamsOffset + static_cast<uint32_t>(i * sizeof(Runtime::TypeParameter));
+                const auto&    parameterType = requireCacheEntry(cache, entry.funcParamTypes[i]);
+                addTypeRelocation(storage, elemOffset, offsetof(Runtime::TypeParameter, pointedType), parameterType.offset);
+                exportAttributes(sema, cache, storage, elemOffset, offsetof(Runtime::TypeParameter, attributes), param->attributes());
             }
 
             break;

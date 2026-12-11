@@ -205,7 +205,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   check unsplit incremental PE objects. Measure link time and memory on Windows.
 - Done when: PE and ELF unification have measured costs and preserve type identity, reflection,
   serialization, dispatch, lifecycle callbacks, rebased loading, and native/JIT behavior.
-- Related: compiler.build.120, compiler.codegen.030, compiler.optimization.119.
+- Related: compiler.build.120, compiler.optimization.119.
 
 ### compiler.codegen.020 — Represent 512-bit SIMD values and AVX-512 predicates
 
@@ -342,27 +342,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   Track the first differing coefficient if the original result recurs.
 - Done when: a minimal compiler test reproduces and a backend fix passes, or the original
   failure has a source-level or historical explanation and this entry is removed.
-
-### compiler.codegen.030 — Evaluate compact enum and function reflection rows
-
-- Evidence: the selected 32-byte struct field rows and sealed dynamic identity are in place.
-  The experimental 24-byte form reduced image size further but slowed attribute and 256-field
-  lookups. Relative references need stable rows and a wide fallback when they cannot reach.
-- Evidence: the grouped Windows Release Capture image contains 1,593 enum value rows and 296
-  function parameter rows at 64 bytes each. Of these, 290 enum values and 14 parameters have
-  attributes. Halving all those rows would save 60,448 bytes of row storage before any details,
-  alignment or relocation changes. A synthetic 256-entry scan of compact rows took about
-  1.33 times the baseline time. Measure typed runtime rows before selecting a layout.
-- Evidence: a 32-byte typed enum model with direct name and value pointers was measured over
-  1,593 values from 204 Capture descriptors. Relative to the 64-byte rows, median CPU time
-  on two pinned CPUs is 1.01–1.02 for name scans, 0.79–0.81 for selected-value scans and
-  0.83–0.86 for name, value and attribute enumeration. The rows use a separate pointer for
-  the optional attributes.
-- Next: compare parameter and enum layouts emitted by the compiler, including folded constant
-  indexes and constexpr receivers borrowed by the JIT.
-- Done when: the chosen rows are implemented across compiler, runtime and consumers and their
-  image size, relocation count, serialization, and property-grid costs are measured.
-- Related: compiler.codegen.017.
 
 ### compiler.codegen.033 — Close the HEVC and H.264 decode-rate gap with FFmpeg
 

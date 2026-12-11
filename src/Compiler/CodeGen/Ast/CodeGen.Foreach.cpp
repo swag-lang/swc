@@ -230,7 +230,7 @@ namespace
             return elementAddressReg;
 
         const MicroReg valueAddressReg = codeGen.nextVirtualIntRegister();
-        codeGen.builder().emitLoadRegMem(valueAddressReg, elementAddressReg, offsetof(Runtime::TypeValue, value), MicroOpBits::B64);
+        codeGen.builder().emitLoadRegMem(valueAddressReg, elementAddressReg, offsetof(Runtime::TypeEnumValue, value), MicroOpBits::B64);
         return valueAddressReg;
     }
 
@@ -384,7 +384,7 @@ namespace
             SWC_RESULT(CodeGenConstantHelpers::loadTypeInfoConstantReg(typeInfoReg, codeGen, symEnum->typeRef()));
 
             loopState.enumValues  = true;
-            loopState.elementSize = sizeof(Runtime::TypeValue);
+            loopState.elementSize = sizeof(Runtime::TypeEnumValue);
             loopState.valueSize   = codeGen.typeMgr().get(symEnum->typeRef()).sizeOf(codeGen.ctx());
             SWC_ASSERT(loopState.elementSize > 0);
             SWC_ASSERT(loopState.valueSize > 0);

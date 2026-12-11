@@ -10042,7 +10042,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(methods[<span class="SNum">0</span>].name == <span class="SStr">"sum"</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(methods[<span class="SNum">0</span>].pointedType!.kind == .<span class="SCst">Func</span>)
 }</span></div>
-<p>An enum descriptor reports the storage type and one <span class="code-inline">TypeValue</span> per named value. <span class="code-inline">TypeValue.value</span> is an untyped pointer to the exported constant; use a typed reflection helper before reading it in general-purpose code.</p>
+<p>An enum descriptor reports the storage type and one <span class="code-inline">TypeEnumValue</span> per named value. The <span class="code-inline">value</span> field is an untyped pointer to the exported constant. Use a typed reflection helper before reading it in general-purpose code.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">let</span> base = <span class="SItr">#typeof</span>(<span class="SCst">ReflectedState</span>)
@@ -10056,7 +10056,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values[<span class="SNum">0</span>].name == <span class="SStr">"Idle"</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values[<span class="SNum">1</span>].name == <span class="SStr">"Running"</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values[<span class="SNum">2</span>].name == <span class="SStr">"Done"</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values[<span class="SNum">0</span>].pointedType == <span class="SCst">ReflectedState</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values[<span class="SNum">0</span>].<span class="SFct">toValue</span>(type).pointedType == <span class="SCst">ReflectedState</span>)
 }</span></div>
 <p>Reflection describes declarations; it does not bypass visibility, constness, or ownership. When writing a generic serializer or editor, check the descriptor with an <span class="code-inline">is</span> pattern, check nullable descriptor slices, and derive field addresses from a live instance plus <span class="code-inline">TypeField.offset</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">reflectedFieldCount</span>(type: <span class="STpe">typeinfo</span>)-&gt;<span class="STpe">u64</span>
@@ -10076,7 +10076,7 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_012_002_function_and_container_reflection_swg">Function and Container Reflection</h3>
 <h3 id="_012_002_function_and_container_reflection_swg_Function_Reflection">Function Reflection</h3>
-<p><span class="code-inline">#typeof</span> on a function yields <span class="code-inline">Swag.TypeInfoFunc</span>. Its parameter entries are <span class="code-inline">TypeValue</span> records, and <span class="code-inline">returnType</span> is <span class="code-inline">null</span> for a function with no return value.</p>
+<p><span class="code-inline">#typeof</span> on a function yields <span class="code-inline">Swag.TypeInfoFunc</span>. Its <span class="code-inline">TypeParameter</span> records expose parameter names, types and attributes. Use <span class="code-inline">toValue()</span> to copy those fields into a <span class="code-inline">TypeValue</span>. <span class="code-inline">returnType</span> is <span class="code-inline">null</span> for a function with no return value.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">reflectedAdd</span>(left: <span class="STpe">s32</span>, right: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span>
 {
     <span class="SLgc">return</span> left + right

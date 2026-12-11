@@ -37,6 +37,30 @@ using Core, Gui, Viewers
                  not Utf8.contains(rendered, "[external]"))
 }
 
+// Jupyter toolbar icons have fixed passive text, while code and unknown markup keep their source.
+#test
+{
+    const Input = #raw """
+        {"nbformat":4,"cells":[{"cell_type":"markdown","source":[
+          "Use `Shift-Enter` or the <button title='unused' onclick='unused'><i class='icon-step-forward fa fa-play' style='unused'></i></button> button.\n",
+          "Then <button><i class='icon-stop fa fa-stop'></i></button> and <button><i class='fa fa-repeat icon-repeat'></i></button>.\n\n",
+          "Example: ``<button><i class='fa-play'></i></button>``.\n\n",
+          "~~~html\n<button><i class='fa-stop'></i></button>\n~~~\n\n",
+          "Unknown: <button><i class='fa-playful'></i></button> and <img src='figure.png'>.\n",
+          "Incomplete: <button><i class='fa-repeat'></i>."
+        ]}]}"""
+    let document = expect Notebook.parseNotebook(Input)
+    let reading  = Notebook.renderMarkdown(ref document)
+    let rendered = reading.toString()
+    Swag.require(Utf8.contains(rendered, "Use `Shift-Enter` or the “Run” button.") and
+                 Utf8.contains(rendered, "Then “Stop” and “Restart”."))
+    Swag.require(not Utf8.contains(rendered, "unused") and not Utf8.contains(rendered, "<img "))
+    Swag.require(Utf8.contains(rendered, "``&lt;button&gt;&lt;i class='fa-play'&gt;&lt;/i&gt;&lt;/button&gt;``") and
+                 Utf8.contains(rendered, "~~~html\n&lt;button&gt;&lt;i class='fa-stop'&gt;&lt;/i&gt;&lt;/button&gt;\n~~~"))
+    Swag.require(Utf8.contains(rendered, "&lt;i class='fa-playful'&gt;") and
+                 Utf8.contains(rendered, "&lt;i class='fa-repeat'&gt;"))
+}
+
 // Notebook metadata is a bounded inert reading; strings that resemble markup remain in a text fence.
 #test
 {

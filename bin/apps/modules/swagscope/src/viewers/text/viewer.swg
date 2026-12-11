@@ -156,6 +156,7 @@ struct Panel
     statistics:                    TextStatistics
     statisticsEncoding:            Text.Encoding
     statisticsStart:               u64
+    logNavigation:                LogNavigation
     hasText:                       bool
     pauseStreaming:                bool
     pendingSeek:                   bool
@@ -1093,7 +1094,8 @@ impl Panel
 
         .statisticsTask.cancel()
         let lineCountStopped = .windowLineCount.retire()
-        if not lineCountStopped or .statisticsTask.isPending()
+        let logStopped       = .logNavigation.load.retire()
+        if not lineCountStopped or not logStopped or .statisticsTask.isPending()
         {
             return false
         }
@@ -1605,6 +1607,11 @@ impl IWnd for Panel
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
+        if .finishLogNavigation(evt)
+        {
+            return
+        }
+
         if .windowLineCount.handles(evt)
         {
             var line: u64
@@ -1780,6 +1787,7 @@ impl Panel
     // Gives the lens the layout of the text, its encodings and its zoom.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
+        .describeLogLens(entries)
         let strings = texts()
         discard .refreshBookmarkStaleness()
         let canGoBack          = .lensHistoryIndex != Swag.U64.Max and .lensHistoryIndex > 0

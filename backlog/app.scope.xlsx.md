@@ -83,7 +83,11 @@ Reading and inspecting Excel workbooks in XLSX format.
 
 ### app.scope.xlsx.012 — Preserve pie and doughnut label placement
 
-- Next: compare individual label positions and legend typography on
+- Evidence: Emerson's “Complaints over the Weekend” pie chart stores centered 59% and 41%
+  labels. Scope places them at the radial midpoint of each slice. Calc also renders their patterned
+  backgrounds and the chart's radial fill.
+  [Published Emerson workbook](https://github.com/microsoft/Data-Science-For-Beginners/blob/d3470eec12ded1616a7c662ec3825fc7818813f1/4-Data-Science-Lifecycle/16-communication/data-communication-emerson-presentation-graphic.xlsx).
+- Next: compare per-point and outside label positions, backgrounds and legend typography on
   [WithThreeCharts.xlsx](https://github.com/apache/poi/blob/trunk/test-data/spreadsheet/WithThreeCharts.xlsx)
   and a labelled multi-ring doughnut fixture. Coordinate depth and wall effects with app.scope.xlsx.018.
 - Done when: fixture labels and legends follow their authored placement and typography, with

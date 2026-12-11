@@ -11,12 +11,30 @@ enum PieKind
     Depth
 }
 
+enum PieLabelPosition
+{
+    Inherit
+    Center
+    Other
+}
+
 struct PieLabels
 {
     value:    bool
     category: bool
     percent:  bool
     present:  bool
+    position: PieLabelPosition
+}
+
+impl PieLabels
+{
+    mtd const radius(inner, outer: f32, inherited: PieLabelPosition)->f32
+    {
+        let position = .position == .Inherit ? inherited : .position
+        let middle   = (inner + outer) * 0.5
+        return position == .Center ? middle : middle + (outer - inner) * 0.14
+    }
 }
 
 func readPieLabels(scan: *Package.Scanner)->PieLabels
@@ -51,6 +69,10 @@ func readPieLabels(scan: *Package.Scanner)->PieLabels
                 else if token.isElement("showPercent")
                 {
                     labels.percent = enabled
+                }
+                else if token.isElement("dLblPos")
+                {
+                    labels.position = value == "ctr" ? .Center : .Other
                 }
             }
 
@@ -230,6 +252,7 @@ impl WorksheetChart
         }
 
         let labels        = series.pieLabels.present ? series.pieLabels : .pieLabels
+        let labelRadius   = labels.radius(inner, outer, .pieLabels.position)
         let rotation      = Math.Angle.fromDegrees(cast(f32, (.pieRotation + (.pie == .Depth ? .depthRotation : 0)) % 360)).radians
         var accumulated   = 0_f64
         var slices: Array!{PieSlice}
@@ -303,7 +326,7 @@ impl WorksheetChart
                     label += NumberFormat.builtIn(9).format(generalNumber(slice.fraction)).text
                 }
 
-                let position  = piePoint(slice.center, (inner + outer) * 0.5 + (outer - inner) * 0.14, direction, projection.vertical)
+                let position  = piePoint(slice.center, labelRadius, direction, projection.vertical)
                 let available = (outer - inner) * Math.min(1.6_f32, (slice.last - slice.first))
                 if Painter.measureStringSnapped(label, font) <= available
                 {

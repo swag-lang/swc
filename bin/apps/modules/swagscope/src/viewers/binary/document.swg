@@ -84,7 +84,7 @@ impl Document
         case .Sqlite:     reportSqlite(ref .image, ref .report)
         case .Cfb:        reportCompoundFile(ref .image, ref .report)
         case .Unknown:
-            if not reportEml(fileName, ref .image, ref .report)
+            if not reportEml(fileName, ref .image, ref .report) and not reportProjectXml(ref .image, ref .report)
             {
                 reportUnknown(ref .image, ref .report)
             }

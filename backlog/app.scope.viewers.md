@@ -431,9 +431,9 @@ inventory. Preserve the deck's attribution and verify embedded asset rights befo
 redistribution. The separate VSDX fixture contains two named pages with simple labelled shapes
 and a layer. LibreOffice reads the labels in authored order and Scope exposes the package parts
 in Archive. A reader must report unsupported shapes and linked resources. The Project MSPDI XML
-fixture verifies searchable saved tasks, hierarchy, dates, dependencies and a milestone in Code.
-A read-only outline can expose those records without recalculating schedules. `.mpp` awaits a
-bounded compound reader and a redistributable specimen.
+fixture opens in Code. Its optional Binary report shows the saved task outline, dates,
+predecessors and milestone fields with links to their source byte ranges. Inspection accepts up
+to 1 MiB of XML and 256 tasks. The `.mpp` schedule reader still needs a redistributable specimen.
 [Fixture attribution](../bin/apps/modules/swagscope/src/tests/datas/THIRDPARTY.md)
 
 For CAD, the generated ASCII R12 DXF exposes 120 x 80 model-space bounds, layers, `LINE`, `ARC`,

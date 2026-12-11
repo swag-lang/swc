@@ -160,6 +160,12 @@ struct Texts
     eml_HtmlOmitted:     string = "The HTML part was omitted."
     eml_TypeOmitted:     string = "The % part is listed without its content."
 
+    project_SavedSchedule:  string = "Saved project plan"
+    project_Tasks:          string = "Tasks"
+    project_Task:           string = "Task %"
+    project_Predecessor:    string = "Predecessor"
+    project_InspectionLimit: string = "The project inspection is limited to 256 tasks."
+
     xps_Pages:                 string = "Fixed document pages"                                                // Group listing the declared page order.
     xps_PageNumber:            string = "Page %"     // One page's number in document order.
     xps_PageUnits:             string = "units at 96 per inch"                                                // Fixed-page coordinates use device-independent units.

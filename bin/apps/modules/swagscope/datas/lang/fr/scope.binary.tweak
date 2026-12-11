@@ -146,6 +146,11 @@ eml_InspectionLimit L’inspection MIME a atteint sa limite de taille.
 eml_TextClipped Ce rapport affiche le début de la partie texte.
 eml_HtmlOmitted La partie HTML a été omise.
 eml_TypeOmitted La partie % est indiquée sans son contenu.
+project_SavedSchedule Plan de projet enregistré
+project_Tasks Tâches
+project_Task Tâche %
+project_Predecessor Prédécesseur
+project_InspectionLimit L’inspection du projet est limitée à 256 tâches.
 xps_Pages Pages du document à mise en page fixe
 xps_PageNumber Page %
 xps_PageUnits unités à raison de 96 par pouce

@@ -86,6 +86,20 @@ impl Document
         return result
     }
 
+    // Indexes a caller's already captured XML bytes and owns the copy used by source ranges.
+    func fromBytes(bytes: [..] const u8)->Document fail
+    {
+        if bytes.count > ByteLimit
+        {
+            fail Errors.UnsupportedFormatError{texts().ui_ByteLimit}
+        }
+
+        var result: #returntype
+        result.bytes.add(bytes)
+        try result.indexElements()
+        return result
+    }
+
     mtd const spelling(start, end: u64)->string => cast(string, .bytes[start until end])
 
     mtd const name(index: u64)->string

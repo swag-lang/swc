@@ -135,7 +135,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   8×8/16×8 partitions, and trellis or adaptive dead-zone choices. Reuse motion search for exact QP 0.
   Zero-residual guards stayed in control noise and scalar unrolling spilled. If CABAC is selected,
   plan Main-profile support. Add scene-cut input to rate control and preserve target-rate accuracy.
-- Next: choose the slice count after measuring concurrent capture and readback at 1080p60 and
+  Choose the slice count after measuring concurrent capture and readback at 1080p60 and
   4K60. Expose per-frame encode latency and dropped-slot counters.
 - Done when: both capture rates produce playable files at useful bitrates in the native decoder
   and a reference player, with measurable rate, latency and dropped frames. Consider a platform

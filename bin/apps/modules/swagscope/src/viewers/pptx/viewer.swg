@@ -190,18 +190,17 @@ private impl Panel
 
     internal mtd turn(direction: s32)
     {
-        if .slide >= .presentation.slides.count
+        if .steps.canTurn(direction)
         {
-            return
+            .showSlide(direction < 0 ? .slide - 1 : .slide + 1)
         }
+    }
 
-        if direction < 0 and .slide > 0
+    mtd showBoundary(direction: s32)
+    {
+        if .steps.canTurn(direction)
         {
-            .showSlide(.slide - 1)
-        }
-        else if direction > 0 and .slide + 1 < .presentation.slides.count
-        {
-            .showSlide(.slide + 1)
+            .showSlide(direction < 0 ? 0 : .presentation.slides.count - 1)
         }
     }
 
@@ -337,11 +336,11 @@ private impl Panel
 
         switch key.key
         {
-        case .PageUp:   .turn(-1)
-        case .PageDown: .turn(1)
-        case .Home where key.modifiers == .Control: .showSlide(0)
-        case .End where key.modifiers == .Control and not .presentation.slides.isEmpty(): .showSlide(.presentation.slides.count - 1)
-        default:        return false
+        case .PageUp:                               .turn(-1)
+        case .PageDown:                             .turn(1)
+        case .Home where key.modifiers == .Control: .showBoundary(-1)
+        case .End where key.modifiers == .Control:  .showBoundary(1)
+        default:                                    return false
         }
 
         return true
@@ -349,9 +348,14 @@ private impl Panel
 
     mtd describeLens(entries: *Viewer.LensEntries)
     {
+        let strings        = texts()
+        let canTurnBack    = .steps.canTurn(-1)
+        let canTurnForward = .steps.canTurn(1)
         .steps.addPageJump(entries, "scope.pptx.goToPage")
-        entries.add(.pagePreviousName(), .ChevronLeft, func|view = me|() { view.turn(-1) }, disabled: .slide == 0 or .slide >= .presentation.slides.count, defaultKey: {modifiers: .Control, key: .PageUp}, bindId: "scope.pptx.previous")
-        entries.add(.pageNextName(), .ChevronRight, func|view = me|() { view.turn(1) }, disabled: .slide >= .presentation.slides.count or .slide + 1 >= .presentation.slides.count, defaultKey: {modifiers: .Control, key: .PageDown}, bindId: "scope.pptx.next")
+        entries.add(.pagePreviousName(), .ChevronLeft, func|view = me|() { view.turn(-1) }, disabled: not canTurnBack, defaultKey: {modifiers: .Control, key: .PageUp}, bindId: "scope.pptx.previous")
+        entries.add(.pageNextName(), .ChevronRight, func|view = me|() { view.turn(1) }, disabled: not canTurnForward, defaultKey: {modifiers: .Control, key: .PageDown}, bindId: "scope.pptx.next")
+        entries.add(.drawingMode ? strings.ui_FirstPage : strings.ui_First, .ChevronUp, func|view = me|() { view.showBoundary(-1) }, disabled: not canTurnBack, defaultKey: {modifiers: .Control, key: .Home}, bindId: "scope.pptx.first")
+        entries.add(.drawingMode ? strings.ui_LastPage : strings.ui_Last, .ChevronDown, func|view = me|() { view.showBoundary(1) }, disabled: not canTurnForward, defaultKey: {modifiers: .Control, key: .End}, bindId: "scope.pptx.last")
         entries.add(.drawingMode ? texts().ui_ShowPages : texts().ui_ShowThumbnails, .Grid, func|view = me|() { view.openPages() }, disabled: .presentation.slides.isEmpty(), bindId: "scope.pptx.thumbnails")
         entries.add(.pageShowName(), .File, func|view = me|() { view.setTextMode(false) }, checked: not .textMode and not .notesMode, bindId: "scope.pptx.showSlides")
         entries.add(.pageReadTextName(), .Wrap, func|view = me|() { view.setTextMode(true) }, checked: .textMode, bindId: "scope.pptx.readText")

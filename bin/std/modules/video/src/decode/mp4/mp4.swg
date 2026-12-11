@@ -220,6 +220,7 @@ struct Track
     videoConfig:       Array!{u8}           // The `avcC` or `hvcC` decoder configuration of a coded track.
     pixelAspectWidth:  u32
     pixelAspectHeight: u32
+    displayRotationQuarterTurns: u32
     aacConfig:         Array!{u8}     // MPEG-4 AudioSpecificConfig of an AAC track.
     channelCount:      u32
     sampleRate:        u32
@@ -956,6 +957,40 @@ impl Track
 
         try source.skip(prefix)
         .id = try source.readBigEndian!{u32}()
+        .displayRotationQuarterTurns = 0
+
+        // Skip the reserved word, duration, reserved pair, layer, alternate group, volume and
+        // final reserved short to reach the display matrix. Older or minimal headers stay usable.
+        let matrixOffset = version == 1 ? 28_u64 : 24_u64
+        if end - source.position() < matrixOffset + 36
+        {
+            return
+        }
+
+        try source.skip(matrixOffset)
+        let a = try source.readBigEndian!{u32}()
+        let b = try source.readBigEndian!{u32}()
+        let u = try source.readBigEndian!{u32}()
+        let c = try source.readBigEndian!{u32}()
+        let d = try source.readBigEndian!{u32}()
+        let v = try source.readBigEndian!{u32}()
+        try source.skip(8)
+        let w = try source.readBigEndian!{u32}()
+        if u or v or w != 0x4000_0000
+        {
+            return
+        }
+
+        // Only a pure quarter turn in the 16.16 part is supported. Positioning the track in the
+        // movie canvas is separate from drawing its picture upright.
+        const One      = 0x0001_0000_u32
+        const MinusOne = 0xFFFF_0000_u32
+        switch
+        {
+        case not a and b == One and c == MinusOne and not d:      .displayRotationQuarterTurns = 1
+        case a == MinusOne and not b and not c and d == MinusOne: .displayRotationQuarterTurns = 2
+        case not a and b == MinusOne and c == One and not d:      .displayRotationQuarterTurns = 3
+        }
     }
 
     mtd parseMedia(source: *ByteSource, end: u64) fail
@@ -2235,6 +2270,7 @@ impl IDecoder for Decoder
             .info.frameCount         = .presentationTimes.count
             .info.sampleAspectWidth  = layout.track.pixelAspectWidth
             .info.sampleAspectHeight = layout.track.pixelAspectHeight
+            .info.displayRotationQuarterTurns = layout.track.displayRotationQuarterTurns
             if not .info.frameCount and layout.track.handler == PictureHandlerId
             {
                 fail InvalidFormatError{"HEIF picture track has no displayable samples"}

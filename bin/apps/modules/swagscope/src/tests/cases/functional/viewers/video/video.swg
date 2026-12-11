@@ -125,6 +125,62 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     Swag.require(cached.rows[5].field == .PixelAspectRatio and cached.rows[5].value == "16:15")
 }
 
+// MP4 authored rotation follows an anamorphic frame into its view, thumbnail and export.
+#test
+{
+    var clip  = expect Clip.create(32, 16, expect FrameRate.create(24, 1))
+    var image = Image.create(32, 16, .RGB8)
+    for index in image.pixels.count
+    {
+        image.pixels[index] = (index / 3) % 32 < 16 ? 32 : 224
+    }
+
+    expect clip.addFrame(image)
+    expect clip.addFrame(image)
+
+    var options: Mp4.EncodeOptions
+    options.pixelAspectWidth  = 16
+    options.pixelAspectHeight = 15
+    var bytes = expect clip.encodeToBytes("rotated.mp4", options)
+    let tag   = Utf8.indexOf(bytes.toSlice(), "tkhd")
+    Swag.require(tag != Swag.U64.Max and bytes[tag + 4] == 1)
+
+    // Change the version 1 track matrix from identity to a clockwise quarter turn.
+    let matrix = tag + 56
+    bytes[matrix + 1]  = 0
+    bytes[matrix + 5]  = 1
+    bytes[matrix + 12] = 0xFF
+    bytes[matrix + 13] = 0xFF
+    bytes[matrix + 17] = 0
+    let path = Testing.tempFilePath("scope-rotated-video-", ".mp4")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, bytes.toSlice())
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    let view   = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
+    waitForVideoFrame(view)
+    Swag.require(view.imageView.rotationQuarterTurns == 1)
+    view.seekFrame(1)
+    waitForVideoFrame(view)
+    Swag.require(view.frameIndex == 1 and view.imageView.rotationQuarterTurns == 1)
+    let info = videoInformationText(view, ref host.root)
+    Swag.require(Utf8.contains(info, "Display size\n16 × 34 px"), info)
+    Swag.require(Utf8.contains(info, "Aspect ratio\n15:32"), info)
+    Swag.require(Utf8.contains(info, "Pixel aspect ratio\n16:15"), info)
+
+    let exported = expect Film.decodeShownFrame(path, 1, view.video.displayWidth(), view.video.displayHeight())
+    Swag.require(exported.width == 16 and exported.height == 34)
+    Swag.require(exported.pixelColor(8, 3).r < 80 and exported.pixelColor(8, 28).r > 180)
+
+    let thumbnail = expect Film.loadThumbnail(path)
+    Swag.require(thumbnail.width == 16 and thumbnail.height == 34)
+    Swag.require(thumbnail.pixelColor(8, 3).r < 80 and thumbnail.pixelColor(8, 28).r > 180)
+    let cached = MediaInfoData.fromVideoThumbnail(ref thumbnail)
+    Swag.require(cached.rows[3].field == .DisplaySize and cached.rows[3].value == "16 × 34 px")
+    Swag.require(cached.rows[4].field == .AspectRatio and cached.rows[4].value == "15:32")
+}
+
 // The file's technical reading includes its picture codec, geometry and rate, overall
 // throughput, and the audio tracks discovered after the first frame.
 #test

@@ -1029,12 +1029,13 @@ private impl Panel
         }
 
         data.add(.Dimensions, Format.toString("% × % px", .video.width(), .video.height()))
-        if .video.displayWidth() != .video.width() or .video.displayHeight() != .video.height()
+        let display = presentedVideoSize(ref .video)
+        if display.width != .video.width() or display.height != .video.height()
         {
-            data.add(.DisplaySize, Format.toString("% × % px", .video.displayWidth(), .video.displayHeight()))
+            data.add(.DisplaySize, Format.toString("% × % px", display.width, display.height))
         }
 
-        data.add(.AspectRatio, videoAspectRatio(ref .video))
+        data.add(.AspectRatio, presentedVideoAspectRatio(ref .video))
         let pixelAspect = videoPixelAspectRatio(ref .video)
         if pixelAspect.count
         {

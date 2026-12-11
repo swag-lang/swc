@@ -354,6 +354,49 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     Swag.require((invalidOutcome.value() is BadParameterError))
 }
 
+// Track matrices declare exact clockwise quarter turns without altering decoded frame storage.
+#test
+{
+    let rate = expect FrameRate.create(24, 1)
+    var clip = expect Clip.create(32, 16, rate)
+    expect clip.addFrame(videoGrayImage(32, 16, 96))
+    var bytes = expect clip.encodeToBytes("rotation.mp4")
+    let tag   = mp4FindTag(bytes.toSlice(), "tkhd")
+
+    // The writer emits a version 1 track header with a 56-byte offset from the tag to the matrix.
+    Swag.require(tag < bytes.count and bytes[tag + 4] == 1)
+    let matrix = tag + 56
+    Swag.require(mp4ReadU32(bytes.toSlice(), matrix) == 0x0001_0000)
+    const One      = 0x0001_0000_u32
+    const MinusOne = 0xFFFF_0000_u32
+    const Coefficients: [4] [4] u32 = [[One, 0, 0, One], [0, One, MinusOne, 0],
+                                       [MinusOne, 0, 0, MinusOne], [0, MinusOne, One, 0]]
+    const Offsets: [4] u64 = [0, 4, 12, 16]
+    for values, turns in Coefficients
+    {
+        for value, field in values
+        {
+            for byteIndex in 4
+            {
+                let shift = (3 - byteIndex) * 8
+                bytes[matrix + Offsets[field] + byteIndex] = cast(u8, ((value >> shift) & 0xFF))
+            }
+        }
+
+        let reader = expect Reader.openMemory("rotation.mp4", bytes.toSlice())
+        Swag.require(reader.streamInfo().displayRotationQuarterTurns == turns)
+        Swag.require(reader.width() == 32 and reader.height() == 16)
+        Swag.require(reader.displayWidth() == 32 and reader.displayHeight() == 16)
+    }
+
+    // A perspective component is unsupported and leaves playback and layout in their old form.
+    bytes[matrix + 11] = 1
+    var unsupported = expect Reader.openMemory("unsupported-transform.mp4", bytes.toSlice())
+    Swag.require(unsupported.streamInfo().displayRotationQuarterTurns == 0)
+    let image = expect unsupported.decodeFrame(0)
+    Swag.require(image.width == 32 and image.height == 16)
+}
+
 // Invalid MP4 options and dimensions leave an existing destination untouched.
 #test
 {

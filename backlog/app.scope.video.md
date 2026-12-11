@@ -83,9 +83,13 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
   declared pixel spacing, the technical sheet and thumbnail information preserve that ratio and
   compute the exact display aspect ratio separately. On the published *Tears of Steel* clip, the
   coded size is 800 × 332, the pixel ratio is 664:665, the integer display size is 799 × 332 and
-  the exact display aspect is 320:133. The viewer still lacks overrides for aspect, rotation,
-  clean aperture, crop, mirror and stretch.
+  the exact display aspect is 320:133.
   [Published MP4](https://raw.githubusercontent.com/mdn/shared-assets/9c53b4017b49dc4fdadba1cdd764943ede9ce4a9/videos/tears-of-steel-battle-clip-medium.mp4)
+  MP4 quarter-turn matrices orient the displayed video, thumbnails and still-frame exports.
+  On the published Nokia 6.1 camera clip, the coded 1920 × 1080 picture is presented at
+  1080 × 1920. The viewer still lacks aspect, rotation, clean-aperture, crop, mirror and
+  stretch overrides.
+  [Original camera clip](https://raw.githubusercontent.com/drewnoakes/metadata-extractor-images/7b56b649039c57903bcd5cbe9846ab81eb518ec4/mp4/Nokia%206.1.mp4)
 - Next: expose the source clean aperture and display transform when available. Add reversible
   viewer overrides and Fit, Fill, Actual Pixels and declared-aspect modes.
 - Done when: source and effective geometry are visible, overrides are reversible, existing

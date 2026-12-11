@@ -326,6 +326,20 @@ impl Panel
             .imageView.exchangeImage(ref .slots[cast(u64, chosen)].image)
         }
 
+        let turns = (.video.streamInfo().displayRotationQuarterTurns + 4 - .imageView.rotationQuarterTurns) & 3
+        switch turns
+        {
+        case 1:
+            .imageView.rotateClockwise()
+
+        case 2:
+            .imageView.rotateClockwise()
+            .imageView.rotateClockwise()
+
+        case 3:
+            .imageView.rotateCounterClockwise()
+        }
+
         scope
         {
             Sync.scopedLock(ref .queueLock)

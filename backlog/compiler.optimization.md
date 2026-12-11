@@ -87,6 +87,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   brought the count back to 230.2M. Folding the shared address base removes five guard
   instructions per row (1,159,636 rows), for 224.4M instructions. The scalar tail and the
   18-instruction inner cell are unchanged. Timings on this host did not resolve a difference.
+- Evidence. In a matched Release ELF control at fixed instruction addresses, the
+  dictionary offset stayed in the same integer register through the row latch. Removing
+  its spill pair and retaining the query base in an unused SIMD register together remove
+  2.39M data references at checksum 67441. D1 misses are flat and native CPU falls
+  within the identical-repeat variation. The register fact is specific to this emitted allocation.
 - Next: trace why the query and dictionary bases still reload at the outer row boundary.
   The query base is stored once per pair and reloaded on 994,213 nonfirst row entries.
   Prove the relevant frame identities and lifetimes before forwarding those loads. Hoisting
@@ -190,6 +195,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   bytes and padding shrinks by 45, for one extra byte overall. All 37 native H.264 tests
   agree with the baseline. An added pointer-value use gives each shared base a fifth use
   that cannot be folded as an address.
+- Evidence. A guarded scratch rewrite removes all 81,464 shared-base stores and
+  55,260 restores in the same 37-test native H.264 workload. Net stack references fall by
+  134,024, while CABAC executes 54,363 more instructions and the six code extents gain
+  30 nonpadding bytes. Chroma DC 4:2:2 adds 3,392 stack references by spilling a different
+  context value. A fifth consumer rejects all six rewrites. `parsePartitions` and
+  `parsePartitionsB` retain their instruction and data counts.
 - Next: attribute `parsePartitions`' new spill choice, and consider shared-base substitution
   only when every use preserves the base and removing the address does not extend pressure.
   Keep the late stage so array promotion/vectorization retain their input shape.
@@ -274,6 +285,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: ordinary inlining clones and re-analyzes syntax. Wider aggregates and non-leaf or
   nontrivial lifecycle cases retain their ordinary call. Micro receives concrete ABI slots
   from `ABICall::prepareArgs`.
+- Evidence. A private resolved-body replay uses the shared ABI and native lowering
+  helpers. It preserves delayed global loads across a sibling call and binds same-name
+  overloads by their resolved signatures. Four native and JIT modes pass the guarded
+  fallbacks. Across 14 unmodified Core functions, the complete packet uses 1,946 bytes
+  versus 4,120 for the frozen projection records. Both modes produce the same 5,911,606-byte
+  Core archive, and independently linked consumers pass all 12 public reference tests.
+  Final import identity and debugger stepping still need production coverage.
 - Next: prototype immutable typed bodies above the ABI with calls, parameters, returns, memory
   objects and symbolic globals. Compare frozen resolved bodies with a compact IR on size and
   lowering cost.
@@ -443,6 +461,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   A parameter-level "constant if known" attribute waits for a case that needs a compile-time
   algorithm choice, such as formatting with a constant format. `Macro` with `#isconstexpr` covers
   this today: `#isconstexpr` of a parameter is true in a macro and false in an `Inline` body.
+- Evidence. The real MurmurHash64A loop already sees length 13 in pre-allocation Micro.
+  Retargeting only its direct call to an ABI-equivalent clone reduces 70.1 to 53.1
+  instructions per hash. Two paired CPU series improve by about 14% and 22%. Retaining
+  the canonical address-taken body and the clone grows `.text` by 256 bytes (0.58%).
+  Dynamic and indirect lengths match the reference. A constant seed retains the same
+  instruction count and callee size.
 - Policy: at most 4 variants a callee and 3% more code a module, charged to the budgets shared
   with inlining and unrolling. Never for the JIT, below `-O2`, or for bodies with `global` or `tls`.
   `MachineCodeCache` keys each variant by its input IR; panic-only paths do not count as gain.
@@ -672,6 +696,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: a final application may target a known CPU or a baseline with optional extensions.
   Source-visible dependency kernels can follow the same target policy as their callers instead of
   being limited to a separately built library's instruction selection.
+- Evidence. The current `--cpu` string reaches both a static provider and its consumer.
+  Switching between two handwritten fixed variants and runtime dispatch rebuilds both modules
+  even though their API bytes match. Warm builds retain their bytes and modification times.
+  The same dispatched executable selects its AVX2 path on emulated Haswell and packed
+  rotates on the native host with equal results. In real Core ChaCha20, masking the existing
+  packed-rotate query takes 1.36x the median CPU across 22 pairs at identical code addresses.
+  The baseline and optional paths both match OpenSSL across all 16,421 output bytes.
 - Next: prove consistent fixed-target propagation through imports/caches/specialized callees,
   then prototype two measured kernel variants behind one baseline-safe dispatcher. Select kernels
   by cost/profile evidence instead of cloning whole dependencies.
@@ -834,6 +865,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   control with only register renaming, but grows the 267-byte loop to 2,505 bytes. The matched
   two-way `spectral` control is within timing noise. An overlapping memory range prevents
   the move in the dependence control.
+- Evidence. On the shipped rolled loop, moving a velocity load and independent
+  multiply into the divide preparation window measures 0.994x baseline CPU across three
+  matched placements. Two-way exposure and exposure with complete-head motion measure
+  0.973x and 0.974x, within the matched repeat intervals. The controls preserve every
+  output byte and the energy. The earlier whole-head move still gains about 3% when
+  both divider chains are already exposed.
 - Next: find an independently profitable way to expose two divider chains in one block,
   then start the next chain as its inputs allow within the register budget. Measure
   scheduling against the same unroll and preserve the original rounding. If no bounded

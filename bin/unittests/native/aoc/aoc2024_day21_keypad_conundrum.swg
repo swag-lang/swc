@@ -103,9 +103,9 @@ struct Memo
 func memoInit()->Memo
 {
     var m: Memo
-    m.keys  = cast(maybe [*] u64, test-alloc(cast(u64, MapCap) * #sizeof(u64)))
-    m.vals  = cast(maybe [*] u64, test-alloc(cast(u64, MapCap) * #sizeof(u64)))
-    m.alive = cast(maybe [*] bool, test-alloc(cast(u64, MapCap) * #sizeof(bool)))
+    m.keys  = cast(maybe [*] u64, testAlloc(cast(u64, MapCap) * #sizeof(u64)))
+    m.vals  = cast(maybe [*] u64, testAlloc(cast(u64, MapCap) * #sizeof(u64)))
+    m.alive = cast(maybe [*] bool, testAlloc(cast(u64, MapCap) * #sizeof(bool)))
     let alive = unwrap m.alive
     for index in MapCap { alive[index] = false }
     return m

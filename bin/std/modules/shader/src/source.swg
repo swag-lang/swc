@@ -19,11 +19,10 @@ enum Dialect
     // location, and push constants and separate images and samplers are available.
     Vulkan
 
-    // GLSL written for OpenGL: uniform blocks and samplers without bindings, interface variables
-    // without locations, and `gl_VertexID`. The compiler applies the relaxed Vulkan rules of
-    // glslang, numbers resources and locations itself in each stage, and leaves them to
-    // [[Shader.Remap]], which matches stages by name as an OpenGL program link does.
-    OpenGl
+    // GLSL for Vulkan whose uniform blocks, samplers and interface variables may omit their
+    // bindings and locations. The compiler numbers them itself in each stage, keeps every name,
+    // and leaves the numbers to [[Shader.Remap]], which matches the stages of a pipeline by name.
+    Implicit
 }
 
 // The input of one shader compilation: GLSL text, its stage and its variant definitions.
@@ -71,9 +70,9 @@ impl Source
         text.append(.entryPoint)
         text.append("\ntarget=")
         text.append(TargetEnvironment)
-        if .dialect == .OpenGl
+        if .dialect == .Implicit
         {
-            text.append("\ndialect=opengl")
+            text.append("\ndialect=implicit")
         }
 
         for define in sorted

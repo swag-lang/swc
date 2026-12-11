@@ -25,9 +25,9 @@ struct LocationAssignment
 
 // Renumbers the descriptor bindings and the interface locations of a SPIR-V module, by name.
 //
-// A compiler that numbers resources itself, as shaderc does for [[Shader.Dialect.OpenGl]] sources,
+// A compiler that numbers resources itself, as shaderc does for [[Shader.Dialect.Implicit]] sources,
 // numbers each stage on its own, so the stages of one pipeline disagree. A remap gives every stage
-// the numbers the pipeline decides, matching names the way OpenGL links a program: a uniform or
+// the numbers the pipeline decides, matching names the way a program link does: a uniform or
 // storage block by its block name, any other resource and every interface variable by its
 // variable name. Names a module does not declare are ignored, so one remap serves every stage.
 // Slices are borrowed during the call.

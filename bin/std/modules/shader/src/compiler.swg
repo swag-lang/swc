@@ -42,7 +42,6 @@ struct Compiler
     late setTarget:        Shaderc.shaderc_compile_options_set_target_env_fn
     late setSpirv:         Shaderc.shaderc_compile_options_set_target_spirv_fn
     late setOptimization:  Shaderc.shaderc_compile_options_set_optimization_level_fn
-    setRelaxedRules:       maybe Shaderc.shaderc_compile_options_set_bool_fn     // Missing before shaderc 2021.1.
     late setAutoBind:      Shaderc.shaderc_compile_options_set_bool_fn
     late setAutoLocations: Shaderc.shaderc_compile_options_set_bool_fn
     late compileToSpirv:   Shaderc.shaderc_compile_into_spv_fn
@@ -103,7 +102,6 @@ impl Compiler
         result.setOptimization  = try symbol!{Shaderc.shaderc_compile_options_set_optimization_level_fn}(library, "shaderc_compile_options_set_optimization_level")
         result.setAutoBind      = try symbol!{Shaderc.shaderc_compile_options_set_bool_fn}(library, "shaderc_compile_options_set_auto_bind_uniforms")
         result.setAutoLocations = try symbol!{Shaderc.shaderc_compile_options_set_bool_fn}(library, "shaderc_compile_options_set_auto_map_locations")
-        result.setRelaxedRules  = cast(maybe Shaderc.shaderc_compile_options_set_bool_fn, library.symbol("shaderc_compile_options_set_vulkan_rules_relaxed"))
         result.compileToSpirv   = try symbol!{Shaderc.shaderc_compile_into_spv_fn}(library, "shaderc_compile_into_spv")
         result.releaseResult    = try symbol!{Shaderc.shaderc_result_release_fn}(library, "shaderc_result_release")
         result.resultLength     = try symbol!{Shaderc.shaderc_result_get_length_fn}(library, "shaderc_result_get_length")
@@ -136,15 +134,9 @@ impl Compiler
     // Compiles `source` to SPIR-V words for Vulkan 1.3 (SPIR-V 1.6).
     //
     // Fails with a [[Shader.CompileError]] whose message holds the diagnostics when the source
-    // does not compile, and when the source is OpenGL GLSL and this shaderc has no relaxed
-    // Vulkan rules.
+    // does not compile.
     mtd compile(source: Source)->Array!{u32} fail
     {
-        if source.dialect == .OpenGl and not .setRelaxedRules
-        {
-            fail CompileError{"this shaderc has no relaxed Vulkan rules to compile OpenGL GLSL"}
-        }
-
         let options = .createOptions()
         if not options
         {
@@ -155,11 +147,10 @@ impl Compiler
         .setLanguage(options, Shaderc.shaderc_source_language_glsl)
         .setTarget(options, Shaderc.shaderc_target_env_vulkan, Shaderc.shaderc_env_version_vulkan_1_3)
         .setSpirv(options, Shaderc.shaderc_spirv_version_1_6)
-        if source.dialect == .OpenGl
+        if source.dialect == .Implicit
         {
             // Names must survive: a remap matches resources and varyings by name.
             .setOptimization(options, Shaderc.shaderc_optimization_level_zero)
-            .setRelaxedRules!(options, true)
             .setAutoBind(options, true)
             .setAutoLocations(options, true)
         }

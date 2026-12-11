@@ -40,27 +40,27 @@ using Core
     Swag.require(error != null)
 }
 
-// OpenGL GLSL compiles under the relaxed rules: each stage numbers its blocks, samplers and
+// Implicit GLSL omits bindings and locations: each stage numbers its blocks, samplers and
 // varyings on its own, and a remap by name gives both stages the numbers of one pipeline.
 #[Swag.TestTag("integration.shader.compiler")]
 #test
 {
     var compiler = expect Shader.Compiler.load()
     const Vertex = """
-                   #version 330 core
+                   #version 450
                    layout(std140) uniform Draw { mat4 model; };
                    layout(std140) uniform Frame { mat4 viewProjection; };
                    out vec2 uv;
                    out vec3 normal;
                    void main()
                    {
-                       uv          = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+                       uv          = vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1);
                        normal      = vec3(0.0, 0.0, 1.0);
                        gl_Position = viewProjection * model * vec4(uv, 0.0, 1.0);
                    }
                    """
     const Fragment = """
-                     #version 330 core
+                     #version 450
                      layout(std140) uniform Frame { mat4 viewProjection; };
                      layout(std140) uniform Material { vec4 color; };
                      uniform sampler2D colorMap;
@@ -70,8 +70,8 @@ using Core
                      void main() { fragment = color * texture(colorMap, uv) * viewProjection[0] * normal.z; }
                      """
 
-    var vertex   = expect compiler.compile({text: Vertex, stage: .Vertex, dialect: .OpenGl})
-    var fragment = expect compiler.compile({text: Fragment, stage: .Fragment, dialect: .OpenGl})
+    var vertex   = expect compiler.compile({text: Vertex, stage: .Vertex, dialect: .Implicit})
+    var fragment = expect compiler.compile({text: Fragment, stage: .Fragment, dialect: .Implicit})
     let bindings: [4] Shader.BindingAssignment = [{"Frame", 0, 0}, {"Material", 0, 1}, {"Draw", 0, 2}, {"colorMap", 0, 16}]
     let vertexStage = expect Shader.Reflection.parse(vertex.toSlice())
     var locations: Array!{Shader.LocationAssignment}
@@ -101,6 +101,6 @@ using Core
 
     // The dialect is part of the cache key.
     let vulkanKey = Shader.Source{text: Vertex, stage: .Vertex}.key("")
-    let openGlKey = Shader.Source{text: Vertex, stage: .Vertex, dialect: .OpenGl}.key("")
-    Swag.require(vulkanKey != openGlKey)
+    let implicitKey = Shader.Source{text: Vertex, stage: .Vertex, dialect: .Implicit}.key("")
+    Swag.require(vulkanKey != implicitKey)
 }

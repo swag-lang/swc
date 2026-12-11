@@ -5,8 +5,14 @@ Each source is compiled for Vulkan 1.3 and written as `<key>.spv` in the output 
 `<key>` is the precompiled key that `Shader.Source.key("")` computes at run time. A program then
 loads the shader through `Shader.Cache` without a compiler. The stage comes from the extension.
 
-    python3 tools/shaders.py compile --output DIR [--define NAME[=VALUE] ...] [--entry main] SOURCE...
-    python3 tools/shaders.py key [--define NAME[=VALUE] ...] [--entry main] SOURCE
+    python3 tools/shaders.py compile --output DIR [--dialect implicit] [--define NAME[=VALUE] ...] [--entry main] SOURCE...
+    python3 tools/shaders.py key [--dialect implicit] [--define NAME[=VALUE] ...] [--entry main] SOURCE
+
+`--dialect implicit` compiles `Shader.Dialect.Implicit` sources, whose blocks, samplers and
+varyings may omit bindings and locations. Prism writes such sources when it runs with
+`SWAG_PRISM_SHADER_SOURCES=DIR`, one `<key>.<stage>` file per shader it compiles; compiling that
+directory gives the precompiled set Prism loads from `SWAG_PRISM_SHADERS`, or from a
+`prism-shaders` directory beside the executable.
 
 `--define` selects one variant; run the command once per variant. glslangValidator comes from
 the Vulkan SDK or the `glslang-tools` package; `--glslang` names another executable.
@@ -54,10 +60,7 @@ def stage_of(path):
 
 
 def shader_key(text, stage, entry, defines, compiler='', dialect='vulkan'):
-    """Mirror of Shader.Source.key: keep both in step, and change KEY_FORMAT with any change.
-
-    Only the Vulkan dialect is precompiled: glslangValidator has no relaxed rules for OpenGL GLSL.
-    """
+    """Mirror of Shader.Source.key: keep both in step, and change KEY_FORMAT with any change."""
     lines = [KEY_FORMAT, f'stage={stage}', f'entry={entry}', f'target={TARGET}']
     if dialect != 'vulkan':
         lines.append(f'dialect={dialect}')
@@ -68,9 +71,9 @@ def shader_key(text, stage, entry, defines, compiler='', dialect='vulkan'):
     return hashlib.sha256(('\n'.join(lines) + '\n').encode()).hexdigest()
 
 
-def compile_source(glslang, path, output, entry, defines):
+def compile_source(glslang, path, output, entry, defines, dialect):
     stage, glslang_stage = stage_of(path)
-    key = shader_key(path.read_bytes(), stage, entry, defines)
+    key = shader_key(path.read_bytes(), stage, entry, defines, dialect=dialect)
     target = output / f'{key}.spv'
     with tempfile.TemporaryDirectory() as scratch:
         # Compile from a copy with Unix line endings, the text the key describes.
@@ -79,6 +82,8 @@ def compile_source(glslang, path, output, entry, defines):
         temporary = Path(scratch) / 'out.spv'
         command = [glslang, '-V', '--target-env', TARGET, '-S', glslang_stage, '-e', entry,
                    '--source-entrypoint', entry, *[f'-D{n}={v}' if v else f'-D{n}' for n, v in defines],
+                   # Implicit sources keep their names, which a remap matches stages by.
+                   *(['--auto-map-bindings', '--auto-map-locations'] if dialect == 'implicit' else []),
                    '-o', str(temporary), str(source)]
         result = subprocess.run(command, capture_output=True, text=True)
         if result.returncode != 0:
@@ -94,19 +99,20 @@ def main():
     parser.add_argument('--output', type=Path, help='directory of the precompiled set')
     parser.add_argument('--define', action='append', default=[], help='NAME or NAME=VALUE')
     parser.add_argument('--entry', default='main', help='entry point name')
+    parser.add_argument('--dialect', choices=('vulkan', 'implicit'), default='vulkan')
     parser.add_argument('--glslang', default='glslangValidator')
     args = parser.parse_args()
 
     defines = parse_defines(args.define)
     if args.command == 'key':
         for path in args.sources:
-            print(shader_key(path.read_bytes(), stage_of(path)[0], args.entry, defines))
+            print(shader_key(path.read_bytes(), stage_of(path)[0], args.entry, defines, dialect=args.dialect))
         return
     if args.output is None:
         parser.error('compile needs --output')
     args.output.mkdir(parents=True, exist_ok=True)
     for path in args.sources:
-        key = compile_source(args.glslang, path, args.output, args.entry, defines)
+        key = compile_source(args.glslang, path, args.output, args.entry, defines, args.dialect)
         print(f'{path} -> {args.output / (key + ".spv")}')
 
 

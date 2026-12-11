@@ -425,7 +425,7 @@ internal impl SpirvParser
         return .words[pointer.operand + 1]
     }
 
-    // Returns the name OpenGL binds a resource variable by: the block name of a uniform or storage
+    // Returns the name a remap matches a resource variable by: the block name of a uniform or storage
     // block, the variable name of anything else.
     mtd const resourceName(variable: u32)->String
     {

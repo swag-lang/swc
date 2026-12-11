@@ -181,6 +181,9 @@ struct Decoder
     ctbAddrTs:        u32
     ctbAddrRs:        u32
     sliceIndex:       u32
+
+    // The large inverse DCT fills and reads only the columns in coefficientColumns.
+    transformIntermediate: [32 * 32] s16
 }
 
 impl Decoder

@@ -523,7 +523,7 @@ impl Decoder
             return
         }
 
-        var intermediate: [32 * 32] s16
+        let intermediate = cast([*] s16, ref .transformIntermediate[0])
 
         // Only significant coefficients contribute to the first pass, and only their columns
         // contribute to the second. Quantized large blocks are sparse even when one high-frequency

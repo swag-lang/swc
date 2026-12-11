@@ -31,7 +31,10 @@ cmd_ShowStatistics Afficher les statistiques de débogage
 cmd_HideStatistics Masquer les statistiques de débogage
 ui_Play           Lecture
 ui_Light          Lumière
-ui_Inspection     Inspection
+ui_Overlays       Superpositions
+ui_Performance    Performances
+ui_Off            Désactivé
+ui_SwitchesOn     % actifs
 cmd_ShowEnvironmentBackground Afficher l'environnement en fond
 cmd_HideEnvironmentBackground Masquer l'environnement en fond
 cmd_IncreaseExposure Augmenter l'exposition

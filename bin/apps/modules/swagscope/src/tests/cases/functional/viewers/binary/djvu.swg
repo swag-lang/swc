@@ -7,7 +7,7 @@ using Core, Gui, Viewers
 #test
 {
     var doc: Binary.Document
-    Swag.require(doc.open(scopeTestFixturePath("qualification/djvu/survey-outline.djvu")))
+    Swag.require(doc.open(scopeTestFixturePath("djvu/survey-outline.djvu")))
     Swag.require(doc.kind == .DjVu and doc.report.formatName == "DjVu" and not doc.image.truncated)
     let width      = ref doc.report.rows[doc.report.rowAt(24)]
     let height     = ref doc.report.rows[doc.report.rowAt(26)]
@@ -22,7 +22,7 @@ using Core, Gui, Viewers
 // Directory order governs page numbering, even when its references reverse the stored forms.
 #test
 {
-    var bytes = expect File.readAllBytes(scopeTestFixturePath("qualification/djvu/survey-bundle.djvu"))
+    var bytes = expect File.readAllBytes(scopeTestFixturePath("djvu/survey-bundle.djvu"))
     let path  = Testing.tempFilePath("scope-djvu-order-", "")
     defer discard catch File.delete(path)
     bytes[30] = 0xA2
@@ -48,7 +48,7 @@ using Core, Gui, Viewers
 // Duplicate references and indirect directories stay inspectable without creating a second page.
 #test
 {
-    var bytes = expect File.readAllBytes(scopeTestFixturePath("qualification/djvu/survey-bundle.djvu"))
+    var bytes = expect File.readAllBytes(scopeTestFixturePath("djvu/survey-bundle.djvu"))
     let path  = Testing.tempFilePath("scope-djvu-bounds-", ".djvu")
     defer discard catch File.delete(path)
     bytes[34] = 0x56

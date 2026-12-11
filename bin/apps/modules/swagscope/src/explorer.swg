@@ -1325,7 +1325,7 @@ impl Explorer
             return
         }
 
-        .previewEpoch = Time.Timestamp.utcNow().ticks
+        .advancePreviewEpoch()
         .previewSettings.clear()
         if .load.started
         {
@@ -1335,6 +1335,13 @@ impl Explorer
         {
             .reloadListing()
         }
+    }
+
+    // The clock keeps epochs distinct across sessions, but it reads in milliseconds: two
+    // refreshes within one reading would share an epoch and reuse the previews they retire.
+    private mtd advancePreviewEpoch()
+    {
+        .previewEpoch = Math.max(Time.Timestamp.utcNow().ticks, .previewEpoch + 1)
     }
 
     private mtd reloadListing()
@@ -1371,7 +1378,7 @@ impl Explorer
 
         .clearingCaches = true
         .cacheRoot      = root
-        .previewEpoch   = Time.Timestamp.utcNow().ticks
+        .advancePreviewEpoch()
         .previewSettings.clear()
         .setStatus(appStrings().explore_ClearingCaches)
         .retirePreviews()

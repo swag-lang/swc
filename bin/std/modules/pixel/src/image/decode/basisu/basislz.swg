@@ -127,8 +127,8 @@ impl BasisLz
 
 impl BasisLz
 {
-    // Transcodes image `descIndex`, stored in `level`, to BC7 blocks in raster order.
-    mtd transcodeBc7(level: [..] const u8, descIndex: u64, width, height: u32)->Array!{u8} fail
+    // Transcodes image `descIndex`, stored in `level`, to blocks of `target` in raster order.
+    mtd transcode(level: [..] const u8, descIndex: u64, width, height: u32, target: CompressedTextureTarget)->Array!{u8} fail
     {
         let blocksX = (width + 3) / 4
         let blocksY = (height + 3) / 4
@@ -141,7 +141,15 @@ impl BasisLz
             alpha = #move try .codebook.decodeSlice(try slice(level, desc.alphaOffset, desc.alphaLength), blocksX, blocksY)
         }
 
-        return .codebook.transcodeBc7(color.toSlice(), alpha.toSlice())
+        switch target
+        {
+        case .BC7:
+            return .codebook.transcodeBc7(color.toSlice(), alpha.toSlice())
+        case .ASTC4x4:
+            return .codebook.transcodeAstc(color.toSlice(), alpha.toSlice())
+        case .ETC2:
+            return .codebook.transcodeEtc2(color.toSlice(), alpha.toSlice())
+        }
     }
 }
 
@@ -177,7 +185,7 @@ func hasAlphaSample(file: [..] const u8, dfdOffset, dfdLength: u32)->bool fail
 
 // Decodes one image of a BasisLZ KTX2 texture. The KTX2 decoder has validated the header,
 // the descriptor and the key/value data; this reads the level index and the global data.
-// With a compressed target, the image is transcoded to BC7 blocks there instead.
+// With a compressed target, the image is transcoded there instead, to the blocks the options select.
 func decodeKtx2(file: [..] const u8,
                 options: DecodeOptions,
                 levelIndex: u32,
@@ -237,8 +245,16 @@ func decodeKtx2(file: [..] const u8,
     {
         // The transfer function of the descriptor's basic block labels sRGB data.
         let isSrgb = file[cast(u64, readU32(file.buffer + 48)) + 4 + 10] == 2
-        let blocks = try basis.transcodeBc7(level, descIndex, width, height)
-        try compressedTarget.initialize(.BC7, deref unwrap compressedFrame, isSrgb, hasAlpha, .Straight, sourceTopDown, blocks.toSlice())
+        let blocks = try basis.transcode(level, descIndex, width, height, options.transcodeTarget)
+        var format: CompressedTextureFormat
+        switch options.transcodeTarget
+        {
+        case .BC7:     format = .BC7
+        case .ASTC4x4: format = .ASTC4x4
+        case .ETC2:    format = hasAlpha ? .ETC2RGBA : .ETC2RGB
+        }
+
+        try compressedTarget.initialize(format, deref unwrap compressedFrame, isSrgb, hasAlpha, .Straight, sourceTopDown, blocks.toSlice())
         return result
     }
 

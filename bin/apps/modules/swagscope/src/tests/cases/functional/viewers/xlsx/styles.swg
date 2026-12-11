@@ -125,7 +125,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
               <cellXfs><xf numFmtId='44' fontId='0'/><xf numFmtId='44' fontId='1'/><xf numFmtId='7' fontId='0'/></cellXfs>
             </styleSheet>"""},
         {part: "xl/worksheets/sheet.xml",    source: """
-            <worksheet><cols><col min='4' max='4' width='11.5703125'/><col min='5' max='5' width='4'/><col min='6' max='7' width='20'/></cols><sheetData>
+            <worksheet><cols><col min='4' max='4' width='16'/><col min='5' max='5' width='4'/><col min='6' max='7' width='20'/></cols><sheetData>
               <row r='4'><c r='D4'><v>35119</v></c><c r='F4'><v>35119</v></c><c r='G4' s='2'><v>35119</v></c></row>
               <row r='5'><c r='D5'><v>12693</v></c><c r='E5'><v>12693</v></c><c r='F5'><v>-12693</v></c></row>
               <row r='6'><c r='D6' s='1'><v>22426</v></c></row>
@@ -151,7 +151,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let sheet  = unwrap grid.sheet
     Swag.require(not FontFamily.hasSystemFontAccess())
     Swag.require(grid.styles.normalFont.size == 11 and not grid.styles.normalFont.mono)
-    Swag.require(sheet.columns[3].width == 81 and sheet.columns[4].width == 28)
+    Swag.require(sheet.columns[3].width == 112 and sheet.columns[4].width == 28)
 
     var painter = Painter.create(host.app.renderer)
     painter.begin()

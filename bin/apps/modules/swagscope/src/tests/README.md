@@ -42,7 +42,7 @@ repository's licence and carry no third-party content or private correspondence.
 | `eml/sample.eml` | `537273cfd2f5b2a3dd9806ed69ff79195b308b3a1c49d0730ce048a04d5c7a26` |
 | `eml/truncated.eml` | `c700fdf23f963d15b4b14de67076019dba067822c323f3a0cfedbebc151c2789` |
 
-`dicom/dcm/grayscale.dcm` and `dicom/dcm/deflated.dcm` are original generated DICOM Part 10
+`dcm/grayscale.dcm` and `dcm/deflated.dcm` are original generated DICOM Part 10
 fixtures with fictional UIDs and no patient data. Both contain a 32 x 48 unsigned 12-bit grayscale
 frame in 16-bit little-endian words. The upper half is a linear ramp, and the lower half reverses it.
 The deflated example wraps the same data set in raw DEFLATE. These fixtures are covered by this
@@ -51,10 +51,10 @@ with basic vector paths and a declared page order that differs from the ZIP orde
 
 | Fixture | SHA-256 |
 | --- | --- |
-| `dicom/dcm/grayscale.dcm` | `a90be2af41cd7684454ed58dfaf54444142d52ab631ec02952b45d3c519600aa` |
-| `dicom/dcm/deflated.dcm` | `4567fc8e068be0d0ac70e561de67da20204bde09841286aa1cca44f92daa512f` |
+| `dcm/grayscale.dcm` | `a90be2af41cd7684454ed58dfaf54444142d52ab631ec02952b45d3c519600aa` |
+| `dcm/deflated.dcm` | `4567fc8e068be0d0ac70e561de67da20204bde09841286aa1cca44f92daa512f` |
 
-The `qualification/` fixtures are original synthetic data covered by this repository's licence.
+The DjVu, VSDX, MSPDI and DXF survey fixtures are original synthetic data covered by this repository's licence.
 `djvu/survey-outline.djvu` uses DjVuLibre's `cjb2` at 150 dpi to encode a 96 x 64 bitonal frame
 and ruled lines. `djvu/survey-bundle.djvu` adds a 64 x 96 RGB gradient encoded at the same
 resolution with `c44`, bundled by `djvm`. The input images are generated Netpbm rasters. DjVuLibre
@@ -71,11 +71,11 @@ The GDAL DXF reader confirms five entities and the 120 x 80 model-space bounds.
 
 | Fixture | SHA-256 |
 | --- | --- |
-| `qualification/djvu/survey-outline.djvu` | `58075ba6c148f5d0f566e7113d24caca5f531e487e4242fcac806dbc8c601edd` |
-| `qualification/djvu/survey-bundle.djvu` | `6a7f05de6ea3f81746d7d4c06a5e6719a38d8393f16c726baabba132c8967f23` |
-| `qualification/vsdx/north-basin.vsdx` | `1a4aeb5a6d4f543e8f30893f42b846740d095a37947aa6a62c1b51451c88bfdf` |
-| `qualification/xml/north-basin-project.xml` | `4b43fe43c902a0d4595a27a58f0ed04525b77eadb583d38e281f3b213786ddf5` |
-| `qualification/dxf/north-basin.dxf` | `2992d25e077ce86d72ae6f151c9fe2073c5eb5e4d3f77324d9fef9be0c5469cd` |
+| `djvu/survey-outline.djvu` | `58075ba6c148f5d0f566e7113d24caca5f531e487e4242fcac806dbc8c601edd` |
+| `djvu/survey-bundle.djvu` | `6a7f05de6ea3f81746d7d4c06a5e6719a38d8393f16c726baabba132c8967f23` |
+| `vsdx/north-basin.vsdx` | `1a4aeb5a6d4f543e8f30893f42b846740d095a37947aa6a62c1b51451c88bfdf` |
+| `xml/north-basin-project.xml` | `4b43fe43c902a0d4595a27a58f0ed04525b77eadb583d38e281f3b213786ddf5` |
+| `dxf/north-basin.dxf` | `2992d25e077ce86d72ae6f151c9fe2073c5eb5e4d3f77324d9fef9be0c5469cd` |
 
 `mid/ensemble.mid` is a generated Standard MIDI File format 1 score with four tracks: a
 conductor carrying tempo, meter and key metadata, plus piano, bass and percussion. Its notes and

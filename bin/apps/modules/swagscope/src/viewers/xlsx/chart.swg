@@ -596,7 +596,7 @@ private func chartValues(data: *const ChartData, sheets: [..] const Sheet, sheet
 
 impl WorksheetChart
 {
-    private mtd retainText(value: string)->string
+    mtd retainText(value: string)->string
     {
         if not value.count
         {

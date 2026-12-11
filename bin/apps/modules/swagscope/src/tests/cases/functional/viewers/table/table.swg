@@ -533,3 +533,61 @@ using Core, Pixel, Gui, Viewers
     view.resize(columns + 2 * Table.PageMargin + 40, 420)
     Swag.require(view.padding.x == Table.PageMargin and view.padding.z == Table.PageMargin)
 }
+
+// Frequency compares decoded cells exactly and defines a missing cell as empty. A capped scan
+// reports the prefix it counted and refuses to rank an untracked high-cardinality column.
+#test
+{
+    let source   = "state,note\nWashington,1\n\"\",2\nWashington,3\nnaïve,4\nwashington,5\n"
+    let document = expect Table.parseDocument(source, ',')
+    let full     = document.columnFrequencies(0)
+    Swag.require(full.analyzedRows == 5 and not full.tooManyValues and full.values.count == 4)
+    Swag.require(full.values[0].text == "Washington" and full.values[0].count == 2 and full.values[0].firstRow == 0)
+    Swag.require(full.values[1].text == "" and full.values[1].firstRow == 1)
+    Swag.require(full.values[2].text == "naïve" and full.values[3].text == "washington")
+
+    let limited = document.columnFrequencies(0, {rows: 3})
+    Swag.require(limited.analyzedRows == 3 and limited.values.count == 2 and limited.values[0].count == 2)
+    let bytes = document.columnFrequencies(0, {bytes: 10})
+    Swag.require(bytes.analyzedRows == 2 and bytes.values[0].count == 1)
+    let cardinality = document.columnFrequencies(0, {values: 1})
+    Swag.require(cardinality.analyzedRows == 2 and cardinality.tooManyValues and cardinality.values.isEmpty())
+
+    let ragged = expect Table.parseDocument("city,state\nParis\nLille,\n", ',')
+    let empty  = ragged.columnFrequencies(1)
+    Swag.require(empty.values.count == 1 and empty.values[0].text == "" and empty.values[0].count == 2)
+}
+
+// The read-only lens report identifies its scope and selecting a value reveals its first source
+// row even when the displayed table has been sorted.
+#test
+{
+    let fileName = Testing.tempFilePath("scope-table-frequency-", ".csv")
+    defer discard catch File.delete(fileName)
+    discard expect File.writeAllText(fileName, "state,note\nZulu,first\nBeta,second\nZulu,third\nAlpha,fourth\n")
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, fileName, true)
+    let view   = assume cast(*Table.Panel, window.instances[window.activeChoiceIndex].view)
+    view.sortBy(0)
+    Swag.require(view.lineOfRow(0) == 2)
+
+    var modalSelection = Swag.U64.Max
+    var report: OptionSheet.Page
+    view.describeFrequencies(ref report, 0, ref modalSelection)
+    Swag.require(report.rows[0].label.text == "4 of 4 source rows analyzed")
+    Swag.require(report.rows[1].label.text == "Distinct values · 3")
+    Swag.require(report.rows[2].label.text == "Zulu" and report.rows[2].detail.text == "2 · 50.00 %")
+
+    var results: Lens.Results
+    var entries = Viewer.LensEntries.create(ref results, "Table", host.theme)
+    view.describeLens(ref entries)
+    for ref entry in results.sections[0]!.entries where entry.title == Table.texts().ui_ColumnFrequencies
+    {
+        host.activateOptionRowWhenShown("state")
+        host.thenActivateOptionRow("Zulu")
+        entry.run!()
+    }
+
+    Swag.require(view.list.focusIndex == 2 and host.autoHandled)
+}

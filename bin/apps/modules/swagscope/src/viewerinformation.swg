@@ -35,6 +35,7 @@ struct ViewerInformation
     loadedSettings:      String
     loadedPath:          String
     digest:              ViewerFileDigest
+    selectedFileFacts:   ViewerFileFacts
     picture:             Texture
     refreshing:          bool
     includeAction:       bool
@@ -80,8 +81,9 @@ impl ViewerInformation
         }
         else
         {
-            .hasSubject = false
-            .entry      = {}
+            .hasSubject        = false
+            .entry             = {}
+            .selectedFileFacts = {}
             .stop()
         }
 
@@ -126,6 +128,12 @@ impl ViewerInformation
     private mtd select(selection: *const ExplorerEntry, localFile = true)
     {
         var subject = deref selection
+        if not localFile or selection.directory or not .hasSubject or
+           not Path.equals(selection.path, .entry.path)
+        {
+            .selectedFileFacts = {}
+        }
+
         if localFile and not selection.directory and not selection.path.isEmpty()
         {
             catch
@@ -143,6 +151,7 @@ impl ViewerInformation
                     subject = {name: selection.name, path: selection.path}
                 }
 
+                .selectedFileFacts    = ViewerFileFacts.fromMetadata(ref info)
                 subject.size          = info.size
                 subject.creationStamp = created
                 subject.modifiedStamp = modified

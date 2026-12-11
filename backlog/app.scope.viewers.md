@@ -100,9 +100,11 @@ are separate product capabilities.
   file, classification on the worker also captures the size and available timestamps. The sheet
   keeps those facts if the file disappears and avoids pairing a link's timestamp with its target's
   length. The information sheet can calculate, cancel and copy SHA-256 for a directly opened
-  regular file. It checks the opened revision before publishing the digest.
-- Next: expose exact sizes and dates in the existing information surface, extend its shared facts
-  to Explorer, and link optional viewer properties and warnings to the described content.
+  regular file. It checks the opened revision before publishing the digest. Copy File Properties
+  copies the exact byte size and available UTC timestamps for the opened file or the filesystem
+  item selected in Explorer's information sheet.
+- Next: make individual facts selectable in the sheet and link optional viewer properties and
+  warnings to the described content.
 - Done when: facts can be selected and copied with exact sizes and dates, detection explains its
   evidence separately from decoding, hashing can be cancelled, and viewer properties can link
   to source content.
@@ -242,7 +244,8 @@ and open one ordinary file through the real decoder before enabling it in the ap
   drawing page when it contains text. These previews omit authored layout and images.
   ODS and XLSX draw up to five visible columns and six visible populated rows from the first
   visible worksheet, using the workbook decoder for displayed values. Smaller occupied ranges
-  retain empty positions between cells. PDF offers only a single page.
+  retain empty positions between cells. Subtitle thumbnails show the first cue the track decoder
+  can read from a bounded source prefix. PDF offers only a single page.
 - Next: give each remaining visual reader a bounded thumbnail callback using its own decoded
   model. Render the authored first Office page, slide or sheet. Keep archive and hexadecimal previews
   neutral when no single page represents the file. Use the same page provider for a bounded
@@ -258,7 +261,8 @@ and open one ordinary file through the real decoder before enabling it in the ap
 - Evidence: Text and Code offer a virtual Search Results pane for completed file searches. It
   lists byte offsets and short excerpts beginning at visible matches. It verifies the source
   revision before showing excerpts, reveals an occurrence on activation, and cancels excerpt
-  loading when the pane closes.
+  loading when the pane closes. The selected match can expand up to 24 Unicode code points on
+  each side from its source line. The context reports clipping and does not outlive the file revision.
   [ripgrep result context](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md)
 - Next: add line numbers, bounded configurable context, a whole-file overview, and an optional
   matches-only projection over immutable source ranges.

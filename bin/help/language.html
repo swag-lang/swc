@@ -857,7 +857,7 @@ indent-style = spaces</span></div>
 <span class="SNsp">Swag</span>.vecAesEncryptRound  <span class="SNsp">Swag</span>.vecAesInverseMixColumns
 <span class="SNsp">Swag</span>.vecAlign  <span class="SNsp">Swag</span>.vecAll  <span class="SNsp">Swag</span>.vecAny  <span class="SNsp">Swag</span>.vecAvgRound  <span class="SNsp">Swag</span>.vecCarrylessMul
 <span class="SNsp">Swag</span>.vecCarrylessMul2XorPair  <span class="SNsp">Swag</span>.vecCarrylessMul2XorQuad  <span class="SNsp">Swag</span>.vecCarrylessProductSum16  <span class="SNsp">Swag</span>.vecWeightedByteSums
-<span class="SNsp">Swag</span>.vecGather  <span class="SNsp">Swag</span>.vecHalfHi  <span class="SNsp">Swag</span>.vecHalfLo  <span class="SNsp">Swag</span>.vecJoin
+<span class="SNsp">Swag</span>.vecDotAddPairs  <span class="SNsp">Swag</span>.vecGather  <span class="SNsp">Swag</span>.vecHalfHi  <span class="SNsp">Swag</span>.vecHalfLo  <span class="SNsp">Swag</span>.vecJoin
 <span class="SNsp">Swag</span>.vecMultiplyAdd52High  <span class="SNsp">Swag</span>.vecMultiplyAdd52Low
 <span class="SNsp">Swag</span>.vecInterleaveHi  <span class="SNsp">Swag</span>.vecInterleaveLo  <span class="SNsp">Swag</span>.vecMask  <span class="SNsp">Swag</span>.vecMulAddPairs
 <span class="SNsp">Swag</span>.vecMulAddPairsSat  <span class="SNsp">Swag</span>.vecMulHigh  <span class="SNsp">Swag</span>.vecMulRoundQ15
@@ -4270,6 +4270,18 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SKwd">let</span> scale   = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">8</span>] <span class="STpe">s16</span>, [-<span class="SNum">32768</span>, <span class="SNum">8192</span>, <span class="SNum">2048</span>, <span class="SNum">2048</span>, <span class="SNum">2048</span>, <span class="SNum">2048</span>, <span class="SNum">2048</span>, <span class="SNum">2048</span>])
     <span class="SKwd">let</span> rounded = <span class="SKwd">cast</span>([<span class="SNum">8</span>] <span class="STpe">s16</span>, <span class="SNsp">Swag</span>.<span class="SFct">vecMulRoundQ15</span>(samples, scale))
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(rounded == [-<span class="SNum">32768</span>, <span class="SNum">8192</span>, -<span class="SNum">1</span>, <span class="SNum">0</span>, <span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">0</span>, <span class="SNum">1</span>])
+}</span></div>
+<h3 id="_004_009_simd_swg_Accumulating_Signed_Word_Products">Accumulating Signed Word Products</h3>
+<p><span class="code-inline">Swag.vecDotAddPairs</span> multiplies signed 16-bit lanes and adds each adjacent pair of products to one signed 32-bit accumulator lane. Each sum wraps modulo 2^32. The 128-bit and 256-bit forms require <span class="code-inline">Swag.hasCpuFeature(.PackedWordDot)</span>. Use 'accumulator + Swag.vecMulAddPairs(left, right)' on other CPUs.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">let</span> accumulator = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">s32</span>, [<span class="SNum">10</span>, <span class="SNum">20</span>, <span class="SNum">30</span>, <span class="SNum">40</span>])
+    <span class="SKwd">let</span> left        = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">8</span>] <span class="STpe">s16</span>, [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>, <span class="SNum">5</span>, <span class="SNum">6</span>, <span class="SNum">7</span>, <span class="SNum">8</span>])
+    <span class="SKwd">let</span> right       = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">8</span>] <span class="STpe">s16</span>, [-<span class="SNum">1</span>, <span class="SNum">1</span>, -<span class="SNum">2</span>, <span class="SNum">2</span>, -<span class="SNum">3</span>, <span class="SNum">3</span>, -<span class="SNum">4</span>, <span class="SNum">4</span>])
+    <span class="SKwd">let</span> result      = <span class="SNsp">Swag</span>.<span class="SFct">hasCpuFeature</span>(.<span class="SCst">PackedWordDot</span>) ?
+                      <span class="SNsp">Swag</span>.<span class="SFct">vecDotAddPairs</span>(accumulator, left, right) :
+                      accumulator + <span class="SNsp">Swag</span>.<span class="SFct">vecMulAddPairs</span>(left, right)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">cast</span>([<span class="SNum">4</span>] <span class="STpe">s32</span>, result) == [<span class="SNum">11</span>, <span class="SNum">22</span>, <span class="SNum">33</span>, <span class="SNum">44</span>])
 }</span></div>
 <h3 id="_004_009_simd_swg_Carry-less_Products_Across_Lanes">Carry-less Products Across Lanes</h3>
 <p>The two- and four-lane unsigned multiply-add instructions multiply the low 52 bits of each factor. <span class="code-inline">Swag.vecMultiplyAdd52Low</span> adds the low 52 product bits to each 64-bit accumulator lane. <span class="code-inline">Swag.vecMultiplyAdd52High</span> adds the next 52 product bits. Guard both with <span class="code-inline">Swag.hasCpuFeature(.MultiplyAdd52)</span>.</p>
@@ -12615,6 +12627,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Packed Intrinsics|_004_009_simd_swg_Packed_Intrinsics|",
 "h|The Other Half Of A Product|_004_009_simd_swg_The_Other_Half_Of_A_Product|",
 "h|Rounded Q15 Products|_004_009_simd_swg_Rounded_Q15_Products|",
+"h|Accumulating Signed Word Products|_004_009_simd_swg_Accumulating_Signed_Word_Products|",
 "h|Carry-less Products Across Lanes|_004_009_simd_swg_Carry-less_Products_Across_Lanes|",
 "h|Lane Permutation|_004_009_simd_swg_Lane_Permutation|",
 "h|Horizontal Reductions|_004_009_simd_swg_Horizontal_Reductions|",

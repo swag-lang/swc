@@ -13,6 +13,25 @@ using Core, Viewers
     Swag.require(styles.page.cssInsets() == "77px 76px 48px 76px")
 }
 
+// Physical and relative table widths retain their alignment without interpreting arbitrary CSS.
+#test
+{
+    var styles: Odf.StyleCatalog
+    expect styles.read("""
+<style name="Body" family="table"><table-properties width="7in" align="margins" margin-left="0.5in" margin-right="0.25in"/></style>
+<style name="Inset" family="table" parent-style-name="Body"><table-properties rel-width="70%" align="center"/></style>
+<style name="Unsupported" family="table"><table-properties width="-1pt" rel-width="9%;color:red" margin-left="unknown"/></style>
+""")
+    styles.finish()
+
+    let body = styles.lookup("Body", .Table)
+    Swag.require(body.cellCss == "width:504.000pt;margin-left:36.000pt;margin-right:18.000pt;" and not body.limited, body.cellCss)
+    let inset = styles.lookup("Inset", .Table)
+    Swag.require(Utf8.endsWith(inset.cellCss, "width:70.000%;margin-left:auto;margin-right:auto;") and not inset.limited, inset.cellCss)
+    let unsupported = styles.lookup("Unsupported", .Table)
+    Swag.require(unsupported.cellCss.isEmpty() and unsupported.limited)
+}
+
 // Multiple or out-of-range page layouts disclose approximation and keep safe defaults.
 #test
 {

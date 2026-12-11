@@ -27,7 +27,9 @@ members     Fichiers
 typeface    Police
 duration    Durée
 frameRate   Cadence
-exactFrameRate Cadence exacte
+averageFrameRate Cadence moyenne
+frameRateRatio Rapport de cadence
+cadence Cadence de présentation
 bitrate     Débit estimé
 audio       Pistes audio
 subtitles   Sous-titres

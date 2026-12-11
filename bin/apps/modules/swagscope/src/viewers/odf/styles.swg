@@ -176,6 +176,10 @@ impl StyleCatalog
                     {
                         current.properties.readParagraph(ref token)
                     }
+                    else if token.isElement("table-properties") and current.family == .Table
+                    {
+                        current.properties.readTable(ref token)
+                    }
                     else if token.isElement("table-cell-properties") or token.isElement("table-properties")
                     {
                         current.properties.readCell(ref token)

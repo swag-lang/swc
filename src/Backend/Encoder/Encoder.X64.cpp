@@ -4615,12 +4615,13 @@ void X64Encoder::encodeOpTernaryRegRegMem(MicroReg regDst, MicroReg regLeft, Mic
 
 void X64Encoder::encodeOpTernaryRegRegReg(MicroReg reg0, MicroReg reg1, MicroReg reg2, MicroOp op, MicroOpBits opBits)
 {
-    if (op == MicroOp::VecMultiplyAdd52Low || op == MicroOp::VecMultiplyAdd52High)
+    if (op == MicroOp::VecMultiplyAdd52Low || op == MicroOp::VecMultiplyAdd52High || op == MicroOp::VecDotAddPairsS16)
     {
         SWC_ASSERT((opBits == MicroOpBits::B128 || opBits == MicroOpBits::B256) && reg0.isFloat() && reg1.isFloat() && reg2.isFloat());
-        const auto length = opBits == MicroOpBits::B256 ? EvexVectorLength::Ymm : EvexVectorLength::Xmm;
-        emitEvex(store_, 0x66, VEX_MAP_0F38, microRegToX64Reg(reg0), microRegToX64Reg(reg1), microRegToX64Reg(reg2), length, true);
-        emitCpuOp(store_, op == MicroOp::VecMultiplyAdd52Low ? 0xB4 : 0xB5);
+        const auto length  = opBits == MicroOpBits::B256 ? EvexVectorLength::Ymm : EvexVectorLength::Xmm;
+        const bool wordDot = op == MicroOp::VecDotAddPairsS16;
+        emitEvex(store_, 0x66, VEX_MAP_0F38, microRegToX64Reg(reg0), microRegToX64Reg(reg1), microRegToX64Reg(reg2), length, !wordDot);
+        emitCpuOp(store_, wordDot ? 0x52 : op == MicroOp::VecMultiplyAdd52Low ? 0xB4 : 0xB5);
         emitModRm(store_, reg0, reg2);
         return;
     }

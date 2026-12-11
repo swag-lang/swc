@@ -176,9 +176,16 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: the x64 encoder uses fixed ZMM registers inside feature-gated carryless and
   weighted-byte kernels. Those intrinsics read and write memory buffers. Typed `#simd`
   values, Micro operands and register allocation still stop at 32 bytes.
-- Next: define the typed representation and feature boundary for a 64-byte vector and its
-  predicate mask. Extend Micro operand widths, register allocation and the calling convention
-  before exposing arithmetic or masked memory operations on those values.
+- Evidence: a two-object AVX-512 oracle passes on ELF and Windows PE under Wine with nine
+  vector arguments, all 65,536 dword masks and accesses at both guard-page edges. Foreign
+  conventions disagree on wide results. Swag can specify its own indirect value convention and
+  pass predicates as ordinary integers across calls.
+- Evidence: for CRC-32 inputs of 1,024–2,047 bytes, the existing resident fold now keeps the
+  four ZMM states across each run. Its loop goes from 37 to 15 instructions per 256-byte group.
+  The measured sizes take 8–18% less median CPU time and 1,088 paired checksums match.
+- Next: prototype a gated dword masked load and store across Swag modules. Start with indirect
+  64-byte storage using the current language alignment, and qualify loads, spills and masks
+  before exposing a typed feature or selecting a foreign convention.
 - Done when: arithmetic, comparison, masked load/store, calls, spills, constants, reflection,
   and cross-module use work behind feature gating, with the x86-64-v3 baseline selected on
   supported machines that lack the optional feature.
@@ -204,9 +211,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 ### compiler.codegen.022 — Dot products have no VNNI form
 
-- Next: select the VNNI dot-product instructions where the host has them. Unsigned and signed
-  byte SAD (`psadbw`), the 16-bit pairwise product (`pmaddwd`) and the unsigned/signed byte
-  product (`pmaddubsw`) are the baseline forms and are already selected.
+- Evidence: `Swag.vecDotAddPairs` implements 128- and 256-bit signed-word accumulation with
+  `vpdpwssd` and wrapping dword results. `PackedWordDot` checks VNNI, vector length support and
+  OS-enabled AVX-512 state. The reference fallback uses `vecMulAddPairs` and addition, and the
+  differential tests also pass with AVX-512 masked.
+- Evidence: an HEVC experiment runs the measured strips 11–20% faster and preserves the 90
+  decoded pictures. Whole-decoder measurements vary, and the fallback caller gains 48 bytes
+  of frame storage. The codec dispatch remains experimental.
+- Next: reduce the fallback caller pressure and identify another measured VNNI consumer.
+  Compare hardware dispatch with the existing packed pair and SAD baselines.
 - Done when: a VNNI accumulation is chosen on a host that reports the feature, the baseline
   sequence still runs everywhere else, and both answer the same on the differential tests.
 - Related: platform.portability.103, compiler.codegen.023, std.pixel.041, std.pixel.image.054, std.pixel.image.055.
@@ -234,9 +247,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   full Pixel caller passes repeated Linux Release runs. The restored loop and explicit updates
   each pass both focused Windows Release tests under Wine. The restored code emits all nine
   updates and uses separate input and result storage at the call.
-- Next: replay the full Pixel fixture with the compiler and loop from `f837f59a14`, before
-  the explicit updates were introduced. If it fails, follow the first changed coefficient to
-  its defining instruction and reduce the caller pressure to a native compiler regression.
+- Evidence: the Windows Release compiler builds from `f837f59a14`. Its archived Pixel test
+  workspace stops at an `s32` to `u32` conversion diagnostic in the PNG unit before running
+  the original matrix fixture. The old compiler's matrix behavior remains unverified.
+- Next: narrow the historical fixture's dependencies enough to test the original caller.
+  Track the first differing coefficient if the original result recurs.
 - Done when: a minimal compiler test reproduces and a backend fix passes, or the original
   failure has a source-level or historical explanation and this entry is removed.
 
@@ -331,11 +346,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   guarded call or possibly aliasing store, when register and frame values agree on all other
   paths. On the matched Release DFA workload, the scan drops from 306.0 to 286.2 million
   instructions and from 69.1 to 49.4 million direct frame accesses at the same code size.
-  The 80 regexp cases pass in both modes and the three codec controls decode identically.
-  Before the in-place SAO change, the HEVC control added 6,818 cold `applySaoBlock` frame
-  loads, with a negligible change in whole-process instructions.
-- Next: inspect the three remaining reloads and the loop-carried position stores. Preserve
-  the proof for escaped frame homes and remeasure the codec controls with the current SAO.
+  With the current in-place SAO, the HEVC control adds 6,818 cold `applySaoBlock` frame loads
+  at both worker counts. Whole-process instruction changes are below 0.001%.
+- Evidence: a return-edge reload of `lastMatch` now runs only when the shared test exits the
+  scan. The matched workload drops further to 266.5 million instructions and 39.5 million direct
+  frame accesses, and its body shrinks by 17 bytes. All 80 regexp cases pass in each mode.
+  CABAC, CAVLC and HEVC match byte for byte with one and four workers, and the linked codec
+  controls retain their instruction sequences.
+- Next: inspect the three remaining latch reloads and the loop-carried position stores.
+  Renaming a short tag-arm temporary may leave the class pointer intact on the common path.
 - Done when: the hot back edge of the DFA scan has no frame loads, and the regexp kernel's time
   drops without regressing the codec consumers of compiler.codegen.007.
 - Related: compiler.codegen.007.

@@ -493,6 +493,8 @@ namespace
                 return "vpmadd52luq";
             case MicroOp::VecMultiplyAdd52High:
                 return "vpmadd52huq";
+            case MicroOp::VecDotAddPairsS16:
+                return "vpdpwssd";
             case MicroOp::VecClmul:
                 return "vec.clmul";
             case MicroOp::VecSha1NextE:

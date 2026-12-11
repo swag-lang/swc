@@ -127,14 +127,15 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
   decimal and as a fraction, frame count, estimated overall bitrate and playable sound/subtitle summaries. It
   lacks container brands, duration provenance, per-stream bitrate and time base, frame-rate mode,
   codec profiles, native stream IDs/dispositions, tags, attachments and decoder warnings.
-  Scope labels the Big Buck Bunny excerpt's `288000/12019` average as its exact frame rate.
-  FFprobe reports a 24 fps picture cadence, a 1/600 time base and a separate duration-derived
-  average. All 1,440 frame timestamps are spaced at 1/24 second.
+  Scope labels MP4's duration-derived rate as an average and lists a distinct presentation
+  cadence after verifying uniform intervals across indexes of up to 65,536 frames. The published
+  Big Buck Bunny excerpt has a sample-duration average of `288000/12019` and a 24 fps
+  presentation cadence. Its 1/600 time base remains unavailable in the sheet.
 - Next: extend the existing panel with a container and stream tree independent of transport
   widgets. Start with a multi-track file and verify the source and ownership of each fact.
-- Done when: the missing facts and original tags are inspectable by stream, measured cadence and
-  duration-derived averages have distinct labels, attachments open safely, warnings can link to
-  track/time, and the report can be copied or exported.
+- Done when: the missing facts and original tags are inspectable by stream, rate provenance and
+  variable cadence can be inspected across containers and long indexes, attachments open safely,
+  warnings can link to track/time, and the report can be copied or exported.
 - Related: app.scope.viewers.006, std.video.047, std.video.051
 
 ### app.scope.video.011 — Video cannot sample a contact sheet or compare frames

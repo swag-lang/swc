@@ -54,7 +54,7 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     Swag.require(information.rows[2].field == .Dimensions and information.rows[2].value == "64 × 48 px")
     Swag.require(information.rows[3].field == .AspectRatio and information.rows[3].value == "4:3")
     Swag.require(information.rows[4].field == .FrameRate)
-    Swag.require(information.rows[5].field == .ExactFrameRate and information.rows[5].value == "24000/1001")
+    Swag.require(information.rows[5].field == .FrameRateRatio and information.rows[5].value == "24000/1001")
     Swag.require(information.rows[6].field == .Frames and information.rows[7].field == .Bitrate)
 
     var candidates: Array!{Film.ThumbnailCandidate}
@@ -71,7 +71,22 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     Swag.require(Film.representativeThumbnail(candidates.toSlice()) == 2)
 }
 
-// The file's technical reading includes its picture codec, exact geometry and rate, overall
+// MP4's duration-based rate stays labeled as an average through the thumbnail cache.
+#test
+{
+    var video     = expect Reader.open(videoAvcFixturePath())
+    var thumbnail = Image.create(1, 1, .RGB8)
+    Film.labelVideoInformation(ref thumbnail, ref video)
+    let information = MediaInfoData.fromVideoThumbnail(ref thumbnail)
+    Swag.require(information.rows[4].field == .AverageFrameRate and information.rows[4].value == "25.000 fps")
+    Swag.require(Film.distinctPresentationCadence(ref video) == 0)
+    for row in information.rows
+    {
+        Swag.require(row.field != .Cadence)
+    }
+}
+
+// The file's technical reading includes its picture codec, geometry and rate, overall
 // throughput, and the audio tracks discovered after the first frame.
 #test
 {
@@ -89,7 +104,7 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     Swag.require(Utf8.contains(information, "Aspect ratio"))
     if view.video.frameRate().denominator() > 1
     {
-        Swag.require(Utf8.contains(information, "Exact frame rate"))
+        Swag.require(Utf8.contains(information, "Frame rate ratio"))
     }
 
     Swag.require(Utf8.contains(information, "Approx. bitrate"))
@@ -845,10 +860,11 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     var results: Lens.Results
     var entries = Viewer.LensEntries.create(ref results, "Video", host.theme)
     view.describeLens(ref entries)
-    Swag.require(results.sections.count == 1 and results.sections[0]!.entries.count == 6)
+    Swag.require(results.sections.count == 1 and results.sections[0]!.entries.count == 7)
     Swag.require(results.sections[0]!.entries[0].title == appStrings().cmd_Play)
     Swag.require(results.sections[0]!.entries[1].title == Film.texts().cmd_Subtitles)
     Swag.require(results.sections[0]!.entries[2].title == Film.texts().cmd_GoToTime)
+    Swag.require(results.sections[0]!.entries[3].title == Film.texts().cmd_GoToFrame)
     for ref entry in results.sections[0]!.entries
     {
         Swag.require(entry.glyph.isValid(), entry.title)

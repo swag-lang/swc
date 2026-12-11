@@ -23,6 +23,7 @@ ui_MenuOpenDefault  Ouvrir avec l'application par défaut
 ui_MenuOpenWith     Ouvrir avec une autre application…
 ui_MenuCopyPath     Copier le chemin complet
 ui_MenuCopyName     Copier le nom du fichier
+cmd_CopyFileFacts Copier les propriétés du fichier
 ui_MenuForget       Retirer ce fichier de l'historique
 ui_GoToPage Aller à la page
 ui_GoToChapter Aller au chapitre
@@ -67,6 +68,8 @@ ui_SearchRegexWorkLimit La recherche s’est arrêtée, car l’expression deman
 ui_SearchRangeUnavailable La plage d’octets sélectionnée n’est plus disponible
 ui_SearchResultOffset Position en octets
 ui_SearchResultText Texte trouvé
+ui_ShowSearchResultContext Afficher le contexte
+ui_HideSearchResultContext Masquer le contexte
 ui_SearchResultsUnavailable Relancez la recherche pour voir les résultats du fichier actuel.
 ui_DropTitle    Déposez un fichier pour l'afficher
 ui_Loading      Chargement…

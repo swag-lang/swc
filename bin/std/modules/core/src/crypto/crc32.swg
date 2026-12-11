@@ -423,8 +423,8 @@ private
         return collapseFourBlocks!{Polynomial}(first, second, third, fourth)
     }
 
-    #[Swag.Inline]
-    func foldQuadClmul!{Resident: bool, Polynomial: u32 = CrcPolynomial}(crcReg: u32, bytes: [*] const u8, length: u64)->u32
+    #[Swag.NoInline]
+    func foldResidentQuadClmul!{Polynomial: u32 = CrcPolynomial}(crcReg: u32, bytes: [*] const u8, length: u64)->u32
     {
         const LowPower  = (#run reflectedFoldPower(2080, Polynomial)) >> 31
         const HighPower = (#run reflectedFoldPower(2016, Polynomial)) >> 31
@@ -440,23 +440,7 @@ private
         state.lanes[0][0] ^= cast(u64, crcReg)
 
         var offset = length & ~255_u64
-        #static if Resident
-        {
-            Swag.vecCarrylessMul2XorQuad(cast(*[5, 8] u64, state), bytes + 256, offset / 256 - 1)
-        }
-        else
-        {
-            let end  = bytes + offset
-            var next = bytes + 256
-            while next != end
-            {
-                Swag.vecCarrylessMul2XorQuad(ref state.lanes[0], ref state.factors, cast(*const FoldQuad, next), 0x00, 0x11)
-                Swag.vecCarrylessMul2XorQuad(ref state.lanes[1], ref state.factors, cast(*const FoldQuad, next + 64), 0x00, 0x11)
-                Swag.vecCarrylessMul2XorQuad(ref state.lanes[2], ref state.factors, cast(*const FoldQuad, next + 128), 0x00, 0x11)
-                Swag.vecCarrylessMul2XorQuad(ref state.lanes[3], ref state.factors, cast(*const FoldQuad, next + 192), 0x00, 0x11)
-                next += 256
-            }
-        }
+        Swag.vecCarrylessMul2XorQuad(cast(*[5, 8] u64, state), bytes + 256, offset / 256 - 1)
 
         const NextEight = #run lanePowers(1024, Polynomial)
         let words = cast([*] const u64, ref state.lanes)
@@ -473,10 +457,6 @@ private
 
         return finishClmul!{Polynomial}(value, bytes + offset, length - offset)
     }
-
-    #[Swag.NoInline]
-    func foldResidentQuadClmul!{Polynomial: u32 = CrcPolynomial}(crcReg: u32, bytes: [*] const u8, length: u64)->u32
-        => foldQuadClmul!{true, Polynomial}(crcReg, bytes, length)
 
     #[Swag.NoInline]
     func advancePrefix(crcReg: u32, bytes: [*] const u8, length: u64)->u32
@@ -504,12 +484,7 @@ private
                     }
                 }
 
-                if count >= 2048
-                {
-                    return foldResidentQuadClmul(initial, bytes, count)
-                }
-
-                return foldQuadClmul!{false}(initial, bytes, count)
+                return foldResidentQuadClmul(initial, bytes, count)
             }
 
             if Swag.hasCpuFeature(.WideCarrylessMultiply)

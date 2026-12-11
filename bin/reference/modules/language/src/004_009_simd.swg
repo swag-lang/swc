@@ -305,6 +305,25 @@ accepts both eight and sixteen lanes.
 }
 
 /**
+# Accumulating Signed Word Products
+
+'Swag.vecDotAddPairs' multiplies signed 16-bit lanes and adds each adjacent
+pair of products to one signed 32-bit accumulator lane. Each sum wraps modulo
+2^32. The 128-bit and 256-bit forms require 'Swag.hasCpuFeature(.PackedWordDot)'.
+Use 'accumulator + Swag.vecMulAddPairs(left, right)' on other CPUs.
+*/
+#test
+{
+    let accumulator = cast(#simd [4] s32, [10, 20, 30, 40])
+    let left        = cast(#simd [8] s16, [1, 2, 3, 4, 5, 6, 7, 8])
+    let right       = cast(#simd [8] s16, [-1, 1, -2, 2, -3, 3, -4, 4])
+    let result      = Swag.hasCpuFeature(.PackedWordDot) ?
+                      Swag.vecDotAddPairs(accumulator, left, right) :
+                      accumulator + Swag.vecMulAddPairs(left, right)
+    Swag.require(cast([4] s32, result) == [11, 22, 33, 44])
+}
+
+/**
 # Carry-less Products Across Lanes
 
 The two- and four-lane unsigned multiply-add instructions multiply the low 52 bits of each

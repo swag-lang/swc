@@ -29,11 +29,13 @@ Reading and inspecting OpenDocument text documents.
 
 - Evidence: repeated cells/rows, basic cell styles and bounded raster images are represented.
   The thin rules in the ministry guide’s licence table stay inside Scope's reading column,
-  as they do within Writer's page body. Scope still sizes the table from the reading column.
-  The reader flags column/row spans as simplified and omits embedded objects.
+  as they do within Writer's page body. Scope applies declared table widths and horizontal
+  offsets. In the same guide, the conditions table below the licence is indented by its
+  declared 1.386 cm margin. The reader flags column/row spans as simplified and omits
+  embedded objects.
   [Source guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/4.0/libo_general_presentation_generale_v4.odt).
-- Next: apply authored table widths and alignment. Add cases for spanning cells, repeated
-  headings and paragraph-anchored shapes with wrapping text.
+- Next: add cases for spanning cells, repeated headings, inherited columns and
+  paragraph-anchored shapes with wrapping text.
 - Done when: cells, repeated headings and drawing bounds follow the source, nested content
   stays in reading order and unsupported objects receive an explicit local marker.
 - Related: app.scope.odg.001, app.scope.viewers.009

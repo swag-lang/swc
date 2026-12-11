@@ -283,6 +283,7 @@ struct AppStrings
     ui_MenuOpenWith:                   string = "Open with Another Application…"              // Panel menu entry offering the system application chooser.
     ui_MenuCopyPath:                   string = "Copy Full Path"                              // Panel menu entry copying the complete file name.
     ui_MenuCopyName:                   string = "Copy File Name"                              // Panel menu entry copying the final path component.
+    cmd_CopyFileFacts:                 string = "Copy File Properties"                        // Command copying exact byte size and UTC timestamps.
     ui_MenuForget:                     string = "Remove This File from the History"           // Panel menu entry dropping one file from the recent list.
     ui_GoToPage:                       string = "Go to Page"
     ui_GoToChapter:                    string = "Go to Chapter"
@@ -327,6 +328,8 @@ struct AppStrings
     ui_SearchRangeUnavailable:         string = "The selected byte range is no longer available"           // Error when a captured search range cannot be read completely.
     ui_SearchResultOffset:             string = "Byte Offset"                                            // Byte position column in the file search results.
     ui_SearchResultText:               string = "Matched Text"                                           // Source excerpt column in the file search results.
+    ui_ShowSearchResultContext:        string = "Show Context"                                           // Reveals the text around the selected match.
+    ui_HideSearchResultContext:        string = "Hide Context"                                           // Folds the text around the selected match.
     ui_SearchResultsUnavailable:       string = "Search again to see matches in the current file."         // Results whose source version is no longer available.
     ui_DropTitle:                      string = "Drop a file to view it"                                   // Invitation shown while no file is open.
     ui_Loading:                        string = "Loading…"                                                 // Status while a requested file is opening.

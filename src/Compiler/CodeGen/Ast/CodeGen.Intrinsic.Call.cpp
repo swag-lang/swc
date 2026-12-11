@@ -3157,6 +3157,12 @@ namespace
                 isMulAdd = true;
                 break;
 
+            case TokenId::IntrinsicVecDotAddPairs:
+                SWC_ASSERT(signedLanes && laneBits == 32 && (laneCount == 4 || laneCount == 8));
+                op       = MicroOp::VecDotAddPairsS16;
+                isMulAdd = true;
+                break;
+
             case TokenId::IntrinsicFloor:
                 isRound   = true;
                 roundMode = 9;

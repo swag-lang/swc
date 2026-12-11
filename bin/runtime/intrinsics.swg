@@ -572,6 +572,12 @@ func atomicStore(addr: *u64, value: u64)
     func vecMulAddPairsSat(value1: #simd [16] u8, value2: #simd [16] s8)->#simd [8] s16
     func vecMulAddPairsSat(value1: #simd [32] u8, value2: #simd [32] s8)->#simd [16] s16
 
+    // Adds adjacent pairs of signed 16-bit products to the matching signed 32-bit accumulator lane.
+    //
+    // Each accumulator wraps modulo 2^32. Guard calls with [[hasCpuFeature]] and `.PackedWordDot`.
+    func vecDotAddPairs(accumulator: #simd [4] s32, left, right: #simd [8] s16)->#simd [4] s32
+    func vecDotAddPairs(accumulator: #simd [8] s32, left, right: #simd [16] s16)->#simd [8] s32
+
     // Carry-less multiplication of one 64-bit half of each source into a full 128-bit product.
     //
     // Bit 0 of the constant 'selector' picks the half of 'value1' and bit 4 the half of 'value2'. This is what

@@ -5,12 +5,14 @@ using Core, Viewers
 
 struct ZipFixtureEntry
 {
-    name:   String
-    plain:  Array!{u8}
-    packed: Array!{u8}
-    method: u16
-    crc32:  u32
-    local:  u64
+    name:       String
+    plain:      Array!{u8}
+    packed:     Array!{u8}
+    method:     u16
+    crc32:      u32
+    local:      u64
+    creator:    u8
+    attributes: u32
 }
 
 func zipFixtureU16(bytes: *Array!{u8}, value: u16)
@@ -57,7 +59,7 @@ func buildZipEntries(entries: [..] ZipFixtureEntry)->Array!{u8}
     for entry in entries
     {
         zipFixtureU32(ref result, 0x02014B50)
-        zipFixtureU16(ref result, 20)
+        zipFixtureU16(ref result, (cast(u16, entry.creator) << 8) | 20)
         zipFixtureU16(ref result, 20)
         zipFixtureU16(ref result, 1 << 11)
         zipFixtureU16(ref result, entry.method)
@@ -71,7 +73,7 @@ func buildZipEntries(entries: [..] ZipFixtureEntry)->Array!{u8}
         zipFixtureU16(ref result, 0)
         zipFixtureU16(ref result, 0)
         zipFixtureU16(ref result, 0)
-        zipFixtureU32(ref result, 0)
+        zipFixtureU32(ref result, entry.attributes)
         zipFixtureU32(ref result, cast(u32, entry.local))
         result.add(entry.name.toSlice())
     }

@@ -11,7 +11,7 @@ struct MemberRange
     known:  bool
 }
 
-// One browseable file or directory in an archive.
+// One browsable member of an archive.
 struct ZipEntry
 {
     path:             String
@@ -23,6 +23,7 @@ struct ZipEntry
     method:           u16
     flags:            u16
     isDirectory:      bool
+    isSymbolicLink:   bool
     isTar:            bool     // Payload is an uncompressed TAR member addressed by dataOffset.
     isGzip:           bool     // Payload must first be decoded from a GZIP stream.
     modified:         Time.DateTime     // Last modification recorded for the entry, in the archive's local time; zero when none.
@@ -232,10 +233,14 @@ impl Zip
             return result
         }
 
+        let creator  = data[at + 5]
         let external = try readU32(data, at + 38)
+        let unixMode = external >> 16
+        entry.isSymbolicLink = (creator == CreatorUnix or creator == CreatorMacOs) and
+                               (unixMode & UnixTypeMask) == UnixSymbolicLink
         let hasDirectorySuffix = nameBytes.count and
                                  (nameBytes[nameBytes.count - 1] == '/'_u8 or nameBytes[nameBytes.count - 1] == '\\'_u8)
-        entry.isDirectory = hasDirectorySuffix or cast(bool, external & 0x10)
+        entry.isDirectory = not entry.isSymbolicLink and (hasDirectorySuffix or cast(bool, external & 0x10))
         return result
     }
 
@@ -354,8 +359,7 @@ impl Zip
         return result
     }
 
-    // Reads and validates one bounded archive entry in memory, enforcing its size, compression,
-    // and CRC before anything is written for a preview.
+    // Returns a regular member's bytes after checking its declared size, compression and CRC.
     func loadEntry(archiveFileName: string,
                    entry: *const ZipEntry,
                    sourceRange: maybe *MemberRange = null)->Array!{u8} fail
@@ -365,6 +369,30 @@ impl Zip
             fail Errors.BadParameterError{texts().err_DirectoryContent}
         }
 
+        if entry.isSymbolicLink
+        {
+            fail Errors.UnsupportedFormatError{texts().err_LinkContent}
+        }
+
+        return try loadEntryBytes(archiveFileName, entry, sourceRange)
+    }
+
+    // Reads the target recorded in a ZIP symbolic link. It is metadata, independent of the
+    // existence or location of the named file.
+    func loadLinkTarget(archiveFileName: string, entry: *const ZipEntry, sourceRange: maybe *MemberRange = null)->String fail
+    {
+        Swag.assert(entry.isSymbolicLink)
+        if entry.uncompressedSize > LinkTargetLimit or entry.compressedSize > 2 * LinkTargetLimit
+        {
+            fail Errors.UnsupportedFormatError{texts().err_EntryTooLarge}
+        }
+
+        let bytes = try loadEntryBytes(archiveFileName, entry, sourceRange)
+        return text(bytes.toSlice(), utf8: true)
+    }
+
+    private func loadEntryBytes(archiveFileName: string, entry: *const ZipEntry, sourceRange: maybe *MemberRange)->Array!{u8} fail
+    {
         if entry.isGzip
         {
             let decoded = try decodeGzipFile(archiveFileName)
@@ -525,6 +553,11 @@ impl Zip
                       sourceRange: maybe *MemberRange = null,
                       pool: maybe *PreviewPool = null) fail
     {
+        if entry.isSymbolicLink
+        {
+            fail Errors.UnsupportedFormatError{texts().err_LinkContent}
+        }
+
         if pool
         {
             // A GZIP preview reads and decodes the whole stream, including when it contains TAR.
@@ -598,9 +631,16 @@ private impl Zip
 
     // Bounds that keep a hostile directory or entry from exhausting memory: the directory is read
     // whole, and an entry is inflated whole to be previewed.
-    const EntryLimit     = 250_000_u64
-    const DirectoryLimit = 512 * 1024 * 1024_u64
-    const PreviewLimit   = 256 * 1024 * 1024_u64
+    const EntryLimit      = 250_000_u64
+    const DirectoryLimit  = 512 * 1024 * 1024_u64
+    const PreviewLimit    = 256 * 1024 * 1024_u64
+    const LinkTargetLimit = 32 * 1024_u64
+
+    // Creator systems with POSIX mode bits in the high word of external attributes.
+    const CreatorUnix      = 3_u8
+    const CreatorMacOs     = 19_u8
+    const UnixTypeMask     = 0xF000_u32
+    const UnixSymbolicLink = 0xA000_u32
 
     // General-purpose flags of an entry.
     const FlagEncrypted = 1_u16

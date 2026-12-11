@@ -21,6 +21,12 @@ ui_ByteCount          % octets
 ui_SourceRange        Plage d’octets
 ui_GzipContainer      Conteneur GZIP
 ui_ZipMethod          Méthode ZIP %
+ui_SymbolicLink       Lien symbolique
+ui_LinkTarget         Cible enregistrée
+ui_EmptyLinkTarget    (vide)
+ui_LinkCapabilities   Scope affiche la cible enregistrée sans ouvrir ni extraire le lien.
+ui_SkippedOneLink     % · 1 lien symbolique ignoré
+ui_SkippedLinks       % · % liens symboliques ignorés
 
 err_ShortField16       un enregistrement ZIP s'arrête avant un champ de 16 bits
 err_ShortField32       un enregistrement ZIP s'arrête avant un champ de 32 bits
@@ -45,6 +51,7 @@ err_EntryOverflow      une entrée du répertoire central ZIP déborde du réper
 err_MultiDiskEntry     les entrées ZIP sur plusieurs disques ne sont pas prises en charge
 err_EntrySizes         les tailles d'une entrée ZIP dépassent la plage prise en charge
 err_DirectoryContent   un dossier ZIP n'a pas de contenu de fichier
+err_LinkContent        un lien symbolique ZIP ne peut pas être ouvert ou extrait comme fichier
 err_Encrypted          les entrées ZIP chiffrées ne sont pas prises en charge
 err_EntryTooLarge      l'entrée ZIP est trop volumineuse pour un aperçu
 err_PackedTooLarge     l'entrée ZIP compressée est trop volumineuse pour un aperçu

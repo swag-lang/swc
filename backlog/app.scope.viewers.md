@@ -255,7 +255,10 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 ### app.scope.viewers.015 — Explorer thumbnails do not yet reflect every reader
 
-- Evidence: coverless EPUB, DOCX, ODT, PPTX and ODP can show decoded opening text in Explorer.
+- Evidence: coverless EPUB, DOCX, ODT and ODP can show decoded opening text in Explorer.
+  PPTX renders shapes and tables from the first visible slide at up to 320 pixels. It reads at
+  most eight candidate slide and optional XML parts after the manifest and keeps decoded opening
+  text as the fallback for pictures and unresolved theme or layout content.
   Word and Writer stop after at most 24 paragraphs or 64 KiB of projected text, with a 16 MiB
   package limit and a 1 MiB main XML limit. ODG and FODG show decoded text from the first
   drawing page when it contains text. These previews omit authored layout and images.
@@ -266,7 +269,7 @@ and open one ordinary file through the real decoder before enabling it in the ap
   selected local PDF, up to 512 pixels per page and a 128 MiB source snapshot. Selection changes
   cancel old work, and a damaged PDF retains its opening actions and diagnostic.
 - Next: give each remaining visual reader a bounded thumbnail callback using its own decoded
-  model. Render the authored first Office page, slide or sheet and reuse its page provider
+  model. Render more of the authored Office content and reuse its page provider
   for a bounded scrollable preview. Keep archive and hexadecimal previews neutral when one
   page cannot represent the file.
 - Done when: every registered viewer either supplies a representative content image through its

@@ -198,9 +198,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 ### compiler.codegen.021 — Packed integer division and modulo have no portable lowering
 
-- Next: define integer lane division/remainder semantics and implement constant-divisor strength
-  reduction plus a profitable target-independent sequence or explicit fallback, instead of treating
-  the absence of one machine instruction as a permanent operator restriction.
+- Evidence: unsigned 16-bit SIMD lanes support division and remainder by a nonzero constant
+  scalar that fits `u16`, including compound assignment and constant folding. The portable
+  lowering uses shifts or unsigned multiply-high and corrective arithmetic. Tests sweep every
+  dividend for ten divisors on 128- and 256-bit vectors. Both execution modes also pass the
+  language reference and SIMD suites with Release and DevMode compilers.
+- Next: define the signed, wider-lane and variable-divisor contracts. Compare their candidate
+  sequences or fallbacks with scalar code before selecting a lowering.
 - Done when: signed/unsigned lanes, zero divisors, `Min / -1`, constant and variable divisors,
   constant folding, and runtime execution have one documented contract and the cost model declines
   transformations that would lose to scalar code.

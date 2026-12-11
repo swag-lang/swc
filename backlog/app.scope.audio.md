@@ -89,10 +89,17 @@ the professional listening and inspection surface; decoder and output-engine wor
   the same timeline. The native comparison on the published
   [Vibe Ace](https://raw.githubusercontent.com/librosa/data/6bdf74f2f0e5b1d3de450e52fe2a0b53e3d34a77/audio/Kevin_MacLeod_-_Vibe_Ace.hq.ogg)
   exposes the left and right channels also shown by Audacity. The voice still uses its source mix.
+  Scope identifies four channels in the original Omnitone speech recording and draws one
+  combined envelope. Audacity shows four independently soloable lanes. Over [25, 38) seconds,
+  the second channel peaks at 9 PCM16 units while the third reaches 9,139. The WAV header gives
+  the channel count, while the published demo documents FuMa order separately.
+  [Published 4-channel WAV](https://raw.githubusercontent.com/GoogleChrome/omnitone/7839c134641260bef5456f8661e14a03426e81ad/examples/resources/4ch_B_FuMaNorm_FuMaOrd_speech.wav)
+  · [Original playback mapping](https://github.com/GoogleChrome/omnitone/blob/7839c134641260bef5456f8661e14a03426e81ad/examples/foa-renderer.html#L61-L81)
   Missing controls include mute, solo, M/S, phase inversion, downmix policy, and a map of other
   channel layouts. Sample-level inspection remains in app.scope.audio.003.
-- Next: extend channel envelopes to other declared layouts and add a diagnostic channel mixer
-  that feeds only the viewer voice.
+- Next: extend the bounded channel envelopes to multichannel sources, with declared speaker
+  labels or numbered lanes when roles are unavailable. Add a diagnostic channel mixer that feeds
+  only the viewer voice.
 - Done when: surround layouts have named lanes, mute/solo and common L/R/M/S views are
   available, the active downmix matrix is inspectable, clipping from mixing is reported, and reset
   restores source layout.

@@ -1086,6 +1086,47 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     Swag.require(Clipboard.getString() == "PDF viewer")
 }
 
+// An explicit reverse drag copies pixels from the open snapshot and confines its rectangle to the page.
+#test
+{
+    let fileName = pdfViewFixture()
+    defer discard catch File.delete(fileName)
+
+    var host: Testing.HeadlessHost
+    host.setup(640, 450)
+    let view = PdfView.create(ref host.root)
+    view.resize(640, 420)
+    view.applyLayout()
+    expect view.open(fileName.toString())
+    view.setZoom(1)
+    settlePdfView(ref host, view)
+    let page  = pdfPageRectOnScreen(view, 0)
+    let start = view.canvas.localToSurface(Math.Point{page.x + 180, page.y + 57})
+    let end   = view.canvas.localToSurface(Math.Point{page.x - 8, page.y + 15})
+
+    Clipboard.setString("previous")
+    Swag.require(view.beginRegionCopy())
+    host.mouseDown(start)
+    host.keyPress(.Escape)
+    host.mouseUp(end)
+    Swag.require(not view.regionCopy.active and view.canvas.mouseCapture() != view.canvas)
+    Swag.require(Clipboard.getString() == "previous")
+
+    // The copy follows the PDF already visible, even if its file was replaced after opening.
+    discard expect File.writeAllText(fileName, "replacement")
+    host.clickPopupMenuItemWhenShown(PdfView.CtxCopyRegion)
+    view.showContextMenu({100, 100})
+    Swag.require(view.regionCopy.active)
+    host.drag(start, end)
+    view.regionCopy.task.wait()
+    host.pump()
+    let image = Clipboard.getImage()
+    Swag.require(image.isValid() and image.width == 180 and image.height == 42)
+    let evidence = countPageEvidence(ref image)
+    Swag.require(evidence.ink > 100 and evidence.paper > 100)
+    Swag.require(not view.regionCopy.active and not view.regionCopy.task.isDone())
+}
+
 // Zooming past a flattening bucket does not make the frame that crosses it flatten the whole
 // page: the view keeps drawing at the flattening the page holds and a worker raises it, so the
 // frame at the new zoom shows the page, and the finer geometry arrives from the worker.

@@ -81,12 +81,18 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   the active read and absent from app state and diagnostics.
 - Related: std.gui.pdf.001, std.gui.pdf.050
 
-### app.scope.pdf.009 — Add PDF region selection, magnification, and table export
+### app.scope.pdf.009 — Magnify PDF regions and export structured selections
 
-- Next: add a bounded region selection and magnifier using the existing page transforms.
-  Export selected text and table cells with exact source bounds and report ambiguous layouts.
-- Done when: a reader can copy a region as an image, export a well-formed table as delimited
-  text and navigate its exact source bounds, and see when the table structure cannot be inferred.
+- Evidence: Scope and Okular can copy a rectangle from a PDF as an image, as on the plot on
+  page 3 of the MIT matrix-multiplication notes. Scope renders a rectangle within one page
+  from the open PDF snapshot at display scale, bounded to 2048 pixels per dimension. A
+  magnifier, multi-page regions, and export of the region's text or table cells remain open.
+  [MIT course PDF](https://raw.githubusercontent.com/mitmath/18335/b04d12e294ea84895413e7d096eb7c72ea8b912d/notes/matmuls.pdf)
+  · [Okular](https://okular.kde.org/)
+- Next: add a magnifier using the page transforms and export selected text and table cells
+  with exact source bounds. Report layouts whose table structure is ambiguous.
+- Done when: a reader can magnify a region, export a well-formed table as delimited text and
+  navigate its exact source bounds, and see when the table structure cannot be inferred.
 - Related: std.gui.pdf.039
 
 ### app.scope.pdf.010 — Expose facing pages and present directly from a tiled workspace

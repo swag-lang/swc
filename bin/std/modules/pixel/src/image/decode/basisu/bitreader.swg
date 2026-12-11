@@ -14,7 +14,7 @@ using Core, Core.Errors
 // Longest code a table carries, and the code-length code count of a table header.
 const MaxCodeLength       = 16_u32
 const CodeLengthCodeCount = 21_u32
-const FastLookupBits      = 10_u32
+const FastLookupBits      = 14_u32
 const MaxSymbolsLog2      = 14_u32
 
 // Code-length codes are stored by decreasing expected frequency.
@@ -35,6 +35,18 @@ impl BitReader
     #[Swag.Inline]
     mtd refill()
     {
+        // Away from the end, one word fills the window with every whole byte it can take. The
+        // bits it brings past `.bits` are the next stream bits, which the next refill ORs again.
+        if .offset + 8 <= .source.count
+        {
+            let word  = deref cast(*const u64, .source.buffer + .offset)
+            let bytes = (63 - .bits) / 8
+            .window |= (Core.BIG_ENDIAN ? Swag.byteSwap(word) : word) << .bits
+            .offset += bytes
+            .bits += bytes * 8
+            return
+        }
+
         while .bits <= 56
         {
             let value = .offset < .source.count ? cast(u64, .source[.offset]) : 0
@@ -95,16 +107,22 @@ impl BitReader
     // True when the codes read so far needed bits past the end of the stream.
     mtd overran()->bool => .offset * 8 - .bits > .source.count * 8
 
+    #[Swag.Inline]
     mtd decode(table: HuffmanTable)->u32 fail
     {
-        let fast = table.lookup[.peek(MaxCodeLength) & ((1 << FastLookupBits) - 1)]
+        let fast = table.lookup[.peek(MaxCodeLength) & (table.lookupSize - 1)]
         if fast
         {
             .skip(fast >> 16)
             return fast & 0xFFFF
         }
 
-        // Codes longer than the fast table are canonical: the first stream bit is the most significant.
+        return try .decodeLong(table)
+    }
+
+    // Codes longer than the fast table are canonical: the first stream bit is the most significant.
+    mtd decodeLong(table: HuffmanTable)->u32 fail
+    {
         let pending = .peek(MaxCodeLength)
         var code, first, index: u32
         for length in 1 to MaxCodeLength
@@ -199,6 +217,7 @@ struct HuffmanTable
 {
     symbolCount: u32
     lookup:      Array!{u32}
+    lookupSize:  u32     // Covers the longest code, up to `FastLookupBits`.
     counts:      [17] u16
     sorted:      Array!{u16}
 }
@@ -211,9 +230,8 @@ impl HuffmanTable
     {
         var result: #returntype
         result.symbolCount = cast(u32, sizes.count)
-        result.lookup.resize(1 << FastLookupBits)
 
-        var used: u32
+        var used, longest: u32
         for size in sizes where size
         {
             if size > MaxCodeLength
@@ -223,6 +241,7 @@ impl HuffmanTable
 
             result.counts[size] += 1
             used += 1
+            longest = Math.max(longest, cast(u32, size))
         }
 
         // A complete code fills the code space exactly; a lone symbol is the one exception.
@@ -248,6 +267,8 @@ impl HuffmanTable
         }
 
         result.sorted.resize(used)
+        result.lookupSize = 1 << Math.min(longest, FastLookupBits)
+        result.lookup.resize(result.lookupSize)
         for symbol in sizes.count
         {
             let length = cast(u32, sizes[symbol])
@@ -273,7 +294,7 @@ impl HuffmanTable
             }
 
             let entry = (length << 16) | cast(u32, symbol)
-            while reversed < 1 << FastLookupBits
+            while reversed < result.lookupSize
             {
                 result.lookup[reversed] = entry
                 reversed += 1 << length

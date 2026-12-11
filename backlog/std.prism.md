@@ -367,10 +367,12 @@ modern engine that the first slice must not prevent; they are not part of that s
   for every level (`decode/basisu/uastc.swg` through `TextureBlocks`), 51 Mtexel/s with
   Zstandard on FlightHelmet. It also decodes BasisLZ (ETC1S) to RGBA8, alpha slices included
   (`decode/basisu/etc1s.swg`): the five ETC1S textures of FlightHelmet reach 34.9 to 38.7 dB
-  PSNR against their source PNGs at 2048x2048, about 19 ms each (220 Mpixel/s, one thread,
-  Linux release). `ImageReader.readCompressedTexture` transcodes ETC1S to BC7 mode 5 blocks
-  with their layout (a CPU-side `CompressedTextureSource`), about 50 ms for 2048x2048, decoding
-  to 43 to 53 dB PSNR of the RGBA8 path. The ETC1S global codebooks are decoded again for each
+  PSNR against their source PNGs at 2048x2048, about 10 ms each inside the decoder (420
+  Mpixel/s, one thread, Linux release; slice decoding is 4 to 5 ms of it, serial Huffman).
+  `ImageReader.readCompressedTexture` transcodes ETC1S to BC7 mode 5 blocks with their layout
+  (a CPU-side `CompressedTextureSource`), about 7.5 ms for 2048x2048 with per-selector cached
+  fits and SIMD endpoints, decoding to 43 to 53 dB PSNR of the RGBA8 path. The reader layers
+  around both add 1 to 3 ms per image. The ETC1S global codebooks are decoded again for each
   image read; cache them per file when mip streaming needs it. Missing: UASTC to GPU block
   formats, BC7 upload through the device contract, and Draco.
 - Next: transcode UASTC directly to BC7 (mode-by-mode, as the reference transcoder does, with

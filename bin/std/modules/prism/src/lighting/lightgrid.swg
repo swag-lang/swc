@@ -191,10 +191,11 @@ impl LightGrid
     // Replaces the shadow views of the previous build.
     mtd build(world: *const RenderWorld, view: LightView)
     {
-        .view   = view
-        .tanX   = 1 / Math.max(Math.abs(view.projection.m[0, 0]), 1e-6)
-        .tanY   = 1 / Math.max(Math.abs(view.projection.m[1, 1]), 1e-6)
-        .cutoff = ExposedCutoff / Math.max(view.exposure, 1e-30)
+        .view        = view
+        .tanX        = 1 / Math.max(Math.abs(view.projection.m[0, 0]), 1e-6)
+        .tanY        = 1 / Math.max(Math.abs(view.projection.m[1, 1]), 1e-6)
+        .cutoff      = ExposedCutoff / Math.max(view.exposure, 1e-30)
+        .shadowAtlas = {}
         .gatherLights(world)
 
         let clusterCount = TilesX * TilesY * Slices
@@ -260,6 +261,7 @@ impl LightGrid
         }
 
         // Sections, each a whole number of texels: lights, shadow views, clusters, indices.
+        .fillSections()
         .staging.clear()
         for light in .gpuLights
         {
@@ -599,7 +601,17 @@ internal impl LightGrid
         }
     }
 
-    // Fills the uniforms of the grid, the sections following the upload order.
+    // Places the sections of the light data in upload order; shadow views planned after the
+    // build move the clusters and the indices.
+    mtd fillSections()
+    {
+        let shadowFirst  = cast(u32, .gpuLights.count * 4)
+        let clusterFirst = shadowFirst + cast(u32, .shadowViews.count * 6)
+        let indexFirst   = clusterFirst + (cast(u32, .clusters.count) + 3) / 4
+        .uniforms.sections = [shadowFirst, clusterFirst, indexFirst, cast(u32, .gpuLights.count)]
+    }
+
+    // Fills the uniforms of the grid.
     mtd fillUniforms()
     {
         let m     = .view.view.m
@@ -614,10 +626,7 @@ internal impl LightGrid
             .clusterCounts = [TilesX, TilesY, Slices, cast(u32, me.directional.count)]
         }
 
-        let shadowFirst  = cast(u32, .gpuLights.count * 4)
-        let clusterFirst = shadowFirst + cast(u32, .shadowViews.count * 6)
-        let indexFirst   = clusterFirst + (cast(u32, .clusters.count) + 3) / 4
-        .uniforms.sections = [shadowFirst, clusterFirst, indexFirst, cast(u32, .gpuLights.count)]
+        .fillSections()
         for light, index in .directional
         {
             .uniforms.directional[index * 4] = light

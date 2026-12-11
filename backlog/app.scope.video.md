@@ -58,6 +58,7 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
 - Done when: chapter list, previous/next, edition selection, temporary named markers, and
   back/forward preserve exact times; invalid/overlapping chapters warn; and bookmarks export without
   modifying the video.
+- Related: std.video.051
 
 ### app.scope.video.005 — Timeline seeking has no thumbnails or buffered/decode-cost feedback
 
@@ -90,7 +91,7 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
 - Done when: source and output color facts are inspectable, unspecified values state defaults,
   HDR/tone-map and deinterlace modes are explicit, overrides reset cleanly, and a test chart verifies
   range and matrix handling.
-- Related: std.pixel.001, std.pixel.image.019, std.pixel.003, std.video.006
+- Related: std.pixel.001, std.pixel.image.019, std.pixel.003, std.video.006, std.video.046
 
 ### app.scope.video.008 — Attached subtitles have no full track-management workflow
 
@@ -105,7 +106,7 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
 - Done when: arbitrary supported sidecars can be attached/reloaded/detached, encoding and FPS
   policy are visible, primary and secondary tracks can coexist, parse warnings link to cues, and
   language preference persists without hiding other tracks.
-- Related: app.scope.subtitle.002, app.scope.subtitle.003
+- Related: app.scope.subtitle.002, app.scope.subtitle.003, std.video.052, std.video.053
 
 ### app.scope.video.009 — Audio synchronization and channel output cannot be inspected or corrected
 
@@ -128,7 +129,7 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
 - Done when: the missing facts and original tags are inspectable by stream, derived values name
   their source, attachments open safely, warnings can link to track/time, and the report can be
   copied or exported.
-- Related: app.scope.viewers.006
+- Related: app.scope.viewers.006, std.video.047, std.video.051
 
 ### app.scope.video.011 — Video cannot sample a contact sheet or compare frames
 
@@ -178,7 +179,7 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
 - Done when: Swag Scope offers a sound-only view for every decodable track when no picture
   track can be decoded, states the failed picture codec, and continues ordinary video playback
   when both sides are supported.
-- Related: std.video.010, std.video.011
+- Related: std.video.010, std.video.011, std.video.047
 
 ### app.scope.video.016 — Verify video clock correction against an audible output device
 

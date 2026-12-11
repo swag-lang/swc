@@ -2,6 +2,8 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Encoder/Immediate.X64.h"
 #include "Backend/Micro/MicroBuilder.h"
+#include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Backend/Micro/MicroLabelHelpers.h"
 #include "Backend/Micro/MicroInstrInfo.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
@@ -813,6 +815,190 @@ namespace InstructionCombine
         return true;
     }
 
+    // A comparison bounds the address only when its successful edge is the
+    // only way into a node that dominates the indexed store. The comparison
+    // and branch stay in place, including the out-of-bounds path.
+    bool laneIndexBoundedByBranch(Context& ctx, const MicroInstrRef updateRef, const uint32_t indexValue, const uint32_t laneCount)
+    {
+        if (!ctx.builder)
+            return false;
+        const auto* value = ctx.ssa->valueInfo(indexValue);
+        if (!value)
+            return false;
+
+        for (const MicroSsaState::UseSite& use : value->uses)
+        {
+            if (use.isPhi())
+                continue;
+            const MicroInstr* compare = ctx.instruction(use.instRef);
+            if (!compare || compare->op != MicroInstrOpcode::CmpRegImm)
+                continue;
+            const MicroInstrOperand* cmp = compare->ops(*ctx.operands);
+            if (!cmp || cmp[2].hasWideImmediateValue() || cmp[2].valueU64 > laneCount ||
+                (cmp[1].opBits != MicroOpBits::B64 && (cmp[1].opBits != MicroOpBits::B32 || !isValueZeroExtended32(ctx, indexValue))))
+                continue;
+
+            const MicroInstrRef      branchRef = ctx.nextRef(use.instRef);
+            const MicroInstr*        branch    = ctx.instruction(branchRef);
+            const MicroInstrOperand* args      = branch ? branch->ops(*ctx.operands) : nullptr;
+            uint32_t                 targetId  = 0;
+            if (!branch || branch->op != MicroInstrOpcode::JumpCond || !MicroLabelHelpers::tryGetJumpTargetLabelId(targetId, *branch, args))
+                continue;
+
+            const MicroControlFlowGraph& cfg         = ctx.builder->controlFlowGraph();
+            const uint32_t               branchIndex = cfg.indexOf(branchRef);
+            const uint32_t               updateIndex = cfg.indexOf(updateRef);
+            if (branchIndex == MicroControlFlowGraph::K_NO_INDEX || updateIndex == MicroControlFlowGraph::K_NO_INDEX || cfg.successors(branchIndex).size() != 2)
+                continue;
+
+            const uint32_t target      = cfg.indexOfLabel(targetId);
+            const uint32_t fallthrough = branchIndex + 1;
+            if (target == MicroControlFlowGraph::K_NO_INDEX || target == fallthrough || fallthrough >= cfg.instructionCount())
+                continue;
+            MicroCond condition = args[0].cpuCond;
+            uint32_t  bounded   = target;
+            if (condition == MicroCond::Above || condition == MicroCond::AboveOrEqual)
+            {
+                bounded = fallthrough;
+                if (!MicroPassHelpers::invertCondition(condition, condition))
+                    continue;
+            }
+            if (condition != MicroCond::Below && (condition != MicroCond::BelowOrEqual || cmp[2].valueU64 == laneCount))
+                continue;
+
+            const auto& incoming = cfg.predecessors(bounded);
+            if (incoming.size() != 1 || incoming.front() != branchIndex)
+                continue;
+            const auto* dominators = ctx.guardDominators();
+            if (dominators && dominators->dominates(bounded, updateIndex))
+                return true;
+        }
+        return false;
+    }
+
+    // A masked dword update to a private 256-bit frame temporary can stay in
+    // registers. Reloading the whole vector after a narrow store makes the CPU
+    // wait for both stores rather than forwarding one complete vector.
+    bool tryUpdateIndexedDword(Context& ctx, const MicroInstrRef loadRef, const MicroInstrOperand* load)
+    {
+        const uint32_t vectorBytes = getNumBytes(MicroOpBits::B256);
+        const uint32_t laneBytes   = getNumBytes(MicroOpBits::B32);
+        const MicroReg      base        = load[1].reg;
+        const uint64_t      offset      = load[3].valueU64;
+        if (!ctx.passContext || !base.isVirtualInt() || !load[0].reg.isVirtualFloat() ||
+            base != ctx.passContext->debugStackBaseVirtualReg)
+            return false;
+
+        const MicroInstrRef updateRef = ctx.storage->findPreviousInstructionRef(loadRef);
+        const MicroInstr*   update    = ctx.storage->ptr(updateRef);
+        if (!update || update->op != MicroInstrOpcode::LoadAmcMemReg || ctx.isClaimed(updateRef) || ctx.isRelocated(updateRef))
+            return false;
+        const MicroInstrOperand* updateOps = update->ops(*ctx.operands);
+        if (!updateOps || updateOps[0].reg != base || !updateOps[1].reg.isVirtualInt() || !updateOps[2].reg.isVirtualInt() ||
+            updateOps[3].opBits != MicroOpBits::B64 || updateOps[4].opBits != MicroOpBits::B32 ||
+            updateOps[5].valueU64 != laneBytes || updateOps[6].valueU64 != offset)
+            return false;
+
+        const MicroReg index      = updateOps[1].reg;
+        const uint32_t indexValue = ctx.ssa->reachingValueId(index, updateRef);
+        if (indexValue == MicroSsaState::K_INVALID_VALUE)
+            return false;
+
+        MicroStorage::Iterator it{ctx.storage, updateRef};
+        --it;
+        for (uint32_t step = 0; it.current.isValid() && step < K_MAX_BUILD_WINDOW; ++step, --it)
+        {
+            if (it->op == MicroInstrOpcode::StoreVecMemReg)
+                break;
+            if (it->op != MicroInstrOpcode::OpBinaryRegImm && it->op != MicroInstrOpcode::LoadRegReg)
+                return false;
+        }
+        if (!it.current.isValid() || it->op != MicroInstrOpcode::StoreVecMemReg)
+            return false;
+
+        const MicroInstrRef      storeRef = it.current;
+        const MicroInstrOperand* store    = it->ops(*ctx.operands);
+        if (!store || ctx.isClaimed(storeRef) || ctx.isRelocated(storeRef) || store[0].reg != base ||
+            !store[1].reg.isVirtualFloat() || store[2].opBits != MicroOpBits::B256 || store[3].valueU64 != offset ||
+            !ctx.ssa->sameValueAt(base, storeRef, loadRef) || !ctx.ssa->sameValueAt(store[1].reg, storeRef, loadRef))
+            return false;
+
+        const uint32_t laneCount = vectorBytes / laneBytes;
+        if (valueUpperBoundOf(ctx, indexValue) >= laneCount && !laneIndexBoundedByBranch(ctx, updateRef, indexValue, laneCount))
+            return false;
+
+        if (!hasExactFrameObject(*ctx.passContext, offset, vectorBytes) ||
+            slotHasOtherReaders(ctx, base, offset, vectorBytes, loadRef, {updateRef, storeRef}))
+            return false;
+
+        ctx.ensureVirtualIndices();
+        if (ctx.nextVirtualIntRegIndex == MicroReg::K_MAX_INDEX || ctx.nextVirtualFloatRegIndex > MicroReg::K_MAX_INDEX - 8 ||
+            !ctx.claimAll({storeRef, updateRef, loadRef}))
+            return false;
+
+        const auto emitCopy = [&](MicroReg destination, MicroReg source, MicroOpBits bits) {
+            MicroInstrOperand operands[3];
+            operands[0].reg    = destination;
+            operands[1].reg    = source;
+            operands[2].opBits = bits;
+            ctx.emitInsertBefore(loadRef, MicroInstrOpcode::LoadRegReg, operands);
+        };
+        const auto emitUnary = [&](MicroReg destination, MicroReg source, MicroOp operation, MicroOpBits bits) {
+            MicroInstrOperand operands[4];
+            operands[0].reg     = destination;
+            operands[1].reg     = source;
+            operands[2].opBits  = bits;
+            operands[3].microOp = operation;
+            ctx.emitInsertBefore(loadRef, MicroInstrOpcode::VecUnaryRegReg, operands);
+        };
+        const auto newVector = [&] { return MicroReg::virtualFloatReg(ctx.nextVirtualFloatRegIndex++); };
+
+        const MicroReg countBytes = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
+        const MicroReg bytes      = newVector();
+        const MicroReg words      = newVector();
+        const MicroReg dwords     = newVector();
+        const MicroReg scalarLane = newVector();
+        const MicroReg allLanes   = newVector();
+        const MicroReg mask       = newVector();
+        const MicroReg scalarData = newVector();
+        const MicroReg data       = newVector();
+        const MicroReg result     = load[0].reg;
+
+        MicroInstrOperand immediate[3];
+        immediate[0].reg      = countBytes;
+        immediate[1].opBits   = MicroOpBits::B64;
+        immediate[2].valueU64 = 0x0706050403020100;
+        ctx.emitInsertBefore(loadRef, MicroInstrOpcode::LoadRegImm, immediate);
+        emitCopy(bytes, countBytes, MicroOpBits::B64);
+        emitUnary(words, bytes, MicroOp::VecWidenLoU8, MicroOpBits::B128);
+        emitUnary(dwords, words, MicroOp::VecWidenLoU16, MicroOpBits::B256);
+        emitCopy(scalarLane, index, MicroOpBits::B32);
+        emitUnary(allLanes, scalarLane, MicroOp::VecBroadcast32, MicroOpBits::B256);
+
+        MicroInstrOperand compare[5];
+        compare[0].reg     = mask;
+        compare[1].reg     = dwords;
+        compare[2].reg     = allLanes;
+        compare[3].opBits  = MicroOpBits::B256;
+        compare[4].microOp = MicroOp::VecCmpEq32;
+        ctx.emitInsertBefore(loadRef, MicroInstrOpcode::OpBinaryRegRegReg, compare);
+
+        emitCopy(scalarData, updateOps[2].reg, MicroOpBits::B32);
+        emitUnary(data, scalarData, MicroOp::VecBroadcast32, MicroOpBits::B256);
+        emitCopy(result, store[1].reg, MicroOpBits::B256);
+
+        MicroInstrOperand blend[5];
+        blend[0].reg     = result;
+        blend[1].reg     = data;
+        blend[2].reg     = mask;
+        blend[3].opBits  = MicroOpBits::B256;
+        blend[4].microOp = MicroOp::VecBlendVB;
+        ctx.emitRewrite(loadRef, MicroInstrOpcode::OpTernaryRegRegReg, blend);
+        ctx.emitErase(updateRef);
+        ctx.emitErase(storeRef);
+        return true;
+    }
+
     bool tryBuildVectorFromStores(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
         if (ctx.isClaimed(loadRef) || ctx.isRelocated(loadRef) || !ctx.ssa)
@@ -820,7 +1006,11 @@ namespace InstructionCombine
 
         // ops: [0] dst, [1] base, [2] opBits, [3] offset
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps || loadOps[2].opBits != MicroOpBits::B128)
+        if (!loadOps)
+            return false;
+        if (loadInst.op == MicroInstrOpcode::LoadVecRegMem && loadOps[2].opBits == MicroOpBits::B256)
+            return tryUpdateIndexedDword(ctx, loadRef, loadOps);
+        if (loadOps[2].opBits != MicroOpBits::B128)
             return false;
         const MicroReg dst        = loadOps[0].reg;
         const MicroReg base       = loadOps[1].reg;

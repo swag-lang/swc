@@ -220,8 +220,12 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: a bounded computed dword read from a 256-bit value now selects directly from the
   vector. The isolated read went from eight to seven instructions and removed its frame
   accesses. Reads from caller-owned storage keep their memory form.
-- Next: compare dynamic updates with the spill path and look for measured consumers of other
-  read widths. Preserve address-backed updates and separate rounding for explicit `Swag.mulAdd`.
+- Evidence: a computed dword update of a private 256-bit value now blends in registers when
+  the index is masked or dominated by an unsigned range check. The isolated native leaf is
+  about twice as fast as the store-and-reload path. The Core control is neutral. Escaped
+  storage and indexes without a range proof keep the memory path.
+- Next: look for a measured consumer of the update and for profitable reads and writes at
+  other widths. Preserve separate rounding for explicit `Swag.mulAdd`.
 - Done when: encoder regressions and `PrintMicro` confirm each retained idiom and end-to-end
   benchmarks show no fallback regression.
 - Related: compiler.codegen.022.

@@ -21,7 +21,7 @@ Reading and inspecting OpenDocument text documents.
 - Next: preserve note kind, comment author and anchors, then add a review fixture with
   insertions/deletions and separately distinguish original and current text projections.
 - Done when: footnotes, endnotes and comments have stable markers and reference return; their
-  text and authors stay inspectable, and review data does not alter the source.
+  text and authors stay inspectable; the current text and saved changes can be reviewed in place.
 - Related: app.scope.docx.003, app.scope.docx.005
 
 ### app.scope.odt.003 — Preserve complex Writer tables and drawing anchors

@@ -59,8 +59,7 @@ Application integration for rendered and source Markdown. Engine work lives in
 - Evidence: the host search finds source-file bytes and tries to reveal them in `Markdown.View`.
   Matches in syntax, link definitions or suppressed markup can diverge from visible words. The
   viewer records outline selections in history but its link callback delegates to `Env.openUrl`.
-  [VS Code Markdown Preview](https://code.visualstudio.com/docs/languages/markdown#markdown-links)
-  resolves source-relative files and section links.
+  [VS Code Markdown link handling](https://code.visualstudio.com/docs/languages/markdown#path-completions).
 - Next: keep local heading and footnote jumps in the reader history, and make source search and
   visible-text search distinct using the block mapping in app.scope.markdown.002.
 - Done when: anchors and footnotes return to their source reference, a local document link can

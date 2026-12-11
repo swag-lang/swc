@@ -17,9 +17,8 @@ Reading and inspecting OpenDocument spreadsheets.
 
 ### app.scope.ods.002 — Inspect saved Calc ranges, filters and criteria
 
-- Evidence: the reader distinguishes a saved filtered/hidden row from visible data, but folds
-  filtered and collapsed visibility together and has no parser for database ranges or filter
-  definitions. [Calc AutoFilter](https://help.libreoffice.org/latest/en-US/text/scalc/guide/autofilter.html)
+- Evidence: the reader separates visible rows from saved filtered or collapsed rows and stores
+  both hidden forms together. Database ranges and filter definitions are not parsed. [Calc AutoFilter](https://help.libreoffice.org/latest/en-US/text/scalc/guide/autofilter.html)
   exposes filter columns and matched records, and [Calc range names](https://help.libreoffice.org/latest/en-US/text/scalc/guide/value_with_name.html)
   provide explicit sheet addresses.
 - Next: retain named and database ranges and static stored filter criteria. Reuse shared sheet

@@ -1,63 +1,37 @@
 # Swag Scope Hexadecimal Viewer Backlog
 
 This backlog covers the read-only hexadecimal viewer under
-`bin/apps/modules/swagscope/src/viewers/hex`. It is measured against HxD, ImHex, 010 Editor, and
-Hex Fiend while preserving Swag Scope's differentiators: bounded streaming, instant opening,
-offline operation, and no path that modifies the file. Shared window and document lifecycle work
-stays in [app.scope.md](app.scope.md); cross-viewer contracts stay in
-[app.scope.viewers.md](app.scope.viewers.md).
+`bin/apps/modules/swagscope/src/viewers/hex`. The grid reads local files in bounded windows. See
+[app.scope.md](app.scope.md) for window and document lifecycle work and
+[app.scope.viewers.md](app.scope.viewers.md) for shared viewer contracts.
 
-The current foundation already has a 256 KiB resident window aligned to 64 KiB, 64-bit offsets,
+The grid uses a 256 KiB resident window aligned to 64 KiB, 64-bit offsets,
 proportional whole-file scrolling, mouse and keyboard selection, a named 1 MiB clipboard bound,
 expression-based absolute, named, percentage, decimal, and caret-relative jumps (including Hex
 base and bookmark origins), fitted or fixed row widths, and
 8/16/32/64-bit signed, unsigned, hexadecimal, binary, octal, and floating-point readings in either
 byte order. Streamed search
 accepts hexadecimal byte/nibble wildcards, exact UTF-8, and the active scalar, marks all visible
-occurrences, and the information band inspects common scalar readings at the exact caret. The entries below
-are what separate that capable grid from a professional binary-analysis viewer.
-
-### app.scope.hexa.016 — Expose byte comparison and finish hexadecimal shortcuts
-
-- Next: add a bounded byte-range comparison surface and rank it alongside row layout, endian,
-  and analysis controls for the remaining toolbar space. Audit shortcut discoverability and
-  remapping, preserving bounded copy and disabled states for empty selections.
-- Done when: comparison and analysis are available through normal viewer actions, the important
-  commands have documented conflict-free shortcuts, and the document keeps most of the minimum
-  surface.
-- Related: app.scope.viewers.008, app.scope.hexa.004
-
-### app.scope.hexa.008 — External file changes can make offsets and search results stale
-
-- Evidence: `Viewers.Hex.Document` records size at open, display and search use separate streams, and a
-  later short read permanently fails that document instance. The host now detects stable metadata
-  changes and reloads while retiring searches, but display, copy, search and analysis do not
-  validate a shared file-version token around each operation. A read can therefore fail before
-  the asynchronous watcher confirms a change, without distinguishing that race from a read error.
-- Next: connect the host identity/version contract to bounded checks around display, copy,
-  search and analysis, with retryable-change status distinct from permanent read failure.
-- Done when: external change is detected, stale matches and interpretations are invalidated,
-  reload can preserve a still-valid offset, truncation never presents old bytes as current, and the
-  user can distinguish retryable change from a genuine read failure.
-- Related: app.scope.viewers.005
+occurrences, and the information band inspects common scalar readings at the exact caret.
 
 ### app.scope.hexa.001 — Extend the hex inspector with timestamp and color readings
 
 - Evidence: timestamp readings cover the FAT date/time pair and Windows FILETIME. Color readings
-  cover file-order RGBA8.
-- Next: decide which additional timestamp and color conventions to expose and add them without
-  changing grid grouping. Verify whether the inspector reports selection start, end and length
-  together, and add any missing selection facts.
-- Done when: the inspector exposes the chosen conventions and selection facts, each new reading
-  names its byte order, invalid inputs have explicit results, and available values can be copied.
+  cover file-order RGBA8. The footer already shows the selection start, end and length.
+  [ImHex](https://github.com/WerWolv/ImHex#features) offers timestamp visualization.
+- Next: add named Unix epoch seconds/milliseconds and common packed color readings such as
+  RGB565, using exact source bytes independently from the grid grouping.
+- Done when: each new reading describes width, byte order and epoch or channel order. Invalid
+  values are explicit and each available reading is copyable.
 
-### app.scope.hexa.002 — Structured fields and hexadecimal bytes do not identify each other
+### app.scope.hexa.002 — Synchronize Binary report selection with Hex byte ranges
 
-- Evidence: the `Binary` and `Hexadecimal` viewers open the same file as independent cached views.
-  A binary report row can reveal a host search offset, but selecting a row does not select its bytes,
-  and a hexadecimal caret cannot locate the structure that owns it.
-- Next: define a shared byte-range selection contract and connect the two existing viewers before
-  adding format-specific overlays.
+- Evidence: Hex already builds structure tabs from `Binary.Document`, each tab selects its
+  range, and the caret resolves a top-level group and supported scalar field in the local
+  inspector. The separate Binary report and Hex grid do not share selection, overlap resolution
+  or address translation.
+- Next: reuse the existing report ranges in a shared selection contract across viewers, and
+  define precedence for overlapping and nested fields.
 - Done when: selecting a structured field reveals and marks its byte range in hexadecimal,
   placing the hexadecimal caret selects the narrowest owning field, nested fields remain
   distinguishable, and PE/ELF/Mach-O views can name file offset plus relevant RVA/VA addresses.
@@ -67,6 +41,8 @@ are what separate that capable grid from a professional binary-analysis viewer.
 
 - Evidence: whole-file comparison aligns formatted 16-byte lines and limits either input to
   8 MiB. A byte insertion can shift all following rows, and the model cannot compare regions.
+  [Hex Fiend](https://github.com/HexFiend/HexFiend#features) shows differences between binary files
+  with synchronized views.
 - Next: design a bounded byte-difference stream for two ranges and project the first differing
   block into synchronized grids. Keep the existing difference band and navigation.
 - Done when: two files or regions can be compared, insertions/deletions align at byte granularity,
@@ -74,6 +50,8 @@ are what separate that capable grid from a professional binary-analysis viewer.
 
 ### app.scope.hexa.004 — Persist named hexadecimal range bookmarks
 
+- Evidence: Hex keeps one session-local offset. [ImHex](https://github.com/WerWolv/ImHex#features)
+  has named, colored range bookmarks with comments and jump commands.
 - Next: extend the existing offset history and session-local bookmark with named ranges, color,
   notes, previous/next navigation, listing, export, and identity-checked restoration.
 - Done when: range bookmarks retain their annotation and can be restored only for the matching
@@ -100,6 +78,20 @@ are what separate that capable grid from a professional binary-analysis viewer.
 - Done when: painting never waits for file I/O, sequential scrolling normally hits prefetched
   data, distant jumps retire obsolete reads, progress/error presentation is shared with the host,
   and resident memory remains explicitly bounded.
+
+### app.scope.hexa.008 — External file changes can make offsets and search results stale
+
+- Evidence: `Viewers.Hex.Document` records size at open, display and search use separate streams, and a
+  later short read permanently fails that document instance. The host now detects stable metadata
+  changes and reloads while retiring searches, but display, copy, search and analysis do not
+  validate a shared file-version token around each operation. A read can therefore fail before
+  the asynchronous watcher confirms a change, without distinguishing that race from a read error.
+- Next: connect the host identity/version contract to bounded checks around display, copy,
+  search and analysis, with retryable-change status distinct from permanent read failure.
+- Done when: external change is detected, stale matches and interpretations are invalidated,
+  reload can preserve a still-valid offset, truncation never presents old bytes as current, and the
+  user can distinguish retryable change from a genuine read failure.
+- Related: app.scope.viewers.005
 
 ### app.scope.hexa.010 — Row layout and reading presentation are only partly configurable
 
@@ -166,11 +158,24 @@ are what separate that capable grid from a professional binary-analysis viewer.
   in documented order, and commands identify whether they act on the primary range or the collection.
 - Related: app.scope.hexa.001, app.scope.hexa.011
 
+### app.scope.hexa.016 — Expose byte comparison and finish hexadecimal shortcuts
+
+- Evidence: existing lens and popup actions include bounded copying, numeric presentation,
+  bookmarks and analysis. File comparison is launched from the scene, without a Hex action for
+  comparing the currently selected range.
+- Next: expose the comparison from app.scope.hexa.003 alongside existing Hex lens actions and
+  audit shortcut discoverability, remapping and disabled states for empty selections.
+- Done when: comparison and analysis are available through normal viewer actions, the important
+  commands have documented conflict-free shortcuts, and the document keeps most of the minimum
+  surface.
+- Related: app.scope.viewers.008, app.scope.hexa.003, app.scope.hexa.004
+
 ### app.scope.hexa.019 — There is no safe declarative binary schema for unknown formats
 
 - Evidence: the `Binary` viewer contains curated compiled readers, but a reader cannot describe a
   private or experimental structure without changing and rebuilding Swag Scope. General-purpose
-  competitors map declarative structures onto bytes and color their ranges.
+  tools such as [Kaitai Struct](https://github.com/kaitai-io/kaitai_struct#readme) define binary
+  layouts declaratively for inspection.
 - Next: design a deliberately read-only, deterministic schema model with integers, arrays,
   structures, unions, conditions, bounded loops, local endian, and placement at an offset; exclude
   native calls, network, writes, and unbounded execution.
@@ -212,6 +217,19 @@ are what separate that capable grid from a professional binary-analysis viewer.
   remain bounded on disk, and future feature entries add their own acceptance coverage instead of
   accumulating here.
 - Related: app.scope.viewers.009
+
+### app.scope.hexa.023 — Verify a calculated digest against an expected value
+
+- Evidence: the range analyzer streams CRC, MD5, SHA and BLAKE2 results and the lens copies them
+  with range coordinates. A user must compare them against a published digest outside Scope.
+  [GNU Coreutils](https://www.gnu.org/software/coreutils/manual/html_node/cksum-common-options.html)
+  supports checking expected digests as a distinct operation.
+- Next: accept an explicitly pasted digest with an algorithm and byte range, reusing the existing
+  streamed analyzer and verifying the file version before publishing the comparison.
+- Done when: whole-file and selected-range verification distinguishes verified, mismatch,
+  malformed or ambiguous input, stale file and interrupted analysis. It always displays the
+  algorithm and exact range used and never opens a path from pasted text.
+- Related: app.scope.hexa.008, app.scope.hexa.011
 
 ---
 

@@ -7,7 +7,7 @@ EPUB book navigation, layout, and reading position.
 - Evidence: print-page list entries already select spine fragments through the outline. The
   viewer does not track inline `epub:type="pagebreak"` or `role="doc-pagebreak"` markers or
   indicate the print page currently in view. [Thorium Reader](https://github.com/edrlab/thorium-reader#readme)
-  offers page-list navigation, and the [calibre viewer](https://manual.calibre-ebook.com/viewer.html#page-numbers)
+  offers page-list navigation, and the [calibre viewer](https://manual.calibre-ebook.com/viewer.html#syncing-with-a-paper-edition-of-the-current-book)
   presents print-edition page numbers when supplied.
 - Next: reconcile EPUB 2/3 page-list destinations and inline markers by spine item and fragment.
 - Done when: the outline, direct page-label jump and active marker agree through scrolling,
@@ -61,7 +61,7 @@ EPUB book navigation, layout, and reading position.
 
 ### app.scope.epub.006 — Keep named reading locations with the book's app state
 
-- Evidence: resume stores a same-file spine/source position. `Panel` holds one temporary return
+- Evidence: resume stores a same-file spine, source offset and reading line. `Panel` holds one temporary return
   bookmark. [The calibre viewer manual](https://manual.calibre-ebook.com/viewer.html#bookmarks)
   documents multiple bookmarks and explicit reference locations.
 - Next: store bounded named locations beside the existing EPUB resume state and define a copyable
@@ -73,7 +73,7 @@ EPUB book navigation, layout, and reading position.
 ### app.scope.epub.007 — Surface declared publication accessibility
 
 - Evidence: `BookMetadata` currently retains title, creators, language, publisher and date.
-  [The calibre viewer](https://manual.calibre-ebook.com/viewer.html#accessibility)
+  [The calibre viewer](https://manual.calibre-ebook.com/viewer.html#accessibility-information)
   shows publisher-provided reading modes, features and accessibility hazards.
 - Next: parse the package's declared accessibility summary, features, access modes and hazards
   with provenance and show them in the information sheet.

@@ -155,6 +155,58 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     Swag.require(image.pixelColor(42 * Scale, 35 * Scale).r == 255)
 }
 
+// The two clipping glyphs join one shape at ET. Their counters stay open and Q restores
+// the preceding clip so the blue mark beside the image is still painted.
+#test
+{
+    const FontBytes = #include("../../../theme/inter-regular.ttf")
+    var objects: Array!{u8}
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /Inter /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] /FontDescriptor 6 0 R >>")
+    addObject(ref objects, 6, "<< /Type /FontDescriptor /FontName /Inter /FontFile2 7 0 R >>")
+    addStreamObject(ref objects, 7, "", FontBytes)
+    addStreamObject(ref objects, 8, "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8", [255_u8, 0, 0])
+    addObject(ref objects, 9, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+
+    const Resources = "/Font << /F0 5 0 R /F1 9 0 R >> /XObject << /Im 8 0 R >>"
+    const Text      = "q BT /F0 28 Tf 7 Tr 1 0 0 1 14 48 Tm [(O) 0 (O)] TJ"
+    const Paint     = "ET q 0 0 96 100 re W n 80 0 0 80 8 10 cm /Im Do Q Q 0 0 1 rg 2 2 4 4 re f"
+    let content  = Format.toString("% %", Text, Paint)
+    let source   = singlePagePdf(Resources, cast([..] const u8, content.toString()), objects.toSlice(), "[0 0 104 100]")
+    let document = expect Document.decode(source.toSlice())
+    var page     = document.pages[0]
+    let image    = expect page.render({scale: 2})
+    Swag.require(pageText(ref page) == "OO")
+    Swag.require(onlyItem(ref page, .Image).clipPath != InvalidClipPath)
+
+    for left in [14_s32, 42]
+    {
+        var ink: u32
+        for y in 62 to 106
+        {
+            for x in left * 2 until (left + 23) * 2
+            {
+                let pixel = image.pixelColor(x, cast(s32, y))
+                if pixel.r > 200 and pixel.g < 100
+                {
+                    ink += 1
+                }
+            }
+        }
+
+        Swag.require(ink > 70)
+        Swag.require(image.pixelColor((left + 11) * 2, 84).g == 255)
+    }
+
+    Swag.require(image.pixelColor(150, 84).g == 255)
+    Swag.require(image.pixelColor(8, 192) == Color.fromRgb(0, 0, 255))
+
+    // A missing outline must not clip the image to the supported glyphs of the same object.
+    let partialText = Format.toString("% /F1 28 Tf (A) Tj %", Text, Paint)
+    let partial     = singlePagePdf(Resources, cast([..] const u8, partialText.toString()), objects.toSlice(), "[0 0 104 100]")
+    let fallback    = expect Document.decode(partial.toSlice())
+    Swag.require(onlyItem(fallback.pages[0], .Image).clipPath == InvalidClipPath)
+}
+
 // Saving decoded CID text retains its character mapping, outlines and advances.
 #test
 {

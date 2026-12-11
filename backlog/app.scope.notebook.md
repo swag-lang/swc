@@ -13,7 +13,7 @@ The read-only reader for Jupyter notebooks and their stored outputs.
 - Done when: readers can reveal a hit by cell and output, collapse or expand those regions,
   restore the selected cell and see when unrendered or unindexed bytes remain. Raw and future
   cell kinds retain an inert source view.
-- Related: app.scope.json.001, app.scope.viewers.003, app.scope.viewers.016
+- Related: app.scope.json.001, app.scope.viewers.003
 
 ### app.scope.notebook.002 — Inspect notebook metadata and stored MIME alternatives
 

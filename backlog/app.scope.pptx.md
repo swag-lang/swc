@@ -96,7 +96,7 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
   with targets that identify slide ID and text region.
 - Done when: PPTX and ODP can search slide text and notes independently, selecting a result opens
   the intended slide/region, and searching in a large deck preserves cancellation and lazy loads.
-- Related: app.scope.pptx.005, app.scope.odp.002, app.scope.viewers.016
+- Related: app.scope.pptx.005, app.scope.odp.002
 
 ### app.scope.pptx.013 — Render remaining inherited background fills and master decorations
 

@@ -494,6 +494,17 @@ to the system chooser of applications, or copy its full path or file name. The h
 remove history entries or clear the history. Nothing here writes to the file, and external
 applications run in their own processes.
 
+## Whole-file search results
+
+In Text and Code, Search Results lists each indexed match with its source line, byte offset,
+and a bounded excerpt. The overview shows where matches fall across the file. Select a populated
+interval to reveal its first match. On a result row, press Ctrl Enter to expand its context or
+Shift F10 to choose 12, 24, or 48 Unicode code points on each side.
+
+Matches Only shows those same source ranges in the document area. Navigate with the result list
+or Find Next and Find Previous. Press Enter to reveal the selected occurrence in the source or
+Escape to resume at the previous scroll position. The ranges belong to the indexed file revision.
+
 ## The viewer plugin API
 
 `src/api/` is the whole surface a viewer is written against, published under the `Viewer`

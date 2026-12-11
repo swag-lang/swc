@@ -303,24 +303,6 @@ and open one ordinary file through the real decoder before enabling it in the ap
   preview releases stale requests when the selected file changes.
 - Related: app.scope.viewers.009
 
-### app.scope.viewers.016 — Whole-file search has no inspectable result set or context projection
-
-- Evidence: Text and Code offer a virtual Search Results pane for completed file searches. It
-  lists source line numbers, byte offsets and short excerpts beginning at visible matches. It
-  counts lines on a worker only as far as requested rows need, in chunks of up to 4 MiB,
-  with CR, LF and CRLF handled in the file encoding. It checks the source revision, reveals
-  occurrences on activation and cancels loading when the pane closes. The selected match
-  can expand 12, 24 or 48 Unicode code points on each side on the same line and reports clipping.
-  A whole-file overview shows where the completed results occur. Choosing a populated interval
-  reveals its first match. Empty intervals leave the selected result in place. Duplicate and
-  overlapping matches retain their individual rows and source ranges.
-  [ripgrep result context](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md)
-- Next: add an optional matches-only projection over immutable source ranges.
-- Done when: results show line, byte offset, matched text, and bounded before/after context;
-  activating a row reveals the source; the overview represents the whole file; duplicate or
-  overlapping matches remain unambiguous; context can be expanded locally; and closing the pane
-  releases its index without changing the file.
-
 ### app.scope.viewers.017 — Bound regular-expression search in viewer-owned content
 
 - Evidence: generic file search runs on a cancellable worker with limits for the source, pattern,
@@ -339,7 +321,7 @@ and open one ordinary file through the real decoder before enabling it in the ap
 - Done when: each search path declares its memory, work, stack, and result limits. Replacement
   cancels obsolete queries within the measured latency, nonzero spans advance deterministically,
   and resource exhaustion has its own status.
-- Related: app.scope.viewers.016, app.scope.viewers.004, app.scope.viewers.009
+- Related: app.scope.viewers.004, app.scope.viewers.009
 
 ### app.scope.viewers.020 — Bound sibling and retained container previews and expose member provenance
 

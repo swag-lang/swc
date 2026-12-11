@@ -421,41 +421,39 @@ impl ImageReader
     }
 
     #[Swag.Inline]
-    func normalizedLaneBytes(values: Math.Simd.F32x4, nearTie: *Math.Simd.U32x4)->Math.Simd.U32x4
+    func blendRgba8Divide!{Shift: u32}(source, behind, sourceWeight, behindWeight, divisor, reciprocal, bias: Math.Simd.U32x4)->Math.Simd.U32x4
     {
-        using Math.Simd
-        let scaled   = values * splat(255_f32)
-        let floor    = Math.floor(scaled)
-        let fraction = scaled - floor
-        let halfway  = splat(0.5_f32)
-        deref nearTie |= Math.abs(fraction - halfway) <= splat(0.0001220703125_f32)
-        let increment = fraction >= halfway
-        return cast #bit(U32x4, truncateToS32(floor)) - increment
+        let sourceByte = (source >> Shift) & 255_u32
+        let behindByte = (behind >> Shift) & 255_u32
+        let numerator  = sourceByte * sourceWeight + behindByte * behindWeight + bias
+        // The rounded numerator is below 2^24 and at most 255.5 times
+        // the divisor, so its product with the Q24 reciprocal fits in a dword.
+        let estimate   = (numerator * reciprocal) >> 24
+        let residual   = numerator - estimate * divisor
+        return (estimate - (residual >= divisor)) << Shift
     }
 
     #[Swag.Inline]
-    func blendChannelLanes!{SHIFT: u32}(source, behind: Math.Simd.U32x4, sourceAlpha, remainder, divisor: Math.Simd.F32x4, nearTie: *Math.Simd.U32x4)->Math.Simd.U32x4
+    func blendRgba8Lanes(source, behind: Math.Simd.U32x4)->Math.Simd.U32x4
     {
         using Math.Simd
-        let mask = splat(255_u32)
-        let a    = normalizedByteLanes((source >> SHIFT) & mask)
-        let b    = normalizedByteLanes((behind >> SHIFT) & mask)
-        return normalizedLaneBytes((a * sourceAlpha + b * remainder) / divisor, nearTie) << SHIFT
-    }
-
-    #[Swag.Inline]
-    func blendRgba8Lanes(source, behind: Math.Simd.U32x4, nearTie: *Math.Simd.U32x4)->Math.Simd.U32x4
-    {
-        using Math.Simd
-        let sourceAlpha = normalizedByteLanes(source >> 24)
-        let behindAlpha = normalizedByteLanes(behind >> 24)
-        let remainder   = behindAlpha * (splat(1_f32) - sourceAlpha)
-        let alpha       = sourceAlpha + remainder
-        let divisor     = select(alpha == splat(0_f32), splat(1_f32), alpha)
-        return blendChannelLanes!{0}(source, behind, sourceAlpha, remainder, divisor, nearTie) |
-               blendChannelLanes!{8}(source, behind, sourceAlpha, remainder, divisor, nearTie) |
-               blendChannelLanes!{16}(source, behind, sourceAlpha, remainder, divisor, nearTie) |
-               (normalizedLaneBytes(alpha, nearTie) << 24)
+        let sourceAlpha  = source >> 24
+        let behindAlpha  = behind >> 24
+        let sourceWeight = sourceAlpha * 255_u32
+        let behindWeight = behindAlpha * (splat(255_u32) - sourceAlpha)
+        let alpha        = sourceWeight + behindWeight
+        let divisor      = Swag.max(alpha, splat(1_u32))
+        let lanes        = cast([4] u32, divisor)
+        const ReciprocalScale = 0x00FF_FFFF_u32
+        let reciprocal = cast(U32x4, [ReciprocalScale / lanes[0], ReciprocalScale / lanes[1],
+                                      ReciprocalScale / lanes[2], ReciprocalScale / lanes[3]])
+        let bias = alpha >> 1
+        // The input to the multiply is at most 65,152, within the exact range of division by 255.
+        let roundedAlpha = ((alpha + 127_u32) * 0x8081_u32) >> 23
+        return blendRgba8Divide!{0}(source, behind, sourceWeight, behindWeight, divisor, reciprocal, bias) |
+               blendRgba8Divide!{8}(source, behind, sourceWeight, behindWeight, divisor, reciprocal, bias) |
+               blendRgba8Divide!{16}(source, behind, sourceWeight, behindWeight, divisor, reciprocal, bias) |
+               (roundedAlpha << 24)
     }
 
     #[Swag.Inline]
@@ -514,17 +512,7 @@ impl ImageReader
             }
             else
             {
-                var nearTie = zero
-                Math.Simd.store(output + x, blendRgba8Lanes(colors, behind, ref nearTie))
-
-                // Floating-point contraction can change which side of a half-byte a lane lands on.
-                var pending = Math.Simd.bitmask(nearTie)
-                while pending
-                {
-                    let lane = Math.trailingZeros(pending)
-                    output[x + lane] = blendRgba8Pixel(colors[lane], behind[lane])
-                    pending &= pending - 1
-                }
+                Math.Simd.store(output + x, blendRgba8Lanes(colors, behind))
             }
 
             x += 4

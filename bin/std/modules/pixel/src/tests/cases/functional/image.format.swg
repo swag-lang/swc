@@ -429,3 +429,39 @@ const PackedFormats: [18] PixelFormat = [
         Swag.require(words[count - 1] == (opaque ? 0xFF132F5C_u32 : 0_u32))
     }
 }
+
+// The wide opacity scan reads only valid packed pixels at every possible tail length.
+#test
+{
+    for format in [PixelFormat.RGBA8, PixelFormat.BGRA8]
+    {
+        for tail in 8_u64
+        {
+            let count = 1024 + tail
+            for opaque in [true, false]
+            {
+                var image = Image.create(cast(s32, count), 1, format, alphaMode: .Premultiplied)
+                let words = cast([*] u32, image.pixels.storage())
+                for i in count
+                {
+                    words[i] = 0xFF132F5C
+                }
+
+                // Keep both endpoints opaque to reach the vector or overlapping tail read.
+                let transparent = count - 2
+                if not opaque
+                {
+                    words[transparent] &= 0x00FFFFFF
+                }
+
+                image.convertAlphaTo(.Straight)
+                Swag.require(image.alphaMode == .Straight)
+                for i in count
+                {
+                    let expected = not opaque and i == transparent ? 0_u32 : 0xFF132F5C_u32
+                    Swag.require(words[i] == expected)
+                }
+            }
+        }
+    }
+}

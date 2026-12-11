@@ -137,6 +137,7 @@ struct Paint
     fillBitmap:     bool
     bitmap:         BitmapFill
     lineEnabled:    Docx.FormatSwitch
+    roundedJoin:    Docx.FormatSwitch
     pathRule:       String
     limited:        bool
 }
@@ -202,6 +203,11 @@ private impl Paint
             .lineEnabled = other.lineEnabled
         }
 
+        if other.roundedJoin != .Inherit
+        {
+            .roundedJoin = other.roundedJoin
+        }
+
         if other.pathRule.count
         {
             .pathRule = other.pathRule
@@ -234,9 +240,11 @@ private impl Paint
 
         if let value = token.attribute("stroke-linejoin")
         {
-            if value != "miter"
+            switch value
             {
-                .limited = true
+            case "miter": .roundedJoin = .Off
+            case "round": .roundedJoin = .On
+            default:      .limited = true
             }
         }
 

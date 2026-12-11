@@ -7,11 +7,16 @@ Reading and inspecting OpenDocument presentations.
 - Evidence: page dimensions, basic master backgrounds and shapes, style inheritance, fitted
   canvas and speaker notes work. Master placeholder samples stay hidden. The reader simplifies
   unresolved placeholder geometry, groups, transforms and non-uniform authored page sizes.
+  Slide 2 of Open Decision Framework Community now keeps its turquoise master banner, footer
+  rule and logo in place. Its `text:page-number` shows the saved text `1`, while Impress resolves
+  the field to `2`.
+  [Published presentation](https://github.com/open-organization/open-decision-framework/blob/b825bc97a3788dabbb796c23f52e69c2720b04b5/ODF-community.odp).
   [LibreOffice's master-page guide](https://help.libreoffice.org/latest/en-US/text/simpress/guide/masterpage.html).
 - Next: compare a deck with inherited placeholders, slide overrides and nested transformed groups;
-  preserve read order and use the shared ODF drawing path for object placement.
+  preserve read order and use the shared ODF drawing path for object placement. Resolve slide
+  number fields using presentation order and the authored numbering and visibility settings.
 - Done when: placeholder geometry and common grouped objects follow their slide and master
-  properties, with explicit notices for omitted geometry.
+  properties, slide fields agree with Impress and omitted geometry is named.
 - Related: app.scope.odg.001, app.scope.viewers.009
 
 ### app.scope.odp.002 — Defer ODP slide, preview and note loading
@@ -31,9 +36,13 @@ Reading and inspecting OpenDocument presentations.
   Impress still preserves the centered title, authored paragraph spacing and the thought
   cloud’s curved outline and tail. Scope simplifies embedded charts, objects and other paint.
   [Published lesson](https://github.com/Tornike-Skhulukhia/linux_terminal_for_beginners/blob/0e6467c4611e7d8bce7149da5ee6b3b116a0c281/1/1.odp).
-- Next: preserve inherited title alignment, paragraph spacing and cloud callout geometry. Add
-  smaller repeating bitmap tiles, authored offsets and automatic ink for other bitmap formats.
-  Cover a style-inherited table, an embedded chart and an authored poster on the fitted canvas.
+  Open Decision Framework Community’s Overview slide also uses tighter paragraph spacing and
+  generic black bullets in Scope, where Impress keeps the section gaps and gray list markers.
+  [Published presentation](https://github.com/open-organization/open-decision-framework/blob/b825bc97a3788dabbb796c23f52e69c2720b04b5/ODF-community.odp).
+- Next: preserve inherited title alignment, paragraph spacing, list marker styling and cloud
+  callout geometry. Add smaller repeating bitmap tiles, authored offsets and automatic ink for
+  other bitmap formats. Cover a style-inherited table, an embedded chart and an authored poster
+  on the fitted canvas.
 - Done when: representative fills, callouts, chart/table content and posters preserve
   their authored appearance and placement, unsupported media and animation are named, and the
   text and notes views remain usable.

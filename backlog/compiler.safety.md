@@ -177,7 +177,7 @@ is the current scorecard.
 - Next: intersect callee and later argument writes with the borrowed bytes. Add an explicit
   disjointness annotation for cases beyond inference, checked in guarded configurations, with
   zero optimized-build cost. Require the caller to state facts that inference cannot establish.
-- Next: reproduce the DevMode `image.heif.444.swg:14` failure. The decoder drop wrote 3,168,816
+  Start by reproducing the DevMode `image.heif.444.swg:14` failure. The decoder drop wrote 3,168,816
   bytes and overlapped a registered 16-byte allocator borrow from `Core.Memory.realloc`. Check
   whether the entry survives return or a lane join before the wrapper poisons storage.
 - Done when: classified arguments follow a documented stability rule in every configuration

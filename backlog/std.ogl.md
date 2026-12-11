@@ -18,9 +18,11 @@ This backlog covers the `std/ogl` binding and context dispatch. Renderer behavio
 
 ### std.ogl.002 — Verify advertised bindings against the Khronos registry
 
-- Evidence: the module groups declarations by OpenGL version and selected extensions. There is
-  no registry comparison that distinguishes core from compatibility coverage or checks types
-  and callback signatures. [Khronos OpenGL registry](https://github.com/KhronosGroup/OpenGL-Registry/blob/main/xml/gl.xml)
+- Evidence: a command-name comparison against the OpenGL 4.6 registry found declarations for
+  655 of 657 core commands. `glMapNamedBuffer` and `glMapNamedBufferRange` are missing. The
+  compatibility profile has additional gaps, including packed texture coordinates and bounded
+  imaging reads. The comparison did not cover types or callbacks.
+  [Khronos OpenGL registry](https://github.com/KhronosGroup/OpenGL-Registry/blob/6af574a14089ccfee87efe230ebcdd8742859813/xml/gl.xml)
 - Next: inventory the declared desktop profiles and extension families from a pinned registry
   snapshot, then compare their commands, enums and signatures to the published Swag declarations.
 - Done when: a repeatable comparison identifies missing or mismatched bindings by profile and

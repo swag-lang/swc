@@ -1125,11 +1125,19 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
         view.describeOptions(ref page)
         Swag.require(page.rows[0].label == appStrings().ui_PlayMode and page.rows[0].value == appStrings().ui_PlayFolder)
 
+        host.fireTimer(window.viewerBarTimer)
+        Swag.require(not window.viewerBar.isLocallyVisible())
         playVideoThrough(view)
         Swag.require(not view.playing and Path.fileName(window.pendingFile) == expected)
         completeViewerWindowClassification(ref host, window)
-        Swag.require(Path.fileName(window.currentFile) == expected)
+        let next = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
+        waitForVideoFrame(next)
+        Swag.require(window.currentView == next and next.playing and Path.fileName(window.currentFile) == expected)
+        Swag.require(not window.viewerBar.isLocallyVisible() and window.viewerBarTimer == null)
     }
+
+    window.notePointer({20, 20})
+    Swag.require(window.viewerBar.isLocallyVisible())
 }
 
 // Pointer playback and automatic file replacement leave transport actions out of keyboard focus.

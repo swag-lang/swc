@@ -85,7 +85,7 @@ impl ViewerWindow
             next = .pickShuffled(files.toSlice())
         }
 
-        .queueFile(next, remember: false, autoplayScene: autoplayScene)
+        .queueFile(next, remember: false, autoplayScene: autoplayScene, preserveViewerBar: true)
         return true
     }
 

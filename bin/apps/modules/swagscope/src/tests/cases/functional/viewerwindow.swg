@@ -2338,9 +2338,18 @@ func createPictureFolder(stem: string, names: [..] const string)->String
     Swag.require(Path.fileName(window.pendingFile) == "pic2.svg" and window.slideTimer == null)
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.stillView == window.currentView and window.slideTimer != null)
+    Swag.require(window.viewerBar.isLocallyVisible())
+    window.setPlayMode(.Shuffle)
+    host.fireTimer(window.viewerBarTimer)
+    Swag.require(not window.viewerBar.isLocallyVisible())
     host.fireTimer(window.slideTimer)
     Swag.require(window.slideTimer == null and Path.fileName(window.pendingFile) == "pic1.svg")
     completeQueuedViewerFile(ref host, window)
+    Swag.require(not window.viewerBar.isLocallyVisible() and window.viewerBarTimer == null)
+
+    window.openFile(Path.combine(folder, "pic2.svg"))
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.viewerBar.isLocallyVisible())
 
     window.openFile(Path.combine(folder, "notes.txt"))
     completeQueuedViewerFile(ref host, window)

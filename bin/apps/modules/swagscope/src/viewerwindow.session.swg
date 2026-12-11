@@ -146,7 +146,8 @@ impl ViewerWindow
                   remember = true,
                   preserveReading = false,
                   offerForgetMissing = false,
-                  autoplayScene = false)
+                  autoplayScene = false,
+                  preserveViewerBar = false)
     {
         .sceneAutoPlay = autoplayScene
         .workspace?.fillVacancy(me, fileName)
@@ -179,9 +180,10 @@ impl ViewerWindow
 
         .pendingFile = fileName
         .pendingEmpty.clear()
-        .pendingViewerChoice  = Swag.U32.Max
-        .pendingRemember      = remember
-        .pendingForgetMissing = offerForgetMissing
+        .pendingViewerChoice     = Swag.U32.Max
+        .pendingRemember         = remember
+        .pendingForgetMissing    = offerForgetMissing
+        .preserveViewerBarOnOpen = preserveViewerBar
 
         // Normal opens hide the home before the first frame. A recent-row open keeps it in place
         // while the file is checked, so a missing file can prompt without revealing it mid-open.
@@ -419,9 +421,10 @@ impl ViewerWindow
     // classification is running, the request is kept in `pendingEmpty` until that work ends.
     mtd showEmpty(message: string)
     {
-        .sceneAutoPlay       = false
-        .explorerTransition  = false
-        .pendingViewerChoice = Swag.U32.Max
+        .sceneAutoPlay           = false
+        .explorerTransition      = false
+        .pendingViewerChoice     = Swag.U32.Max
+        .preserveViewerBarOnOpen = false
         .forgetSearch()
         let retired = .destroyInstances()
         if not retired or (.choiceLoad.started and not .choiceLoad.isDone())

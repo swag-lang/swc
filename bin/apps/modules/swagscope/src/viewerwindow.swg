@@ -162,6 +162,7 @@ struct ViewerWindow
     pendingEmpty:            String
     pendingRemember:         bool = true
     pendingForgetMissing:    bool
+    preserveViewerBarOnOpen: bool
     fileWatch:               ViewerFileWatch
     privacy:                 ViewerPrivacy
     historyCleanup:          ViewerHistoryCleanup
@@ -1194,20 +1195,19 @@ impl ViewerWindow
     // Puts the commands of the active viewer in the floating bar, or empties it.
     mtd updateViewerBar()
     {
-        if .usesTimedViewerBar()
+        // Automatic playback keeps the bar's current visibility and idle timer across the handover.
+        let preserveVisibility = .preserveViewerBarOnOpen
+        .preserveViewerBarOnOpen = false
+
+        if not .currentCommands or (.usesTimedViewerBar() and not preserveVisibility)
         {
             .stopTimer(ref .viewerBarTimer)
             .viewerBarShown = false
-            if .isWorkspaceActive() and not .thumbnailMode
+            if .currentCommands and .isWorkspaceActive() and not .thumbnailMode
             {
                 .revealViewerBar()
                 return
             }
-        }
-
-        if not .currentCommands
-        {
-            .viewerBarShown = false
         }
 
         .layoutViewerBar()

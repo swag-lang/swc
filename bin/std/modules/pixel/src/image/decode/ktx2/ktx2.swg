@@ -256,9 +256,16 @@ impl Decoder
         }
 
         // BasisLZ carries ETC1S codebooks in the global data, so its images decode apart.
+        // Its compressed form is a BC7 transcode.
         if compression == 1
         {
-            return try Basisu.decodeKtx2(buffer, options, levelIndex, imageIndex, sourceTopDown)
+            let result = try Basisu.decodeKtx2(buffer, options, levelIndex, imageIndex, sourceTopDown, compressedTarget, compressedFrame)
+            if compressedTarget and compressedReady
+            {
+                deref compressedReady = true
+            }
+
+            return result
         }
 
         var format = PixelFormat.RGBA8

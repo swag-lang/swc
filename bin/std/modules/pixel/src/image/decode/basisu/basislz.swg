@@ -125,6 +125,26 @@ impl BasisLz
     }
 }
 
+impl BasisLz
+{
+    // Transcodes image `descIndex`, stored in `level`, to BC7 blocks in raster order.
+    mtd transcodeBc7(level: [..] const u8, descIndex: u64, width, height: u32)->Array!{u8} fail
+    {
+        let blocksX = (width + 3) / 4
+        let blocksY = (height + 3) / 4
+        let desc    = .images[descIndex]
+
+        let color = try .codebook.decodeSlice(try slice(level, desc.rgbOffset, desc.rgbLength), blocksX, blocksY)
+        var alpha: Array!{Etc1sBlock}
+        if .hasAlpha
+        {
+            alpha = #move try .codebook.decodeSlice(try slice(level, desc.alphaOffset, desc.alphaLength), blocksX, blocksY)
+        }
+
+        return .codebook.transcodeBc7(color.toSlice(), alpha.toSlice())
+    }
+}
+
 private func slice(level: [..] const u8, offset, length: u32)->[..] const u8 fail
 {
     if cast(u64, offset) + length > level.count
@@ -157,7 +177,14 @@ func hasAlphaSample(file: [..] const u8, dfdOffset, dfdLength: u32)->bool fail
 
 // Decodes one image of a BasisLZ KTX2 texture. The KTX2 decoder has validated the header,
 // the descriptor and the key/value data; this reads the level index and the global data.
-func decodeKtx2(file: [..] const u8, options: DecodeOptions, levelIndex: u32, imageIndex: u64, sourceTopDown: bool)->Image fail
+// With a compressed target, the image is transcoded to BC7 blocks there instead.
+func decodeKtx2(file: [..] const u8,
+                options: DecodeOptions,
+                levelIndex: u32,
+                imageIndex: u64,
+                sourceTopDown: bool,
+                compressedTarget: maybe *CompressedTextureSource = null,
+                compressedFrame: maybe *const ImageFrameInfo = null)->Image fail
 {
     let vkFormat   = readU32(file.buffer + 12)
     let baseWidth  = readU32(file.buffer + 20)
@@ -190,7 +217,7 @@ func decodeKtx2(file: [..] const u8, options: DecodeOptions, levelIndex: u32, im
 
     var result: #returntype
     result.init(cast(s32, width), cast(s32, height), .RGBA8, .Straight)
-    if not options.decodePixels
+    if not options.decodePixels and not compressedTarget
     {
         return result
     }
@@ -203,8 +230,19 @@ func decodeKtx2(file: [..] const u8, options: DecodeOptions, levelIndex: u32, im
         fail InvalidFormatError{"KTX2 level points outside the file"}
     }
 
-    let basis = try BasisLz.parse(file, levels * imagesPerLevel, hasAlpha)
+    let basis     = try BasisLz.parse(file, levels * imagesPerLevel, hasAlpha)
+    let level     = file[levelOffset until levelOffset + levelLength]
+    let descIndex = levelIndex * imagesPerLevel + imageIndex
+    if compressedTarget
+    {
+        // The transfer function of the descriptor's basic block labels sRGB data.
+        let isSrgb = file[cast(u64, readU32(file.buffer + 48)) + 4 + 10] == 2
+        let blocks = try basis.transcodeBc7(level, descIndex, width, height)
+        try compressedTarget.initialize(.BC7, deref unwrap compressedFrame, isSrgb, hasAlpha, .Straight, sourceTopDown, blocks.toSlice())
+        return result
+    }
+
     result.allocPixels()
-    try basis.decodeImage(ref result, file[levelOffset until levelOffset + levelLength], levelIndex * imagesPerLevel + imageIndex, sourceTopDown)
+    try basis.decodeImage(ref result, level, descIndex, sourceTopDown)
     return result
 }

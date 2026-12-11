@@ -314,7 +314,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   38.7 dB PSNR against their source PNGs at 2048x2048, and a 2048x2048 texture decodes in about
   19 ms (220 Mpixel/s, one thread, Linux release, file read included). The global codebooks are
   decoded again for each image read; cache them per file when mip streaming needs it.
-  Remaining: ETC1S and UASTC to BC7 transcoding, UASTC decoding (another agent), and Draco.
+  `ImageReader.readCompressedTexture` transcodes an ETC1S image to BC7 mode 5 blocks with their
+  layout (a CPU-side `CompressedTextureSource`): about 50 ms for 2048x2048 (85 Mpixel/s), and the
+  blocks decode to 43 to 53 dB PSNR of the RGBA8 path. Remaining: UASTC decoding (another
+  agent) and UASTC to BC7, Draco, and BC7 upload through the device contract.
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
   within a fixed time from its coarsest data whatever the scene size, and GPU memory stays within
   the configured budget while the camera moves through Sponza.

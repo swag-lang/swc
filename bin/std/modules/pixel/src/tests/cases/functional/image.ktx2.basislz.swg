@@ -159,6 +159,7 @@ func loadFixtureBytes(fileName: string)->Array!{u8}
                 for frame in reader.info.frames.count
                 {
                     discard try reader.read(cast(u32, frame))
+                    discard try reader.readCompressedTexture(cast(u32, frame))
                 }
             } into error
 
@@ -175,4 +176,36 @@ func loadFixtureBytes(fileName: string)->Array!{u8}
     }
 
     Swag.require(decoded > 0 and rejected > 0)
+}
+
+// A BasisLZ image transcodes to BC7 blocks that decode close to the RGBA8 path, at every level.
+#test
+{
+    for texture in HelmetTextures
+    {
+        let bytes  = loadFixtureBytes(Format.toString("flighthelmet-%-basecolor.ktx2", texture.name))
+        var reader = expect ImageReader.decode("helmet.ktx2", bytes.toSlice())
+        for level in reader.info.frames.count
+        {
+            let source = expect reader.readCompressedTexture(cast(u32, level))
+            let side   = 64 >> level
+            Swag.require(source.format == .BC7 and source.width == side and source.height == side)
+            Swag.require(source.level == level and source.isSrgb and not source.hasAlpha)
+            let blocksPerSide = cast(u64, (side + 3) / 4)
+            Swag.require(source.data().count == blocksPerSide * blocksPerSide * 16)
+
+            let transcoded = expect source.decode()
+            let decoded    = expect reader.read(cast(u32, level))
+            Swag.require(psnr(transcoded, decoded, withAlpha: true) >= 30)
+        }
+    }
+
+    let alphaBytes  = loadFixtureBytes("ktxsoftware-alpha-simple-basislz.ktx2")
+    var alphaReader = expect ImageReader.decode("alpha.ktx2", alphaBytes.toSlice())
+    let alphaSource = expect alphaReader.readCompressedTexture(0)
+    Swag.require(alphaSource.hasAlpha)
+    let transcoded = expect alphaSource.decode()
+    let decoded    = expect alphaReader.read(0)
+    Swag.require(psnr(transcoded, decoded, withAlpha: true) >= 45)
+    Swag.require(transcoded.pixelColor(3, 3).a == decoded.pixelColor(3, 3).a)
 }

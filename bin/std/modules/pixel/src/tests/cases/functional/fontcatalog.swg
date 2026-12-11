@@ -44,7 +44,7 @@ using Core
     discard expect File.writeAllBytes(path.toString(), bytes.toSlice())
     defer discard catch File.delete(path.toString())
     var catalog: FontCatalog
-    discard expect catalog.addFile(getTestFixturePath("segoe-ui.ttf"))
+    discard expect catalog.addFile(getTestFixturePath("segoeui.ttf"))
     var outcome: Swag.Error
     discard catch catalog.addFile(path.toString()) into outcome
     Swag.require(outcome.value() != null and catalog.toSlice().count == 1)
@@ -56,7 +56,7 @@ using Core
 // Enumeration order cannot decide which duplicate family/style wins.
 #test
 {
-    let bytes  = expect File.readAllBytes(getTestFixturePath("segoe-ui.ttf"))
+    let bytes  = expect File.readAllBytes(getTestFixturePath("segoeui.ttf"))
     let first  = makeTempImagePath(".ttf")
     let second = makeTempImagePath(".ttf")
     discard expect File.writeAllBytes(first.toString(), bytes.toSlice())
@@ -93,7 +93,7 @@ using Core
             bytes[offset + 1] = cast(u8, value & 255)
         }
 
-        var bytes      = expect File.readAllBytes(getTestFixturePath("segoe-ui.ttf"))
+        var bytes      = expect File.readAllBytes(getTestFixturePath("segoeui.ttf"))
         let tables     = cast(u32, bytes[4]) << 8 | bytes[5]
         var foundStyle = false
         for table in tables

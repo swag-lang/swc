@@ -123,12 +123,12 @@ func uastcSolidBlock(red, green, blue, alpha: u8)->[16] u8
     Swag.require(error.value() != null)
 }
 
-// BasisLZ supercompression carries ETC1S, which is reported as unsupported rather than as malformed.
+// BasisLZ supercompression carries ETC1S codebooks in global data; a file without them is malformed.
 #test
 {
     let solid = uastcSolidBlock(1, 2, 3, 4)
     let file  = uastcFixture(solid, 4, 4, supercompression: 1)
     var error: Swag.Error
     discard catch Image.decode("etc1s.ktx2", nnBytes(file.toSlice())) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    Swag.require(error.value() is Errors.InvalidFormatError)
 }

@@ -114,8 +114,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   caller overlays (`Prism.IRenderOverlay`, resumed into the same color and depth), then output
   (tone map into the caller's target). Culling, sorting and recording still run on the calling
   thread, except culling, which runs as `parallel for` batches above 32 768 instance slots, and
-  `Prism.View` still runs on a raw `Threading.Thread`. OpenGL needs no barriers, so the graph
-  emits none yet.
+  `Prism.View` still runs on a raw `Threading.Thread`. The graph now records live passes as
+  `Core.Threading.TaskGraph` jobs and emits barriers and resource states (std.prism.029).
 - Next: run each pass's recording as a job of `Core.Threading.TaskGraph` (std.core.064), with
   culling and sorting as jobs before them and submission pinned to the device thread, a
   `Swag.Executor` replacing the thread of `Prism.View`. Derive barriers and layout transitions
@@ -237,20 +237,70 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Evidence: `tools/render-benchmark` pins 90 scenes of the Khronos glTF-Sample-Assets
   repository in `scenes.json` (commit, SHA-256 of every file, licences, required extensions,
   reference image) in seven tiers: conformance, assets, animation, materials, lighting,
-  showcase and streaming. `run.py prepare` fetches them into an external corpus, and `run.py run`
-  renders each with the `prismbench` driver, records import, first-frame and steady-frame times,
-  and writes an HTML report that puts Prism's frame next to the reference image published with
-  the model. The Linux sandbox has no GPU: its numbers come from llvmpipe and only rank changes.
-- Next: give each scene the camera of its reference image so the two can be compared pixel by
-  pixel, score the difference with an image metric such as FLIP, and add the same scenes rendered
-  by the Khronos glTF Sample Viewer, Filament and Babylon.js as further references. Add the
-  large published environments that the sandbox cannot fetch (Intel's Sponza with its curtains and
-  ivy, Amazon Lumberyard Bistro, NVIDIA ORCA scenes, McGuire's San Miguel) as an optional tier
-  fetched on a workstation. Run the benchmark on Windows on a real GPU and keep its reports.
+  showcase and streaming. `run.py prepare` fetches them into an external corpus. `run.py run`
+  renders each scene with the `prismbench` driver and with the engine of the Khronos glTF Sample
+  Viewer (npm `@khronosgroup/gltf-viewer` 1.2.0 in Playwright's headless Chromium, pinned
+  Cannon_Exterior environment, image-based lighting, Khronos PBR Neutral tone mapping, cached per
+  scene by manifest, viewer version and settings), from one explicit camera that the manifest
+  owns. It scores each Prism frame with FLIP (LDR), SSIM, PSNR and the silhouette IoU, records
+  import, first-frame and median frame times, and writes a sortable report per tier;
+  `run.py compare old new` lists the scenes whose quality or times regressed. Camera parity holds:
+  the OrientationTest silhouettes overlay with an IoU of 0.9986, and the camera `run.py` resolves
+  reproduces Prism's own `OrbitCamera.fit` frame for frame.
+- Evidence: first whole-corpus run, 2026-12-11, Linux sandbox without a GPU (Prism on llvmpipe,
+  the reference on SwiftShader), 1280x720, 30 frames. FLIP, SSIM, PSNR and IoU are means over the
+  scenes that rendered; times are medians. Both frames are composited over the dark background,
+  which most of the image shows, so absolute scores flatter Prism: read them as a baseline to move.
+
+  | Tier | Scenes | Rendered | FLIP | SSIM | PSNR dB | IoU | Import ms | First frame ms | Frame ms |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | conformance | 21 | 21 | 0.055 | 0.969 | 27.1 | 0.957 | 7.5 | 96 | 8.2 |
+  | assets | 12 | 12 | 0.033 | 0.975 | 29.4 | 0.996 | 154.2 | 192 | 14.2 |
+  | animation | 8 | 8 | 0.074 | 0.939 | 22.4 | 0.692 | 7.5 | 66 | 7.2 |
+  | materials | 25 | 22 | 0.044 | 0.967 | 26.3 | 0.942 | 25.2 | 122 | 16.5 |
+  | lighting | 5 | 2 | 0.060 | 0.972 | 22.2 | 0.994 | 49.8 | 132 | 17.2 |
+  | showcase | 9 | 8 | 0.049 | 0.962 | 26.0 | 0.985 | 228.6 | 337 | 38.0 |
+  | streaming | 10 | 1 | 0.144 | 0.854 | 12.2 | 0.006 | 0.3 | 53 | 4.6 |
+  | all | 90 | 74 | 0.051 | 0.964 | 26.3 | 0.921 | 27.8 | 142 | 12.9 |
+
+  The 16 failures are required extensions Prism does not import: KHR_lights_punctual (4),
+  KHR_texture_transform (3), KHR_draco_mesh_compression (3), KHR_mesh_quantization (3),
+  KHR_materials_transmission (2) and KHR_texture_basisu (1).
+
+  The ten worst scenes by FLIP, with a hypothesis for each:
+
+  | Scene | FLIP | IoU | Likely cause |
+  | --- | --- | --- | --- |
+  | RecursiveSkeletons | 0.266 | 0.115 | Skins ignored: the joints collapse to the bind pose (std.prism.025). |
+  | MultiUVTest | 0.193 | 0.999 | TEXCOORD_1 ignored: textures on the second UV set do not show (std.prism.006). |
+  | SimpleInstancing | 0.144 | 0.006 | EXT_mesh_gpu_instancing ignored: one cube instead of 125. |
+  | USDShaderBallForGltf | 0.085 | 0.951 | Transmission, volume and specular ignored; no IBL reflections (std.prism.020, 019). |
+  | PointLightIntensityTest | 0.083 | 0.995 | KHR_lights_punctual ignored: the point lights are missing (std.prism.022). |
+  | TextureCoordinateTest | 0.082 | 0.998 | Tone mapping and headlight instead of PBR Neutral and IBL: shifted saturation (std.prism.019). |
+  | GlassHurricaneCandleHolder | 0.080 | 0.714 | Transmission and volume ignored: the glass renders opaque (std.prism.020). |
+  | MosquitoInAmber | 0.074 | 0.998 | Transmission and volume ignored: the amber is opaque and too bright (std.prism.020). |
+  | TextureSettingsTest | 0.073 | 0.999 | Sampler wrap modes ignored: the clamp and mirror rows fail (std.prism.016). |
+  | AnimatedMorphCube | 0.072 | 0.999 | Lighting and tone mapping: flat hemisphere ambient against IBL (std.prism.019). |
+
+  The animation tier's IoU of 0.69 is the rest pose against the first animation frame; the
+  streaming tier fails at import for every compressed variant.
+  This run predates the HDR pipeline that `Prism.RenderSettings` brought (PBR Neutral tone
+  mapping by default, exposure); a run after it scores OrientationTest at FLIP 0.065 against 0.069.
+- Next: give Prism the rest of the reference's lighting so that shading differences measure
+  shading: a `Prism.RenderSettings` option to light from an HDR environment with an intensity and
+  a rotation, one to turn the camera-following key light and the sky and ground ambient off, and
+  KHR_lights_punctual lights; the driver will then pass the same settings as the reference
+  (`-exposure` and `-tone-mapper` options once more than the defaults are compared). The camera needs nothing
+  more: the public fields of `OrbitCamera` carry the shared camera. Add Filament and Babylon.js
+  as further references. Add the large published environments that the sandbox cannot fetch
+  (Intel's Sponza with its curtains and ivy, Amazon Lumberyard Bistro, NVIDIA ORCA scenes,
+  McGuire's San Miguel) as an optional tier fetched on a workstation. Run the benchmark on
+  Windows on a real GPU and keep its reports.
 - Done when: one command produces, on a GPU machine, a report with an image score and frame
   times for every scene of every tier, and a change to Prism is judged by the score and the
   times it moves.
-- Related: std.prism.006, std.prism.008, std.prism.019, std.prism.024
+- Related: std.prism.006, std.prism.008, std.prism.016, std.prism.019, std.prism.020,
+  std.prism.022, std.prism.024, std.prism.025
 
 ### std.prism.019 — Shade like the reference glTF renderers
 
@@ -401,14 +451,20 @@ modern engine that the first slice must not prevent; they are not part of that s
   MeshoptCubeTest, at about 600 MB/s of output against 810 MB/s for the reference scalar C++
   and 2.2 GB/s for its SIMD path. `std/pixel` decodes KTX2 UASTC (Zstandard or not) to RGBA8
   for every level (`decode/basisu/uastc.swg` through `TextureBlocks`), 51 Mtexel/s with
-  Zstandard on FlightHelmet. Missing: BasisLZ/ETC1S (5 of the 15 FlightHelmet textures fail
-  with `UnsupportedFormatError`), transcoding to GPU block formats instead of RGBA8, and Draco.
+  Zstandard on FlightHelmet. It also decodes BasisLZ (ETC1S) to RGBA8, alpha slices included
+  (`decode/basisu/etc1s.swg`): the five ETC1S textures of FlightHelmet reach 34.9 to 38.7 dB
+  PSNR against their source PNGs at 2048x2048, about 10 ms each inside the decoder (420
+  Mpixel/s, one thread, Linux release; slice decoding is 4 to 5 ms of it, serial Huffman).
+  `ImageReader.readCompressedTexture` transcodes ETC1S to BC7 mode 5 blocks with their layout
+  (a CPU-side `CompressedTextureSource`), about 7.5 ms for 2048x2048 with per-selector cached
+  fits and SIMD endpoints, decoding to 43 to 53 dB PSNR of the RGBA8 path. The reader layers
+  around both add 1 to 3 ms per image. The ETC1S global codebooks are decoded again for each
+  image read; cache them per file when mip streaming needs it. Missing: UASTC to GPU block
+  formats, BC7 upload through the device contract, and Draco.
 - Next: transcode UASTC directly to BC7 (mode-by-mode, as the reference transcoder does, with
   RGBA8 kept as the fallback) and to ASTC 4x4 and ETC2 for other devices, behind one
-  `transcode(target block format)` entry next to `Uastc.decodeBlock`. Then ETC1S: read the
-  BasisLZ global data (endpoint and selector codebooks, Huffman tables, per-image slice
-  descriptors) from the KTX2 supercompression global data, decode slices to ETC1 blocks, and
-  transcode ETC1 to BC1/BC7. Speed up the meshopt attribute codec with the byte-shuffle group
+  `transcode(target block format)` entry next to `Uastc.decodeBlock`, which the ETC1S to BC7
+  path can join. Speed up the meshopt attribute codec with the byte-shuffle group
   decode of the reference SIMD path through `Math.Simd`. Then load through background I/O jobs
   of the task graph (std.core.064) whose priority comes from screen coverage and distance,
   stream texture mips from the smallest up and mesh levels of detail from the coarsest up,
@@ -513,3 +569,104 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Done when: the transparency and transmission scenes of the benchmark match the reference
   within the benchmark thresholds, and the opaque pass shades each covered sample once.
 - Related: std.prism.009, std.prism.020, std.prism.022
+
+### std.prism.029 — Shape the device contract for explicit backends
+
+- Evidence: the device contract was shaped by OpenGL: implicit states, uniform blocks and
+  samplers bound by name, one submission per list, no queues, no compute, no fences. Vulkan is
+  now the reference backend, Direct3D 12 follows, and OpenGL 3.3 stays a fallback that freezes
+  once Vulkan reaches parity.
+- Decision on recording: `Prism.CommandList` stays the portable recorder. It is plain data, so
+  any job of the task graph records into its own list without touching the device, and the
+  device translates lists at submission. `submit(SubmitDesc)` takes an ordered run of lists for
+  one queue and returns a `SubmitTicket`. Vulkan and Direct3D 12 encode each list into its own
+  native command buffer in parallel, then submit them in order; OpenGL replays them in order.
+- Decision on queues: `QueueKind` has graphics, compute and transfer. A device without a
+  separate queue runs that kind on the graphics queue (`DeviceFeatures.asyncCompute`,
+  `transferQueue`). Tickets are timeline values per queue; a submission waits on tickets of other
+  queues.
+- Decision on states: every resource has a `ResourceState`, and a `Barrier` moves it from one
+  state to another with stage masks, an optional queue ownership transfer and a discard flag.
+  A list either is tracked, and the device inserts the barriers it needs as today, or declares
+  itself explicit, and carries every barrier itself. The render graph records explicit lists: it
+  derives states from declared usages, emits a barrier on a state change, after a write, when new
+  shader stages read, and on a queue change; it returns imported resources to their import state
+  and keeps the state of pooled targets across frames. The first use of a transient discards its
+  content.
+- Decision on binding: bindless tables of textures, samplers and buffers. Index 0 is null in each.
+  Shaders receive indices and small constants through push constants, at most 128 bytes of
+  scalars, vectors and matrices. OpenGL emulates the tables: a pipeline declares `DescriptorSlot`s
+  naming the push constant fields that hold indices, and the device binds those entries to texture
+  units 16 and up and to storage bindings 0 and up before each draw; push constants become the
+  uniform block `PrismPushConstants` at binding 30.
+- Decision on buffers: `BufferDesc` with usage flags (vertex, index, uniform, storage, indirect,
+  copy), a memory kind (device, upload, readback) with map, flush and invalidate, and device
+  addresses where supported. `UploadRing` streams data through one mapped upload buffer split
+  into a region per frame in flight; `FrameRing` waits for the tickets of the frame it reuses.
+- Decision on pipelines: immutable graphics and compute pipelines created from SPIR-V for the
+  explicit backends, and from GLSL for OpenGL, with the attachment layout fixed in the
+  description so they can be built ahead of time and cached (std.prism.021).
+- Decision on shader input for OpenGL: GLSL source (3.30 graphics, 4.30 compute) written once
+  against a Prism prelude, not SPIRV-Cross output. OpenGL 3.3 cannot load SPIR-V, SPIRV-Cross is
+  a large C++ dependency, and the fallback freezes, so its shaders do not need to follow the
+  SPIR-V set.
+- Decision on the OpenGL version: the floor stays 3.3. Compute, storage buffers, indirect draws and
+  dispatches are enabled at run time from 4.3; llvmpipe reports 4.5 compatibility, so the tests
+  cover them. Timestamps use `GL_TIMESTAMP` queries and tickets are fence syncs.
+- Progress: the contract, the OpenGL fallback, the recording device checks of states, barriers and
+  descriptor use, and a render graph that emits barriers and records passes as parallel jobs.
+  Functional tests cover the graph barriers, bindless tables, parallel recording, frame and
+  upload rings; `integration.renderer.opengl` covers emulated bindless, indirect draws, compute,
+  timestamps and the upload ring. Docs: `help/01-device-contract.md`, and the mapping for the
+  Vulkan author in `src/device/vulkan/README.md`.
+- Limit: an imported resource first used on a queue other than graphics is treated as shared;
+  the graph emits no ownership transfer for it.
+- Next: move passes from `setUniforms` and `setTexture` to push constants and descriptors, and the
+  renderer buffers to `BufferDesc`, then remove the name-bound uniform blocks and samplers, the old
+  `createBuffer(usage, data)` and `submit(commands)` in their own commits. Write the Vulkan
+  backend over the Vulkan binding module and the shader toolchain (std.prism.010, std.prism.021).
+  Stream textures and meshes through `UploadRing` on the transfer queue (std.prism.024). Time
+  passes with the query pools (std.prism.026).
+- Done when: the renderer runs on Vulkan through this contract with no backend-specific code
+  outside `src/device/`, OpenGL draws the same frames, and the tracked-list path is gone.
+- Related: std.prism.009, std.prism.010, std.prism.012, std.prism.014, std.prism.021,
+  std.prism.024, std.prism.026, std.prism.028
+
+### std.prism.030 — Ground the Vulkan backend on generated bindings and a shader toolchain
+
+- Evidence: the owner made Vulkan the reference backend (OpenGL 3.3 stays as a fallback, Direct3D
+  12 later, MoltenVK for macOS). `std/vulkan` now holds bindings generated by
+  `tools/vulkan-bindings.py` from the Khronos `vk.xml` pinned by tag `v1.4.309` and SHA-256: core
+  1.0 to 1.3 and the extensions the backend needs (surface, swapchain, dynamic rendering,
+  synchronization2, descriptor indexing, buffer device address, mesh shader, ray query,
+  external memory and semaphore fd, debug utils). `Vulkan.Loader` opens `libvulkan.so.1` or
+  `vulkan-1.dll` and builds global, instance and device dispatch tables; a missing core entry
+  point fails the load. A generated test asserts the size, alignment and offset of every struct;
+  the same values were checked against the C headers of the same tag. `std/shader` compiles GLSL
+  to SPIR-V through shaderc loaded at run time, reflects bindings, push constants and workgroup
+  size from SPIR-V, and caches binaries on disk. Bring-up tests on lavapipe, with the validation
+  layer turning every validation error into a test failure, create a device, build a compute
+  pipeline from precompiled SPIR-V that fills a buffer, and draw a triangle with dynamic
+  rendering whose pixels are read back (tag `integration.renderer.vulkan`).
+- Decision: the shader toolchain is its own module, `std/shader`, not part of Prism. It depends
+  on no graphics API, the Vulkan bring-up tests, the Prism device backends and offline tools all
+  need it, and keeping it out of Prism avoids a cycle between `std/vulkan` and `std/prism`.
+  `Vulkan.PipelineLayout` turns a merged `Shader.Layout` into descriptor set layouts and a
+  pipeline layout, so the backend never reads SPIR-V itself.
+- Decision: a cache key is the SHA-256 of a versioned text (`swag.shader.key.1`) naming stage,
+  entry point, target environment, sorted defines, the hash of the source with line endings
+  normalized, and the compiler identity. Lookup goes precompiled directory first (key without
+  compiler identity, filled by `tools/shaders.py` with `glslangValidator`), then the cache
+  directory, then compilation, written through a temporary file and a move. A build that ships
+  precompiled shaders needs no shaderc at run time.
+- Next: the Vulkan device backend against the contract of std.prism.029 (one `Loader` per
+  process, one `DeviceTable` per device, the debug messenger moved from the tests into the
+  backend in debug builds); `#include` callbacks and optimization level in the key; HLSL or Slang
+  input and DXIL output for Direct3D 12; a `VkPipelineCache` persisted beside the SPIR-V cache;
+  MoltenVK through the portability enumeration extension already generated.
+- Limitation: a module cannot import another module only for its tests (`#import` under
+  `#static if #command == Test` does not build the dependency), so `std/vulkan` imports
+  `std/shader` unconditionally.
+- Done when: Prism renders the showcase scenes through Vulkan on lavapipe and a GPU with zero
+  validation messages, and a second run loads every shader and pipeline from the caches.
+- Related: std.prism.010, std.prism.021, std.prism.029

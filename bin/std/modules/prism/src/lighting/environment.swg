@@ -283,6 +283,7 @@ impl EnvironmentBaker
             .setUniforms(0, FilterUniforms{[0, cast(s32, options.brdfTableSamples), 0, 0], {0, 0, cast(f32, size), HalfMax}})
             .draw(3)
             .endPass()
+            .barrier(Barrier.ofTexture(result.brdfTable, .ColorTarget, .ShaderRead))
         }
 
         try device.submit(ref result.commands)
@@ -392,6 +393,8 @@ impl EnvironmentBaker
         {
             commands.generateMipmaps(cube.texture)
         }
+
+        rest(commands, cube.texture, cube.levels > 1 ? .CopyDest : .ColorTarget)
     }
 
     // Records the passes that prefilter every level of `destination` from the radiance `source`.
@@ -418,6 +421,8 @@ impl EnvironmentBaker
                 commands.endPass()
             }
         }
+
+        rest(commands, destination.texture, .ColorTarget)
     }
 
     // Records the passes that prefilter every level of `destination` with the "Charlie" sheen lobe
@@ -442,6 +447,8 @@ impl EnvironmentBaker
                 commands.endPass()
             }
         }
+
+        rest(commands, destination.texture, .ColorTarget)
     }
 
     // Records the pass that projects the radiance `source` on spherical harmonics into
@@ -463,6 +470,7 @@ impl EnvironmentBaker
         commands.setUniforms(0, FilterUniforms{[0, 0, cast(s32, Math.max(source.size >> level, 1)), 0], {0, cast(f32, level), 9, Swag.F32.Max}})
         commands.draw(3)
         commands.endPass()
+        rest(commands, destination, .ColorTarget)
     }
 
     // Creates a renderable cube of `levels` levels for the radiance of a probe or an environment;
@@ -500,6 +508,13 @@ impl EnvironmentBaker
 
 private impl EnvironmentBaker
 {
+    // Returns `texture`, which the recorded passes left in `state`, to the state textures rest in,
+    // so that explicit command lists, such as those of the render graph, sample it as they find it.
+    func rest(commands: *CommandList, texture: TextureHandle, state: ResourceState)
+    {
+        commands.barrier(Barrier.ofTexture(texture, state, .ShaderRead))
+    }
+
     // Compiles a filter pass drawn by one triangle over its target, reading unit zero.
     mtd createPass(fragment: string, withIbl: bool)->PipelineHandle fail
     {

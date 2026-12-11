@@ -154,6 +154,18 @@ Some redistributions are documented closer to the files they cover:
 - Origin: <https://github.com/iOrange/bcdec>
 - Used by: partition and fix-up tables shared by the BC6H and BC7 decoders, and BC6H endpoint layout tables in Pixel.
 
+## Basis Universal
+
+- Licence: Apache-2.0
+- Copyright: Copyright (C) 2019-2026 Binomial LLC. All Rights Reserved.
+- Origin: <https://github.com/BinomialLLC/basis_universal>
+- Used by: the BasisLZ (ETC1S) bit stream, Huffman table, codebook and slice decoders in
+  `std/modules/pixel/src/image/decode/basisu/`.
+
+"Basis Universal" is a trademark of Binomial LLC. The decoders are a port of the Basis Universal
+transcoder, distributed under the Apache License, Version 2.0, whose text is in
+`std/modules/pixel/src/image/decode/basisu/APACHE-LICENSE.txt`.
+
 ## MPEG-4 Part 2 normative tables
 
 - Licence: MIT
@@ -203,6 +215,14 @@ no source code, graphics, or fonts from that repository are redistributed.
   <https://opengameart.org/content/arcade-boss-tracks-8-bitchiptune>.
 - `explosion.wav` and `laser.wav`: CC0-1.0, by SubspaceAudio, from
   <https://opengameart.org/content/512-sound-effects-8-bit-style>.
+
+## Khronos Vulkan registry
+
+- Licence: Apache-2.0 OR MIT; used here under MIT.
+- Copyright: Copyright 2015-2025 The Khronos Group Inc.
+- Origin: <https://github.com/KhronosGroup/Vulkan-Docs/blob/v1.4.309/xml/vk.xml>
+- Used by: the Vulkan bindings in `std/modules/vulkan`, generated from `vk.xml` by
+  `tools/vulkan-bindings.py`.
 
 ## Licence texts
 

@@ -35,7 +35,11 @@ impl IRenderPass for TransmissionCopyPass
         commands.setTexture(0, graph.target(.sceneColor))
         commands.draw(3)
         commands.endPass()
+
+        // The graph knows the copy as drawn into; building its mips is a copy within the pass.
+        commands.barrier(Barrier.ofTexture(copy, .ColorTarget, .CopyDest))
         commands.generateMipmaps(copy)
+        commands.barrier(Barrier.ofTexture(copy, .CopyDest, .ColorTarget))
     }
 }
 

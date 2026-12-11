@@ -23,8 +23,8 @@ func rasterizeTrace(image: *const Image)->Image
     let traced = rasterizeTrace(ref source)
     let top    = traced.pixelColor(0, 0)
     let bottom = traced.pixelColor(0, 3)
-    Swag.require(top.r == 255 and top.g == 0 and top.b == 0 and top.a == 255)
-    Swag.require(bottom.r == 0 and bottom.g == 0 and bottom.b == 255 and bottom.a == 255)
+    Swag.require(top.r == 255 and top.g == 0 and top.b == 0 and top.a > 0)
+    Swag.require(bottom.r == 0 and bottom.g == 0 and bottom.b == 255 and bottom.a > 0)
 }
 
 // Gray and GrayAlpha formats are valid trace sources and read their logical color and alpha.

@@ -854,10 +854,11 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
     var result:     Pptx.Presentation
     var scan      = Package.Scanner.create(content)
     var token:      Package.Token
-    var depth     = 0_u64
-    var drawing   = Swag.U64.Max
-    var pageAt    = Swag.U64.Max
-    var pageDepth = Swag.U64.Max
+    var depth         = 0_u64
+    var drawing       = Swag.U64.Max
+    var pageAt        = Swag.U64.Max
+    var pageDepth     = Swag.U64.Max
+    var metadataStart = Swag.U64.Max
     var pageStyle:  String
     var masterName: String
     var pageTitle:  String
@@ -876,6 +877,10 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
             if token.isElement("drawing")
             {
                 drawing = depth
+            }
+            else if not archive and depth == 2 and token.isElement("meta") and not token.empty
+            {
+                metadataStart = scan.offset
             }
             else if drawing != Swag.U64.Max and depth == drawing + 1 and token.isElement("page")
             {
@@ -974,6 +979,12 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
 
                 pageAt    = Swag.U64.Max
                 pageDepth = Swag.U64.Max
+            }
+
+            if depth == 2 and metadataStart != Swag.U64.Max and token.isElement("meta")
+            {
+                result.properties = Package.DocumentProperties.readOpenDocument(content[metadataStart until at])
+                metadataStart = Swag.U64.Max
             }
 
             if drawing == depth

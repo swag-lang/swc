@@ -2528,8 +2528,7 @@ impl PdfView
         let menu = MenuCtrl.createPopup(me, owner: me)
         var address: String
 
-        // The reader currently decodes page streams but may retain ciphertext in link strings.
-        if let link = .linkAt(.canvas.surfaceToLocal(surfacePos), .Uri).link where not .reader.parser.isEncrypted
+        if let link = .linkAt(.canvas.surfaceToLocal(surfacePos), .Uri).link
         {
             let uri      = link.uri.toString()
             let copyable = canCopyPdfUri(uri)

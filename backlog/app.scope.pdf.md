@@ -21,18 +21,18 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
 - Evidence: successful search jumps across pages join the same history as bookmarks, resolved
   local links and typed page jumps. Back and Forward restore the page, point and zoom.
   The snapshots lack text selections, and same-page search reveals do not create history entries.
-  The PDF context menu displays URI references from unencrypted documents and copies printable
-  addresses as text. Unresolved and unsupported annotations still give no explanation, and
-  encrypted link strings are not inspectable. On physical page 4 of Adobe’s ActionScript XMP
-  programming guide, Okular reveals `http://adobe.com/devnet/xmp/` on the link; PDF.js reads
-  the same URI from annotation 432. Scope opens the authenticated document and paints the link
-  label, while its context menu lacks the URI and copy command.
+  The PDF context menu displays URI references and copies printable addresses as text. After
+  Standard authentication, it also reads RC4 and AESV2 strings with a known owning object. On
+  physical page 4 of Adobe’s ActionScript XMP programming guide, Scope previously displayed
+  the link label with no address to copy. Okular and PDF.js recover the literal URI
+  `http://adobe.com/devnet/xmp/` from annotation 432. Links whose encrypted string ownership
+  is unavailable still lack an explanation, as do unresolved and unsupported annotations.
   [Adobe ActionScript XMP guide](https://raw.githubusercontent.com/adobe/XMP-Toolkit-SDK/7093513bd3caaad29da01db0f275d88a39d6bcc2/docs/ActionScriptAccessToXMP.pdf)
   · [Pro Git PDF](https://github.com/progit/progit2/releases/download/2.1.450/progit.pdf),
   [Adobe PDF Reference 1.6](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/master/docs/pdfstandards/pdfreference1.6.pdf).
 - Next: capture relevant selections in PDF history and describe unresolved and unsupported
-  annotations. Recover authorized URI strings after authentication using their owning objects’
-  string filters. Expose the authored base URI alongside relative references.
+  annotations. Preserve string provenance for compressed or repaired link objects. Expose the
+  authored base URI alongside relative references.
 - Done when: returning through search and link history restores the selection saved at each
   position, and invalid or blocked annotation targets can be inspected without running actions.
 

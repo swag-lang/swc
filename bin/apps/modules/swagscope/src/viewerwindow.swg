@@ -821,6 +821,7 @@ impl IWnd for ViewerWindow
         catch evt.serializer.serialize("ViewerWindow.movieDetection", ref Viewers.Film.g_MovieDetectionSettings)
         catch evt.serializer.serialize("ViewerWindow.markdown", ref Viewers.MarkdownText.g_ViewerSettings)
         catch evt.serializer.serialize("ViewerWindow.midi", ref Viewers.Midi.g_ViewerSettings)
+        catch evt.serializer.serialize("ViewerWindow.model", ref Viewers.Model.g_ViewerSettings)
         if evt.serializer.isReading()
         {
             Viewers.Film.g_MovieDetectionSettings.sanitize()
@@ -906,6 +907,7 @@ impl IWnd for ViewerWindow
             .slideSeconds = Math.clamp(.slideSeconds, Viewer.SlideMinSeconds, Viewer.SlideMaxSeconds)
             Viewers.MarkdownText.g_ViewerSettings.sanitize()
             Viewers.Midi.g_ViewerSettings.sanitize()
+            Viewers.Model.g_ViewerSettings.sanitize()
         }
     }
 

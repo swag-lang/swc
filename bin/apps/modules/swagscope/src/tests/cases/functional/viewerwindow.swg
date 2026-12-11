@@ -167,6 +167,32 @@ internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
     Swag.require(Midi.g_ViewerSettings.pitchLabelMode == .MidiNumber and Midi.g_ViewerSettings.keyboardWidthMode == 2)
 }
 
+// The light and the inspection drawings of the model viewer round-trip with the main window,
+// and values out of what the options offer come back within them.
+#test
+{
+    let previous = Model.g_ViewerSettings
+    defer Model.g_ViewerSettings = previous
+    var host: Testing.HeadlessHost
+    host.setup(880, 560)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+
+    Model.g_ViewerSettings = {exposureStops: 1.5, gridVisible: true, wireframeVisible: true, statisticsVisible: true}
+    let saved = saveViewerState(window)
+    Model.g_ViewerSettings = {}
+    loadViewerState(window, saved.toSlice())
+    Swag.require(Model.g_ViewerSettings.exposureStops == 1.5 and Model.g_ViewerSettings.gridVisible)
+    Swag.require(Model.g_ViewerSettings.wireframeVisible and Model.g_ViewerSettings.statisticsVisible)
+    Swag.require(not Model.g_ViewerSettings.boundsVisible and not Model.g_ViewerSettings.normalsVisible)
+
+    Model.g_ViewerSettings.exposureStops  = 40
+    Model.g_ViewerSettings.gridMajorEvery = 0
+    let damaged = saveViewerState(window)
+    Model.g_ViewerSettings = {}
+    loadViewerState(window, damaged.toSlice())
+    Swag.require(Model.g_ViewerSettings.exposureStops == 6 and Model.g_ViewerSettings.gridMajorEvery == 2)
+}
+
 // The window canonicalizes what it opens, so the fixture is spelled the way it will be read
 // back: `#curlocation` gives its directory with the host separator, which no comparison
 // against `currentFile` would survive.

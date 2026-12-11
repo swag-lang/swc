@@ -234,11 +234,12 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 ### app.scope.viewers.016 — Whole-file search has no inspectable result set or context projection
 
-- Evidence: shared search navigates a capped match list and reports when the cap is reached.
-  It lacks a retained matching-line view, surrounding context and a whole-file overview.
+- Evidence: Text and Code offer a virtual Search Results pane for completed file searches. It
+  lists byte offsets and visible matching-line excerpts, verifies the source revision while loading
+  excerpts, and reveals an occurrence on activation. Closing the pane cancels excerpt loading.
   [ripgrep result context](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md)
-- Next: publish the streamed match index as a virtual result pane with configurable context lines
-  and an optional matches-only projection over immutable source ranges.
+- Next: add line numbers, bounded configurable context, a whole-file overview, and an optional
+  matches-only projection over immutable source ranges.
 - Done when: results show line, byte offset, matched text, and bounded before/after context;
   activating a row reveals the source; the overview represents the whole file; duplicate or
   overlapping matches remain unambiguous; context can be expanded locally; and closing the pane

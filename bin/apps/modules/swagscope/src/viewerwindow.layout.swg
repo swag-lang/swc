@@ -106,6 +106,8 @@ impl ViewerWindow
             .toolTip    = appStrings().ui_CloseSearch
             .sigPressed += func|window = me|(_) { window.hideSearch() }
         }
+
+        .searchResults = ViewerSearchResults.create(me)
     }
 
     // Builds the floating bar the active viewer's commands stand in, at the foot of the document.

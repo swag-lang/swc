@@ -65,6 +65,9 @@ ui_SearchRegexPatternLimit Cette expression régulière est trop volumineuse.
 ui_SearchRegexSourceLimit La recherche par expression régulière accepte les fichiers jusqu’à %.
 ui_SearchRegexWorkLimit La recherche s’est arrêtée, car l’expression demandait trop de calculs.
 ui_SearchRangeUnavailable La plage d’octets sélectionnée n’est plus disponible
+ui_SearchResultOffset Position en octets
+ui_SearchResultText Texte trouvé
+ui_SearchResultsUnavailable Relancez la recherche pour voir les résultats du fichier actuel.
 ui_DropTitle    Déposez un fichier pour l'afficher
 ui_Loading      Chargement…
 ui_Unsupported  Aucune visionneuse ne peut afficher ce fichier.
@@ -203,6 +206,7 @@ cmd_FindPrevious Occurrence précédente
 cmd_Information Informations
 cmd_FullScreen Plein écran
 cmd_EditLocation Saisir un emplacement
+cmd_SearchResults Résultats de recherche
 cmd_SortName Trier par nom
 cmd_SortType Trier par type
 cmd_SortSize Trier par taille

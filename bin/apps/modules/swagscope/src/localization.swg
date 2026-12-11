@@ -325,6 +325,9 @@ struct AppStrings
     ui_SearchRegexSourceLimit:         string = "Regular expression search supports files up to %."        // The entire subject would exceed the retained input budget.
     ui_SearchRegexWorkLimit:           string = "The search stopped because the expression took too much work." // The matcher ran out of steps or working space.
     ui_SearchRangeUnavailable:         string = "The selected byte range is no longer available"           // Error when a captured search range cannot be read completely.
+    ui_SearchResultOffset:             string = "Byte Offset"                                            // Byte position column in the file search results.
+    ui_SearchResultText:               string = "Matched Text"                                           // Source excerpt column in the file search results.
+    ui_SearchResultsUnavailable:       string = "Search again to see matches in the current file."         // Results whose source version is no longer available.
     ui_DropTitle:                      string = "Drop a file to view it"                                   // Invitation shown while no file is open.
     ui_Loading:                        string = "Loading…"                                                 // Status while a requested file is opening.
     home_Invite:                       string = "Drop a file or a folder to look at it"                    // Invitation beside the home actions, with or without recent files.
@@ -401,6 +404,7 @@ struct AppStrings
     cmd_Information:          string = "Information"                // Command showing the sheet of readings about the open file.
     cmd_FullScreen:           string = "Full Screen"                // Command filling the monitor with the document.
     cmd_EditLocation:         string = "Type a Location"            // Command turning the explored path into a field.
+    cmd_SearchResults:        string = "Search Results"             // Command opening the complete result list for the current text query.
     cmd_SortName:             string = "Sort by Name"               // Command ordering the explored folder by name.
     cmd_SortType:             string = "Sort by Type"               // Command ordering the explored folder by type.
     cmd_SortSize:             string = "Sort by Size"               // Command ordering the explored folder by size.

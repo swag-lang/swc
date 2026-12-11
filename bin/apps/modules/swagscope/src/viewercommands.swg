@@ -31,6 +31,7 @@ namespace ViewerCommands
     const GoToLine          = "scope.goToLine"
     const FindNext          = "scope.findNext"
     const FindPrevious      = "scope.findPrevious"
+    const SearchResults     = "scope.search.results"
     const SearchMode        = "scope.search.mode.search"
     const FilterMode        = "scope.search.mode.filter"
     const MatchCase         = "scope.search.matchCase"
@@ -205,7 +206,9 @@ impl ViewerWindow
             .addCommands(func()->string => appStrings().lens_View, ViewerCommands.Boards, inMenu: false)
             .addCommands(func()->string => appStrings().explore_ThumbnailFraming, ViewerCommands.ThumbnailCrops, inMenu: false)
             .addCommands(func()->string => appStrings().lens_Artwork, ViewerCommands.Artwork, inMenu: false)
-            .addCommands(func()->string => appStrings().lens_Find, [ViewerCommands.GoToLine, ViewerCommands.Find, ViewerCommands.FindNext, ViewerCommands.FindPrevious])
+            .addCommands(func()->string => appStrings().lens_Find,
+                         [ViewerCommands.GoToLine, ViewerCommands.Find, ViewerCommands.FindNext,
+                          ViewerCommands.FindPrevious, ViewerCommands.SearchResults])
             .addCommands(func()->string => appStrings().lens_Find,
                          [ViewerCommands.SearchMode, ViewerCommands.FilterMode, ViewerCommands.MatchCase,
                           ViewerCommands.WholeWord, ViewerCommands.RegularExpression],
@@ -1043,6 +1046,13 @@ impl ViewerWindow
             hidden   = not search
             disabled = .searchMatches.isEmpty()
 
+        case ViewerCommands.SearchResults:
+            name    = texts.cmd_SearchResults
+            icon    = .commandGlyph(.Search)
+            checked = .searchResults.isLocallyVisible()
+            hidden  = not checked and not .canOpenSearchResults()
+            toggle  = true
+
         case ViewerCommands.SearchMode:
             name    = texts.ui_SearchMode
             icon    = .commandGlyph(.Search)
@@ -1572,6 +1582,9 @@ impl ViewerWindow
 
         case ViewerCommands.FindPrevious:
             .findPrevious()
+
+        case ViewerCommands.SearchResults:
+            .toggleSearchResults()
 
         case ViewerCommands.SearchMode:
             .setSearchOption(id)

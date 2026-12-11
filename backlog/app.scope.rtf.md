@@ -37,3 +37,16 @@ Reading and inspecting Rich Text Format documents.
 - Done when: supported page starts, table cell bounds and spans, headers, footers, footnotes and
   field results remain readable in order, and unsupported destinations have a local notice.
 - Related: app.scope.rtf.002, app.scope.viewers.002
+
+### app.scope.rtf.006 — Use alternate font names from RTF font tables
+
+- Evidence: the RTF license shipped with Gpg4win declares Nimbus Mono L with `\falt Courier New`
+  for its title and Nimbus Roman No9 L with `\falt Times New Roman` for its body. Writer renders
+  a monospaced title and serif body. Scope renders both in a proportional sans-serif face.
+  The font-table reader skips the saved alternate name.
+  [Gpg4win RTF license](https://github.com/gpg/gpg4win/blob/d0c7cde0f9862ff865fcc31d822e763f0c761888/src/gpl.rtf).
+- Next: retain bounded alternate names and family hints. Resolve the authored primary face
+  first, then use the declared alternate or a compatible family when the primary is unavailable.
+- Done when: the license keeps its monospaced title and serif body on a host without the exact
+  primary names, with its saved font sizes and run boundaries preserved.
+- Related: app.scope.rtf.002

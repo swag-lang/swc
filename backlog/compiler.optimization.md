@@ -944,25 +944,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: the interval walk allocates a function whose computed jump needs edge moves, and
   is no slower than the local allocator on such a loop.
 
-### compiler.optimization.175 — Reduce the remaining LZ4 decode instruction gap
-
-- Evidence: on a 24 MiB source-text corpus, default and compact raw blocks have 2.52M and
-  2.03M sequences respectively and decode byte-for-byte identically to liblz4 1.10.
-  Precomputing the last valid start for the fast copy costs nine extra executed instructions
-  on an eight-byte output control.
-  On the corpus it cuts the default path from 132.1M to 127.9M instructions per pass and
-  the compact path from 110.6M to 107.4M. The same blocks take 101.0M and 82.7M in liblz4.
-  The current fast path keeps `matchLength` in a register. The elapsed-time comparisons
-  did not resolve a difference. It handles 2.18M default and 1.71M compact sequences.
-  Capturing all four slice fields in scalar locals adds about 0.4% executed instructions
-  on each block with the precomputed output bound.
-- Next: attribute the remaining instruction gap to the input guard, the 18-byte copy or
-  the slow-exit sequence handling with per-path dynamic counts. Check byte-shift/extend
-  patterns elsewhere before generalizing the zero-extended-load case.
-- Done when: default and compact decoders come within 5% on the corpus or the gap is attributed
-  to a measured mechanism.
-- Related: compiler.optimization.022.
-
 ### compiler.optimization.178 — Report per-function optimization decisions at their source
 
 - Evidence: `--optimizer-stats` aggregates pass timings and work counts. `--print-micro` shows

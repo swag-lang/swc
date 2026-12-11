@@ -54,13 +54,14 @@ struct PackedLayout
 struct RetainedBatch
 {
     layout:   PackedLayout
-    data:     Array!{u8}     // Its records, then its block styles, until uploaded.
+    data:     Array!{u8}     // Its records, block styles and block bounds, until uploaded.
     stats:    Stats          // What it draws; `bytes` is the size of its upload.
     visible:  bool = true
     uploaded: bool
     buffer:   BufferHandle
     records:  Descriptor     // The records, as storage.
     styles:   Descriptor     // The block styles, as storage.
+    bounds:   Descriptor     // The bounds the culling tests and the shape of each block, as storage.
 }
 
 impl RetainedBatch
@@ -68,7 +69,14 @@ impl RetainedBatch
     // Returns the number of blocks.
     mtd const blockCount()->u32 => cast(u32, .layout.blocks.count)
 
-    // Uploads the records and the styles once, then forgets the copy in memory.
+    // Returns where the block styles start, and where the block bounds start, for `blocks`.
+    func stylesOffset(blocks: u64)->u64 => blocks * UploadSlot.BlockBytes
+    func boundsOffset(blocks: u64)->u64 => stylesOffset(blocks) + alignStorage(blocks * UploadSlot.StyleBytes)
+
+    // Returns the bytes of a batch of `blocks` blocks.
+    func byteCount(blocks: u64)->u64 => boundsOffset(blocks) + blocks * UploadSlot.BoundsBytes
+
+    // Uploads the records, the styles and the bounds once, then forgets the copy in memory.
     mtd upload(device: IDevice) fail
     {
         if .uploaded or not .blockCount()
@@ -76,10 +84,11 @@ impl RetainedBatch
             return
         }
 
-        let stylesOffset = cast(u64, .blockCount()) * UploadSlot.BlockBytes
+        let blocks = cast(u64, .blockCount())
         .buffer   = try device.createBuffer(BufferDesc{size: .data.count, usage: .Storage}, .data.toSlice())
-        .records  = try device.createBufferDescriptor(.buffer, 0, stylesOffset)
-        .styles   = try device.createBufferDescriptor(.buffer, stylesOffset, cast(u64, .blockCount()) * UploadSlot.StyleBytes)
+        .records  = try device.createBufferDescriptor(.buffer, 0, stylesOffset(blocks))
+        .styles   = try device.createBufferDescriptor(.buffer, stylesOffset(blocks), blocks * UploadSlot.StyleBytes)
+        .bounds   = try device.createBufferDescriptor(.buffer, boundsOffset(blocks), blocks * UploadSlot.BoundsBytes)
         .uploaded = true
         .data     = {}
     }
@@ -93,6 +102,7 @@ impl RetainedBatch
 
         device.destroyDescriptor(.records)
         device.destroyDescriptor(.styles)
+        device.destroyDescriptor(.bounds)
         device.destroyBuffer(.buffer)
         .buffer = {}
     }
@@ -106,9 +116,17 @@ struct RetiredBatch
     frame: u64
 }
 
-// Copies the blocks of `frame` to `records` and their styles to `styles`, block after block,
-// grouped by kind and depth mode, and lays them out in `layout`; returns the bytes written.
-internal func packFrame(frame: *const Frame, layout: *PackedLayout, records, styles: [*] u8)->u64
+// Returns `bytes` rounded up to the alignment of a storage descriptor's offset.
+internal func alignStorage(bytes: u64)->u64 => (bytes + 255) & ~255_u64
+
+// Copies the blocks of `frame` to `records`, their styles to `styles` and their bounds to
+// `bounds`, block after block, grouped by kind and depth mode, and lays them out in `layout`;
+// returns the bytes written.
+//
+// The bounds of a block are three `uvec4`: its flags, shape and records; the low corner of its
+// anchors and the largest scale of its shapes; the high corner and how far its records reach on
+// screen, in pixels.
+internal func packFrame(frame: *const Frame, layout: *PackedLayout, records, styles, bounds: [*] u8)->u64
 {
     let blocks = frame.blockCount()
     var next: [GroupCount] u32
@@ -143,7 +161,12 @@ internal func packFrame(frame: *const Frame, layout: *PackedLayout, records, sty
                     ((block.style.screen ? 1_u32 : 0) << 16)
         let style: [4] u32 = [cast #bit (u32, block.style.fadeDistance), flags, block.used, 0]
         Memory.copy(styles + cast(u64, position) * UploadSlot.StyleBytes, ref style[0], UploadSlot.StyleBytes)
-        bytes += recordBytes + UploadSlot.StyleBytes
+
+        let box: [12] u32 = [flags, block.shape, block.used, 0,
+                             cast #bit (u32, block.low.x), cast #bit (u32, block.low.y), cast #bit (u32, block.low.z), cast #bit (u32, block.reach),
+                             cast #bit (u32, block.high.x), cast #bit (u32, block.high.y), cast #bit (u32, block.high.z), cast #bit (u32, block.pixels)]
+        Memory.copy(bounds + cast(u64, position) * UploadSlot.BoundsBytes, ref box[0], UploadSlot.BoundsBytes)
+        bytes += recordBytes + UploadSlot.StyleBytes + UploadSlot.BoundsBytes
     }
 
     return bytes

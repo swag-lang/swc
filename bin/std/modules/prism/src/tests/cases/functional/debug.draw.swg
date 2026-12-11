@@ -173,8 +173,8 @@ impl DebugDraw.IEmitter for LineEmitter
     }
 }
 
-// The overlay declares one draw pass that reads its upload buffer as storage and as indirect
-// arguments, and draws each group of blocks with one indirect draw: x-ray twice.
+// Without culling, the overlay declares one draw pass that reads its upload buffer as storage and
+// as indirect arguments, and draws each group of blocks with one indirect draw: x-ray twice.
 #test
 {
     var scene:     Scene
@@ -209,6 +209,8 @@ impl DebugDraw.IEmitter for LineEmitter
         Memory.delete(overlay)
         Memory.delete(emitter)
     }
+
+    overlay.setCulling(false)
 
     overlay.addEmitter(emitter)
     let frame  = overlay.begin()

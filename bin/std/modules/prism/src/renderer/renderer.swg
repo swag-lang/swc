@@ -92,6 +92,8 @@ struct Renderer
     multisample:        bool                     // Whether the resolved pipelines of `primitives` assume several samples.
     deformation:        DeformationResources     // Skinning and morphing data of the primitives and of the frame.
     graph:              RenderGraph
+    frames:             FrameRing                // Frames the GPU may still run, whose slot the overlays index.
+    overlayRecorders:   Array!{OverlayRecorder}  // Recorders of the passes the overlays declared.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
     drawItems:       Array!{DrawItem}
@@ -139,7 +141,7 @@ impl Renderer
     // Creates a renderer on `device`: compiles its fixed passes and bakes the studio environment.
     func create(device: IDevice)->Renderer fail
     {
-        var result = Renderer{device: device, baker: try EnvironmentBaker.create(device)}
+        var result = Renderer{device: device, baker: try EnvironmentBaker.create(device), frames: FrameRing.create(2)}
 
         let output = PipelineDesc{shaders: {cast(string, FullScreenShader), cast(string, ToneMapShader)},
                                   uniformBlocks: ToneMapPass.UniformBlocks,
@@ -176,6 +178,8 @@ impl Renderer
 
     mtd opDrop()
     {
+        // Resources of frames still running on the GPU are destroyed only once they complete.
+        catch .frames.waitIdle(.device)
         .release()
         .graph.release(.device)
         .pipelines.release(.device)
@@ -395,9 +399,9 @@ impl Renderer
     // `world` must come from the scene last uploaded; instances placing a mesh the renderer does
     // not hold are skipped. `background` is a display color, shown as is where nothing is drawn
     // unless the settings show the environment there. The image fills the whole target, whose
-    // aspect ratio the projection follows. Each overlay is prepared, then recorded after the
-    // opaque scene, in order; see [[Prism.IRenderOverlay]]. Fails when a pipeline the frame
-    // needs does not compile, or when the device fails.
+    // aspect ratio the projection follows. Each overlay declares its passes after the opaque
+    // scene, in order; see [[Prism.IRenderOverlay]]. Fails when an overlay fails, when a
+    // pipeline the frame needs does not compile, or when the device fails.
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
         let targetDesc = try .device.targetDesc(target)
@@ -436,15 +440,12 @@ impl Renderer
 
         frame.viewport = {cast(f32, targetDesc.width), cast(f32, targetDesc.height), transmits ? Math.log2(Math.max(.transmissionSize.x, .transmissionSize.y)) : 0, 0}
 
-        // Overlays are prepared before anything of the frame is recorded.
-        for overlay in overlays
-        {
-            try overlay.prepare(.device)
-        }
+        // The frame takes the slot of the oldest frame in flight, once the GPU has finished it.
+        let slot = try .frames.begin(.device)
 
         var depthPass       = DepthPrepass{renderer: me, world: world, frame: frame}
         var forwardPass     = ForwardPass{renderer: me, world: world, frame: frame}
-        var overlayPass     = OverlayPass{overlays: overlays}
+        var overlayContext: OverlayContext
         var copyPass        = TransmissionCopyPass{pipeline: .copyPipeline}
         var transparentPass = TransparentPass{renderer: me, world: world, frame: frame}
         var outputPass      = ToneMapPass{pipeline: .toneMapPipeline}
@@ -454,7 +455,7 @@ impl Renderer
         if overlays.count
         {
             let range = camera.depthRange()
-            with ref overlayPass.context
+            with ref overlayContext
             {
                 .viewProjection        = frame.viewProjection
                 .inverseViewProjection = frame.inverseViewProjection
@@ -464,6 +465,9 @@ impl Renderer
                 .exposure              = me.settings.exposure.scale
                 .width                 = targetDesc.width
                 .height                = targetDesc.height
+                .frameSlot             = slot
+                .framesInFlight        = me.frames.count()
+                .frameIndex            = me.frames.frameCount() - 1
             }
         }
 
@@ -474,8 +478,8 @@ impl Renderer
                                         sampled: true}
 
         // One recorder per declared pass, in order.
-        var recorders: [6] IRenderPass = [ref depthPass, ref forwardPass, ref outputPass, ref outputPass, ref outputPass, ref outputPass]
-        var passCount = 0_u64
+        var recorders: Array!{IRenderPass}
+        .overlayRecorders.clear()
         with let graph = ref .graph
         {
             .begin()
@@ -485,24 +489,24 @@ impl Renderer
             // Opaque: visibility first, then shading of what stays visible.
             depthPass.color = sceneColor
             .write(.addPass("depth prepass"), sceneColor)
-            recorders[passCount] = ref depthPass
-            passCount += 1
+            recorders.add(ref depthPass)
 
             forwardPass.color = sceneColor
             let shaded = .addPass("forward")
             .read(shaded, sceneColor)
             .write(shaded, sceneColor)
-            recorders[passCount] = ref forwardPass
-            passCount += 1
+            recorders.add(ref forwardPass)
 
-            if overlays.count
+            // Overlays declare their passes over the opaque scene, before anything is recorded.
+            var overlayGraph = OverlayGraph{graph: ref me.graph, color: sceneColor, recorders: ref me.overlayRecorders}
+            for overlay in overlays
             {
-                overlayPass.color = sceneColor
-                let drawn = .addPass("overlays")
-                .read(drawn, sceneColor)
-                .write(drawn, sceneColor)
-                recorders[passCount] = ref overlayPass
-                passCount += 1
+                try overlay.declare(me.device, ref overlayContext, ref overlayGraph)
+            }
+
+            for ref recorder in me.overlayRecorders
+            {
+                recorders.add(recorder)
             }
 
             // Transparent: what refracts reads a copy of the opaque scene, then everything is
@@ -515,8 +519,7 @@ impl Renderer
                 let copied = .addPass("transmission copy")
                 .read(copied, sceneColor)
                 .write(copied, copy)
-                recorders[passCount] = ref copyPass
-                passCount += 1
+                recorders.add(ref copyPass)
                 transparentPass.transmission = copy
             }
 
@@ -531,8 +534,7 @@ impl Renderer
                 }
 
                 .write(blended, sceneColor)
-                recorders[passCount] = ref transparentPass
-                passCount += 1
+                recorders.add(ref transparentPass)
             }
 
             outputPass.sceneColor = sceneColor
@@ -540,11 +542,14 @@ impl Renderer
             let output = .addPass("output")
             .read(output, sceneColor)
             .write(output, display)
-            recorders[passCount] = ref outputPass
-            passCount += 1
+            recorders.add(ref outputPass)
         }
 
-        try .graph.execute(.device, recorders[0 until passCount])
+        try .graph.execute(.device, recorders.toSlice())
+        for ticket in .graph.submissions()
+        {
+            .frames.track(ticket)
+        }
     }
 }
 
@@ -697,7 +702,9 @@ private impl Renderer
     // Makes the transmission copy match a scene color of `width` by `height`, with a full mip chain.
     mtd prepareTransmissionCopy(width, height: u32) fail
     {
-        if .transmissionCopy.isValid() and .transmissionSize.x == cast(f32, width) and .transmissionSize.y == cast(f32, height)
+        if .transmissionCopy.isValid() and
+           .transmissionSize.x == cast(f32, width) and
+           .transmissionSize.y == cast(f32, height)
         {
             return
         }
@@ -783,7 +790,9 @@ private impl Renderer
                 let depth   = try .pipelineFor(gpu, .Depth, mirrored, deformed)
                 let shading = try .pipelineFor(gpu, .Opaque, mirrored, deformed)
                 .drawPipelines.add(DrawPipelines{depth, shading})
-                .drawKeys.add(((cast(u64, shading) & PipelineMask) << PipelineShift) | ((material & MaterialMask) << MaterialShift) | kept)
+                .drawKeys.add(((cast(u64, shading) & PipelineMask) << PipelineShift) |
+                              ((material & MaterialMask) << MaterialShift) |
+                              kept)
             }
 
             kept += 1

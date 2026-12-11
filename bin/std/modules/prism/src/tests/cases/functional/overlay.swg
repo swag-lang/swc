@@ -3,25 +3,23 @@
 
 using Core, Core.Math
 
-// An overlay that records one draw and remembers what the renderer told it.
+// An overlay that declares one draw pass and remembers what the renderer told it.
 struct ProbeOverlay
 {
-    prepared: u32
+    declared: u32
     released: u32
+    slot:     u32     // Frame slot given to the last `declare`.
     context:  OverlayContext
 }
 
 impl IRenderOverlay for ProbeOverlay
 {
-    mtd impl prepare(_: IDevice) fail
+    mtd impl declare(_: IDevice, context: *const OverlayContext, graph: *OverlayGraph) fail
     {
-        .prepared += 1
-    }
-
-    mtd impl record(context: *const OverlayContext, commands: *CommandList)
-    {
+        .declared += 1
+        .slot     = context.frameSlot
         .context = deref context
-        commands.draw(6)
+        discard graph.addDraw("probe", me)
     }
 
     mtd impl release(_: IDevice)
@@ -30,7 +28,15 @@ impl IRenderOverlay for ProbeOverlay
     }
 }
 
-// Overlays draw in a pass of their own between the forward pass and the output, into the scene color
+impl IOverlayRecorder for ProbeOverlay
+{
+    mtd impl record(commands: *CommandList)
+    {
+        commands.draw(6)
+    }
+}
+
+// Overlays draw in the passes they declare between the forward pass and the output, into the scene color
 // they keep, and a frame without overlays has no such pass.
 #test
 {
@@ -65,7 +71,7 @@ impl IRenderOverlay for ProbeOverlay
     let overlays: [1] IRenderOverlay = [ref probe]
     renderer.settings.exposure = {0.5}
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-    Swag.require(device.submissions.count == baked + 7 and probe.prepared == 1 and probe.released == 0)
+    Swag.require(device.submissions.count == baked + 7 and probe.declared == 1 and probe.released == 0)
 
     // The overlay pass resumes the scene color the forward pass drew into.
     let forward = device.submissions[baked + 4].commands
@@ -79,4 +85,8 @@ impl IRenderOverlay for ProbeOverlay
     requireVector(probe.context.eye, camera.position())
     let identity = probe.context.viewProjection.multiplied(probe.context.inverseViewProjection)
     requireMatrix(identity, Matrix4x4.createIdentity(), 0.001)
+
+    // The second frame of the renderer takes the second of its two slots, the same in both calls.
+    Swag.require(probe.context.framesInFlight == 2 and probe.context.frameIndex == 1)
+    Swag.require(probe.context.frameSlot == 1 and probe.slot == 1)
 }

@@ -1,0 +1,94 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// Eight writers fill a frame with four million lines in parallel, past a budget that keeps three
+// million, and the overlay uploads what was kept and draws it with one indirect draw.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Jobs    = 8_u32
+    const Lines   = 500_000_u32
+    const Allowed = 3_000_000_u32
+
+    let overlay                = Memory.new!{DebugDraw.Overlay}()
+    let drawn:  IRenderOverlay = overlay
+    var device: RecordingDevice
+    let gpu:    IDevice        = ref device
+    defer
+    {
+        drawn.release(gpu)
+        Memory.delete(overlay)
+    }
+
+    overlay.setBudget({maxRecords: Allowed})
+    var watch: Time.Stopwatch
+    watch.start()
+    let frame = overlay.begin()
+    var jobs: Threading.TaskGraph
+    for job in Jobs
+    {
+        discard jobs.add(func|frame, job|(_)
+        {
+            var writer = frame.writer()
+            for i in Lines
+            {
+                let x = cast(f32, job * Lines + i) * 0.001
+                writer.line({x, 0, 0}, {x, 1, 0}, {1, 1, 1, 1})
+            }
+        })
+    }
+
+    expect jobs.run()
+    let written = cast(f64, watch.elapsedMicroseconds()) / 1000
+
+    // The budget rounds up to whole blocks, all of them taken; every line is kept or counted.
+    let blocks = (Allowed + DebugDraw.BlockRecords - 1) / DebugDraw.BlockRecords
+    let kept   = frame.recordCount()
+    Swag.require(frame.blockCount() == blocks and kept + frame.droppedCount() == Jobs * Lines)
+    Swag.require(kept > (blocks - Jobs) * DebugDraw.BlockRecords)
+    overlay.publish()
+
+    // One frame through the renderer: the lines upload as one group of blocks.
+    var scene:     Scene
+    let corners:   [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+    var primitive: Primitive
+    primitive.positions.add(corners)
+    let indices: [3] u32 = [0, 1, 2]
+    primitive.indices.add(indices)
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+    var renderer = expect Renderer.create(gpu)
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 16, height: 8})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    let first = device.submissions.count
+    let overlays: [1] IRenderOverlay = [drawn]
+    watch.restart()
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    let uploaded = cast(f64, watch.elapsedMicroseconds()) / 1000
+    Console.printf("debug draw of % lines: % ms to write with % writers, % ms for a frame that uploads them\n", Jobs * Lines, written, Jobs, uploaded)
+    let stats = overlay.stats()
+    Swag.require(stats.lines == kept and stats.dropped == Jobs * Lines - kept and stats.blocks == blocks)
+
+    var draws = 0_u32
+    for i in first until device.submissions.count
+    {
+        for command in device.submissions[i].commands where command.kind == .DrawIndirect
+        {
+            Swag.require(command.count == stats.blocks)
+            draws += 1
+        }
+    }
+
+    Swag.require(draws == 1)
+}

@@ -2,28 +2,55 @@
 
 using Core, Vulkan
 
-// The Prism prelude for Vulkan, inserted after the `#version 450` line that replaces the version
-// line of every stage.
+// The Prism prelude for Vulkan, inserted after the version line that replaces the version line
+// of every stage: `#version 450`, or `#version 460` on a device with ray queries.
 //
-// Textures of both shapes alias binding zero of the table set: one index names one texture,
+// Textures of every shape alias binding zero of the table set: one index names one texture,
 // whatever its shape. Push constants use std430, which lays out what the contract allows in them
 // as std140 does.
 const VulkanPrelude = """
                       #extension GL_EXT_nonuniform_qualifier : require
+                      #extension GL_EXT_samplerless_texture_functions : require
                       #define PRISM_VULKAN 1
                       layout(set = 0, binding = 0) uniform texture2D prismTextures2D[];
                       layout(set = 0, binding = 0) uniform textureCube prismTexturesCube[];
+                      layout(set = 0, binding = 0) uniform texture3D prismTextures3D[];
+                      layout(set = 0, binding = 0) uniform texture2DArray prismTextures2DArray[];
+                      layout(set = 0, binding = 0) uniform utexture2D prismUTextures2D[];
                       layout(set = 0, binding = 1) uniform sampler prismSamplers[];
                       #define PRISM_PUSH_CONSTANTS layout(push_constant, std430) uniform PrismPushConstants
                       #define PRISM_TEXTURE_2D(name)
                       #define PRISM_TEXTURE_CUBE(name)
                       #define prismTexture2D(name, textureIndex, samplerIndex) sampler2D(prismTextures2D[nonuniformEXT(textureIndex)], prismSamplers[nonuniformEXT(samplerIndex)])
                       #define prismTextureCube(name, textureIndex, samplerIndex) samplerCube(prismTexturesCube[nonuniformEXT(textureIndex)], prismSamplers[nonuniformEXT(samplerIndex)])
+                      #define prismTexture3D(textureIndex, samplerIndex) sampler3D(prismTextures3D[nonuniformEXT(textureIndex)], prismSamplers[nonuniformEXT(samplerIndex)])
+                      #define prismTextureArray(textureIndex, samplerIndex) sampler2DArray(prismTextures2DArray[nonuniformEXT(textureIndex)], prismSamplers[nonuniformEXT(samplerIndex)])
+                      #define prismUTexture2D(textureIndex) prismUTextures2D[nonuniformEXT(textureIndex)]
                       #define PRISM_BUFFER(block) layout(std430, set = 0, binding = 2) buffer block
                       #define PRISM_BUFFER_INSTANCE(name) name[]
                       #define prismBuffer(name, index) name[nonuniformEXT(index)]
 
                       """
+
+// The part of the prelude for storage textures, on a device with `storageTextures`: a shader
+// declares an array of the storage images of one format and shape with `PRISM_IMAGE`, and indexes
+// it with `prismImage`.
+const VulkanImagePrelude = """
+                           #define PRISM_STORAGE_TEXTURES 1
+                           #define PRISM_IMAGE(format, type, name) layout(set = 0, binding = 3, format) uniform type name[]
+                           #define prismImage(name, index) name[nonuniformEXT(index)]
+
+                           """
+
+// The part of the prelude for ray queries, on a device with `rayQuery`: a shader declares the
+// array of top level acceleration structures with `PRISM_ACCELERATION_STRUCTURES`, and indexes it
+// with a dynamically uniform index.
+const VulkanRayQueryPrelude = """
+                              #extension GL_EXT_ray_query : require
+                              #define PRISM_RAY_QUERY 1
+                              #define PRISM_ACCELERATION_STRUCTURES(name) layout(set = 0, binding = 4) uniform accelerationStructureEXT name[]
+
+                              """
 
 // A shader that reads every table and the whole push constant block, compiled for each stage to
 // derive the layout every pipeline shares.
@@ -35,11 +62,27 @@ const VulkanProbe = """
                         uvec4 indices = prismProbe[0] + prismProbe[7];
                         vec4 value = textureLod(prismTexture2D(none, indices.x, indices.y), vec2(0.0), 0.0);
                         value += textureLod(prismTextureCube(none, indices.x, indices.y), vec3(1.0), 0.0);
+                        value += textureLod(prismTexture3D(indices.x, indices.y), vec3(0.0), 0.0);
+                        value += textureLod(prismTextureArray(indices.x, indices.y), vec3(0.0), 0.0);
+                        value.x += float(texelFetch(prismUTexture2D(indices.x), ivec2(0), 0).x);
                         value.x += float(prismBuffer(prismProbeBuffers, indices.z).prismProbeWords[0]);
+                    #ifdef PRISM_STORAGE_TEXTURES
+                        value += imageLoad(prismImage(prismProbeImages, indices.w), ivec2(0));
+                    #endif
+                    #ifdef PRISM_RAY_QUERY
+                        rayQueryEXT query;
+                        rayQueryInitializeEXT(query, prismProbeStructures[indices.w], gl_RayFlagsNoneEXT, 0xFF, vec3(0.0), 0.0, vec3(1.0), 1.0);
+                        rayQueryProceedEXT(query);
+                        value.x += rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCommittedIntersectionNoneEXT ? 0.0 : 1.0;
+                    #endif
                         return value;
                     }
 
                     """
+
+// Declarations of the probe for the optional tables, before [[VulkanProbe]].
+const VulkanProbeImages     = "PRISM_IMAGE(rgba8, image2D, prismProbeImages);\n"
+const VulkanProbeStructures = "PRISM_ACCELERATION_STRUCTURES(prismProbeStructures);\n"
 
 const VulkanProbeVertex   = "void main() { gl_Position = prismProbeRead(); }\n"
 const VulkanProbeFragment = "layout(location = 0) out vec4 prismProbeColor;\nvoid main() { prismProbeColor = prismProbeRead(); }\n"
@@ -55,13 +98,13 @@ struct VulkanRawBuffer
     allocation: VulkanAllocation
 }
 
-// Returns `text` with its `#version` line replaced by GLSL 4.50 and the Vulkan prelude.
-func vulkanSource(text: string)->String
+// Returns `text` with its `#version` line replaced by `prelude`: the version line of the device
+// and the Vulkan prelude.
+func vulkanSource(text: string, prelude: string)->String
 {
-    var result = String.from("#version 450\n")
-    result += VulkanPrelude
-    var body = text
-    var index = 0_u64
+    var result = String.from(prelude)
+    var body   = text
+    var index  = 0_u64
     while index < text.count and (text[index] == ' ' or text[index] == '\t' or text[index] == '\r' or text[index] == '\n')
     {
         index += 1
@@ -126,7 +169,7 @@ impl VulkanDevice
             fail Errors.BadParameterError{"the Vulkan device compiles GLSL, and the pipeline has none for one of its stages"}
         }
 
-        let glsl = vulkanSource(text)
+        let glsl = vulkanSource(text, .prelude)
         return try .loadShader({text: glsl, stage: stage, fileName: fileName, dialect: .Implicit})
     }
 
@@ -199,7 +242,9 @@ impl VulkanDevice
                 known = binding.count <= 1 and
                         ((binding.binding == 0 and binding.kind == .SampledImage) or
                          (binding.binding == 1 and binding.kind == .Sampler) or
-                         (binding.binding == 2 and binding.kind == .StorageBuffer))
+                         (binding.binding == 2 and binding.kind == .StorageBuffer) or
+                         (binding.binding == 3 and binding.kind == .StorageImage) or
+                         (binding.binding == 4 and binding.kind == .AccelerationStructure))
             }
             else if binding.set == 1 and binding.count == 1
             {
@@ -252,7 +297,7 @@ impl VulkanDevice
 
         let setLayouts: [2] VkDescriptorSetLayout = [.bindless.setLayouts[0], pipeline.legacyLayout]
         var range = VkPushConstantRange{stageFlags: .pushStages, offset: 0, size: MaxPushConstantBytes}
-        with var info: VkPipelineLayoutCreateInfo
+        with var info:  VkPipelineLayoutCreateInfo
         {
             .setLayoutCount         = 2
             .pSetLayouts            = setLayouts.buffer
@@ -291,26 +336,26 @@ impl VulkanDevice
     }
 
     // Returns the variant of `pipeline` for a pass of these formats, compiling it on first use.
-    mtd variant(pipeline: *VulkanPipeline, color: VkFormat, samples: u32, depth: bool)->VkPipeline fail
+    mtd variant(pipeline: *VulkanPipeline, colors: VulkanPassFormats, samples: u32, depth: bool)->VkPipeline fail
     {
-        for variant in pipeline.variants where variant.color == color and variant.samples == samples and variant.depth == depth
+        for variant in pipeline.variants where variant.colors == colors and variant.samples == samples and variant.depth == depth
         {
             return variant.pipeline
         }
 
         .counters.variantMisses += 1
-        return try .createVariant(pipeline, color, samples, depth)
+        return try .createVariant(pipeline, colors, samples, depth)
     }
 
     // Compiles the variant of `pipeline` for a pass of these formats.
-    mtd createVariant(pipeline: *VulkanPipeline, color: VkFormat, samples: u32, depth: bool)->VkPipeline fail
+    mtd createVariant(pipeline: *VulkanPipeline, colors: VulkanPassFormats, samples: u32, depth: bool)->VkPipeline fail
     {
         let stages: [2] VkPipelineShaderStageCreateInfo = [
-            {stage: .VK_SHADER_STAGE_VERTEX_BIT, module: pipeline.vertex, pName: "main".buffer},
+            {stage: .VK_SHADER_STAGE_VERTEX_BIT,   module: pipeline.vertex,   pName: "main".buffer},
             {stage: .VK_SHADER_STAGE_FRAGMENT_BIT, module: pipeline.fragment, pName: "main".buffer}]
 
         // One binding per vertex buffer slot the attributes read; strides are dynamic.
-        var bindings: Array!{VkVertexInputBindingDescription}
+        var bindings:   Array!{VkVertexInputBindingDescription}
         var attributes: Array!{VkVertexInputAttributeDescription}
         for attribute in pipeline.attributes
         {
@@ -375,7 +420,10 @@ impl VulkanDevice
         var blendAttachment: VkPipelineColorBlendAttachmentState
         if pipeline.colorWrite
         {
-            blendAttachment.colorWriteMask = .VK_COLOR_COMPONENT_R_BIT | .VK_COLOR_COMPONENT_G_BIT | .VK_COLOR_COMPONENT_B_BIT | .VK_COLOR_COMPONENT_A_BIT
+            blendAttachment.colorWriteMask = .VK_COLOR_COMPONENT_R_BIT |
+                                             .VK_COLOR_COMPONENT_G_BIT |
+                                             .VK_COLOR_COMPONENT_B_BIT |
+                                             .VK_COLOR_COMPONENT_A_BIT
         }
 
         if pipeline.blend == .Alpha
@@ -389,16 +437,22 @@ impl VulkanDevice
             blendAttachment.alphaBlendOp        = .VK_BLEND_OP_ADD
         }
 
-        // A depth pass has no color image: the variant of format `VK_FORMAT_UNDEFINED` draws none.
-        let hasColor = color != .VK_FORMAT_UNDEFINED
-        var blend    = VkPipelineColorBlendStateCreateInfo{attachmentCount: hasColor ? 1 : 0, pAttachments: ref blendAttachment}
-        let dynamicStates: [3] VkDynamicState = [.VK_DYNAMIC_STATE_VIEWPORT, .VK_DYNAMIC_STATE_SCISSOR, .VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE]
-        var dynamic = VkPipelineDynamicStateCreateInfo{dynamicStateCount: bindings.count ? 3 : 2, pDynamicStates: dynamicStates.buffer}
-        var colorFormat = color
+        // A depth pass has no color image: its variant has no color format and draws none. Every
+        // color image blends and writes alike.
+        var blendAttachments: [MaxColorImages] VkPipelineColorBlendAttachmentState
+        for index in colors.count
+        {
+            blendAttachments[index] = blendAttachment
+        }
+
+        var blend        = VkPipelineColorBlendStateCreateInfo{attachmentCount: colors.count, pAttachments: blendAttachments.buffer}
+        let dynamicStates:  [3] VkDynamicState = [.VK_DYNAMIC_STATE_VIEWPORT, .VK_DYNAMIC_STATE_SCISSOR, .VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE]
+        var dynamic      = VkPipelineDynamicStateCreateInfo{dynamicStateCount: bindings.count ? 3 : 2, pDynamicStates: dynamicStates.buffer}
+        var colorFormats = colors.formats
         with var rendering: VkPipelineRenderingCreateInfo
         {
-            .colorAttachmentCount    = hasColor ? 1 : 0
-            .pColorAttachmentFormats = ref colorFormat
+            .colorAttachmentCount    = colors.count
+            .pColorAttachmentFormats = colorFormats.buffer
             .depthAttachmentFormat   = depth ? .VK_FORMAT_D32_SFLOAT : .VK_FORMAT_UNDEFINED
         }
 
@@ -420,7 +474,7 @@ impl VulkanDevice
 
         var result: VkPipeline
         try check(.vkd.vkCreateGraphicsPipelines(.device, .pipelineCache, 1, ref info, null, ref result), "vkCreateGraphicsPipelines")
-        pipeline.variants.add(VulkanVariant{color, samples, depth, result})
+        pipeline.variants.add(VulkanVariant{colors, samples, depth, result})
         return result
     }
 
@@ -431,23 +485,61 @@ impl VulkanDevice
         var properties12: VkPhysicalDeviceVulkan12Properties
         var properties = VkPhysicalDeviceProperties2{pNext: ref properties12}
         .vki.vkGetPhysicalDeviceProperties2(.physical, ref properties)
-        var size = MaxTableEntries
+        var tables = 3_u32
+        var size   = MaxTableEntries
         for limit in [properties12.maxDescriptorSetUpdateAfterBindSampledImages, properties12.maxDescriptorSetUpdateAfterBindSamplers,
                       properties12.maxDescriptorSetUpdateAfterBindStorageBuffers, properties12.maxPerStageDescriptorUpdateAfterBindSampledImages,
-                      properties12.maxPerStageDescriptorUpdateAfterBindSamplers, properties12.maxPerStageDescriptorUpdateAfterBindStorageBuffers,
-                      properties12.maxPerStageUpdateAfterBindResources / 4]
+                      properties12.maxPerStageDescriptorUpdateAfterBindSamplers, properties12.maxPerStageDescriptorUpdateAfterBindStorageBuffers]
         {
             size = Math.min(size, limit)
         }
 
+        if .storageImages
+        {
+            tables += 1
+            size   = Math.min(size, Math.min(properties12.maxDescriptorSetUpdateAfterBindStorageImages, properties12.maxPerStageDescriptorUpdateAfterBindStorageImages))
+        }
+
+        if .rayQuery
+        {
+            var accelProperties = VkPhysicalDeviceAccelerationStructurePropertiesKHR{}
+            var properties2     = VkPhysicalDeviceProperties2{pNext: ref accelProperties}
+            .vki.vkGetPhysicalDeviceProperties2(.physical, ref properties2)
+            tables += 1
+            size   = Math.min(size, Math.min(accelProperties.maxDescriptorSetUpdateAfterBindAccelerationStructures, accelProperties.maxPerStageDescriptorUpdateAfterBindAccelerationStructures))
+        }
+
+        size       = Math.min(size, properties12.maxPerStageUpdateAfterBindResources / (tables + 1))
         .tableSize = size
 
-        var probe = String.from("#version 450\n")
-        probe += VulkanPrelude
+        // The version line and the prelude every stage starts with, for the features of the device.
+        .prelude = String.from(.rayQuery ? "#version 460\n" : "#version 450\n")
+        .prelude += VulkanPrelude
+        if .storageImages
+        {
+            .prelude += VulkanImagePrelude
+        }
+
+        if .rayQuery
+        {
+            .prelude += VulkanRayQueryPrelude
+        }
+
+        var probe = .prelude
+        if .storageImages
+        {
+            probe += VulkanProbeImages
+        }
+
+        if .rayQuery
+        {
+            probe += VulkanProbeStructures
+        }
+
         probe += VulkanProbe
         var reflections: [3] Shader.Reflection
-        let stages: [3] Shader.Stage = [.Vertex, .Fragment, .Compute]
-        let mains: [3] string = [VulkanProbeVertex, VulkanProbeFragment, VulkanProbeCompute]
+        let stages:      [3] Shader.Stage = [.Vertex, .Fragment, .Compute]
+        let mains:       [3] string       = [VulkanProbeVertex, VulkanProbeFragment, VulkanProbeCompute]
         for index in 3
         {
             var text = probe
@@ -460,17 +552,30 @@ impl VulkanDevice
         .bindless   = try PipelineLayout.create(.vkd, .device, layout, {runtimeArrayCount: size})
         .pushStages = shaderStages(layout.pushConstants.stages)
 
-        let sizes: [3] VkDescriptorPoolSize = [{.VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, size}, {.VK_DESCRIPTOR_TYPE_SAMPLER, size}, {.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, size}]
+        var sizes: Array!{VkDescriptorPoolSize}
+        sizes.add(VkDescriptorPoolSize{.VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, size})
+        sizes.add(VkDescriptorPoolSize{.VK_DESCRIPTOR_TYPE_SAMPLER, size})
+        sizes.add(VkDescriptorPoolSize{.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, size})
+        if .storageImages
+        {
+            sizes.add(VkDescriptorPoolSize{.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, size})
+        }
+
+        if .rayQuery
+        {
+            sizes.add(VkDescriptorPoolSize{.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, size})
+        }
+
         with var poolInfo: VkDescriptorPoolCreateInfo
         {
             .flags         = .VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT
             .maxSets       = 1
-            .poolSizeCount = 3
+            .poolSizeCount = cast(u32, sizes.count)
             .pPoolSizes    = sizes.buffer
         }
 
         try check(.vkd.vkCreateDescriptorPool(.device, ref poolInfo, null, ref .bindlessPool), "vkCreateDescriptorPool")
-        var count = size
+        var count    = size
         var variable = VkDescriptorSetVariableDescriptorCountAllocateInfo{descriptorSetCount: 1, pDescriptorCounts: ref count}
         with var info: VkDescriptorSetAllocateInfo
         {
@@ -502,10 +607,10 @@ impl VulkanDevice
             .initialLayout = .VK_IMAGE_LAYOUT_UNDEFINED
         }
 
-        .null2D = try .createImage(imageInfo, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT)
+        .null2D               = try .createImage(imageInfo, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT)
         imageInfo.arrayLayers = 6
         imageInfo.flags       = .VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT
-        .nullCube = try .createImage(imageInfo, .VK_IMAGE_VIEW_TYPE_CUBE, .VK_IMAGE_ASPECT_COLOR_BIT)
+        .nullCube             = try .createImage(imageInfo, .VK_IMAGE_VIEW_TYPE_CUBE, .VK_IMAGE_ASPECT_COLOR_BIT)
 
         // Null textures read opaque black.
         let black: [4] u8 = [0, 0, 0, 255]
@@ -521,7 +626,9 @@ impl VulkanDevice
         try .settleImage(ref .nullCube, .ShaderRead)
 
         .nullRange = Math.min(VulkanNullBufferSize, cast(u64, .limits.maxUniformBufferRange))
-        let usage = VkBufferUsageFlagBits.VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | .VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | .VK_BUFFER_USAGE_TRANSFER_DST_BIT
+        let usage = VkBufferUsageFlagBits.VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
+                    .VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                    .VK_BUFFER_USAGE_TRANSFER_DST_BIT
         let zeros = try .createRawBuffer(VulkanNullBufferSize, usage, .Device)
         .nullBuffer     = zeros.buffer
         .nullAllocation = zeros.allocation
@@ -541,7 +648,7 @@ impl VulkanDevice
         .repeatSampler = try .createVkSampler({})
         .clampSampler  = try .createVkSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, addressW: .ClampToEdge})
 
-        for table in 3
+        for table in DescriptorTableCount
         {
             .tableNext[table] = 1
         }
@@ -611,6 +718,31 @@ impl VulkanDevice
     {
         var range = VkDescriptorBufferInfo{buffer, offset, size}
         var write = VkWriteDescriptorSet{dstSet: .bindlessSet, dstBinding: 2, dstArrayElement: index, descriptorCount: 1, descriptorType: .VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, pBufferInfo: ref range}
+        .vkd.vkUpdateDescriptorSets(.device, 1, ref write, 0, null)
+    }
+
+    // Writes one level view of a storage texture at `index` of the storage texture table.
+    mtd writeStorageImage(index: u32, view: VkImageView)
+    {
+        var image = VkDescriptorImageInfo{imageView: view, imageLayout: .VK_IMAGE_LAYOUT_GENERAL}
+        var write = VkWriteDescriptorSet{dstSet: .bindlessSet, dstBinding: 3, dstArrayElement: index, descriptorCount: 1, descriptorType: .VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, pImageInfo: ref image}
+        .vkd.vkUpdateDescriptorSets(.device, 1, ref write, 0, null)
+    }
+
+    // Writes a top level acceleration structure at `index` of the acceleration structure table.
+    mtd writeStructure(index: u32, structure: VkAccelerationStructureKHR)
+    {
+        var handle     = structure
+        var structures = VkWriteDescriptorSetAccelerationStructureKHR{accelerationStructureCount: 1, pAccelerationStructures: ref handle}
+        var write      = VkWriteDescriptorSet{pNext: ref structures, dstSet: .bindlessSet, dstBinding: 4, dstArrayElement: index, descriptorCount: 1, descriptorType: .VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR}
+        .vkd.vkUpdateDescriptorSets(.device, 1, ref write, 0, null)
+    }
+
+    // Writes a view at `index` of the texture table, in `layout`.
+    mtd writeTextureIn(index: u32, view: VkImageView, layout: VkImageLayout)
+    {
+        var image = VkDescriptorImageInfo{imageView: view, imageLayout: layout}
+        var write = VkWriteDescriptorSet{dstSet: .bindlessSet, dstBinding: 0, dstArrayElement: index, descriptorCount: 1, descriptorType: .VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, pImageInfo: ref image}
         .vkd.vkUpdateDescriptorSets(.device, 1, ref write, 0, null)
     }
 

@@ -38,12 +38,19 @@ struct QueryPoolHandle
     id: u32
 }
 
-impl BufferHandle    { mtd const isValid()->bool => .id != 0 }
-impl TextureHandle   { mtd const isValid()->bool => .id != 0 }
-impl TargetHandle    { mtd const isValid()->bool => .id != 0 }
-impl PipelineHandle  { mtd const isValid()->bool => .id != 0 }
-impl SamplerHandle   { mtd const isValid()->bool => .id != 0 }
+// Names a ray tracing acceleration structure created by an [[Prism.IDevice]]; the zero value names nothing.
+struct AccelerationStructureHandle
+{
+    id: u32
+}
+
+impl BufferHandle { mtd const isValid()->bool => .id != 0 }
+impl TextureHandle { mtd const isValid()->bool => .id != 0 }
+impl TargetHandle { mtd const isValid()->bool => .id != 0 }
+impl PipelineHandle { mtd const isValid()->bool => .id != 0 }
+impl SamplerHandle { mtd const isValid()->bool => .id != 0 }
 impl QueryPoolHandle { mtd const isValid()->bool => .id != 0 }
+impl AccelerationStructureHandle { mtd const isValid()->bool => .id != 0 }
 
 // Says how a buffer is used; one buffer may serve several uses.
 #[Swag.EnumFlags]
@@ -57,6 +64,10 @@ enum BufferUsage
     Indirect       // Arguments of indirect draws and dispatches.
     CopySource     // Source of [[Prism.CommandList.copyBuffer]] and [[Prism.CommandList.copyBufferToTexture]].
     CopyDest       // Destination of [[Prism.CommandList.copyBuffer]].
+
+    // Vertices, indices or instances read by the build of an acceleration structure
+    // ([[Prism.AccelerationStructureDesc]]).
+    AccelerationInput
 }
 
 // Memory a buffer lives in, which decides who reads and writes it.
@@ -67,9 +78,9 @@ enum BufferUsage
 // frame. Readback memory is written by GPU copies and read by the CPU once the work is complete.
 enum MemoryKind
 {
-    Device      // GPU memory, filled at creation, by copies or by shaders.
-    Upload      // CPU-written memory the GPU reads; it stays mapped while it lives.
-    Readback    // GPU-written memory the CPU reads; it stays mapped while it lives.
+    Device       // GPU memory, filled at creation, by copies or by shaders.
+    Upload       // CPU-written memory the GPU reads; it stays mapped while it lives.
+    Readback     // GPU-written memory the CPU reads; it stays mapped while it lives.
 }
 
 // Describes a buffer created by [[Prism.IDevice.createBuffer]].
@@ -77,10 +88,10 @@ struct BufferDesc
 {
     public
     {
-        size:          u64                    // Size in bytes, at least one.
-        usage:         BufferUsage            // Every use the buffer serves.
-        memory:        MemoryKind = .Device   // Memory it lives in.
-        deviceAddress: bool                   // Whether shaders reach it by address, through [[Prism.IDevice.bufferAddress]].
+        size:          u64             // Size in bytes, at least one.
+        usage:         BufferUsage     // Every use the buffer serves.
+        memory:        MemoryKind = .Device     // Memory it lives in.
+        deviceAddress: bool            // Whether shaders reach it by address, through [[Prism.IDevice.bufferAddress]].
     }
 }
 
@@ -94,15 +105,27 @@ enum IndexFormat
 // Storage of a texel.
 //
 // Float formats hold linear values: radiance, lighting tables and other data beyond the range of
-// a display. Their texels are uploaded as native-endian IEEE 754 samples.
+// a display. Their texels are uploaded as native-endian IEEE 754 samples. Packed formats are
+// uploaded as one native-endian 32-bit word per texel, first channel in the lowest bits. Channels
+// a format lacks read as zero, and alpha as one.
+//
+// The GLSL qualifier of a storage image of each format is given beside it; `Rgba8Srgb` and
+// `Depth32Float` cannot be storage images ([[Prism.TextureFormat.supportsStorage]]).
 enum TextureFormat
 {
-    Rgba8           // Linear 8-bit red, green, blue and alpha.
-    Rgba8Srgb       // sRGB-encoded 8-bit color with linear alpha, decoded when sampled.
-    Rgba16Float     // Red, green, blue and alpha as 16-bit floats.
-    Rgba32Float     // Red, green, blue and alpha as 32-bit floats.
-    Rg16Float       // Red and green as 16-bit floats; blue reads as zero and alpha as one.
-    Depth32Float    // Depth as a 32-bit float, drawn by depth passes and read through comparison samplers.
+    Rgba8            // Linear 8-bit red, green, blue and alpha; storage `rgba8`.
+    Rgba8Srgb        // sRGB-encoded 8-bit color with linear alpha, decoded when sampled.
+    Rgba16Float      // Red, green, blue and alpha as 16-bit floats; storage `rgba16f`.
+    Rgba32Float      // Red, green, blue and alpha as 32-bit floats; storage `rgba32f`.
+    Rg16Float        // Red and green as 16-bit floats; storage `rg16f`.
+    Depth32Float     // Depth as a 32-bit float, drawn by depth passes and read through comparison samplers.
+    R8               // Linear 8-bit red, such as ambient occlusion; storage `r8`.
+    R16Float         // Red as a 16-bit float; storage `r16f`.
+    R32Float         // Red as a 32-bit float, such as linear depth; storage `r32f`.
+    Rg32Float        // Red and green as 32-bit floats, such as depth moments; storage `rg32f`.
+    R32Uint          // Red as a 32-bit unsigned integer, read without filtering; storage `r32ui`.
+    Rg11B10Float     // Packed HDR color: 11-bit red and green, 10-bit blue floats, no sign; storage `r11f_g11f_b10f`.
+    Rgb10A2          // Packed 10-bit red, green, blue and 2-bit alpha, such as encoded normals; storage `rgb10_a2`.
 }
 
 impl TextureFormat
@@ -112,18 +135,37 @@ impl TextureFormat
     {
         switch me
         {
-        case .Rgba8, .Rgba8Srgb, .Rg16Float, .Depth32Float: return 4
-        case .Rgba16Float: return 8
+        case .R8:       return 1
+        case .R16Float: return 2
+
+        case .Rgba8, .Rgba8Srgb, .Rg16Float, .Depth32Float,
+             .R32Float, .R32Uint, .Rg11B10Float, .Rgb10A2:
+            return 4
+
+        case .Rgba16Float, .Rg32Float: return 8
         case .Rgba32Float: return 16
         }
     }
+
+    // Reports whether shaders can write the format as a storage image.
+    func supportsStorage(me)->bool => me != .Rgba8Srgb and me != .Depth32Float
+
+    // Reports whether shaders read the format as unsigned integers, through a `utexture`.
+    func isInteger(me)->bool => me == .R32Uint
 }
 
 // Shape of a texture.
+//
+// A 3D texture and a 2D array hold `depth` slices or `layers` images of the same size; a 3D
+// texture is filtered between slices and its levels halve the depth too, while the layers of an
+// array are separate images, as the probes of an irradiance atlas or the slices of a lookup
+// table are.
 enum TextureDimension
 {
     Texture2D     // One image per mip level, sampled with two coordinates.
     Cube          // Six square faces per mip level, sampled with a direction.
+    Texture3D     // A volume of `depth` slices per mip level, sampled with three coordinates.
+    Array2D       // `layers` images per mip level, sampled with two coordinates and a layer.
 }
 
 // Coordinate wrapping of a sampler outside the zero to one range.
@@ -197,7 +239,10 @@ enum BlendMode
 // Describes the pixels of a texture created by [[Prism.IDevice.createTexture]].
 //
 // A cube texture has square faces: `width` and `height` are equal. Level `i` of a texture is
-// `width >> i` by `height >> i` texels, never less than one.
+// `width >> i` by `height >> i` texels, never less than one, and `depth >> i` slices for a 3D
+// texture. A texture created with `storage` is written by shaders through the descriptors of
+// [[Prism.IDevice.createStorageTextureDescriptor]], one per level, when the device has
+// [[Prism.DeviceFeatures.storageTextures]] and the format supports it.
 struct TextureDesc
 {
     public
@@ -205,18 +250,38 @@ struct TextureDesc
         width:      u32                               // Width in texels, at least one.
         height:     u32                               // Height in texels, at least one.
         format:     TextureFormat    = .Rgba8Srgb     // Storage of each texel.
-        mipmaps:    bool = true                       // Whether the device builds and samples a mip chain.
-        dimension:  TextureDimension = .Texture2D     // Plain image or cube.
+        mipmaps:    bool             = true           // Whether the device builds and samples a mip chain.
+        dimension:  TextureDimension = .Texture2D     // Plain image, cube, volume or array.
         levels:     u32                               // Mip levels; zero means the full chain with `mipmaps`, one level without.
         renderable: bool                              // Whether passes may draw into it with [[Prism.CommandList.beginTexturePass]] or [[Prism.CommandList.beginDepthPass]].
+        depth:      u32              = 1              // Slices of a 3D texture; one for any other dimension.
+        layers:     u32              = 1              // Images of a 2D array; one for any other dimension.
+        storage:    bool                              // Whether shaders write it as a storage image.
     }
 }
 
-// Names one mip level of one face of a texture.
+impl TextureDesc
+{
+    // Returns the images of each level the texture holds: six faces, the layers of an array, or
+    // one image, as [[Prism.TextureView.face]] and [[Prism.TextureView.layer]] count them.
+    mtd const imageCount()->u32
+    {
+        switch .dimension
+        {
+        case .Cube:    return 6
+        case .Array2D: return .layers
+        default:       return 1
+        }
+    }
+}
+
+// Names one mip level of one face, layer or slice of a texture.
 //
 // Faces of a cube follow the order +X, -X, +Y, -Y, +Z, -Z, as `face` zero to five; a 2D texture has
 // face zero only. The first row of a face is the row of texture coordinate `t` zero, which is the
-// top of the face as a cube direction sees it: on face +X, the row toward +Y.
+// top of the face as a cube direction sees it: on face +X, the row toward +Y. `layer` names an
+// image of a 2D array, or a slice of the level of a 3D texture, and stays zero for the other
+// dimensions.
 struct TextureView
 {
     public
@@ -224,6 +289,7 @@ struct TextureView
         texture: TextureHandle     // Texture viewed.
         level:   u32     // Mip level, zero for the largest.
         face:    u32     // Cube face, zero for a 2D texture.
+        layer:   u32     // Layer of a 2D array, or slice of a 3D texture.
     }
 }
 
@@ -242,25 +308,46 @@ struct SamplerDesc
         minFilter:     FilterMode    = .Linear     // Filter when a pixel covers several texels.
         mipFilter:     MipFilterMode = .Linear     // Filter between mip levels.
         maxAnisotropy: f32           = 1           // Largest anisotropy ratio filtered, one or more.
-        compare:       bool                        // Whether it compares a reference with a depth texture, passing with `LessEqual`.
+        compare:       bool     // Whether it compares a reference with a depth texture, passing with `LessEqual`.
     }
 }
 
-// Describes an offscreen target: one color image and a depth image of the same size.
+// Most color images a target, a texture pass or a pipeline draws into.
+const MaxColorImages = 4_u32
+
+// Describes an offscreen target: color images and a depth image of the same size.
+//
+// A target has one color image, or `colorCount` of them up to
+// [[Prism.DeviceFeatures.maxColorImages]] for a pass that writes several outputs at once, as a
+// depth prepass that also stores normals and motion vectors does: fragment output `i` goes to
+// color image `i`. Color image zero has `format`, and image `i` above zero has `extraFormats[i - 1]`.
+// The color images of a target move between states together: one `Color` barrier covers them all.
 //
 // A sampled target can be read by later passes as a texture, bound with
-// [[Prism.CommandList.setTexture]]. When it has several samples per pixel, the device resolves
-// its color image to one sample when the pass that draws into it ends.
+// [[Prism.CommandList.setTexture]], or through the descriptors of
+// [[Prism.IDevice.createTargetDescriptor]] and [[Prism.IDevice.createTargetColorDescriptor]]. With
+// `sampledDepth`, shaders also read its depth image, in the `DepthRead` state, through
+// [[Prism.IDevice.createTargetDepthDescriptor]]. When it has several samples per pixel, the device
+// resolves its color images to one sample when the pass that draws into it ends.
 struct TargetDesc
 {
     public
     {
-        width:   u32         // Width in pixels, at least one.
-        height:  u32         // Height in pixels, at least one.
-        samples: u32 = 1     // Samples per pixel; the device may lower an unsupported count.
-        format:  TextureFormat = .Rgba8     // Storage of the color image; `Rgba16Float` holds linear HDR color.
-        sampled: bool        // Whether later passes read the color image as a texture.
+        width:        u32                        // Width in pixels, at least one.
+        height:       u32                        // Height in pixels, at least one.
+        samples:      u32 = 1                    // Samples per pixel; the device may lower an unsupported count.
+        format:       TextureFormat = .Rgba8     // Storage of color image zero; `Rgba16Float` holds linear HDR color.
+        sampled:      bool                       // Whether later passes read the color images as textures.
+        colorCount:   u32 = 1                    // Color images, from one to [[Prism.MaxColorImages]].
+        extraFormats: [3] TextureFormat          // Storage of color images one and above.
+        sampledDepth: bool                       // Whether shaders read the depth image, a single-sample target's only.
     }
+}
+
+impl TargetDesc
+{
+    // Returns the format of color image `index`.
+    mtd const colorFormat(index: u32)->TextureFormat => index == 0 ? .format : .extraFormats[index - 1]
 }
 
 // Places one attribute of the vertex shader in a bound vertex buffer.
@@ -278,8 +365,10 @@ struct VertexAttribute
 // Carries the shader stages of a pipeline as GLSL for Vulkan, compiled to SPIR-V by the device.
 //
 // A stage is GLSL 4.50 with the Prism prelude (see the device contract) inserted after its
-// `#version` line; the device replaces that line with its own. The entry point is `main`. A stage
-// whose SPIR-V ships precompiled loads without the compiler.
+// `#version` line; the device replaces that line with its own, `#version 460` on a device with
+// [[Prism.DeviceFeatures.rayQuery]]. The prelude defines `PRISM_STORAGE_TEXTURES` and
+// `PRISM_RAY_QUERY` when the device has those features, with the macros that reach their tables.
+// The entry point is `main`. A stage whose SPIR-V ships precompiled loads without the compiler.
 struct ShaderSources
 {
     public
@@ -294,15 +383,20 @@ struct ShaderSources
 //
 // Vulkan and Direct3D 12 compile them into the pipeline. A sample count of zero leaves them
 // unknown: such a backend then specializes the pipeline when it first draws into a target, which
-// is a compilation on the frame path that std.prism.021 forbids, so state them.
+// is a compilation on the frame path that std.prism.021 forbids, so state them. A pipeline that writes several
+// color images states them as its target or texture pass has them: `colorCount` images, the
+// first of format `color` and the others of `extraColors`. Blending and color writes apply to every
+// color image.
 struct AttachmentLayout
 {
     public
     {
-        color:   TextureFormat = .Rgba8     // Format of the color image.
-        samples: u32                        // Samples per pixel; zero when unknown.
-        depth:   bool = true                // Whether the pass has a depth image, as a target has and a texture pass has not.
-        noColor: bool                       // Whether the pass has no color image, as a depth pass.
+        color:       TextureFormat = .Rgba8     // Format of color image zero.
+        samples:     u32                        // Samples per pixel; zero when unknown.
+        depth:       bool = true                // Whether the pass has a depth image, as a target has and a texture pass has not.
+        noColor:     bool                       // Whether the pass has no color image, as a depth pass.
+        colorCount:  u32  = 1                   // Color images, from one to [[Prism.MaxColorImages]], unless `noColor`.
+        extraColors: [3] TextureFormat          // Formats of color images one and above.
     }
 }
 
@@ -331,22 +425,22 @@ struct PipelineDesc
 {
     public
     {
-        shaders:           ShaderSources                     // Shader stages.
-        attributes:        [..] const VertexAttribute = []   // Vertex inputs.
-        uniformBlocks:     [..] const string = []            // Uniform block names, by binding.
-        samplers:          [..] const string = []            // Sampler names, by texture unit.
-        cullMode:          CullMode = .Back                  // Faces discarded by the rasterizer.
-        frontFace:         FrontFace = .CounterClockwise     // Winding of front faces on screen.
-        depthTest:         bool = true                       // Whether fragments are tested against the depth image.
-        depthWrite:        bool = true                       // Whether drawn fragments store their depth, when `depthTest` is set.
-        depthCompare:      CompareOp = .Less                 // Test that keeps a fragment, when `depthTest` is set.
-        colorWrite:        bool = true                       // Whether drawn fragments store their color; off for a depth-only pass.
-        alphaToCoverage:   bool                              // Whether fragment alpha selects the samples covered in a multisampled target.
-        blend:             BlendMode = .Opaque               // How drawn colors combine with the target.
-        depthBias:         f32                               // Constant added to drawn depths, in units of the smallest depth step.
-        slopeBias:         f32                               // Factor of the depth slope of a triangle added to its depths.
-        attachments:       AttachmentLayout                  // Formats of the images drawn into.
-        pushConstantBytes: u32                               // Size of the push constants, at most [[Prism.DeviceFeatures.maxPushConstantBytes]].
+        shaders:           ShaderSources                             // Shader stages.
+        attributes:        [..] const VertexAttribute = []           // Vertex inputs.
+        uniformBlocks:     [..] const string = []                    // Uniform block names, by binding.
+        samplers:          [..] const string = []                    // Sampler names, by texture unit.
+        cullMode:          CullMode          = .Back                 // Faces discarded by the rasterizer.
+        frontFace:         FrontFace         = .CounterClockwise     // Winding of front faces on screen.
+        depthTest:         bool              = true                  // Whether fragments are tested against the depth image.
+        depthWrite:        bool              = true                  // Whether drawn fragments store their depth, when `depthTest` is set.
+        depthCompare:      CompareOp         = .Less                 // Test that keeps a fragment, when `depthTest` is set.
+        colorWrite:        bool              = true                  // Whether drawn fragments store their color; off for a depth-only pass.
+        alphaToCoverage:   bool                                      // Whether fragment alpha selects the samples covered in a multisampled target.
+        blend:             BlendMode         = .Opaque               // How drawn colors combine with the target.
+        depthBias:         f32                                       // Constant added to drawn depths, in units of the smallest depth step.
+        slopeBias:         f32                                       // Factor of the depth slope of a triangle added to its depths.
+        attachments:       AttachmentLayout                          // Formats of the images drawn into.
+        pushConstantBytes: u32                                       // Size of the push constants, at most [[Prism.DeviceFeatures.maxPushConstantBytes]].
     }
 }
 
@@ -359,8 +453,8 @@ struct ComputePipelineDesc
 {
     public
     {
-        shaders:           ShaderSources                     // Only the compute stages are read.
-        pushConstantBytes: u32                               // Size of the push constants.
+        shaders: ShaderSources     // Only the compute stages are read.
+        pushConstantBytes: u32     // Size of the push constants.
     }
 }
 
@@ -433,22 +527,30 @@ interface IDevice
 
     // Creates a texture from tightly packed rows of `desc.width` texels, first row at the top.
     //
-    // `pixels` holds the first level of every face, faces one after the other in
+    // `pixels` holds the first level of every face, layer or slice, one after the other in
     // [[Prism.TextureView]] order, each in the texel layout of `desc.format`. With `desc.mipmaps`,
     // the device builds the other levels from it. An empty `pixels` leaves every level undefined,
-    // to be filled with [[Prism.IDevice.writeTexture]] or drawn by a texture pass.
+    // to be filled with [[Prism.IDevice.writeTexture]], drawn by a texture pass or written by
+    // shaders.
+    //
+    // Fails when the device lacks what the description asks: a 3D texture without
+    // [[Prism.DeviceFeatures.volumeTextures]], a 2D array without
+    // [[Prism.DeviceFeatures.arrayTextures]], or `storage` without
+    // [[Prism.DeviceFeatures.storageTextures]] or with a format that is not
+    // [[Prism.TextureFormat.supportsStorage]].
     mtd createTexture(desc: TextureDesc, pixels: [..] const u8)->TextureHandle fail
 
     // Releases a texture.
     mtd destroyTexture(texture: TextureHandle)
 
-    // Replaces one level of one face of a texture with tightly packed rows, first row at the top.
+    // Replaces one level of one face, layer or slice of a texture with tightly packed rows, first
+    // row at the top.
     //
     // `pixels` holds every texel of the level in the layout of the texture's format. Fails when
     // the view or the size does not match the texture.
     mtd writeTexture(view: TextureView, pixels: [..] const u8) fail
 
-    // Copies one level of one face of a texture into a new RGBAF32 image.
+    // Copies one level of one face, layer or slice of a texture into a new RGBAF32 image.
     //
     // Waits for the GPU. Channels missing from the texture's format read as zero, and alpha as
     // one. The image rows follow the [[Pixel.Image]] convention, so its top row is the first row
@@ -462,6 +564,10 @@ interface IDevice
     mtd destroySampler(sampler: SamplerHandle)
 
     // Creates an offscreen color and depth target.
+    //
+    // Fails when `desc.colorCount` exceeds [[Prism.DeviceFeatures.maxColorImages]], or with
+    // `sampledDepth` on a device without [[Prism.DeviceFeatures.sampledDepth]] or with several
+    // samples.
     mtd createTarget(desc: TargetDesc)->TargetHandle fail
 
     // Releases a target.
@@ -492,8 +598,28 @@ interface IDevice
     // entry before the texture.
     mtd createTextureDescriptor(texture: TextureHandle)->Descriptor fail
 
-    // Writes the color image of a sampled target into the bindless texture table.
+    // Writes color image zero of a sampled target into the bindless texture table.
     mtd createTargetDescriptor(target: TargetHandle)->Descriptor fail
+
+    // Writes color image `color` of a sampled target into the bindless texture table.
+    mtd createTargetColorDescriptor(target: TargetHandle, color: u32)->Descriptor fail
+
+    // Writes the depth image of a target created with `sampledDepth` into the bindless texture
+    // table.
+    //
+    // Shaders read it as a float texture, in the `DepthRead` state, with a plain sampler or a
+    // comparison sampler.
+    mtd createTargetDepthDescriptor(target: TargetHandle)->Descriptor fail
+
+    // Writes one level of a texture created with `storage` into the bindless storage texture table.
+    //
+    // Shaders load and store its texels by the entry's index, through an image array of its
+    // format and dimension that they declare with the `PRISM_IMAGE` macro of the prelude: every
+    // face of a cube and every layer of an array as layers of a 2D array image, every slice of a
+    // 3D texture. The texture is in the
+    // `ShaderWrite` state while shaders write it and in `ShaderRead` while they only load it.
+    // Fails without [[Prism.DeviceFeatures.storageTextures]], or when the level is missing.
+    mtd createStorageTextureDescriptor(texture: TextureHandle, level: u32)->Descriptor fail
 
     // Writes a sampler into the bindless sampler table and returns its entry.
     mtd createSamplerDescriptor(sampler: SamplerHandle)->Descriptor fail
@@ -504,8 +630,29 @@ interface IDevice
     // ([[Prism.DeviceFeatures.storageBuffers]]).
     mtd createBufferDescriptor(buffer: BufferHandle, offset, size: u64)->Descriptor fail
 
+    // Writes a top level acceleration structure into the bindless acceleration structure table.
+    //
+    // Shaders trace rays against it with ray queries, by the entry's index. Fails without
+    // [[Prism.DeviceFeatures.rayQuery]], or for a bottom level.
+    mtd createAccelerationStructureDescriptor(structure: AccelerationStructureHandle)->Descriptor fail
+
     // Releases a table entry; its index is reused once no submitted work can read it.
     mtd destroyDescriptor(descriptor: Descriptor)
+
+    // Creates an acceleration structure, with the memory and scratch of its builds; its content is
+    // undefined until [[Prism.CommandList.buildAccelerationStructure]] runs.
+    //
+    // Fails without [[Prism.DeviceFeatures.rayQuery]], for a bottom level without geometry or a
+    // top level without instances, or when a buffer it reads was not created with the usage
+    // `AccelerationInput`. The structure rests in the `AccelerationRead` state.
+    mtd createAccelerationStructure(desc: AccelerationStructureDesc)->AccelerationStructureHandle fail
+
+    // Releases an acceleration structure.
+    mtd destroyAccelerationStructure(structure: AccelerationStructureHandle)
+
+    // Returns the address of a bottom level that [[Prism.AccelerationInstance.structure]] holds,
+    // zero without [[Prism.DeviceFeatures.rayQuery]].
+    mtd accelerationStructureAddress(structure: AccelerationStructureHandle)->u64
 
     // Creates a pool of `count` timestamp queries, written by [[Prism.CommandList.writeTimestamp]].
     mtd createQueryPool(count: u32)->QueryPoolHandle fail
@@ -516,7 +663,8 @@ interface IDevice
     // Reads `results.count` timestamps of `pool` from query `first`, in nanoseconds.
     //
     // Waits for the GPU when the submission that wrote them is not complete: read them once its
-    // ticket is. Only differences between timestamps of one queue are meaningful. Fails when the
+    // ticket is. Only differences between timestamps of one queue are meaningful, and a queue that
+    // writes fewer than 64 bits wraps around, so a later timestamp can read smaller. Fails when the
     // device has no timestamps or the range leaves the pool.
     mtd readTimestamps(pool: QueryPoolHandle, first: u32, results: [..] u64) fail
 

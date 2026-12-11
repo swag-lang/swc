@@ -90,8 +90,9 @@ func overhead(target: Vector3)->OrbitCamera
     return result
 }
 
-// Renders `scene` from `camera` with linear output and no environment light, and returns the image.
-func renderLinear(gpu: IDevice, scene: *const Scene, camera: OrbitCamera, shadows: bool = true)->Pixel.Image fail
+// Renders `scene` from `camera` with linear output and no environment light, and returns the
+// image, `size` pixels square.
+func renderLinear(gpu: IDevice, scene: *const Scene, camera: OrbitCamera, shadows: bool = true, size: u32 = LitSize)->Pixel.Image fail
 {
     var renderer = try Renderer.create(gpu)
     renderer.settings.toneMapper           = .Clamp
@@ -101,7 +102,7 @@ func renderLinear(gpu: IDevice, scene: *const Scene, camera: OrbitCamera, shadow
     var world: RenderWorld
     world.extract(scene)
 
-    let target = try gpu.createTarget({width: LitSize, height: LitSize})
+    let target = try gpu.createTarget({width: size, height: size})
     defer gpu.destroyTarget(target)
     try renderer.render(ref world, camera, target, {0, 0, 0, 1})
     return try gpu.readTarget(target)
@@ -301,4 +302,219 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     let unshadowed = expect renderLinear(gpu, ref scene, camera, shadows: false)
     Swag.require(Math.abs(linearRed(unshadowed, shadedX, shadedY) - linearRed(unshadowed, litX, litY)) < 0.03)
     Swag.require(Math.abs(linearRed(unshadowed, litX, litY) - inLight) < 0.03)
+}
+
+// Returns the radiance the white rough ground at the origin reflects toward `v` from an emitter
+// of luminance `luminance`, facing down at height `height`: the rectangle of half sides `halfX`
+// and `halfZ`, or the disk of radius `halfX` for `disk`, by brute-force integration.
+func groundUnderEmitter(v: Vector3, luminance, halfX, halfZ, height: f32, disk: bool)->f32
+{
+    const Steps = 400
+    let half = Math.max(halfX, halfZ)
+    let cell = 2 * half / Steps
+    var result: f32
+    for j in Steps
+    {
+        let z = -half + (cast(f32, j) + 0.5) * cell
+        for i in Steps
+        {
+            let x = -half + (cast(f32, i) + 0.5) * cell
+            let inside = disk ? x * x + z * z <= halfX * halfX : Math.abs(x) <= halfX and Math.abs(z) <= halfZ
+            if not inside
+            {
+                continue
+            }
+
+            let toEmitter = Vector3{x, height, z}
+            let distance2 = toEmitter.dot(toEmitter)
+            let l         = toEmitter.normalized()
+            result += whiteRough({0, 1, 0}, v, l, luminance * l.y * cell * cell / distance2)
+        }
+    }
+
+    return result
+}
+
+// Returns the share `light` placed by `place` adds to the center pixel of the lit ground.
+func centerShare(gpu: IDevice, light: Light, place: Matrix4x4, camera: OrbitCamera)->f32 fail
+{
+    var dark = light
+    dark.intensity = 0
+    let lit: [1] Light       = [light]
+    let unlit: [1] Light     = [dark]
+    let at: [1] Matrix4x4    = [place]
+    let shown  = litGround(lit, at)
+    let hidden = litGround(unlit, at)
+    let bright = try renderLinear(gpu, ref shown, camera, shadows: false)
+    let black  = try renderLinear(gpu, ref hidden, camera, shadows: false)
+    return linearRed(bright, 16, 16) - linearRed(black, 16, 16)
+}
+
+// A rectangle and a disk facing the ground light it as the brute-force integral of the BRDF over
+// their surface: the diffuse lobe through the exact form factor, the specular lobe through the
+// table of linearly transformed cosines. A one-sided light facing up leaves the ground dark, and
+// a two-sided one lights it as one facing down.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let camera = overhead({})
+    let v      = camera.position().normalized()
+    let down   = Matrix4x4.createLookAt({0, 1, 0}, {0, 0, 0}, {0, 0, 1}).inverted()
+    let up     = Matrix4x4.createLookAt({0, 1, 0}, {0, 2, 0}, {0, 0, 1}).inverted()
+
+    let rect     = Light{kind: .Rect, intensity: 0.4, width: 1.5, height: 1}
+    let rectGpu  = expect centerShare(gpu, rect, down, camera)
+    let rectCpu  = groundUnderEmitter(v, 0.4, 0.75, 0.5, 1, false)
+    Swag.require(Math.abs(rectGpu - rectCpu) < 0.012 + rectCpu * 0.04, "a rect light differs from the integral of the BRDF over it")
+
+    let disk    = Light{kind: .Disk, intensity: 0.5, radius: 0.6}
+    let diskGpu = expect centerShare(gpu, disk, down, camera)
+    let diskCpu = groundUnderEmitter(v, 0.5, 0.6, 0.6, 1, true)
+    Swag.require(Math.abs(diskGpu - diskCpu) < 0.012 + diskCpu * 0.04, "a disk light differs from the integral of the BRDF over it")
+
+    Swag.require(expect centerShare(gpu, rect, up, camera) < 0.004, "a one-sided rect light lights behind itself")
+    var both = rect
+    both.twoSided = true
+    Swag.require(Math.abs(expect centerShare(gpu, both, up, camera) - rectGpu) < 0.008, "a two-sided rect light is darker behind")
+}
+
+// A sphere light fully above the horizon gives a diffuse surface the irradiance of a point light
+// of the same intensity at its center, and a thin tube that of the line it spans.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let camera = overhead({})
+    let v      = camera.position().normalized()
+
+    let place   = Matrix4x4.createTranslation({0, 1.5, 0})
+    let point   = expect centerShare(gpu, Light{kind: .Point, intensity: 1.5}, place, camera)
+    let sphere  = expect centerShare(gpu, Light{kind: .Point, intensity: 1.5, radius: 0.5}, place, camera)
+    let formula = whiteRough({0, 1, 0}, v, {0, 1, 0}, 1.5 / (1.5 * 1.5))
+    Swag.require(Math.abs(point - formula) < 0.012 + formula * 0.04)
+    Swag.require(Math.abs(sphere - point) < 0.012 + point * 0.04, "a sphere light differs from the point light at its center")
+
+    // A thin tube of intensity I along X emits 4 pi I lumens from its side, a Lambertian
+    // cylinder: each length dx sends 4 I dx / (pi length) toward its broadside direction, times
+    // the cosine from it.
+    let tube   = Light{kind: .Tube, intensity: 1.2, radius: 0.01, length: 2}
+    let tubeGpu = expect centerShare(gpu, tube, Matrix4x4.createTranslation({0, 1, 0}), camera)
+    var tubeCpu: f32
+    const Steps = 2000
+    for i in Steps
+    {
+        let x         = -1 + (cast(f32, i) + 0.5) * 2 / Steps
+        let toTube    = Vector3{x, 1, 0}
+        let distance2 = toTube.dot(toTube)
+        let l         = toTube.normalized()
+        let broadside = Math.sqrt(1 - l.x * l.x)
+        tubeCpu += whiteRough({0, 1, 0}, v, l, 4 * 1.2 / (Math.ConstF32.Pi * 2) * (2.0 / Steps) * broadside / distance2)
+    }
+
+    Swag.require(Math.abs(tubeGpu - tubeCpu) < 0.012 + tubeCpu * 0.08, "a tube light differs from the line it spans")
+}
+
+// Returns the pixel where `point` shows through `viewProjection` in an image `size` pixels square.
+func pixelOf(viewProjection: Matrix4x4, point: Vector3, size: u32)->(s32, s32)
+{
+    let ndc = viewProjection.transformPoint(point)
+    return (cast(s32, (ndc.x + 1) * 0.5 * size), cast(s32, (1 - ndc.y) * 0.5 * size))
+}
+
+// Returns the width in meters over which the ground along X, at Z = 0, goes from 10% to 90% of
+// the shadow, from `inside` the umbra to `outside` it.
+func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outside: f32)->f32
+{
+    let size        = image.width
+    let (inX, inY)  = pixelOf(viewProjection, {inside, 0, 0}, size)
+    let (outX, _)   = pixelOf(viewProjection, {outside, 0, 0}, size)
+    let dark        = linearRed(image, inX, inY)
+    let light       = linearRed(image, outX, inY)
+    var first, last = -1
+    let step        = inX < outX ? 1 : -1
+    var x           = inX
+    while x != outX
+    {
+        let level = (linearRed(image, x, inY) - dark) / Math.max(light - dark, 1e-4)
+        if level > 0.1 and first < 0
+        {
+            first = x
+        }
+
+        if level < 0.9
+        {
+            last = x
+        }
+
+        x += step
+    }
+
+    return cast(f32, Math.abs(last - first) + 1) * Math.abs(outside - inside) / cast(f32, Math.abs(outX - inX))
+}
+
+// The sun's disk softens the shadow of a square one meter above the ground: across the edge at
+// x = 1.5, the shadow of a sun of 8 degrees fades over the width its disk projects, and a point
+// sun keeps a sharp edge. The umbra stays as dark and the open ground as lit.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    const Size = 129_u32
+
+    let place: [1] Matrix4x4 = [Matrix4x4.createLookAt({0, 0, 0}, {1, -1, 0}, {0, 1, 0}).inverted()]
+    let camera = overhead({1, 0, 0})
+    let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+
+    var sun: [1] Light = [Light{kind: .Directional, intensity: 1}]
+    let hard  = litGround(sun, place, occluder: true)
+    let flat  = expect renderLinear(gpu, ref hard, camera, size: Size)
+    let sharp = penumbraWidth(flat, viewProjection, 1, 2.2)
+    sun[0].angularDiameter = Angle.fromDegrees(8)
+    let soft   = litGround(sun, place, occluder: true)
+    let shaded = expect renderLinear(gpu, ref soft, camera, size: Size)
+    let wide   = penumbraWidth(shaded, viewProjection, 1, 2.2)
+
+    // The caster's edge is sqrt(2) meters from the ground along the light, which meets the
+    // ground at 45 degrees: the full penumbra is 2 tan(4 degrees) times that, over sin(45), and
+    // 10% to 90% of a disk's coverage spans about 70% of it. A pixel is 3 cm.
+    let expected = 4 * Math.tan(Math.toRadians(cast(f32, 4))) * 0.7
+    Swag.require(sharp < 0.07, "a point sun casts a soft shadow")
+    Swag.require(Math.abs(wide - expected) < 0.07, "the penumbra of the sun's disk has the wrong width")
+
+    let (inX, inY)   = pixelOf(viewProjection, {1, 0, 0}, Size)
+    let (outX, outY) = pixelOf(viewProjection, {-1, 0, 0}, Size)
+    Swag.require(Math.abs(linearRed(shaded, inX, inY) - linearRed(flat, inX, inY)) < 0.02)
+    Swag.require(Math.abs(linearRed(shaded, outX, outY) - linearRed(flat, outX, outY)) < 0.03)
+}
+
+// A sphere light softens the shadow of the square through the six views of its cube: three
+// meters above the ground and two above the square, a sphere of 30 cm radius casts a penumbra of
+// 0.6 (3 - 1) / 2 meters across the edge at x = 0.75, and a point light a sharp edge.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    const Size = 129_u32
+
+    let place: [1] Matrix4x4 = [Matrix4x4.createTranslation({0, 3, 0})]
+    let camera = overhead({0.75, 0, 0})
+    let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+
+    var lamp: [1] Light = [Light{kind: .Point, intensity: 4}]
+    let hard  = litGround(lamp, place, occluder: true)
+    let sharp = penumbraWidth(expect renderLinear(gpu, ref hard, camera, size: Size), viewProjection, 0.5, 1.2)
+    lamp[0].radius = 0.3
+    let soft = litGround(lamp, place, occluder: true)
+    let wide = penumbraWidth(expect renderLinear(gpu, ref soft, camera, size: Size), viewProjection, 0.5, 1.2)
+    Swag.require(sharp < 0.08, "a point light casts a soft shadow")
+    Swag.require(Math.abs(wide - 0.3 * 0.7) < 0.08, "the penumbra of a sphere light has the wrong width")
 }

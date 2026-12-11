@@ -16,16 +16,16 @@ struct VulkanStaging
 // One queue of the device and its timeline.
 struct VulkanQueue
 {
-    family:         u32
-    queue:          VkQueue
-    timeline:       VkSemaphore
-    pool:           VkCommandPool
-    submitted:      u64                              // Last timeline value signaled by a submission.
-    completed:      u64                              // Last timeline value known to be reached.
-    graphics:       bool
-    timestampValid: bool
-    idle:           Array!{VkCommandBuffer}          // Command buffers ready for recording.
-    busy:           Array!{VulkanBusyCommands}       // Command buffers of submissions not known complete.
+    family:        u32
+    queue:         VkQueue
+    timeline:      VkSemaphore
+    pool:          VkCommandPool
+    submitted:     u64     // Last timeline value signaled by a submission.
+    completed:     u64     // Last timeline value known to be reached.
+    graphics:      bool
+    timestampMask: u64     // Bits of the timestamps the queue writes; zero when it writes none.
+    idle:          Array!{VkCommandBuffer}        // Command buffers ready for recording.
+    busy:          Array!{VulkanBusyCommands}     // Command buffers of submissions not known complete.
 }
 
 // A command buffer and the timeline value of the submission that runs it.
@@ -56,6 +56,9 @@ struct VulkanBuffer
 }
 
 // An image, its memory, the view over every subresource, and the state of each subresource.
+//
+// `faces` counts the array layers: the six faces of a cube, the layers of an array, one for a 2D
+// or a 3D image. A storage image rests in `GENERAL` for both `ShaderRead` and `ShaderWrite`.
 struct VulkanImage
 {
     image:      VkImage
@@ -65,31 +68,59 @@ struct VulkanImage
     aspect:     VkImageAspectFlags
     width:      u32
     height:     u32
+    depth:      u32     // Slices of a 3D image, else one.
     levels:     u32
     faces:      u32
     samples:    u32
+    storage:    bool
     states:     Array!{ResourceState}     // By level, then face.
 }
 
-// A texture: its image, and the views texture passes draw into, by level then face.
+// A texture: its image, the views texture passes draw into, by level then face, and the storage
+// views of its levels.
 struct VulkanTexture
 {
-    image:      VulkanImage
-    format:     TextureFormat
-    renderable: bool
-    passViews:  Array!{VkImageView}
-    live:       bool
+    image:        VulkanImage
+    format:       TextureFormat
+    dimension:    TextureDimension
+    renderable:   bool
+    passViews:    Array!{VkImageView}
+    storageViews: Array!{VkImageView}
+    live:         bool
 }
 
-// A target: the color image passes resolve to, the multisampled image they draw into when it has
-// several samples, and the depth image.
+// A target: the color images passes resolve to, the multisampled images they draw into when it
+// has several samples, and the depth image.
 struct VulkanTarget
 {
-    desc:  TargetDesc
-    color: VulkanImage
-    msaa:  VulkanImage
-    depth: VulkanImage
-    live:  bool
+    desc:   TargetDesc
+    colors: [MaxColorImages] VulkanImage
+    msaa:   [MaxColorImages] VulkanImage
+    depth:  VulkanImage
+    live:   bool
+}
+
+// An acceleration structure: the buffer that holds it, the scratch memory of its builds, and what
+// its builds read.
+struct VulkanStructure
+{
+    structure:         VkAccelerationStructureKHR
+    buffer:            VkBuffer
+    allocation:        VulkanAllocation
+    scratch:           VkBuffer
+    scratchAllocation: VulkanAllocation
+    scratchAddress:    u64
+    address:           u64
+    level:             AccelerationLevel
+    geometries:        Array!{AccelerationGeometry}
+    instanceBuffer:    BufferHandle
+    instanceOffset:    u64
+    maxInstances:      u32
+    flags:             VkBuildAccelerationStructureFlagsKHR
+    allowUpdate:       bool
+    built:             bool
+    state:             ResourceState
+    live:              bool
 }
 
 // A binding of the legacy descriptor set of a pipeline: a uniform block or a sampler.
@@ -103,10 +134,48 @@ struct VulkanLegacyBinding
 // A graphics pipeline compiled for the formats of one kind of pass.
 struct VulkanVariant
 {
-    color:    VkFormat
+    colors:   VulkanPassFormats
     samples:  u32
     depth:    bool
     pipeline: VkPipeline
+}
+
+// The color formats of a pass: none for a depth pass.
+struct VulkanPassFormats
+{
+    formats: [MaxColorImages] VkFormat
+    count:   u32
+}
+
+impl VulkanPassFormats
+{
+    // Returns the formats of one color image, or of none for `VK_FORMAT_UNDEFINED`.
+    func one(format: VkFormat)->VulkanPassFormats
+    {
+        var result: VulkanPassFormats
+        if format != .VK_FORMAT_UNDEFINED
+        {
+            result.formats[0] = format
+            result.count      = 1
+        }
+
+        return result
+    }
+
+    mtd const opEquals(other: VulkanPassFormats)->bool
+    {
+        if .count != other.count
+        {
+            return false
+        }
+
+        for index in .count where .formats[index] != other.formats[index]
+        {
+            return false
+        }
+
+        return true
+    }
 }
 
 // A pipeline: its shader modules, its layout, and the variants compiled from them.
@@ -119,7 +188,7 @@ struct VulkanPipeline
     layout:          VkPipelineLayout
     legacyLayout:    VkDescriptorSetLayout     // Set one, of uniform blocks and samplers; none when unused.
     legacy:          Array!{VulkanLegacyBinding}
-    pipeline:        VkPipeline                // The compute pipeline.
+    pipeline:        VkPipeline     // The compute pipeline.
     variants:        Array!{VulkanVariant}
     attributes:      Array!{VertexAttribute}
     cullMode:        CullMode
@@ -149,7 +218,7 @@ struct VulkanChunk
     allocation: VulkanAllocation
     size:       u64
     used:       u64
-    active:     bool                  // Whether the next submission uses it.
+    active:     bool     // Whether the next submission uses it.
     retirement: VulkanRetirement
 }
 
@@ -165,19 +234,21 @@ struct VulkanDescriptorPool
 // Objects destroyed by the program, released once the GPU stops using them.
 struct VulkanGarbage
 {
-    retirement:   VulkanRetirement
-    buffer:       VkBuffer
-    images:       [3] VkImage
-    views:        Array!{VkImageView}
-    allocations:  [3] VulkanAllocation
-    sampler:      VkSampler
-    pipelines:    Array!{VkPipeline}
-    modules:      [2] VkShaderModule
-    layout:       VkPipelineLayout
-    setLayout:    VkDescriptorSetLayout
-    queryPool:    VkQueryPool
-    tableKind:    u32                  // One more than the table of a released descriptor index.
-    tableIndex:   u32
+    retirement:  VulkanRetirement
+    buffer:      VkBuffer
+    buffers:     Array!{VkBuffer}
+    images:      Array!{VkImage}
+    views:       Array!{VkImageView}
+    allocations: Array!{VulkanAllocation}
+    structure:   VkAccelerationStructureKHR
+    sampler:     VkSampler
+    pipelines:   Array!{VkPipeline}
+    modules:     [2] VkShaderModule
+    layout:      VkPipelineLayout
+    setLayout:   VkDescriptorSetLayout
+    queryPool:   VkQueryPool
+    tableKind:   u32     // One more than the table of a released descriptor index.
+    tableIndex:  u32
 }
 
 // Returns the Vulkan format of a texture format.
@@ -191,7 +262,38 @@ func vulkanFormat(format: TextureFormat)->VkFormat
     case .Rgba32Float:  return .VK_FORMAT_R32G32B32A32_SFLOAT
     case .Rg16Float:    return .VK_FORMAT_R16G16_SFLOAT
     case .Depth32Float: return .VK_FORMAT_D32_SFLOAT
+    case .R8:           return .VK_FORMAT_R8_UNORM
+    case .R16Float:     return .VK_FORMAT_R16_SFLOAT
+    case .R32Float:     return .VK_FORMAT_R32_SFLOAT
+    case .Rg32Float:    return .VK_FORMAT_R32G32_SFLOAT
+    case .R32Uint:      return .VK_FORMAT_R32_UINT
+    case .Rg11B10Float: return .VK_FORMAT_B10G11R11_UFLOAT_PACK32
+    case .Rgb10A2:      return .VK_FORMAT_A2B10G10R10_UNORM_PACK32
     }
+}
+
+// Converts an unsigned float of `mantissaBits` bits of mantissa and five bits of exponent, as
+// packed in `B10G11R11_UFLOAT`, to a float.
+func smallFloatToFloat(bits: u32, mantissaBits: u32)->f32
+{
+    let exponent = (bits >> mantissaBits) & 0x1F
+    let mantissa = bits & ((1_u32 << mantissaBits) - 1)
+    var result: u32
+    if exponent == 0x1F
+    {
+        result = 0x7F800000 | (mantissa << (23 - mantissaBits))
+    }
+    else if exponent
+    {
+        result = ((exponent + 112) << 23) | (mantissa << (23 - mantissaBits))
+    }
+    else if mantissa
+    {
+        // A subnormal value: mantissa times two to the power of -14 - mantissaBits.
+        return cast(f32, mantissa) / cast(f32, 1_u32 << (14 + mantissaBits))
+    }
+
+    return deref cast(*f32, ref result)
 }
 
 // Converts an IEEE 754 half float to a float.
@@ -216,7 +318,7 @@ func halfToFloat(bits: u16)->f32
         while not (mantissa & 0x400)
         {
             mantissa <<= 1
-            shift += 1
+            shift    += 1
         }
 
         result = sign | ((113 - shift) << 23) | ((mantissa & 0x3FF) << 13)
@@ -260,9 +362,39 @@ func readTexel(format: TextureFormat, bytes: [*] const u8, texel: u64)->[4] f32
         result[0] = halfToFloat(halves[texel * 2])
         result[1] = halfToFloat(halves[texel * 2 + 1])
 
-    case .Depth32Float:
+    case .Depth32Float, .R32Float:
+
         // Depth goes to red, as for the other formats without green, blue and alpha.
         result[0] = cast([*] const f32, bytes)[texel]
+
+    case .R8:
+        result[0] = cast(f32, bytes[texel]) / 255
+
+    case .R16Float:
+        result[0] = halfToFloat(cast([*] const u16, bytes)[texel])
+
+    case .Rg32Float:
+        let floats = cast([*] const f32, bytes)
+        result[0] = floats[texel * 2]
+        result[1] = floats[texel * 2 + 1]
+
+    case .R32Uint:
+
+        // Integers read as their value, not normalized.
+        result[0] = cast(f32, cast([*] const u32, bytes)[texel])
+
+    case .Rg11B10Float:
+        let packed = cast([*] const u32, bytes)[texel]
+        result[0] = smallFloatToFloat(packed & 0x7FF, 6)
+        result[1] = smallFloatToFloat((packed >> 11) & 0x7FF, 6)
+        result[2] = smallFloatToFloat(packed >> 22, 5)
+
+    case .Rgb10A2:
+        let packed = cast([*] const u32, bytes)[texel]
+        result[0] = cast(f32, packed & 0x3FF) / 1023
+        result[1] = cast(f32, (packed >> 10) & 0x3FF) / 1023
+        result[2] = cast(f32, (packed >> 20) & 0x3FF) / 1023
+        result[3] = cast(f32, packed >> 30) / 3
     }
 
     return result
@@ -341,7 +473,9 @@ impl VulkanDevice
 
     mtd queryPool(handle: QueryPoolHandle)->*VulkanQueryPool fail
     {
-        if not handle.id or handle.id > .queryPools.count or .queryPools[handle.id - 1].pool == cast(VkQueryPool, 0)
+        if not handle.id or
+           handle.id > .queryPools.count or
+           .queryPools[handle.id - 1].pool == cast(VkQueryPool, 0)
         {
             fail Errors.BadParameterError{"the query pool handle names no query pool of this device"}
         }
@@ -349,16 +483,27 @@ impl VulkanDevice
         return ref .queryPools[handle.id - 1]
     }
 
-    // Returns the texture of `view` and the size of its level, checking the level and the face.
+    // Returns the texture of `view` and the size of its level, checking the level, the face and
+    // the layer.
     mtd textureView(view: TextureView)->(*VulkanTexture, u32, u32) fail
     {
         let texture = try .texture(view.texture)
-        if view.level >= texture.image.levels or view.face >= texture.image.faces
+        let image   = ref texture.image
+        var valid   = view.level < image.levels
+        switch texture.dimension
         {
-            fail Errors.BadParameterError{"the texture view names a level or a face the texture does not have"}
+        case .Cube:      valid = valid and view.face < 6 and view.layer == 0
+        case .Array2D:   valid = valid and view.face == 0 and view.layer < image.faces
+        case .Texture3D: valid = valid and view.face == 0 and view.layer < Math.max(image.depth >> view.level, 1)
+        default:         valid = valid and view.face == 0 and view.layer == 0
         }
 
-        return (texture, Math.max(texture.image.width >> view.level, 1), Math.max(texture.image.height >> view.level, 1))
+        if not valid
+        {
+            fail Errors.BadParameterError{"the texture view names a level, a face or a layer the texture does not have"}
+        }
+
+        return (texture, Math.max(image.width >> view.level, 1), Math.max(image.height >> view.level, 1))
     }
 
     // Creates an image with its memory and its full view; every subresource starts `Undefined`.
@@ -376,6 +521,8 @@ impl VulkanDevice
         result.aspect  = aspect
         result.width   = info.extent.width
         result.height  = info.extent.height
+        result.depth   = info.extent.depth
+        result.storage = (info.usage & .VK_IMAGE_USAGE_STORAGE_BIT) != 0
         result.levels  = info.mipLevels
         result.faces   = info.arrayLayers
         result.samples = cast(u32, info.samples)
@@ -516,6 +663,16 @@ impl VulkanDevice
             .vkd.vkDestroyShaderModule(.device, module, null)
         }
 
+        if garbage.structure != cast(VkAccelerationStructureKHR, 0)
+        {
+            .vkd.vkDestroyAccelerationStructureKHR!(.device, garbage.structure, null)
+        }
+
+        for buffer in garbage.buffers
+        {
+            .vkd.vkDestroyBuffer(.device, buffer, null)
+        }
+
         .vkd.vkDestroyBuffer(.device, garbage.buffer, null)
         .vkd.vkDestroySampler(.device, garbage.sampler, null)
         .vkd.vkDestroyPipelineLayout(.device, garbage.layout, null)
@@ -558,7 +715,9 @@ impl VulkanDevice
     mtd createChunk(size: u64)->VulkanChunk fail
     {
         var result: VulkanChunk
-        let usage = VkBufferUsageFlagBits.VK_BUFFER_USAGE_TRANSFER_SRC_BIT | .VK_BUFFER_USAGE_TRANSFER_DST_BIT | .VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT
+        let usage = VkBufferUsageFlagBits.VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+                    .VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                    .VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT
         var info = VkBufferCreateInfo{size: size, usage: usage, sharingMode: .VK_SHARING_MODE_EXCLUSIVE}
         try check(.vkd.vkCreateBuffer(.device, ref info, null, ref result.buffer), "vkCreateBuffer")
         var requirements: VkMemoryRequirements
@@ -715,13 +874,14 @@ impl VulkanDevice
         let staging = try .transient(data.count, 16)
         Memory.copy(staging.mapped, data.buffer, data.count)
         let commands = try .uploadCommands()
-        var region = VkBufferCopy{srcOffset: staging.offset, dstOffset: offset, size: data.count}
+        var region   = VkBufferCopy{srcOffset: staging.offset, dstOffset: offset, size: data.count}
         .vkd.vkCmdCopyBuffer(commands, staging.buffer, buffer, 1, ref region)
     }
 
     // Copies `pixels` into one level and face of `image` through staging memory, in the upload
-    // commands; the subresource must be in `CopyDest`.
-    mtd stageImage(image: *VulkanImage, level, face: u32, pixels: [..] const u8) fail
+    // commands, from slice `z` of a 3D image over `slices` slices; the subresource must be in
+    // `CopyDest`.
+    mtd stageImage(image: *VulkanImage, level, face: u32, pixels: [..] const u8, z: u32 = 0, slices: u32 = 1) fail
     {
         let staging = try .transient(pixels.count, 16)
         Memory.copy(staging.mapped, pixels.buffer, pixels.count)
@@ -730,7 +890,8 @@ impl VulkanDevice
         {
             .bufferOffset     = staging.offset
             .imageSubresource = {aspectMask: image.aspect, mipLevel: level, baseArrayLayer: face, layerCount: 1}
-            .imageExtent      = {Math.max(image.width >> level, 1), Math.max(image.height >> level, 1), 1}
+            .imageOffset      = {0, 0, cast(s32, z)}
+            .imageExtent      = {Math.max(image.width >> level, 1), Math.max(image.height >> level, 1), slices}
         }
 
         .vkd.vkCmdCopyBufferToImage(commands, staging.buffer, image.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, ref region)
@@ -746,3 +907,10 @@ impl VulkanDevice
         .emitBarriers(commands, barriers.toSlice(), [])
     }
 }
+
+// Returns the array layer of an image that `view` names: its face for a cube, its layer for an
+// array, zero otherwise.
+func arrayLayer(dimension: TextureDimension, view: TextureView)->u32 => dimension == .Array2D ? view.layer : view.face
+
+// Returns the slice of a 3D image that `view` names, zero for any other dimension.
+func sliceOf(dimension: TextureDimension, view: TextureView)->u32 => dimension == .Texture3D ? view.layer : 0

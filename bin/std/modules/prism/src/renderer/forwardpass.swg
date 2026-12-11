@@ -220,7 +220,8 @@ impl ForwardPass
     const EnvironmentBinding = 3_u32
 
     // Texture units: material slot `n` reads unit `n`, then the environment, then the copy of
-    // the opaque scene that transmission refracts, then the shadow atlas of the lights.
+    // the opaque scene that transmission refracts, then the textures of the light grid: the
+    // shadow atlas, the table of linearly transformed cosines and the atlas depths.
     const EnvironmentUnit  = TextureSlotCount
     const TransmissionUnit = TextureSlotCount + 4
     const ShadowAtlasUnit  = TextureSlotCount + 5
@@ -229,16 +230,17 @@ impl ForwardPass
     const UniformBlocks: [4] string = ["Frame", "Material", "Draw", Environment.UniformBlockName]
 
     // Names of the samplers, by texture unit.
-    const Samplers: [25] string = ["baseColorMap", "metallicRoughnessMap", "normalMap", "occlusionMap", "emissiveMap",
+    const Samplers: [27] string = ["baseColorMap", "metallicRoughnessMap", "normalMap", "occlusionMap", "emissiveMap",
                                    "clearcoatMap", "clearcoatRoughnessMap", "clearcoatNormalMap",
                                    "sheenColorMap", "sheenRoughnessMap", "transmissionMap", "thicknessMap",
                                    "specularMap", "specularColorMap", "iridescenceMap", "iridescenceThicknessMap",
                                    "anisotropyMap", "diffuseTransmissionMap", "diffuseTransmissionColorMap",
                                    "environmentSpecularMap", "environmentIrradianceMap", "environmentBrdfTable", "environmentSheenMap",
-                                   "transmissionSource", LightGrid.SamplerName]
+                                   "transmissionSource",
+                                   LightGrid.SamplerNames[0], LightGrid.SamplerNames[1], LightGrid.SamplerNames[2]]
 
     // Binds what every shading draw of a pass reads: frame constants, the environment and the
-    // punctual lights.
+    // lights.
     func bindFrame(renderer: *const Renderer, frame: FrameUniforms, commands: *CommandList)
     {
         commands.setUniforms(FrameBinding, frame)

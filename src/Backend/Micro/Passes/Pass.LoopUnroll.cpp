@@ -2082,7 +2082,8 @@ namespace
             return it != floats.end() && it->second.kind == FloatKind::Lane;
         };
         // A register the loop carries from one iteration to the next: `acc op= lane` (add, and,
-        // or, xor), possibly through a temporary copied from and back into the register. Lanes
+        // or, xor), possibly through a temporary copied from and back into the register. An
+        // opted-in floating-point sum can also change the order of its additions. Lanes
         // accumulate in separate vector registers and are folded into `acc` before the scalar
         // remainder.
         enum class ReductionSelect : uint8_t
@@ -2097,7 +2098,7 @@ namespace
         struct Reduction
         {
             MicroReg        reg      = MicroReg::invalid();
-            MicroOp         scalarOp = MicroOp::Add; // Add, And, Or, Xor
+            MicroOp         scalarOp = MicroOp::Add; // Add, And, Or, Xor, FloatAdd
             MicroOp         vecOp    = MicroOp::VecAdd32;
             bool            wide     = false;
             uint32_t        mentions = 0; // body instructions that name the register
@@ -2107,8 +2108,13 @@ namespace
             bool usesBias() const { return select == ReductionSelect::Unsigned64Min || select == ReductionSelect::Unsigned64Max; }
             bool wantsMax() const { return select == ReductionSelect::Signed64Max || select == ReductionSelect::Unsigned64Max; }
         };
-        std::vector<Reduction>       reductions;
-        std::map<uint32_t, MicroReg> accAlias;       // temporary -> the register it was copied from
+        struct AccumulatorAlias
+        {
+            MicroReg    source;
+            MicroOpBits width;
+        };
+        std::vector<Reduction>               reductions;
+        std::map<uint32_t, AccumulatorAlias> accAlias;       // temporary -> the register it was copied from
         std::map<uint32_t, uint32_t> copyMentions;   // copies into and out of temporaries, per register
         std::set<uint32_t>           pendingCarried; // registers whose temporary has not been written back
         // A temporary that was copied onward: it still holds the register's value, for reading by a
@@ -2119,15 +2125,17 @@ namespace
         };
         // The register a temporary stands for, or the register itself when it may start a reduction.
         const auto accumulatorTarget = [&](MicroReg reg, MicroReg& target, uint32_t& mentions) {
+            if (!reg.isVirtualInt())
+                return false;
             if (const auto it = accAlias.find(reg.packed); it != accAlias.end())
             {
-                target   = it->second;
+                target   = it->second.source;
                 mentions = 0;
                 return true;
             }
             target   = reg;
             mentions = 1;
-            return reg.isVirtualInt() && reg != counter && !ints.contains(reg.packed) && !floats.contains(reg.packed) && definedInBody(reg);
+            return reg != counter && !ints.contains(reg.packed) && !floats.contains(reg.packed) && definedInBody(reg);
         };
         // Finds or creates the reduction of `reg`; false when it was seen with another operation.
         const auto reductionOf = [&](MicroReg reg, MicroOp scalarOp, MicroOp vecOp, bool wide, uint32_t mentions, uint32_t& out, ReductionSelect select = ReductionSelect::None) {
@@ -2162,6 +2170,26 @@ namespace
             statement.lhs  = operandOf(value, position);
             statements.push_back(statement);
             return true;
+        };
+        const auto isFloatReduction = [&](MicroReg target, MicroReg term, MicroOp operation) {
+            return cfg.math.unsafe && operation == MicroOp::FloatAdd && target.isVirtualFloat() &&
+                   !floats.contains(target.packed) && definedInBody(target) && isLane(term);
+        };
+        const auto accumulateFloat = [&](MicroReg target, MicroReg term, MicroOpBits width, uint32_t position) {
+            uint32_t mentions = 1;
+            if (const auto alias = accAlias.find(target.packed); alias != accAlias.end())
+            {
+                if (alias->second.width != width)
+                    return false;
+                target   = alias->second.source;
+                mentions = 0;
+            }
+            FloatInfo  value;
+            uint32_t   reduction = 0;
+            const bool wide      = width == MicroOpBits::B64;
+            return (wide || width == MicroOpBits::B32) && setBits(width) && floatInfo(term, value) &&
+                   reductionOf(target, MicroOp::FloatAdd, wide ? MicroOp::VecAddF64 : MicroOp::VecAddF32, wide, mentions, reduction) &&
+                   accumulate(reduction, value, position);
         };
         // The address of one access, from either addressing form.
         const auto addAccess = [&](const IntInfo& base, MicroReg index, uint64_t scale, int64_t disp, bool store, uint32_t position, uint32_t& out) {
@@ -2525,16 +2553,9 @@ namespace
                 {
                     if (relocsBySlot.contains(inst.ref.get()))
                         return false;
-                    if (ops[0].reg.isVirtualFloat())
-                    {
-                        FloatInfo source;
-                        if (!ops[1].reg.isVirtualFloat() || !setBits(ops[2].opBits) || !floatInfo(ops[1].reg, source) || floats.contains(ops[0].reg.packed))
-                            return false;
-                        clearedFloats.erase(ops[0].reg.packed);
-                        floats[ops[0].reg.packed] = source;
-                        break;
-                    }
-                    if (ops[0].reg.isVirtualInt() && ops[1].reg.isVirtualInt() && !isLane(ops[1].reg) && (ops[2].opBits == MicroOpBits::B32 || ops[2].opBits == MicroOpBits::B64))
+                    const bool floatCopy = cfg.math.unsafe && ops[0].reg.isVirtualFloat() && ops[1].reg.isVirtualFloat();
+                    const bool integerCopy = ops[0].reg.isVirtualInt() && ops[1].reg.isVirtualInt();
+                    if ((floatCopy || integerCopy) && !isLane(ops[1].reg) && (ops[2].opBits == MicroOpBits::B32 || ops[2].opBits == MicroOpBits::B64))
                     {
                         // A temporary that takes a carried register, and the register that takes the temporary back.
                         MicroReg   target;
@@ -2543,7 +2564,9 @@ namespace
                         const bool carried = back == accAlias.end() && !ints.contains(ops[1].reg.packed) && !floats.contains(ops[1].reg.packed) && ops[1].reg != counter &&
                                              definedInBody(ops[1].reg) && !ints.contains(ops[0].reg.packed) && !floats.contains(ops[0].reg.packed) && !accAlias.contains(ops[0].reg.packed) &&
                                              ops[0].reg != counter;
-                        if (back != accAlias.end() && back->second == ops[0].reg)
+                        if (floatCopy && back != accAlias.end() && back->second.width != ops[2].opBits)
+                            return false;
+                        if (back != accAlias.end() && back->second.source == ops[0].reg)
                         {
                             ++copyMentions[ops[0].reg.packed];
                             pendingCarried.erase(ops[0].reg.packed);
@@ -2554,19 +2577,28 @@ namespace
                         if (back != accAlias.end() && ops[0].reg != counter && !ints.contains(ops[0].reg.packed) && !floats.contains(ops[0].reg.packed) && !accAlias.contains(ops[0].reg.packed))
                         {
                             // A copy of a temporary stands for the same register.
-                            const MicroReg target2      = back->second;
-                            accAlias[ops[0].reg.packed] = target2;
+                            const AccumulatorAlias alias = back->second;
+                            accAlias[ops[0].reg.packed]  = alias;
                             accAlias.erase(ops[1].reg.packed);
-                            snapshots[ops[1].reg.packed] = target2;
+                            snapshots[ops[1].reg.packed] = alias.source;
                             break;
                         }
-                        if (carried && !pendingCarried.contains(ops[1].reg.packed) && accumulatorTarget(ops[1].reg, target, ignored))
+                        if (carried && !pendingCarried.contains(ops[1].reg.packed) && (floatCopy || accumulatorTarget(ops[1].reg, target, ignored)))
                         {
-                            accAlias[ops[0].reg.packed] = ops[1].reg;
+                            accAlias[ops[0].reg.packed] = {.source = ops[1].reg, .width = ops[2].opBits};
                             pendingCarried.insert(ops[1].reg.packed);
                             ++copyMentions[ops[1].reg.packed];
                             break;
                         }
+                    }
+                    if (ops[0].reg.isVirtualFloat())
+                    {
+                        FloatInfo source;
+                        if (!ops[1].reg.isVirtualFloat() || !setBits(ops[2].opBits) || !floatInfo(ops[1].reg, source) || floats.contains(ops[0].reg.packed))
+                            return false;
+                        clearedFloats.erase(ops[0].reg.packed);
+                        floats[ops[0].reg.packed] = source;
+                        break;
                     }
                     if (ops[0].reg.isVirtualInt() && isLane(ops[1].reg))
                     {
@@ -2628,7 +2660,7 @@ namespace
                 {
                     MicroReg accumulator;
                     uint32_t accumulatorMentions = 0;
-                    if (isLane(ops[1].reg) && !isLane(ops[0].reg) && accumulatorTarget(ops[0].reg, accumulator, accumulatorMentions))
+                    if (ops[0].reg.isVirtualInt() && isLane(ops[1].reg) && !isLane(ops[0].reg) && accumulatorTarget(ops[0].reg, accumulator, accumulatorMentions))
                     {
                         const bool    wide     = ops[2].opBits == MicroOpBits::B64;
                         MicroOp       vectorOp = MicroOp::Add;
@@ -2692,6 +2724,12 @@ namespace
                         ints[ops[0].reg.packed] = info;
                         break;
                     }
+                    if (isFloatReduction(ops[0].reg, ops[1].reg, ops[3].microOp))
+                    {
+                        if (!accumulateFloat(ops[0].reg, ops[1].reg, ops[2].opBits, position))
+                            return false;
+                        break;
+                    }
                     // Float arithmetic: dst = dst op src.
                     FloatInfo lhs, rhs;
                     MicroOp   vectorOp = MicroOp::Add;
@@ -2725,6 +2763,12 @@ namespace
                 }
                 case MicroInstrOpcode::OpBinaryRegRegReg:
                 {
+                    if (ops[0].reg == ops[1].reg && isFloatReduction(ops[0].reg, ops[2].reg, ops[4].microOp))
+                    {
+                        if (!accumulateFloat(ops[0].reg, ops[2].reg, ops[3].opBits, position))
+                            return false;
+                        break;
+                    }
                     // dst = a op b on floats: the three-operand form of the arithmetic above.
                     MicroOp vectorOp = MicroOp::Add;
                     switch (ops[4].microOp)
@@ -4042,8 +4086,10 @@ namespace
             }
             if (reduction.usesBias())
                 bias(total, total, MicroOpBits::B128);
-            const MicroReg scalar = freshInt();
+            MicroReg scalar = total;
+            if (!reduction.reg.isVirtualFloat())
             {
+                scalar = freshInt();
                 MicroInstrOperand args[3] = {};
                 args[0].reg               = scalar;
                 args[1].reg               = total;

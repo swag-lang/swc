@@ -848,14 +848,17 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   is 2.89x faster and the single maximum 4.18x faster. The 31-element scalar timing is
   flat. Under Wine the min/max pair is 1.47x faster and the one-element minimum rises
   from 3.13 to 3.44 ns in the matched dynamic-call control.
+- Evidence. Floating-point reductions can use packed lanes when the module explicitly
+  enables `backend.math.unsafe`. Release leaves it disabled. The opted-in 1,048,579-element
+  f32 dot product gains 2.28x paired median speedup across 21 Release trials. A cancellation
+  fixture observes 1 in strict order and 64 with the opt-in on both Linux and Wine.
 - Next: compare the byte kernel's alignment, window checks, and executed memory operations
   with GCC and Clang. Use the same input and a scalar control before changing the cost model.
-  Extend legal mixed-width loads and conversions where measured gains justify them. Treat reassociated float sums under the
-  separate arithmetic policy in compiler.optimization.145.
+  Extend legal mixed-width loads and conversions where measured gains justify them.
 - Done when: the byte kernel's remaining gap is measured or removed, and supported additional
   reduction widths and conversions vectorize with proven memory behavior and scalar-equivalent
   results across short lengths, tails, and overlap.
-- Related: compiler.optimization.145, std.core.043, std.core.048.
+- Related: std.core.043, std.core.048.
 
 ### compiler.optimization.142 — Weigh float store selects by how often their branch mispredicts
 
@@ -930,25 +933,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   combination pays, close the investigation at the measured divider bound.
 - Done when: `nbody` gains the measured 3% with bench, bench2 and bench3 controls flat, or the
   entry is deleted as above.
-
-### compiler.optimization.145 — Decide whether a math flag may reassociate float reductions
-
-- Evidence: bench2 `dot` (`sum += a[i] * b[i]` in f32 over 1M elements, 200 passes) runs at
-  the latency of its single `addss` chain in every compiler: one dependent `addss` costs
-  0.54 ns on the campaign machine, 200M of them 108 ms. Swag emits gcc's loop (6 instructions
-  per element, 1.2G instructions under cachegrind; clang unrolls by four with folded loads,
-  0.75G), and interleaved runs give swag 114.0, clang 111.8, gcc 108.6 ms: instruction count
-  does not matter, and no contraction to FMA happens, which would lengthen the chain to 4
-  cycles. Only independent accumulators or vector lanes would beat the floor, and they change
-  rounding. Release sets `fma`, `noNaN`, `noInf` and `noSignedZero`; none permits
-  reassociation, and `math.unsafe` is reserved and read by no pass.
-- Next: decide whether `math.unsafe` (or a new `reassociate` flag) grants reassociation, and
-  stays off in release by default. With it, compiler.optimization.138's reduction
-  vectorization can split a float sum across lanes and accumulators.
-- Done when: the decision is recorded in the build configuration documentation, and, if
-  granted, an opted-in `dot` vectorizes its reduction with C++ tests on the split and the
-  epilogue.
-- Related: compiler.optimization.138.
 
 ### compiler.optimization.147 — Keep loop alignment padding off the fall-through path
 

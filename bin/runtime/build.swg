@@ -191,9 +191,9 @@ namespace Swag.Build
     // Floating-point policy for this compilation.
     //
     // The release preset enables 'fma', 'noNaN', 'noInf', and 'noSignedZero'. The devmode
-    // preset leaves all fields false. 'unsafe' and 'approxFunc' reserve permissions for
-    // future optimizations and currently have no effect. These flags do not enable optimizer
-    // passes disabled by [[Swag.Build.Backend.optimLevel]].
+    // preset leaves all fields false, and every preset leaves 'unsafe' false. Setting it lets loop
+    // sums regroup their additions, which can change rounding, overflow, and the sign of zero.
+    // These flags respect the passes enabled by [[Swag.Build.Backend.optimLevel]].
     struct BackendMath
     {
         public
@@ -202,7 +202,7 @@ namespace Swag.Build
             noNaN:        bool     // Assume floating-point values are not NaN.
             noInf:        bool     // Assume floating-point values are never infinite.
             noSignedZero: bool     // Allow transformations that ignore the sign of zero.
-            unsafe:       bool     // Reserved permission for unsafe floating-point transformations; currently unused.
+            unsafe:       bool     // Allow reassociation of floating-point loop sums.
             approxFunc:   bool     // Reserved permission for approximate math-function implementations; currently unused.
         }
     }

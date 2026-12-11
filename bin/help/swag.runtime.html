@@ -2418,7 +2418,7 @@
 <section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Swag_Build_BackendMath" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Build.BackendMath</span> <a class="api-item-permalink" href="#Swag_Build_BackendMath" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/build.swg#L197">src</a></div>
 <p>Floating-point policy for this compilation.</p>
-<p>The release preset enables <span class="code-inline">fma</span>, <span class="code-inline">noNaN</span>, <span class="code-inline">noInf</span>, and <span class="code-inline">noSignedZero</span>. The devmode preset leaves all fields false. <span class="code-inline">unsafe</span> and <span class="code-inline">approxFunc</span> reserve permissions for future optimizations and currently have no effect. These flags do not enable optimizer passes disabled by <a href="#Swag_Build_Backend_optimLevel">Swag.Build.Backend.optimLevel</a>.</p>
+<p>The release preset enables <span class="code-inline">fma</span>, <span class="code-inline">noNaN</span>, <span class="code-inline">noInf</span>, and <span class="code-inline">noSignedZero</span>. The devmode preset leaves all fields false, and every preset leaves <span class="code-inline">unsafe</span> false. Setting it lets loop sums regroup their additions, which can change rounding, overflow, and the sign of zero. These flags respect the passes enabled by <a href="#Swag_Build_Backend_optimLevel">Swag.Build.Backend.optimLevel</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">BackendMath</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -2435,7 +2435,7 @@
 </td></tr>
 <tr><td id="Swag_Build_BackendMath_noSignedZero" class="code-type">noSignedZero</td><td class="code-type">bool</td><td><p>Allow transformations that ignore the sign of zero.</p>
 </td></tr>
-<tr><td id="Swag_Build_BackendMath_unsafe" class="code-type">unsafe</td><td class="code-type">bool</td><td><p>Reserved permission for unsafe floating-point transformations; currently unused.</p>
+<tr><td id="Swag_Build_BackendMath_unsafe" class="code-type">unsafe</td><td class="code-type">bool</td><td><p>Allow reassociation of floating-point loop sums.</p>
 </td></tr>
 </tbody>
 </table>
@@ -8459,7 +8459,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 "v|Swag.Build.BackendMath.noInf|Swag_Build_BackendMath_noInf|Assume floating-point values are never infinite.",
 "v|Swag.Build.BackendMath.noNaN|Swag_Build_BackendMath_noNaN|Assume floating-point values are not NaN.",
 "v|Swag.Build.BackendMath.noSignedZero|Swag_Build_BackendMath_noSignedZero|Allow transformations that ignore the sign of zero.",
-"v|Swag.Build.BackendMath.unsafe|Swag_Build_BackendMath_unsafe|Reserved permission for unsafe floating-point transformations; currently unused.",
+"v|Swag.Build.BackendMath.unsafe|Swag_Build_BackendMath_unsafe|Allow reassociation of floating-point loop sums.",
 "s|Swag.Build.Config|Swag_Build_Config|The current module build configuration.",
 "v|Swag.Build.Config.backend|Swag_Build_Config_backend|Backend options",
 "v|Swag.Build.Config.backendKind|Swag_Build_Config_backendKind|Backend type (executable, shared library, static library, export...)",

@@ -22,6 +22,11 @@ struct AliasTable
 {
     entries: Array!{AliasEntry}
     total:   f64                   // Sum of the weights.
+
+    // Work lists of `build`, kept to allocate nothing when a table of the same size is rebuilt.
+    small:  Array!{u32}
+    large:  Array!{u32}
+    scaled: Array!{f64}
 }
 
 impl AliasTable
@@ -45,8 +50,11 @@ impl AliasTable
         }
 
         // Scaled weights average one: entries below one are filled from those above.
-        var small, large: Array!{u32}
-        var scaled: Array!{f64}
+        let small  = ref .small
+        let large  = ref .large
+        let scaled = ref .scaled
+        small.clear()
+        large.clear()
         scaled.resize(count)
         for index in count
         {

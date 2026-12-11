@@ -415,6 +415,10 @@ impl Renderer
             try .rayScene.upload(.device, scene, me)
         }
 
+        // What the traced passes kept from the previous scene no longer applies.
+        .pathTracer.restart()
+        .emissiveLighting.restart()
+
         // Compile what the scene draws ahead of the first frame, for unmirrored nodes.
         .multisample = .settings.samples > 1
         for index in .primitives.count

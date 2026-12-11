@@ -88,6 +88,13 @@ impl PathTracer
         .samples         = 0
     }
 
+    // Restarts the average, and has the next frame prepare the traced scene again.
+    mtd restart()
+    {
+        .samples   = 0
+        .signature = 0
+    }
+
     // Makes the accumulation buffer match a frame of `width` by `height`, and restarts the
     // average when `signature` differs from the one it was taken under.
     mtd prepare(device: IDevice, width, height: u32, signature: u64) fail

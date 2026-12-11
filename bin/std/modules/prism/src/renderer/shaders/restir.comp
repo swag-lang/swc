@@ -132,7 +132,8 @@ float evaluateSample(TraceSurface s, vec3 wo, uint light, vec2 barycentrics, out
     contribution = vec3(0.0);
     direction    = vec3(0.0, 1.0, 0.0);
     distance     = 0.0;
-    if (light == TraceNone)
+    // A reservoir of a previous frame may name a light the list no longer holds.
+    if (light >= traceFrame.counts.x)
         return 0.0;
 
     vec3 w  = vec3(1.0 - barycentrics.x - barycentrics.y, barycentrics);

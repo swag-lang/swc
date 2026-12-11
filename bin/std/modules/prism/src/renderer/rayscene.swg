@@ -159,11 +159,14 @@ func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, orde
 
     let root = cast(u32, nodes.count)
     nodes.add(BvhNode{})
-    var tasks: Array!{Task}
-    tasks.add(Task{root, 0, boxes.count, 0})
-    while tasks.count
+    // Depth first, the pending tasks are at most one per level plus one.
+    var tasks: [BvhMaxDepth + 2] Task
+    var pending = 1_u64
+    tasks[0] = Task{root, 0, boxes.count, 0}
+    while pending
     {
-        let task = tasks.popBack()
+        pending -= 1
+        let task = tasks[pending]
         var bounds, centers: Bounds
         for i in task.start until task.end
         {
@@ -172,15 +175,10 @@ func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, orde
             centers.add(box.center())
         }
 
-        if bounds.isEmpty()
-        {
-            bounds.add(Vector3{})
-        }
-
         let count = task.end - task.start
         let node  = ref nodes[task.node]
-        node.lo    = bounds.min
-        node.hi    = bounds.max
+        node.lo    = bounds.isEmpty() ? Vector3{1, 1, 1} : bounds.min
+        node.hi    = bounds.isEmpty() ? Vector3{-1, -1, -1} : bounds.max
         node.first = base + cast(u32, task.start)
         node.count = cast(u32, count)
         if count <= BvhLeafItems or task.depth >= BvhMaxDepth
@@ -292,8 +290,9 @@ func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, orde
         nodes.add(BvhNode{})
         nodes[task.node].first = left
         nodes[task.node].count = 0
-        tasks.add(Task{left + 1, split, task.end, task.depth + 1})
-        tasks.add(Task{left, task.start, split, task.depth + 1})
+        tasks[pending]     = Task{left + 1, split, task.end, task.depth + 1}
+        tasks[pending + 1] = Task{left, task.start, split, task.depth + 1}
+        pending += 2
     }
 
     return root

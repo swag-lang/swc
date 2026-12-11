@@ -3,94 +3,6 @@
 
 using Core, Core.Math
 
-// Returns a Lambertian material of albedo `albedo`, with no specular layer, emitting `emission`.
-func lambertian(albedo: Vector3, emission: Vector3 = {}, strength: f32 = 1)->Material
-{
-    var result: #returntype
-    result.baseColor        = {albedo.x, albedo.y, albedo.z, 1}
-    result.metallic         = 0
-    result.roughness        = 1
-    result.specular.factor  = 0
-    result.emissive         = emission
-    result.emissiveStrength = strength
-    return result
-}
-
-// Adds to `primitive` the quad of corner `origin` and edges `u` and `v`, facing `u` cross `v`.
-func addQuad(primitive: *Primitive, origin, u, v: Vector3)
-{
-    let first  = cast(u32, primitive.positions.count)
-    let normal = u.cross(v).normalized()
-    let corners: [4] Vector3 = [origin, origin + u, origin + u + v, origin + v]
-    for corner in corners
-    {
-        primitive.positions.add(corner)
-        primitive.normals.add(normal)
-    }
-
-    let indices: [6] u32 = [first, first + 1, first + 2, first, first + 2, first + 3]
-    primitive.indices.add(indices)
-}
-
-// Returns a primitive of material `material`.
-func primitiveOf(material: u32)->Primitive
-{
-    var result: #returntype
-    result.material = material
-    return result
-}
-
-// Adds a sphere of radius `radius` around the origin, `rings` by `2 * rings` quads, to `primitive`.
-func addSphere(primitive: *Primitive, radius: f32, rings: u32)
-{
-    let segments = rings * 2
-    for ring in 0 to rings
-    {
-        let theta = cast(f32, ring) / cast(f32, rings) * Math.ConstF32.Pi
-        for segment in 0 to segments
-        {
-            let phi    = cast(f32, segment) / cast(f32, segments) * Math.ConstF32.TwoPi
-            let normal = Vector3{Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi)}
-            primitive.positions.add(normal * radius)
-            primitive.normals.add(normal)
-        }
-    }
-
-    for ring in rings
-    {
-        for segment in segments
-        {
-            let a = ring * (segments + 1) + segment
-            let b = a + segments + 1
-            let quad: [6] u32 = [a, a + 1, b, a + 1, b + 1, b]
-            primitive.indices.add(quad)
-        }
-    }
-}
-
-// Places a mesh of `primitives` at the root of `scene`.
-func placeMesh(scene: *Scene, primitives: #move Array!{Primitive})
-{
-    var mesh: Mesh
-    mesh.primitives = #move primitives
-    scene.nodes.add(Node{mesh: cast(u32, scene.meshes.count)})
-    scene.roots.add(cast(u32, scene.nodes.count - 1))
-    scene.meshes.add(#move mesh)
-}
-
-// Returns an equirectangular environment of uniform radiance `radiance`.
-func uniformEnvironment(radiance: f32)->Pixel.Image
-{
-    var result = Pixel.Image.create(64, 32, .RGBF32)
-    let texels = cast([*] f32, result.pixels.storage())
-    for index in 64 * 32 * 3
-    {
-        texels[index] = radiance
-    }
-
-    return result
-}
-
 // Renders `frames` frames of `scene` path traced into `display`, the camera looking at `camera`.
 func renderTraced(gpu: IDevice, renderer: *Renderer, scene: *const Scene, camera: OrbitCamera, display: TargetHandle, frames: u32)->Pixel.Image
 {
@@ -229,8 +141,8 @@ func meanRed(image: Pixel.Image)->f64
 }
 
 // A Cornell box lit by a ceiling panel: the light bounces off the red and green walls onto the
-// white floor, which turns red near the red wall and green near the green one, and the image
-// converges as samples accumulate.
+// white floor and ceiling, which turn red near the red wall and green near the green one, and
+// every frame adds its samples to the average.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -277,9 +189,15 @@ func meanRed(image: Pixel.Image)->f64
     camera.distance = 3.4
 
     let image = renderTraced(gpu, ref renderer, ref scene, camera, display, 8)
-    let nearRed   = image.pixelColor(6, 28)
-    let nearGreen = image.pixelColor(25, 28)
-    Console.printf("cornell: floor near red % % %, near green % % %\n", nearRed.r, nearRed.g, nearRed.b, nearGreen.r, nearGreen.g, nearGreen.b)
-    Swag.require(nearRed.r > nearRed.g + 8 and nearGreen.g > nearGreen.r + 8)
+
+    // Rows of the image count from the bottom: the floor, then the ceiling.
+    for row in [3, 28]
+    {
+        let nearRed   = image.pixelColor(6, row)
+        let nearGreen = image.pixelColor(25, row)
+        Console.printf("cornell: row %, near red % % %, near green % % %\n", row, nearRed.r, nearRed.g, nearRed.b, nearGreen.r, nearGreen.g, nearGreen.b)
+        Swag.require(nearRed.r > nearRed.g + 8 and nearGreen.g > nearGreen.r + 8)
+    }
+
     Swag.require(renderer.pathTracer.samples == 8 * 32)
 }

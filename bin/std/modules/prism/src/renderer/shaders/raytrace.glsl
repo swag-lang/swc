@@ -111,7 +111,10 @@ float traceBox(vec3 origin, vec3 inverse, vec3 lo, vec3 hi, float tMax)
     vec3 far   = max(a, b);
     float tIn  = max(max(near.x, near.y), max(near.z, 0.0));
     float tOut = min(min(far.x, far.y), min(far.z, tMax));
-    return tIn <= tOut ? tIn : -1.0;
+
+    // An inverted box is the empty hierarchy of a primitive without triangles or a world
+    // without instances.
+    return tIn <= tOut && all(lessThanEqual(lo, hi)) ? tIn : -1.0;
 }
 
 vec3 traceSafeInverse(vec3 direction)

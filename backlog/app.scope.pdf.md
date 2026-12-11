@@ -88,12 +88,3 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   bookmarks and search still address logical pages, and leaving presentation restores the
   preceding layout and reading position.
 - Related: std.gui.pdf.038, app.scope.viewers.003
-
-### app.scope.pdf.011 — Keep the reading position when choosing a PDF zoom preset
-
-- Evidence: in continuous reading on the published Pro Git PDF, selecting 150% from the zoom menu
-  while reading physical page 20 at 125% moved Scope to physical page 17. The PDF view retains the
-  old scroll coordinates for preset zoom. [Pro Git PDF](https://github.com/progit/progit2/releases/download/2.1.450/progit.pdf)
-- Next: use the current page and reading point to anchor zoom changes that have no pointer anchor.
-- Done when: changing the preset keeps the reader at the same place in continuous and single-page
-  layout, and pointer-centered zoom still follows the pointer.

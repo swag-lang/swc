@@ -606,6 +606,44 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     Swag.require(not view.restoreReadingPosition(place))
 }
 
+// Zoom presets keep the current page and reading corner in either layout.
+#test
+{
+    let fileName = pdfViewFixture()
+    defer discard catch File.delete(fileName)
+
+    var host: Testing.HeadlessHost
+    host.setup(640, 450)
+    defer host.shutdown()
+
+    let view = PdfView.create(ref host.root)
+    view.resize(640, 420)
+    view.applyLayout()
+    expect view.open(fileName.toString())
+    view.setZoom(3)
+
+    for layout in [PdfPageLayout.Continuous, .Single]
+    {
+        view.setPageLayout(layout)
+        view.showPosition(1, {40, 60})
+        let original = view.readingPosition()
+        Swag.require(original.pageIndex == 1)
+        Swag.require(Math.isEqualEpsilon(original.point.x, 40, 0.5) and Math.isEqualEpsilon(original.point.y, 60, 0.5))
+
+        view.setZoom(4)
+        let larger = view.readingPosition()
+        Swag.require(larger.pageIndex == original.pageIndex and larger.zoom == 4)
+        Swag.require(Math.isEqualEpsilon(larger.point.x, original.point.x, 0.5))
+        Swag.require(Math.isEqualEpsilon(larger.point.y, original.point.y, 0.5))
+
+        view.setZoom(3)
+        let smaller = view.readingPosition()
+        Swag.require(smaller.pageIndex == original.pageIndex and smaller.zoom == 3)
+        Swag.require(Math.isEqualEpsilon(smaller.point.x, original.point.x, 0.5))
+        Swag.require(Math.isEqualEpsilon(smaller.point.y, original.point.y, 0.5))
+    }
+}
+
 // The reading progress runs from the top of the column to the moment its end is on screen, and
 // a document shown whole is at its end.
 #test

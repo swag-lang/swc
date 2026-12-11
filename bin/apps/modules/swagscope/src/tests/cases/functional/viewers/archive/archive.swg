@@ -14,15 +14,15 @@ using Core, Pixel, Gui, Viewers
     operation.start("unused.zip", ref entry, destination)
     operation.task.wait()
     let failure = operation.finish()
-    Swag.require(failure == failureShape(appStrings().ui_FailureFormat, Format.toString(Archive.texts().err_Method, 99)))
+    Swag.require(failure == failureShape(appStrings().ui_FailureUnsupported, Format.toString(Archive.texts().err_Method, 99)))
     Swag.require(not File.exists(destination))
 
     entry.method = 100
     operation.start("unused.zip", ref entry, destination)
     operation.task.wait()
     let replacement = operation.finish()
-    Swag.require(replacement == failureShape(appStrings().ui_FailureFormat, Format.toString(Archive.texts().err_Method, 100)))
-    Swag.require(failure == failureShape(appStrings().ui_FailureFormat, Format.toString(Archive.texts().err_Method, 99)))
+    Swag.require(replacement == failureShape(appStrings().ui_FailureUnsupported, Format.toString(Archive.texts().err_Method, 100)))
+    Swag.require(failure == failureShape(appStrings().ui_FailureUnsupported, Format.toString(Archive.texts().err_Method, 99)))
 }
 
 func buildZipFixture()->Array!{u8}

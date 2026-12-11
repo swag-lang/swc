@@ -72,7 +72,9 @@ ui_OpenStopped  Le fichier n'a pas pu être affiché.
 ui_ViewerError  Cette visionneuse n'a pas pu décoder le fichier.
 ui_FailureNotFound    Le fichier est introuvable.
 ui_FailureUnreadable  Le fichier n'a pas pu être lu.
-ui_FailureFormat      Le fichier est endommagé, ou son format n'est pas pris en charge.
+ui_FailureFormat      Le fichier contient des données invalides ou incomplètes.
+ui_FailureUnsupported Swag Scope ne prend pas en charge ce format ou cette fonction.
+ui_FailureLimit       L’opération dépasse une limite prise en charge.
 ui_AboutViewers Visionneuses prises en charge
 dlg_TitleOpen   Ouvrir un fichier
 dlg_ButtonOpen  Ouvrir

@@ -22,9 +22,13 @@ func failureText(err: maybe any)->String
     {
     case Errors.FileNotFoundError: result = texts.ui_FailureNotFound
 
-    case Errors.InvalidFormatError, Errors.UnsupportedFormatError, Errors.InvalidVersion,
-         Errors.SerializationError, Errors.SyntaxError, Errors.ParseIncompleteError:
+    case Errors.UnsupportedFormatError, Errors.InvalidVersion:
+        result = texts.ui_FailureUnsupported
+
+    case Errors.InvalidFormatError, Errors.SerializationError, Errors.SyntaxError, Errors.ParseIncompleteError:
         result = texts.ui_FailureFormat
+
+    case Errors.OverflowError: result = texts.ui_FailureLimit
 
     default: result = texts.ui_FailureUnreadable
     }

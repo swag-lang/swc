@@ -358,7 +358,9 @@ struct AppStrings
     ui_DefaultViewerChoice:            string = "% (Default)"                                              // First viewer in the selector, restoring the file kind's original reader.
     ui_FailureNotFound:                string = "The file could not be found."                             // A file that is gone, above the technical detail.
     ui_FailureUnreadable:              string = "The file could not be read."                              // A file the system or a decoder could not read, above the technical detail.
-    ui_FailureFormat:                  string = "The file is damaged, or its format is not supported."     // A file whose content a decoder refused, above the technical detail.
+    ui_FailureFormat:                  string = "The file contains invalid or incomplete data."          // A malformed or incomplete file.
+    ui_FailureUnsupported:             string = "Swag Scope does not support this file format or feature." // An unsupported format, version, or feature.
+    ui_FailureLimit:                   string = "The operation exceeds a supported limit."               // The file or operation exceeded a decoder limit.
     ui_AboutViewers:                   string = "Supported viewers"                                        // Heading of the compact about block listing what the application opens.
     ui_HintLens:                       string = "everything else"                                          // What Ctrl Space opens, on the hint line of a window new to the reader.
 

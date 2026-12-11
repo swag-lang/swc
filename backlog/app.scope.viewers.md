@@ -272,10 +272,10 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 ### app.scope.viewers.021 — Explain partial, unsupported and damaged content consistently
 
-- Evidence: the host receives a failed viewer as a message, while PDF, Office, RTF and notebooks
-  report partial content through viewer-specific surfaces. The host cannot consistently tell an
-  unsupported feature from file damage, a resource limit or a reader that selected the wrong type.
-- Next: add typed diagnostic outcomes and define which ones may publish usable partial content.
+- Evidence: the shared message distinguishes reported format errors, unsupported features and
+  limits. Viewers still hand the host a message, and PDF, Office, RTF and notebooks report partial
+  content through viewer-specific surfaces.
+- Next: carry typed diagnostic outcomes to the host and define which may publish partial content.
   Let Open With show the claimed format, diagnostic and available fallback before retrying.
 - Done when: equivalent failures across documents, media and archives give consistent reason,
   location where known, and remaining choices without hiding recoverable content or changing

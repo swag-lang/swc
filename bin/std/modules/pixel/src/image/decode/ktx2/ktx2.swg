@@ -18,6 +18,12 @@ const HeaderSize = 80_u64
 const ColorModelEtc1s = 163_u8
 const ColorModelUastc = 166_u8
 
+// Channels of the first UASTC sample that carry alpha: RGBA, luminance and alpha, and red and green
+// stored with green in alpha.
+const UastcChannelsRgba = 3_u8
+const UastcChannelsRrrg = 5_u8
+const UastcChannelsRg   = 6_u8
+
 internal struct Decoder
 {
     bytes:  maybe [..] const u8
@@ -349,7 +355,7 @@ impl Decoder
                                blocks == .BC4 or
                                blocks == .BC5 or
                                blocks == .BC7
-        let needsCompressedLevel = compressedTarget and compressedReady and compressedFrame and canExtractBlocks
+        let needsCompressedLevel = compressedTarget and compressedReady and compressedFrame and (canExtractBlocks or blocks == .UASTC)
         let needsDecodedLevel    = not compressedTarget and options.decodePixels
 
         var inflated: Array!{u8}
@@ -380,7 +386,18 @@ impl Decoder
 
         if compressedTarget and compressedReady and compressedFrame
         {
-            if canExtractBlocks
+            // UASTC transcodes to BC7, each mode to the BC7 mode that keeps its weights.
+            if blocks == .UASTC
+            {
+                let imageOffset = imageIndex * oneImageLength
+                let transcoded  = try Uastc.transcodeBlocksBc7(level[imageOffset until imageOffset + oneImageLength], oneImageLength / Uastc.BlockBytes)
+                let isSrgb      = buffer[cast(u64, dfdOffset) + 4 + 10] == 2
+                let channels    = buffer[cast(u64, dfdOffset) + 4 + 24 + 3] & 0x0F
+                let hasAlpha    = channels == UastcChannelsRgba or channels == UastcChannelsRrrg or channels == UastcChannelsRg
+                try (deref compressedTarget).initialize(.BC7, deref compressedFrame, isSrgb, hasAlpha, alphaMode, sourceTopDown, transcoded.toSlice())
+                deref compressedReady = true
+            }
+            else if canExtractBlocks
             {
                 let imageOffset = imageIndex * oneImageLength
                 var compressedFormat: CompressedTextureFormat

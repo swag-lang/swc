@@ -476,7 +476,12 @@ modern engine that the first slice must not prevent; they are not part of that s
   `ImageReader.readCompressedTexture` transcodes ETC1S to BC7 mode 5 blocks with their layout
   (a CPU-side `CompressedTextureSource`), about 7.5 ms for 2048x2048 with per-selector cached
   fits and SIMD endpoints, decoding to 43 to 53 dB PSNR of the RGBA8 path. The reader layers
-  around both add 1 to 3 ms per image. The ETC1S global codebooks are decoded again for each
+  around both add 1 to 3 ms per image. UASTC transcodes to BC7 the same way
+  (`decode/basisu/uastc.bc7.swg`, a port of the reference transcoder): each of the 19 modes becomes
+  the BC7 mode that keeps its weights, with p-bits picked per endpoint. Random blocks of every mode
+  decode within 42 to 55 dB of the UASTC texels and the FlightHelmet normal crop within 53 dB; a
+  2048x2048 texture of random blocks takes about 54 ms (77 Mtexel/s, one thread), against 28 ms to
+  decode it to RGBA8. The ETC1S global codebooks are decoded again for each
   image read; cache them per file when mip streaming needs it. `Prism.Draco` (`src/codec/draco/`)
   is a native port of Draco 2.2 mesh decoding: sequential and Edgebreaker connectivity
   (standard and valence traversals, attribute seams), rANS and tagged/raw symbol coding, and
@@ -487,11 +492,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   of compressed input (134,483 faces in 47.6 ms, one thread, Linux release). `decode` takes
   `Limits` on faces, points and bytes, and `Draco.GltfDecoder` implements
   `Gltf.IPrimitiveDecoder` for `KHR_draco_mesh_compression`, which the glTF importer uses
-  unless another decoder is registered. Missing: UASTC to GPU block formats and BC7 upload
-  through the device contract.
-- Next: transcode UASTC directly to BC7 (mode-by-mode, as the reference transcoder does, with
-  RGBA8 kept as the fallback) and to ASTC 4x4 and ETC2 for other devices, behind one
-  `transcode(target block format)` entry next to `Uastc.decodeBlock`, which the ETC1S to BC7
+  unless another decoder is registered. Missing: UASTC to ASTC and ETC2 blocks and BC7
+  upload through the device contract.
+- Next: transcode UASTC to ASTC 4x4 and ETC2 for other devices, behind one
+  `transcode(target block format)` entry next to `Uastc.transcodeBc7`, which the ETC1S to BC7
   path can join. Speed up the meshopt attribute codec with the byte-shuffle group
   decode of the reference SIMD path through `Math.Simd`. Then load through background I/O jobs
   of the task graph (std.core.064) whose priority comes from screen coverage and distance,

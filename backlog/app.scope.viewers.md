@@ -68,9 +68,9 @@ are separate product capabilities.
 
 ### app.scope.viewers.003 — Per-file viewer state is incomplete or pixel-based
 
-- Evidence: `ViewerReadingState` mostly saves scroll pixels through child-index paths, which can
-  become stale on reflow or control-tree changes. EPUB's finer reading-line location remains
-  in memory even though its chapter and source offset persist.
+- Evidence: EPUB saves a reading line and PDF saves a point on the page. Other reading positions
+  still use scroll pixels and child-index paths, which can become stale on reflow or when the
+  control tree changes.
 - Next: use stable logical positions where readers expose them. Keep per-viewer persisted fields
   explicit and preserve file identity and privacy checks.
 - Done when: viewers with logical addresses recover them across reflow, obsolete identity cannot
@@ -89,10 +89,10 @@ are separate product capabilities.
 
 ### app.scope.viewers.005 — Automatic reload does not classify changes or offer a snapshot policy
 
-- Evidence: `ViewerFileWatch` delivers one Boolean after two stable metadata observations and
-  suppresses metadata errors. The host cannot classify the change or retain a labelled snapshot.
-- Next: deliver typed observations and stable identity, then let viewers declare reload,
-  append-following or snapshot behavior.
+- Evidence: `ViewerFileWatch` distinguishes stable metadata changes and temporary path loss. Birth
+  time is only a hint for replacement, and an increase in file size does not establish an append.
+- Next: use stable file identity and distinguish permission loss from other observation errors.
+  Let viewers declare reload, append-following or labelled snapshot behavior.
 - Done when: atomic replacement, append, truncation, deletion and permission loss are
   distinguished, reload preserves a valid logical position, and each reader states whether
   live following is supported.
@@ -178,12 +178,11 @@ are separate product capabilities.
   nothing claims, and every viewer a probe offers can open the file it claimed.
 - Related: app.scope.image.001
 
-### app.scope.viewers.014 — A lone release executable is not a verified delivery contract
+### app.scope.viewers.014 — Verify the standalone Windows release
 
-- Evidence: the [application README](../bin/apps/modules/swagscope/README.md) says the build contains
-  every viewer in one executable but allows the publisher to place standard-module runtime files
-  beside it. No clean, offline launch check proves that the executable alone opens every supported
-  format. Separately packaged viewer support would also violate the product boundary.
+- Evidence: the Linux Release executable opens all registered viewer fixtures with only system
+  libraries in an isolated offline run. The equivalent Windows import closure and clean offline
+  startup are unverified.
 - Next: inventory the release executable's non-OS imports and run it from an otherwise empty
   directory on a clean offline Windows profile. Statically include or embed required Swag runtime,
   codec, font, and viewer assets; keep any parser worker as a mode of the same executable.

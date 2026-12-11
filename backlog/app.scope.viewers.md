@@ -283,7 +283,9 @@ and open one ordinary file through the real decoder before enabling it in the ap
   most eight candidate slide and optional XML parts after the manifest and keeps decoded opening
   text as the fallback for pictures and unresolved theme or layout content.
   Word and Writer stop after at most 24 paragraphs or 64 KiB of projected text, with a 16 MiB
-  package limit and a 1 MiB main XML limit. ODG and FODG show decoded text from the first
+  package limit and a 1 MiB main XML limit.
+  ODT can render the opening paragraphs with saved styles at up to 320 pixels. It keeps the
+  decoded text preview when the styles or raster are unavailable. ODG and FODG show decoded text from the first
   drawing page when it contains text. These previews omit authored layout and images.
   ODS and XLSX draw up to five visible columns and six visible populated rows from the first
   visible worksheet, using the workbook decoder for displayed values. Smaller occupied ranges

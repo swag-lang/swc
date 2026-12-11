@@ -64,9 +64,16 @@ private struct Reader
     textPreview:  bool
 }
 
-// Projects a small part of Writer's main body with its usual inline reading rules, without
-// resolving styles, annotations or image assets.
-func loadPreviewHtml(fileName: string)->String fail
+private const PreviewStyleLimit = 512_u64
+
+struct Preview
+{
+    html:        String
+    layoutWidth: f32
+}
+
+// Projects a bounded portion of Writer's main body and retains an unstyled text fallback.
+func loadPreview(fileName: string)->Preview fail
 {
     if Swag.isCancelled() or (try File.info(fileName)).size > RichThumbnailPackageLimit
     {
@@ -76,11 +83,45 @@ func loadPreviewHtml(fileName: string)->String fail
     let archive = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.text", texts().err_Invalid, texts().err_TooLarge, texts().err_Encrypted)
     let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
     let content = try parts.text("content.xml", limit: RichThumbnailXmlLimit)
+    var styled  = catch readStyledPreview(content, ref parts) orelse {}
+    if styled.layoutWidth > 0
+    {
+        return #move styled
+    }
+
     var reader: Reader
     reader.archive     = ref archive
     reader.textPreview = true
-    var result = try reader.read(content)
-    return #move result.html
+    var document = try reader.read(content)
+    return {html: #move document.html}
+}
+
+private func readStyledPreview(content: string, parts: *const Package.PartReader)->Preview fail
+{
+    var reader: Reader
+    reader.archive     = parts.archive
+    reader.textPreview = true
+    try reader.styles.read(try parts.text("styles.xml", required: false, limit: RichThumbnailXmlLimit))
+    try reader.styles.read(content)
+    if reader.styles.styles.count > PreviewStyleLimit or Swag.isCancelled()
+    {
+        return {}
+    }
+
+    reader.styles.finish()
+    let document = try reader.read(content)
+    if document.html.isEmpty() or Swag.isCancelled()
+    {
+        return {}
+    }
+
+    var html = reader.paperHtml(document.html)
+    if html.count > RichThumbnailHtmlLimit
+    {
+        return {}
+    }
+
+    return {html: #move html, layoutWidth: reader.styles.page.pageWidthCssPixels()}
 }
 
 impl Document
@@ -706,6 +747,12 @@ private impl Reader
 
         .document.readingWidth = .styles.page.pageWidthCssPixels()
         .document.simplified   = .document.simplified or .styles.page.limited
+        .document.html         = .paperHtml(.document.html)
+        return #move .document
+    }
+
+    mtd const paperHtml(source: string)->String
+    {
         let background   = .styles.pageColor.isEmpty() ? String.from("FFFFFF") : .styles.pageColor
         let insets       = .styles.page.cssInsets()
         var html: String = "<html><head><style>p,h1,h2,h3,h4,h5,h6{margin:0;font-size:inherit;font-weight:normal}table{border-collapse:collapse}td{vertical-align:top}</style></head><body style=\"padding:"
@@ -714,9 +761,8 @@ private impl Reader
         let rgb  = catch StrConv.toU32(Format.toString("0x%", background)) orelse 0xFFFFFF_u32
         let luma = ((rgb >> 16) & 255) * 299 + ((rgb >> 8) & 255) * 587 + (rgb & 255) * 114
         html += Format.toString("background-color:#%;color:#%\">", background, luma < 128000 ? "FFFFFF" : "202024")
-        html += .document.html
+        html += source
         html += "</body></html>"
-        .document.html = #move html
-        return #move .document
+        return html
     }
 }

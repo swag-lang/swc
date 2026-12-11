@@ -9,8 +9,8 @@ using Core, Gui, Viewers
     let wordFile   = scopeTestDataPath("viewer.christmas-carol.docx")
     let writerFile = scopeTestDataPath("viewer.christmas-carol.odt")
     let wordHtml   = expect Docx.loadPreviewHtml(wordFile)
-    let writerHtml = expect Odt.loadPreviewHtml(writerFile)
-    for source in [wordHtml.toString(), writerHtml.toString()]
+    let writer     = expect Odt.loadPreview(writerFile)
+    for source in [wordHtml.toString(), writer.html.toString()]
     {
         let text = HtmlView.extractText(source)
         Swag.require(Utf8.contains(text, "Project Gutenberg") and Utf8.contains(text, "Charles Dickens"))
@@ -29,10 +29,10 @@ using Core, Gui, Viewers
 #test
 {
     let word   = expect Docx.loadPreviewHtml(scopeTestDataPath("viewer.image.docx"))
-    let writer = expect Odt.loadPreviewHtml(scopeTestDataPath("viewer.image.odt"))
+    let writer = expect Odt.loadPreview(scopeTestDataPath("viewer.image.odt"))
     Swag.require(Utf8.contains(word, "Embedded photo") and Utf8.contains(word, "External picture"))
-    Swag.require(Utf8.contains(writer, "The image keeps") and Utf8.contains(writer, "The words continue"))
-    for source in [word.toString(), writer.toString()]
+    Swag.require(Utf8.contains(writer.html, "The image keeps") and Utf8.contains(writer.html, "The words continue"))
+    for source in [word.toString(), writer.html.toString()]
     {
         Swag.require(not Utf8.contains(source, "<img") and not Utf8.contains(source, "Image not shown"))
     }
@@ -72,4 +72,47 @@ using Core, Gui, Viewers
     })
 
     Swag.require(expect task.take())
+}
+
+// Writer's named paragraph color reaches the raster capped at the thumbnail size.
+#test
+{
+    const Body   = """<text:p text:style-name="Title">Field report</text:p><text:p>The survey starts here.</text:p>"""
+    const Styles = """
+        <styles>
+          <style name="Title" family="paragraph"><text-properties font-size="42pt" font-weight="bold" color="#be3024"/></style>
+          <page-layout-properties page-width="8in" margin-top="0.5in" margin-left="0.5in" margin-right="0.5in"/>
+        </styles>
+        """
+    let styledFile = odtTestPackage(Body, Styles)
+    defer discard catch File.delete(styledFile)
+    let document = expect Odt.loadPreview(styledFile)
+    Swag.require(document.layoutWidth == 768 and Utf8.contains(document.html, "#be3024"))
+
+    let thumbnail = unwrap Odt.viewerPlugin().thumbnail
+    let image     = expect thumbnail(styledFile, 1024)
+    Swag.require(image.isValid() and image.height == 320 and image.width <= 256)
+    var colored = false
+    for y in image.height
+    {
+        for x in image.width
+        {
+            let ink = image.pixelColor(x, y)
+            colored = colored or (ink.r > 150 and ink.g < 75 and ink.b < 70)
+        }
+    }
+
+    Swag.require(colored)
+}
+
+// An unreadable optional style part leaves the decoded opening text available.
+#test
+{
+    let path = odtTestPackage("<text:p>Readable opening paragraph.</text:p>", "<broken")
+    defer discard catch File.delete(path)
+    let document  = expect Odt.loadPreview(path)
+    let thumbnail = unwrap Odt.viewerPlugin().thumbnail
+    let image     = expect thumbnail(path, 96)
+    Swag.require(document.layoutWidth == 0 and Utf8.contains(document.html, "Readable opening paragraph."))
+    Swag.require(image.isValid() and image.height == 96)
 }

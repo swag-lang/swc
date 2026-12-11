@@ -36,6 +36,12 @@ ui_Pages      % pages
 ui_PageGeometry Géométrie de la page
 ui_GeometryPage Page
 ui_DisplayedSize Dimensions affichées
+ui_Subject Sujet
+ui_Keywords Mots-clés
+ui_Creator Logiciel source
+ui_Producer Producteur PDF
+ui_Created Créé le
+ui_LastSaved Enregistré le
 
 err_NoPage le document PDF ne contient aucune page
 ui_NoTextLayer Les pages sont des images sans couche de texte : leurs mots ne peuvent pas être recherchés

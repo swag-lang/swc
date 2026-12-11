@@ -94,3 +94,16 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   bookmarks and search still address logical pages, and leaving presentation restores the
   preceding layout and reading position.
 - Related: std.gui.pdf.038, app.scope.viewers.003
+
+### app.scope.pdf.012 — Compare PDF Info and XMP document properties
+
+- Evidence: Information shows the document title, author, subject, keywords, creator, PDF
+  producer, and authored dates from the PDF Info dictionary when present. On the official
+  OWASP Top 10 2017 PDF, Poppler reports these properties and the file also has an XMP packet.
+  Scope does not expose that packet's fields or indicate when it disagrees with Info.
+  [OWASP Top 10 2017](https://raw.githubusercontent.com/OWASP/Top10/master/2017/OWASP%20Top%2010-2017%20%28en%29.pdf)
+- Next: use the shared XMP reader from std.gui.pdf.018 to show common document properties and
+  where each value comes from. Keep absent and malformed optional metadata distinguishable.
+- Done when: a reader can inspect corresponding Info and XMP values, identify their source
+  and any disagreement, and still open a file whose optional metadata is absent or unreadable.
+- Related: std.gui.pdf.018

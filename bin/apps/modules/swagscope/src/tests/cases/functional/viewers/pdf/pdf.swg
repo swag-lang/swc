@@ -637,6 +637,42 @@ func recordPdfFailure(view: *Wnd, reason: string)
     Swag.require(Utf8.contains(second, "MediaBox\n[0 0 305 420]"), second)
 }
 
+// Information shows the PDF's own descriptive fields and dates separately from file metadata.
+#test
+{
+    let fileName = Gui.Testing.tempFilePath("scope-pdf-metadata-", ".pdf")
+    defer discard catch File.delete(fileName)
+    var document = Pdf.Document.create()
+    with document.metadata
+    {
+        .subject          = "River monitoring"
+        .keywords         = "water, observations"
+        .creator          = "Éditeur®"
+        .creationDate     = "D:20240803101540+05'30'"
+        .modificationDate = "D:202410"
+    }
+    document.addPage(Pdf.Page.create(320, 220))
+    expect document.save(fileName)
+
+    var host: HeadlessHost
+    host.setup(960, 680)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openFile(fileName)
+    completeQueuedViewerFile(ref host, window)
+    window.toggleInformation()
+    window.infoSheet.selectPage(1)
+
+    let information = window.infoSheet.text()
+    Swag.require(Utf8.contains(information, "Subject\nRiver monitoring"), information)
+    Swag.require(Utf8.contains(information, "Keywords\nwater, observations"), information)
+    Swag.require(Utf8.contains(information, "Creator\nÉditeur®"), information)
+    Swag.require(Utf8.contains(information, "Created\n2024-08-03 10:15:40 +05:30"), information)
+    Swag.require(Utf8.contains(information, "Last saved\n2024-10"), information)
+    Swag.require(Utf8.contains(information, "Modified\n"), information)
+    Swag.require(not Utf8.contains(information, "PDF producer"), information)
+}
+
 // The page controls float over the document like a video's transport: the document keeps its
 // whole area, the pointer brings the controls back, and they leave once it rests.
 #test

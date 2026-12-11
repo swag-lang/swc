@@ -397,6 +397,20 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     Swag.require(image.width == 32 and image.height == 16)
 }
 
+// The AVC configuration distinguishes an absent range flag from explicit limited and full range.
+#test
+{
+    let cases = [{file: "ffmpeg-h264-baseline.mp4", range: VideoSampleRange.Unspecified},
+                 {file: "x264-high-gray-cavlc.mp4", range: VideoSampleRange.Limited},
+                 {file: "x264-high-gray-cabac.mp4", range: VideoSampleRange.Full}]
+    for item in cases
+    {
+        let reader = expect Reader.open(videoFixturePath(item.file))
+        let color  = reader.streamInfo().avcColor
+        Swag.require(color.range == item.range and not color.hasColorDescription, item.file)
+    }
+}
+
 // Invalid MP4 options and dimensions leave an existing destination untouched.
 #test
 {

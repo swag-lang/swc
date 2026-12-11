@@ -21,6 +21,16 @@ ui_FramePlaybackPts PTS de lecture · %{f6} s · % unités de 1/% s
 ui_FrameMediaPts  PTS du média · %{f6} s · % unités de 1/% s
 ui_FrameSyncSample Échantillon de synchronisation du conteneur · %
 ui_FrameTimingUnavailable Le minutage indexé de cette image est indisponible.
+ui_AvcColor Couleur de la séquence AVC initiale
+ui_AvcColorRange Plage des échantillons
+ui_AvcColorFull Complète
+ui_AvcColorLimited Limitée
+ui_AvcColorPrimaries Primaires
+ui_AvcColorTransfer Transfert
+ui_AvcColorMatrix Matrice
+ui_AvcColorUnspecified Non spécifié
+ui_AvcColorNamedCode % · H.273 %
+ui_AvcColorCode H.273 %
 cmd_SaveFrame     Enregistrer l'image affichée…
 cmd_LoopStart     Commencer la boucle ici
 cmd_LoopEnd       Terminer la boucle ici

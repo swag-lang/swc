@@ -2,6 +2,28 @@
 
 using Core
 
+// Declared range of the coded picture samples.
+enum VideoSampleRange
+{
+    Unspecified     // The stream did not declare a range.
+    Limited         // The coded samples use video-range levels.
+    Full            // The coded samples use full-range levels.
+}
+
+// Colour signalling in the initial AVC sequence parameter set.
+struct AvcColorDescription
+{
+    public
+    {
+        range: VideoSampleRange       // The value of the full-range flag when present.
+        hasColorDescription: bool     // Whether the SPS declares the three H.273 codes.
+
+        primaries: u8 = 2     // H.273 colour primaries code, 2 for unspecified.
+        transfer:  u8 = 2     // H.273 transfer characteristics code, 2 for unspecified.
+        matrix:    u8 = 2     // H.273 matrix coefficients code, 2 for unspecified.
+    }
+}
+
 // Describes the video stream a codec opened or is about to write.
 //
 // It is what a decoder reports from the header of a stream, and what an encoder is handed
@@ -29,6 +51,8 @@ struct StreamInfo
         displayRotationQuarterTurns: u32
 
         codecName: string = ""     // Name of the decoded picture codec; empty when the stream did not identify it.
+
+        avcColor: AvcColorDescription     // Colour from the initial AVC configuration of an ISO-BMFF track, when available.
 
         frameRate: FrameRate     // Exact playback rate.
 

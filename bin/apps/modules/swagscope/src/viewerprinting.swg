@@ -54,6 +54,18 @@ impl ViewerWindow
         }
 
         let name = Path.fileName(path) orelse path.toString()
+        if view is Viewers.Captions.Panel as captions where captions.track
+        {
+            let transcript = #move catch captions.printTranscript() as e
+            {
+                MessageDlg.error(owner, Gui.strings().print_InvalidPage, e)
+                return
+            }
+
+            PrintDlg.printHtml(owner, transcript, name, path)
+            return
+        }
+
         if view is Viewers.Hex.Panel as hex
         {
             var pages = Viewers.Hex.PrintPages{fileName: path, fileSize: hex.grid.doc.fileSize}

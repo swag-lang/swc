@@ -56,6 +56,9 @@ are separate product capabilities.
   same paper and page ranges for headings, lists, emphasis, code and tables. It projects up to
   1 MiB of source, represents formulas as source text and uses alternative text for images
   without embedded data.
+  Subtitle tracks print all decoded cues with their entry and exit times in shared page ranges.
+  The text projection uses at most 1 MiB and leaves authored styling and annotations for a
+  separate slice.
 - Next: paginate the remaining reader formats. Qualify authored Word and Writer page settings,
   bounded local resources and print styles for HTML, and formula layout for Markdown.
 - Done when: each of those viewers can preview and print a range spanning content beyond

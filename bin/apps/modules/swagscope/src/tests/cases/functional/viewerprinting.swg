@@ -339,3 +339,48 @@ func requirePrintPreviewRange(host: *Testing.HeadlessHost)
     Swag.require(window.choices[window.activeChoiceIndex].key == "markdown")
     requirePrintPreviewRange(ref host)
 }
+
+// Prints decoded cue times and words beyond the selected cue, and exports only the chosen page.
+#test
+{
+    let path = Testing.tempFilePath("scope-print-captions-", ".srt")
+    defer discard catch File.delete(path)
+    var source: String
+    for index in 96_u64
+    {
+        source.appendFormat("%\n00:%{02}:%{02},000 --> 00:%{02}:%{02},750\nLine one & notes\nCaptions %\n\n",
+                            index + 1,
+                            index / 60,
+                            index % 60,
+                            index / 60,
+                            index % 60,
+                            index + 1)
+    }
+
+    discard expect File.writeAllText(path, source.toString())
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+    let panel = expect cast(*Viewers.Captions.Panel, window.currentView)
+    panel.setCurrentCue(2)
+    let transcript = expect panel.printTranscript()
+    Swag.require(Utf8.contains(transcript, "00:00:00,000–00:00:00,750"))
+    Swag.require(Utf8.contains(transcript, "00:01:35,000–00:01:35,750"))
+    Swag.require(Utf8.contains(transcript, "Line one &amp; notes\nCaptions 96"))
+    requirePrintPreviewRange(ref host)
+
+    let sourceName = unwrap Path.fileName(path)
+    let fileName   = Format.toString("%.pdf", unwrap Path.fileNameWithoutExtension(sourceName))
+    let target     = Path.combine(Env.getSpecialDirectory(.UserDocuments), fileName)
+    defer discard catch File.delete(target)
+    host.clickModalButtonWhenShown(Dialog.BtnOk, maxFrames: 600)
+    host.withModalEdit(Gui.strings().print_Range, "2")
+    host.thenClickModalButton(Dialog.BtnOk)
+    host.shortcut(.P, .Control)
+    host.pump()
+    Swag.require(host.autoHandled, host.autoFailure)
+    let pdf = expect Pdf.Reader.open(target)
+    Swag.require(pdf.pageCount() == 1 and panel.currentCue == 2)
+    Swag.require((expect File.readAllText(path)) == source)
+}

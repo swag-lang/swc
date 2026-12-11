@@ -805,6 +805,35 @@ impl Panel
         }
     }
 
+    // Takes an owned, plain transcript of every decoded cue for the shared print layout.
+    mtd const printTranscript()->String fail
+    {
+        let track = unwrap .track
+        const MaxTranscriptBytes = 1024 * 1024_u64
+        var html: String
+        for index in track.cueCount()
+        {
+            let words = track.cueContent(index)
+            if words.count > MaxTranscriptBytes - html.count
+            {
+                fail OverflowError{}
+            }
+
+            let timing = Format.toString(texts().ui_CueDetailsHeader, index + 1, clockText(track.cueStartTime(index)), clockText(track.cueEndTime(index)))
+            html += #raw "<p style='white-space:pre-wrap'><strong>"
+            Package.appendHtmlEscaped(ref html, timing)
+            html += "</strong><br>"
+            Package.appendHtmlEscaped(ref html, words)
+            html += "</p>"
+            if html.count > MaxTranscriptBytes
+            {
+                fail OverflowError{}
+            }
+        }
+
+        return #move html
+    }
+
     mtd cueDetails(index: u64)->String
     {
         let track = unwrap .track

@@ -33,7 +33,8 @@ private const Bc7Modes: [8] Bc7Mode = [
     {2, 6, 5, 5, true,  2, 0}]
 
 // Low 32 bits hold two-bit subset numbers. Bits 32–47 mark short fix-up indices.
-private const Bc7Partitions: [2, 64] u64 = [
+// BC6H uses the first 32 two-subset entries.
+internal const BlockPartitions: [2, 64] u64 = [
     [
         0x8001_5050_5050_u64, 0x8001_4040_4040_u64, 0x8001_5454_5454_u64, 0x8001_5450_5040_u64,
         0x8001_5040_4000_u64, 0x8001_5554_5450_u64, 0x8001_5554_5040_u64, 0x8001_5450_4000_u64,
@@ -70,15 +71,15 @@ private const Bc7Partitions: [2, 64] u64 = [
         0x8009_4080_4080_u64, 0x9001_A9A8_A9A8_u64, 0x8009_AAAA_AA44_u64, 0x0109_2A4A_5254_u64]]
 
 private const Bc7Weights2: [4] u8  = [0, 21, 43, 64]
-private const Bc7Weights3: [8] u8  = [0, 9, 18, 27, 37, 46, 55, 64]
-private const Bc7Weights4: [16] u8 = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64]
+internal const BlockWeights3: [8] u8  = [0, 9, 18, 27, 37, 46, 55, 64]
+internal const BlockWeights4: [16] u8 = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64]
 
-private struct Bc7Bits
+internal struct BlockBits
 {
     low, high: u64
 }
 
-private impl Bc7Bits
+internal impl BlockBits
 {
     #[Swag.Inline]
     mtd read(count: u32)->u32
@@ -116,7 +117,7 @@ private func bc7Weights(bits: u32)->[*] const u8
         return Bc7Weights2.buffer
     }
 
-    return bits == 3 ? Bc7Weights3.buffer : Bc7Weights4.buffer
+    return bits == 3 ? BlockWeights3.buffer : BlockWeights4.buffer
 }
 
 private func decodeBc7Mode6(low, high: u64, output: [*] u32)
@@ -140,7 +141,7 @@ private func decodeBc7Mode6(low, high: u64, output: [*] u32)
     let pairs   = cast #bit(U8x16, splat(codes))
     let upper   = cast #bit(U8x16, (cast #bit(U16x8, pairs) >> 4))
     let indices = interleaveLow(pairs & 15_u8, upper & 15_u8)
-    let weights = shuffle(cast(U8x16, Bc7Weights4), indices)
+    let weights = shuffle(cast(U8x16, BlockWeights4), indices)
     let first8  = widenLow(weights)
     let second8 = widenHigh(weights)
     store(output, interpolateBc7(left, right, widenLow(first8)))
@@ -152,7 +153,7 @@ private func decodeBc7Mode6(low, high: u64, output: [*] u32)
 #[Swag.NoInline]
 func decodeBc7Block(source: [*] const u8, pixels: *[16] u32)
 {
-    var bits = Bc7Bits{loadAlphaBits(source), loadAlphaBits(source + 8)}
+    var bits = BlockBits{loadAlphaBits(source), loadAlphaBits(source + 8)}
     let mask = cast #wrap(u8, bits.low)
     if not mask
     {
@@ -174,7 +175,7 @@ func decodeBc7Block(source: [*] const u8, pixels: *[16] u32)
     if mode.partitionBits
     {
         let partition = bits.read(mode.partitionBits)
-        shape = Bc7Partitions[mode.subsets - 2, partition]
+        shape = BlockPartitions[mode.subsets - 2, partition]
     }
 
     let rotation    = mode.secondaryBits ? bits.read(2) : 0

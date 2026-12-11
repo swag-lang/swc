@@ -1,6 +1,6 @@
 //! Format: Khronos Texture 2 decoder.
 //! Supported: All mip levels, array layers, cube faces, and depth slices of Vulkan RGB(A), grayscale, 16-bit and float formats;
-//!            BC1 through BC5 and BC7 blocks; and optional per-level Zstandard or ZLIB supercompression.
+//!            BC1 through BC7 blocks; and optional per-level Zstandard or ZLIB supercompression.
 //!            BC block extraction supports uncompressed, Zstandard, or ZLIB levels, BC1 RGB/RGBA
 //!            variants, sRGB format labels, and DFD alpha association metadata.
 //! Not supported: BasisLZ, ETC/ASTC, or signed/depth pixel formats.
@@ -54,6 +54,8 @@ func vkPixelFormat(vk: u32, format: *PixelFormat, blocks: *TextureBlocks.Format)
     case 137, 138:           deref blocks = .BC3
     case 139:                deref blocks = .BC4
     case 141:                deref blocks = .BC5
+    case 143:                deref blocks = .BC6HUnsigned
+    case 144:                deref blocks = .BC6HSigned
     case 145, 146:           deref blocks = .BC7
     default:                 return false
     }
@@ -262,7 +264,7 @@ impl Decoder
 
         if blocks != .None
         {
-            format = .RGBA8
+            format = TextureBlocks.decodedFormat(blocks)
         }
 
         let flags     = buffer[cast(u64, dfdOffset) + 15]
@@ -355,7 +357,7 @@ impl Decoder
                 var compressedFormat: CompressedTextureFormat
                 switch #complete blocks
                 {
-                case .None: unreachable
+                case .None, .BC6HUnsigned, .BC6HSigned: unreachable
                 case .BC1:  compressedFormat = .BC1
                 case .BC2:  compressedFormat = .BC2
                 case .BC3:  compressedFormat = .BC3

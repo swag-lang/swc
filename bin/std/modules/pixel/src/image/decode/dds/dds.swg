@@ -1,6 +1,6 @@
 //! Format: DirectDraw Surface decoder.
 //! Supported: Mip levels, array layers, cube faces, and volume slices of legacy or DX10 DDS files; RGB/luminance integer pixels,
-//!            RGBA 8/16-bit and half/full-float D3D9 or DXGI pixels, and BC1 through BC5 or BC7 compression.
+//!            RGBA 8/16-bit and half/full-float D3D9 or DXGI pixels, and BC1 through BC7 compression.
 //!            Original BC1/BC2/BC3 extraction includes DXGI sRGB labels, the legacy DXT1 alpha
 //!            flag, and straight/premultiplied alpha metadata. Unsigned BC4/BC5 and BC7 payload
 //!            extraction is also supported.
@@ -104,6 +104,8 @@ func dxgiFormat(dxgi: u32, pixelFormat: *PixelFormat, blocks: *TextureBlocks.For
     case 77, 78: deref blocks = .BC3
     case 80:     deref blocks = .BC4
     case 83:     deref blocks = .BC5
+    case 95:     deref blocks = .BC6HUnsigned
+    case 96:     deref blocks = .BC6HSigned
     case 98, 99: deref blocks = .BC7
     case 87, 91: deref pixelFormat = .BGRA8
     case 88, 93: deref pixelFormat = .BGRA8
@@ -538,7 +540,7 @@ impl Decoder
 
         if blocks != .None
         {
-            format = .RGBA8
+            format = TextureBlocks.decodedFormat(blocks)
         }
 
         if not depth or (depth > 1 and faces.count != 1)
@@ -629,7 +631,7 @@ impl Decoder
                 var compressedFormat: CompressedTextureFormat
                 switch #complete blocks
                 {
-                case .None: unreachable
+                case .None, .BC6HUnsigned, .BC6HSigned: unreachable
                 case .BC1:  compressedFormat = .BC1
                 case .BC2:  compressedFormat = .BC2
                 case .BC3:  compressedFormat = .BC3

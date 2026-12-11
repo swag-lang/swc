@@ -389,15 +389,18 @@ ships; history lives in Git, not here.
   with multiple spans, start offsets and predictable behavior for unavailable fonts and paths.
 - Related: std.pixel.009, std.pixel.028, std.truetype.025
 
-### std.pixel.image.073 — Decode BC6H HDR blocks and signed BC4/BC5 textures
+### std.pixel.image.073 — Decode signed BC4/BC5 and expose compressed BC6H texture payloads
 
-- Evidence: DDS and KTX2 expose BC1–BC5 unsigned and BC7 views; BC6H and signed channels
-  are unsupported. DirectXTex decodes signed BC formats and BC6H floats.
+- Evidence: the DDS and KTX2 CPU paths reconstruct unsigned and signed BC6H as RGBF16.
+  The published DirectX MiniEngine [Atrium lighting cubemap](https://raw.githubusercontent.com/microsoft/DirectX-Graphics-Samples/f07dd946f12850a735847a3eff51e1245a2327aa/MiniEngine/ModelViewer/Textures/Atrium_diffuseIBL.dds)
+  has six faces and eight mip levels. Its samples match bcdec, including highlights above 1.
+  The compressed upload path accepts unsigned BC4/BC5 and BC7. DirectXTex also decodes
+  signed BC4/BC5 and preserves compressed BC6H.
   [DirectXTex](https://github.com/microsoft/DirectXTex/blob/main/README.md)
-- Next: add CPU block reconstruction with signed or floating-point outputs and retain the
-  original GPU-ready payload when the renderer supports it.
-- Done when: independent normal-map and HDR texture fixtures match reference samples,
-  including odd edge blocks, and decoding preserves signed values and HDR precision.
+- Next: add signed normalized BC4/BC5 reconstruction and preserve the original BC6H block
+  payload on the compressed texture path when the renderer supports it.
+- Done when: signed normal-map fixtures match reference samples including odd edge blocks,
+  and BC6H uploads agree with the half-float CPU fallback at the same face and mip level.
 - Related: std.pixel.002, std.pixel.image.042
 
 ### std.pixel.image.074 — Write indexed PNG with an explicit palette policy

@@ -89,14 +89,14 @@ func ddsCompressedFixture(fourCc: u32, blocks: [..] const u8, hasAlpha = true)->
     return result
 }
 
-func ddsDxgiBlockFixture(dxgiFormat: u32, blocks: [..] const u8)->ConcatBuffer
+func ddsDxgiBlockFixture(dxgiFormat: u32, blocks: [..] const u8, width: u32 = 4, height: u32 = 4)->ConcatBuffer
 {
     var result: ConcatBuffer
     ddsAddU32(ref result, 0x20534444)
     ddsAddU32(ref result, 124)
     ddsAddU32(ref result, 0x00081007)
-    ddsAddU32(ref result, 4)
-    ddsAddU32(ref result, 4)
+    ddsAddU32(ref result, height)
+    ddsAddU32(ref result, width)
     ddsAddU32(ref result, cast(u32, blocks.count))
     ddsAddU32(ref result, 0)
     ddsAddU32(ref result, 0)
@@ -762,6 +762,40 @@ func ddsRoundtrip(source: Image)->Image
             Swag.require(image.pixelColor(0, first) == color)
             Swag.require(image.pixelColor(Width - 1, first) == color)
         }
+    }
+}
+
+// All fourteen BC6H modes and the four reserved prefixes agree with bcdec v0.985.
+// A partial last row and column exercise clipping before the RGBF16 copy.
+#test
+{
+    const Prefixes: [18] u8 = [0, 1, 2, 6, 10, 14, 18, 22, 26, 30, 3, 7, 11, 15, 19, 23, 27, 31]
+    var blocks: [Prefixes.count * 16] u8
+    for block in Prefixes.count
+    {
+        let start = block * 16
+        for byte in 16
+        {
+            blocks[start + byte] = cast #wrap(u8, byte * 73 + block * 41 + byte * block * 13 + 107)
+        }
+
+        blocks[start] = (blocks[start] & 224) | Prefixes[block]
+    }
+
+    for variant in 2_u32
+    {
+        let fixture = ddsDxgiBlockFixture(95 + variant, blocks, width: 71, height: 3)
+        let bytes   = nnBytes(fixture.toSlice())
+        let image   = expect Image.decode("hdr.dds", bytes)
+        assertImage(image, 71, 3, .RGBF16)
+        let checksum = variant == 0 ? 3524104421614687276_u64 : 16260002130478180061_u64
+        Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == checksum)
+
+        let probe = expect Image.decode("hdr.dds", bytes, {decodePixels: false})
+        Swag.require(probe.pixelFormat == .RGBF16 and probe.width == 71 and probe.height == 3 and probe.pixels.isEmpty())
+        var problem: Swag.Error
+        discard catch Image.decode("hdr.dds", bytes[until bytes.count - 1]) into problem
+        Swag.require(problem.value() != null)
     }
 }
 

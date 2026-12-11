@@ -11,7 +11,10 @@ and structural views.
   addressed by a stable path. Scope already has a bounded tokenizer for package internals in
   `viewers/package/xml.swg`; it does not build a whole-document, source-linked tree.
   [XMLStarlet](https://github.com/fishjam/xmlstarlet/blob/master/doc/xmlstarlet.txt) documents
-  namespace bindings and XPath selection.
+  namespace bindings and XPath selection. On the Apache Commons CSV project descriptor,
+  Scope colors the XML source. XMLStarlet lists its nested element paths and selects the
+  project's `artifactId` by namespace-qualified XPath.
+  [Source](https://github.com/apache/commons-csv/blob/master/pom.xml)
 - Next: build a bounded token/range index and synchronized source/tree view with namespace-aware
   paths, without resolving external entities or fetching schemas.
 - Done when: every node retains its exact source range and qualified name, tree and source

@@ -66,6 +66,9 @@ and a zoomable piano roll. The Binary viewer owns structured chunk and event byt
   key, each with how many times it changes. Subsequent tempo changes affect PPQN duration
   calculation, but none of these changes has a timeline lane or a position; lyrics, markers, and
   cue points are not parsed into visible lanes.
+  In [Bernd Krüger's edition of Bach BWV 846](https://raw.githubusercontent.com/cheriell/ClassicalPianoMIDI-dataset/505aef5e7539ac56cdb4cbc72d08a98bfaf7a208/midis/Bach/bach_846.mid),
+  Scope reports 26–80 BPM and 325 changes, but the opening change from 74 to 75.5 BPM at tick 480
+  (0.811 s) cannot be located in the roll. Mido and PrettyMIDI expose the event and its exact time.
 - Next: add ruler lanes for tempo, meter, key, markers/cues, and lyrics over the exact event timeline.
 - Done when: every change is positioned and selectable, ramps versus steps are not confused,
   bar numbering follows meter changes, lyrics preserve syllable/order metadata, and lane visibility
@@ -155,7 +158,11 @@ and a zoomable piano roll. The Binary viewer owns structured chunk and event byt
 - Evidence: the piano roll accurately shows pitch and time but cannot present familiar staff
   notation. [Synthesia](https://www.synthesiagame.com/support/guide/displaySheetMusic) offers a
   score beside its falling notes. MIDI has no authoritative spelling, voices or engraved rhythm,
-  so notation must be labelled as an interpretation of events.
+  so notation must be labelled as an interpretation of events. MuseScore Studio's import of
+  [Bach BWV 846](https://raw.githubusercontent.com/cheriell/ClassicalPianoMIDI-dataset/505aef5e7539ac56cdb4cbc72d08a98bfaf7a208/midis/Bach/bach_846.mid)
+  groups the opening right and left parts into a grand staff and prints closely spaced tempo
+  markings. Scope shows both parts in separate colored lanes. A notation view needs a way to
+  reduce dense tempo labels while retaining access to all the original events.
 - Next: define bounded, reversible quantization and clef/voice choices over the existing note and
   meter timeline, then render one track as a score synchronized with the piano roll.
 - Done when: common monophonic and simple polyphonic MIDI reads as a navigable score with visible

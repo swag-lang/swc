@@ -375,6 +375,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   blocks that previously reached `combinePrediction` take this path on the two 1080p
   streams. On the 12-picture control, whole-decode instructions fall 0.27% and simulated
   D1 write misses fall 0.76%. Both full streams remain byte-exact against FFmpeg.
+- Evidence: HEVC lanes publish top padding once and finish writing the bottom edge before
+  completion. On two passes over the 12-picture Main prefix this avoids 5,760 duplicate
+  row copies (16.59 MB) and lowers simulated D1 write misses 1.39%. The serial copy count
+  is identical. Both 90-picture streams match FFmpeg at one and four configured workers.
 - Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
   blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
   directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse

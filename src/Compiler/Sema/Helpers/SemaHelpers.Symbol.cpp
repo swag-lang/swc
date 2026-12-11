@@ -30,6 +30,7 @@
 #include "Compiler/Sema/Type/TypeGen.h"
 #include "Compiler/Sema/Type/TypeManager.h"
 #include "Main/CompilerInstance.h"
+#include "Support/Math/Fold.h"
 #include "Support/Math/Hash.h"
 #include "Support/Report/Assert.h"
 
@@ -560,6 +561,24 @@ Result SemaHelpers::checkBinaryOperandTypes(Sema& sema, AstNodeRef nodeRef, Toke
             {
                 if (floatLanes && op == TokenId::SymSlash)
                     break;
+
+                if (leftSimd && rightSimd && laneType.isInt() && laneType.payloadIntBits() == 16 && rightView.hasConstant())
+                {
+                    const auto bytes = rightView.cst()->getArray();
+                    SWC_ASSERT(bytes.size() == leftAliasType.payloadSimdLaneCount() * sizeof(uint16_t));
+                    for (size_t index = 0; index < bytes.size(); index += sizeof(uint16_t))
+                    {
+                        if (bytes[index] != std::byte{} || bytes[index + 1] != std::byte{})
+                            continue;
+
+                        auto diag = SemaError::reportFoldSafety(sema, Math::FoldStatus::DivisionByZero, nodeRef, SemaError::ReportLocation::Token);
+                        diag.addArgument(Diagnostic::ARG_INDEX, index / sizeof(uint16_t));
+                        diag.last().addSpan(sema.node(rightRef).codeRangeWithChildren(sema.ctx(), sema.ast()), DiagnosticId::sema_note_zero_divisor_here, DiagnosticSeverity::Note);
+                        diag.report(sema.ctx());
+                        return Result::Error;
+                    }
+                    break;
+                }
 
                 const bool scalarInt = leftSimd && !rightSimd && rightAliasType.isIntLike();
                 legal = scalarInt && laneType.isInt() &&

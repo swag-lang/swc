@@ -368,14 +368,28 @@ namespace
         SWC_ASSERT(bytes.size() <= sizeof(values) && bytes.size() % sizeof(Lane) == 0);
         std::memcpy(values.data(), bytes.data(), bytes.size());
 
-        const int64_t divisorValue = divisor.cst()->getIntLike().asI64();
-        SWC_ASSERT(divisorValue != 0);
-        const std::span lanes{values.data(), bytes.size() / sizeof(Lane)};
-        for (auto& lane : lanes)
+        const size_t         laneCount       = bytes.size() / sizeof(Lane);
+        decltype(values)     divisors{};
+        const ConstantValue& constantDivisor = *divisor.cst();
+        if (constantDivisor.isArray())
+        {
+            const auto divisorBytes = constantDivisor.getArray();
+            SWC_ASSERT(divisorBytes.size() == bytes.size());
+            std::memcpy(divisors.data(), divisorBytes.data(), divisorBytes.size());
+        }
+        else
+        {
+            std::fill_n(divisors.data(), laneCount, static_cast<Lane>(constantDivisor.getIntLike().asI64()));
+        }
+
+        const std::span lanes{values.data(), laneCount};
+        for (size_t index = 0; index < laneCount; ++index)
         {
             // Widen first so Min / -1 can wrap when written back to the lane.
-            const int64_t value = signedLanes ? static_cast<int64_t>(static_cast<std::make_signed_t<Lane>>(lane)) : lane;
-            lane = static_cast<Lane>(op == TokenId::SymPercent ? value % divisorValue : value / divisorValue);
+            const int64_t value        = signedLanes ? static_cast<int64_t>(static_cast<std::make_signed_t<Lane>>(lanes[index])) : lanes[index];
+            const int64_t divisorValue = signedLanes ? static_cast<int64_t>(static_cast<std::make_signed_t<Lane>>(divisors[index])) : divisors[index];
+            SWC_ASSERT(divisorValue != 0);
+            lanes[index] = static_cast<Lane>(op == TokenId::SymPercent ? value % divisorValue : value / divisorValue);
         }
 
         const ConstantRef result = ConstantHelpers::materializeStaticPayloadConstant(sema, dividend.typeRef(), std::as_bytes(lanes));

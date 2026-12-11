@@ -212,7 +212,7 @@ namespace
             const TypeRef   laneRef    = targetType.isSimd() ? targetType.payloadSimdLaneTypeRef() : TypeRef::invalid();
             const bool words  = laneRef == sema.typeMgr().typeU16() || laneRef == sema.typeMgr().typeS16();
             const bool dwords = laneRef == sema.typeMgr().typeU32() || laneRef == sema.typeMgr().typeS32();
-            if (words || dwords)
+            if ((words || dwords) && !SemaHelpers::aliasType(sema, rightView).isSimd())
             {
                 // A multi-assignment keeps the original scalar for its other targets.
                 CastRequest request(CastKind::Implicit);

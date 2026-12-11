@@ -26,3 +26,16 @@ func assignTooWide(value: U16x16)->U16x16
     result, scalar %= 65_536_u32     // swc-expected-error {{sema_err_literal_overflow}}
     return result
 }
+
+const U16LaneZero = cast(U16x8, [1, 0, 3, 7, 11, 13, 17, 19])
+const S16LaneZero = cast(S16x8, [-1, 2, -3, 7, -11, 13, -17, 0])
+
+func divLaneZero(value: U16x8)->U16x8 => value / U16LaneZero     // swc-expected-error {{safety_err_division_zero}}
+func remLaneZero(value: S16x8)->S16x8 => value % S16LaneZero     // swc-expected-error {{safety_err_division_zero}}
+
+func assignLaneZero(value: U16x8)->U16x8
+{
+    var result = value
+    result /= U16LaneZero     // swc-expected-error {{safety_err_division_zero}}
+    return result
+}

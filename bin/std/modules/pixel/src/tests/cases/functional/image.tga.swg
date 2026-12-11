@@ -486,7 +486,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
 // Load larger RGB/RGBA fixtures copied from the historical pixel test data.
 #test
 {
-    let rgb = expect Image.load(getTestDataPath("rgb.tga"))
+    let rgb = expect Image.load(getTestFixturePath("rgb.tga"))
     Swag.require(rgb.isValid())
     Swag.require(rgb.width == 660)
     Swag.require(rgb.height == 441)
@@ -497,7 +497,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     Swag.require(rgb.pixels.buffer[1] == 205_u8)
     Swag.require(rgb.pixels.buffer[2] == 194_u8)
 
-    let rgba = expect Image.load(getTestDataPath("rgba.tga"))
+    let rgba = expect Image.load(getTestFixturePath("rgba.tga"))
     Swag.require(rgba.isValid())
     Swag.require(rgba.width == 660)
     Swag.require(rgba.height == 441)
@@ -513,7 +513,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
 // Load RLE RGB/RGBA fixtures copied from the historical pixel test data.
 #test
 {
-    let rle24 = expect Image.load(getTestDataPath("rle24.tga"))
+    let rle24 = expect Image.load(getTestFixturePath("rle24.tga"))
     Swag.require(rle24.isValid())
     Swag.require(rle24.width == 660)
     Swag.require(rle24.height == 441)
@@ -523,7 +523,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     Swag.require(rle24.pixels.buffer[1] == 205_u8)
     Swag.require(rle24.pixels.buffer[2] == 194_u8)
 
-    let rle32 = expect Image.load(getTestDataPath("rle32.tga"))
+    let rle32 = expect Image.load(getTestFixturePath("rle32.tga"))
     Swag.require(rle32.isValid())
     Swag.require(rle32.width == 660)
     Swag.require(rle32.height == 441)

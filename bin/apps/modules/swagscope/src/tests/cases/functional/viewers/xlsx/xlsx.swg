@@ -6,7 +6,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Sheet and cell order follow the workbook and cell references, not ZIP member order.
 #test
 {
-    let workbook = expect Xlsx.Workbook.load(scopeTestDataPath("viewer.xlsx"))
+    let workbook = expect Xlsx.Workbook.load(scopeTestFixturePath("xlsx/sample.xlsx"))
     Swag.require(workbook.sheets.count == 2 and workbook.cells == 6)
     Swag.require(Utf8.contains(workbook.sheets[0].readingHtml(), "Summary &amp; totals"))
     Swag.require(Utf8.contains(workbook.sheets[0].readingHtml(), "<tr><th></th><th>A</th><th>B</th><th>C</th></tr>"))
@@ -19,7 +19,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.xlsx"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/sample.xlsx"), false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "xlsx")
     let view = assume cast(*Xlsx.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.grid != null and view.workbook.sheets.count == 2)
@@ -28,7 +28,7 @@ using Core, Gui, Gui.Testing, Viewers
 // A published budget template exercises a populated workbook with formulas and shared strings.
 #test
 {
-    let workbook = expect Xlsx.Workbook.load(scopeTestDataPath("viewer.monthly-budget.xlsx"))
+    let workbook = expect Xlsx.Workbook.load(scopeTestFixturePath("xlsx/monthly-budget.xlsx"))
     Swag.require(workbook.sheets.count >= 1 and workbook.cells >= 20)
     Swag.require(Utf8.contains(workbook.sheets[0].readingHtml(), "MONTHLY EXPENSES"))
     Swag.require(Utf8.contains(workbook.sheets[0].readingHtml(), "Groceries"))
@@ -38,7 +38,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/monthly-budget.xlsx"), true)
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     let grid   = unwrap panel.grid
     let sheet  = unwrap grid.sheet
@@ -58,7 +58,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Inline strings need no shared-string table, and a skipped column stays empty.
 #test
 {
-    let workbook = expect Xlsx.Workbook.load(scopeTestDataPath("viewer.inline.xlsx"))
+    let workbook = expect Xlsx.Workbook.load(scopeTestFixturePath("xlsx/inline.xlsx"))
     Swag.require(workbook.sheets.count == 1 and workbook.cells == 2)
     Swag.require(Utf8.contains(workbook.sheets[0].readingHtml(), "<tr><th style=\"padding-right:8px\">1</th>"))
     Swag.require(Utf8.contains(workbook.sheets[0].readingHtml(), "<td>Safe &amp; sound</td><td></td><td style=\"text-align:right;padding-right:8px\">12.5</td>"))
@@ -68,14 +68,14 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var loadError: Swag.Error
-    discard catch Xlsx.Workbook.load(scopeTestDataPath("viewer.damaged.xlsx")) into loadError
+    discard catch Xlsx.Workbook.load(scopeTestFixturePath("xlsx/damaged.xlsx")) into loadError
     Swag.require(loadError.value() is Errors.InvalidFormatError)
 }
 
 // A sparse worksheet retains its authored row and column coordinates.
 #test
 {
-    let workbook = expect Xlsx.Workbook.load(scopeTestDataPath("viewer.sparse-rows.xlsx"))
+    let workbook = expect Xlsx.Workbook.load(scopeTestFixturePath("xlsx/sparse-rows.xlsx"))
     Swag.require(Utf8.contains(workbook.sheets[0].readingHtml(), "<th>A</th><th>B</th><th>C</th>"))
     Swag.require(Utf8.contains(workbook.sheets[0].readingHtml(),
                                "<tr><th style=\"padding-right:8px\">7</th><td>Safe &amp; sound</td><td></td><td style=\"text-align:right;padding-right:8px\">12.5</td></tr>"))
@@ -84,7 +84,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Explicitly empty rows and cells keep their addresses without becoming a damaged sheet.
 #test
 {
-    let workbook = expect Xlsx.Workbook.load(scopeTestDataPath("viewer.empty-cells.xlsx"))
+    let workbook = expect Xlsx.Workbook.load(scopeTestFixturePath("xlsx/empty-cells.xlsx"))
     Swag.require(workbook.sheets.count == 1 and workbook.cells == 3)
     Swag.require(Utf8.contains(workbook.sheets[0].readingHtml(), "<tr><th style=\"padding-right:8px\">3</th><td></td><td></td></tr>"))
     Swag.require(Utf8.contains(workbook.sheets[0].readingHtml(), "<tr><th style=\"padding-right:8px\">4</th></tr>"))
@@ -93,7 +93,7 @@ using Core, Gui, Gui.Testing, Viewers
 // A formula without a cached result remains inspectable, including a shared-formula gap.
 #test
 {
-    let workbook = expect Xlsx.Workbook.load(scopeTestDataPath("viewer.formulas.xlsx"))
+    let workbook = expect Xlsx.Workbook.load(scopeTestFixturePath("xlsx/formulas.xlsx"))
     Swag.require(workbook.cells == 4)
     Swag.require(Utf8.contains(workbook.sheets[0].readingHtml(),
                                "<td>Safe &amp; sound</td><td></td><td>=SUM(2,3)</td><td>[Formula result unavailable]</td><td style=\"text-align:right;padding-right:8px\">4</td>"))
@@ -102,7 +102,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Sparse data keeps the last worksheet column addressable and in its authored position.
 #test
 {
-    let path   = scopeTestDataPath("viewer.wide-column.xlsx")
+    let path   = scopeTestFixturePath("xlsx/wide-column.xlsx")
     let last   = expect Xlsx.Address.parse("XFD1")
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, path, true, width: 640, height: 420)

@@ -38,7 +38,7 @@ using Core, Gui, Pixel
     let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     explorer.setMode(.Names)
-    let archive = Path.combine(testSourceRoot(#curlocation), "datas", "viewer.archive.zip")
+    let archive = Path.combine(testSourceRoot(#curlocation), "fixtures", "zip/archive.zip")
     explorer.listing = expect ExplorerListing.load(archive)
     explorer.folder  = "docs/"
     explorer.updateBreadcrumb()
@@ -72,7 +72,7 @@ using Core, Gui, Pixel
 
     for ref target in explorer.menuPaths
     {
-        Swag.require(not Utf8.endsWith(deref target, "viewer.archive.zip\n"))
+        Swag.require(not Utf8.endsWith(deref target, "zip/archive.zip\n"))
     }
 
     // Typing starts on the whole location, selected, and the focus leaving gives the path back.

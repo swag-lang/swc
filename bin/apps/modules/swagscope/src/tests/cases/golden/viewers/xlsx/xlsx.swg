@@ -7,21 +7,21 @@ using Core, Gui, Viewers
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.xlsx"), false, "viewer.xlsx.sheets")
+    picturedViewer(scopeTestFixturePath("xlsx/sample.xlsx"), false, "sample.xlsx.sheets")
 }
 
 // Uncached formulas stay visible in a Papier workbook.
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.formulas.xlsx"), true, "viewer.xlsx.formulas")
+    picturedViewer(scopeTestFixturePath("xlsx/formulas.xlsx"), true, "sample.xlsx.formulas")
 }
 
 // Currency, percentages and dates are shown as authored values in Papier.
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.formats.xlsx"), true, "viewer.xlsx.formats.paper")
+    picturedViewer(scopeTestFixturePath("xlsx/formats.xlsx"), true, "sample.xlsx.formats.paper")
 }
 
 // The date sheet is independently reachable beside the sheet list in Encre.
@@ -29,14 +29,14 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.formats.xlsx"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/formats.xlsx"), false)
     let view   = assume cast(*Xlsx.Panel, window.currentView)
     view.showSheet(1)
     window.sendCommandEvent(ViewerCommands.Outline)
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.xlsx.dates.encre")
+    assertScopeImageGolden(ref image, "sample.xlsx.dates.encre")
 }
 
 // Hidden sheet names and navigation fit a small French reading window in Papier.
@@ -44,7 +44,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.xlsx"), true, 560, 400)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/navigation.xlsx"), true, 560, 400)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     expect host.app.setLanguage("fr")
     let view = assume cast(*Xlsx.Panel, window.currentView)
@@ -53,21 +53,21 @@ using Core, Gui, Viewers
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.xlsx.hidden.fr.paper")
+    assertScopeImageGolden(ref image, "sample.xlsx.hidden.fr.paper")
 }
 
 // Authored widths, row heights and merged reading notes form one worksheet in Encre.
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.geometry.xlsx"), false, "viewer.xlsx.geometry.encre", 1040, 720)
+    picturedViewer(scopeTestFixturePath("xlsx/geometry.xlsx"), false, "sample.xlsx.geometry.encre", 1040, 720)
 }
 
 // A freely licensed budget template retains its producer's cell geometry in Papier.
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.monthly-budget.xlsx"), true, "viewer.xlsx.budget.paper", 1120, 720)
+    picturedViewer(scopeTestFixturePath("xlsx/monthly-budget.xlsx"), true, "sample.xlsx.budget.paper", 1120, 720)
 }
 
 // Revealed hidden ranges and a selected total remain legible on a fractional-scale display.
@@ -80,7 +80,7 @@ using Core, Gui, Viewers
     host.theme.setLight()
     host.notify(.ThemeChanged)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    window.openFile(scopeTestDataPath("viewer.styles.xlsx"))
+    window.openFile(scopeTestFixturePath("xlsx/styles.xlsx"))
     completeQueuedViewerFile(ref host, window)
     let panel = assume cast(*Xlsx.Panel, window.currentView)
     panel.setHiddenRanges(true)
@@ -96,7 +96,7 @@ using Core, Gui, Viewers
     let arc   = grid.themeColors().arc
     Swag.require(Math.abs(cast(s32, pixel.r) - arc.r) + Math.abs(cast(s32, pixel.g) - arc.g) + Math.abs(cast(s32, pixel.b) - arc.b) < 20,
                  Format.toString("selection at %,% missing; cell bottom %; viewport height %; grid y %; origin %; scroll span %", point.x, point.y, selected.bottom(), grid.clientRect().height, grid.surfaceRect().y, grid.originY, grid.scroll.scrollSize.y))
-    assertScopeImageGolden(ref image, "viewer.xlsx.revealed.hidpi.paper")
+    assertScopeImageGolden(ref image, "sample.xlsx.revealed.hidpi.paper")
 }
 
 // Authored green headings, filled headers, a wrapped note and total rules retain their workbook colors.
@@ -104,10 +104,10 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.styles.xlsx"), false, 1040, 720)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/styles.xlsx"), false, 1040, 720)
     window.sendCommandEvent(ViewerCommands.Outline)
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.xlsx.styles.encre")
+    assertScopeImageGolden(ref image, "sample.xlsx.styles.encre")
 }

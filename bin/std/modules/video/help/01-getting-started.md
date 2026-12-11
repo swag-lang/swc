@@ -135,8 +135,8 @@ works.
 
 ## What a codec is tested against
 
-Decoder conformance uses independent files from `src/tests/datas/`, alongside focused malformed-input
+Decoder conformance uses independent files from `src/tests/fixtures/`, alongside focused malformed-input
 and encoder/decoder roundtrip tests. The external corpus includes a camera recording, standard
 research sequences, synthetic clips encoded by FFmpeg, and edited container layouts that no single
-writer produces. `datas/THIRDPARTY.md` records their sources, coverage, and redistribution terms.
+writer produces. `src/tests/README.md` records their sources, coverage, and redistribution terms.
 Roundtrip tests complement that corpus; they cannot establish interoperability on their own.

@@ -73,7 +73,7 @@ func packageWithRelationships(source: string)->String
 // External relationships preserve web targets while local relationships keep their path contract.
 #test
 {
-    let fileName = scopeTestDataPath("viewer.image.docx")
+    let fileName = scopeTestFixturePath("docx/image.docx")
     let archive  = expect Archive.Zip.load(fileName)
     let reader   = Package.PartReader{fileName, ref archive, "Invalid XML", "XML too large"}
     let external = expect reader.externalRelationships("word/document.xml")
@@ -88,7 +88,7 @@ func packageWithRelationships(source: string)->String
 // A package with no relationship part has no external relationships.
 #test
 {
-    let fileName = scopeTestDataPath("viewer.docx")
+    let fileName = scopeTestFixturePath("docx/sample.docx")
     let archive  = expect Archive.Zip.load(fileName)
     let reader   = Package.PartReader{fileName, ref archive, "Invalid XML", "XML too large"}
     let external = expect reader.externalRelationships("word/document.xml")

@@ -16,7 +16,7 @@ internal func writeSampleFile()->String
 // A generated station-telemetry capture reads from declared records through its later offsets.
 #test
 {
-    let fileName = scopeTestDataPath("viewer.hex.telemetry.bin")
+    let fileName = scopeTestFixturePath("bin/hex-telemetry.bin")
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
@@ -37,7 +37,7 @@ internal func writeSampleFile()->String
 // Selecting a decoded top-level structure is an explicit destination in the same history.
 #test
 {
-    let fileName = scopeTestDataPath("viewer.field-station.elf")
+    let fileName = scopeTestFixturePath("elf/field-station.elf")
     var host: Testing.HeadlessHost
     host.setup(900, 600)
     let view = hexTestViewer(ref host, fileName, 900, 560)
@@ -1117,7 +1117,7 @@ internal func writeSampleFile()->String
 {
     var host: Testing.HeadlessHost
     host.setup(1200, 680)
-    let view      = hexTestViewer(ref host, scopeTestDataPath("title.png"), 1200, 640)
+    let view      = hexTestViewer(ref host, scopeTestFixturePath("png/title.png"), 1200, 640)
     let grid      = view.grid
     let inspector = view.inspectorView
     Swag.require(view.structure.formatName == "PNG" and grid.bigEndian)

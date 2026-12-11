@@ -29,5 +29,5 @@ using Core, Gui, Viewers
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.odg.translated-groups.encre")
+    assertScopeImageGolden(ref image, "sample.odg.translated-groups.encre")
 }

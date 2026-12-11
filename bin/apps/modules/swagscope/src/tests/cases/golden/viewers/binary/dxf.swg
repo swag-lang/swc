@@ -8,7 +8,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let path   = scopeTestDataPath("qualification/viewer.north-basin.dxf")
+    let path   = scopeTestFixturePath("qualification/dxf/north-basin.dxf")
     let window = picturedWindowAs(ref host, path, "binary", false)
     defer host.shutdown()
     Swag.require(window.currentView is Binary.Panel)

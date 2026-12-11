@@ -32,7 +32,7 @@ late var g_TitleFont:  *Pixel.Font
 
 func loadFonts() fail
 {
-    g_TypeFace   = try TypeFace.create("segoeui.ttf", #include("../../../assets/segoeui.ttf"))
+    g_TypeFace   = try TypeFace.create("Inter Regular", #include("../../../../std/modules/gui/src/theme/inter-regular.ttf"))
     g_HeaderFont = g_Renderer.fonts.createFont(g_TypeFace, 15)
     g_TitleFont  = g_Renderer.fonts.createFont(g_TypeFace, 30)
 }

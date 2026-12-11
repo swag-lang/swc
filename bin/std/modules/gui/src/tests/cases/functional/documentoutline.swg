@@ -109,7 +109,7 @@ using Core, Pixel
 // produce the same top-left page coordinates as the displayed content.
 #test
 {
-    let path    = guiTestDataPath("document-outline.pdf")
+    let path    = guiTestFixturePath("document-outline.pdf")
     var reader  = expect Pdf.Reader.open(path)
     let outline = reader.loadOutline()
     Swag.require(outline.count == 4)

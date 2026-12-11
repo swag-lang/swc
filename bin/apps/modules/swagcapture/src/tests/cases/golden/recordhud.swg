@@ -39,8 +39,8 @@ func testRenderRecordHud(dark: bool, recorded, limit: u64, dropped: u32 = 0, sta
     if screenMode
     {
         f.main.monitors.clear()
-        testAddMonitorAt(f.main, {0, 0, 800, 600})
-        testAddMonitorAt(f.main, {800, 0, 800, 600})
+        test-addMonitorAt(f.main, {0, 0, 800, 600})
+        test-addMonitorAt(f.main, {800, 0, 800, 600})
         recorder.screenSelection = true
         recorder.screenIndex     = 0
         recorder.area            = f.main.monitors[0].physicalBounds
@@ -75,7 +75,7 @@ func testRenderScreenChoices()->Image
     f.main.monitors.clear()
     for index in 8
     {
-        testAddMonitorAt(f.main, {cast(f32, index) * 800, 0, 800, 600})
+        test-addMonitorAt(f.main, {cast(f32, index) * 800, 0, 800, 600})
     }
 
     let recorder = Memory.new!{Recorder}()

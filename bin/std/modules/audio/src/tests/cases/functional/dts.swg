@@ -229,7 +229,7 @@ private func dtsToneRms(samples: [*] const s16, firstFrame, frameCount, channels
 
 private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
 {
-    let path  = audioGetTestDataPath(fileName)
+    let path  = audioGetTestFixturePath(fileName)
     var sound = expect SoundFile.load(path.toString())
 
     Swag.require(sound.sampleEncoding() == .Dts)
@@ -319,7 +319,7 @@ private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
 // consumes only that prefix and produces exactly the same PCM as the standalone core frame.
 #test
 {
-    let source = expect File.readAllBytes(audioGetTestDataPath("dts-5.1-48000.dts").toString())
+    let source = expect File.readAllBytes(audioGetTestFixturePath("dts-5.1-48000.dts").toString())
     let info   = expect Dts.frameInfo(source.toSlice())
 
     var bytes: Array!{u8}
@@ -429,7 +429,7 @@ private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
 // truncated header.
 #test
 {
-    let bytes = expect File.readAllBytes(audioGetTestDataPath("dts-5.1-48000.dts").toString())
+    let bytes = expect File.readAllBytes(audioGetTestFixturePath("dts-5.1-48000.dts").toString())
     let info  = expect Dts.frameInfo(bytes.toSlice())
     Swag.require(info.frameBytes == 2012 and info.frames == 512)
 
@@ -447,7 +447,7 @@ private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
     let swapped = expect Dts.frameInfo(bigEndian.toSlice())
     Swag.require(swapped.frameBytes == info.frameBytes and swapped.speakerMask == info.speakerMask)
 
-    let packedBytes = expect File.readAllBytes(audioGetTestDataPath("dts-5.1-48000-14be.dts").toString())
+    let packedBytes = expect File.readAllBytes(audioGetTestFixturePath("dts-5.1-48000-14be.dts").toString())
     let packedInfo  = expect Dts.frameInfo(packedBytes.toSlice())
     Swag.require(packedInfo.frameBytes == 2300 and packedInfo.frames == info.frames)
     var littleEndian14: Array!{u8}
@@ -489,7 +489,7 @@ private func dtsDecodePcm(path: string)->Array!{s16}
     const SampleRate = 44_100.0_f64
     const Channels   = 2_u64
     const Frames     = 22_528_u64
-    let path   = audioGetTestDataPath("dts-stereo-44100.dts")
+    let path   = audioGetTestFixturePath("dts-stereo-44100.dts")
     let source = expect File.readAllBytes(path.toString())
     let info   = expect Dts.frameInfo(source.toSlice())
     var sound  = expect SoundFile.load(path.toString(), preloadData: false)
@@ -503,7 +503,7 @@ private func dtsDecodePcm(path: string)->Array!{s16}
     Swag.require(first.sourceOffset == 0 and first.byteSize == info.frameBytes and first.sampleFrameCount == 512)
 
     let decoded   = dtsDecodePcm(path.toString())
-    let reference = expect File.readAllBytes(audioGetTestDataPath("dts-stereo-44100.pcm").toString())
+    let reference = expect File.readAllBytes(audioGetTestFixturePath("dts-stereo-44100.pcm").toString())
     Swag.require(decoded.count == Frames * Channels)
     Swag.require(reference.count == decoded.count * #sizeof(s16))
     let wanted = cast([*] const s16, reference.storage())
@@ -528,7 +528,7 @@ private func dtsDecodePcm(path: string)->Array!{s16}
     const Channels   = 5_u64
     const Frames     = 12_288_u64
     const Frequencies: [5] f64 = [311, 421, 523, 647, 809]
-    let path   = audioGetTestDataPath("dts-5.0-24000.dts")
+    let path   = audioGetTestFixturePath("dts-5.0-24000.dts")
     let source = expect File.readAllBytes(path.toString())
     let info   = expect Dts.frameInfo(source.toSlice())
     var sound  = expect SoundFile.load(path.toString(), preloadData: false)
@@ -542,7 +542,7 @@ private func dtsDecodePcm(path: string)->Array!{s16}
     Swag.require(first.sourceOffset == 0 and first.byteSize == info.frameBytes and first.sampleFrameCount == 512)
 
     let decoded   = dtsDecodePcm(path.toString())
-    let reference = expect File.readAllBytes(audioGetTestDataPath("dts-5.0-24000.pcm").toString())
+    let reference = expect File.readAllBytes(audioGetTestFixturePath("dts-5.0-24000.pcm").toString())
     Swag.require(decoded.count == Frames * Channels)
     Swag.require(reference.count == decoded.count * #sizeof(s16))
     let wanted = cast([*] const s16, reference.storage())
@@ -647,12 +647,12 @@ private func dtsDecodePcm(path: string)->Array!{s16}
 // Word order and transport packing preserve every decoded sample, including across packets.
 #test
 {
-    let reference = dtsDecodePcm(audioGetTestDataPath("dts-5.1-48000.dts").toString())
+    let reference = dtsDecodePcm(audioGetTestFixturePath("dts-5.1-48000.dts").toString())
     Swag.require(reference.count == 47 * 512 * 6)
 
     for fileName in ["dts-5.1-48000.dts", "dts-5.1-48000-14be.dts"]
     {
-        var bytes = expect File.readAllBytes(audioGetTestDataPath(fileName).toString())
+        var bytes = expect File.readAllBytes(audioGetTestFixturePath(fileName).toString())
         Swag.require(not (bytes.count & 1))
         for word in bytes.count / 2
         {
@@ -675,7 +675,7 @@ private func dtsDecodePcm(path: string)->Array!{s16}
 // A valid DTS header whose declared frame is one byte longer than the file is rejected on load.
 #test
 {
-    let source = expect File.readAllBytes(audioGetTestDataPath("dts-5.1-48000.dts").toString())
+    let source = expect File.readAllBytes(audioGetTestFixturePath("dts-5.1-48000.dts").toString())
     let info   = expect Dts.frameInfo(source.toSlice())
     Swag.require(info.frameBytes > 1 and info.frameBytes <= source.count)
 

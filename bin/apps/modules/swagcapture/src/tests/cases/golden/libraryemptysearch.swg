@@ -24,7 +24,7 @@ using Swag, Core, Pixel
     host.theme.metrics.surfaceWnd_CornerRadius = 0
     host.notify(.ThemeChanged)
 
-    discard testAddLibraryItem(main.libWnd.view, "guide.scc", 1000, 20, title: "Field guide")
+    discard test-addLibraryItem(main.libWnd.view, "guide.scc", 1000, 20, title: "Field guide")
     main.libWnd.refreshAutomaticFilters(force: true)
     main.libWnd.searchEdit.setText("no matching capture")
     Swag.require(main.libWnd.view.items.isEmpty())

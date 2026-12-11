@@ -27,7 +27,7 @@ using Core
 // a face loaded from a path the test owns still is.
 #test
 {
-    for name in ["segoeui.ttf", "arial.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf"]
+    for name in ["segoe-ui.ttf", "arial-regular.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf"]
     {
         Swag.require(not TypeFace.exists(name), name)
         var outcome: Swag.Error
@@ -35,7 +35,7 @@ using Core
         Swag.require(outcome.value() != null, name)
     }
 
-    let path = getTestDataPath("segoeui.ttf")
+    let path = getTestFixturePath("segoe-ui.ttf")
     Swag.require(TypeFace.exists(path))
     Swag.require((expect TypeFace.load(path)) == (expect TypeFace.load(path)))
 }

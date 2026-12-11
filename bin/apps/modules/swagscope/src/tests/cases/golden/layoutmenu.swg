@@ -10,7 +10,7 @@ using Core, Gui, Pixel
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, light: true, width: 900, height: 565)
     defer host.shutdown()
-    workspace.openDocument(scopeTestDataPath("sample.cpp"))
+    workspace.openDocument(scopeTestFixturePath("cpp/sample.cpp"))
     openViews(ref host, workspace)
 
     var image:    Image

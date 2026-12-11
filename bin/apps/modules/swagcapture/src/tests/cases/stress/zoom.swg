@@ -31,7 +31,7 @@ using Swag, Core
         points.add({2487, -221})
         points.add({2487, 2057})
         points.add({410, 2057})
-        let first = testAddPolygon(f.capture, points.toSlice())
+        let first = test-addPolygon(f.capture, points.toSlice())
         first.borderSize  = 23
         first.paintShadow = true
 
@@ -40,7 +40,7 @@ using Swag, Core
         points.add({1881, -117})
         points.add({1881, 2084})
         points.add({-176, 2084})
-        let second = testAddPolygon(f.capture, points.toSlice())
+        let second = test-addPolygon(f.capture, points.toSlice())
         second.borderSize  = 23
         second.paintShadow = true
     }

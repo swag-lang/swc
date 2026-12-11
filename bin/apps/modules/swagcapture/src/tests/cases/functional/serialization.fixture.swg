@@ -3,13 +3,13 @@
 
 using Swag, Core, Pixel
 
-func serializationFixturePath(name: string)->String => Path.combine(testSourceRoot(#curlocation), "datas", name)
+func serializationFixturePath(name: string)->String => Path.combine(testSourceRoot(#curlocation), "fixtures", name)
 
 // This checked-in SCC is the on-disk contract. Unlike a save/load round trip produced by one
 // compiler invocation, it fails when a rename or serialization change alters a published id.
 #test
 {
-    const PathName = "capture-all-forms.scc"
+    const PathName = "scc/capture-all-forms.scc"
     let path = serializationFixturePath(PathName)
     Swag.require(File.exists(path))
     Swag.require(expect Scc.hasSignature(path))
@@ -121,7 +121,7 @@ func serializationFixturePath(name: string)->String => Path.combine(testSourceRo
 // A second persisted document protects the library-only load path and Unicode metadata.
 #test
 {
-    let path = serializationFixturePath("capture-library-metadata.scc")
+    let path = serializationFixturePath("scc/capture-library-metadata.scc")
     Swag.require(File.exists(path))
 
     let preview = expect Capture.load(path, preview: true)

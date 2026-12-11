@@ -114,7 +114,7 @@ internal func testSetupEditorSurface(host: *Gui.Testing.HeadlessHost, dark: bool
     capture.backImg.fill(Argb.White)
     if text
     {
-        let form = testAddText(capture, 48, 40, 144, 80)
+        let form = test-addText(capture, 48, 40, 144, 80)
         form.text = "Theme"
         capture.selection.add(0)
     }
@@ -199,7 +199,7 @@ internal func testSetupEditorSurface(host: *Gui.Testing.HeadlessHost, dark: bool
     Swag.require(not main.inspector.isLocallyVisible())
     Swag.require(not main.quickWnd.isVisible())
 
-    discard testAddShape(capture, 20, 20, 80, 60)
+    discard test-addShape(capture, 20, 20, 80, 60)
     capture.selection.add(0)
     capture.selectionHasChanged()
     Swag.require(main.inspector.isLocallyVisible())
@@ -534,7 +534,7 @@ func testRectInFrame(frame: *Gui.SurfaceWnd, wnd: *Gui.Wnd)->Math.Rectangle
     }
 
     let capture = unwrap main.getCapture()
-    let callout = testAddCallout(capture, 50, 50, 200, 70)
+    let callout = test-addCallout(capture, 50, 50, 200, 70)
     capture.selection.add(0)
     capture.selectionHasChanged()
     main.updateState()
@@ -667,7 +667,7 @@ func testRectInFrame(frame: *Gui.SurfaceWnd, wnd: *Gui.Wnd)->Math.Rectangle
 
     // A form standing off the picture is work, not ground.
     let zoom = picture.width / capture.width
-    discard testAddShape(capture, capture.width + 30 / zoom, capture.height * 0.5 - 10 / zoom, 20 / zoom, 20 / zoom)
+    discard test-addShape(capture, capture.width + 30 / zoom, capture.height * 0.5 - 10 / zoom, 20 / zoom, 20 / zoom)
     Swag.require(not view.isWindowGround(ground))
 
     main.editMode = .Selection
@@ -742,7 +742,7 @@ internal func testSetupInPlace(host: *Gui.Testing.HeadlessHost, dark: bool)->*In
         .inPlaceEdit    = true
     }
 
-    with let arrow = testAddArrow(capture, 60, 190, 300, 70)
+    with let arrow = test-addArrow(capture, 60, 190, 300, 70)
     {
         .borderColor = ColorRed
         .borderSize  = 6
@@ -801,8 +801,8 @@ internal func testSetupInPlace(host: *Gui.Testing.HeadlessHost, dark: bool)->*In
 
     // The shortcuts follow the zone's monitor rather than the whole virtual desktop.
     editor.source.monitors.clear()
-    testAddMonitorAt(editor.source, {0, 0, 512, 640})
-    testAddMonitorAt(editor.source, {512, 0, 512, 480})
+    test-addMonitorAt(editor.source, {0, 0, 512, 640})
+    test-addMonitorAt(editor.source, {512, 0, 512, 480})
     host.runFrames(1)
     let hints = editor.hintLine.surfaceRect()
     Swag.require(hints.x >= 512 and hints.right() <= 1024 and hints.bottom() <= 480)
@@ -873,7 +873,7 @@ internal func testSetupInPlace(host: *Gui.Testing.HeadlessHost, dark: bool)->*In
         capture.height, capture.heightOrg = 64 + cast(s32, i)
         capture.backImg = Gui.Testing.indexedImage(capture.width, capture.height)
 
-        let image = testAddImage(capture, 8, 8, 40, 32)
+        let image = test-addImage(capture, 8, 8, 40, 32)
         image.kind  = .Image
         image.image = Gui.Testing.indexedImage(16 + cast(s32, i % 7), 12 + cast(s32, i % 5))
 
@@ -967,7 +967,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
     }
 
     let capture = unwrap main.getCapture()
-    let step    = testAddStep(capture, 60, 60, 48, 48)
+    let step    = test-addStep(capture, 60, 60, 48, 48)
     step.index = 3
 
     let view = testBeginInlineText(ref host, main, 0)
@@ -1274,7 +1274,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
     }
 
     let capture = unwrap main.getCapture()
-    discard testAddShape(capture, 20, 20, 80, 60, .PixSel)
+    discard test-addShape(capture, 20, 20, 80, 60, .PixSel)
     capture.selection.add(0)
     capture.selectionHasChanged()
     main.updateState()
@@ -1339,7 +1339,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
     let gap    = main.themeMetrics().miniBar_Distance
     let height = main.miniBar.bodySize().y
     let y      = (strip + gap + height * 0.5 - corner.y) / view.zoom
-    discard testAddShape(capture, 60, y, 48, 24)
+    discard test-addShape(capture, 60, y, 48, 24)
     capture.selection.add(0)
     capture.selectionHasChanged()
     main.updateState()
@@ -1367,7 +1367,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
     }
 
     let capture = unwrap main.getCapture()
-    discard testAddShape(capture, 0, 100, 24, 24)
+    discard test-addShape(capture, 0, 100, 24, 24)
     capture.selection.add(0)
     capture.selectionHasChanged()
     main.applyLayout()
@@ -1676,7 +1676,7 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->maybe *ColorPopover
     }
 
     let capture = unwrap main.getCapture()
-    discard testAddShape(capture, 60, 60, 220, 110)
+    discard test-addShape(capture, 60, 60, 220, 110)
     capture.selection.add(0)
     capture.selectionHasChanged()
     main.applyLayout()
@@ -1719,7 +1719,7 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->maybe *ColorPopover
     }
 
     let capture = unwrap main.getCapture()
-    discard testAddShape(capture, 60, 60, 220, 110)
+    discard test-addShape(capture, 60, 60, 220, 110)
     capture.selection.add(0)
     capture.selectionHasChanged()
     main.applyLayout()
@@ -1912,7 +1912,7 @@ internal func testClickViewCorner(host: *Gui.Testing.HeadlessHost, main: *MainWn
     }
 
     let capture = unwrap main.getCapture()
-    let step    = testAddStep(capture, 120, 90, 32, 32)
+    let step    = test-addStep(capture, 120, 90, 32, 32)
     step.index = 2
     capture.selection.add(0)
     capture.selectionHasChanged()

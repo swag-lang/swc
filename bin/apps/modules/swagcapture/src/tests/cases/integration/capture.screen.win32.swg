@@ -93,10 +93,10 @@ using Swag, Core
     f.main.monitors.clear()
     for 4
     {
-        testAddMonitorAt(f.main, {0, 0, 8, 8})
+        test-addMonitorAt(f.main, {0, 0, 8, 8})
     }
 
-    testAddMonitorAt(f.main, {0, 0, 320, 240})
+    test-addMonitorAt(f.main, {0, 0, 320, 240})
 
     let actionExecuted = Gui.Testing.actionExecute!{ActionCapture}(f.main, ActionCapture.screenId(4))
     Swag.require(actionExecuted)

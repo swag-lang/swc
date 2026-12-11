@@ -6,7 +6,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Font, color, highlight and paragraph metrics survive the RTF-to-reading projection.
 #test
 {
-    let document = expect Rtf.Document.load(scopeTestDataPath("viewer.styles.rtf"))
+    let document = expect Rtf.Document.load(scopeTestFixturePath("rtf/styles.rtf"))
     Swag.require(document.paper and not document.simplifiedStyles and document.paragraphs == 7)
     for style in ["font-family:'Segoe UI'", "font-family:'Courier New'", "font-size:24pt", "color:#196051", "background-color:#FFEDAE", "margin-bottom:14pt", "margin-left:18pt", "line-height:1.25"]
     {

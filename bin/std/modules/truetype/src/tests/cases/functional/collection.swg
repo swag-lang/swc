@@ -5,7 +5,7 @@ using Swag, Core
 // A bare font file is a collection holding one face.
 #test
 {
-    let bytes = loadFontBytes("arial.ttf")
+    let bytes = loadFontBytes("arial-regular.ttf")
     let count = expect Face.countFaces(bytes.toSlice())
     Swag.require(count == 1)
 
@@ -35,7 +35,7 @@ using Swag, Core
 // A face reports the version, designer, and copyright its name table declares.
 #test
 {
-    let bytes = loadFontBytes("segoeui.ttf")
+    let bytes = loadFontBytes("segoe-ui.ttf")
     let face  = expect Face.load(bytes.toSlice())
     defer face.destroy()
     Swag.require(Utf8.startsWith(face.version.toString(), "Version "))
@@ -45,7 +45,7 @@ using Swag, Core
 // Every face of a collection loads independently, and the index selects which one.
 #test
 {
-    let bytes = buildFontCollection(["arial.ttf", "arialbd.ttf"])
+    let bytes = buildFontCollection(["arial-regular.ttf", "arial-regular-regularbd.ttf"])
     let count = expect Face.countFaces(bytes.toSlice())
     Swag.require(count == 2)
 
@@ -67,7 +67,7 @@ using Swag, Core
 // Copies and loaded faces keep the snapshot alive through the last owner.
 #test
 {
-    var bytes = buildFontCollection(["arial.ttf", "arialbd.ttf"])
+    var bytes = buildFontCollection(["arial-regular.ttf", "arial-regular-regularbd.ttf"])
     var allocator: Swag.Allocator
     allocator.setup()
     defer allocator.releaseAll()
@@ -119,7 +119,7 @@ using Swag, Core
         return
     }
 
-    let bytes  = buildFontCollection(["arial.ttf", "arialbd.ttf"])
+    let bytes  = buildFontCollection(["arial-regular.ttf", "arial-regular-regularbd.ttf"])
     let source = FontSource.copy(bytes.toSlice())
     var ready:   u32
     var tasks:   [2] Swag.Task!{bool}
@@ -161,7 +161,7 @@ using Swag, Core
 // A large collection member survives changes to either the file or the caller's buffer.
 #test
 {
-    var bytes = buildFontCollection(["arial.ttf", "arialbd.ttf"])
+    var bytes = buildFontCollection(["arial-regular.ttf", "arial-regular-regularbd.ttf"])
     Swag.require(bytes.count >= MinFontCompactionSize)
     let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-collection-%.ttc", Guid128.random().toString()))
     defer discard catch File.delete(path)
@@ -172,7 +172,7 @@ using Swag, Core
     let memorySnapshot = expect copyFontMember(bytes.toSlice(), 1)
     Swag.require(Slice.equals(snapshot.bytes.toSlice(), memorySnapshot.toSlice()))
 
-    let original = loadFontBytes("arialbd.ttf")
+    let original = loadFontBytes("arial-regular-regularbd.ttf")
     let expected = expect Face.load(original.toSlice())
     defer expected.destroy()
     let fileFace = expect Face.loadFile(path, 1)
@@ -206,7 +206,7 @@ using Swag, Core
 // A standalone snapshot can omit glyph variations while validating their source range.
 #test
 {
-    var bytes    = loadFontBytes("arial.ttf")
+    var bytes    = loadFontBytes("arial-regular.ttf")
     let original = expect Face.load(bytes.toSlice())
     defer original.destroy()
     let record = parseTestTableRecord(ref bytes, imageTag('D'_u32, 'S'_u32, 'I'_u32, 'G'_u32))
@@ -248,7 +248,7 @@ using Swag, Core
 // A table range outside the file rejects only the member that references it.
 #test
 {
-    var bytes     = buildFontCollection(["arial.ttf", "arialbd.ttf"])
+    var bytes     = buildFontCollection(["arial-regular.ttf", "arial-regular-regularbd.ttf"])
     let directory = cast(u64, readBigU32(ref bytes, 12))
     writeBigU32(ref bytes, directory + 20, cast(u32, bytes.count) + 1)
 
@@ -267,7 +267,7 @@ using Swag, Core
 // Loading a collection without an index takes its first face.
 #test
 {
-    let bytes = buildFontCollection(["arialbd.ttf", "arial.ttf"])
+    let bytes = buildFontCollection(["arial-regular-regularbd.ttf", "arial-regular.ttf"])
 
     let first = expect Face.load(bytes.toSlice())
     defer first.destroy()
@@ -278,7 +278,7 @@ using Swag, Core
 // name each member answers is the one it carries once loaded.
 #test
 {
-    let bytes = buildFontCollection(["arial.ttf", "segoeui.ttf"])
+    let bytes = buildFontCollection(["arial-regular.ttf", "segoe-ui.ttf"])
 
     Swag.require((expect Face.familyNameAt(bytes.toSlice(), 0)) == "Arial")
     Swag.require((expect Face.familyNameAt(bytes.toSlice(), 1)) == "Segoe UI")
@@ -291,7 +291,7 @@ using Swag, Core
 // A bare font file names its single face, and nothing beyond it.
 #test
 {
-    let bytes = loadFontBytes("arial.ttf")
+    let bytes = loadFontBytes("arial-regular.ttf")
     Swag.require((expect Face.familyNameAt(bytes.toSlice(), 0)) == "Arial")
 
     var errBeyondOutcome: Swag.Error
@@ -303,7 +303,7 @@ using Swag, Core
 // An index beyond the collection is reported rather than read out of bounds.
 #test
 {
-    let bytes = buildFontCollection(["arial.ttf", "arialbd.ttf"])
+    let bytes = buildFontCollection(["arial-regular.ttf", "arial-regular-regularbd.ttf"])
     var errRangeOutcome: Swag.Error
     catch checkFaceLoadAt(bytes.toSlice(), 2) into errRangeOutcome
     let errRange = errRangeOutcome.value()
@@ -313,7 +313,7 @@ using Swag, Core
 // A bare font file holds no face beyond the first.
 #test
 {
-    let bytes = loadFontBytes("arial.ttf")
+    let bytes = loadFontBytes("arial-regular.ttf")
     var errSingleOutcome: Swag.Error
     catch checkFaceLoadAt(bytes.toSlice(), 1) into errSingleOutcome
     let errSingle = errSingleOutcome.value()

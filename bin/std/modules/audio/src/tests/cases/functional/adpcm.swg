@@ -19,7 +19,7 @@ private func adpcmDecodeAll(sound: *const SoundFile)->Array!{s16} fail
 // exact stream FFmpeg decodes from the same file, block padding included.
 private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleRate, channels: u32, blockFrames: u32)
 {
-    let path  = audioGetTestDataPath(Format.toString("%.wav", name).toString())
+    let path  = audioGetTestFixturePath(Format.toString("%.wav", name).toString())
     var sound = expect SoundFile.load(path.toString())
     Swag.require(sound.sampleEncoding() == encoding)
     Swag.require(sound.sampleRateHz() == sampleRate and sound.numChannels() == channels)
@@ -27,7 +27,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     Swag.require((expect sound.packet(0)).byteSize == 1024 and (expect sound.packet(0)).sampleFrameCount == blockFrames)
 
     let decoded = expect adpcmDecodeAll(ref sound)
-    let wanted  = expect File.readAllBytes(audioGetTestDataPath(Format.toString("%.pcm", name).toString()).toString())
+    let wanted  = expect File.readAllBytes(audioGetTestFixturePath(Format.toString("%.pcm", name).toString()).toString())
     Swag.require(decoded.count == sound.sampleFrameCount() * channels)
     Swag.require(decoded.count * #sizeof(s16) == wanted.count)
 
@@ -153,7 +153,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     discard expect createNoSoundEngine()
     defer destroyEngine()
 
-    var sound  = expect SoundFile.load(audioGetTestDataPath("adpcm-ms-stereo-22050.wav").toString())
+    var sound  = expect SoundFile.load(audioGetTestFixturePath("adpcm-ms-stereo-22050.wav").toString())
     let wanted = expect adpcmDecodeAll(ref sound)
     let voice  = expect Voice.create(ref sound)
     defer voice.destroy()
@@ -173,7 +173,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
 #test
 {
     var errOutcome: Swag.Error
-    discard catch SoundFile.load(audioGetTestDataPath("malformed_adpcm.wav")) into errOutcome
+    discard catch SoundFile.load(audioGetTestFixturePath("malformed-adpcm.wav")) into errOutcome
     let err = errOutcome.value()
     Swag.require((err is Errors.InvalidFormatError))
 }

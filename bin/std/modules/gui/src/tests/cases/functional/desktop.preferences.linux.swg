@@ -6,8 +6,8 @@ using Core
 // An independent XSETTINGS producer encoded the same preferences in both byte orders.
 #test
 {
-    const little = #include("../../datas/xsettings.little.bin")
-    const big    = #include("../../datas/xsettings.big.bin")
+    const little = #include("../../fixtures/bin/xsettings.little.bin")
+    const big    = #include("../../fixtures/bin/xsettings.big.bin")
     for bytes in [little, big]
     {
         let values = expect LinuxDesktop.parseSettings(bytes, {})

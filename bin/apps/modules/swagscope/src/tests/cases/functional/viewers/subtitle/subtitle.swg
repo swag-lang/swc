@@ -3,7 +3,7 @@
 
 using Core, Pixel, Gui, Viewers
 
-func subtitleViewerFixturePath()->String => scopeTestDataPath("viewer.srt")
+func subtitleViewerFixturePath()->String => scopeTestFixturePath("srt/sample.srt")
 
 // A minimum duration hides short rows, navigation skips them, and explicit reveals restore them.
 #test
@@ -129,7 +129,7 @@ func subtitleViewerFixturePath()->String => scopeTestDataPath("viewer.srt")
 // A generated field report exercises an entire WebVTT transcript, metadata blocks and speaker tags.
 #test
 {
-    let fileName = scopeTestDataPath("viewer.field-notes.vtt")
+    let fileName = scopeTestFixturePath("vtt/field-notes.vtt")
     var host: Testing.HeadlessHost
     host.setup(820, 520)
     var result = openTestViewer(Captions.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root, infoParent: ref host.root)

@@ -20,8 +20,8 @@ using Swag, Core, Gui
 
         host.surface.setPosition({-512 * scale, -160 * scale, 1024 * scale, 640 * scale})
         main.monitors.clear()
-        testAddMonitorAt(main, {-512 * scale, -160 * scale, 512 * scale, 640 * scale})
-        testAddMonitorAt(main, {0, 0, 512 * scale, 480 * scale})
+        test-addMonitorAt(main, {-512 * scale, -160 * scale, 512 * scale, 640 * scale})
+        test-addMonitorAt(main, {0, 0, 512 * scale, 480 * scale})
         g_DesktopX = cast(s32, -512 * scale)
         g_DesktopY = cast(s32, -160 * scale)
 

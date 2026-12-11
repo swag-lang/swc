@@ -5,7 +5,7 @@ using Swag, Core
 // Inline declarations override presentation and stylesheet values before opacity and paint are resolved.
 #test
 {
-    let source   = expect File.readAllText(getTestDataPath("svg.style.cascade.svg"))
+    let source   = expect File.readAllText(getTestFixturePath("svg.style.cascade.svg"))
     let drawing  = expect Svg.Drawing.parse(source.toString())
     let image    = drawing.rasterize(64, 16, 1)
     let expected = image.pixelColor(4, 4)
@@ -44,7 +44,7 @@ using Swag, Core
 // Font-relative spacing uses the winning size regardless of inline declaration order.
 #test
 {
-    let fontPath = getTestDataPath("segoeui.ttf")
+    let fontPath = getTestFixturePath("segoe-ui.ttf")
     let options  = Svg.ParseOptions{fontFileName: fontPath.toString()}
     const Source = #stringof("<svg width='100' height='26'><text x='2' y='19'>",
                              "<tspan style='letter-spacing:.25em;word-spacing:12.5%;font-size:20;",

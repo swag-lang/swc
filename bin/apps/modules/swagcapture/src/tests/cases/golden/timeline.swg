@@ -120,7 +120,7 @@ using Swag, Core, Pixel, Video
     main.editWnd.editView.setCapture(capture)
 
     // A selected arrow and a shortened recording share the track with their time spans.
-    let arrow = testAddArrow(capture, 8, 40, 30, 14)
+    let arrow = test-addArrow(capture, 8, 40, 30, 14)
     arrow.timeStart = 50_000
     arrow.timeEnd   = 300_000
     capture.selection.add(0)
@@ -178,7 +178,7 @@ using Swag, Core, Pixel, Video
     expect capture.showFrame(1)
     main.editWnd.editView.setCapture(capture)
 
-    let arrow = testAddArrow(capture, 8, 40, 30, 14)
+    let arrow = test-addArrow(capture, 8, 40, 30, 14)
     arrow.timeStart = 50_000
     arrow.timeEnd   = 300_000
     capture.selection.add(0)

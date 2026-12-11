@@ -213,7 +213,7 @@ private func requireXwdFailure(bytes: [..] const u8, options: DecodeOptions = {}
 // A real Filesamples XWD opens and survives a lossless decode-encode-decode cycle.
 #test
 {
-    let bytes = expect File.readAllBytes(getTestDataPath("filesamples-sample.xwd"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("filesamples-sample.xwd"))
     Swag.require(Image.canLoad("fixture.xwd"))
     let original = expect Image.decode("fixture.xwd", bytes.toSlice())
     Swag.require(original.width == 640 and original.height == 426 and original.pixelFormat == .RGB8)

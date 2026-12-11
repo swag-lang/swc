@@ -27,9 +27,9 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, width: 900, height: 565)
     defer host.shutdown()
-    workspace.openDocument(scopeTestDataPath("sample.cpp"), newTab: true)
+    workspace.openDocument(scopeTestFixturePath("cpp/sample.cpp"), newTab: true)
     openViews(ref host, workspace)
-    workspace.openDocument(scopeTestDataPath("comprehensive.txt"), newTab: true)
+    workspace.openDocument(scopeTestFixturePath("txt/comprehensive.txt"), newTab: true)
     openViews(ref host, workspace)
     let tabs  = workspace.tabs
     var point = tabs.localToSurface(tabs.items[0].rect.center())
@@ -52,7 +52,7 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
     workspace.openDocument(folder, newTab: true)
     openViews(ref host, workspace)
     completeExplorer(ref host, unwrap workspace.activeDocument().explorer)
-    workspace.openDocument(scopeTestDataPath("viewer.txt"), newTab: true)
+    workspace.openDocument(scopeTestFixturePath("txt/sample.txt"), newTab: true)
     openViews(ref host, workspace)
     let tabs  = workspace.tabs
     var point = tabs.localToSurface(tabs.items[0].rect.center())
@@ -66,7 +66,7 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.console.exe"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("exe/console.exe"), true)
     let view   = assume cast(*Binary.Panel, window.currentView)
     captureScopeContextMenu(ref host, "menus.binary.context.paper")
     view.showContextMenu({350, 240})
@@ -78,7 +78,7 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("title.png"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("png/title.png"), false)
     for choice, index in window.choices where choice.key == "hex"
     {
         window.selectViewer(cast(u32, index))
@@ -101,7 +101,7 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, width: 900, height: 565)
     defer host.shutdown()
-    workspace.openDocument(scopeTestDataPath("comprehensive.txt"), newTab: true)
+    workspace.openDocument(scopeTestFixturePath("txt/comprehensive.txt"), newTab: true)
     openViews(ref host, workspace)
     host.finishAnimations()
 
@@ -248,7 +248,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
 {
     // The picture is alone in its folder, so its position among its siblings is not part of
     // what is recorded.
-    let file = isolatedScopeFixture("title.png")
+    let file = isolatedScopeFixture("png/title.png")
     defer discardIsolatedScopeFixture(file)
 
     var host: Testing.HeadlessHost
@@ -263,7 +263,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
 #test
 {
     var host:    Testing.HeadlessHost
-    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.arabic.ttf"), true)
+    let window  = framedViewerWindow(ref host, scopeTestFixturePath("ttf/arabic.ttf"), true)
     let view    = assume cast(*Typeface.Panel, window.currentView)
     var results: Lens.Results
     var entries = Viewer.LensEntries.create(ref results, "Font", host.theme)
@@ -281,7 +281,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.groove.mid"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("mid/groove.mid"), true)
     let view   = assume cast(*Midi.Panel, window.currentView)
 
     // Earlier MIDI tests exercise the persistent toggle; pin its value for this golden.
@@ -297,7 +297,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
     defer discard catch File.delete(file)
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, file, false)
-    host.surface.setTitle("viewer.pdf")
+    host.surface.setTitle("pdf/sample.pdf")
     let view = assume cast(*PdfDocument.Panel, window.currentView)
     assertScopeAnchoredMenu(ref host, window, view.zoomLabel, "menus.pdf.zoom")
 }
@@ -306,7 +306,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.page.html"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("html/page.html"), true)
     let view   = assume cast(*Html.Panel, window.currentView)
     assertScopeAnchoredMenu(ref host, window, view.zoomLabel, "menus.html.zoom.paper")
 }
@@ -316,7 +316,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.epub"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("epub/sample.epub"), false)
     for choice, index in window.choices where choice.key == "archive"
     {
         window.selectViewer(cast(u32, index))
@@ -331,7 +331,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("comprehensive.txt"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/comprehensive.txt"), false)
     let view   = assume cast(*PlainText.Panel, window.currentView)
     assertScopeAnchoredMenu(ref host, window, view.zoomLabel, "menus.text.zoom")
     assertScopeAnchoredMenu(ref host, window, view.optionsButton, "menus.text.options")
@@ -343,7 +343,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("sample.cpp"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("cpp/sample.cpp"), true)
     let view   = assume cast(*Code.Panel, window.currentView)
     assertScopeAnchoredMenu(ref host, window, unwrap view.zoomLabel, "menus.code.zoom.paper")
 }
@@ -352,7 +352,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("title.png"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("png/title.png"), false)
     for choice, index in window.choices where choice.key == "hex"
     {
         window.selectViewer(cast(u32, index))

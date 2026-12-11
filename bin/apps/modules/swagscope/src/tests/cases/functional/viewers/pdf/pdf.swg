@@ -194,13 +194,13 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
 #test
 {
     const Cases: [4] string = [
-        "viewer.object-stream.pdf",
-        "viewer.rotation.pdf",
-        "viewer.jpeg.pdf",
-        "viewer.ccitt.pdf"]
+        "pdf/object-stream.pdf",
+        "pdf/rotation.pdf",
+        "pdf/jpeg.pdf",
+        "pdf/ccitt.pdf"]
     for name in Cases
     {
-        var reader = expect Pdf.Reader.open(scopeTestDataPath(name))
+        var reader = expect Pdf.Reader.open(scopeTestFixturePath(name))
         Swag.require(reader.pageCount() > 0, name)
         let page = expect reader.loadPage(0)
         Swag.require(page.width > 0 and page.height > 0, name)
@@ -210,7 +210,7 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
 // A complete LLVM reference manual is a larger, real-world multipage PDF.
 #test
 {
-    var reader = expect Pdf.Reader.open(scopeTestDataPath("viewer.openmp-reference.pdf"))
+    var reader = expect Pdf.Reader.open(scopeTestFixturePath("pdf/openmp-reference.pdf"))
     Swag.require(reader.pageCount() == 67)
     let first = expect reader.loadPage(0)
     let last  = expect reader.loadPage(66)
@@ -228,7 +228,7 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
 // raster page with no extracted text layer.
 #test
 {
-    var reader = expect Pdf.Reader.open(scopeTestDataPath("viewer.mixed-text-scan.pdf"))
+    var reader = expect Pdf.Reader.open(scopeTestFixturePath("pdf/mixed-text-scan.pdf"))
     Swag.require(reader.pageCount() == 2)
     let text = expect reader.loadPageText(0)
     Swag.require(Utf8.contains(text, "ALPHA marker is searchable"))
@@ -335,7 +335,7 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let window = workspace.primary
-    window.openFile(scopeTestDataPath("document-outline.pdf"), remember: false)
+    window.openFile(scopeTestFixturePath("pdf/document-outline.pdf"), remember: false)
     completeQueuedViewerFile(ref host, window)
     let view = assume cast(*PdfDocument.Panel, window.currentView)
     window.sendCommandEvent(ViewerCommands.Outline)
@@ -366,8 +366,8 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     var host: HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    let first  = scopeTestDataPath("viewer.mixed-text-scan.pdf")
-    let second = scopeTestDataPath("document-outline.pdf")
+    let first  = scopeTestFixturePath("pdf/mixed-text-scan.pdf")
+    let second = scopeTestFixturePath("pdf/document-outline.pdf")
     workspace.openScene([first, second], .SideBySide)
     openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
@@ -511,7 +511,7 @@ func recordPdfFailure(view: *Wnd, reason: string)
 {
     var host: HeadlessHost
     host.setup(640, 360)
-    var session = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, scopeTestDataPath("viewer.pdf"))
+    var session = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, scopeTestFixturePath("pdf/sample.pdf"))
     let view    = assume cast(*PdfDocument.Panel, session.view)
     completeViewerBackgroundLoad(ref host, ref view.load)
     view.resize(640, 360)
@@ -578,13 +578,13 @@ func recordPdfFailure(view: *Wnd, reason: string)
 // extracted, a scanned document reads as pictures and a written one as text on every page.
 #test
 {
-    for name, index in ["viewer.jpeg.pdf", "viewer.pdf"]
+    for name, index in ["pdf/jpeg.pdf", "pdf/sample.pdf"]
     {
         var host: HeadlessHost
         host.setup(960, 680)
         let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         window.resize(960, 680)
-        window.openFile(scopeTestDataPath(name))
+        window.openFile(scopeTestFixturePath(name))
         completeQueuedViewerFile(ref host, window)
         window.applyLayout()
         window.toggleInformation()

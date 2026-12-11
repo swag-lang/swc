@@ -65,8 +65,8 @@ using Core, Gui
     assertPlaces(home, FrenchPlaces)
     Swag.require(home.places[0].folder == Env.getSpecialDirectory(.UserPictures))
 
-    window.rememberExplored(scopeTestDataDirectory())
+    window.rememberExplored(scopeTestFixtureDirectory())
     home.refresh()
     completeHomeFolders(ref host, home)
-    Swag.require(home.explored and home.places.count == 1 and home.placeName(0) == "datas")
+    Swag.require(home.explored and home.places.count == 1 and home.placeName(0) == "fixtures")
 }

@@ -23,10 +23,10 @@ using Swag, Core
 
 // Reconstruct the atlas exactly as an incremental texture upload does. This checks row stride,
 // the vertical storage flip, multi-channel offsets, and glyphs wrapping onto the next shelf.
-private func testAtlasUpload(mode: FontRenderMode)
+private func test-atlasUpload(mode: FontRenderMode)
 {
     var cache: FontCache
-    let face = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    let face = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
     let font = cache.createFont(face, 24, mode)
     discard font.getGlyphDesc('A')
     let atlas = ref font.cache.atlases[0]
@@ -62,14 +62,14 @@ private func testAtlasUpload(mode: FontRenderMode)
     Swag.require(not atlas.dirty and not font.cache.dirty)
 }
 
-#test { testAtlasUpload(.Bitmap) }
-#test { testAtlasUpload(.Msdf) }
+#test { test-atlasUpload(.Bitmap) }
+#test { test-atlasUpload(.Msdf) }
 
 // One upload command covers glyphs added by later draws in the same recording.
 #test
 {
     var cache: FontCache
-    let face = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    let face = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
     let font = cache.createFont(face, 24, .Bitmap)
 
     var cpu:      RenderCpu
@@ -97,7 +97,7 @@ private func testAtlasUpload(mode: FontRenderMode)
 // The same reference advance is available before a glyph allocates atlas storage.
 #test
 {
-    let face = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    let face = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
     for mode in [FontRenderMode.Bitmap, .Msdf]
     {
         var cache: FontCache
@@ -124,7 +124,7 @@ private func glyphCell(font: *Font, desc: *const GlyphDesc)->{x: u64, y: u64, at
 // whatever was packed before it. A text drawn after other texts renders as it does alone.
 #test
 {
-    let face   = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    let face   = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
     var alone, crowded: FontCache
     let first  = alone.createFont(face, 40, .Msdf)
     let second = crowded.createFont(face, 40, .Msdf)

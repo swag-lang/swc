@@ -12,10 +12,10 @@ using Audio, Core, Gui
     var journey: ScopeJourney
     journey.setup(withWorkspace: true)
     let workspace = unwrap journey.window.workspace
-    let first     = journey.copyData("comprehensive.txt", "first.txt")
-    let other     = journey.copyData("sample.cpp", "other.cpp")
-    let film      = journey.copyData("viewer.avi", "film.avi")
-    let image     = journey.copyData("viewer.png", "image.png")
+    let first     = journey.copyData("txt/comprehensive.txt", "first.txt")
+    let other     = journey.copyData("cpp/sample.cpp", "other.cpp")
+    let film      = journey.copyData("avi/sample.avi", "film.avi")
+    let image     = journey.copyData("png/sample.png", "image.png")
 
     workspace.openScene([first, other], .SideBySide)
     let scene = unwrap workspace.scene()

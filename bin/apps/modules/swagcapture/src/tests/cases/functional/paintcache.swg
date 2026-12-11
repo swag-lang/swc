@@ -18,7 +18,7 @@ const CrossBakeTolerance = Pixel.Testing.ImageGoldenOptions{maxChannelDelta: 2}
     var f: HeadlessFixture
     f.setup(520, 380)
     defer f.shutdown()
-    let arrow = testAddArrow(f.capture, 50, 50, 150, 120)
+    let arrow = test-addArrow(f.capture, 50, 50, 150, 120)
     f.gui.paint(f.main)
     let cache    = unwrap f.capture.findFormCache(arrow)
     let target   = unwrap cache.shadow.contentTarget
@@ -55,31 +55,31 @@ func testPopulate(capture: *Capture)
     capture.width, capture.widthOrg   = 200
     capture.height, capture.heightOrg = 150
     capture.backImg = Image.create(200, 150, .BGRA8)
-    discard testAddShape(capture, 10, 10, 50, 35)
-    let rotated = testAddShape(capture, 75, 10, 45, 30)
+    discard test-addShape(capture, 10, 10, 50, 35)
+    let rotated = test-addShape(capture, 75, 10, 45, 30)
     rotated.rotate = 35
-    discard testAddArrow(capture, 15, 65, 65, 90)
-    discard testAddLine(capture, 80, 65, 120, 95)
-    let text = testAddText(capture, 125, 20, 60, 30)
+    discard test-addArrow(capture, 15, 65, 65, 90)
+    discard test-addLine(capture, 80, 65, 120, 95)
+    let text = test-addText(capture, 125, 20, 60, 30)
     text.text     = "Cache"
     text.fontSize = 24
-    discard testAddStep(capture, 150, 75, 20, 20)
+    discard test-addStep(capture, 150, 75, 20, 20)
 
     var polyPoints: Array!{Math.Vector2}
     polyPoints.add({15, 110})
     polyPoints.add({45, 102.5})
     polyPoints.add({55, 130})
     polyPoints.add({25, 137.5})
-    discard testAddPolygon(capture, polyPoints.toSlice())
+    discard test-addPolygon(capture, polyPoints.toSlice())
 
     var drawPoints: Array!{Math.Vector2}
     drawPoints.add({75, 110})
     drawPoints.add({95, 120})
     drawPoints.add({115, 112.5})
     drawPoints.add({130, 127.5})
-    discard testAddDraw(capture, drawPoints.toSlice())
+    discard test-addDraw(capture, drawPoints.toSlice())
 
-    discard testAddShape(capture, 140, 105, 45, 30, .Highlight)
+    discard test-addShape(capture, 140, 105, 45, 30, .Highlight)
 }
 
 // Cached repaints stay correct when the capture is unchanged, a form moves, or text is edited.
@@ -169,7 +169,7 @@ func testPopulate(capture: *Capture)
     points.add({-1000, -1000})
     points.add({1300, -1000})
     points.add({-1000, 1300})
-    let polygon = testAddPolygon(f.capture, points.toSlice())
+    let polygon = test-addPolygon(f.capture, points.toSlice())
     polygon.paintShadow = true
     polygon.borderSize  = 23
 
@@ -233,7 +233,7 @@ func testPopulate(capture: *Capture)
     f.capture.backImg.fill(Color.fromArgb(0xFF0000FF))
     f.capture.dirtyBackImg = true
 
-    with let text = testAddText(f.capture, 20, 20, 200, 120)
+    with let text = test-addText(f.capture, 20, 20, 200, 120)
     {
         .text        = "I"
         .fontSize    = 110
@@ -260,11 +260,11 @@ func testPopulate(capture: *Capture)
     var f: HeadlessFixture
     f.setup(520, 380)
     defer f.shutdown()
-    let still = testAddImage(f.capture, 200, 150, 80, 60)
+    let still = test-addImage(f.capture, 200, 150, 80, 60)
     still.kind = .Blur
-    let moved = testAddImage(f.capture, 20, 20, 60, 40)
+    let moved = test-addImage(f.capture, 20, 20, 60, 40)
     moved.kind = .Pixelate
-    discard testAddShape(f.capture, 120, 20, 50, 30)
+    discard test-addShape(f.capture, 120, 20, 50, 30)
     f.gui.paint(f.main)
 
     let stillCache = unwrap f.capture.findFormCache(still)

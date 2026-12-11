@@ -34,7 +34,7 @@ func assertExplorerRenderStable(host: *Testing.HeadlessHost, window: *ViewerWind
     host.surface.updateFlags(SurfaceFlags.StandardWindow | SurfaceFlags.NoShadow)
 
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    let data   = Path.combine(testSourceRoot(#curlocation), "datas")
+    let data   = Path.combine(testSourceRoot(#curlocation), "fixtures")
     window.openExplorer(data)
     let explorer = unwrap window.explorer
     for 16
@@ -99,7 +99,7 @@ func assertExplorerRenderStable(host: *Testing.HeadlessHost, window: *ViewerWind
 {
     var host: Testing.HeadlessHost
     host.setup(640, 480)
-    let dataDirectory = Path.combine(testSourceRoot(), "datas")
+    let dataDirectory = Path.combine(testSourceRoot(), "fixtures")
     var listing: ExplorerListing
     var load:    ExplorerListingLoad
     load.start(dataDirectory, "", 0, false, ref host.surfaceWnd)

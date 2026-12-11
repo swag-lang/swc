@@ -946,13 +946,12 @@ impl Grid
         let rotation  = look.alignment.rotation
         let box       = rotation ? rotatedCellBounds(rect, rotation) : rect
         let available = not rotation and not cell.numeric and not visual.fill and not reserved and textWidth >= 0 ? textWidth : box.width
-        let fontCache = painter.renderer().fontCache()
-        let font      = look.font.create(.theme(), fontCache)
+        let font = createCellFont(look.font, .theme())
         var indent    = 0.0_f32
         if look.alignment.indent
         {
             // Spreadsheet indentation is measured in the Normal style's spaces, not this cell's font.
-            let normalFont = .styles.normalFont.create(.theme(), fontCache)
+            let normalFont = createCellFont(.styles.normalFont, .theme())
             indent = cast(f32, look.alignment.indent) * Painter.measureStringSnapped("   ", normalFont, deviceScale: .deviceScale())
         }
 
@@ -1061,7 +1060,7 @@ impl Grid
         var format: RichStringFormat
         if rich
         {
-            format.font = cellRunFamily(ref look.font, .theme(), fontCache)
+            format.font = cellRunFamily(ref look.font, .theme())
         }
         else
         {

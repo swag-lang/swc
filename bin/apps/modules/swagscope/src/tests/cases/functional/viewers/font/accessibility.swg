@@ -17,7 +17,7 @@ func glyphNode(nodes: [..] const Accessibility.Node, character: rune)->maybe *co
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.arabic.ttf"), false, 900, 620)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("ttf/arabic.ttf"), false, 900, 620)
     defer host.shutdown()
     let panel    = assume cast(*Typeface.Panel, window.currentView)
     let document = panel.document
@@ -74,7 +74,7 @@ func glyphNode(nodes: [..] const Accessibility.Node, character: rune)->maybe *co
     }
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.arabic.ttc"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("ttc/arabic.ttc"), false)
     defer host.shutdown()
     let panel    = assume cast(*Typeface.Panel, window.currentView)
     let document = panel.document

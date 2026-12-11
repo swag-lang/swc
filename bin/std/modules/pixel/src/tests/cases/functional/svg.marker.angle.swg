@@ -5,8 +5,8 @@ using Swag, Core
 // Fixed marker angles expressed in degrees, gradians, radians or turns have the same placement.
 #test
 {
-    let source   = expect File.readAllText(getTestDataPath("svg.marker.angle.svg"))
-    let control  = expect File.readAllText(getTestDataPath("svg.marker.angle.control.svg"))
+    let source   = expect File.readAllText(getTestFixturePath("svg.marker.angle.svg"))
+    let control  = expect File.readAllText(getTestFixturePath("svg.marker.angle.control.svg"))
     let drawing  = expect Svg.Drawing.parse(source)
     let expected = expect Svg.Drawing.parse(control)
     let image    = drawing.rasterize(60, 125, 1)

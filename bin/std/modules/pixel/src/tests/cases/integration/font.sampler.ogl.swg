@@ -67,7 +67,7 @@ private func renderFontSamplerScene(renderer: IRenderer, font: *Font, mode: Font
     gpu.setCurrentContext(first)
     gpu.init()
 
-    let face        = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    let face        = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
     let bitmapFont  = gpu.fontCache().createFont(face, 20, .Bitmap)
     let msdfFont    = gpu.fontCache().createFont(face, 20, .Msdf)
     var firstTarget = gpu.createRenderTarget(64, 32)
@@ -143,7 +143,7 @@ private func renderScaledBitmapGlyph(renderer: IRenderer, target: *RenderTarget,
     gpu.init()
 
     let scale = 576.0_f32 / 612
-    let face  = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    let face  = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
     let font  = gpu.fontCache().createFont(face, 12, .Bitmap)
     let drawn = Font.resolveDrawFont(font, 12 * scale)
 

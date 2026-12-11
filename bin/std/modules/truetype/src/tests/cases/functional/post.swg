@@ -5,7 +5,7 @@ using Swag, Core
 // TrueType post format 2 maps Macintosh standard names and font-specific Pascal strings.
 #test
 {
-    let bytes = loadFontBytes("arial.ttf")
+    let bytes = loadFontBytes("arial-regular.ttf")
     var font  = expect buildPostFormat2Font(bytes.toSlice(), 36, 36, 200, 258, ["CustomGlyph"])
     let face  = expect Face.load(font.toSlice())
     defer face.destroy()
@@ -22,7 +22,7 @@ using Swag, Core
 // Duplicate names preserve the first glyph index, matching the CFF and Type 1 maps.
 #test
 {
-    let bytes = loadFontBytes("arial.ttf")
+    let bytes = loadFontBytes("arial-regular.ttf")
     let font  = expect buildPostFormat2Font(bytes.toSlice(), 200, 258, 201, 259, ["Repeated", "Repeated"])
     let face  = expect Face.load(font.toSlice())
     defer face.destroy()
@@ -35,7 +35,7 @@ using Swag, Core
 // Custom name indices without their complete Pascal-string payload are rejected.
 #test
 {
-    let bytes = loadFontBytes("arial.ttf")
+    let bytes = loadFontBytes("arial-regular.ttf")
     let font  = expect buildPostFormat2Font(bytes.toSlice(), 200, 258, 201, 259, ["OnlyOne"], true)
     var rejected: Swag.Error
     discard catch Face.load(font.toSlice()) into rejected
@@ -45,7 +45,7 @@ using Swag, Core
 // Format 2.5 offsets address the same Macintosh standard glyph names.
 #test
 {
-    let bytes = loadFontBytes("arial.ttf")
+    let bytes = loadFontBytes("arial-regular.ttf")
     let font  = expect buildPostFormat25Font(bytes.toSlice(), 36, 36)
     let face  = expect Face.load(font.toSlice())
     defer face.destroy()
@@ -57,7 +57,7 @@ using Swag, Core
 // Format 1 gives each glyph its position in the Macintosh standard order.
 #test
 {
-    let bytes = loadFontBytes("arial.ttf")
+    let bytes = loadFontBytes("arial-regular.ttf")
     let font  = expect buildPostFormat1Font(bytes.toSlice())
     let face  = expect Face.load(font.toSlice())
     defer face.destroy()
@@ -69,7 +69,7 @@ using Swag, Core
 // Format 3 carries no glyph names.
 #test
 {
-    let bytes = loadFontBytes("arial.ttf")
+    let bytes = loadFontBytes("arial-regular.ttf")
     let font  = expect buildPostFormat3Font(bytes.toSlice())
     let face  = expect Face.load(font.toSlice())
     defer face.destroy()
@@ -103,7 +103,7 @@ using Swag, Core
 // A post table shorter than its fixed header is rejected even for format 3.
 #test
 {
-    let bytes = loadFontBytes("arial.ttf")
+    let bytes = loadFontBytes("arial-regular.ttf")
     var font  = expect buildPostFormat3Font(bytes.toSlice())
     truncatePostTable(ref font, 11)
     var rejected: Swag.Error
@@ -192,7 +192,7 @@ using Swag, Core
 // A shared post table owns its names and lazily built reverse index until the last face closes.
 #test
 {
-    let bytes = loadFontBytes("arial.ttf")
+    let bytes = loadFontBytes("arial-regular.ttf")
     let font  = expect buildPostFormat2Font(bytes.toSlice(), 36, 36, 200, 258, ["SharedName"])
     var allocator: Swag.Allocator
     allocator.setup()

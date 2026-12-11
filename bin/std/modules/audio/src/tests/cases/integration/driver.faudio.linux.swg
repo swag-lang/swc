@@ -21,7 +21,7 @@ func audioMakeTestTone()->String
 {
     let path = Path.combine(Env.getSpecialDirectory(.Temp),
                             Format.toString("faudio-tone-%.wav", Guid64.random()))
-    var bytes = expect File.readAllBytes(audioGetTestDataPath("pcm16_stereo.wav"))
+    var bytes = expect File.readAllBytes(audioGetTestFixturePath("pcm16-stereo.wav"))
     bytes.resize(44)
     var writer = ByteStream.openWrite(ref bytes)
     writer.setPosition(4)
@@ -186,7 +186,7 @@ func audioRenderDisk(path: string, routing: u32, pitch: f32)->AudioDiskMeasureme
 #[Swag.TestTag("integration.audio.faudio")]
 #test
 {
-    var file = expect SoundFile.load(audioGetTestDataPath("flac-5.1-48000.flac"))
+    var file = expect SoundFile.load(audioGetTestFixturePath("flac-5.1-48000.flac"))
     audioStartDiskEngine()
     defer destroyEngine()
     let voice = expect Voice.create(ref file)

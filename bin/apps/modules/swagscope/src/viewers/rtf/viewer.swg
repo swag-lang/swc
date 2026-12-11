@@ -31,7 +31,7 @@ func viewerPlugin()->Viewer.Plugin
         .probe        = func(content: Viewer.ProbeContent)->bool => content.opensWith("{\\rtf")
         .thumbnail    = ref loadThumbnail
         .textual      = true
-        .smokeFixture = "viewer.rtf"
+        .smokeFixture = "rtf/sample.rtf"
         .addSelectors(".rtf")
     }
 

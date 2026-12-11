@@ -3,7 +3,7 @@
 
 using Core, Gui, Viewers
 
-internal func midiZoomFixturePath()->String => scopeTestDataPath("viewer.mid")
+internal func midiZoomFixturePath()->String => scopeTestFixturePath("mid/sample.mid")
 
 #test
 {

@@ -14,7 +14,7 @@ func requireVector(actual, expected: Vector3)
 func loadFailure(fileName: string)->String
 {
     var error: Swag.Error
-    discard catch Scene.load(testDataPath(fileName)) into error
+    discard catch Scene.load(testFixturePath(fileName)) into error
     Swag.require(error.value() != null)
     return Errors.message(error.value())
 }
@@ -64,7 +64,7 @@ func requireCube(scene: Scene)
 
 #test
 {
-    let scene = expect Scene.load(testDataPath("cube.gltf"))
+    let scene = expect Scene.load(testFixturePath("cube.gltf"))
     requireCube(scene)
     Swag.require(scene.images.isEmpty())
     Swag.require(scene.materials[0].baseColorTexture == NoTexture)
@@ -72,7 +72,7 @@ func requireCube(scene: Scene)
 
 #test
 {
-    let scene = expect Scene.load(testDataPath("cube.glb"))
+    let scene = expect Scene.load(testFixturePath("cube.glb"))
     requireCube(scene)
     Swag.require(scene.images.count == 1)
     Swag.require(scene.images[0].width == 2 and scene.images[0].height == 2)
@@ -82,7 +82,7 @@ func requireCube(scene: Scene)
 // Every material map is imported with its factors, and tangents keep their bitangent sign.
 #test
 {
-    let scene = expect Scene.load(testDataPath("materialmaps.gltf"))
+    let scene = expect Scene.load(testFixturePath("materialmaps.gltf"))
     Swag.require(scene.images.count == 5)
     for image in scene.images
     {
@@ -105,7 +105,7 @@ func requireCube(scene: Scene)
     Swag.require(primitive.tangents[3].isEqualEpsilon({1, 0, 0, 1}, Tolerance))
 
     // A material without maps keeps the neutral defaults.
-    let plain = expect Scene.load(testDataPath("cube.gltf"))
+    let plain = expect Scene.load(testFixturePath("cube.gltf"))
     with let defaults = ref plain.materials[0]
     {
         Swag.require(.metallicRoughnessTexture == NoTexture and .normalTexture == NoTexture)
@@ -119,7 +119,7 @@ func requireCube(scene: Scene)
 // The GLB container is recognized by content, whatever the file name or directory.
 #test
 {
-    let bytes = expect File.readAllBytes(testDataPath("cube.glb"))
+    let bytes = expect File.readAllBytes(testFixturePath("cube.glb"))
     let scene = expect Scene.decode(bytes.toSlice(), "cube.png")
     Swag.require(scene.images.count == 1)
 }
@@ -127,7 +127,7 @@ func requireCube(scene: Scene)
 // Only the default scene's nodes are imported: a root with TRS, a child with a matrix, a leaf.
 #test
 {
-    let scene = expect Scene.load(testDataPath("nodes.gltf"))
+    let scene = expect Scene.load(testFixturePath("nodes.gltf"))
     Swag.require(scene.nodes.count == 3)
     Swag.require(scene.roots.count == 1 and scene.roots[0] == 0)
     Swag.require(scene.nodes[0].name == "Root")

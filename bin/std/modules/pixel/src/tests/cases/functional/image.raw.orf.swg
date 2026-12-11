@@ -113,8 +113,8 @@ func makeOrfFixture(large, thumb: [..] const u8, variant: OrfFixtureNote, trunca
 
 #test
 {
-    let large = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
-    let thumb = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let large = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
+    let thumb = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let path  = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-orf-%.ORF", Guid128.random()))
     defer discard catch File.delete(path)
     Swag.require(Raw.matchesFileName(path) and Image.canLoad(path))
@@ -136,8 +136,8 @@ func makeOrfFixture(large, thumb: [..] const u8, variant: OrfFixtureNote, trunca
 
 #test
 {
-    let large = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
-    let thumb = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let large = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
+    let thumb = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let file  = makeOrfFixture(large.toSlice(), thumb.toSlice(), .Olympus, truncatedPreview: true)
     let image = expect Image.decode("camera.orf", file.toSlice())
     Swag.require(image.width == 1 and image.height == 1)
@@ -150,7 +150,7 @@ func makeOrfFixture(large, thumb: [..] const u8, variant: OrfFixtureNote, trunca
 
 #test
 {
-    let path = getTestDataPath("filesamples-sample.orf")
+    let path = getTestFixturePath("filesamples-sample.orf")
     Swag.require(Raw.matchesFileName(path) and Image.canLoad(path))
 
     let image = expect Image.load(path)
@@ -158,7 +158,7 @@ func makeOrfFixture(large, thumb: [..] const u8, variant: OrfFixtureNote, trunca
 
     // The sample's 160 × 120 embedded JPEG was decoded independently with ImageMagick.
     let rgb       = image.convertedTo(.RGB8)
-    let reference = expect File.readAllBytes(getTestDataPath("filesamples-sample.orf.rgb"))
+    let reference = expect File.readAllBytes(getTestFixturePath("filesamples-sample.orf.rgb"))
     Swag.require(reference.count == rgb.byteCount)
     var maximumError = 0_s32
     var totalError   = 0_u32

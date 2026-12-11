@@ -30,7 +30,7 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("comprehensive.txt"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/comprehensive.txt"), true)
     let button = window.fullScreenCaptionButton
     Swag.require(button.isVisible())
     host.clickWnd(button)
@@ -40,7 +40,7 @@ using Core, Gui
 
     window.onlineMovies = false
     window.onlineMusic  = false
-    window.openExplorer(scopeTestDataDirectory())
+    window.openExplorer(scopeTestFixtureDirectory())
     let explorer = unwrap window.explorer
     explorer.setMode(.Names)
     completeExplorer(ref host, explorer)

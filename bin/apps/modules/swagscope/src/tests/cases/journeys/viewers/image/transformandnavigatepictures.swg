@@ -9,8 +9,8 @@ using Core, Gui, Pixel, Viewers
 {
     var journey: ScopeJourney
     journey.setup()
-    let vector = journey.copyData("sample.svg", "A-drawing.svg")
-    let raster = journey.copyData("appicon.png", "B-picture.png")
+    let vector = journey.copyData("svg/sample.svg", "A-drawing.svg")
+    let raster = journey.copyData("png/appicon.png", "B-picture.png")
     let window = journey.window
 
     window.openFile(vector)

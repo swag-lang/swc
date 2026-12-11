@@ -30,7 +30,7 @@ using Swag, Core, Pixel
     expect capture.showFrame(1)
     main.editWnd.editView.setCapture(capture)
 
-    let form = testAddArrow(capture, 8, 40, 30, 14)
+    let form = test-addArrow(capture, 8, 40, 30, 14)
     form.timeStart = 6_000_000
     form.timeEnd   = 22_000_000
     capture.selection.add(0)

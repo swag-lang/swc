@@ -387,7 +387,7 @@ impl WorksheetShape
         var font = CellFont{size: Math.clamp(.size, 1, 160)}
         font.resolveFamily(.fontName)
         var format: RichStringFormat
-        format.font       = cellRunFamily(ref font, theme, painter.renderer().fontCache())
+        format.font       = cellRunFamily(ref font, theme)
         format.palette[0] = Color.fromArgb(.color)
         for color, index in .palette where color
         {

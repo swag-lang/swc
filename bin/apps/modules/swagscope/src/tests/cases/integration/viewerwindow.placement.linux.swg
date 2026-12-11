@@ -66,7 +66,7 @@ func waitForViewerNativeBounds(app: *Application, surface: *Surface, expected: M
     registerAppStrings(ref app.resources)
     let surface = expect app.createSurface(80, 50, ViewerWindow.MinWidth, 680, surfaceId: "scope-linux-placement-test")
     let window  = ViewerWindow.create(surface.wnd, createViewerPluginRegistry())
-    window.openFile(Path.combine(testSourceRoot(#curlocation), "datas/markdown.images.md"), remember: false)
+    window.openFile(Path.combine(testSourceRoot(#curlocation), "fixtures/md/markdown-images.md"), remember: false)
     surface.show()
 
     var watch: Time.Stopwatch

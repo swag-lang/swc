@@ -6,7 +6,7 @@ using Core, Viewers
 // Every section keeps its authored page box when sizes and margins change mid-document.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.sections.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/sections.docx"))
     let html     = document.html
     Swag.require(Utf8.contains(html, "<p>First section</p></div></div><hr>"), html)
     Swag.require(Utf8.contains(html, "<p>Continuous section</p></div></div>"), html)

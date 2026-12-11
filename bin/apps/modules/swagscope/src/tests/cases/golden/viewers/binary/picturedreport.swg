@@ -9,7 +9,7 @@ using Core, Pixel, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, picturedFixture("viewer.console.exe"), false)
+    let window = framedViewerWindow(ref host, picturedFixture("exe/console.exe"), false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "binary")
     let view = assume cast(*Viewers.Binary.Panel, window.currentView)
 

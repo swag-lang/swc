@@ -17,7 +17,7 @@ func viewerPlugin()->Viewer.Plugin
         .create       = ref createViewer
         .thumbnail    = ref loadThumbnail
         .textual      = true
-        .smokeFixture = "viewer.srt"
+        .smokeFixture = "srt/sample.srt"
         .addSelectors(".srt;.vtt;.ass;.ssa;.lrc;.sub")
     }
 

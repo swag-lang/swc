@@ -47,7 +47,7 @@ private func cmyk16ColorKeyPdf(width, height: s32, samples: [..] const u16, mask
 // A grayscale JPEG key compares the original sample even when /Decode inverts it.
 #test
 {
-    let jpeg   = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let jpeg   = expect File.readAllBytes(guiTestFixturePath("pdf-device-gray.jpg"))
     let source = expect Image.decode(".jpg", jpeg.toSlice(), {keepJpegGrayscale: true})
     let key    = source.pixelColor(7, 7).r
     let mask   = Format.toString("% %", key, key)
@@ -129,7 +129,7 @@ private func cmyk16ColorKeyPdf(width, height: s32, samples: [..] const u16, mask
 // DeviceCMYK keys compare the ink samples before the PDF Decode ranges are applied.
 #test
 {
-    let jpeg   = expect File.readAllBytes(guiTestDataPath("cmyk-subsampled-11x13.jpg"))
+    let jpeg   = expect File.readAllBytes(guiTestFixturePath("cmyk-subsampled-11x13.jpg"))
     let ranges: [4] Math.Vector2 = [{1, 0}, {0, 1}, {0.3, 0.7}, {1, 0}]
     let mapped = expect Jpg.decodeCmyk(jpeg.toSlice(), ranges)
     let key    = "20 20 80 80 140 140 50 50"

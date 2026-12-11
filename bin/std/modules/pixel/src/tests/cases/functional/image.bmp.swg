@@ -96,10 +96,10 @@ private func checkBmp16Masks(masks: Bmp.Masks)
     Swag.require(img.pixels.count == 48)
 }
 
-// Verify getTestDataPath resolves the file path correctly.
+// Verify getTestFixturePath resolves the file path correctly.
 #test
 {
-    let path = getTestDataPath("test.bmp")
+    let path = getTestFixturePath("test.bmp")
     Swag.require(not path.isEmpty())
     Swag.require(File.exists(path))
 }
@@ -107,7 +107,7 @@ private func checkBmp16Masks(masks: Bmp.Masks)
 // Read the BMP bytes from disk without decoding.
 #test
 {
-    let path  = getTestDataPath("test.bmp")
+    let path  = getTestFixturePath("test.bmp")
     let bytes = expect File.readAllBytes(path)
     Swag.require(bytes.count == 102)
 }
@@ -122,7 +122,7 @@ private func checkBmp16Masks(masks: Bmp.Masks)
 // Decode a BMP from pre-loaded bytes using Image.decode (same internal path as Image.load).
 #test
 {
-    let path  = getTestDataPath("test.bmp")
+    let path  = getTestFixturePath("test.bmp")
     let bytes = expect File.readAllBytes(path)
     let img   = expect Image.decode(path, bytes.toSlice(), {})
     Swag.require(img.isValid())
@@ -134,7 +134,7 @@ private func checkBmp16Masks(masks: Bmp.Masks)
 // Load a 4x4 24-bit BMP from disk and verify image metadata.
 #test
 {
-    let path = getTestDataPath("test.bmp")
+    let path = getTestFixturePath("test.bmp")
     let img  = expect Image.load(path)
     Swag.require(img.isValid())
     Swag.require(img.width == 4)
@@ -148,7 +148,7 @@ private func checkBmp16Masks(masks: Bmp.Masks)
 // Load larger RGB/RGBA fixtures copied from the historical pixel test data.
 #test
 {
-    let rgb = expect Image.load(getTestDataPath("rgb.bmp"))
+    let rgb = expect Image.load(getTestFixturePath("rgb.bmp"))
     Swag.require(rgb.isValid())
     Swag.require(rgb.width == 660)
     Swag.require(rgb.height == 441)
@@ -159,7 +159,7 @@ private func checkBmp16Masks(masks: Bmp.Masks)
     Swag.require(rgb.pixels.buffer[1] == 205_u8)
     Swag.require(rgb.pixels.buffer[2] == 194_u8)
 
-    let rgba = expect Image.load(getTestDataPath("rgba.bmp"))
+    let rgba = expect Image.load(getTestFixturePath("rgba.bmp"))
     Swag.require(rgba.isValid())
     Swag.require(rgba.width == 660)
     Swag.require(rgba.height == 441)
@@ -1172,7 +1172,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
 // Decode with decodePixels=false: metadata fields are populated but no pixel buffer is allocated.
 #test
 {
-    let path  = getTestDataPath("test.bmp")
+    let path  = getTestFixturePath("test.bmp")
     let bytes = expect File.readAllBytes(path)
     var opts: DecodeOptions
     opts.decodePixels = false

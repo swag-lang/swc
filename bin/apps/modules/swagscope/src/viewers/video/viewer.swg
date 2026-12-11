@@ -23,7 +23,7 @@ func viewerPlugin()->Viewer.Plugin
         .create       = ref createViewer
         .options      = ref addViewerOptions
         .thumbnail    = ref loadThumbnail
-        .smokeFixture = "glint-aac-mjpeg.mp4"
+        .smokeFixture = "mp4/glint-aac-mjpeg.mp4"
         .probe        = func(content: Viewer.ProbeContent)->bool => Reader.tryDetectFormat(content.head)
     }
 

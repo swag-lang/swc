@@ -310,7 +310,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
 // Elementary stream indexing rejects trailing bytes and midstream shape changes for both codecs.
 #test
 {
-    let sourcePath = audioGetTestDataPath("ac3-5.1-48000.ac3")
+    let sourcePath = audioGetTestFixturePath("ac3-5.1-48000.ac3")
     let testPath   = Path.combine(Env.getSpecialDirectory(.Temp),
                                   Format.toString("dolby-truncated-ac3-%.ac3", Guid128.random()))
     defer discard catch File.delete(testPath)
@@ -333,7 +333,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
 
 #test
 {
-    let sourcePath = audioGetTestDataPath("eac3-5.1-48000.eac3")
+    let sourcePath = audioGetTestFixturePath("eac3-5.1-48000.eac3")
     let testPath   = Path.combine(Env.getSpecialDirectory(.Temp),
                                   Format.toString("dolby-truncated-eac3-%.eac3", Guid128.random()))
     defer discard catch File.delete(testPath)
@@ -520,7 +520,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
 // AC-3's L,C,R,Ls,Rs,LFE bit-stream layout to the WAVE L,R,C,LFE,BL,BR speaker order.
 #test
 {
-    let path    = audioGetTestDataPath("ac3-5.1-48000.ac3")
+    let path    = audioGetTestFixturePath("ac3-5.1-48000.ac3")
     let packets = expect ac3TestPackets(path)
     var config: Array!{u8}
     var sound   = expect SoundFile.openPacketStream(path,
@@ -554,7 +554,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
 // absent from the 5.1 tone fixture but common in two-channel film tracks.
 #test
 {
-    let path    = audioGetTestDataPath("eac3-stereo-48000.eac3")
+    let path    = audioGetTestFixturePath("eac3-stereo-48000.eac3")
     let packets = expect eac3TestPackets(path)
     var config: Array!{u8}
     var sound   = expect SoundFile.openPacketStream(path,
@@ -578,7 +578,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
 
 private func decodeDolbyFixture(fixture: string, encoding: SoundFileEncoding, rate, channels: u32, packets = 3_u64)->Array!{s16}
 {
-    let sound = expect SoundFile.load(audioGetTestDataPath(fixture).toString(), preloadData: false)
+    let sound = expect SoundFile.load(audioGetTestFixturePath(fixture).toString(), preloadData: false)
     Swag.require(sound.sampleEncoding() == encoding and sound.numChannels() == channels)
     Swag.require(sound.sampleRateHz() == rate and sound.packetCount() == packets)
     Swag.require(sound.sampleFrameCount() == packets * 1536)
@@ -594,7 +594,7 @@ private func decodeDolbyFixture(fixture: string, encoding: SoundFileEncoding, ra
 
 private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolerance: f64)
 {
-    let reference = expect File.readAllBytes(audioGetTestDataPath(fixture).toString())
+    let reference = expect File.readAllBytes(audioGetTestFixturePath(fixture).toString())
     Swag.require(reference.count == samples.count * #sizeof(s16))
     let wanted = cast([*] const s16, reference.storage())
     var energy = 0.0_f64
@@ -633,9 +633,9 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
 // independent tones in each WAVE channel, checked against FFmpeg's PCM reference.
 #test
 {
-    let threeSound    = expect SoundFile.load(audioGetTestDataPath("ac3-3.0-48000.ac3").toString(), preloadData: false)
-    let quadSound     = expect SoundFile.load(audioGetTestDataPath("ac3-quad-48000.ac3").toString(), preloadData: false)
-    let threeOneSound = expect SoundFile.load(audioGetTestDataPath("ac3-3.1-48000.ac3").toString(), preloadData: false)
+    let threeSound    = expect SoundFile.load(audioGetTestFixturePath("ac3-3.0-48000.ac3").toString(), preloadData: false)
+    let quadSound     = expect SoundFile.load(audioGetTestFixturePath("ac3-quad-48000.ac3").toString(), preloadData: false)
+    let threeOneSound = expect SoundFile.load(audioGetTestFixturePath("ac3-3.1-48000.ac3").toString(), preloadData: false)
     Swag.require(threeSound.sampleEncoding() == .Ac3 and
                  threeSound.numChannels() == 3 and
                  threeSound.speakerChannelMask() == 0x7)
@@ -716,7 +716,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
 {
     const BlockCounts: [5] u32 = [6, 1, 2, 3, 6]
     const SamplesPerBlock      = 256
-    let path  = audioGetTestDataPath("eac3-mixed-blocks-48000.eac3")
+    let path  = audioGetTestFixturePath("eac3-mixed-blocks-48000.eac3")
     let sound = expect SoundFile.load(path.toString(), preloadData: false)
     Swag.require(sound.sampleEncoding() == .Eac3 and sound.sampleRateHz() == 48_000 and sound.numChannels() == 1)
     Swag.require(sound.packetCount() == BlockCounts.count)
@@ -742,7 +742,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
 
     // Check neighborhoods on both sides of each duration change against the continuous
     // FFmpeg decode; a frame-count-only check would miss a lost or stale IMDCT overlap.
-    let reference = expect File.readAllBytes(audioGetTestDataPath("eac3-mixed-blocks-48000.pcm").toString())
+    let reference = expect File.readAllBytes(audioGetTestFixturePath("eac3-mixed-blocks-48000.pcm").toString())
     Swag.require(reference.count == expectedFrames * #sizeof(s16))
     let wanted   = cast([*] const s16, reference.storage())
     var boundary = cast(u64, BlockCounts[0]) * SamplesPerBlock
@@ -775,7 +775,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
 // preserves the same 5.1 WAVE channel order as the AC-3 path.
 #test
 {
-    let path    = audioGetTestDataPath("eac3-5.1-48000.eac3")
+    let path    = audioGetTestFixturePath("eac3-5.1-48000.eac3")
     let packets = expect eac3TestPackets(path)
     var config: Array!{u8}
     var sound   = expect SoundFile.openPacketStream(path,
@@ -806,7 +806,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
 // An `.ac3` file opens on its own, and the index it builds is the one this suite builds by hand.
 #test
 {
-    let path   = audioGetTestDataPath("ac3-5.1-48000.ac3")
+    let path   = audioGetTestFixturePath("ac3-5.1-48000.ac3")
     let wanted = expect ac3TestPackets(path)
     var sound  = expect SoundFile.load(path.toString())
 
@@ -825,7 +825,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
 // The same for `.eac3`, whose frames state their own length and block count.
 #test
 {
-    let path   = audioGetTestDataPath("eac3-5.1-48000.eac3")
+    let path   = audioGetTestFixturePath("eac3-5.1-48000.eac3")
     let wanted = expect eac3TestPackets(path)
     var sound  = expect SoundFile.load(path.toString())
 
@@ -840,7 +840,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
         Swag.require(got.sampleFrameCount == wanted[index].sampleFrameCount)
     }
 
-    var stereo = expect SoundFile.load(audioGetTestDataPath("eac3-stereo-48000.eac3").toString())
+    var stereo = expect SoundFile.load(audioGetTestFixturePath("eac3-stereo-48000.eac3").toString())
     Swag.require(stereo.numChannels() == 2 and stereo.sampleRateHz() == 48_000)
 }
 

@@ -16,8 +16,8 @@ using Swag, Core, Gui, Pixel
     f.gui.notify(.ThemeChanged)
 
     f.main.monitors.clear()
-    testAddMonitorAt(f.main, {0, 0, 600, 540})
-    testAddMonitorAt(f.main, {600, 100, 600, 440})
+    test-addMonitorAt(f.main, {0, 0, 600, 540})
+    test-addMonitorAt(f.main, {600, 100, 600, 440})
     g_DesktopX, g_DesktopY = 0
     g_ScreenWidth          = 1200
     g_ScreenHeight         = 540

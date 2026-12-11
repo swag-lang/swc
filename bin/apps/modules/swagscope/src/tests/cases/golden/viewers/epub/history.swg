@@ -8,7 +8,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true, 560, 400)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("epub/navigation.epub"), true, 560, 400)
     let panel  = assume cast(*Epub.Panel, window.currentView)
     Swag.require(panel.view != null and panel.view.findText("Paragraph 15."))
     panel.view.clearSearch()
@@ -20,5 +20,5 @@ using Core, Gui, Viewers
     expect host.app.setLanguage("fr")
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.epub.history.return.fr.paper")
+    assertScopeImageGolden(ref image, "sample.epub.history.return.fr.paper")
 }

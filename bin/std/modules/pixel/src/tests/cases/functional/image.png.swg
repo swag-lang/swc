@@ -63,7 +63,7 @@ func assertPngPixelAt(img: Image, x, yFromBottom: s32, r, g, b, a: u8)
 
 func assertLoadedPng(fileName: string, width, height: s32, pf: PixelFormat, r, g, b, a: u8)
 {
-    let img = expect Image.load(getTestDataPath(fileName))
+    let img = expect Image.load(getTestFixturePath(fileName))
     Swag.require(img.isValid())
     Swag.require(img.width == width)
     Swag.require(img.height == height)
@@ -2215,17 +2215,17 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
 // Decode palette and tRNS transparency chunks.
 #test
 {
-    let pal = expect Image.load(getTestDataPath("paletted.png"))
+    let pal = expect Image.load(getTestFixturePath("paletted.png"))
     Swag.require(pal.width == 34)
     Swag.require(pal.height == 24)
     Swag.require(pal.pixelFormat == .RGBA8)
     assertPngPixelAt(pal, 10, 0, 83_u8, 56_u8, 70_u8, 255_u8)
 
-    let grayKey = expect Image.load(getTestDataPath("tbbn0g04.png"))
+    let grayKey = expect Image.load(getTestFixturePath("tbbn0g04.png"))
     Swag.require(grayKey.pixelFormat == .GrayAlpha8)
     assertPngPixelAt(grayKey, 15, 1, 238_u8, 238_u8, 238_u8, 255_u8)
 
-    let rgbKey = expect Image.load(getTestDataPath("tbrn2c08.png"))
+    let rgbKey = expect Image.load(getTestFixturePath("tbrn2c08.png"))
     Swag.require(rgbKey.pixelFormat == .RGBA8)
     assertPngPixelAt(rgbKey, 0, 0, 255_u8, 255_u8, 255_u8, 0_u8)
 }
@@ -2269,7 +2269,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
 // Decode with decodePixels=false: metadata fields are populated but no pixel buffer is allocated.
 #test
 {
-    let bytes = expect File.readAllBytes(getTestDataPath("rgb.png"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("rgb.png"))
     var opts: DecodeOptions
     opts.decodePixels = false
 
@@ -2390,7 +2390,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     let err11 = err11Outcome.value()
     Swag.require(err11 != null)
 
-    let bytes = expect File.readAllBytes(getTestDataPath("rgb.png"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("rgb.png"))
     var err13Outcome: Swag.Error
     catch { img = try Image.decode("truncated.png", Swag.makeSlice(bytes.buffer, 32), {}) } into err13Outcome
     let err13 = err13Outcome.value()

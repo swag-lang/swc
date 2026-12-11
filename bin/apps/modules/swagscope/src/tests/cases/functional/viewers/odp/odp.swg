@@ -6,7 +6,7 @@ using Core, Gui, Viewers
 // Real Impress pages preserve their aspect, positioned text, solid shape and raster image.
 #test
 {
-    let presentation = expect Odp.load(scopeTestDataPath("viewer.odp"))
+    let presentation = expect Odp.load(scopeTestFixturePath("odp/sample.odp"))
     Swag.require(presentation.slides.count == 2)
     Swag.require(Math.abs(presentation.width - 960) < 1 and Math.abs(presentation.height - 540) < 1)
     let first = ref presentation.slides[0]
@@ -22,7 +22,7 @@ using Core, Gui, Viewers
 // Converted producer placeholder styles still expose authored slide text, excluding speaker notes.
 #test
 {
-    let presentation = expect Odp.load(scopeTestDataPath("viewer.poi-sample.odp"))
+    let presentation = expect Odp.load(scopeTestFixturePath("odp/poi-sample.odp"))
     Swag.require(presentation.slides.count == 2)
     Swag.require(Utf8.contains(presentation.slides[1].readingHtml(), "bullet points"))
     Swag.require(not Utf8.contains(presentation.slides[1].readingHtml(), "These are the notes"))
@@ -32,7 +32,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.odp"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("odp/sample.odp"), false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "odp")
     let panel = assume cast(*Pptx.Panel, window.currentView)
     Swag.require(panel.view != null and panel.outline.headings.count == 2)

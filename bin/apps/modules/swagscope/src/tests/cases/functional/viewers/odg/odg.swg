@@ -7,13 +7,13 @@ using Core, Gui, Viewers
 #test
 {
     let registry = createViewerPluginRegistry()
-    let choices  = registry.choices("viewer.odg")
+    let choices  = registry.choices("odg/sample.odg")
     Swag.require(choices.count and choices[0].key == "odg")
-    Swag.require(registry.explicitlySupports("viewer.odg"))
-    let flatChoices = registry.choices("viewer.fodg")
+    Swag.require(registry.explicitlySupports("odg/sample.odg"))
+    let flatChoices = registry.choices("fodg/sample.fodg")
     Swag.require(flatChoices.count and flatChoices[0].key == "odg")
 
-    let drawing = expect Odg.load(scopeTestDataPath("viewer.odg"))
+    let drawing = expect Odg.load(scopeTestFixturePath("odg/sample.odg"))
     Swag.require(drawing.slides.count == 1)
     Swag.require(drawing.width > 0 and drawing.height > 0)
     Swag.require(drawing.slides[0].shapes.count > 0)
@@ -21,13 +21,13 @@ using Core, Gui, Viewers
     Swag.require(Utf8.contains(drawing.slides[0].shapes[0].html, "data:image/png;base64,"))
     Swag.require(Utf8.contains(drawing.slides[0].shapes[0].html, "alt=\"Embedded image\""))
 
-    let flatSource = expect File.readAllText(scopeTestDataPath("viewer.fodg"))
+    let flatSource = expect File.readAllText(scopeTestFixturePath("fodg/sample.fodg"))
     var flatScan   = Package.Scanner.create(flatSource)
     var flatRoot: Package.Token
     while flatScan.next(ref flatRoot) and flatRoot.kind != .Start {}
     Swag.require(flatRoot.isElement("document"))
     Swag.require(flatRoot.attribute("office:mimetype") == "application/vnd.oasis.opendocument.graphics")
-    let flatDrawing = expect Odg.load(scopeTestDataPath("viewer.fodg"))
+    let flatDrawing = expect Odg.load(scopeTestFixturePath("fodg/sample.fodg"))
     Swag.require(flatDrawing.slides.count == 1)
     Swag.require(flatDrawing.width > 0 and flatDrawing.height > 0)
     Swag.require(flatDrawing.slides[0].shapes[0].picture)
@@ -112,7 +112,7 @@ using Core, Gui, Viewers
 // LibreOffice-authored Draw pages retain vector geometry and report unsupported path art.
 #test
 {
-    let drawing = expect Odg.load(scopeTestDataPath("viewer.shapes.odg"))
+    let drawing = expect Odg.load(scopeTestFixturePath("odg/shapes.odg"))
     Swag.require(drawing.slides.count == 2)
     Swag.require(drawing.slides[0].title == "Vector showcase")
     Swag.require(drawing.slides[1].title == "Unsupported shape")
@@ -131,7 +131,7 @@ using Core, Gui, Viewers
     Swag.require(drawing.slides[1].simplified)
     Swag.require(drawing.slides[1].shapes.count == 2 and drawing.slides[1].shapes[1].unsupported)
 
-    let flatDrawing = expect Odg.load(scopeTestDataPath("viewer.shapes.fodg"))
+    let flatDrawing = expect Odg.load(scopeTestFixturePath("fodg/shapes.fodg"))
     Swag.require(flatDrawing.slides.count == 2)
     Swag.require(flatDrawing.slides[0].title == "Vector showcase")
     Swag.require(flatDrawing.slides[1].title == "Unsupported shape")
@@ -143,7 +143,7 @@ using Core, Gui, Viewers
 // LibreOffice's saved group wrappers retain absolute child bounds and can be flattened safely.
 #test
 {
-    let drawing = expect Odg.load(scopeTestDataPath("viewer.polygons-grouped.odg"))
+    let drawing = expect Odg.load(scopeTestFixturePath("odg/polygons-grouped.odg"))
     Swag.require(drawing.slides.count == 1 and drawing.slides[0].title == "Free polygons")
     Swag.require(not drawing.slides[0].simplified and drawing.slides[0].shapes.count == 3)
     Swag.require(drawing.slides[0].shapes[0].positioned and
@@ -475,7 +475,7 @@ using Core, Gui, Viewers
 // LibreOffice-authored flat XML arrows retain their normalized filled outlines.
 #test
 {
-    let drawing = expect Odg.load(scopeTestDataPath("viewer.arrows.fodg"))
+    let drawing = expect Odg.load(scopeTestFixturePath("fodg/arrows.fodg"))
     Swag.require(drawing.slides.count == 1 and drawing.slides[0].shapes.count == 5)
     Swag.require(not drawing.slides[0].simplified)
     for shape, index in drawing.slides[0].shapes
@@ -493,7 +493,7 @@ using Core, Gui, Viewers
 // LibreOffice-authored straight connectors keep their endpoints and stroke.
 #test
 {
-    let drawing = expect Odg.load(scopeTestDataPath("viewer.connectors.fodg"))
+    let drawing = expect Odg.load(scopeTestFixturePath("fodg/connectors.fodg"))
     Swag.require(drawing.slides.count == 1 and drawing.slides[0].shapes.count == 3)
     Swag.require(not drawing.slides[0].simplified)
     for shape, index in drawing.slides[0].shapes
@@ -514,7 +514,7 @@ using Core, Gui, Viewers
         }
     }
 
-    var routedSource = expect File.readAllText(scopeTestDataPath("viewer.connectors.fodg"))
+    var routedSource = expect File.readAllText(scopeTestFixturePath("fodg/connectors.fodg"))
     routedSource.replace("draw:type=\"line\"", "draw:type=\"standard\"")
     let routedPath = Testing.tempFilePath("scope-odg-routed-connectors-", ".fodg")
     discard expect File.writeAllText(routedPath, routedSource)
@@ -532,7 +532,7 @@ using Core, Gui, Viewers
 // The common LibreOffice flowchart nodes retain their filled geometry.
 #test
 {
-    let drawing = expect Odg.load(scopeTestDataPath("viewer.flowchart.fodg"))
+    let drawing = expect Odg.load(scopeTestFixturePath("fodg/flowchart.fodg"))
     Swag.require(drawing.slides.count == 1 and drawing.slides[0].shapes.count == 5)
     Swag.require(not drawing.slides[0].simplified)
     Swag.require(drawing.slides[0].shapes[0].fill == "216a56")
@@ -681,7 +681,7 @@ using Core, Gui, Viewers
 // LibreOffice freeform polygons preserve concave filled silhouettes; stroked or invalid paths are reported.
 #test
 {
-    let drawing = expect Odg.load(scopeTestDataPath("viewer.polygons.fodg"))
+    let drawing = expect Odg.load(scopeTestFixturePath("fodg/polygons.fodg"))
     Swag.require(drawing.slides.count == 1 and drawing.slides[0].title == "Free polygons")
     Swag.require(drawing.slides[0].shapes.count == 3 and not drawing.slides[0].simplified)
     Swag.require(drawing.slides[0].shapes[0].fill == "216a56")
@@ -717,7 +717,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.shapes.odg"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("odg/shapes.odg"), false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "odg")
     let panel = assume cast(*Pptx.Panel, window.currentView)
     Swag.require(panel.view != null and panel.presentation.slides.count == 2)

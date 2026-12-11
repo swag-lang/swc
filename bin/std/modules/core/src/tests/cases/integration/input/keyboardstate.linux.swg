@@ -12,7 +12,7 @@
     defer expect Directory.delete(temporary, recurse: true)
     let ready  = Path.combine(temporary, "ready")
     let done   = Path.combine(temporary, "done")
-    let script = Path.combine(testSourceRoot(), "datas/keypad.x11.peer.py")
+    let script = Path.combine(testSourceRoot(), "fixtures/py/keypad.x11.peer.py")
     for mode in 5
     {
         let argument = Format.toString("%", mode)
@@ -63,7 +63,7 @@
     defer expect Directory.delete(temporary, recurse: true)
     let ready  = Path.combine(temporary, "ready")
     let done   = Path.combine(temporary, "done")
-    let script = Path.combine(testSourceRoot(), "datas/pointerbutton.x11.peer.py")
+    let script = Path.combine(testSourceRoot(), "fixtures/py/pointerbutton.x11.peer.py")
     for button in [1, 3]
     {
         let argument = Format.toString("%", button)

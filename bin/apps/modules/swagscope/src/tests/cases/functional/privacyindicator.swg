@@ -79,7 +79,7 @@ using Core, Gui
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    workspace.openScene([firstFile, secondFile, scopeTestDataPath("viewer.srt")], .Grid2)
+    workspace.openScene([firstFile, secondFile, scopeTestFixturePath("srt/sample.srt")], .Grid2)
     openViews(ref host, workspace)
     let second  = unwrap workspace.scene()!.views[1].document
     let caption = unwrap workspace.primary.privacy.caption

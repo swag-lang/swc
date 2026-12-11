@@ -6,9 +6,9 @@ using Core, Pixel, Gui, Viewers
 // Every multi-image codec reaches the same viewer navigation, including unequal image dimensions.
 #test
 {
-    for name in ["imageset-animation.webp", "imageset-animation.apng", "imageset-animation.gif", "imageset-pages-raw.tiff", "imageset-icons.ico", "imageset-array.dds", "imageset-array.ktx2", "imageset-parts.exr", "imageset-layers-0.psd"]
+    for name in ["webp/imageset-animation.webp", "apng/imageset-animation.apng", "gif/imageset-animation.gif", "tiff/imageset-pages-raw.tiff", "ico/imageset-icons.ico", "dds/imageset-array.dds", "ktx2/imageset-array.ktx2", "exr/imageset-parts.exr", "psd/imageset-layers-0.psd"]
     {
-        let fileName = scopeTestDataPath(name)
+        let fileName = scopeTestFixturePath(name)
         var host: Testing.HeadlessHost
         host.setup(960, 540)
         var session = openTestViewer(Picture.viewerPlugin(), ref host.root, fileName)
@@ -166,11 +166,11 @@ using Core, Pixel, Gui, Viewers
 // a texture; a paused animation names the delay of its frame.
 #test
 {
-    for name in ["imageset-icons.ico", "imageset-array.dds", "imageset-animation.gif"]
+    for name in ["ico/imageset-icons.ico", "dds/imageset-array.dds", "gif/imageset-animation.gif"]
     {
         var host: Testing.HeadlessHost
         host.setup(960, 540)
-        var session = openTestViewer(Picture.viewerPlugin(), ref host.root, scopeTestDataPath(name))
+        var session = openTestViewer(Picture.viewerPlugin(), ref host.root, scopeTestFixturePath(name))
         let view    = assume cast(*Picture.Panel, session.view)
         completeViewerBackgroundLoad(ref host, ref view.load)
         let movie = ref view.imageView.movie

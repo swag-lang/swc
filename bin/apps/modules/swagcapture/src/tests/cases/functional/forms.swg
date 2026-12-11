@@ -39,7 +39,7 @@ func testTextPaintTransform(text: *FormText, tx, ty, z, renderScale: f32)->TextP
     return result
 }
 
-func testAssertScaledTransform(base, scaled: TextPaintTransform, scale: f32)
+func test-assertScaledTransform(base, scaled: TextPaintTransform, scale: f32)
 {
     Swag.require(base.found and scaled.found)
     Swag.require(Math.abs(base.tr.m11 - scaled.tr.m11 / scale) < 0.001)
@@ -118,7 +118,7 @@ func testAssertScaledTransform(base, scaled: TextPaintTransform, scale: f32)
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let shape = testAddShape(f.capture, 10, 20, 30, 40)
+    let shape = test-addShape(f.capture, 10, 20, 30, 40)
     shape.IForm.setBaseForm(80, 90, -20, -30)
     Gui.Testing.assertRect(shape.IForm.boundRect(), 60, 60, 20, 30)
 
@@ -145,7 +145,7 @@ func testAssertScaledTransform(base, scaled: TextPaintTransform, scale: f32)
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let text = testAddText(f.capture, 20, 30, 180, 90)
+    let text = test-addText(f.capture, 20, 30, 180, 90)
     text.text        = "780"
     text.fontSize    = 48
     text.borderSize  = 7
@@ -155,7 +155,7 @@ func testAssertScaledTransform(base, scaled: TextPaintTransform, scale: f32)
 
     let base   = testTextPaintTransform(text, 17, -9, 1, 1)
     let scaled = testTextPaintTransform(text, 17, -9, 1, 3)
-    testAssertScaledTransform(base, scaled, 3)
+    test-assertScaledTransform(base, scaled, 3)
 }
 
 // Text, image and step forms expose the expected non-painting interaction contracts.
@@ -164,7 +164,7 @@ func testAssertScaledTransform(base, scaled: TextPaintTransform, scale: f32)
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let text = testAddText(f.capture, 20, 30, 120, 50)
+    let text = test-addText(f.capture, 20, 30, 120, 50)
     Swag.require(text.IForm.mustClipToBound())
     Swag.require(text.IForm.canRotate())
     Swag.require(text.IForm.hitTest({30, 40}, 1))
@@ -172,7 +172,7 @@ func testAssertScaledTransform(base, scaled: TextPaintTransform, scale: f32)
     text.subKind = .Highlight
     Swag.require(not text.IForm.canRotate())
 
-    let image = testAddImage(f.capture, 40, 50, 80, 90)
+    let image = test-addImage(f.capture, 40, 50, 80, 90)
     Swag.require(image.IForm.canRotate())
     Swag.require(image.IForm.hitTest({50, 60}, 1))
     Swag.require(not image.IForm.hitTest({5, 5}, 1))
@@ -185,7 +185,7 @@ func testAssertScaledTransform(base, scaled: TextPaintTransform, scale: f32)
     image.IForm.moveBaseForm(7, 8, 9, 10)
     Gui.Testing.assertRect(image.freePos, 10, 12, 19, 30)
 
-    with let step = testAddStep(f.capture, 0, 0, 10, 10)
+    with let step = test-addStep(f.capture, 0, 0, 10, 10)
     {
         .ws = 30
         .hs = 40
@@ -207,7 +207,7 @@ func testAssertScaledTransform(base, scaled: TextPaintTransform, scale: f32)
 // an arrow head, lands at the diagonal of the two: reserving the larger of the two axes alone cut
 // that corner off as soon as the line stopped being axis aligned, and a cap grown by its size row
 // lost more of itself the larger it got.
-func testAssertFormFitsItsMargin(itf: IForm)
+func test-assertFormFitsItsMargin(itf: IForm)
 {
     var painter: Painter
     painter.begin(layoutOnly: true)
@@ -254,7 +254,7 @@ func testAssertFormFitsItsMargin(itf: IForm)
         {
             let angle = Math.toRadians(Angles[a])
 
-            with let line = testAddLine(f.capture, 200, 200, 200 + Math.cos(angle) * 120, 200 + Math.sin(angle) * 120)
+            with let line = test-addLine(f.capture, 200, 200, 200 + Math.cos(angle) * 120, 200 + Math.sin(angle) * 120)
             {
                 .borderSize  = 18
                 .outlineSize = 4
@@ -264,11 +264,11 @@ func testAssertFormFitsItsMargin(itf: IForm)
                 .endSize     = MaxCapSize
             }
 
-            testAssertFormFitsItsMargin(line)
+            test-assertFormFitsItsMargin(line)
 
             line.dashStyle = .Dash
             line.dashCap   = .Square
-            testAssertFormFitsItsMargin(line)
+            test-assertFormFitsItsMargin(line)
         }
     }
 }
@@ -279,7 +279,7 @@ func testAssertFormFitsItsMargin(itf: IForm)
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let line = testAddLine(f.capture, 10, 60, 40, 20)
+    let line = test-addLine(f.capture, 10, 60, 40, 20)
     Gui.Testing.assertRect(line.IForm.boundRect(), 10, 20, 30, 40)
 
     line.IForm.movePoint(0, 5, -10)
@@ -297,7 +297,7 @@ func testAssertFormFitsItsMargin(itf: IForm)
     let br1 = line.IForm.boundRect()
     Swag.require(br0 == br1)
 
-    let arrow = testAddArrow(f.capture, 100, 120, 140, 150)
+    let arrow = test-addArrow(f.capture, 100, 120, 140, 150)
     arrow.IForm.moveBaseForm(-10, 5, 0, 0)
     Swag.require(arrow.xa == 90)
     Swag.require(arrow.ya == 125)
@@ -315,7 +315,7 @@ func testAssertFormFitsItsMargin(itf: IForm)
     polyPoints.add({10, 10})
     polyPoints.add({60, 10})
     polyPoints.add({40, 50})
-    let polygon = testAddPolygon(f.capture, polyPoints.toSlice())
+    let polygon = test-addPolygon(f.capture, polyPoints.toSlice())
     Gui.Testing.assertRect(polygon.IForm.boundRect(), 10, 10, 50, 40)
     Swag.require(polygon.IForm.isInside({35, 20}))
     Swag.require(not polygon.IForm.isInside({5, 5}))
@@ -331,7 +331,7 @@ func testAssertFormFitsItsMargin(itf: IForm)
     drawPoints.add({100, 100})
     drawPoints.add({120, 110})
     drawPoints.add({130, 140})
-    let draw = testAddDraw(f.capture, drawPoints.toSlice())
+    let draw = test-addDraw(f.capture, drawPoints.toSlice())
     draw.borderSize = 10
     Gui.Testing.assertRect(draw.IForm.boundRect(), 95, 95, 40, 50)
     Swag.require(draw.IForm.isInside({118, 112}))
@@ -348,7 +348,7 @@ func testAssertFormFitsItsMargin(itf: IForm)
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let shape   = testAddShape(f.capture, 0, 0, 1, 1)
+    let shape   = test-addShape(f.capture, 0, 0, 1, 1)
     var moveEvt = testMouse(.Move)
     var editing = shape.IForm.edit(ref moveEvt, {80, 70}, {50, 20}, 1)
     Swag.require(editing)
@@ -357,7 +357,7 @@ func testAssertFormFitsItsMargin(itf: IForm)
     editing = shape.IForm.edit(ref releaseEvt, {80, 70}, {50, 20}, 1)
     Swag.require(not editing)
 
-    let line = testAddLine(f.capture, 0, 0, 1, 1)
+    let line = test-addLine(f.capture, 0, 0, 1, 1)
     editing = line.IForm.edit(ref moveEvt, {10, 20}, {70, 90}, 2)
     Swag.require(editing)
     Swag.require(line.xa == 5)
@@ -367,7 +367,7 @@ func testAssertFormFitsItsMargin(itf: IForm)
     editing = line.IForm.edit(ref releaseEvt, {10, 20}, {70, 90}, 2)
     Swag.require(not editing)
 
-    let image = testAddImage(f.capture, 0, 0, 1, 1)
+    let image = test-addImage(f.capture, 0, 0, 1, 1)
     editing = image.IForm.edit(ref moveEvt, {20, 30}, {60, 100}, 1)
     Swag.require(editing)
     Swag.require(not image.isReadyToCapture)
@@ -387,7 +387,7 @@ func testAssertFormFitsItsMargin(itf: IForm)
     var doubleEvt  = testMouse(.DoubleClick)
 
     var emptyPoints: Array!{Math.Vector2}
-    let polygon = testAddPolygon(f.capture, emptyPoints.toSlice())
+    let polygon = test-addPolygon(f.capture, emptyPoints.toSlice())
     var editing = polygon.IForm.edit(ref moveEvt, {10, 10}, {20, 20}, 1)
     Swag.require(editing)
     Swag.require(polygon.points.count == 2)
@@ -401,7 +401,7 @@ func testAssertFormFitsItsMargin(itf: IForm)
     Swag.require(not editing)
     Swag.require(polygon.points.count == 3)
 
-    let draw = testAddDraw(f.capture, emptyPoints.toSlice())
+    let draw = test-addDraw(f.capture, emptyPoints.toSlice())
     editing = draw.IForm.edit(ref moveEvt, {5, 5}, {8, 8}, 1)
     Swag.require(editing)
     Swag.require(draw.points.count == 2)
@@ -421,7 +421,7 @@ func testAssertFormFitsItsMargin(itf: IForm)
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    with let shape = testAddShape(f.capture, 1, 2, 30, 40, .Highlight)
+    with let shape = test-addShape(f.capture, 1, 2, 30, 40, .Highlight)
     {
         .kind      = .RoundRectangle
         .roundSize = 25
@@ -434,7 +434,7 @@ func testAssertFormFitsItsMargin(itf: IForm)
     shapeCopy.roundSize += 1
     Swag.require(not shape.IForm.isSame(ref shapeCopy))
 
-    with let text = testAddText(f.capture, 0, 0, 50, 60)
+    with let text = test-addText(f.capture, 0, 0, 50, 60)
     {
         .fontSize    = 34
         .boldSize    = 2
@@ -463,7 +463,7 @@ func testAssertFormFitsItsMargin(itf: IForm)
     textCopy.fontSize += 1
     Swag.require(not text.IForm.isSame(ref textCopy))
 
-    with let callout = testAddCallout(f.capture, 0, 0, 50, 60)
+    with let callout = test-addCallout(f.capture, 0, 0, 50, 60)
     {
         .alignHorz   = .RightBottom
         .alignVert   = .LeftTop
@@ -480,7 +480,7 @@ func testAssertFormFitsItsMargin(itf: IForm)
     calloutCopy.lineSpacing += 1
     Swag.require(not callout.IForm.isSame(ref calloutCopy))
 
-    with let step = testAddStep(f.capture, 0, 0, 20, 30)
+    with let step = test-addStep(f.capture, 0, 0, 20, 30)
     {
         .kind      = .RoundRectangle
         .typeIndex = .LetterDown
@@ -496,7 +496,7 @@ func testAssertFormFitsItsMargin(itf: IForm)
     stepCopy.typeIndex = .LetterUp
     Swag.require(not step.IForm.isSame(ref stepCopy))
 
-    with let line = testAddLine(f.capture, 0, 0, 10, 10, .PixSel)
+    with let line = test-addLine(f.capture, 0, 0, 10, 10, .PixSel)
     {
         .outlineSize  = 3
         .outlineColor = ColorBlue
@@ -519,7 +519,7 @@ func testAssertFormFitsItsMargin(itf: IForm)
     points.add({20, 1})
     points.add({10, 20})
 
-    with let polygon = testAddPolygon(f.capture, points.toSlice(), .Highlight)
+    with let polygon = test-addPolygon(f.capture, points.toSlice(), .Highlight)
     {
         .paintShadow = false
         .bezier      = true
@@ -533,7 +533,7 @@ func testAssertFormFitsItsMargin(itf: IForm)
     polygonCopy.subKind = .PixSel
     Swag.require(not polygon.IForm.isSame(ref polygonCopy))
 
-    with let draw = testAddDraw(f.capture, points.toSlice(), .PixSel)
+    with let draw = test-addDraw(f.capture, points.toSlice(), .PixSel)
     {
         .outlineSize  = 3
         .outlineColor = ColorBlue
@@ -549,7 +549,7 @@ func testAssertFormFitsItsMargin(itf: IForm)
     drawCopy.paintShadow = true
     Swag.require(not draw.IForm.isSame(ref drawCopy))
 
-    with let image = testAddImage(f.capture, 0, 0, 40, 50)
+    with let image = test-addImage(f.capture, 0, 0, 40, 50)
     {
         .kind      = .Image
         .strength  = 77

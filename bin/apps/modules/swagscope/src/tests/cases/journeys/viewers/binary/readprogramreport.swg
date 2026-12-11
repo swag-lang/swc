@@ -9,7 +9,7 @@ using Core, Gui, Pixel, Viewers
 {
     var journey: ScopeJourney
     journey.setup()
-    let file   = journey.copyData("viewer.console.exe", "sample-program.exe")
+    let file   = journey.copyData("exe/console.exe", "sample-program.exe")
     let window = journey.window
 
     window.openFile(file)

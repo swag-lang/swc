@@ -335,7 +335,7 @@ func webpMultiplyHigh(value, coefficient: s32)->s32 => (value * coefficient) >> 
 // The odd-sized VP8 image crosses two reconstruction window shifts and a partial final row.
 #test
 {
-    let image = expect Image.load(getTestDataPath("vp8-row-window.webp"))
+    let image = expect Image.load(getTestFixturePath("vp8-row-window.webp"))
     Swag.require(image.width == 37 and image.height == 257 and image.pixelFormat == .RGBA8)
     Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 12124014753732212138_u64)
 }
@@ -404,13 +404,13 @@ func assertWebpPixelFromTop(image: Image, x, y, r, g, b, a: u8)
 
 func checkWebpAgainstPng(fileName, goldenName: string, width, height: s32)
 {
-    let decoded = expect Image.load(getTestDataPath(fileName))
+    let decoded = expect Image.load(getTestFixturePath(fileName))
     Swag.require(decoded.isValid())
     Swag.require(decoded.width == width)
     Swag.require(decoded.height == height)
     Swag.require(decoded.pixelFormat == .RGBA8)
 
-    let golden = expect Image.load(getTestDataPath(goldenName))
+    let golden = expect Image.load(getTestFixturePath(goldenName))
     Swag.require(golden.width == width)
     Swag.require(golden.height == height)
     for y in height
@@ -429,13 +429,13 @@ func checkWebpAgainstPng(fileName, goldenName: string, width, height: s32)
 
 func checkLossyWebp(fileName, goldenName: string, width, height: s32, withAlpha: bool)
 {
-    let decoded = expect Image.load(getTestDataPath(fileName))
+    let decoded = expect Image.load(getTestFixturePath(fileName))
     Swag.require(decoded.isValid())
     Swag.require(decoded.width == width)
     Swag.require(decoded.height == height)
     Swag.require(decoded.pixelFormat == .RGBA8)
 
-    let golden     = expect Image.load(getTestDataPath(goldenName))
+    let golden     = expect Image.load(getTestFixturePath(goldenName))
     let halfWidth  = (width + 1) / 2
     let halfHeight = (height + 1) / 2
     Swag.require(golden.width == 2 * halfWidth)
@@ -505,7 +505,7 @@ func assertEncodedWebpRoundtrip(source: Image)
 // WebP preserves ICC profiles in VP8L and VP8 containers with and without alpha.
 #test
 {
-    let profile = expect File.readAllBytes(getTestDataPath("libjxl-rgb8-icc.icc"))
+    let profile = expect File.readAllBytes(getTestFixturePath("libjxl-rgb8-icc.icc"))
     for withAlpha in [false, true]
     {
         var image = Image.create(13, 9, withAlpha ? .RGBA8 : .RGB8)
@@ -920,7 +920,7 @@ func assertEncodedWebpRoundtrip(source: Image)
 // The VP8L color-cache hash wraps its multiplication to 32 bits.
 #test
 {
-    let decoded = expect Image.load(getTestDataPath("color-cache.lossless.webp"))
+    let decoded = expect Image.load(getTestFixturePath("color-cache.lossless.webp"))
     Swag.require(decoded.isValid())
     Swag.require(decoded.width == 32)
     Swag.require(decoded.height == 32)
@@ -932,7 +932,7 @@ func assertEncodedWebpRoundtrip(source: Image)
 // The VP8L predictor reconstructs each channel with modulo-256 addition.
 #test
 {
-    let decoded = expect Image.load(getTestDataPath("transforms.lossless.webp"))
+    let decoded = expect Image.load(getTestFixturePath("transforms.lossless.webp"))
     Swag.require(decoded.isValid())
     Swag.require(decoded.width == 32)
     Swag.require(decoded.height == 32)
@@ -944,7 +944,7 @@ func assertEncodedWebpRoundtrip(source: Image)
 // VP8L stores signed cross-color coefficients in their raw eight-bit representation.
 #test
 {
-    let decoded = expect Image.load(getTestDataPath("cross-color.lossless.webp"))
+    let decoded = expect Image.load(getTestFixturePath("cross-color.lossless.webp"))
     Swag.require(decoded.isValid())
     Swag.require(decoded.width == 32)
     Swag.require(decoded.height == 32)
@@ -956,7 +956,7 @@ func assertEncodedWebpRoundtrip(source: Image)
 // Metadata-only decoding reads dimensions without allocating the pixel buffer.
 #test
 {
-    let bytes = expect File.readAllBytes(getTestDataPath("gopher-doc.lossless.webp"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("gopher-doc.lossless.webp"))
     var options: DecodeOptions
     options.decodePixels = false
     let decoded = expect Image.decode("metadata.webp", bytes.toSlice(), options)
@@ -977,7 +977,7 @@ func assertEncodedWebpRoundtrip(source: Image)
     let err5 = err5Outcome.value()
     Swag.require(err5 != null)
 
-    let bytes = expect File.readAllBytes(getTestDataPath("gopher-doc.lossless.webp"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("gopher-doc.lossless.webp"))
     var err7Outcome: Swag.Error
     catch { decoded = try Image.decode("truncated.webp", Swag.makeSlice(bytes.buffer, 32), {}) } into err7Outcome
     let err7 = err7Outcome.value()
@@ -986,7 +986,7 @@ func assertEncodedWebpRoundtrip(source: Image)
 
 #test
 {
-    var bytes = expect File.readAllBytes(getTestDataPath("blue-purple-pink.lossy.webp"))
+    var bytes = expect File.readAllBytes(getTestFixturePath("blue-purple-pink.lossy.webp"))
     var cursor:      u64 = 12
     var frameOffset: u64
     while cursor + 8 <= bytes.count
@@ -1025,7 +1025,7 @@ func assertEncodedWebpRoundtrip(source: Image)
 // Error: ANMF flags may only set disposal and blend bits.
 #test
 {
-    var bytes = expect File.readAllBytes(getTestDataPath("imageset-animation.webp"))
+    var bytes = expect File.readAllBytes(getTestFixturePath("imageset-animation.webp"))
     bytes[67] |= 4     // First ANMF frame flags: only bits 0 and 1 are defined.
     var reader:       ImageReader
     var errorOutcome: Swag.Error
@@ -1038,7 +1038,7 @@ func assertEncodedWebpRoundtrip(source: Image)
 {
     checkLossyWebp("blue-purple-pink.lossy.webp", "blue-purple-pink.lossy.webp.ycbcr.png", 150, 100, false)
 
-    let decoded = expect Image.load(getTestDataPath("blue-purple-pink.lossy.webp"))
+    let decoded = expect Image.load(getTestFixturePath("blue-purple-pink.lossy.webp"))
 
     // Reference samples produced by libwebp 1.6.0 dwebp with -nofancy.
     assertWebpPixelFromTop(decoded, 0, 0, 16, 19, 15, 255)
@@ -1050,9 +1050,9 @@ func assertEncodedWebpRoundtrip(source: Image)
 // Decode VP8 with a compressed ALPH chunk and verify color and alpha planes.
 #test
 {
-    checkLossyWebp("yellow_rose.lossy-with-alpha.webp", "yellow_rose.lossy-with-alpha.webp.nycbcra.png", 400, 301, true)
+    checkLossyWebp("yellow-rose.lossy-with-alpha.webp", "yellow-rose.lossy-with-alpha.webp.nycbcra.png", 400, 301, true)
 
-    let decoded = expect Image.load(getTestDataPath("yellow_rose.lossy-with-alpha.webp"))
+    let decoded = expect Image.load(getTestFixturePath("yellow-rose.lossy-with-alpha.webp"))
 
     // Reference samples produced by libwebp 1.6.0 dwebp with -nofancy.
     assertWebpPixelFromTop(decoded, 106, 81, 241, 146, 3, 255)
@@ -1090,7 +1090,7 @@ func assertEncodedWebpRoundtrip(source: Image)
 // VP8 metadata-only decoding reads the frame header without allocating pixels.
 #test
 {
-    let bytes = expect File.readAllBytes(getTestDataPath("blue-purple-pink.lossy.webp"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("blue-purple-pink.lossy.webp"))
     var options: DecodeOptions
     options.decodePixels = false
     let decoded = expect Image.decode("metadata.webp", bytes.toSlice(), options)

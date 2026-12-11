@@ -6,7 +6,7 @@ using Core, Gui, Viewers
 // Real PowerPoint notes retain prose and emphasis, excluding the notes-page slide counter.
 #test
 {
-    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.poi-sample.pptx"))
+    let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/poi-sample.pptx"))
     Swag.require(Utf8.contains(deck.slides[0].notesHtml, "I am the notes of the first slide"))
     Swag.require(Utf8.contains(deck.slides[1].notesHtml, "<b>THIS LINE IS BOLD</b>"))
     Swag.require(not Utf8.contains(deck.slides[0].notesHtml, "<p>1</p>"))
@@ -18,7 +18,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.poi-sample.pptx"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/poi-sample.pptx"), false)
     let panel  = assume cast(*Pptx.Panel, window.currentView)
     panel.showNotes()
     Swag.require(panel.notesMode and not panel.textMode and panel.view != null)
@@ -37,7 +37,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.pptx"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/sample.pptx"), true)
     let panel  = assume cast(*Pptx.Panel, window.currentView)
     panel.showNotes()
     Swag.require(panel.view != null and panel.view.findText("no speaker notes"))
@@ -59,10 +59,10 @@ using Core, Gui, Viewers
 // Both presentation plugins expose the new reading mode through the live command catalog.
 #test
 {
-    for file in ["viewer.poi-sample.pptx", "viewer.poi-sample.odp"]
+    for file in ["pptx/poi-sample.pptx", "odp/poi-sample.odp"]
     {
         var host: Testing.HeadlessHost
-        let window = framedViewerWindow(ref host, scopeTestDataPath(file), false)
+        let window = framedViewerWindow(ref host, scopeTestFixturePath(file), false)
         window.lens.open(">")
         var found: bool
         for section in window.lens.results.sections where section and not section.inline

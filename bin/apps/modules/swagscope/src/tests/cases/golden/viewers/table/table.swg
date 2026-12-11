@@ -24,5 +24,5 @@ using Core, Pixel, Gui, Viewers
 
     host.root.applyLayout()
     var image = host.renderSettled(ref host.root)
-    assertScopeImageGolden(ref image, "viewer.table.document")
+    assertScopeImageGolden(ref image, "sample.table.document")
 }

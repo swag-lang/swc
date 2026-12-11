@@ -155,7 +155,7 @@ impl IAllocator for AudioTeardownAllocator
         Threading.Thread.yield()
     }
 
-    var file  = expect SoundFile.load(audioGetTestDataPath("pcm16_stereo.wav"))
+    var file  = expect SoundFile.load(audioGetTestFixturePath("pcm16-stereo.wav"))
     let voice = expect Voice.create(ref file)
     allocator.nativeVoice = voice.handle
     Swag.require(g_Driver.activeVoices.isEmpty())
@@ -174,7 +174,7 @@ impl IAllocator for AudioTeardownAllocator
     discard expect createNoSoundEngine()
     defer destroyEngine()
 
-    var file  = expect SoundFile.load(audioGetTestDataPath("pcm16_stereo.wav"))
+    var file  = expect SoundFile.load(audioGetTestFixturePath("pcm16-stereo.wav"))
     let voice = expect Voice.create(ref file)
     var recycledWhileLocked = false
     scope {
@@ -267,7 +267,7 @@ impl IAllocator for AudioTeardownAllocator
         Threading.Thread.yield()
     }
 
-    var file  = expect SoundFile.load(audioGetTestDataPath("pcm16_stereo.wav"))
+    var file  = expect SoundFile.load(audioGetTestFixturePath("pcm16-stereo.wav"))
     let voice = expect Voice.create(ref file)
     voice.destroy()
     voice.destroy()

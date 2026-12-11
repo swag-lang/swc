@@ -6,7 +6,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Real slide coordinates, inherited title bounds and master decoration survive package loading.
 #test
 {
-    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.geometry.pptx"))
+    let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/geometry.pptx"))
     Swag.require(deck.width == 1280 and deck.height == 720 and deck.slides.count == 2)
     let page = ref deck.slides[0]
     Swag.require(not page.simplified and page.background == "FAF7F0")
@@ -40,7 +40,7 @@ using Core, Gui, Gui.Testing, Viewers
 // PowerPoint-authored placeholder bounds and direct run styles work outside synthetic fixtures.
 #test
 {
-    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.poi-sample.pptx"))
+    let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/poi-sample.pptx"))
     Swag.require(not deck.slides[0].simplified and not deck.slides[1].simplified)
     Swag.require(deck.slides[0].title == "Title of the first slide")
     var inheritedSubtitleColor = false
@@ -58,7 +58,7 @@ using Core, Gui, Gui.Testing, Viewers
 // The licensed lecture deck retains its full sequence and representative slide text.
 #test
 {
-    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.cluster-analysis.pptx"))
+    let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/cluster-analysis.pptx"))
     Swag.require(deck.slides.count == 95 and deck.hiddenSlides.count == 2)
     Swag.require(Utf8.contains(deck.hiddenSlides[0].title, "Problems with Selecting Initial Points"))
     Swag.require(Utf8.contains(deck.hiddenSlides[1].title, "Bisecting K-means"))
@@ -115,7 +115,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Real slide annotation braces retain their preset geometry and theme stroke.
 #test
 {
-    let deck       = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
+    let deck       = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/chap2-data.pptx"))
     let dataMatrix = ref deck.slides[12]
     Swag.require(Utf8.contains(dataMatrix.title, "Data Matrix"))
     var braces           = 0_u32
@@ -148,7 +148,7 @@ using Core, Gui, Gui.Testing, Viewers
 // The licensed Euclidean-distance slide retains both native tables and reports its OLE plot.
 #test
 {
-    let deck      = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
+    let deck      = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/chap2-data.pptx"))
     let euclidean = ref deck.slides[49]
     Swag.require(Utf8.contains(euclidean.title, "Euclidean Distance"))
     var tables = 0_u32
@@ -163,7 +163,7 @@ using Core, Gui, Gui.Testing, Viewers
 // A licensed lecture slide keeps its green heading band and nested text content.
 #test
 {
-    let deck       = expect Pptx.Presentation.load(scopeTestDataPath("viewer.cluster-analysis.pptx"))
+    let deck       = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/cluster-analysis.pptx"))
     let exclusions = ref deck.slides[6]
     Swag.require(Utf8.contains(exclusions.title, "What is not Cluster Analysis"))
     Swag.require(not exclusions.simplified)
@@ -176,7 +176,7 @@ using Core, Gui, Gui.Testing, Viewers
 // A licensed embedded diagram retains its authored DrawingML top and bottom crop.
 #test
 {
-    let deck    = expect Pptx.Presentation.load(scopeTestDataPath("viewer.cluster-analysis.pptx"))
+    let deck    = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/cluster-analysis.pptx"))
     let cropped = ref deck.slides[18]
     Swag.require(Utf8.contains(cropped.title, "Contiguous and Density-based Clusters") and not cropped.simplified)
     var pictures = 0_u32
@@ -195,7 +195,7 @@ using Core, Gui, Gui.Testing, Viewers
 // The licensed second lecture deck covers repeated tables and inert embedded OLE frames.
 #test
 {
-    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
+    let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/chap2-data.pptx"))
     Swag.require(deck.slides.count == 66 and deck.hiddenSlides.count == 5)
     let graph = ref deck.slides[15]
     Swag.require(Utf8.contains(graph.title, "Graph Data"))
@@ -240,7 +240,7 @@ using Core, Gui, Gui.Testing, Viewers
 // The licensed Noise slide keeps its cached charts visible beside the supported arrow preset.
 #test
 {
-    let deck  = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
+    let deck  = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/chap2-data.pptx"))
     let noise = ref deck.slides[23]
     Swag.require(Utf8.contains(noise.title, "Noise") and not noise.simplified)
     var arrows = 0_u32
@@ -277,7 +277,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.pptx"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/geometry.pptx"), false)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     Swag.require(view.slide == 0 and view.outline.headings.count == 2)
     let bounds = view.view!.clientRect()
@@ -379,7 +379,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Unsupported slide structures retain their reading text and are explicitly marked simplified.
 #test
 {
-    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.pictures.pptx"))
+    let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/pictures.pptx"))
     Swag.require(deck.slides[0].simplified)
     var theme = Pptx.SlideTheme.defaults()
     let page  = expect Pptx.SlidePage.parse("<p:sld><p:spTree><p:grpSp><p:graphicFrame/></p:grpSp></p:spTree></p:sld>", ref theme)
@@ -389,7 +389,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Cached bar-chart values render in the slide canvas and remain available to text readers.
 #test
 {
-    let presentation = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chart.pptx"))
+    let presentation = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/chart.pptx"))
     let page         = ref presentation.slides[0]
     Swag.require(page.shapes.count == 2, Format.toString("shape count %", page.shapes.count))
     Swag.require(page.shapes[1].positioned, "chart bounds missing")
@@ -408,14 +408,14 @@ using Core, Gui, Gui.Testing, Viewers
 // A chart that mixes supported bars with an unsupported family marks its slide simplified.
 #test
 {
-    let presentation = expect Pptx.Presentation.load(scopeTestDataPath("viewer.combo-chart.pptx"))
+    let presentation = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/combo-chart.pptx"))
     Swag.require(presentation.slides[0].simplified)
 }
 
 // Cached vertical columns keep their categories and values in the bounded chart canvas.
 #test
 {
-    let presentation = expect Pptx.Presentation.load(scopeTestDataPath("viewer.column-chart.pptx"))
+    let presentation = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/column-chart.pptx"))
     let page         = ref presentation.slides[0]
     let html         = page.canvasHtml(presentation.width, presentation.height)
     Swag.require(not page.simplified and page.title == "Regional sales")
@@ -428,7 +428,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Static table graphic frames retain bounded rows, columns, and cell text.
 #test
 {
-    let presentation = expect Pptx.Presentation.load(scopeTestDataPath("viewer.table.pptx"))
+    let presentation = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/table.pptx"))
     let page         = ref presentation.slides[0]
     Swag.require(not page.simplified and page.shapes.count == 2)
     Swag.require(page.shapes[1].positioned and not page.shapes[1].unsupported)

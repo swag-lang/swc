@@ -64,7 +64,7 @@ using Core, Gui, Pixel, Audio
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    let files = [scopeTestDataPath("sample.svg"), scopeTestDataPath("viewer.png")]
+    let files = [scopeTestFixturePath("svg/sample.svg"), scopeTestFixturePath("png/sample.png")]
     workspace.openScene(files, .SideBySide)
     openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
@@ -112,7 +112,7 @@ using Core, Gui, Pixel, Audio
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    let files = [scopeTestDataPath("viewer.wav"), scopeTestDataPath("pacman_beginning.wav")]
+    let files = [scopeTestFixturePath("wav/sample.wav"), scopeTestFixturePath("wav/pacman-beginning.wav")]
     workspace.openScene(files, .Stacked)
     openViews(ref host, workspace)
     let scene  = unwrap workspace.scene()
@@ -234,7 +234,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(Math.abs(leader.seconds() - leader.duration()) < 0.003)
     Swag.require(not leader.sound!.backHistory.isEmpty() and Math.abs(leader.sound.backHistory.back() - 0.5) < 0.003)
 
-    workspace.openDocument(scopeTestDataPath("sample.cpp"))
+    workspace.openDocument(scopeTestFixturePath("cpp/sample.cpp"))
     openViews(ref host, workspace)
     workspace.selectScene(0)
     openViews(ref host, workspace)
@@ -258,7 +258,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    let path = scopeTestDataPath("document-outline.pdf")
+    let path = scopeTestFixturePath("pdf/document-outline.pdf")
     workspace.openScene([path, path], .SideBySide)
     openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
@@ -284,7 +284,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, width: ViewerWindow.MinWidth, height: 480)
     defer host.shutdown()
-    workspace.openScene([scopeTestDataPath("pacman_beginning.wav"), scopeTestDataPath("viewer.wav")], .SideBySide)
+    workspace.openScene([scopeTestFixturePath("wav/pacman-beginning.wav"), scopeTestFixturePath("wav/sample.wav")], .SideBySide)
     openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     let first = unwrap ScenePlayer.from(scene.views[0].document).sound

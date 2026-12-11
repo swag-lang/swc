@@ -3,7 +3,7 @@
 
 using Core, Pixel, Gui, Viewers
 
-func archiveViewerFixturePath()->String => scopeTestDataPath("viewer.archive.zip")
+func archiveViewerFixturePath()->String => scopeTestFixturePath("zip/archive.zip")
 
 // Offscreen archive rendering retains the embedded viewer for thumbnail generation. Interactive
 // navigation uses Explorer instead; its tests cover the common folder and ZIP surface.
@@ -34,7 +34,7 @@ func archiveViewerFixturePath()->String => scopeTestDataPath("viewer.archive.zip
 
     // Shell icon pixels depend on Windows, file associations, and its scaling path. Keep
     // checking that the viewer supplied icons, then render fixed folder/JSON/text inputs.
-    let iconFile  = scopeTestDataPath("viewer.archive.icons.png")
+    let iconFile  = scopeTestFixturePath("png/archive-icons.png")
     let iconImage = expect Image.load(iconFile)
     var icons     = ImageList.create(host.app.renderer.addImage(ref iconImage), 16, 16)
     defer icons.release(host.app.renderer)
@@ -44,7 +44,7 @@ func archiveViewerFixturePath()->String => scopeTestDataPath("viewer.archive.zip
         let row  = unwrap viewer.list.lineAt(index)
         let item = row.itemAt(0)
         Swag.require(item.icon.isValid())
-        let frame = row.canExpand() ? 0 : item.name == "sample.json" ? 1 : 2
+        let frame = row.canExpand() ? 0 : item.name == "json/sample.json" ? 1 : 2
         item.icon = Icon.from(ref icons, frame)
     }
 

@@ -52,7 +52,7 @@ private func checkCff2Outlines(face: *Face, references: [..] const Cff2GlyphRefe
         {0, 5, 1, 0x31D6EAB9}, {0, 9, 2, 0x576F8D66}, {0, 9, 2, 0xF0201A7F},
         {0, 29, 3, 0xD953DBF6}, {0, 29, 3, 0xEAAF8DC0}]
 
-    let source = expect FontSource.loadFile(getTestDataPath("cff2-sans-fixture.otf"))
+    let source = expect FontSource.loadFile(getTestFixturePath("cff2-sans-fixture.otf"))
     let face   = expect source.loadFace()
     defer face.destroy()
     Swag.require(face.isPostScript() and face.unitsPerEm == 1000)

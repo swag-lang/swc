@@ -170,7 +170,7 @@ func finishEpubSearch(host: *HeadlessHost, window: *ViewerWindow)
     let extracted = Path.combine(view.book.root, view.book.chapters[0].path)
     window.searchBox.setText("book: match")
     Swag.require(window.searchTimer != null and window.searchMatches.isEmpty())
-    window.queueFile(scopeTestDataPath("viewer.epub"), remember: false)
+    window.queueFile(scopeTestFixturePath("epub/sample.epub"), remember: false)
     completeQueuedViewerFile(ref host, window)
     Swag.require(not File.exists(extracted) and window.searchMatches.isEmpty())
 }

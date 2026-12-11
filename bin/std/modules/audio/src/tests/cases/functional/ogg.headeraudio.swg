@@ -357,8 +357,8 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
 // Ogg FLAC keeps its lossless PCM, including audio placed on the last setup page.
 #test
 {
-    let path     = audioGetTestDataPath("flac-stereo-44100.oga")
-    let native   = expect SoundFile.load(audioGetTestDataPath("flac-stereo-44100.flac"))
+    let path     = audioGetTestFixturePath("flac-stereo-44100.oga")
+    let native   = expect SoundFile.load(audioGetTestFixturePath("flac-stereo-44100.flac"))
     let expected = expect oggDecodePcm16(ref native)
     let ogg      = expect SoundFile.load(path)
     Swag.require(ogg.sampleEncoding() == .Flac and ogg.numChannels() == 2 and ogg.sampleRateHz() == 44_100)
@@ -378,7 +378,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
 {
     for name in ["flac-stereo-44100.oga", "flac-4.0-20bit-250000.oga"]
     {
-        let path      = audioGetTestDataPath(name)
+        let path      = audioGetTestFixturePath(name)
         let reference = expect SoundFile.load(path)
         let expected  = expect oggDecodePcm16(ref reference)
 
@@ -407,7 +407,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
 {
     const FragmentBytes = 255_u64
 
-    let flac      = expect File.readAllBytes(audioGetTestDataPath("flac-stereo-44100.oga"))
+    let flac      = expect File.readAllBytes(audioGetTestFixturePath("flac-stereo-44100.oga"))
     let firstFlac = expect oggTestPage(flac.toSlice(), 0)
     let audio     = expect oggTestPage(flac.toSlice(), 2)
     let body      = audio.offset + audio.header.headerBytes
@@ -435,7 +435,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
     lastPart.add(flac.toSlice()[body + FragmentBytes until audio.offset + audio.bytes])
     oggRefreshTestChecksum(ref lastPart)
 
-    let other      = expect File.readAllBytes(audioGetTestDataPath("vorbis-stereo-44100.ogg"))
+    let other      = expect File.readAllBytes(audioGetTestFixturePath("vorbis-stereo-44100.ogg"))
     let firstOther = expect oggTestPage(other.toSlice(), 0)
     var mixed: Array!{u8}
     mixed.add(flac.toSlice()[until firstFlac.bytes])
@@ -449,7 +449,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, mixed.toSlice())
     let decoded = expect SoundFile.load(path)
-    let native  = expect SoundFile.load(audioGetTestDataPath("flac-stereo-44100.flac"))
+    let native  = expect SoundFile.load(audioGetTestFixturePath("flac-stereo-44100.flac"))
     Swag.require(Slice.equals((expect oggDecodePcm16(ref decoded)).toSlice(), (expect oggDecodePcm16(ref native)).toSlice()))
 }
 
@@ -459,7 +459,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
     const HeaderPage = 1_u64
     const AudioPage  = 2_u64
 
-    let opusSource = expect File.readAllBytes(audioGetTestDataPath("opus-stereo-48000.opus").toString())
+    let opusSource = expect File.readAllBytes(audioGetTestFixturePath("opus-stereo-48000.opus").toString())
     let opusMerged = expect oggMoveAudioPageAfterHeaders(opusSource.toSlice(), HeaderPage, AudioPage)
     let opusPath   = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
                                   Format.toString("audio-ogg-opus-headers-%.opus", Guid64.random()).toString())
@@ -469,10 +469,10 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
     Swag.require(opusSound.sampleFrameCount() == 48_000)
     let opusDecoded = expect oggDecodePcm16(ref opusSound)
     Swag.require(opusDecoded.count == 48_000 * 2)
-    let opusExpected = expect File.readAllBytes(audioGetTestDataPath("opus-stereo-48000.pcm").toString())
+    let opusExpected = expect File.readAllBytes(audioGetTestFixturePath("opus-stereo-48000.pcm").toString())
     oggAssertMatchesPcm(opusDecoded.toSlice(), opusExpected.toSlice())
 
-    let vorbisSource = expect File.readAllBytes(audioGetTestDataPath("vorbis-stereo-44100.ogg").toString())
+    let vorbisSource = expect File.readAllBytes(audioGetTestFixturePath("vorbis-stereo-44100.ogg").toString())
     let vorbisMerged = expect oggMoveAudioPageAfterHeaders(vorbisSource.toSlice(), HeaderPage, AudioPage)
     let vorbisPath   = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
                                     Format.toString("audio-ogg-vorbis-headers-%.ogg", Guid64.random()).toString())
@@ -482,14 +482,14 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
     Swag.require(vorbisSound.sampleFrameCount() == 44_160)
     let vorbisDecoded = expect oggDecodePcm16(ref vorbisSound)
     Swag.require(vorbisDecoded.count == 44_160 * 2)
-    let vorbisExpected = expect File.readAllBytes(audioGetTestDataPath("vorbis-stereo-44100.pcm").toString())
+    let vorbisExpected = expect File.readAllBytes(audioGetTestFixturePath("vorbis-stereo-44100.pcm").toString())
     oggAssertMatchesPcm(vorbisDecoded.toSlice(), vorbisExpected.toSlice())
 }
 
 // An inconsistent continuation flag is invalid even when the page checksum is correct.
 #test
 {
-    let source = expect File.readAllBytes(audioGetTestDataPath("opus-stereo-48000.opus").toString())
+    let source = expect File.readAllBytes(audioGetTestFixturePath("opus-stereo-48000.opus").toString())
     let broken = expect oggSetUnexpectedContinuation(source.toSlice())
     let path   = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
                               Format.toString("audio-ogg-continuation-%.opus", Guid64.random()).toString())
@@ -504,7 +504,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
 // Header pages of one Ogg stream must have consecutive sequence numbers too.
 #test
 {
-    let source = expect File.readAllBytes(audioGetTestDataPath("vorbis-stereo-44100.ogg").toString())
+    let source = expect File.readAllBytes(audioGetTestFixturePath("vorbis-stereo-44100.ogg").toString())
     let broken = expect oggSetHeaderSequenceGap(source.toSlice())
     let path   = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
                               Format.toString("audio-ogg-header-sequence-%.ogg", Guid64.random()).toString())
@@ -519,7 +519,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
 // Header pages must carry the continuation flag only when the previous page ends mid-packet.
 #test
 {
-    let source = expect File.readAllBytes(audioGetTestDataPath("opus-stereo-48000.opus").toString())
+    let source = expect File.readAllBytes(audioGetTestFixturePath("opus-stereo-48000.opus").toString())
     let broken = expect oggSetUnexpectedHeaderContinuation(source.toSlice())
     let path   = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
                               Format.toString("audio-ogg-header-continuation-%.opus", Guid64.random()).toString())

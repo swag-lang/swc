@@ -39,7 +39,7 @@ func appendBroadcastExtension(wave: *Array!{u8}, payload: [..] const u8)
     writer.writeLittleEndian(2_u16)
     payload[602] = 'A'
 
-    var wave = expect File.readAllBytes(audioGetTestDataPath("pcm16_stereo.wav"))
+    var wave = expect File.readAllBytes(audioGetTestFixturePath("pcm16-stereo.wav"))
     appendBroadcastExtension(ref wave, payload.toSlice())
     expect File.writeAllBytes(path, wave.toSlice())
     Swag.require(not SoundTags.read(path).broadcastWave.present)
@@ -62,7 +62,7 @@ func appendBroadcastExtension(wave: *Array!{u8}, payload: [..] const u8)
     let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-broadcast-invalid-%.wav", Guid128.random()))
     defer discard catch File.delete(path)
 
-    let source = expect File.readAllBytes(audioGetTestDataPath("pcm16_stereo.wav"))
+    let source = expect File.readAllBytes(audioGetTestFixturePath("pcm16-stereo.wav"))
     var payload: [602] u8
     for duplicate in [false, true]
     {
@@ -85,7 +85,7 @@ func appendBroadcastExtension(wave: *Array!{u8}, payload: [..] const u8)
     let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-broadcast-empty-%.wav", Guid128.random()))
     defer discard catch File.delete(path)
 
-    var wave = expect File.readAllBytes(audioGetTestDataPath("pcm16_stereo.wav"))
+    var wave = expect File.readAllBytes(audioGetTestFixturePath("pcm16-stereo.wav"))
     var payload: [602] u8
     payload[0] = 0xFF
     payload[256] = 'A'

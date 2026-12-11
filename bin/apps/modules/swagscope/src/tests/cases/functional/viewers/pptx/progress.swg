@@ -7,14 +7,14 @@ using Core, Gui, Viewers
 #test
 {
     let fixtures: [4] {path: string, load: func(string)->Pptx.Presentation fail} = [
-        {"viewer.pptx", ref Pptx.loadPresentationFile},
-        {"viewer.odp", ref Odp.load},
-        {"viewer.odg", ref Odg.load},
-        {"viewer.fodg", ref Odg.load},
+        {"pptx/sample.pptx", ref Pptx.loadPresentationFile},
+        {"odp/sample.odp", ref Odp.load},
+        {"odg/sample.odg", ref Odg.load},
+        {"fodg/sample.fodg", ref Odg.load},
     ]
     for fixture in fixtures
     {
-        let file         = scopeTestDataPath(fixture.path)
+        let file         = scopeTestFixturePath(fixture.path)
         let path: string = file
         let load         = fixture.load
         var task: Swag.Task!{bool}
@@ -39,7 +39,7 @@ using Core, Gui, Viewers
     }
 
     var host: Testing.HeadlessHost
-    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.pptx"), false)
+    let window  = framedViewerWindow(ref host, scopeTestFixturePath("pptx/sample.pptx"), false)
     let view    = assume cast(*Pptx.Panel, window.currentView)
     let session = ref window.instances[window.activeChoiceIndex]
     let report  = unwrap session.readLoadingProgress
@@ -69,7 +69,7 @@ using Core, Gui, Viewers
     Swag.require(overlay() and report().phase == .IndexingDocument and report().percent == -1)
     Swag.require(window.loadingOverlay.label.text() == appStrings().ui_IndexingDocument)
 
-    window.openFile(scopeTestDataPath("viewer.md"), remember: false)
+    window.openFile(scopeTestFixturePath("md/sample.md"), remember: false)
     host.fireTimer(window.startupTimer)
     window.choiceLoad.task.wait()
     host.pump()

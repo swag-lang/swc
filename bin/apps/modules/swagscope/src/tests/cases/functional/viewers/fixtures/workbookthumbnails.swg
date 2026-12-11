@@ -6,8 +6,8 @@ using Core, Gui, Viewers
 // Both producer files retain their opening worksheet values and draw the sample on the CPU.
 #test
 {
-    let excelFile = scopeTestDataPath("viewer.monthly-budget.xlsx")
-    let calcFile  = scopeTestDataPath("viewer.monthly-budget.ods")
+    let excelFile = scopeTestFixturePath("xlsx/monthly-budget.xlsx")
+    let calcFile  = scopeTestFixturePath("ods/monthly-budget.ods")
     var excel     = expect Xlsx.loadPreviewSheet(excelFile)
     var calc      = expect Ods.loadPreviewSheet(calcFile)
     for sheet in [ref excel, ref calc]
@@ -40,15 +40,15 @@ using Core, Gui, Viewers
 // Workbook order wins over the active tab, and cached formulas expose only their saved results.
 #test
 {
-    let excel = expect Xlsx.loadPreviewSheet(scopeTestDataPath("viewer.navigation.xlsx"))
-    let calc  = expect Ods.loadPreviewSheet(scopeTestDataPath("viewer.navigation.ods"))
+    let excel = expect Xlsx.loadPreviewSheet(scopeTestFixturePath("xlsx/navigation.xlsx"))
+    let calc  = expect Ods.loadPreviewSheet(scopeTestFixturePath("ods/navigation.ods"))
     for sheet in [ref excel, ref calc]
     {
         Swag.require(sheet.name == "Budget")
         Swag.require((unwrap sheet.cellAt({0, 0})).text == "Monthly budget")
     }
 
-    let formulas = expect Xlsx.loadPreviewSheet(scopeTestDataPath("viewer.formulas.xlsx"))
+    let formulas = expect Xlsx.loadPreviewSheet(scopeTestFixturePath("xlsx/formulas.xlsx"))
     Swag.require((unwrap formulas.cellAt({0, 0})).text == "Safe & sound")
     Swag.require((unwrap formulas.cellAt({0, 2})).text == "")
     Swag.require((unwrap formulas.cellAt({0, 3})).text == "")
@@ -109,7 +109,7 @@ using Core, Gui, Viewers
 #test
 {
     let excelThumbnail = unwrap Xlsx.viewerPlugin().thumbnail
-    let excelImage     = expect excelThumbnail(scopeTestDataPath("viewer.damaged.xlsx"), 96)
+    let excelImage     = expect excelThumbnail(scopeTestFixturePath("xlsx/damaged.xlsx"), 96)
     Swag.require(not excelImage.isValid())
     let path = odsTestPackage("<table:table table:name=\"Invalid\"/>", manifest: "<broken")
     defer discard catch File.delete(path)

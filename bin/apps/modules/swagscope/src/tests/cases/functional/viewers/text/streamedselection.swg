@@ -111,7 +111,7 @@ func checkStreamedSelection(host: *HeadlessHost, editor: *RichEditCtrl, start, e
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.txt"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/sample.txt"), false)
     let view   = assume cast(*PlainText.Panel, window.currentView)
     let editor = view.editor
     editor.setFocus()

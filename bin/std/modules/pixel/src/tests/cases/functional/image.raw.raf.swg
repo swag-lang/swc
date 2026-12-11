@@ -44,8 +44,8 @@ func makeRafTestFile(jpeg, thumbnail: [..] const u8, thumbnailOrientation = 0_u1
 
 #test
 {
-    let jpeg     = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
-    let thumb    = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let jpeg     = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
+    let thumb    = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let main     = expect Image.decode("main.jpg", jpeg.toSlice())
     let small    = expect Image.decode("small.jpg", thumb.toSlice())
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-raf-%.RaF", Guid128.random()))
@@ -76,8 +76,8 @@ func makeRafTestFile(jpeg, thumbnail: [..] const u8, thumbnailOrientation = 0_u1
 
 #test
 {
-    let jpeg    = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
-    let small   = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let jpeg    = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
+    let small   = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     var file    = makeRafTestFile(jpeg.toSlice(), small.toSlice())
     let initial = expect Raw.findRafPreview(file.toSlice(), 0)
     Swag.require(initial.jpeg.width == 660 and initial.jpeg.height == 441)

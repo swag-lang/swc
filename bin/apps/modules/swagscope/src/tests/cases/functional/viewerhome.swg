@@ -6,7 +6,7 @@ using Core, Pixel, Gui, Viewers
 // The fixed afternoon the home writes its times against, so the pictures do not age.
 internal const HomeNow = 17_u64 * Time.TicksPerHour + 50 * Time.TicksPerMinute + 739_000_u64 * Time.TicksPerDay
 
-func homeFixture(name: string)->String => scopeTestDataPath(name, #curlocation)
+func homeFixture(name: string)->String => scopeTestFixturePath(name, #curlocation)
 
 // Builds a window whose history holds six fixtures opened over the last days and two explored
 // folders, on the theme of `light`, with the application mark the home shows.
@@ -40,7 +40,7 @@ internal func homeWindow(host: *Testing.HeadlessHost, light: bool, height = 640,
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.resize(960, height)
 
-    const Names: [6] string = ["comprehensive.md", "sample.cpp", "title.png", "viewer.pdf", "pacman_beginning.wav", "ffmpeg-h264-two-aac.mkv"]
+    const Names: [6] string = ["md/comprehensive.md", "cpp/sample.cpp", "png/title.png", "pdf/sample.pdf", "wav/pacman-beginning.wav", "mkv/ffmpeg-h264-two-aac.mkv"]
     let hours: [6] u64 = [0, 1, 6, 30, 32, 100]
     for name, i in Names
     {
@@ -54,7 +54,7 @@ internal func homeWindow(host: *Testing.HeadlessHost, light: bool, height = 640,
         // Home's visual test owns a lossless cached preview so it checks the layout on both hosts.
         let video = homeFixture(Names[5])
         fixedVideoPreviewKey = expect ThumbnailCache.key(video, settings: ThumbnailSettings.capture(window, localArtworkOnly: true))
-        var image = expect Image.load(homeFixture("qrcode.png"))
+        var image = expect Image.load(homeFixture("png/qrcode.png"))
         expect ThumbnailCache.write(fixedVideoPreviewKey, ref image, video)
     }
 
@@ -76,10 +76,10 @@ internal func homeWindow(host: *Testing.HeadlessHost, light: bool, height = 640,
 {
     var host: Testing.HeadlessHost
     let window = homeWindow(ref host, false, height: 760)
-    let datas  = Path.directoryName(homeFixture("viewer.epub")) orelse ""
-    let zip    = homeFixture("viewer.archive.zip")
-    let cbz    = homeFixture("viewer.comic.cbz")
-    let epub   = homeFixture("viewer.epub")
+    let datas  = Path.directoryName(homeFixture("epub/sample.epub")) orelse ""
+    let zip    = homeFixture("zip/archive.zip")
+    let cbz    = homeFixture("cbz/comic.cbz")
+    let epub   = homeFixture("epub/sample.epub")
 
     window.exploredFolders.clear()
     window.systemPlaces.clear()
@@ -105,7 +105,7 @@ internal func homeWindow(host: *Testing.HeadlessHost, light: bool, height = 640,
     window.home.refresh()
     completeHomeFolders(ref host, window.home)
     Swag.require(window.home.explored and window.home.places.count == 1)
-    Swag.require(window.home.placeName(0) == "datas" and window.home.rows[0].file == cbz)
+    Swag.require(window.home.placeName(0) == "fixtures" and window.home.rows[0].file == cbz)
 }
 
 // Lets every picture the home asked for arrive, so a capture does not depend on worker speed.
@@ -147,7 +147,7 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     held.submit(func|gate = ref release|() { gate.wait() }, executor: ref home.folders.executor)
     defer release.signal()
 
-    let datas = scopeTestDataDirectory()
+    let datas = scopeTestFixtureDirectory()
     window.systemPlaces.clear()
     window.exploredFolders.clear()
     window.exploredFolders.add(datas)
@@ -391,7 +391,7 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
 
-    let path = scopeTestDataPath("comprehensive.md")
+    let path = scopeTestFixturePath("md/comprehensive.md")
     workspace.primary.recent.add(path)
     workspace.primary.showEmpty(appStrings().ui_DropTitle)
     Swag.require(workspace.primary.home.rows.count == 1)

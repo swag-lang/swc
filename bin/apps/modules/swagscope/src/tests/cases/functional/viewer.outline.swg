@@ -6,14 +6,14 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 // Every reader shares its canvas with the outline, including the area used to resize it.
 #test
 {
-    for file, index in ["comprehensive.md", "viewer.page.html", "viewer.epub", "viewer.odt", "viewer.docx",
-                        "viewer.field-notes.ipynb", "document-outline.pdf", "viewer.geometry.pptx", "viewer.xlsx"]
+    for file, index in ["md/comprehensive.md", "html/page.html", "epub/sample.epub", "odt/sample.odt", "docx/sample.docx",
+                        "ipynb/field-notes.ipynb", "pdf/document-outline.pdf", "pptx/geometry.pptx", "xlsx/sample.xlsx"]
     {
         var host: HeadlessHost
         let workspace = testWorkspace(ref host, light: index % 2 == 0)
         defer host.shutdown()
         let window = workspace.primary
-        window.openFile(scopeTestDataPath(file), remember: false)
+        window.openFile(scopeTestFixturePath(file), remember: false)
         completeQueuedViewerFile(ref host, window)
         window.sendCommandEvent(ViewerCommands.Outline)
         let lane    = unwrap window.currentSidePanelHost
@@ -125,7 +125,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     var host: HeadlessHost
     let workspace = testWorkspace(ref host, width: 880, height: 560)
     defer host.shutdown()
-    workspace.openScene([fileName, scopeTestDataPath("sample.cpp")], .SideBySide)
+    workspace.openScene([fileName, scopeTestFixturePath("cpp/sample.cpp")], .SideBySide)
     openViews(ref host, workspace)
     let window = workspace.primary
 
@@ -217,7 +217,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 {
     var host: HeadlessHost
     host.setup(640, 360)
-    let path    = scopeTestDataPath("document-outline.pdf")
+    let path    = scopeTestFixturePath("pdf/document-outline.pdf")
     var session = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, path)
     let view    = assume cast(*PdfDocument.Panel, session.view)
     completeViewerBackgroundLoad(ref host, ref view.load)

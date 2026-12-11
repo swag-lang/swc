@@ -7,7 +7,7 @@ using Core, Gui, Viewers
 #test
 {
     var doc: Binary.Document
-    Swag.require(doc.open(scopeTestDataPath("dicom/viewer.grayscale.dcm")))
+    Swag.require(doc.open(scopeTestFixturePath("dicom/dcm/grayscale.dcm")))
     Swag.require(doc.kind == .Dicom and doc.report.formatName == "DICOM Part 10")
     let syntax = ref doc.report.rows[doc.report.rowAt(252)]
     Swag.require(syntax.label == "TransferSyntaxUID" and syntax.value == "1.2.840.10008.1.2.1")
@@ -31,7 +31,7 @@ using Core, Gui, Viewers
 #test
 {
     var doc: Binary.Document
-    Swag.require(doc.open(scopeTestDataPath("dicom/viewer.deflated.dcm")))
+    Swag.require(doc.open(scopeTestFixturePath("dicom/dcm/deflated.dcm")))
     Swag.require(doc.kind == .Dicom and not doc.image.truncated)
     let syntax = ref doc.report.rows[doc.report.rowAt(252)]
     Swag.require(syntax.label == "TransferSyntaxUID" and syntax.value == "1.2.840.10008.1.2.1.99")
@@ -44,7 +44,7 @@ using Core, Gui, Viewers
 // A DICOM file without an extension goes through the content offer at the normal open boundary.
 #test
 {
-    let bytes = expect File.readAllBytes(scopeTestDataPath("dicom/viewer.grayscale.dcm"))
+    let bytes = expect File.readAllBytes(scopeTestFixturePath("dicom/dcm/grayscale.dcm"))
     let path  = Testing.tempFilePath("scope-dicom-probe-", "")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice())
@@ -62,7 +62,7 @@ using Core, Gui, Viewers
 // A truncated pixel payload preserves the earlier fields and reports that it exceeds the file.
 #test
 {
-    let bytes = expect File.readAllBytes(scopeTestDataPath("dicom/viewer.grayscale.dcm"))
+    let bytes = expect File.readAllBytes(scopeTestFixturePath("dicom/dcm/grayscale.dcm"))
     let path  = Testing.tempFilePath("scope-dicom-damage-", ".dcm")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice()[until 876])

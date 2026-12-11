@@ -685,7 +685,7 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
     surface.setTitle("Chess")
 
     var dataPath: String = Path.directoryName(#curlocation.fileName)
-    dataPath = Path.combine(dataPath, "datas")
+    dataPath = Path.combine(dataPath, "assets")
     dataPath = Path.combine(dataPath, "chess")
     dataPath = Path.combine(dataPath, "pieces.png")
     let img = expect Image.load(dataPath)

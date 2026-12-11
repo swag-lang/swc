@@ -6,7 +6,7 @@ using Core, Gui, Viewers
 // Producer-exported ODP notes retain the speaker body without page-number placeholders.
 #test
 {
-    let deck = expect Odp.load(scopeTestDataPath("viewer.poi-sample.odp"))
+    let deck = expect Odp.load(scopeTestFixturePath("odp/poi-sample.odp"))
     Swag.require(Utf8.contains(deck.slides[0].notesHtml, "I am the notes of the first slide"))
     Swag.require(Utf8.contains(deck.slides[1].notesHtml, "<b>THIS LINE IS BOLD</b>"))
     Swag.require(not Utf8.contains(deck.slides[1].notesHtml, "&lt;number&gt;"))
@@ -18,7 +18,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.poi-sample.odp"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("odp/poi-sample.odp"), true)
     let panel  = assume cast(*Pptx.Panel, window.currentView)
     panel.showNotes()
     Swag.require(panel.view != null and panel.view.findText("notes of the first slide"))

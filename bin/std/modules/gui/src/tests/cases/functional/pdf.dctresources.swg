@@ -5,7 +5,7 @@ using Core, Pixel, Pdf
 // A page alias to DeviceGray uses the key, the decode range, and the JPEG stream on save.
 #test
 {
-    let jpeg       = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let jpeg       = expect File.readAllBytes(guiTestFixturePath("pdf-device-gray.jpg"))
     let plain      = expect Image.decode(".jpg", jpeg.toSlice(), {keepJpegGrayscale: true})
     let key        = plain.pixelColor(7, 7).r
     let dictionary = Format.toString("/Type /XObject /Subtype /Image /Width 48 /Height 32 /ColorSpace /Alias /BitsPerComponent 8 /Filter /DCTDecode /Decode [1 0] /Mask [% %]", key, key)
@@ -32,7 +32,7 @@ using Core, Pixel, Pdf
 // Form resources own their alias resolution even when two forms share the same image object.
 #test
 {
-    let gray      = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let gray      = expect File.readAllBytes(guiTestFixturePath("pdf-device-gray.jpg"))
     let plainGray = expect Image.decode(".jpg", gray.toSlice(), {keepJpegGrayscale: true})
     var pixels: [32 * 16 * 3] u8
     for i in 32 * 16

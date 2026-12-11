@@ -75,7 +75,7 @@ using Swag, Core, Gui, Pixel, Video
     var timelineImage = f.gui.render(timeline)
     Swag.require(timelineImage.isValid() and timeline.thumbsReady and timeline.thumbReader != null)
 
-    let shape = testAddShape(f.capture, 8, 8, 20, 20)
+    let shape = test-addShape(f.capture, 8, 8, 20, 20)
     shape.kind      = .Rectangle
     shape.timeStart = 100_000
     shape.timeEnd   = 200_000

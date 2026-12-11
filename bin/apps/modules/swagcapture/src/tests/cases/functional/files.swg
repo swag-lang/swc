@@ -627,7 +627,7 @@ func testHasCaptureFileMetadata(img: Image, captureFile: String)->bool
     testRegisterIoActions(f.main)
     testPrepareRecentLibrary(f.main)
 
-    discard testAddShape(f.capture, 4, 5, 12, 13)
+    discard test-addShape(f.capture, 4, 5, 12, 13)
     let originalPath = testPrepareSavedCapture(f.capture)
     defer discard catch File.delete(originalPath)
     let actionExecuted = Gui.Testing.actionExecute!{ActionFile}(f.main, ActionFile.DupCapture)
@@ -747,7 +747,7 @@ func testHasCaptureFileMetadata(img: Image, captureFile: String)->bool
     }
 
     f.main.recentWnd.addRecent(otherPath, other.preview, front: true)
-    discard testAddLibraryItem(lib.view, otherPath, 1, 1)
+    discard test-addLibraryItem(lib.view, otherPath, 1, 1)
     lib.view.focusItem = 0
     f.main.libraryMode = true
 
@@ -1415,7 +1415,7 @@ func testOpensCapture(path: String)->bool
     let path = testPrepareSavedCapture(capture)
     defer discard catch File.delete(path)
 
-    let item = testAddLibraryItem(lib.view, path, 1, 1)
+    let item = test-addLibraryItem(lib.view, path, 1, 1)
     Memory.delete(item.capture)
     item.capture       = expect Capture.load(path, preview: true)
     lib.view.focusItem = 0
@@ -1455,7 +1455,7 @@ func testOpensCapture(path: String)->bool
     defer discard catch File.delete(path)
     defer discard catch File.delete(capture.linkedImage)
 
-    let item = testAddLibraryItem(lib.view, path, 1, 1)
+    let item = test-addLibraryItem(lib.view, path, 1, 1)
     Memory.delete(item.capture)
     item.capture       = expect Capture.load(path, preview: true)
     lib.view.focusItem = 0
@@ -1498,7 +1498,7 @@ func testOpensCapture(path: String)->bool
     let linked = Gui.Testing.tempFilePath("linked-", ".png")
     defer discard catch File.delete(linked)
 
-    let item = testAddLibraryItem(lib.view, path, 1, 1)
+    let item = test-addLibraryItem(lib.view, path, 1, 1)
     Memory.delete(item.capture)
     item.capture       = expect Capture.load(path, preview: true)
     lib.view.focusItem = 0

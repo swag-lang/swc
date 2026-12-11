@@ -48,7 +48,7 @@ func testSetupLibrarySurface(host: *Gui.Testing.HeadlessHost)->*MainWnd
 // Presses one real library command, captures its attached popup while the modal loop owns the
 // surface, then dismisses it. The full-surface image keeps the button, the junction and the menu
 // body in one regression boundary.
-func testAssertLibraryMenuGolden(host: *Gui.Testing.HeadlessHost, main: *MainWnd, button: *IconButton, golden: string)
+func test-assertLibraryMenuGolden(host: *Gui.Testing.HeadlessHost, main: *MainWnd, button: *IconButton, golden: string)
 {
     var captured: bool
     host.app.sigFrame += func|host, main, button, golden, captured = ref captured|(_)
@@ -76,7 +76,7 @@ func testAssertLibraryMenuGolden(host: *Gui.Testing.HeadlessHost, main: *MainWnd
 
 // Opens the option sheet of `button`, follows the link worded `link` when there is one, and
 // compares the library with the sheet open to `golden`.
-func testAssertLibrarySheetGolden(host: *Gui.Testing.HeadlessHost, main: *MainWnd, button: *IconButton, golden: string, link: maybe string = null)
+func test-assertLibrarySheetGolden(host: *Gui.Testing.HeadlessHost, main: *MainWnd, button: *IconButton, golden: string, link: maybe string = null)
 {
     var captured: bool
     host.app.sigFrame += func|host, main, golden, link, captured = ref captured|(_)
@@ -108,7 +108,7 @@ func testAssertLibrarySheetGolden(host: *Gui.Testing.HeadlessHost, main: *MainWn
 
 // Selects the forms `indices` of the capture the editor shows, lays the window out and renders it
 // to `golden`; `whole` renders the surface with what floats over the view, such as a popover.
-func testAssertEditGolden(host: *Gui.Testing.HeadlessHost, main: *MainWnd, indices: [..] const u64, golden: string, whole = false)
+func test-assertEditGolden(host: *Gui.Testing.HeadlessHost, main: *MainWnd, indices: [..] const u64, golden: string, whole = false)
 {
     let capture = unwrap main.getCapture()
     capture.selection.clear()
@@ -615,14 +615,14 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         g_Main = null
     }
 
-    with let arrow = testAddArrow(unwrap main.getCapture(), 60, 190, 300, 70)
+    with let arrow = test-addArrow(unwrap main.getCapture(), 60, 190, 300, 70)
     {
         .borderColor = ColorRed
         .borderSize  = 6
         .endCap      = .ArrowAnchor
     }
 
-    testAssertEditGolden(ref host, main, [0], "edit.arrow.paper")
+    test-assertEditGolden(ref host, main, [0], "edit.arrow.paper")
 }
 
 // Several objects: their common settings, the alignment, the order and the layers, in Encre.
@@ -639,11 +639,11 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     }
 
     let capture = unwrap main.getCapture()
-    discard testAddShape(capture, 30, 40, 150, 100)
-    discard testAddShape(capture, 210, 40, 150, 100)
-    let text = testAddText(capture, 90, 160, 200, 50)
+    discard test-addShape(capture, 30, 40, 150, 100)
+    discard test-addShape(capture, 210, 40, 150, 100)
+    let text = test-addText(capture, 90, 160, 200, 50)
     text.text = "Cards"
-    testAssertEditGolden(ref host, main, [0, 1, 2], "edit.multi")
+    test-assertEditGolden(ref host, main, [0, 1, 2], "edit.multi")
 
     // Shapes and a text have no preset in common: the row of presets leaves. The head counts
     // each kind, one or several.
@@ -656,7 +656,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     Swag.require(capture.selection.count == 3)
 
     // A third kind is named too when the words fit before the actions of the head.
-    discard testAddArrow(capture, 20, 200, 120, 220)
+    discard test-addArrow(capture, 20, 200, 120, 220)
     capture.selection.add(3)
     capture.selectionHasChanged()
     main.updateState()
@@ -679,11 +679,11 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     }
 
     let capture = unwrap main.getCapture()
-    discard testAddStep(capture, 40, 40, 40, 40)
-    discard testAddStep(capture, 300, 40, 40, 40)
-    let third = testAddStep(capture, 160, 140, 40, 40)
+    discard test-addStep(capture, 40, 40, 40, 40)
+    discard test-addStep(capture, 300, 40, 40, 40)
+    let third = test-addStep(capture, 160, 140, 40, 40)
     third.index = 3
-    testAssertEditGolden(ref host, main, [2], "edit.step")
+    test-assertEditGolden(ref host, main, [2], "edit.step")
 
     // The number on the mini-bar is the number of the selected marker.
     var found = false
@@ -722,9 +722,9 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         }
     }
 
-    let mask = testAddImage(capture, 60, 80, 280, 40)
+    let mask = test-addImage(capture, 60, 80, 280, 40)
     mask.kind = .Pixelate
-    testAssertEditGolden(ref host, main, [0], "edit.mask")
+    test-assertEditGolden(ref host, main, [0], "edit.mask")
 
     // Saved styles that do not fit the normal content column stay in the overflow.
     let more = unwrap main.quickWnd.moreButton
@@ -750,7 +750,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     }
 
     let capture = unwrap main.getCapture()
-    discard testAddShape(capture, 60, 60, 220, 110)
+    discard test-addShape(capture, 60, 60, 220, 110)
     main.recentColors.add(Color.fromArgb(0xFFE5484D))
     main.recentColors.add(Color.fromArgb(0xFFF59E0B))
     capture.selection.add(0)
@@ -848,7 +848,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     }
 
     let capture      = unwrap main.getCapture()
-    with let callout = testAddCallout(capture, 60, 120, 220, 64)
+    with let callout = test-addCallout(capture, 60, 120, 220, 64)
     {
         .text      = "New panel"
         .backColor = ColorRed
@@ -890,7 +890,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     }
 
     let capture   = unwrap main.getCapture()
-    with let text = testAddText(capture, 60, 50, 260, 130)
+    with let text = test-addText(capture, 60, 50, 260, 130)
     {
         .text      = "Release\nnotes"
         .fontSize  = 40
@@ -951,7 +951,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     let lib = main.libWnd
     for i in 5
     {
-        with let it = testAddLibraryItem(lib.view, Format.toString("capture%.scc", i), 1000, cast(u16, 20 + i), title: LibraryGoldenTitles[i])
+        with let it = test-addLibraryItem(lib.view, Format.toString("capture%.scc", i), 1000, cast(u16, 20 + i), title: LibraryGoldenTitles[i])
         {
             .capture!.width = 1280
             .capture.height = i == 0 ? 256 : 800
@@ -997,7 +997,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         g_Main = null
     }
 
-    let capture = testAddLibraryItem(main.libWnd.view, "rating.scc", 1000, 22)
+    let capture = test-addLibraryItem(main.libWnd.view, "rating.scc", 1000, 22)
     capture.capture!.rating = 3
     main.libWnd.view.selModel.select(0)
     main.libWnd.view.focusItem = 0
@@ -1054,7 +1054,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         g_Main = null
     }
 
-    testAssertLibrarySheetGolden(ref host, main, main.libWnd.viewBtn, "library.options.view")
+    test-assertLibrarySheetGolden(ref host, main, main.libWnd.viewBtn, "library.options.view")
 }
 
 #[Swag.TestTag("golden")]
@@ -1069,7 +1069,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         g_Main = null
     }
 
-    testAssertLibrarySheetGolden(ref host, main, main.libWnd.viewBtn, "library.options.sort", appStrings().ui_SortBy)
+    test-assertLibrarySheetGolden(ref host, main, main.libWnd.viewBtn, "library.options.sort", appStrings().ui_SortBy)
 }
 
 #[Swag.TestTag("golden")]
@@ -1084,7 +1084,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         g_Main = null
     }
 
-    testAssertLibrarySheetGolden(ref host, main, main.libWnd.filterBtn, "library.options.filter")
+    test-assertLibrarySheetGolden(ref host, main, main.libWnd.filterBtn, "library.options.filter")
 }
 
 #[Swag.TestTag("golden")]
@@ -1099,7 +1099,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         g_Main = null
     }
 
-    testAssertLibraryMenuGolden(ref host, main, main.libWnd.folderBtn, "library.menu.folders")
+    test-assertLibraryMenuGolden(ref host, main, main.libWnd.folderBtn, "library.menu.folders")
 }
 
 // The quick styles of every tool with saved presets, as the inspector shows the row of the tool in
@@ -1222,7 +1222,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     }
 
     let capture = unwrap main.getCapture()
-    let shape   = testAddShape(capture, 64, 48, 72, 48)
+    let shape   = test-addShape(capture, 64, 48, 72, 48)
     shape.borderColor = Argb.Blue
     capture.selection.add(capture.forms.count - 1)
     capture.selectionHasChanged()
@@ -1270,9 +1270,9 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         g_Main = null
     }
 
-    testAssertLibraryMenuGolden(ref host, main, main.sizeReading, "editor.menu.size.paper")
+    test-assertLibraryMenuGolden(ref host, main, main.sizeReading, "editor.menu.size.paper")
     host.app.sigFrame.clear()
-    testAssertLibraryMenuGolden(ref host, main, main.zoomReading, "editor.menu.zoom.paper")
+    test-assertLibraryMenuGolden(ref host, main, main.zoomReading, "editor.menu.zoom.paper")
 }
 
 // The strip of recent captures at the foot of the editor, in Encre: pictures of several shapes,

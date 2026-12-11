@@ -85,7 +85,7 @@ func footScene(host: *Testing.HeadlessHost, light: bool, width: u32, paths: [..]
     defer discard catch Directory.delete(root, recurse: true)
     discard expect File.writeAllText(Path.combine(root, "Alpha.txt"), "Alpha")
     discard expect File.writeAllText(Path.combine(nested, "Beta.txt"), "Beta")
-    let notes = scopeTestDataPath("comprehensive.txt")
+    let notes = scopeTestFixturePath("txt/comprehensive.txt")
 
     for width, index in [1280_u32, 420]
     {
@@ -111,7 +111,7 @@ func footScene(host: *Testing.HeadlessHost, light: bool, width: u32, paths: [..]
     discard expect File.writeAllText(Path.combine(root, "Alpha.txt"), "Alpha")
 
     var host: Testing.HeadlessHost
-    let workspace = footScene(ref host, false, 1080, [root, scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.srt")], .Grid2)
+    let workspace = footScene(ref host, false, 1080, [root, scopeTestFixturePath("cpp/sample.cpp"), scopeTestFixturePath("srt/sample.srt")], .Grid2)
     defer host.shutdown()
     let scene = unwrap workspace.scene()
     var point = workspace.localToSurface(workspace.gridCellRect(scene, 3).center())

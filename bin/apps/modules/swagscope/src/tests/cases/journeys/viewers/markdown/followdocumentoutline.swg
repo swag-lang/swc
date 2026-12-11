@@ -9,7 +9,7 @@ using Core, Gui, Pixel, Viewers
 {
     var journey: ScopeJourney
     journey.setup()
-    let file   = journey.copyData("comprehensive.md", "manual.md")
+    let file   = journey.copyData("md/comprehensive.md", "manual.md")
     let window = journey.window
 
     window.openFile(file)

@@ -20,13 +20,13 @@ private struct FlacWidthFixture
                     FlacWidthFixture{"flac-mid-side-32bit-48000", 48_000, 2}]
     for fixture in Cases
     {
-        let path  = audioGetTestDataPath(Format.toString("%.flac", fixture.name).toString())
+        let path  = audioGetTestFixturePath(Format.toString("%.flac", fixture.name).toString())
         let sound = expect SoundFile.load(path, preloadData: false)
         Swag.require(sound.sampleEncoding() == .Flac, fixture.name)
         Swag.require(sound.sampleFrameCount() == Frames, fixture.name)
         Swag.require(sound.sampleRateHz() == fixture.rate and sound.numChannels() == fixture.channels, fixture.name)
 
-        let pcmPath = audioGetTestDataPath(Format.toString("%.pcm", fixture.name).toString())
+        let pcmPath = audioGetTestFixturePath(Format.toString("%.pcm", fixture.name).toString())
         let pcm     = expect File.readAllBytes(pcmPath)
         Swag.require(pcm.count == Frames * fixture.channels * #sizeof(s16), fixture.name)
         let samples = Swag.makeSlice(cast([*] const s16, pcm.storage()), pcm.count / #sizeof(s16))

@@ -24,14 +24,14 @@ impl MediaLibraryFixture
         Directory.create(.root, recurse: true)
         Directory.create(films)
         Directory.create(pictures)
-        let mjpeg  = File.readAllBytes(scopeTestDataPath("glint-aac-mjpeg.mp4", loc))
-        let h264   = File.readAllBytes(scopeTestDataPath("ffmpeg-h264-baseline.mp4", loc))
-        let multi  = File.readAllBytes(scopeTestDataPath("ffmpeg-h264-two-aac.mkv", loc))
-        let legacy = File.readAllBytes(scopeTestDataPath("rv40-legacy-clock.mkv", loc))
-        let png    = File.readAllBytes(scopeTestDataPath("appicon.png", loc))
-        let webp   = File.readAllBytes(scopeTestDataPath("viewer.synthetic-review.webp", loc))
-        let gif    = File.readAllBytes(scopeTestDataPath("imageset-animation.gif", loc))
-        let tiff   = File.readAllBytes(scopeTestDataPath("imageset-pages-raw.tiff", loc))
+        let mjpeg  = File.readAllBytes(scopeTestFixturePath("mp4/glint-aac-mjpeg.mp4", loc))
+        let h264   = File.readAllBytes(scopeTestFixturePath("mp4/ffmpeg-h264-baseline.mp4", loc))
+        let multi  = File.readAllBytes(scopeTestFixturePath("mkv/ffmpeg-h264-two-aac.mkv", loc))
+        let legacy = File.readAllBytes(scopeTestFixturePath("mkv/rv40-legacy-clock.mkv", loc))
+        let png    = File.readAllBytes(scopeTestFixturePath("png/appicon.png", loc))
+        let webp   = File.readAllBytes(scopeTestFixturePath("webp/synthetic-review.webp", loc))
+        let gif    = File.readAllBytes(scopeTestFixturePath("gif/imageset-animation.gif", loc))
+        let tiff   = File.readAllBytes(scopeTestFixturePath("tiff/imageset-pages-raw.tiff", loc))
         for index in .entryCount
         {
             switch index % 4

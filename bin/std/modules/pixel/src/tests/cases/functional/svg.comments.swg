@@ -5,7 +5,7 @@ using Swag, Core
 // The XML declaration, doctype and processing instruction leave the real SVG root visible.
 #test
 {
-    let source  = expect File.readAllText(getTestDataPath("svg.comments.prologue.svg"))
+    let source  = expect File.readAllText(getTestFixturePath("svg.comments.prologue.svg"))
     let size    = expect Svg.parseImageSize(source)
     let drawing = expect Svg.Drawing.parse(source)
     Swag.require(size == Math.Vector2{23, 11} and drawing.naturalSize() == size)
@@ -18,8 +18,8 @@ using Swag, Core
 // Comments in element lists leave shapes, group boundaries, gradient stops and filters alone.
 #test
 {
-    let source   = expect File.readAllText(getTestDataPath("svg.comments.drawing.svg"))
-    let control  = expect File.readAllText(getTestDataPath("svg.comments.drawing.control.svg"))
+    let source   = expect File.readAllText(getTestFixturePath("svg.comments.drawing.svg"))
+    let control  = expect File.readAllText(getTestFixturePath("svg.comments.drawing.control.svg"))
     let drawing  = expect Svg.Drawing.parse(source)
     let expected = expect Svg.Drawing.parse(control)
     let image    = drawing.rasterize(64, 24, 1)

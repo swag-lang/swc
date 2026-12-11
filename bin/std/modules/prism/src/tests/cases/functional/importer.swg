@@ -51,7 +51,7 @@ impl ISceneImporter for TriangleImporter
     Swag.require(formats[1].name == "Triangle test format")
 
     // The registry selects the custom importer by signature, whatever the extension.
-    let scene = expect Scene.load(testDataPath("triangle.tri"))
+    let scene = expect Scene.load(testFixturePath("triangle.tri"))
     Swag.require(scene.triangleCount() == 1)
     let renamed = expect Scene.decode("TRI!", "triangle.gltf")
     Swag.require(renamed.meshes.count == 1)

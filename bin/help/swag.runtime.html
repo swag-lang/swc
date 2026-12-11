@@ -54,7 +54,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">87</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">88</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#BootstrapAllocationHeader">BootstrapAllocationHeader</a></li>
@@ -144,6 +144,7 @@
 <li><a href="#Swag_TypeInfoVariadic">Swag.TypeInfoVariadic</a></li>
 <li><a href="#Swag_TypeParameter">Swag.TypeParameter</a></li>
 <li><a href="#Swag_TypeValue">Swag.TypeValue</a></li>
+<li><a href="#Swag_Work">Swag.Work</a></li>
 </ul>
 </details>
 <details class="toc-group">
@@ -262,7 +263,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">423</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">432</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Swag_Allocator_acquireBlock">Allocator.acquireBlock</a></li>
@@ -453,6 +454,8 @@
 <li><a href="#Swag_acos">Swag.acos</a></li>
 <li><a href="#Swag_Align">Swag.Align</a></li>
 <li><a href="#Swag_allocatorAcquireSegment">Swag.allocatorAcquireSegment</a></li>
+<li><a href="#Swag_allocatorCorruptedFreeList">Swag.allocatorCorruptedFreeList</a></li>
+<li><a href="#Swag_allocatorFreedBlockWritten">Swag.allocatorFreedBlockWritten</a></li>
 <li><a href="#Swag_allocatorIdleBytes">Swag.allocatorIdleBytes</a></li>
 <li><a href="#Swag_allocatorOsCommit">Swag.allocatorOsCommit</a></li>
 <li><a href="#Swag_allocatorOsDecommit">Swag.allocatorOsDecommit</a></li>
@@ -517,6 +520,7 @@
 <li><a href="#Swag_globalsToDrop">Swag.globalsToDrop</a></li>
 <li><a href="#Swag_hasCpuFeature">Swag.hasCpuFeature</a></li>
 <li><a href="#Swag_hasSerialWorkerPool">Swag.hasSerialWorkerPool</a></li>
+<li><a href="#Swag_helpUntil">Swag.helpUntil</a></li>
 <li><a href="#Swag_Implicit">Swag.Implicit</a></li>
 <li><a href="#Swag_Incomplete">Swag.Incomplete</a></li>
 <li><a href="#Swag_Inline">Swag.Inline</a></li>
@@ -573,6 +577,7 @@
 <li><a href="#Swag_ror">Swag.ror</a></li>
 <li><a href="#Swag_round">Swag.round</a></li>
 <li><a href="#Swag_runPendingWork">Swag.runPendingWork</a></li>
+<li><a href="#Swag_runTaskBody">Swag.runTaskBody</a></li>
 <li><a href="#Swag_runtimeFlags">Swag.runtimeFlags</a></li>
 <li><a href="#Swag_Safety">Swag.Safety</a></li>
 <li><a href="#Swag_safetyPanic">Swag.safetyPanic</a></li>
@@ -688,6 +693,11 @@
 <li><a href="#Swag_TypeField_pointedType">TypeField.pointedType</a></li>
 <li><a href="#Swag_TypeField_toValue">TypeField.toValue</a></li>
 <li><a href="#Swag_TypeParameter_toValue">TypeParameter.toValue</a></li>
+<li><a href="#Swag_Work_isDone">Work.isDone</a></li>
+<li><a href="#Swag_Work_isPending">Work.isPending</a></li>
+<li><a href="#Swag_Work_opDrop">Work.opDrop</a></li>
+<li><a href="#Swag_Work_submit">Work.submit</a></li>
+<li><a href="#Swag_Work_wait">Work.wait</a></li>
 </ul>
 </details>
 </nav></aside>
@@ -859,6 +869,8 @@
 <tr><td class="code-type"><a href="#Swag_TypeParameter">Swag.TypeParameter</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A parameter reflected from a function type. Its name and attributes borrow the descriptor.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_TypeValue">Swag.TypeValue</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes a named value of a type: a struct field, a function parameter, or an enum value.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_Work">Swag.Work</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The lightest unit of work the runtime schedules: a closure and a priority, with no outcome.</p>
 </td></tr>
 </tbody>
 </table>
@@ -1360,6 +1372,9 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_allocatorAcquireSegment">Swag.allocatorAcquireSegment</a></td><td><p>Hands the caller a segment shaped for <span class="code-inline">unitShift</span>, reusing an emptied one when possible.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Swag_allocatorCorruptedFreeList">Swag.allocatorCorruptedFreeList</a></td><td><p>Out of line, so the fast paths that can detect a corrupted list do not carry the panic's arguments in their own frames.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_allocatorFreedBlockWritten">Swag.allocatorFreedBlockWritten</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_allocatorIdleBytes">Swag.allocatorIdleBytes</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_allocatorOsCommit">Swag.allocatorOsCommit</a></td><td><p>Commits <span class="code-inline">size</span> bytes of a reservation, or returns false and changes nothing when the host refuses.</p>
 </td></tr>
@@ -1474,6 +1489,8 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_hasSerialWorkerPool">Swag.hasSerialWorkerPool</a></td><td><p>Observe an existing roster without creating a scheduler or starting workers.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Swag_helpUntil">Swag.helpUntil</a></td><td><p>Runs ready work of the process until <span class="code-inline">done</span> answers true.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Swag_Implicit">Swag.Implicit</a></td><td><p>Lets an <span class="code-inline">opCast</span> overload apply as an implicit conversion.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_Incomplete">Swag.Incomplete</a></td><td><p>Declares that the values of the enum are not the full set.</p>
@@ -1580,6 +1597,8 @@
 <tr><td class="code-type"><a href="#Swag_round">Swag.round</a></td><td><p>Rounds to the nearest integer, halfway cases away from zero.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_runPendingWork">Swag.runPendingWork</a></td><td><p>Runs one ready node if there is one, and returns whether it ran anything.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_runTaskBody">Swag.runTaskBody</a></td><td><p>A helped child is a separate computation, even when its caller is handling or unwinding an</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_runtimeFlags">Swag.runtimeFlags</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_Safety">Swag.Safety</a></td><td><p>Enables or disables runtime safety checks in a declaration, a block, or a file.</p>
@@ -1787,6 +1806,16 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_TypeParameter_toValue">TypeParameter.toValue</a></td><td><p>Copies the parameter into the common representation for reflected values.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Swag_Work_isDone">Work.isDone</a></td><td><p>Returns whether the last submission finished.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_Work_isPending">Work.isPending</a></td><td><p>Returns whether the unit is submitted and not finished.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_Work_opDrop">Work.opDrop</a></td><td><p>Waits for the unit before its storage is released.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_Work_submit">Work.submit</a></td><td><p>Submits <span class="code-inline">body</span> for one execution on the pool, or on <span class="code-inline">executor</span> when one is given.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_Work_wait">Work.wait</a></td><td><p>Waits until the last submission has finished; the waiting thread runs it if it is still</p>
+</td></tr>
 </tbody>
 </table>
 </section>
@@ -1922,6 +1951,8 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_TypeValue">Swag.TypeValue</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes a named value of a type: a struct field, a function parameter, or an enum value.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Swag_Work">Swag.Work</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The lightest unit of work the runtime schedules: a closure and a priority, with no outcome.</p>
+</td></tr>
 </tbody>
 </table>
 <h3 id="namespace_Swag_enumerations">Enumerations</h3>
@@ -2042,6 +2073,9 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_allocatorAcquireSegment">Swag.allocatorAcquireSegment</a></td><td><p>Hands the caller a segment shaped for <span class="code-inline">unitShift</span>, reusing an emptied one when possible.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Swag_allocatorCorruptedFreeList">Swag.allocatorCorruptedFreeList</a></td><td><p>Out of line, so the fast paths that can detect a corrupted list do not carry the panic's arguments in their own frames.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_allocatorFreedBlockWritten">Swag.allocatorFreedBlockWritten</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_allocatorIdleBytes">Swag.allocatorIdleBytes</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_allocatorOsCommit">Swag.allocatorOsCommit</a></td><td><p>Commits <span class="code-inline">size</span> bytes of a reservation, or returns false and changes nothing when the host refuses.</p>
 </td></tr>
@@ -2104,6 +2138,8 @@
 <tr><td class="code-type"><a href="#Swag_hasCpuFeature">Swag.hasCpuFeature</a></td><td><p>Reports whether the executing CPU supports <span class="code-inline">feature</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_hasSerialWorkerPool">Swag.hasSerialWorkerPool</a></td><td><p>Observe an existing roster without creating a scheduler or starting workers.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_helpUntil">Swag.helpUntil</a></td><td><p>Runs ready work of the process until <span class="code-inline">done</span> answers true.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_Implicit">Swag.Implicit</a></td><td><p>Lets an <span class="code-inline">opCast</span> overload apply as an implicit conversion.</p>
 </td></tr>
@@ -2169,6 +2205,8 @@
 <tr><td class="code-type"><a href="#Swag_releaseWorkAllocatorThreadCache">Swag.releaseWorkAllocatorThreadCache</a></td><td><p>A job can borrow a short-lived allocator. Drop its thread cache before the caller can</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_runPendingWork">Swag.runPendingWork</a></td><td><p>Runs one ready node if there is one, and returns whether it ran anything.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_runTaskBody">Swag.runTaskBody</a></td><td><p>A helped child is a separate computation, even when its caller is handling or unwinding an</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_Safety">Swag.Safety</a></td><td><p>Enables or disables runtime safety checks in a declaration, a block, or a file.</p>
 </td></tr>
@@ -2465,6 +2503,16 @@
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
+<tr><td id="Swag_Build_Config_allocatorCaptureStack" class="code-type">allocatorCaptureStack</td><td class="code-type">bool</td><td><p>Capture a call stack for each tracked allocation</p>
+</td></tr>
+<tr><td id="Swag_Build_Config_allocatorElectricMode" class="code-type">allocatorElectricMode</td><td class="code-type">bool</td><td><p>Never reuse freed blocks</p>
+</td></tr>
+<tr><td id="Swag_Build_Config_allocatorFillMemory" class="code-type">allocatorFillMemory</td><td class="code-type">bool</td><td><p>Fill allocated/freed memory with debug patterns</p>
+</td></tr>
+<tr><td id="Swag_Build_Config_allocatorLeaks" class="code-type">allocatorLeaks</td><td class="code-type">bool</td><td><p>Report memory leaks at runtime shutdown</p>
+</td></tr>
+<tr><td id="Swag_Build_Config_allocatorTrackAllocations" class="code-type">allocatorTrackAllocations</td><td class="code-type">bool</td><td><p>Keep an exact allocation list for detailed leak reporting</p>
+</td></tr>
 <tr><td id="Swag_Build_Config_backend" class="code-type">backend</td><td class="code-type"><a href="#Swag_Build_Backend">Swag.Build.Backend</a></td><td><p>Backend options</p>
 </td></tr>
 <tr><td id="Swag_Build_Config_backendKind" class="code-type">backendKind</td><td class="code-type"><a href="#Swag_Build_BackendKind">Swag.Build.BackendKind</a></td><td><p>Backend type (executable, shared library, static library, export...)</p>
@@ -4163,6 +4211,34 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <tr><td id="Swag_TypeValue_pointedType" class="code-type">pointedType</td><td class="code-type">maybe *const <a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>Type of the value</p>
 </td></tr>
 <tr><td id="Swag_TypeValue_value" class="code-type">value</td><td class="code-type">maybe *const void</td><td><p>Pointer to the constant value</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Swag_Work" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.Work</span> <a class="api-item-permalink" href="#Swag_Work" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/work.swg#L22">src</a></div>
+<p>The lightest unit of work the runtime schedules: a closure and a priority, with no outcome.</p>
+<p>A <a href="#Swag_Task">Swag.Task</a> keeps the value or the error its body produces, a cancellation request and a notification. Work that reports its end on its own -- a job of a dependency graph that releases the jobs after it, a partition that writes into a buffer it was given -- needs none of them, and with <span class="code-inline">Work</span> pays only for being published, claimed and run. The body cannot fail; one that can catches its own errors and records them where its owner looks.</p>
+<p>Like a task, the unit borrows its own storage while it is in flight: it cannot be copied, and it must stay alive and at one address until it is observed finished, which <a href="#Swag_Work_wait">Swag.Work.wait</a> establishes and destroying it does too. It can be submitted again once it has finished.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">var</span> sum:  <span class="SNsp">Swag</span>.<span class="SCst"><a href="#Swag_AtomicValue">AtomicValue</a></span>!{<span class="STpe">u64</span>}
+<span class="SKwd">var</span> work: <span class="SNsp">Swag</span>.<span class="SCst"><a href="#Swag_Work">Work</a></span>
+work.<span class="SFct">submit</span>(<span class="SKwd">func</span>|<span class="SKwd">ref</span> sum|() { <span class="SKwd">discard</span> sum.<span class="SFct">add</span>(<span class="SNum">1</span>) })
+work.<span class="SFct">wait</span>()</span></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_NoCopy">NoCopy</a>]</span>
+<span class="SKwd">struct</span> <span class="SCst">Work</span></span></div>
+</section>
+<h3 id="Swag_Work_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Swag_Work_isDone">isDone</a></td><td><p>Returns whether the last submission finished.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_Work_isPending">isPending</a></td><td><p>Returns whether the unit is submitted and not finished.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_Work_opDrop">opDrop</a></td><td><p>Waits for the unit before its storage is released.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_Work_submit">submit</a></td><td><p>Submits <span class="code-inline">body</span> for one execution on the pool, or on <span class="code-inline">executor</span> when one is given.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_Work_wait">wait</a></td><td><p>Waits until the last submission has finished; the waiting thread runs it if it is still</p>
 </td></tr>
 </tbody>
 </table>
@@ -6230,6 +6306,17 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">allocatorAcquireSegment</span>(owner: *<span class="STpe">void</span>, unitShift: <span class="STpe">u32</span>)-&gt;<span class="SKwd">maybe</span> *<span class="SCst"><a href="#Swag_AllocatorSegment">AllocatorSegment</a></span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Swag_allocatorCorruptedFreeList" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.allocatorCorruptedFreeList</span> <a class="api-item-permalink" href="#Swag_allocatorCorruptedFreeList" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.pages.swg#L291">src</a></div>
+<p>Out of line, so the fast paths that can detect a corrupted list do not carry the panic's arguments in their own frames.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_NoInline">NoInline</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_NoReturn">NoReturn</a>]</span>
+<span class="SKwd">func</span> <span class="SFct">allocatorCorruptedFreeList</span>()</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Swag_allocatorFreedBlockWritten" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.allocatorFreedBlockWritten</span> <a class="api-item-permalink" href="#Swag_allocatorFreedBlockWritten" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.pages.swg#L297">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_NoInline">NoInline</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_NoReturn">NoReturn</a>]</span>
+<span class="SKwd">func</span> <span class="SFct">allocatorFreedBlockWritten</span>()</span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Swag_allocatorIdleBytes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.allocatorIdleBytes</span> <a class="api-item-permalink" href="#Swag_allocatorIdleBytes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.pages.swg#L177">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">allocatorIdleBytes</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
@@ -6598,7 +6685,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <span class="SKwd">attr</span> <span class="SFct">Discardable</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_drainWork" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.drainWork</span> <a class="api-item-permalink" href="#Swag_drainWork" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L914">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_drainWork" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.drainWork</span> <a class="api-item-permalink" href="#Swag_drainWork" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L950">src</a></div>
 <p>Runs ready work until every unit submitted to the process has finished.</p>
 <p>This is a shutdown and test convenience over the whole process, not a structured join: it cannot tell one owner's work from another's. Prefer waiting on the <a href="#Swag_Task">Swag.Task</a> or <a href="#Swag_TaskGroup">Swag.TaskGroup</a> that owns the work.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">drainWork</span>()</span></div>
@@ -6692,6 +6779,12 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <p>A concurrent growth can leave this call serial; the next call observes the larger pool. Before startup completes, a zero count says nothing about the requested roster.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">hasSerialWorkerPool</span>()-&gt;<span class="STpe">bool</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Swag_helpUntil" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.helpUntil</span> <a class="api-item-permalink" href="#Swag_helpUntil" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L915">src</a></div>
+<p>Runs ready work of the process until <span class="code-inline">done</span> answers true.</p>
+<p>The calling thread works instead of sleeping while it waits, which is how a thread waiting for a graph of many small units helps the pool finish it. It takes any ready unit, not only the ones <span class="code-inline">done</span> depends on, so it must not hold a lock such a unit may need. When nothing is ready it parks until a unit finishes. <span class="code-inline">done</span> must only read state that finishing work publishes.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">helpUntil</span>(done: <span class="SKwd">func</span>||()-&gt;<span class="STpe">bool</span>)</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-attr"><span id="Swag_Implicit" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Implicit</span> <a class="api-item-permalink" href="#Swag_Implicit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L101">src</a></div>
@@ -7148,6 +7241,11 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="api-item api-item-func"><span id="Swag_runPendingWork" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.runPendingWork</span> <a class="api-item-permalink" href="#Swag_runPendingWork" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L644">src</a></div>
 <p>Runs one ready node if there is one, and returns whether it ran anything.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">runPendingWork</span>()-&gt;<span class="STpe">bool</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Swag_runTaskBody" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.runTaskBody</span> <a class="api-item-permalink" href="#Swag_runTaskBody" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L375">src</a></div>
+<p>A helped child is a separate computation, even when its caller is handling or unwinding an error. Park the caller's error frame and hide its pending-failure marker from child defers. Completion restores the caller before the scheduler publishes the task as done.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">runTaskBody</span>(body: <span class="SKwd">func</span>||())</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Swag_runtimeFlags" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.runtimeFlags</span> <a class="api-item-permalink" href="#Swag_runtimeFlags" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/core.swg#L949">src</a></div>
@@ -8168,6 +8266,32 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_ConstExpr">ConstExpr</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toValue</span>()-&gt;<span class="SCst"><a href="#Swag_TypeValue">TypeValue</a></span></span></div>
 </section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Swag_Work_isDone" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Work.isDone</span> <a class="api-item-permalink" href="#Swag_Work_isDone" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/work.swg#L69">src</a></div>
+<p>Returns whether the last submission finished.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isDone</span>()-&gt;<span class="STpe">bool</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Swag_Work_isPending" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Work.isPending</span> <a class="api-item-permalink" href="#Swag_Work_isPending" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/work.swg#L66">src</a></div>
+<p>Returns whether the unit is submitted and not finished.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isPending</span>()-&gt;<span class="STpe">bool</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Swag_Work_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Work.opDrop</span> <a class="api-item-permalink" href="#Swag_Work_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/work.swg#L37">src</a></div>
+<p>Waits for the unit before its storage is released.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Swag_Work_submit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Work.submit</span> <a class="api-item-permalink" href="#Swag_Work_submit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/work.swg#L46">src</a></div>
+<p>Submits <span class="code-inline">body</span> for one execution on the pool, or on <span class="code-inline">executor</span> when one is given.</p>
+<p><span class="code-inline">Background</span> work runs at a lower thread priority and is admitted against the process budget, as for a <a href="#Swag_Task">Swag.Task</a>. The unit must not be in flight.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">submit</span>(body: <span class="SKwd">func</span>||(), priority = <span class="SCst"><a href="#Swag_TaskPriority">TaskPriority</a></span>.<span class="SCst"><a href="#Swag_TaskPriority_Normal">Normal</a></span>, executor: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Swag_Executor">Executor</a></span> = <span class="SKwd">null</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Swag_Work_wait" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Work.wait</span> <a class="api-item-permalink" href="#Swag_Work_wait" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/work.swg#L73">src</a></div>
+<p>Waits until the last submission has finished; the waiting thread runs it if it is still queued. Returns at once for a unit that was never submitted.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">wait</span>()</span></div>
+</section>
 <h3 id="other-symbols">Other symbols</h3>
 <section class="api-symbol">
 <div class="api-item api-item-namespace"><span id="Swag" class="api-item-title"><span class="api-item-title-kind">namespace</span> <span class="api-item-title-strong">Swag</span> <a class="api-item-permalink" href="#Swag" aria-label="Permalink">#</a></span></div>
@@ -8534,6 +8658,11 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 "v|Swag.Build.BackendMath.noSignedZero|Swag_Build_BackendMath_noSignedZero|Allow transformations that ignore the sign of zero.",
 "v|Swag.Build.BackendMath.unsafe|Swag_Build_BackendMath_unsafe|Allow reassociation of floating-point loop sums.",
 "s|Swag.Build.Config|Swag_Build_Config|The current module build configuration.",
+"v|Swag.Build.Config.allocatorCaptureStack|Swag_Build_Config_allocatorCaptureStack|Capture a call stack for each tracked allocation",
+"v|Swag.Build.Config.allocatorElectricMode|Swag_Build_Config_allocatorElectricMode|Never reuse freed blocks",
+"v|Swag.Build.Config.allocatorFillMemory|Swag_Build_Config_allocatorFillMemory|Fill allocated/freed memory with debug patterns",
+"v|Swag.Build.Config.allocatorLeaks|Swag_Build_Config_allocatorLeaks|Report memory leaks at runtime shutdown",
+"v|Swag.Build.Config.allocatorTrackAllocations|Swag_Build_Config_allocatorTrackAllocations|Keep an exact allocation list for detailed leak reporting",
 "v|Swag.Build.Config.backend|Swag_Build_Config_backend|Backend options",
 "v|Swag.Build.Config.backendKind|Swag_Build_Config_backendKind|Backend type (executable, shared library, static library, export...)",
 "v|Swag.Build.Config.backendSubKind|Swag_Build_Config_backendSubKind|Backend sub kind",
@@ -8791,6 +8920,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 "v|Swag.TypeValue.padding|Swag_TypeValue_padding|",
 "v|Swag.TypeValue.pointedType|Swag_TypeValue_pointedType|Type of the value",
 "v|Swag.TypeValue.value|Swag_TypeValue_value|Pointer to the constant value",
+"s|Swag.Work|Swag_Work|The lightest unit of work the runtime schedules: a closure and a priority, with no outcome.",
 "i|Swag.IAllocator|Swag_IAllocator|Allocates, reallocates, and frees memory.",
 "i|Swag.ICompiler|Swag_ICompiler|This is the interface to communicate with the compiler.",
 "e|Swag.AllocatorPageState|Swag_AllocatorPageState|",
@@ -9237,6 +9367,8 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 "f|Swag.Allocator.userAddress|Swag_Allocator_userAddress|",
 "f|Swag.Allocator.usesHeaderPath|Swag_Allocator_usesHeaderPath|Reports whether a request needs the header path.",
 "f|Swag.allocatorAcquireSegment|Swag_allocatorAcquireSegment|Hands the caller a segment shaped for 'unitShift', reusing an emptied one when possible.",
+"f|Swag.allocatorCorruptedFreeList|Swag_allocatorCorruptedFreeList|Out of line, so the fast paths that can detect a corrupted list do not carry the panic's arguments in their ow...",
+"f|Swag.allocatorFreedBlockWritten|Swag_allocatorFreedBlockWritten|",
 "f|Swag.allocatorIdleBytes|Swag_allocatorIdleBytes|",
 "f|Swag.allocatorOsCommit|Swag_allocatorOsCommit|Commits 'size' bytes of a reservation, or returns false and changes nothing when the host refuses.",
 "f|Swag.allocatorOsDecommit|Swag_allocatorOsDecommit|",
@@ -9355,6 +9487,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 "f|Swag.globalsToDrop|Swag_globalsToDrop|Returns the global variables the runtime drops when the process exits.",
 "f|Swag.hasCpuFeature|Swag_hasCpuFeature|Reports whether the executing CPU supports feature.",
 "f|Swag.hasSerialWorkerPool|Swag_hasSerialWorkerPool|Observe an existing roster without creating a scheduler or starting workers.",
+"f|Swag.helpUntil|Swag_helpUntil|Runs ready work of the process until done answers true.",
 "f|Swag.IAllocator.alloc|Swag_IAllocator_alloc|Allocates a block of memory and stores its address in 'request.address'.",
 "f|Swag.IAllocator.assertAllocated|Swag_IAllocator_assertAllocated|Asserts that 'request.address' is a block this allocator currently owns.",
 "f|Swag.IAllocator.free|Swag_IAllocator_free|Frees a block allocated by this allocator.",
@@ -9399,6 +9532,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 "f|Swag.ror|Swag_ror|Rotates the bits of value right by num positions.",
 "f|Swag.round|Swag_round|Rounds to the nearest integer, halfway cases away from zero.",
 "f|Swag.runPendingWork|Swag_runPendingWork|Runs one ready node if there is one, and returns whether it ran anything.",
+"f|Swag.runTaskBody|Swag_runTaskBody|A helped child is a separate computation, even when its caller is handling or unwinding an",
 "f|Swag.runtimeFlags|Swag_runtimeFlags|",
 "f|Swag.RWLock.lock|Swag_RWLock_lock|Acquires exclusive access, waiting until no reader or writer holds the lock.",
 "f|Swag.RWLock.lockShared|Swag_RWLock_lockShared|Acquires shared access, waiting until no writer holds the lock.",
@@ -9524,6 +9658,11 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 "f|Swag.wakeCancelledObservers|Swag_wakeCancelledObservers|Wakes the parked observers so a cancellable one can notice that its work was asked to stop.",
 "f|Swag.whenAll|Swag_whenAll|Waits for every task of tasks. As soon as one of them fails, the others are asked to stop;",
 "f|Swag.whenAny|Swag_whenAny|Waits until one task of tasks succeeds, asks the others to stop, and returns its index. When",
+"f|Swag.Work.isDone|Swag_Work_isDone|Returns whether the last submission finished.",
+"f|Swag.Work.isPending|Swag_Work_isPending|Returns whether the unit is submitted and not finished.",
+"f|Swag.Work.opDrop|Swag_Work_opDrop|Waits for the unit before its storage is released.",
+"f|Swag.Work.submit|Swag_Work_submit|Submits body for one execution on the pool, or on executor when one is given.",
+"f|Swag.Work.wait|Swag_Work_wait|Waits until the last submission has finished; the waiting thread runs it if it is still",
 "f|Swag.workerCount|Swag_workerCount|Returns the number of worker threads that run submitted work.",
 ]);
 </script>

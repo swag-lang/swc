@@ -10,10 +10,10 @@ using Core, Gui, Pixel, Audio
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
 
-    workspace.openDocument(scopeTestDataPath("comprehensive.txt"))
+    workspace.openDocument(scopeTestFixturePath("txt/comprehensive.txt"))
     openViews(ref host, workspace)
     host.paint(ref host.surfaceWnd)
-    workspace.openDocument(scopeTestDataPath("sample.cpp"))
+    workspace.openDocument(scopeTestFixturePath("cpp/sample.cpp"))
     openViews(ref host, workspace)
     host.paint(ref host.surfaceWnd)
     workspace.cycleSwitcher(false)
@@ -28,7 +28,7 @@ using Core, Gui, Pixel, Audio
     let workspace = testWorkspace(ref host, light: true)
     defer host.shutdown()
 
-    let files = [scopeTestDataPath("comprehensive.txt"), scopeTestDataPath("sample.cpp")]
+    let files = [scopeTestFixturePath("txt/comprehensive.txt"), scopeTestFixturePath("cpp/sample.cpp")]
     workspace.openScene(files, .SideBySide, compare: true)
     openViews(ref host, workspace)
     let comparison = unwrap workspace.comparison
@@ -45,9 +45,9 @@ using Core, Gui, Pixel, Audio
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    workspace.openDocument(scopeTestDataPath("viewer.srt"))
+    workspace.openDocument(scopeTestFixturePath("srt/sample.srt"))
     openViews(ref host, workspace)
-    let files = [scopeTestDataPath("comprehensive.txt"), scopeTestDataPath("sample.cpp")]
+    let files = [scopeTestFixturePath("txt/comprehensive.txt"), scopeTestFixturePath("cpp/sample.cpp")]
     workspace.openScene(files, .SideBySide, compare: true)
     openViews(ref host, workspace)
     let comparison = unwrap workspace.comparison
@@ -69,7 +69,7 @@ using Core, Gui, Pixel, Audio
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, light: true, width: 800, height: 540)
     defer host.shutdown()
-    workspace.openScene([scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.png"), scopeTestDataPath("viewer.srt")], .Grid2)
+    workspace.openScene([scopeTestFixturePath("cpp/sample.cpp"), scopeTestFixturePath("png/sample.png"), scopeTestFixturePath("srt/sample.srt")], .Grid2)
     openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     var point = workspace.localToSurface(workspace.gridCellRect(scene, 3).center())
@@ -86,7 +86,7 @@ using Core, Gui, Pixel, Audio
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, width: 760, height: 480)
     defer host.shutdown()
-    workspace.openScene([scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.png")], .Grid2)
+    workspace.openScene([scopeTestFixturePath("cpp/sample.cpp"), scopeTestFixturePath("png/sample.png")], .Grid2)
     openViews(ref host, workspace)
     let strip = host.surfaceWnd.captionContentRect()
     var point = host.surfaceWnd.localToSurface(strip.center())
@@ -103,7 +103,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let workspace = testWorkspace(ref host, light: light)
     defer host.shutdown()
 
-    let files = [scopeTestDataPath("viewer.png"), scopeTestDataPath("viewer.progressive.jpg")]
+    let files = [scopeTestFixturePath("png/sample.png"), scopeTestFixturePath("jpg/progressive.jpg")]
     workspace.openScene(files, .SideBySide, compare: true)
     openViews(ref host, workspace)
     let comparison = unwrap workspace.comparison
@@ -131,7 +131,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
 #[Swag.TestTag("golden")]
 #test
 {
-    let alternatePath = isolatedScopeFixture("ffmpeg-h264-baseline.mp4", asName: "viewer.h264.mp4")
+    let alternatePath = isolatedScopeFixture("mp4/ffmpeg-h264-baseline.mp4", asName: "viewer.h264.mp4")
     defer discardIsolatedScopeFixture(alternatePath)
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
@@ -139,8 +139,8 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
 
-    let files = [scopeTestDataPath("viewer.avi"), scopeTestDataPath("viewer.mp4"),
-                 alternatePath, scopeTestDataPath("ffmpeg-h264-baseline.mp4")]
+    let files = [scopeTestFixturePath("avi/sample.avi"), scopeTestFixturePath("mp4/sample.mp4"),
+                 alternatePath, scopeTestFixturePath("mp4/ffmpeg-h264-baseline.mp4")]
     workspace.openScene(files, .Grid2)
     let scene = unwrap workspace.scene()
     scene.linked = false
@@ -179,14 +179,14 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
 #[Swag.TestTag("golden")]
 #test
 {
-    let picturePath = isolatedScopeFixture("viewer.png")
+    let picturePath = isolatedScopeFixture("png/sample.png")
     defer discardIsolatedScopeFixture(picturePath)
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, light: true)
     defer host.shutdown()
-    let files = [picturePath, scopeTestDataPath("viewer.wav"), scopeTestDataPath("sample.cpp")]
+    let files = [picturePath, scopeTestFixturePath("wav/sample.wav"), scopeTestFixturePath("cpp/sample.cpp")]
     workspace.openScene(files, .Grid2)
     openViews(ref host, workspace)
     let scene   = unwrap workspace.scene()
@@ -222,7 +222,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let workspace = testWorkspace(ref host, light: true, width: ViewerWindow.MinWidth)
     defer host.shutdown()
 
-    let files = [scopeTestDataPath("comprehensive.txt"), scopeTestDataPath("sample.cpp")]
+    let files = [scopeTestFixturePath("txt/comprehensive.txt"), scopeTestFixturePath("cpp/sample.cpp")]
     workspace.openScene(files, .SideBySide)
     openViews(ref host, workspace)
     workspace.activeDocument().lens.open(">grid")
@@ -233,20 +233,20 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
 #[Swag.TestTag("golden")]
 #test
 {
-    let picturePath = isolatedScopeFixture("viewer.png")
+    let picturePath = isolatedScopeFixture("png/sample.png")
     defer discardIsolatedScopeFixture(picturePath)
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
 
-    let files = [scopeTestDataPath("sample.cpp"), scopeTestDataPath("comprehensive.txt"),
-                 picturePath, scopeTestDataPath("viewer.srt")]
+    let files = [scopeTestFixturePath("cpp/sample.cpp"), scopeTestFixturePath("txt/comprehensive.txt"),
+                 picturePath, scopeTestFixturePath("srt/sample.srt")]
     workspace.openScene(files, .Grid2)
     openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     var point = workspace.localToSurface(workspace.viewRect(scene, 3).center())
     host.surface.surfaceToScreen(ref point)
-    Swag.require(host.dragFilesOver(point, [scopeTestDataPath("comprehensive.md").toString()]) == .Copy)
+    Swag.require(host.dragFilesOver(point, [scopeTestFixturePath("md/comprehensive.md").toString()]) == .Copy)
     let image = host.renderSettled(ref host.surfaceWnd)
     assertScopeImageGolden(ref image, "scene.drop.encre")
 }
@@ -260,7 +260,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let workspace = testWorkspace(ref host, light: true)
     defer host.shutdown()
 
-    let files = [scopeTestDataPath("glint-aac-mjpeg.mp4"), scopeTestDataPath("ffmpeg-h264-baseline.mp4")]
+    let files = [scopeTestFixturePath("mp4/glint-aac-mjpeg.mp4"), scopeTestFixturePath("mp4/ffmpeg-h264-baseline.mp4")]
     workspace.openScene(files, .SideBySide, compare: true)
     openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
@@ -280,7 +280,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
 #[Swag.TestTag("golden")]
 #test
 {
-    let alternatePath = isolatedScopeFixture("ffmpeg-h264-baseline.mp4", asName: "viewer.h264.mp4")
+    let alternatePath = isolatedScopeFixture("mp4/ffmpeg-h264-baseline.mp4", asName: "viewer.h264.mp4")
     defer discardIsolatedScopeFixture(alternatePath)
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
@@ -288,8 +288,8 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
 
-    let files = [scopeTestDataPath("viewer.avi"), scopeTestDataPath("viewer.mp4"),
-                 alternatePath, scopeTestDataPath("ffmpeg-h264-baseline.mp4")]
+    let files = [scopeTestFixturePath("avi/sample.avi"), scopeTestFixturePath("mp4/sample.mp4"),
+                 alternatePath, scopeTestFixturePath("mp4/ffmpeg-h264-baseline.mp4")]
     workspace.openScene(files, .Grid2)
     let scene = unwrap workspace.scene()
     openViews(ref host, workspace)
@@ -310,13 +310,13 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
 #[Swag.TestTag("golden")]
 #test
 {
-    let picturePath = isolatedScopeFixture("viewer.png")
+    let picturePath = isolatedScopeFixture("png/sample.png")
     defer discardIsolatedScopeFixture(picturePath)
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, light: true)
     defer host.shutdown()
     host.setReducedMotion(false)
-    let files = [scopeTestDataPath("viewer.mp4"), picturePath]
+    let files = [scopeTestFixturePath("mp4/sample.mp4"), picturePath]
     workspace.openScene(files, .Stacked)
     openViews(ref host, workspace)
     let document = workspace.activeDocument()
@@ -338,7 +338,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let workspace = testWorkspace(ref host, light: true)
     defer host.shutdown()
 
-    let files = [scopeTestDataPath("sample.cpp"), scopeTestDataPath("comprehensive.txt"), scopeTestDataPath("viewer.srt")]
+    let files = [scopeTestFixturePath("cpp/sample.cpp"), scopeTestFixturePath("txt/comprehensive.txt"), scopeTestFixturePath("srt/sample.srt")]
     workspace.openScene(files, .Grid3)
     openViews(ref host, workspace)
     workspace.selectView(1)
@@ -355,8 +355,8 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, width: ViewerWindow.MinWidth, height: 480)
     defer host.shutdown()
-    workspace.openScene([scopeTestDataPath("pacman_beginning.wav"), scopeTestDataPath("viewer.png"),
-                         scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.mp4")],
+    workspace.openScene([scopeTestFixturePath("wav/pacman-beginning.wav"), scopeTestFixturePath("png/sample.png"),
+                         scopeTestFixturePath("cpp/sample.cpp"), scopeTestFixturePath("mp4/sample.mp4")],
                         .Grid2)
     openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
@@ -376,7 +376,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
 #[Swag.TestTag("golden")]
 #test
 {
-    let picturePath = isolatedScopeFixture("viewer.png")
+    let picturePath = isolatedScopeFixture("png/sample.png")
     defer discardIsolatedScopeFixture(picturePath)
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, light: true, width: ViewerWindow.MinWidth, height: 480)
@@ -385,7 +385,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let folder = Path.combine(root, "Notes")
     expect Directory.create(folder, recurse: true)
     defer discard catch Directory.delete(root, recurse: true)
-    workspace.openScene([scopeTestDataPath("sample.cpp"), picturePath], .SideBySide)
+    workspace.openScene([scopeTestFixturePath("cpp/sample.cpp"), picturePath], .SideBySide)
     openViews(ref host, workspace)
     let document = workspace.activeDocument()
     document.openExplorer(folder)
@@ -409,7 +409,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, light: true, width: 760, height: 520)
     defer host.shutdown()
-    workspace.openDocument(scopeTestDataPath("sample.cpp"))
+    workspace.openDocument(scopeTestFixturePath("cpp/sample.cpp"))
     openViews(ref host, workspace)
     workspace.newTab(.Grid2)
     let image = host.renderSettled(ref host.surfaceWnd)
@@ -427,7 +427,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     expect Directory.create(folder, recurse: true)
     defer discard catch Directory.delete(root, recurse: true)
     discard expect File.writeAllText(Path.combine(folder, "Notes.txt"), "Design notes")
-    workspace.openScene([folder, scopeTestDataPath("viewer.console.exe")], .SideBySide, manual: true)
+    workspace.openScene([folder, scopeTestFixturePath("exe/console.exe")], .SideBySide, manual: true)
     openViews(ref host, workspace)
     let explorer = unwrap workspace.activeDocument().explorer
     completeExplorer(ref host, explorer)
@@ -448,7 +448,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, light: true, width: 1180, height: 520)
     defer host.shutdown()
-    let files = [scopeTestDataPath("sample.cpp"), scopeTestDataPath("comprehensive.txt"), scopeTestDataPath("viewer.srt")]
+    let files = [scopeTestFixturePath("cpp/sample.cpp"), scopeTestFixturePath("txt/comprehensive.txt"), scopeTestFixturePath("srt/sample.srt")]
     workspace.openScene(files, .SideBySide)
     openViews(ref host, workspace)
     let image = host.renderSettled(ref host.surfaceWnd)
@@ -467,7 +467,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     defer discard catch Directory.delete(root, recurse: true)
     discard expect File.writeAllText(Path.combine(root, "Brief.txt"), "Brief")
     discard expect File.writeAllText(Path.combine(nested, "Notes.txt"), "Design notes")
-    workspace.openScene([root, nested, scopeTestDataPath("sample.cpp")], .SideBySide, manual: true)
+    workspace.openScene([root, nested, scopeTestFixturePath("cpp/sample.cpp")], .SideBySide, manual: true)
     openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     scene.linked         = true
@@ -493,7 +493,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, width: 1180, height: 520)
     defer host.shutdown()
-    workspace.openScene([scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.srt")], .SideBySide)
+    workspace.openScene([scopeTestFixturePath("cpp/sample.cpp"), scopeTestFixturePath("srt/sample.srt")], .SideBySide)
     openViews(ref host, workspace)
     workspace.setLayout(.Columns3)
     let scene = unwrap workspace.scene()
@@ -575,9 +575,9 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, light: true, width: 960, height: 520)
     defer host.shutdown()
-    let first  = scopeTestDataPath("comprehensive.txt")
-    let second = scopeTestDataPath("sample.cpp")
-    let third  = scopeTestDataPath("viewer.txt")
+    let first  = scopeTestFixturePath("txt/comprehensive.txt")
+    let second = scopeTestFixturePath("cpp/sample.cpp")
+    let third  = scopeTestFixturePath("txt/sample.txt")
     workspace.openScene([first, second], .SideBySide)
     openViews(ref host, workspace)
     workspace.openScene([first, second, third], .Columns3)

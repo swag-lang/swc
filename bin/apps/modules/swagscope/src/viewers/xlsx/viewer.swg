@@ -16,7 +16,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconIndex    = cast(s32, ViewerIcons.Xlsx)
         .create       = ref createViewer
         .thumbnail    = ref loadThumbnail
-        .smokeFixture = "viewer.xlsx"
+        .smokeFixture = "xlsx/sample.xlsx"
         .addSelectors(".xlsx")
     }
 

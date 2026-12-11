@@ -155,12 +155,12 @@ using Core, Gui, Pixel, Audio
     var host: Testing.HeadlessHost
     host.setup(960, 680)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    let video  = Path.combine(Path.combine(testSourceRoot(#curlocation), "datas"), "glint-aac-mjpeg.mp4")
+    let video  = Path.combine(Path.combine(testSourceRoot(#curlocation), "fixtures"), "mp4/glint-aac-mjpeg.mp4")
     window.openExplorer(unwrap Path.directoryName(video))
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
     var selected = Swag.U64.Max
-    for ref entry, index in explorer.entries where entry.name == "glint-aac-mjpeg.mp4"
+    for ref entry, index in explorer.entries where entry.name == "mp4/glint-aac-mjpeg.mp4"
     {
         selected = index
         entry.movie.title    = "Glint"

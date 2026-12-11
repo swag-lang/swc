@@ -10,7 +10,7 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    let fileName = scopeTestDataPath("viewer.synthetic-field.mp4")
+    let fileName = scopeTestFixturePath("mp4/synthetic-field.mp4")
     var result   = openTestViewer(Film.viewerPlugin(), ref host.root, fileName)
     let view     = assume cast(*Film.Panel, result.view)
     view.autoPlayPending = false
@@ -444,9 +444,9 @@ func waitForVideoVoicePlaying(view: *Film.Panel)
     Swag.require(view.voice != null and view.voice.isPlaying())
 }
 
-func videoAudioFixturePath()->String => scopeTestDataPath("glint-aac-mjpeg.mp4")
-func videoAvcFixturePath()->String   => scopeTestDataPath("ffmpeg-h264-baseline.mp4")
-internal func videoMatroskaFixturePath()->String => scopeTestDataPath("ffmpeg-h264-two-aac.mkv")
+func videoAudioFixturePath()->String => scopeTestFixturePath("mp4/glint-aac-mjpeg.mp4")
+func videoAvcFixturePath()->String   => scopeTestFixturePath("mp4/ffmpeg-h264-baseline.mp4")
+internal func videoMatroskaFixturePath()->String => scopeTestFixturePath("mkv/ffmpeg-h264-two-aac.mkv")
 
 // Times a film told its host that its contribution to the information sheet changed.
 var g_VideoInformationChanges: u32
@@ -651,7 +651,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
 
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
-    var sound = expect SoundFile.load(scopeTestDataPath("viewer.wav"))
+    var sound = expect SoundFile.load(scopeTestFixturePath("wav/sample.wav"))
     var host: Testing.HeadlessHost
     host.setup(640, 360)
 
@@ -1025,7 +1025,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
 {
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    let fileName = scopeTestDataPath("rv40-legacy-clock.mkv")
+    let fileName = scopeTestFixturePath("mkv/rv40-legacy-clock.mkv")
     var result   = openTestViewer(Film.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     Swag.require(result.view != null)
     let view = assume cast(*Film.Panel, result.view)

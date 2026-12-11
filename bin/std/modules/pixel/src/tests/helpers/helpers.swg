@@ -40,9 +40,13 @@ func expectedChromaSample(plane: [*] const u8, stride: u64, planeWidth, planeHei
 
 // Returns the OWNED path: a 'string' view would dangle as soon as the intermediate
 // 'Path.combine' results are dropped (caught by the owner-view escape analysis).
-func getTestDataPath(fileName: string, loc = #callerlocation)->String
+func getTestFixturePath(fileName: string, loc = #callerlocation)->String
 {
-    let path = Path.combine(testSourceRoot(loc), "datas", fileName)
+    let extension = Path.extension(fileName) orelse ""
+    Swag.require(extension.count > 1)
+    let fixtureRoot = Path.combine(testSourceRoot(loc), "fixtures")
+    let extensionRoot = Path.combine(fixtureRoot, String.toLower(extension[1 to]))
+    let path = Path.combine(extensionRoot, fileName)
     Swag.require(File.exists(path))
     return path
 }
@@ -183,7 +187,7 @@ func makeTypeFaceCollection(secondWeight: u16 = 400, secondItalic: bool = false)
         }
     }
 
-    let source = expect File.readAllBytes(getTestDataPath("segoeui.ttf"))
+    let source = expect File.readAllBytes(getTestFixturePath("segoe-ui.ttf"))
     var bytes: Array!{u8}
     bytes.resize(20)
     write32(ref bytes, 0, 0x74746366)
@@ -231,8 +235,8 @@ func makeTypeFaceCollection(secondWeight: u16 = 400, secondItalic: bool = false)
 // cross-face A/V kerning lookup is observable, independently of any system font's coverage.
 func makeFallbackTestBytes(symbols: bool)->Array!{u8} fail
 {
-    let original = try TypeFace.load(getTestDataPath("segoeui.ttf"))
-    var bytes    = try File.readAllBytes(getTestDataPath("segoeui.ttf"))
+    let original = try TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
+    var bytes    = try File.readAllBytes(getTestFixturePath("segoe-ui.ttf"))
     var reader   = ByteStream.openRead(bytes.toSlice())
     reader.setPosition(4)
     let tables            = try reader.readBigEndian!{u16}()

@@ -9,7 +9,7 @@ using Core, Gui, Pixel, Viewers
 {
     var journey: ScopeJourney
     journey.setup()
-    let file   = journey.copyData("sample.cpp", "review.cpp")
+    let file   = journey.copyData("cpp/sample.cpp", "review.cpp")
     let window = journey.window
 
     window.openFile(file)

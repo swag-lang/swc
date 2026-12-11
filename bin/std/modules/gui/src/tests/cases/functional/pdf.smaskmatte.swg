@@ -26,7 +26,7 @@ using Core, Pixel, Pdf
     const Width   = 48
     const Height  = 32
     const Content = "q 48 0 0 32 0 0 cm /Image Do Q"
-    let jpeg    = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let jpeg    = expect File.readAllBytes(guiTestFixturePath("pdf-device-gray.jpg"))
     let decoded = expect Image.decode(".jpg", jpeg.toSlice(), {keepJpegGrayscale: true})
     var coverage: [Width * Height] u8
     for i in coverage.count

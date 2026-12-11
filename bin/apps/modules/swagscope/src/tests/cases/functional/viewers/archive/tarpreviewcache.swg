@@ -33,7 +33,7 @@ func openTarPreview(host: *Testing.HeadlessHost, window: *ViewerWindow, archive,
     host.setup(900, 600)
     defer host.shutdown()
     let window  = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    let archive = scopeTestDataPath("viewer.field-kit.tar.gz")
+    let archive = scopeTestFixturePath("gz/field-kit.tar.gz")
     window.openExplorer(archive)
     let explorer = unwrap window.explorer
     explorer.setMode(.Names)
@@ -71,12 +71,12 @@ func openTarPreview(host: *Testing.HeadlessHost, window: *ViewerWindow, archive,
     defer discard catch File.delete(source)
     defer discard catch File.delete(replacement)
     defer discard catch File.delete(output)
-    expect File.duplicate(source, scopeTestDataPath("viewer.field-kit.tar.gz"))
+    expect File.duplicate(source, scopeTestFixturePath("gz/field-kit.tar.gz"))
 
     var pool: Archive.PreviewPool
     let first = expect Archive.Zip.loadForPreview(source, ref pool)
     let old   = unwrap first.tryFindEntry("notes/README.txt")
-    let tar   = scopeTestDataPath("viewer.field-kit.tar")
+    let tar   = scopeTestFixturePath("tar/field-kit.tar")
     let plain = expect Archive.Zip.load(tar)
     let note  = unwrap plain.tryFindEntry("notes/README.txt")
     var bytes = expect File.readAllBytes(tar)
@@ -108,8 +108,8 @@ func openTarPreview(host: *Testing.HeadlessHost, window: *ViewerWindow, archive,
 // Clearing the pool discards the old snapshot and prevents an in-flight decode from restoring it.
 #test
 {
-    let source     = scopeTestDataPath("viewer.field-kit.tar.gz")
-    let tar        = scopeTestDataPath("viewer.field-kit.tar")
+    let source     = scopeTestFixturePath("gz/field-kit.tar.gz")
+    let tar        = scopeTestFixturePath("tar/field-kit.tar")
     var pool: Archive.PreviewPool
     let archive    = expect Archive.Zip.loadForPreview(source, ref pool)
     let version    = expect File.version(source)
@@ -132,7 +132,7 @@ func openTarPreview(host: *Testing.HeadlessHost, window: *ViewerWindow, archive,
 // A retired request keeps its destination and reservation free while the cache is populated.
 #test
 {
-    let source      = scopeTestDataPath("viewer.field-kit.tar.gz")
+    let source      = scopeTestFixturePath("gz/field-kit.tar.gz")
     let destination = Testing.tempFilePath("scope-targz-cancelled-", ".txt")
     defer discard catch File.delete(destination)
     var pool:        Archive.PreviewPool

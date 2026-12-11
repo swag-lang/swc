@@ -75,7 +75,7 @@ using Core, Pixel, Pdf
 
 #test
 {
-    let jpeg = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let jpeg = expect File.readAllBytes(guiTestFixturePath("pdf-device-gray.jpg"))
     const Dictionary = "/Type /XObject /Subtype /Image /Width 48 /Height 32 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode /Decode [0.14 0.875] /Interpolate true"
     const Paint      = "q 48 0 0 32 0 0 cm /Im Do Q"
     const Form       = "/Type /XObject /Subtype /Form /BBox [0 0 48 32] /Resources << /XObject << /Im 5 0 R >>"
@@ -110,7 +110,7 @@ using Core, Pixel, Pdf
 
 #test
 {
-    let jpeg     = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let jpeg     = expect File.readAllBytes(guiTestFixturePath("pdf-device-gray.jpg"))
     let source   = dctParametersDocument(48, 32, "Gray", "/Filter /DCTDecode /Decode [-100000000000000000000.0 0.875]", jpeg.toSlice())
     let saved    = expect source.encode()
     let reopened = expect Document.decode(saved.toSlice())

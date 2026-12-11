@@ -65,7 +65,7 @@ using Core, Gui, Pixel, Viewers
     let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     explorer.setMode(.Names)
-    let source = Path.combine(testSourceRoot(#curlocation), "datas", "comprehensive.txt")
+    let source = Path.combine(testSourceRoot(#curlocation), "fixtures", "txt/comprehensive.txt")
     explorer.navigate(unwrap Path.directoryName(source))
     completeExplorer(ref host, explorer)
     explorer.refreshPreviewSettings()
@@ -91,13 +91,13 @@ using Core, Gui, Pixel, Viewers
     let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     explorer.setMode(.Names)
-    let source = Path.combine(testSourceRoot(#curlocation), "datas", "comprehensive.md")
+    let source = Path.combine(testSourceRoot(#curlocation), "fixtures", "md/comprehensive.md")
     MarkdownText.g_ViewerSettings = {themeIndex: 1, widthIndex: 2, zoomPercent: 125}
     explorer.refreshPreviewSettings()
     let originalSettings = String.from(explorer.previewSettings)
     let originalKey      = expect ThumbnailCache.key(source, settings: originalSettings)
     var image            = Image.create(8, 8, .RGB8)
-    explorer.entries.add({name: "comprehensive.md", path: source, attempted: true,
+    explorer.entries.add({name: "md/comprehensive.md", path: source, attempted: true,
                           texture: host.app.renderer.addImage(ref image)})
     explorer.cached.add(0)
     let generation = explorer.generation
@@ -125,7 +125,7 @@ using Core, Gui, Pixel, Viewers
     defer catch File.delete(path)
     host.app.setStatePath(path)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    let album  = ExplorerEntry{path: scopeTestDataPath("pacman_beginning.wav"), size: 20, creationStamp: 3, modifiedStamp: 4}
+    let album  = ExplorerEntry{path: scopeTestFixturePath("wav/pacman-beginning.wav"), size: 20, creationStamp: 3, modifiedStamp: 4}
     let id     = "48140466-cff6-3222-bd55-63c27e43190d"
     window.privacy.rememberMusicChoice(ref album, id, album.path)
     expect host.app.saveState()

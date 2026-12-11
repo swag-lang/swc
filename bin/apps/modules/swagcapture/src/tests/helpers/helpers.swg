@@ -4,7 +4,7 @@
 
 using Swag, Core
 
-func testAddMonitorAt(main: *MainWnd, rect: Math.Rectangle)
+func test-addMonitorAt(main: *MainWnd, rect: Math.Rectangle)
 {
     main.monitors.add({bounds: rect, workArea: rect, scaleFactor: 1, physicalBounds: rect, physicalWorkArea: rect})
 }
@@ -206,7 +206,7 @@ func testMouse(kind: MouseEvent.Kind, button = Input.MouseButton.Left)->MouseEve
     return evt
 }
 
-func testAddShape(capture: *Capture, x: f32, y: f32, width: f32, height: f32, subKind = FormSubKind.None)->*FormShape
+func test-addShape(capture: *Capture, x: f32, y: f32, width: f32, height: f32, subKind = FormSubKind.None)->*FormShape
 {
     with let form = Memory.new!{FormShape}()
     {
@@ -219,7 +219,7 @@ func testAddShape(capture: *Capture, x: f32, y: f32, width: f32, height: f32, su
     return form
 }
 
-func testAddText(capture: *Capture, x: f32, y: f32, width: f32, height: f32)->*FormText
+func test-addText(capture: *Capture, x: f32, y: f32, width: f32, height: f32)->*FormText
 {
     with let form = Memory.new!{FormText}()
     {
@@ -231,7 +231,7 @@ func testAddText(capture: *Capture, x: f32, y: f32, width: f32, height: f32)->*F
     return form
 }
 
-func testAddCallout(capture: *Capture, x: f32, y: f32, width: f32, height: f32)->*FormCallout
+func test-addCallout(capture: *Capture, x: f32, y: f32, width: f32, height: f32)->*FormCallout
 {
     with let form = Memory.new!{FormCallout}()
     {
@@ -245,7 +245,7 @@ func testAddCallout(capture: *Capture, x: f32, y: f32, width: f32, height: f32)-
     return form
 }
 
-func testAddStep(capture: *Capture, x: f32, y: f32, width: f32, height: f32)->*FormStep
+func test-addStep(capture: *Capture, x: f32, y: f32, width: f32, height: f32)->*FormStep
 {
     with let form = Memory.new!{FormStep}()
     {
@@ -257,7 +257,7 @@ func testAddStep(capture: *Capture, x: f32, y: f32, width: f32, height: f32)->*F
     return form
 }
 
-func testAddLine(capture: *Capture, xa: f32, ya: f32, xb: f32, yb: f32, subKind = FormSubKind.None)->*FormLine
+func test-addLine(capture: *Capture, xa: f32, ya: f32, xb: f32, yb: f32, subKind = FormSubKind.None)->*FormLine
 {
     with let form = Memory.new!{FormLine}()
     {
@@ -270,7 +270,7 @@ func testAddLine(capture: *Capture, xa: f32, ya: f32, xb: f32, yb: f32, subKind 
     return form
 }
 
-func testAddArrow(capture: *Capture, xa: f32, ya: f32, xb: f32, yb: f32, subKind = FormSubKind.None)->*FormArrow
+func test-addArrow(capture: *Capture, xa: f32, ya: f32, xb: f32, yb: f32, subKind = FormSubKind.None)->*FormArrow
 {
     with let form = Memory.new!{FormArrow}()
     {
@@ -283,7 +283,7 @@ func testAddArrow(capture: *Capture, xa: f32, ya: f32, xb: f32, yb: f32, subKind
     return form
 }
 
-func testAddPolygon(capture: *Capture, points: [..] Math.Vector2, subKind = FormSubKind.None)->*FormPolygon
+func test-addPolygon(capture: *Capture, points: [..] Math.Vector2, subKind = FormSubKind.None)->*FormPolygon
 {
     let form = Memory.new!{FormPolygon}()
     form.IForm.setup(capture)
@@ -297,7 +297,7 @@ func testAddPolygon(capture: *Capture, points: [..] Math.Vector2, subKind = Form
     return form
 }
 
-func testAddDraw(capture: *Capture, points: [..] Math.Vector2, subKind = FormSubKind.None)->*FormDraw
+func test-addDraw(capture: *Capture, points: [..] Math.Vector2, subKind = FormSubKind.None)->*FormDraw
 {
     let form = Memory.new!{FormDraw}()
     form.IForm.setup(capture)
@@ -311,7 +311,7 @@ func testAddDraw(capture: *Capture, points: [..] Math.Vector2, subKind = FormSub
     return form
 }
 
-func testAddImage(capture: *Capture, x: f32, y: f32, width: f32, height: f32)->*FormImage
+func test-addImage(capture: *Capture, x: f32, y: f32, width: f32, height: f32)->*FormImage
 {
     with let form = Memory.new!{FormImage}()
     {
@@ -419,7 +419,7 @@ func testRegisterLocalEditorShortcuts(main: *MainWnd)
 
 func testDate(day: u16)->Time.DateTime => {year: 2026, month: 1, day: day}
 
-func testAddLibraryItem(view: *LibraryView, name: String, size: u64, day: u16, linked: string = "", linkedUpToDate = true, title: string = "")->*LibraryItem
+func test-addLibraryItem(view: *LibraryView, name: String, size: u64, day: u16, linked: string = "", linkedUpToDate = true, title: string = "")->*LibraryItem
 {
     with let it = view.allItems.addNew()
     {

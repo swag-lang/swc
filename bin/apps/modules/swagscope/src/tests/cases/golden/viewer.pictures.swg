@@ -6,13 +6,13 @@ using Core, Pixel, Gui, Viewers
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(picturedFixture("viewer.synthetic-review.webp"), false, "pictured.image")
-    picturedViewer(picturedFixture("viewer.csv"), true, "pictured.table.paper")
-    picturedViewer(picturedFixture("viewer.page.html"), true, "pictured.html.paper")
-    picturedViewer(picturedFixture("viewer.arabic.ttf"), true, "pictured.font.paper", 1280, 800)
+    picturedViewer(picturedFixture("webp/synthetic-review.webp"), false, "pictured.image")
+    picturedViewer(picturedFixture("csv/sample.csv"), true, "pictured.table.paper")
+    picturedViewer(picturedFixture("html/page.html"), true, "pictured.html.paper")
+    picturedViewer(picturedFixture("ttf/arabic.ttf"), true, "pictured.font.paper", 1280, 800)
 
     var binaryHost: Testing.HeadlessHost
-    photographViewer(ref binaryHost, picturedWindowAs(ref binaryHost, picturedFixture("viewer.arabic.ttf"), "binary", false), "pictured.binary")
+    photographViewer(ref binaryHost, picturedWindowAs(ref binaryHost, picturedFixture("ttf/arabic.ttf"), "binary", false), "pictured.binary")
 }
 
 // The return action sits after the application glyph and stays centred across viewers.
@@ -23,20 +23,20 @@ using Core, Pixel, Gui, Viewers
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
 
-    let files = [picturedFixture("comprehensive.txt"),
-                 picturedFixture("comprehensive.md"),
-                 picturedFixture("sample.cpp"),
-                 picturedFixture("title.png"),
-                 picturedFixture("viewer.csv"),
-                 picturedFixture("viewer.page.html"),
-                 picturedFixture("viewer.arabic.ttf"),
-                 picturedFixture("viewer.pdf"),
-                 picturedFixture("ffmpeg-h264-two-aac.mkv"),
-                 picturedFixture("pacman_beginning.wav"),
-                 picturedFixture("viewer.srt"),
-                 picturedFixture("viewer.groove.mid"),
-                 picturedFixture("viewer.hex"),
-                 picturedFixture("viewer.console.exe")]
+    let files = [picturedFixture("txt/comprehensive.txt"),
+                 picturedFixture("md/comprehensive.md"),
+                 picturedFixture("cpp/sample.cpp"),
+                 picturedFixture("png/title.png"),
+                 picturedFixture("csv/sample.csv"),
+                 picturedFixture("html/page.html"),
+                 picturedFixture("ttf/arabic.ttf"),
+                 picturedFixture("pdf/sample.pdf"),
+                 picturedFixture("mkv/ffmpeg-h264-two-aac.mkv"),
+                 picturedFixture("wav/pacman-beginning.wav"),
+                 picturedFixture("srt/sample.srt"),
+                 picturedFixture("mid/groove.mid"),
+                 picturedFixture("hex/sample.hex"),
+                 picturedFixture("exe/console.exe")]
 
     for file, index in files
     {

@@ -85,7 +85,7 @@ func threeFrFixture(pixels: [..] const u8, jpeg: bool)->Array!{u8}
     Swag.require(fff.pixelFormat == oriented.pixelFormat and fff.pixels.count == oriented.pixels.count)
     Swag.require(Memory.compare(fff.pixels.storage(), oriented.pixels.storage(), fff.pixels.count) == 0)
 
-    let jpeg    = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    let jpeg    = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
     let fixture = threeFrFixture(jpeg.toSlice(), jpeg: true)
     expect File.writeAllBytes(name, fixture.toSlice())
     let preview   = expect Raw.loadPreview(name)

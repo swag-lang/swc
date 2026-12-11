@@ -30,7 +30,7 @@ var g_Page: s32
 
 func loadFonts() fail
 {
-    g_TypeFace     = try TypeFace.create("segoeui.ttf", #include("../../../assets/segoeui.ttf"))
+    g_TypeFace     = try TypeFace.create("Inter Regular", #include("../../../../std/modules/gui/src/theme/inter-regular.ttf"))
     g_TitleFont    = g_Renderer.fonts.createFont(g_TypeFace, 34)
     g_OutlineFont  = g_Renderer.fonts.createFont(g_TypeFace, 84)
     g_SubTitleFont = g_Renderer.fonts.createFont(g_TypeFace, 18)

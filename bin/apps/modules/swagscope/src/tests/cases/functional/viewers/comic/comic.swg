@@ -7,7 +7,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.comic.cbz"), false)
+    let window  = framedViewerWindow(ref host, scopeTestFixturePath("cbz/comic.cbz"), false)
     let view    = assume cast(*Comic.Panel, window.currentView)
     let session = ref window.instances[window.activeChoiceIndex]
     let read    = unwrap session.readLoadingProgress
@@ -45,7 +45,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(read().phase == .IndexingDocument and overlay())
     Swag.require(window.loadingOverlay.label.text() == appStrings().ui_IndexingDocument)
 
-    window.openFile(scopeTestDataPath("viewer.md"), remember: false)
+    window.openFile(scopeTestFixturePath("md/sample.md"), remember: false)
     host.fireTimer(window.startupTimer)
     window.choiceLoad.task.wait()
     host.pump()
@@ -60,7 +60,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 // Comic pages follow natural filename order and leave non-image archive members out of navigation.
 #test
 {
-    let fileName = scopeTestDataPath("viewer.comic.cbz")
+    let fileName = scopeTestFixturePath("cbz/comic.cbz")
     let book     = expect Comic.Book.load(fileName)
     Swag.require(book.pages.count == 2)
     Swag.require(book.archive.entries[book.pages[0]].path == "2.png")
@@ -74,7 +74,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.comic.cbz"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/comic.cbz"), false)
     let view   = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.book.pages.count == 2 and view.activePage == 0)
     Swag.require(not view.status.isVisible())
@@ -95,7 +95,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.comic.cbz"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/comic.cbz"), false)
     let view   = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.goToTypedPage("0") == false)
     Swag.require(view.goToTypedPage("3") == false)
@@ -111,7 +111,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.comic.cbz"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/comic.cbz"), false)
     let view   = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
 
     view.rightToLeft = true
@@ -130,12 +130,12 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 // Nested image paths and mixed PNG/JPEG pages still follow natural archive order.
 #test
 {
-    let book = expect Comic.Book.load(scopeTestDataPath("viewer.nested.cbz"))
+    let book = expect Comic.Book.load(scopeTestFixturePath("cbz/nested.cbz"))
     Swag.require(book.pages.count == 2)
     Swag.require(book.archive.entries[book.pages[0]].path == "chapter/2.png")
     Swag.require(book.archive.entries[book.pages[1]].path == "chapter/10.jpg")
-    let pngBytes = expect Archive.Zip.loadEntry(scopeTestDataPath("viewer.nested.cbz"), ref book.archive.entries[book.pages[0]])
-    let jpgBytes = expect Archive.Zip.loadEntry(scopeTestDataPath("viewer.nested.cbz"), ref book.archive.entries[book.pages[1]])
+    let pngBytes = expect Archive.Zip.loadEntry(scopeTestFixturePath("cbz/nested.cbz"), ref book.archive.entries[book.pages[0]])
+    let jpgBytes = expect Archive.Zip.loadEntry(scopeTestFixturePath("cbz/nested.cbz"), ref book.archive.entries[book.pages[1]])
     let pngPage  = expect Image.decode("chapter/2.png", pngBytes.toSlice())
     let jpgPage  = expect Image.decode("chapter/10.jpg", jpgBytes.toSlice())
     Swag.require(pngPage.width == 96 and pngPage.height == 128)
@@ -145,7 +145,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 // A licensed short comic keeps all three real pages readable in archive order.
 #test
 {
-    let fileName = scopeTestDataPath("viewer.peppercarrot.ep01.cbz")
+    let fileName = scopeTestFixturePath("cbz/peppercarrot-ep01.cbz")
     let book     = expect Comic.Book.load(fileName)
     Swag.require(book.pages.count == 3)
     Swag.require(book.archive.entries[book.pages[0]].path == "01.jpg")
@@ -161,7 +161,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let fileName = scopeTestDataPath("viewer.peppercarrot.ep36.cbz")
+    let fileName = scopeTestFixturePath("cbz/peppercarrot-ep36.cbz")
     let window   = framedViewerWindow(ref host, fileName, false)
     let view     = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.book.pages.count == 15 and view.activePage == 0)
@@ -178,7 +178,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.comic.cbz"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/comic.cbz"), false)
     let view   = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
     window.lens.open(":2")
     host.finishAnimations()
@@ -201,7 +201,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.comic.cbz"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/comic.cbz"), false)
     let view   = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.activePage == 0)
 
@@ -252,7 +252,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.peppercarrot.ep01.cbz"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/peppercarrot-ep01.cbz"), false)
     let view   = assume cast(*Comic.Panel, window.currentView)
 
     func checkBoundary(window: *ViewerWindow, host: *HeadlessHost, name: string, key: Input.Key, disabled: bool)
@@ -295,7 +295,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 // says it reads from right to left turns its pages that way from the start.
 #test
 {
-    let page = expect File.readAllBytes(scopeTestDataPath("viewer.png"))
+    let page = expect File.readAllBytes(scopeTestFixturePath("png/sample.png"))
     const Info = """<?xml version="1.0"?>
 <ComicInfo xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <Title>The Potion of Flight</Title>

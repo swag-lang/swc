@@ -154,12 +154,12 @@ func charterArchive(light: bool, name: string)
 #[Swag.TestTag("golden")]
 #test
 {
-    let picture = isolatedScopeFixture("viewer.png")
+    let picture = isolatedScopeFixture("png/sample.png")
     defer discardIsolatedScopeFixture(picture)
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, light: false, width: 1280, height: 800)
     defer host.shutdown()
-    workspace.openScene([scopeTestDataPath("sample.cpp"), picture, scopeTestDataPath("viewer.srt")], .Grid2)
+    workspace.openScene([scopeTestFixturePath("cpp/sample.cpp"), picture, scopeTestFixturePath("srt/sample.srt")], .Grid2)
     openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     var point = workspace.localToSurface(workspace.gridCellRect(scene, 3).center())

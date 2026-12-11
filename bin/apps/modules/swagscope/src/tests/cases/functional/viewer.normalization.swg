@@ -55,7 +55,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("comprehensive.txt"), true, width: ViewerWindow.MinWidth)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/comprehensive.txt"), true, width: ViewerWindow.MinWidth)
 
     window.toggleInformation()
     window.showSearch()
@@ -77,7 +77,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("imageset-pages-raw.tiff"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("tiff/imageset-pages-raw.tiff"), false)
     let image  = assume cast(*Picture.Panel, window.currentView)
     image.imageView.setFocus()
     let count = cast(u64, image.imageView.movie.frameCount)
@@ -97,10 +97,10 @@ using Core, Gui, Viewers
 // Packaged reading surfaces share one footer and the same page controls as PDF and images.
 #test
 {
-    for fileName in ["viewer.comic.cbz", "viewer.epub"]
+    for fileName in ["cbz/comic.cbz", "epub/sample.epub"]
     {
         var host: Testing.HeadlessHost
-        let window = framedViewerWindow(ref host, scopeTestDataPath(fileName), true)
+        let window = framedViewerWindow(ref host, scopeTestFixturePath(fileName), true)
         let view   = window.currentView
         if view is Comic.Panel as comic
         {
@@ -137,10 +137,10 @@ using Core, Gui, Viewers
 // A sheet number counts only the sheets the reader can currently visit.
 #test
 {
-    for file in ["viewer.geometry.pptx", "viewer.odp", "viewer.navigation.xlsx", "viewer.ods", "viewer.epub", "viewer.comic.cbz", "imageset-pages-raw.tiff"]
+    for file in ["pptx/geometry.pptx", "odp/sample.odp", "xlsx/navigation.xlsx", "ods/sample.ods", "epub/sample.epub", "cbz/comic.cbz", "tiff/imageset-pages-raw.tiff"]
     {
         var host:  Testing.HeadlessHost
-        let window = framedViewerWindow(ref host, scopeTestDataPath(file), false)
+        let window = framedViewerWindow(ref host, scopeTestFixturePath(file), false)
         var steps: maybe *Viewer.PageSteps
         switch window.currentView
         {

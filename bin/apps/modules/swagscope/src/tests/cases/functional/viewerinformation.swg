@@ -45,7 +45,7 @@ func assertInformationParity(name: string)
 {
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
-    let file = scopeTestDataPath(name)
+    let file = scopeTestFixturePath(name)
     var explored: Array!{String}
     scope
     {
@@ -69,7 +69,7 @@ func assertInformationParity(name: string)
         window.refreshInformation()
         window.information.describe(window.infoSheet, includeAction: false)
         explored = informationPages(window)
-        if name == "glint-aac-mjpeg.mp4"
+        if name == "mp4/glint-aac-mjpeg.mp4"
         {
             Swag.require(explored.count == 2 and Utf8.contains(explored[1], "Frame rate"))
             Swag.require(Utf8.contains(explored[1], "Audio"))
@@ -101,12 +101,12 @@ func assertInformationParity(name: string)
     }
 }
 
-#test { assertInformationParity("comprehensive.txt") }
-#test { assertInformationParity("title.png") }
-#test { assertInformationParity("pacman_beginning.wav") }
-#test { assertInformationParity("viewer.mp3") }
-#test { assertInformationParity("viewer.flac") }
-#test { assertInformationParity("glint-aac-mjpeg.mp4") }
+#test { assertInformationParity("txt/comprehensive.txt") }
+#test { assertInformationParity("png/title.png") }
+#test { assertInformationParity("wav/pacman-beginning.wav") }
+#test { assertInformationParity("mp3/sample.mp3") }
+#test { assertInformationParity("flac/sample.flac") }
+#test { assertInformationParity("mp4/glint-aac-mjpeg.mp4") }
 
 // A direct open uses cached online media without any Explorer, and exposes the online options.
 #test
@@ -118,7 +118,7 @@ func assertInformationParity(name: string)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = true
     window.onlineMusic  = true
-    let file     = Path.combine(testSourceRoot(#curlocation), "datas", "glint-aac-mjpeg.mp4")
+    let file     = Path.combine(testSourceRoot(#curlocation), "fixtures", "mp4/glint-aac-mjpeg.mp4")
     let key      = expect ThumbnailCache.key(file, settings: ThumbnailSettings.capture(window))
     let previous = ThumbnailCache.read(key)
     defer
@@ -167,7 +167,7 @@ func assertInformationParity(name: string)
         defer discard catch host.app.setLanguage(ReferenceLanguage)
         let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         window.onlineMovies = false
-        window.openFile(Path.combine(testSourceRoot(#curlocation), "datas", "glint-aac-mjpeg.mp4"), remember: false)
+        window.openFile(Path.combine(testSourceRoot(#curlocation), "fixtures", "mp4/glint-aac-mjpeg.mp4"), remember: false)
         completeQueuedViewerFile(ref host, window)
         window.concealViewerBar()
         window.toggleInformation()
@@ -217,7 +217,7 @@ func assertInformationParity(name: string)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = false
     window.onlineMusic  = false
-    window.openExplorer(Path.combine(testSourceRoot(#curlocation), "datas", "viewer.archive.zip"))
+    window.openExplorer(Path.combine(testSourceRoot(#curlocation), "fixtures", "zip/archive.zip"))
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
     explorer.navigate(explorer.listing.path, "docs/")
@@ -272,7 +272,7 @@ func assertInformationParity(name: string)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = false
     window.onlineMusic  = true
-    let file     = scopeTestDataPath("viewer.mp3")
+    let file     = scopeTestFixturePath("mp3/sample.mp3")
     let key      = expect ThumbnailCache.key(file, settings: ThumbnailSettings.capture(window))
     let previous = ThumbnailCache.read(key)
     defer

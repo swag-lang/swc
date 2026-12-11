@@ -20,8 +20,8 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup(registerHeadlessCommands: true)
     defer f.shutdown()
-    discard testAddShape(f.capture, 10, 10, 20, 20)
-    discard testAddText(f.capture, 50, 10, 20, 20)
+    discard test-addShape(f.capture, 10, 10, 20, 20)
+    discard test-addText(f.capture, 50, 10, 20, 20)
 
     f.main.sendCommandEvent(ActionSelection.SelectAll)
     Swag.require(f.capture.selection.count == 2)
@@ -299,9 +299,9 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup(registerHeadlessCommands: true)
     defer f.shutdown()
-    let text   = testAddText(f.capture, 0, 0, 40, 20)
-    let image  = testAddImage(f.capture, 50, 0, 20, 20)
-    let pixSel = testAddShape(f.capture, 80, 0, 20, 20, .PixSel)
+    let text   = test-addText(f.capture, 0, 0, 40, 20)
+    let image  = test-addImage(f.capture, 50, 0, 20, 20)
+    let pixSel = test-addShape(f.capture, 80, 0, 20, 20, .PixSel)
     pixSel.kind = .Rectangle
 
     var undoEvt = Gui.Testing.commandState(ActionUndo.DoUndo)
@@ -391,8 +391,8 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup(registerHeadlessCommands: true)
     defer f.shutdown()
-    let a = testAddShape(f.capture, 10, 10, 10, 10)
-    let b = testAddShape(f.capture, 50, 40, 20, 20)
+    let a = test-addShape(f.capture, 10, 10, 10, 10)
+    let b = test-addShape(f.capture, 50, 40, 20, 20)
 
     var evt = Gui.Testing.commandState(ActionMoveSel.Right1)
     Swag.require(Gui.Testing.actionUpdate!{ActionMoveSel}(f.main, ActionMoveSel.Right1, ref evt))
@@ -512,9 +512,9 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup(registerHeadlessCommands: true)
     defer f.shutdown()
-    let a = testAddShape(f.capture, 0, 0, 10, 10)
-    let b = testAddShape(f.capture, 20, 0, 10, 10)
-    let c = testAddText(f.capture, 40, 0, 10, 10)
+    let a = test-addShape(f.capture, 0, 0, 10, 10)
+    let b = test-addShape(f.capture, 20, 0, 10, 10)
+    let c = test-addText(f.capture, 40, 0, 10, 10)
 
     f.capture.selection.add(0)
     f.main.sendCommandEvent(ActionAlign.MoveForward)
@@ -584,7 +584,7 @@ using Swag, Core
     Swag.require(Gui.Testing.actionUpdate!{ActionCopyPaste}(f.main, ActionCopyPaste.Copy, ref evt))
     Swag.require(evt.disabled)
 
-    let shape = testAddShape(f.capture, 10, 10, 20, 20)
+    let shape = test-addShape(f.capture, 10, 10, 20, 20)
     shape.kind = .Rectangle
     f.capture.selection.add(0)
     evt = Gui.Testing.commandState(ActionCopyPaste.Copy)
@@ -611,7 +611,7 @@ using Swag, Core
     Swag.require(not evt.disabled)
 
     f.capture.selection.add(0)
-    let image = testAddImage(f.capture, 40, 10, 20, 20)
+    let image = test-addImage(f.capture, 40, 10, 20, 20)
     image.kind = .Image
     f.capture.selection.clear()
     f.capture.selection.add(1)
@@ -620,7 +620,7 @@ using Swag, Core
     Swag.require(not evt.hidden)
 
     f.capture.selection.clear()
-    let pixSel = testAddShape(f.capture, 70, 10, 20, 20, .PixSel)
+    let pixSel = test-addShape(f.capture, 70, 10, 20, 20, .PixSel)
     pixSel.kind = .Rectangle
     f.capture.selection.add(2)
     evt = Gui.Testing.commandState(ActionPixSel.SmartMove)
@@ -647,9 +647,9 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup(registerHeadlessCommands: true)
     defer f.shutdown()
-    let shape = testAddShape(f.capture, 10, 10, 20, 20)
+    let shape = test-addShape(f.capture, 10, 10, 20, 20)
     shape.kind = .Rectangle
-    discard testAddText(f.capture, 40, 10, 20, 20)
+    discard test-addText(f.capture, 40, 10, 20, 20)
 
     f.main.sendCommandEvent(ActionFlatten.FlattenAll)
     Swag.require(f.capture.forms.count == 0)

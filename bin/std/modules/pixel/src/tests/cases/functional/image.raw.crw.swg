@@ -63,8 +63,8 @@ func makeCrwTestFile(jpeg, thumbnail: [..] const u8, rotation: s32, littleEndian
 
 #test
 {
-    let jpeg     = expect File.readAllBytes(getTestDataPath("h2v1.jpg"))
-    let thumb    = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let jpeg     = expect File.readAllBytes(getTestFixturePath("h2v1.jpg"))
+    let thumb    = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let main     = expect Image.decode("main.jpg", jpeg.toSlice())
     let small    = expect Image.decode("small.jpg", thumb.toSlice())
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-crw-%.CrW", Guid128.random()))
@@ -90,8 +90,8 @@ func makeCrwTestFile(jpeg, thumbnail: [..] const u8, rotation: s32, littleEndian
 
 #test
 {
-    let jpeg     = expect File.readAllBytes(getTestDataPath("h2v1.jpg"))
-    let thumb    = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let jpeg     = expect File.readAllBytes(getTestFixturePath("h2v1.jpg"))
+    let thumb    = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     var file     = makeCrwTestFile(jpeg.toSlice()[0 until jpeg.count - 2], thumb.toSlice(), 90, true)
     let fallback = expect Raw.findCrwPreview(file.toSlice(), 0)
     Swag.require(fallback.jpeg.width == 1 and fallback.jpeg.height == 1 and fallback.orientation == 6)

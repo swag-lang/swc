@@ -22,7 +22,7 @@ struct RecordedState
 {
     main:    Prism.ResourceState
     depth:   Prism.ResourceState
-    pending: u32                    // One more than the queue a transfer released the resource to.
+    pending: u32     // One more than the queue a transfer released the resource to.
 }
 
 // One entry of a bindless table of a [[RecordingDevice]]; a zero id is a free entry.
@@ -31,7 +31,7 @@ struct RecordedEntry
     id:     u32
     target: bool
     depth:  bool     // Whether a texture entry names the depth image of a target.
-    level:  u32      // Level of a storage texture entry.
+    level:  u32      // Level of a storage texture entry, or color image of a target entry.
 }
 
 // A device that runs nothing: it hands out handles, checks every handle it is given, and keeps the
@@ -45,23 +45,23 @@ struct RecordedEntry
 // keeps one timeline per queue whose completion the tests control.
 struct RecordingDevice
 {
-    kinds:          Array!{RecordedKind}          // Kind of the resource named by each id, at index id - 1.
-    commands:       Array!{Prism.Command}         // Commands of the last submission, without its barriers.
-    uniforms:       Array!{u8}                    // Uniform data of the last submission.
-    submissions:    Array!{RecordedSubmission}    // Every submitted command list, in order.
-    batches:        Array!{RecordedBatch}         // Every submission of several lists, in order.
-    states:         Array!{RecordedState}         // States of each resource, at index id - 1.
+    kinds:          Array!{RecordedKind}           // Kind of the resource named by each id, at index id - 1.
+    commands:       Array!{Prism.Command}          // Commands of the last submission, without its barriers.
+    uniforms:       Array!{u8}                     // Uniform data of the last submission.
+    submissions:    Array!{RecordedSubmission}     // Every submitted command list, in order.
+    batches:        Array!{RecordedBatch}          // Every submission of several lists, in order.
+    states:         Array!{RecordedState}          // States of each resource, at index id - 1.
     tables:         [Prism.DescriptorTableCount] Array!{RecordedEntry}     // Bindless tables, by descriptor kind; entry zero is null.
-    descriptorUses: Array!{Prism.Descriptor}      // Every entry a draw or dispatch indexed, in order.
-    bufferDescs:    Array!{Prism.BufferDesc}      // Description of each buffer, at index id - 1.
-    flushes:        u32                           // Upload ranges flushed.
-    timestamps:     u32                           // Timestamps written.
-    queueValues:    [3] u64                       // Last value submitted on each queue.
-    queueDone:      [3] u64                       // Last value complete on each queue.
-    holdQueues:     bool                          // Whether submissions stay incomplete until waited for.
-    lenient:        bool                          // Whether a state violation is recorded instead of failing the test.
-    violations:     Array!{string}                // State violations seen while lenient.
-    waited:         u32                           // Waits that had to block.
+    descriptorUses: Array!{Prism.Descriptor}       // Every entry a draw or dispatch indexed, in order.
+    bufferDescs:    Array!{Prism.BufferDesc}       // Description of each buffer, at index id - 1.
+    flushes:        u32                            // Upload ranges flushed.
+    timestamps:     u32                            // Timestamps written.
+    queueValues:    [3] u64                        // Last value submitted on each queue.
+    queueDone:      [3] u64                        // Last value complete on each queue.
+    holdQueues:     bool                           // Whether submissions stay incomplete until waited for.
+    lenient:        bool                           // Whether a state violation is recorded instead of failing the test.
+    violations:     Array!{string}                 // State violations seen while lenient.
+    waited:         u32                            // Waits that had to block.
     featureSet:     Prism.DeviceFeatures = {name: "recording", shaderLanguage: .Spirv, bindless: .Native, compute: true,
                                             storageBuffers: true, indirect: true, timestamps: true, asyncCompute: true,
                                             transferQueue: true, maxPushConstantBytes: 128, maxBindlessTextures: 1024,
@@ -86,60 +86,60 @@ struct RecordingDevice
 // One acceleration structure created by a [[RecordingDevice]].
 struct RecordedStructure
 {
-    id:          u32                                   // Id of its handle.
-    level:       Prism.AccelerationLevel
-    geometries:  Array!{Prism.AccelerationGeometry}    // Copy of the geometries of a bottom level.
-    instances:   Prism.BufferHandle                    // Instance buffer of a top level.
+    id:           u32     // Id of its handle.
+    level:        Prism.AccelerationLevel
+    geometries:   Array!{Prism.AccelerationGeometry}     // Copy of the geometries of a bottom level.
+    instances:    Prism.BufferHandle     // Instance buffer of a top level.
     maxInstances: u32
-    allowUpdate: bool
-    built:       bool                                  // Whether a build ran, which an update needs.
+    allowUpdate:  bool
+    built:        bool     // Whether a build ran, which an update needs.
 }
 
 // One command list submitted to a [[RecordingDevice]].
 struct RecordedSubmission
 {
-    commands: Array!{Prism.Command}     // Recorded commands, without the barriers.
-    uniforms: Array!{u8}                // Uniform data the commands point into.
-    barriers: Array!{RecordedBarrier}   // Recorded barriers, in order.
-    explicit: bool                      // Whether the list stated its own barriers.
-    queue:    Prism.QueueKind           // Queue the list ran on.
+    commands: Array!{Prism.Command}       // Recorded commands, without the barriers.
+    uniforms: Array!{u8}                  // Uniform data the commands point into.
+    barriers: Array!{RecordedBarrier}     // Recorded barriers, in order.
+    explicit: bool                        // Whether the list stated its own barriers.
+    queue:    Prism.QueueKind             // Queue the list ran on.
 }
 
 // One barrier of a [[RecordedSubmission]].
 struct RecordedBarrier
 {
     barrier: Prism.Barrier
-    before:  u32                        // Index in `commands` of the command the barrier precedes.
+    before:  u32     // Index in `commands` of the command the barrier precedes.
 }
 
 // One call of the submission of several lists.
 struct RecordedBatch
 {
-    queue:      Prism.QueueKind
-    first:      u32                     // First list in `submissions`.
-    count:      u32                     // Lists submitted.
-    waits:      Array!{Prism.SubmitTicket}
-    ticket:     Prism.SubmitTicket      // Ticket returned.
+    queue:  Prism.QueueKind
+    first:  u32     // First list in `submissions`.
+    count:  u32     // Lists submitted.
+    waits:  Array!{Prism.SubmitTicket}
+    ticket: Prism.SubmitTicket     // Ticket returned.
 }
 
 // One pipeline created by a [[RecordingDevice]].
 struct RecordedPipeline
 {
-    id:              u32                     // Id of its handle.
-    cullMode:        Prism.CullMode          // Faces it discards.
-    frontFace:       Prism.FrontFace         // Winding of its front faces.
-    depthTest:       bool                    // Whether it tests depth.
-    depthWrite:      bool                    // Whether it writes depth.
-    blend:           Prism.BlendMode         // How it combines colors with the target.
-    depthCompare:    Prism.CompareOp         // Depth test it applies.
-    colorWrite:      bool                    // Whether it writes color.
-    alphaToCoverage: bool                    // Whether alpha selects the covered samples.
-    fragment:        String                  // Source of its fragment stage.
-    vulkanFragment:  String                  // GLSL 4.50 source of its fragment stage.
-    vulkanCompute:   String                  // GLSL 4.50 source of its compute stage.
-    attachments:     Prism.AttachmentLayout  // Formats of the images it draws into.
-    compute:         bool                    // Whether it is a compute pipeline.
-    slots:           Array!{RecordedSlot}    // Where it reads descriptor indices.
+    id:              u32                        // Id of its handle.
+    cullMode:        Prism.CullMode             // Faces it discards.
+    frontFace:       Prism.FrontFace            // Winding of its front faces.
+    depthTest:       bool                       // Whether it tests depth.
+    depthWrite:      bool                       // Whether it writes depth.
+    blend:           Prism.BlendMode            // How it combines colors with the target.
+    depthCompare:    Prism.CompareOp            // Depth test it applies.
+    colorWrite:      bool                       // Whether it writes color.
+    alphaToCoverage: bool                       // Whether alpha selects the covered samples.
+    fragment:        String                     // Source of its fragment stage.
+    vulkanFragment:  String                     // GLSL 4.50 source of its fragment stage.
+    vulkanCompute:   String                     // GLSL 4.50 source of its compute stage.
+    attachments:     Prism.AttachmentLayout     // Formats of the images it draws into.
+    compute:         bool                       // Whether it is a compute pipeline.
+    slots:           Array!{RecordedSlot}       // Where it reads descriptor indices.
 }
 
 // Where a pipeline of a [[RecordingDevice]] reads one descriptor index.
@@ -250,7 +250,7 @@ impl RecordingDevice
     // a tracked list moves it.
     mtd use(explicit: bool, id: u32, aspect: Prism.TargetAspect, state: Prism.ResourceState, message: string)
     {
-        let held = ref .states[id - 1]
+        let held  = ref .states[id - 1]
         let place = aspect == .Depth ? ref held.depth : ref held.main
         if not explicit
         {
@@ -270,9 +270,9 @@ impl RecordingDevice
         var kind: RecordedKind
         switch barrier.resource
         {
-        case .Buffer:                kind = .Buffer
-        case .Texture:               kind = .Texture
-        case .Target:                kind = .Target
+        case .Buffer:  kind = .Buffer
+        case .Texture: kind = .Texture
+        case .Target:  kind = .Target
         case .AccelerationStructure: kind = .AccelerationStructure
         }
 
@@ -323,11 +323,18 @@ impl RecordingDevice
                 switch slot.kind
                 {
                 case .Buffer:
-                    .check(not explicit or state == .ShaderRead or state == .ShaderWrite or state == .AnyRead, "a storage buffer is read in another state")
+                    .check(not explicit or
+                           state == .ShaderRead or
+                           state == .ShaderWrite or
+                           state == .AnyRead,
+                           "a storage buffer is read in another state")
+
                 case .StorageTexture:
                     .check(not explicit or state == .ShaderRead or state == .ShaderWrite, "a storage texture is used in another state")
+
                 case .AccelerationStructure:
                     .use(explicit, entry.id, .Color, .AccelerationRead, "an acceleration structure is traced in another state")
+
                 default:
                     if entry.depth
                     {
@@ -349,9 +356,9 @@ impl RecordingDevice
         .uniforms.clear()
         .uniforms.add(list.data.toSlice())
         let explicit = list.isExplicit()
-        var barriers: Array!{RecordedBarrier}
-        var pass:     Prism.TargetHandle
-        var pipeline: Prism.PipelineHandle
+        var barriers:       Array!{RecordedBarrier}
+        var pass:           Prism.TargetHandle
+        var pipeline:       Prism.PipelineHandle
         var push, pushSize: u64
         for command in list.commands
         {
@@ -366,28 +373,35 @@ impl RecordingDevice
                 }
 
                 continue
+
             case .BeginPass:
                 Swag.require(.owns(command.target.id, .Target), "a pass names an unknown target")
                 pass = command.target
                 .use(explicit, pass.id, .Color, .ColorTarget, "a pass draws into a color image in another state")
                 .use(explicit, pass.id, .Depth, .DepthWrite, "a pass draws into a depth image in another state")
+
             case .EndPass:
                 pass = {}
+
             case .SetTargetTexture:
                 Swag.require(.owns(command.target.id, .Target), "an unknown target is sampled")
                 Swag.require(.targetDescs[command.target.id - 1].sampled, "a target that is not sampled is read")
                 Swag.require(command.target.id != pass.id, "a pass reads the target it draws into")
                 .use(explicit, command.target.id, .Color, .ShaderRead, "a target is sampled in another state")
+
             case .SetPipeline:
                 Swag.require(.owns(command.pipeline.id, .Pipeline), "an unknown pipeline is bound")
                 pipeline = command.pipeline
+
             case .SetVertexBuffer, .SetIndexBuffer:
                 Swag.require(.owns(command.buffer.id, .Buffer), "an unknown buffer is bound")
                 .use(explicit, command.buffer.id, .Color, .VertexInput, "a vertex buffer is read in another state")
+
             case .SetTexture:
                 Swag.require(.owns(command.texture.id, .Texture), "an unknown texture is bound")
                 Swag.require(command.sampler.id == 0 or .owns(command.sampler.id, .Sampler), "an unknown sampler is bound")
                 .use(explicit, command.texture.id, .Color, .ShaderRead, "a texture is sampled in another state")
+
             case .BeginTexturePass:
                 let (width, height) = .viewSize({command.texture, command.level, command.face, command.layer})
                 Swag.require(.texture(command.texture.id).renderable, "a pass draws into a texture that is not renderable")
@@ -405,6 +419,7 @@ impl RecordingDevice
                 }
 
                 pass = {Swag.U32.Max}
+
             case .BeginDepthPass:
                 let (width, height) = .viewSize({command.texture, command.level, command.face, command.layer})
                 let region = command.region
@@ -412,14 +427,18 @@ impl RecordingDevice
                 Swag.require(region.x + region.width <= width and region.y + region.height <= height, "a depth pass region passes the edge of its level")
                 .use(explicit, command.texture.id, .Color, .DepthWrite, "a depth pass draws into a texture in another state")
                 pass = {Swag.U32.Max}
+
             case .GenerateMipmaps:
                 Swag.require(.owns(command.texture.id, .Texture), "the mips of an unknown texture are built")
                 .use(explicit, command.texture.id, .Color, .CopyDest, "mips are built into a texture in another state")
+
             case .SetUniforms:
                 break
+
             case .SetPushConstants:
                 push     = command.dataOffset
                 pushSize = command.dataSize
+
             case .Draw, .DrawIndexed, .DrawIndirect, .DrawIndexedIndirect:
                 Swag.require(pass.isValid(), "a draw is recorded outside a pass")
                 Swag.require(not .pipelineCompute(pipeline), "a draw binds a compute pipeline")
@@ -429,6 +448,7 @@ impl RecordingDevice
                     Swag.require(.owns(command.buffer.id, .Buffer), "an indirect draw reads an unknown buffer")
                     .use(explicit, command.buffer.id, .Color, .IndirectArgument, "indirect arguments are read in another state")
                 }
+
             case .Dispatch, .DispatchIndirect:
                 Swag.require(not pass.isValid(), "a dispatch is recorded inside a pass")
                 Swag.require(pipeline.isValid() and .pipelineCompute(pipeline), "a dispatch has no compute pipeline")
@@ -438,12 +458,14 @@ impl RecordingDevice
                     Swag.require(.owns(command.buffer.id, .Buffer), "an indirect dispatch reads an unknown buffer")
                     .use(explicit, command.buffer.id, .Color, .IndirectArgument, "indirect arguments are read in another state")
                 }
+
             case .CopyBuffer:
                 Swag.require(.owns(command.buffer.id, .Buffer) and .owns(command.destination.id, .Buffer), "a copy names an unknown buffer")
                 Swag.require(command.offset + command.size <= .bufferDescs[command.buffer.id - 1].size, "a copy reads past its source")
                 Swag.require(command.dataOffset + command.size <= .bufferDescs[command.destination.id - 1].size, "a copy writes past its destination")
                 .use(explicit, command.buffer.id, .Color, .CopySource, "a copy reads a buffer in another state")
                 .use(explicit, command.destination.id, .Color, .CopyDest, "a copy writes a buffer in another state")
+
             case .CopyBufferToTexture:
                 Swag.require(.owns(command.buffer.id, .Buffer), "a copy names an unknown buffer")
                 let (width, height) = .viewSize({command.texture, command.level, command.face, command.layer})
@@ -451,6 +473,7 @@ impl RecordingDevice
                 Swag.require(command.offset + bytes <= .bufferDescs[command.buffer.id - 1].size, "a copy to a texture reads past its buffer")
                 .use(explicit, command.buffer.id, .Color, .CopySource, "a copy reads a buffer in another state")
                 .use(explicit, command.texture.id, .Color, .CopyDest, "a copy writes a texture in another state")
+
             case .BuildAccelerationStructure:
                 Swag.require(not pass.isValid(), "an acceleration structure is built inside a pass")
                 Swag.require(.owns(command.structure.id, .AccelerationStructure), "an unknown acceleration structure is built")
@@ -467,7 +490,8 @@ impl RecordingDevice
 
                 .useInput(explicit, structure.instances)
                 structure.built = true
-                .builds += 1
+                .builds         += 1
+
             case .WriteTimestamp, .ResetQueries:
                 Swag.require(.owns(command.pool.id, .QueryPool), "an unknown query pool is used")
                 if command.kind == .WriteTimestamp
@@ -538,6 +562,7 @@ impl RecordingDevice
         Swag.require(false, "no pass draws into a target of this format")
         return {}
     }
+
     // Returns the passes of the last frame: every submission from the last pass that clears a
     // 16-bit float target, the depth prepass of the renderer.
     mtd const framePasses()->Array!{RecordedSubmission}
@@ -547,7 +572,9 @@ impl RecordingDevice
         {
             first -= 1
             let begin = .submissions[first].commands[0]
-            if begin.kind == .BeginPass and not begin.keep and .targetDescs[begin.target.id - 1].format == .Rgba16Float
+            if begin.kind == .BeginPass and
+               not begin.keep and
+               .targetDescs[begin.target.id - 1].format == .Rgba16Float
             {
                 break
             }
@@ -709,8 +736,11 @@ impl Prism.IDevice for RecordingDevice
             fail Swag.SystemError{"the recording device has no compute"}
         }
 
-        Swag.require(desc.shaders.glslCompute.count > 0 or desc.shaders.spirvCompute.count > 0 or desc.shaders.glslVulkanCompute.count > 0, "a compute pipeline has no shader")
-        let id = .add(.Pipeline)
+        Swag.require(desc.shaders.glslCompute.count > 0 or
+                     desc.shaders.spirvCompute.count > 0 or
+                     desc.shaders.glslVulkanCompute.count > 0,
+                     "a compute pipeline has no shader")
+        let id       = .add(.Pipeline)
         var recorded = RecordedPipeline{id: id, compute: true, vulkanCompute: String.from(desc.shaders.glslVulkanCompute)}
         for slot in desc.descriptorSlots
         {
@@ -1021,13 +1051,15 @@ impl Prism.IDevice for RecordingDevice
     {
         let glsl   = desc.shaders.glslVertex.count > 0 and desc.shaders.glslFragment.count > 0
         let vulkan = (desc.shaders.glslVulkanVertex.count > 0 or desc.shaders.spirvVertex.count > 0) and
-                     (desc.shaders.glslVulkanFragment.count > 0 or desc.shaders.spirvFragment.count > 0 or desc.attachments.noColor)
+                     (desc.shaders.glslVulkanFragment.count > 0 or
+                      desc.shaders.spirvFragment.count > 0 or
+                      desc.attachments.noColor)
         Swag.require(glsl or vulkan, "a pipeline has no shader")
         Swag.require(desc.attachments.noColor or (desc.attachments.colorCount > 0 and desc.attachments.colorCount <= .featureSet.maxColorImages),
                      "a pipeline draws into more color images than the device has")
         Swag.require(desc.pushConstantBytes <= .featureSet.maxPushConstantBytes, "a pipeline has too many push constants")
         .cullModes.add(desc.cullMode)
-        let id = .add(.Pipeline)
+        let id       = .add(.Pipeline)
         var recorded = RecordedPipeline{id: id, cullMode: desc.cullMode, frontFace: desc.frontFace, depthTest: desc.depthTest,
                                         depthWrite: desc.depthWrite, blend: desc.blend, depthCompare: desc.depthCompare,
                                         colorWrite: desc.colorWrite, alphaToCoverage: desc.alphaToCoverage,

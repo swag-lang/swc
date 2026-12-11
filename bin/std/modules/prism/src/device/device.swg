@@ -44,11 +44,11 @@ struct AccelerationStructureHandle
     id: u32
 }
 
-impl BufferHandle    { mtd const isValid()->bool => .id != 0 }
-impl TextureHandle   { mtd const isValid()->bool => .id != 0 }
-impl TargetHandle    { mtd const isValid()->bool => .id != 0 }
-impl PipelineHandle  { mtd const isValid()->bool => .id != 0 }
-impl SamplerHandle   { mtd const isValid()->bool => .id != 0 }
+impl BufferHandle { mtd const isValid()->bool => .id != 0 }
+impl TextureHandle { mtd const isValid()->bool => .id != 0 }
+impl TargetHandle { mtd const isValid()->bool => .id != 0 }
+impl PipelineHandle { mtd const isValid()->bool => .id != 0 }
+impl SamplerHandle { mtd const isValid()->bool => .id != 0 }
 impl QueryPoolHandle { mtd const isValid()->bool => .id != 0 }
 impl AccelerationStructureHandle { mtd const isValid()->bool => .id != 0 }
 
@@ -78,9 +78,9 @@ enum BufferUsage
 // frame. Readback memory is written by GPU copies and read by the CPU once the work is complete.
 enum MemoryKind
 {
-    Device      // GPU memory, filled at creation, by copies or by shaders.
-    Upload      // CPU-written memory the GPU reads; it stays mapped while it lives.
-    Readback    // GPU-written memory the CPU reads; it stays mapped while it lives.
+    Device       // GPU memory, filled at creation, by copies or by shaders.
+    Upload       // CPU-written memory the GPU reads; it stays mapped while it lives.
+    Readback     // GPU-written memory the CPU reads; it stays mapped while it lives.
 }
 
 // Describes a buffer created by [[Prism.IDevice.createBuffer]].
@@ -88,10 +88,10 @@ struct BufferDesc
 {
     public
     {
-        size:          u64                    // Size in bytes, at least one.
-        usage:         BufferUsage            // Every use the buffer serves.
-        memory:        MemoryKind = .Device   // Memory it lives in.
-        deviceAddress: bool                   // Whether shaders reach it by address, through [[Prism.IDevice.bufferAddress]].
+        size:          u64             // Size in bytes, at least one.
+        usage:         BufferUsage     // Every use the buffer serves.
+        memory:        MemoryKind = .Device     // Memory it lives in.
+        deviceAddress: bool            // Whether shaders reach it by address, through [[Prism.IDevice.bufferAddress]].
     }
 }
 
@@ -113,19 +113,19 @@ enum IndexFormat
 // `Depth32Float` cannot be storage images ([[Prism.TextureFormat.supportsStorage]]).
 enum TextureFormat
 {
-    Rgba8           // Linear 8-bit red, green, blue and alpha; storage `rgba8`.
-    Rgba8Srgb       // sRGB-encoded 8-bit color with linear alpha, decoded when sampled.
-    Rgba16Float     // Red, green, blue and alpha as 16-bit floats; storage `rgba16f`.
-    Rgba32Float     // Red, green, blue and alpha as 32-bit floats; storage `rgba32f`.
-    Rg16Float       // Red and green as 16-bit floats; storage `rg16f`.
-    Depth32Float    // Depth as a 32-bit float, drawn by depth passes and read through comparison samplers.
-    R8              // Linear 8-bit red, such as ambient occlusion; storage `r8`.
-    R16Float        // Red as a 16-bit float; storage `r16f`.
-    R32Float        // Red as a 32-bit float, such as linear depth; storage `r32f`.
-    Rg32Float       // Red and green as 32-bit floats, such as depth moments; storage `rg32f`.
-    R32Uint         // Red as a 32-bit unsigned integer, read without filtering; storage `r32ui`.
-    Rg11B10Float    // Packed HDR color: 11-bit red and green, 10-bit blue floats, no sign; storage `r11f_g11f_b10f`.
-    Rgb10A2         // Packed 10-bit red, green, blue and 2-bit alpha, such as encoded normals; storage `rgb10_a2`.
+    Rgba8            // Linear 8-bit red, green, blue and alpha; storage `rgba8`.
+    Rgba8Srgb        // sRGB-encoded 8-bit color with linear alpha, decoded when sampled.
+    Rgba16Float      // Red, green, blue and alpha as 16-bit floats; storage `rgba16f`.
+    Rgba32Float      // Red, green, blue and alpha as 32-bit floats; storage `rgba32f`.
+    Rg16Float        // Red and green as 16-bit floats; storage `rg16f`.
+    Depth32Float     // Depth as a 32-bit float, drawn by depth passes and read through comparison samplers.
+    R8               // Linear 8-bit red, such as ambient occlusion; storage `r8`.
+    R16Float         // Red as a 16-bit float; storage `r16f`.
+    R32Float         // Red as a 32-bit float, such as linear depth; storage `r32f`.
+    Rg32Float        // Red and green as 32-bit floats, such as depth moments; storage `rg32f`.
+    R32Uint          // Red as a 32-bit unsigned integer, read without filtering; storage `r32ui`.
+    Rg11B10Float     // Packed HDR color: 11-bit red and green, 10-bit blue floats, no sign; storage `r11f_g11f_b10f`.
+    Rgb10A2          // Packed 10-bit red, green, blue and 2-bit alpha, such as encoded normals; storage `rgb10_a2`.
 }
 
 impl TextureFormat
@@ -135,9 +135,13 @@ impl TextureFormat
     {
         switch me
         {
-        case .R8: return 1
+        case .R8:       return 1
         case .R16Float: return 2
-        case .Rgba8, .Rgba8Srgb, .Rg16Float, .Depth32Float, .R32Float, .R32Uint, .Rg11B10Float, .Rgb10A2: return 4
+
+        case .Rgba8, .Rgba8Srgb, .Rg16Float, .Depth32Float,
+             .R32Float, .R32Uint, .Rg11B10Float, .Rgb10A2:
+            return 4
+
         case .Rgba16Float, .Rg32Float: return 8
         case .Rgba32Float: return 16
         }
@@ -246,12 +250,12 @@ struct TextureDesc
         width:      u32                               // Width in texels, at least one.
         height:     u32                               // Height in texels, at least one.
         format:     TextureFormat    = .Rgba8Srgb     // Storage of each texel.
-        mipmaps:    bool = true                       // Whether the device builds and samples a mip chain.
+        mipmaps:    bool             = true           // Whether the device builds and samples a mip chain.
         dimension:  TextureDimension = .Texture2D     // Plain image, cube, volume or array.
         levels:     u32                               // Mip levels; zero means the full chain with `mipmaps`, one level without.
         renderable: bool                              // Whether passes may draw into it with [[Prism.CommandList.beginTexturePass]] or [[Prism.CommandList.beginDepthPass]].
-        depth:      u32 = 1                           // Slices of a 3D texture; one for any other dimension.
-        layers:     u32 = 1                           // Images of a 2D array; one for any other dimension.
+        depth:      u32              = 1              // Slices of a 3D texture; one for any other dimension.
+        layers:     u32              = 1              // Images of a 2D array; one for any other dimension.
         storage:    bool                              // Whether shaders write it as a storage image.
     }
 }
@@ -304,7 +308,7 @@ struct SamplerDesc
         minFilter:     FilterMode    = .Linear     // Filter when a pixel covers several texels.
         mipFilter:     MipFilterMode = .Linear     // Filter between mip levels.
         maxAnisotropy: f32           = 1           // Largest anisotropy ratio filtered, one or more.
-        compare:       bool                        // Whether it compares a reference with a depth texture, passing with `LessEqual`.
+        compare:       bool     // Whether it compares a reference with a depth texture, passing with `LessEqual`.
     }
 }
 
@@ -329,14 +333,14 @@ struct TargetDesc
 {
     public
     {
-        width:        u32                          // Width in pixels, at least one.
-        height:       u32                          // Height in pixels, at least one.
-        samples:      u32 = 1                      // Samples per pixel; the device may lower an unsupported count.
-        format:       TextureFormat = .Rgba8       // Storage of color image zero; `Rgba16Float` holds linear HDR color.
-        sampled:      bool                         // Whether later passes read the color images as textures.
-        colorCount:   u32 = 1                      // Color images, from one to [[Prism.MaxColorImages]].
-        extraFormats: [3] TextureFormat            // Storage of color images one and above.
-        sampledDepth: bool                         // Whether shaders read the depth image, a single-sample target's only.
+        width:        u32                        // Width in pixels, at least one.
+        height:       u32                        // Height in pixels, at least one.
+        samples:      u32 = 1                    // Samples per pixel; the device may lower an unsupported count.
+        format:       TextureFormat = .Rgba8     // Storage of color image zero; `Rgba16Float` holds linear HDR color.
+        sampled:      bool                       // Whether later passes read the color images as textures.
+        colorCount:   u32 = 1                    // Color images, from one to [[Prism.MaxColorImages]].
+        extraFormats: [3] TextureFormat          // Storage of color images one and above.
+        sampledDepth: bool                       // Whether shaders read the depth image, a single-sample target's only.
     }
 }
 
@@ -374,15 +378,15 @@ struct ShaderSources
 {
     public
     {
-        glslVertex:      string = ""           // GLSL vertex stage.
-        glslFragment:    string = ""           // GLSL fragment stage.
-        glslCompute:     string = ""           // GLSL compute stage of a compute pipeline.
-        spirvVertex:     [..] const u8 = []    // SPIR-V vertex stage.
-        spirvFragment:   [..] const u8 = []    // SPIR-V fragment stage.
-        spirvCompute:    [..] const u8 = []    // SPIR-V compute stage of a compute pipeline.
-        glslVulkanVertex:   string = ""         // GLSL vertex stage for Vulkan, compiled to SPIR-V when `spirvVertex` is empty.
-        glslVulkanFragment: string = ""         // GLSL fragment stage for Vulkan, compiled to SPIR-V when `spirvFragment` is empty.
-        glslVulkanCompute:  string = ""         // GLSL compute stage for Vulkan, compiled to SPIR-V when `spirvCompute` is empty.
+        glslVertex:         string        = ""     // GLSL vertex stage.
+        glslFragment:       string        = ""     // GLSL fragment stage.
+        glslCompute:        string        = ""     // GLSL compute stage of a compute pipeline.
+        spirvVertex:        [..] const u8 = []     // SPIR-V vertex stage.
+        spirvFragment:      [..] const u8 = []     // SPIR-V fragment stage.
+        spirvCompute:       [..] const u8 = []     // SPIR-V compute stage of a compute pipeline.
+        glslVulkanVertex:   string        = ""     // GLSL vertex stage for Vulkan, compiled to SPIR-V when `spirvVertex` is empty.
+        glslVulkanFragment: string        = ""     // GLSL fragment stage for Vulkan, compiled to SPIR-V when `spirvFragment` is empty.
+        glslVulkanCompute:  string        = ""     // GLSL compute stage for Vulkan, compiled to SPIR-V when `spirvCompute` is empty.
     }
 }
 
@@ -402,7 +406,7 @@ struct AttachmentLayout
         samples:     u32                        // Samples per pixel; zero when unknown.
         depth:       bool = true                // Whether the pass has a depth image, as a target has and a texture pass has not.
         noColor:     bool                       // Whether the pass has no color image, as a depth pass.
-        colorCount:  u32 = 1                    // Color images, from one to [[Prism.MaxColorImages]], unless `noColor`.
+        colorCount:  u32  = 1                   // Color images, from one to [[Prism.MaxColorImages]], unless `noColor`.
         extraColors: [3] TextureFormat          // Formats of color images one and above.
     }
 }
@@ -433,23 +437,23 @@ struct PipelineDesc
 {
     public
     {
-        shaders:           ShaderSources                     // Shader stages.
-        attributes:        [..] const VertexAttribute = []   // Vertex inputs.
-        uniformBlocks:     [..] const string = []            // Uniform block names, by binding.
-        samplers:          [..] const string = []            // Sampler names, by texture unit.
-        cullMode:          CullMode = .Back                  // Faces discarded by the rasterizer.
-        frontFace:         FrontFace = .CounterClockwise     // Winding of front faces on screen.
-        depthTest:         bool = true                       // Whether fragments are tested against the depth image.
-        depthWrite:        bool = true                       // Whether drawn fragments store their depth, when `depthTest` is set.
-        depthCompare:      CompareOp = .Less                 // Test that keeps a fragment, when `depthTest` is set.
-        colorWrite:        bool = true                       // Whether drawn fragments store their color; off for a depth-only pass.
-        alphaToCoverage:   bool                              // Whether fragment alpha selects the samples covered in a multisampled target.
-        blend:             BlendMode = .Opaque               // How drawn colors combine with the target.
-        depthBias:         f32                               // Constant added to drawn depths, in units of the smallest depth step.
-        slopeBias:         f32                               // Factor of the depth slope of a triangle added to its depths.
-        attachments:       AttachmentLayout                  // Formats of the images drawn into.
-        pushConstantBytes: u32                               // Size of the push constants, at most [[Prism.DeviceFeatures.maxPushConstantBytes]].
-        descriptorSlots:   [..] const DescriptorSlot = []    // Descriptor indices among the push constants.
+        shaders:           ShaderSources                            // Shader stages.
+        attributes:        [..] const VertexAttribute = []          // Vertex inputs.
+        uniformBlocks:     [..] const string          = []          // Uniform block names, by binding.
+        samplers:          [..] const string          = []          // Sampler names, by texture unit.
+        cullMode:          CullMode                   = .Back       // Faces discarded by the rasterizer.
+        frontFace:         FrontFace                  = .CounterClockwise     // Winding of front faces on screen.
+        depthTest:         bool                       = true        // Whether fragments are tested against the depth image.
+        depthWrite:        bool                       = true        // Whether drawn fragments store their depth, when `depthTest` is set.
+        depthCompare:      CompareOp                  = .Less       // Test that keeps a fragment, when `depthTest` is set.
+        colorWrite:        bool                       = true        // Whether drawn fragments store their color; off for a depth-only pass.
+        alphaToCoverage:   bool                                     // Whether fragment alpha selects the samples covered in a multisampled target.
+        blend:             BlendMode                  = .Opaque     // How drawn colors combine with the target.
+        depthBias:         f32                                      // Constant added to drawn depths, in units of the smallest depth step.
+        slopeBias:         f32                                      // Factor of the depth slope of a triangle added to its depths.
+        attachments:       AttachmentLayout                         // Formats of the images drawn into.
+        pushConstantBytes: u32                                      // Size of the push constants, at most [[Prism.DeviceFeatures.maxPushConstantBytes]].
+        descriptorSlots:   [..] const DescriptorSlot  = []          // Descriptor indices among the push constants.
     }
 }
 
@@ -462,9 +466,9 @@ struct ComputePipelineDesc
 {
     public
     {
-        shaders:           ShaderSources                     // Only the compute stages are read.
-        pushConstantBytes: u32                               // Size of the push constants.
-        descriptorSlots:   [..] const DescriptorSlot = []    // Descriptor indices among the push constants.
+        shaders:           ShaderSources     // Only the compute stages are read.
+        pushConstantBytes: u32     // Size of the push constants.
+        descriptorSlots:   [..] const DescriptorSlot = []     // Descriptor indices among the push constants.
     }
 }
 

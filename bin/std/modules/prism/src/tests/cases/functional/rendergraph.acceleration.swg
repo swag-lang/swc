@@ -48,15 +48,15 @@ func structureBarrier(barriers: [..] const Barrier, structure: AccelerationStruc
 // every state the builds find.
 #test
 {
-    var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let display   = expect gpu.createTarget({width: 4, height: 4})
-    let positions = expect gpu.createBuffer(BufferDesc{size: 36, usage: .Vertex | .Storage | .AccelerationInput}, [])
+    var device:   RecordingDevice
+    let gpu:      IDevice = ref device
+    let display           = expect gpu.createTarget({width: 4, height: 4})
+    let positions         = expect gpu.createBuffer(BufferDesc{size: 36, usage: .Vertex | .Storage | .AccelerationInput}, [])
     let geometry: [1] AccelerationGeometry = [{vertexBuffer: positions, vertexCount: 3}]
-    let mesh = expect gpu.createAccelerationStructure({geometries: geometry})
-    let instanceBuffer = expect gpu.createBuffer(BufferDesc{size: 64, usage: .AccelerationInput, memory: .Upload}, [])
-    let scene = expect gpu.createAccelerationStructure({level: .Top, instanceBuffer: instanceBuffer, maxInstances: 1})
-    var graph: RenderGraph
+    let mesh              = expect gpu.createAccelerationStructure({geometries: geometry})
+    let instanceBuffer    = expect gpu.createBuffer(BufferDesc{size: 64, usage: .AccelerationInput, memory: .Upload}, [])
+    let scene             = expect gpu.createAccelerationStructure({level: .Top, instanceBuffer: instanceBuffer, maxInstances: 1})
+    var graph:    RenderGraph
     defer graph.release(gpu)
 
     graph.begin()
@@ -91,9 +91,13 @@ func structureBarrier(barriers: [..] const Barrier, structure: AccelerationStruc
 
     let first = graph.barriersBefore(refit)
     Swag.require(first.count == 2)
-    Swag.require(first[0].resource == .Buffer and first[0].before == .AnyRead and first[0].after == .AccelerationInput)
+    Swag.require(first[0].resource == .Buffer and
+                 first[0].before == .AnyRead and
+                 first[0].after == .AccelerationInput)
     let writeMesh = structureBarrier(first, mesh)
-    Swag.require(writeMesh.before == .AccelerationRead and writeMesh.after == .AccelerationWrite and not writeMesh.discardContent)
+    Swag.require(writeMesh.before == .AccelerationRead and
+                 writeMesh.after == .AccelerationWrite and
+                 not writeMesh.discardContent)
 
     let second   = graph.barriersBefore(build)
     let readMesh = structureBarrier(second, mesh)
@@ -102,7 +106,9 @@ func structureBarrier(barriers: [..] const Barrier, structure: AccelerationStruc
     Swag.require(writeScene.before == .AccelerationRead and writeScene.after == .AccelerationWrite)
 
     let traced = structureBarrier(graph.barriersBefore(trace), scene)
-    Swag.require(traced.before == .AccelerationWrite and traced.after == .AccelerationRead and traced.afterStages == .Compute)
+    Swag.require(traced.before == .AccelerationWrite and
+                 traced.after == .AccelerationRead and
+                 traced.afterStages == .Compute)
 
     // Every resource of the caller leaves the frame in the state it entered it in.
     Swag.require(device.stateOf(positions.id) == .AnyRead and device.stateOf(instanceBuffer.id) == .AnyRead)
@@ -113,7 +119,7 @@ func structureBarrier(barriers: [..] const Barrier, structure: AccelerationStruc
     graph.begin()
     let unusedTop  = graph.importAccelerationStructure("scene", scene)
     let unusedMask = graph.createTexture("ray traced shadows", {width: 4, height: 4, format: .R8, mipmaps: false, storage: true})
-    let lonely = graph.addPass("trace", .Compute)
+    let lonely     = graph.addPass("trace", .Compute)
     graph.read(lonely, unusedTop)
     graph.write(lonely, unusedMask)
     var nothing = TracingPass{}

@@ -38,10 +38,10 @@ private struct OglBuffer
 // One entry of an emulated bindless table; a zero id is a free entry.
 private struct OglTableEntry
 {
-    id:     u32            // Texture, target, sampler or buffer named.
-    target: bool           // Whether a texture entry names the color image of a target.
-    offset: u64            // Start of a buffer range.
-    size:   u64            // Bytes of a buffer range.
+    id:     u32      // Texture, target, sampler or buffer named.
+    target: bool     // Whether a texture entry names the color image of a target.
+    offset: u64      // Start of a buffer range.
+    size:   u64      // Bytes of a buffer range.
 }
 
 // Where a pipeline reads one descriptor index, and the binding it gets.
@@ -148,13 +148,13 @@ struct OglDevice
     depthPass:     GLuint     // Framebuffer of depth passes, attached to one depth view per pass.
     maxAnisotropy: f32        // Largest anisotropy the driver filters, one without the extension.
     caps:          DeviceFeatures
-    version:       s32        // OpenGL version as major * 10 + minor.
-    name:          String     // Name reported in the features.
+    version:       s32                        // OpenGL version as major * 10 + minor.
+    name:          String                     // Name reported in the features.
     tables:        [DescriptorTableCount] Array!{OglTableEntry}     // Emulated bindless tables, by descriptor kind; storage textures and acceleration structures stay empty.
-    queryPools:    Array!{Array!{GLuint}}        // Query objects of each pool; an empty pool is free.
-    fences:        Array!{OglFence}              // Submissions not known to be complete, oldest first.
-    submitted:     u64        // Value of the last submission.
-    completed:     u64        // Value of the last submission known to be complete.
+    queryPools:    Array!{Array!{GLuint}}     // Query objects of each pool; an empty pool is free.
+    fences:        Array!{OglFence}           // Submissions not known to be complete, oldest first.
+    submitted:     u64                        // Value of the last submission.
+    completed:     u64                        // Value of the last submission known to be complete.
 }
 
 impl OglDevice
@@ -393,11 +393,11 @@ private impl OglDevice
     {
         switch format
         {
-        case .Rgba8:       return (GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE)
-        case .Rgba8Srgb:   return (GL_SRGB8_ALPHA8, GL_RGBA, GL_UNSIGNED_BYTE)
-        case .Rgba16Float: return (GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT)
-        case .Rgba32Float: return (GL_RGBA32F, GL_RGBA, GL_FLOAT)
-        case .Rg16Float:   return (GL_RG16F, GL_RG, GL_HALF_FLOAT)
+        case .Rgba8:        return (GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE)
+        case .Rgba8Srgb:    return (GL_SRGB8_ALPHA8, GL_RGBA, GL_UNSIGNED_BYTE)
+        case .Rgba16Float:  return (GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT)
+        case .Rgba32Float:  return (GL_RGBA32F, GL_RGBA, GL_FLOAT)
+        case .Rg16Float:    return (GL_RG16F, GL_RG, GL_HALF_FLOAT)
         case .Depth32Float: return (GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT)
         case .R8:           return (GL_R8, GL_RED, GL_UNSIGNED_BYTE)
         case .R16Float:     return (GL_R16F, GL_RED, GL_HALF_FLOAT)
@@ -606,8 +606,10 @@ private impl OglDevice
 
             case .Sampler:
                 fail Errors.BadParameterError{"a descriptor slot indexes the sampler table; samplers go with a texture slot"}
+
             case .StorageTexture:
                 fail Swag.SystemError{"the OpenGL device has no storage textures"}
+
             case .AccelerationStructure:
                 fail Swag.SystemError{"the OpenGL device has no ray queries"}
             }
@@ -691,15 +693,29 @@ private impl OglDevice
     {
         switch state
         {
-        case .VertexInput:      return GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT | GL_ELEMENT_ARRAY_BARRIER_BIT
-        case .UniformRead:      return GL_UNIFORM_BARRIER_BIT
-        case .IndirectArgument: return GL_COMMAND_BARRIER_BIT
-        case .ShaderRead:       return GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT
-        case .ShaderWrite:      return GL_SHADER_STORAGE_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT
+        case .VertexInput:
+            return GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT | GL_ELEMENT_ARRAY_BARRIER_BIT
+
+        case .UniformRead:
+            return GL_UNIFORM_BARRIER_BIT
+
+        case .IndirectArgument:
+            return GL_COMMAND_BARRIER_BIT
+
+        case .ShaderRead:
+            return GL_TEXTURE_FETCH_BARRIER_BIT |
+                   GL_SHADER_STORAGE_BARRIER_BIT |
+                   GL_SHADER_IMAGE_ACCESS_BARRIER_BIT
+
+        case .ShaderWrite:
+            return GL_SHADER_STORAGE_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT
+
         case .ColorTarget, .DepthWrite, .DepthRead:
             return GL_FRAMEBUFFER_BARRIER_BIT
+
         case .CopySource, .CopyDest:
             return GL_BUFFER_UPDATE_BARRIER_BIT | GL_PIXEL_BUFFER_BARRIER_BIT | GL_TEXTURE_UPDATE_BARRIER_BIT
+
         case .AnyRead, .Undefined, .AccelerationInput, .AccelerationWrite, .AccelerationRead:
             return GL_ALL_BARRIER_BITS
         }
@@ -719,7 +735,7 @@ private impl OglDevice
 
             glDeleteSync(fence.sync)
             .completed = fence.value
-            done += 1
+            done       += 1
         }
 
         .fences.removeAtOrdered(0, done)
@@ -736,10 +752,10 @@ private impl OglDevice
         var pipeline:   maybe *OglPipeline
         var pass:       maybe *OglTarget
         var enabled:    u32
-        var indexWidth: u64 = 2
+        var indexWidth: u64    = 2
         var indexType:  GLenum = GL_UNSIGNED_SHORT
         var indexBase:  u64
-        var pushOffset: u64           // Push constants of following draws and dispatches in `data`.
+        var pushOffset: u64     // Push constants of following draws and dispatches in `data`.
         var pushSize:   u64
 
         for command in commands.commands
@@ -761,6 +777,7 @@ private impl OglDevice
                 }
 
             case .EndPass:
+
                 // A sampled multisampled image is resolved once, for every pass that reads it.
                 if pass and pass.texture and pass.resolve
                 {
@@ -921,6 +938,7 @@ private impl OglDevice
                 glBindBufferRange(GL_UNIFORM_BUFFER, PushConstantBinding, .uniforms, cast(GLintptr, command.dataOffset), cast(GLsizeiptr, command.dataSize))
 
             case .Barrier:
+
                 // OpenGL orders every access but those of shaders to storage, which only a memory
                 // barrier makes visible; layouts and queues do not exist.
                 var bits: GLbitfield
@@ -952,7 +970,7 @@ private impl OglDevice
             case .CopyBufferToTexture:
                 let source = try .buffer(command.buffer)
                 let (texture, width, height) = try .textureView({command.texture, command.level, command.face, command.layer})
-                let bytes = cast(u64, width) * cast(u64, height) * texture.format.bytesPerTexel()
+                let bytes  = cast(u64, width) * cast(u64, height) * texture.format.bytesPerTexel()
                 if command.offset + bytes > source.size
                 {
                     fail Errors.BadParameterError{"a copy to a texture reads past its buffer"}
@@ -1097,7 +1115,7 @@ impl IDevice for OglDevice
 
     mtd impl createBuffer(usage: BufferUsage, data: [..] const u8)->BufferHandle fail
     {
-        let id = allocate(ref .buffers, func(b: *const OglBuffer)->bool => b.name == 0)
+        let id     = allocate(ref .buffers, func(b: *const OglBuffer)->bool => b.name == 0)
         let buffer = ref .buffers[id - 1]
         buffer.target = usage.has(.Index) ? GL_ELEMENT_ARRAY_BUFFER : GL_ARRAY_BUFFER
         buffer.size   = data.count
@@ -1127,7 +1145,7 @@ impl IDevice for OglDevice
         }
 
         // Every buffer is created through the copy target, which no vertex array state follows.
-        let id = allocate(ref .buffers, func(b: *const OglBuffer)->bool => b.name == 0)
+        let id     = allocate(ref .buffers, func(b: *const OglBuffer)->bool => b.name == 0)
         let buffer = ref .buffers[id - 1]
         buffer.target = desc.usage.has(.Index) ? GL_ELEMENT_ARRAY_BUFFER : GL_ARRAY_BUFFER
         buffer.size   = desc.size
@@ -1245,8 +1263,8 @@ impl IDevice for OglDevice
             fullChain += 1
         }
 
-        var levels = desc.levels ? Math.min(desc.levels, fullChain) : (desc.mipmaps ? fullChain : 1)
-        let id = allocate(ref .textures, func(t: *const OglTexture)->bool => t.name == 0)
+        var levels       = desc.levels ? Math.min(desc.levels, fullChain) : (desc.mipmaps ? fullChain : 1)
+        let id           = allocate(ref .textures, func(t: *const OglTexture)->bool => t.name == 0)
         with let texture = ref .textures[id - 1]
         {
             .target     = cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D
@@ -1352,7 +1370,7 @@ impl IDevice for OglDevice
 
     mtd impl createSampler(desc: SamplerDesc)->SamplerHandle fail
     {
-        let id = allocate(ref .samplers, func(s: *const GLuint)->bool => deref s == 0)
+        let id   = allocate(ref .samplers, func(s: *const GLuint)->bool => deref s == 0)
         let name = ref .samplers[id - 1]
         glGenSamplers(1, name)
         glSamplerParameteri(deref name, GL_TEXTURE_WRAP_S, addressMode(desc.addressU))
@@ -1398,7 +1416,7 @@ impl IDevice for OglDevice
             fail Swag.SystemError{"the OpenGL device has targets of one color image, and no sampled depth"}
         }
 
-        let id = allocate(ref .targets, func(t: *const OglTarget)->bool => t.framebuffer == 0)
+        let id     = allocate(ref .targets, func(t: *const OglTarget)->bool => t.framebuffer == 0)
         let target = ref .targets[id - 1]
         target.width        = cast(s32, desc.width)
         target.height       = cast(s32, desc.height)
@@ -1692,7 +1710,7 @@ impl IDevice for OglDevice
             fail Errors.BadParameterError{"a query pool holds at least one query"}
         }
 
-        let id = allocate(ref .queryPools, func(p: *const Array!{GLuint})->bool => p.isEmpty())
+        let id      = allocate(ref .queryPools, func(p: *const Array!{GLuint})->bool => p.isEmpty())
         let queries = ref .queryPools[id - 1]
         queries.resize(count)
         glGenQueries(cast(GLsizei, count), queries.buffer)
@@ -1774,6 +1792,7 @@ impl IDevice for OglDevice
             .fences.removeAtOrdered(0)
         }
     }
+
     mtd impl readTarget(target: TargetHandle)->Pixel.Image fail
     {
         let owned  = try .target(target)

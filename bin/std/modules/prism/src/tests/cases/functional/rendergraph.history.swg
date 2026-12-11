@@ -70,9 +70,9 @@ func historyBarrier(barriers: [..] const Barrier, texture: TextureHandle)->Barri
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let display = expect gpu.createTarget({width: 4, height: 4})
-    var graph: RenderGraph
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4})
+    var graph:  RenderGraph
     defer graph.release(gpu)
     let desc = TextureDesc{width: 4, height: 4, format: .Rgba16Float, mipmaps: false, storage: true}
 
@@ -84,7 +84,10 @@ func historyBarrier(barriers: [..] const Barrier, texture: TextureHandle)->Barri
     let second = temporalFrame(ref graph, gpu, display, desc, true)
     Swag.require(second.previous.id == first.current.id and second.current.id == first.previous.id)
     let read = historyBarrier(second.barriers.toSlice(), second.previous)
-    Swag.require(not read.discardContent and read.before == .ShaderRead and read.after == .ShaderRead and read.afterStages == .Compute)
+    Swag.require(not read.discardContent and
+                 read.before == .ShaderRead and
+                 read.after == .ShaderRead and
+                 read.afterStages == .Compute)
     Swag.require(historyBarrier(second.barriers.toSlice(), second.current).discardContent)
 
     let third = temporalFrame(ref graph, gpu, display, desc, true)

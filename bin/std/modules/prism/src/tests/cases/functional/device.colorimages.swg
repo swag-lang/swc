@@ -16,11 +16,13 @@ struct SampleConstants
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let gbuffer = expect gpu.createTarget({width: 8, height: 8, format: .Rgba16Float, colorCount: 3,
-                                           extraFormats: [.Rgb10A2, .Rg16Float, .Rgba8], sampled: true, sampledDepth: true})
+    let gpu:    IDevice = ref device
+    let gbuffer         = expect gpu.createTarget({width: 8, height: 8, format: .Rgba16Float, colorCount: 3,
+                                                   extraFormats: [.Rgb10A2, .Rg16Float, .Rgba8], sampled: true, sampledDepth: true})
     let desc = expect gpu.targetDesc(gbuffer)
-    Swag.require(desc.colorFormat(0) == .Rgba16Float and desc.colorFormat(1) == .Rgb10A2 and desc.colorFormat(2) == .Rg16Float)
+    Swag.require(desc.colorFormat(0) == .Rgba16Float and
+                 desc.colorFormat(1) == .Rgb10A2 and
+                 desc.colorFormat(2) == .Rg16Float)
 
     let color   = expect gpu.createTargetDescriptor(gbuffer)
     let normals = expect gpu.createTargetColorDescriptor(gbuffer, 1)
@@ -32,8 +34,8 @@ struct SampleConstants
                                              attachments: {color: .Rgba16Float, colorCount: 3, extraColors: [.Rgb10A2, .Rg16Float, .Rgba8], samples: 1}})
     Swag.require(device.pipeline(prepass.id).attachments.colorCount == 3)
 
-    let sampler = expect gpu.createSampler({})
-    let filter  = expect gpu.createSamplerDescriptor(sampler)
+    let sampler   = expect gpu.createSampler({})
+    let filter    = expect gpu.createSamplerDescriptor(sampler)
     let slots: [1] DescriptorSlot = [{name: "depth", kind: .Texture, offset: 0, samplerOffset: 4}]
     let occlusion = expect gpu.createComputePipeline({shaders: {glslVulkanCompute: "compute"}, pushConstantBytes: 8, descriptorSlots: slots})
 
@@ -66,10 +68,10 @@ struct SampleConstants
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let radiance = expect gpu.createTexture({width: 4, height: 4, format: .Rg11B10Float, mipmaps: false, renderable: true}, [])
-    let moments  = expect gpu.createTexture({width: 4, height: 4, format: .Rg32Float, mipmaps: false, renderable: true}, [])
-    let views: [2] TextureView = [{texture: radiance}, {texture: moments}]
+    let gpu:    IDevice         = ref device
+    let radiance                = expect gpu.createTexture({width: 4, height: 4, format: .Rg11B10Float, mipmaps: false, renderable: true}, [])
+    let moments                 = expect gpu.createTexture({width: 4, height: 4, format: .Rg32Float, mipmaps: false, renderable: true}, [])
+    let views:  [2] TextureView = [{texture: radiance}, {texture: moments}]
 
     var commands: CommandList
     commands.declareExplicit()
@@ -81,7 +83,9 @@ struct SampleConstants
     commands.barrier(Barrier.ofTexture(moments, .ColorTarget, .ShaderRead))
     expect gpu.submit(ref commands)
     let begin = device.submissions[0].commands[0]
-    Swag.require(begin.kind == .BeginTexturePass and begin.count == 2 and commands.viewsOf(begin)[1].texture.id == moments.id)
+    Swag.require(begin.kind == .BeginTexturePass and
+                 begin.count == 2 and
+                 commands.viewsOf(begin)[1].texture.id == moments.id)
 
     // The second image must be in `ColorTarget` too.
     device.lenient = true
@@ -102,7 +106,7 @@ struct SampleConstants
     var device: RecordingDevice
     device.featureSet.maxColorImages = 1
     device.featureSet.sampledDepth   = false
-    let gpu: IDevice = ref device
+    let gpu:   IDevice = ref device
     var error: Swag.Error
     discard catch gpu.createTarget({width: 4, height: 4, colorCount: 2}) into error
     Swag.require(Errors.message(error.value()) == "the recording device lacks a feature of the target")

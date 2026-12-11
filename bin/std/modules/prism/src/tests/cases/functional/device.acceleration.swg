@@ -6,7 +6,7 @@ using Core, Core.Math
 // Push constants of a pipeline that traces one top level.
 struct TraceConstants
 {
-    scene: u32
+    scene:  u32
     unused: u32
 }
 
@@ -32,20 +32,20 @@ struct TraceConstants
 // update refits a structure created to allow it.
 #test
 {
-    var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let positions = expect gpu.createBuffer(BufferDesc{size: 36, usage: .Vertex | .AccelerationInput}, [])
-    let indices   = expect gpu.createBuffer(BufferDesc{size: 12, usage: .Index | .AccelerationInput}, [])
+    var device:   RecordingDevice
+    let gpu:      IDevice = ref device
+    let positions         = expect gpu.createBuffer(BufferDesc{size: 36, usage: .Vertex | .AccelerationInput}, [])
+    let indices           = expect gpu.createBuffer(BufferDesc{size: 12, usage: .Index | .AccelerationInput}, [])
     let geometry: [1] AccelerationGeometry = [{vertexBuffer: positions, vertexCount: 3, indexBuffer: indices, indexCount: 3}]
-    let mesh = expect gpu.createAccelerationStructure({geometries: geometry, allowUpdate: true})
-    let address = gpu.accelerationStructureAddress(mesh)
+    let mesh              = expect gpu.createAccelerationStructure({geometries: geometry, allowUpdate: true})
+    let address           = gpu.accelerationStructureAddress(mesh)
     Swag.require(address != 0)
 
     let instances: [2] AccelerationInstance = [AccelerationInstance.from(Matrix4x4.createIdentity(), address),
                                                AccelerationInstance.from(Matrix4x4.createTranslation({4, 0, 0}), address, customIndex: 1)]
     let instanceBuffer = expect gpu.createBuffer(BufferDesc{size: #sizeof(instances), usage: .AccelerationInput, memory: .Upload},
                                                  Swag.makeSlice(cast(*const u8, ref instances[0]), #sizeof(instances)))
-    let scene = expect gpu.createAccelerationStructure({level: .Top, instanceBuffer: instanceBuffer, maxInstances: 2})
+    let scene  = expect gpu.createAccelerationStructure({level: .Top, instanceBuffer: instanceBuffer, maxInstances: 2})
     let traced = expect gpu.createAccelerationStructureDescriptor(scene)
     Swag.require(traced.kind == .AccelerationStructure and traced.index == 1)
 
@@ -77,7 +77,9 @@ struct TraceConstants
     commands.updateAccelerationStructure(mesh)
     commands.barrier(Barrier.ofAccelerationStructure(mesh, .AccelerationWrite, .AccelerationRead))
     expect gpu.submit(ref commands)
-    Swag.require(device.builds == 3 and device.descriptorUses.count == 1 and device.descriptorUses[0].kind == .AccelerationStructure)
+    Swag.require(device.builds == 3 and
+                 device.descriptorUses.count == 1 and
+                 device.descriptorUses[0].kind == .AccelerationStructure)
     Swag.require(device.stateOf(scene.id) == .AccelerationRead and device.stateOf(positions.id) == .AccelerationInput)
 
     // A build of a structure left readable is caught, and so is a trace of one being built.
@@ -107,10 +109,10 @@ struct TraceConstants
 {
     var device: RecordingDevice
     device.featureSet.rayQuery = false
-    let gpu: IDevice = ref device
-    let positions = expect gpu.createBuffer(BufferDesc{size: 36, usage: .AccelerationInput}, [])
+    let gpu:      IDevice = ref device
+    let positions         = expect gpu.createBuffer(BufferDesc{size: 36, usage: .AccelerationInput}, [])
     let geometry: [1] AccelerationGeometry = [{vertexBuffer: positions, vertexCount: 3}]
-    var error: Swag.Error
+    var error:    Swag.Error
     discard catch gpu.createAccelerationStructure({geometries: geometry}) into error
     Swag.require(Errors.message(error.value()) == "the recording device has no ray queries")
 }

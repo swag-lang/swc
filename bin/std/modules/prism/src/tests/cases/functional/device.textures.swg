@@ -26,8 +26,8 @@ struct StorageConstants
 // slice or a layer, and the pixels of creation hold every one.
 #test
 {
-    var device: RecordingDevice
-    let gpu: IDevice = ref device
+    var device:       RecordingDevice
+    let gpu:          IDevice = ref device
     var volumeTexels: Array!{u8}
     volumeTexels.resize(4 * 4 * 8 * 2)
     let volume = expect gpu.createTexture({width: 4, height: 4, depth: 8, format: .R16Float, dimension: .Texture3D}, volumeTexels.toSlice())
@@ -57,7 +57,7 @@ struct StorageConstants
     device.featureSet.volumeTextures  = false
     device.featureSet.arrayTextures   = false
     device.featureSet.storageTextures = false
-    let gpu: IDevice = ref device
+    let gpu:   IDevice = ref device
     var error: Swag.Error
     discard catch gpu.createTexture({width: 4, height: 4, depth: 4, dimension: .Texture3D}, []) into error
     Swag.require(Errors.message(error.value()) == "the recording device lacks a feature of the texture")
@@ -77,13 +77,16 @@ struct StorageConstants
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let pyramid = expect gpu.createTexture({width: 8, height: 8, format: .R32Float, storage: true}, [])
+    let gpu:    IDevice = ref device
+    let pyramid         = expect gpu.createTexture({width: 8, height: 8, format: .R32Float, storage: true}, [])
     Swag.require(device.texture(pyramid.id).levels == 4)
     let sampled = expect gpu.createTextureDescriptor(pyramid)
     let level0  = expect gpu.createStorageTextureDescriptor(pyramid, 0)
     let level1  = expect gpu.createStorageTextureDescriptor(pyramid, 1)
-    Swag.require(sampled.kind == .Texture and level0.kind == .StorageTexture and level0.index == 1 and level1.index == 2)
+    Swag.require(sampled.kind == .Texture and
+                 level0.kind == .StorageTexture and
+                 level0.index == 1 and
+                 level1.index == 2)
     Swag.require(device.liveEntries(.StorageTexture) == 2)
 
     let slots: [1] DescriptorSlot = [{name: "pyramid", kind: .StorageTexture, offset: 0}]
@@ -113,7 +116,9 @@ struct StorageConstants
     commands.dispatch(1)
     commands.barrier(Barrier.ofTexture(pyramid, .ShaderWrite, .ShaderRead))
     expect gpu.submit(ref commands)
-    Swag.require(device.descriptorUses.count == 2 and device.descriptorUses[1].kind == .StorageTexture and device.descriptorUses[1].index == level1.index)
+    Swag.require(device.descriptorUses.count == 2 and
+                 device.descriptorUses[1].kind == .StorageTexture and
+                 device.descriptorUses[1].index == level1.index)
     Swag.require(device.stateOf(pyramid.id) == .ShaderRead)
 
     // A dispatch that writes a storage image left in a state shaders do not reach is caught.

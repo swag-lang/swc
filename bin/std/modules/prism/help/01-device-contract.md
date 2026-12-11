@@ -60,8 +60,8 @@ frame to frame, and their first barrier of a frame discards their content.
 
 ## Binding model
 
-Shaders reach resources through three bindless tables, of textures, samplers and storage
-buffers. They index the tables with the [[Prism.Descriptor.index]] values that their push
+Shaders reach resources through five bindless tables ([[Prism.DescriptorKind]]): sampled
+textures, samplers, storage buffers, storage textures and acceleration structures. They index the tables with the [[Prism.Descriptor.index]] values that their push
 constants carry ([[Prism.CommandList.setPushConstants]], at most 128 bytes). Push constant blocks
 hold only 32-bit scalars, `vec4` and `mat4`, which std140 and std430 lay out the same way. Index
 zero of each table is a null entry.
@@ -105,6 +105,101 @@ backend that is going away. Each shader is written once in GLSL against a Prism 
 prelude maps push constants, table accesses and slots to Vulkan GLSL, which compiles to SPIR-V,
 or to the OpenGL form. Tests compile every shader both ways.
 
+## Resources of the lighting
+
+The lighting of the explicit backends (screen-space and probe global illumination, reflections,
+ray-traced shadows, temporal denoisers) needs more than the forward renderer. The contract states
+it once, and [[Prism.DeviceFeatures]] says what a device has; OpenGL has none of it.
+
+- Formats for lighting data ([[Prism.TextureFormat]]): `R8`, `R16Float`, `R32Float`, `Rg32Float`,
+  `R32Uint`, the packed HDR `Rg11B10Float` and the packed `Rgb10A2`, beside the 8-bit, 16-bit and
+  32-bit color formats. [[Prism.TextureFormat.supportsStorage]] says which shaders can store.
+- 3D textures and 2D arrays ([[Prism.TextureDimension]]), with `depth` and `layers` in
+  [[Prism.TextureDesc]] and a `layer` in [[Prism.TextureView]]: probe volumes, irradiance atlases,
+  lookup tables. Feature flags `volumeTextures` and `arrayTextures`.
+- Storage textures: a texture created with `storage` is written by compute and fragment shaders
+  through one storage descriptor per level, [[Prism.IDevice.createStorageTextureDescriptor]].
+  It is in `ShaderWrite` while shaders store into it and in `ShaderRead` while they only load or
+  sample it; two dispatches that write it one after the other are ordered by a barrier from
+  `ShaderWrite` to `ShaderWrite`. Feature flag `storageTextures`.
+- Several color images: a target of `colorCount` images ([[Prism.TargetDesc]]), drawn by one
+  pass, as a depth prepass that stores normals, roughness and motion next to the scene color; a
+  texture pass into several textures ([[Prism.CommandList.beginTexturePass]]); the pipeline states
+  them in [[Prism.AttachmentLayout]]. The color images of a target change state together.
+  [[Prism.IDevice.createTargetColorDescriptor]] gives each one a descriptor. Limit
+  `maxColorImages`, at most [[Prism.MaxColorImages]].
+- Sampled depth: a target created with `sampledDepth` gives its depth image a descriptor,
+  [[Prism.IDevice.createTargetDepthDescriptor]], read in the `DepthRead` state. Feature flag
+  `sampledDepth`.
+
+## Ray queries
+
+A device with `rayQuery` builds acceleration structures and lets shaders trace rays against them
+with ray queries, from any stage, without ray tracing pipelines.
+
+- [[Prism.IDevice.createAccelerationStructure]] creates a bottom level from the triangles of
+  vertex and index buffers ([[Prism.AccelerationGeometry]]: format, stride, opaque flag), or a top
+  level from a buffer of [[Prism.AccelerationInstance]] records, the 64-byte layout Vulkan and
+  Direct3D 12 share. An instance names its bottom level by
+  [[Prism.IDevice.accelerationStructureAddress]].
+- [[Prism.CommandList.buildAccelerationStructure]] builds a structure;
+  [[Prism.CommandList.updateAccelerationStructure]] refits one created with `allowUpdate`, the path
+  of skinned meshes and moving instances.
+- States: the buffers a build reads are in `AccelerationInput`, the structure it writes in
+  `AccelerationWrite`, and a structure that rays trace, or that the build of a top level reads, in
+  `AccelerationRead`, its resting state. [[Prism.Barrier.ofAccelerationStructure]] moves it.
+- [[Prism.IDevice.createAccelerationStructureDescriptor]] writes a top level into the acceleration
+  structure table that shaders index.
+
+## Resources of the render graph
+
+The render graph owns more than targets. A frame declares:
+
+- transient textures and buffers (`createTexture`, `createBuffer`), pooled between frames like
+  transient targets, with the bindless descriptors the graph writes for them once per pooled
+  resource: a pass reads them while it records (`textureDescriptor`, `storageDescriptor`,
+  `bufferDescriptor`, and for a transient target declared with descriptors `colorDescriptor` and
+  `depthDescriptor`);
+- persistent textures and acceleration structures of the caller (`importTexture` with a state,
+  `importAccelerationStructure`), which enter and leave the frame in that state and whose writers
+  always run;
+- histories (`createHistory`): two textures kept between frames and swapped after each frame,
+  whose current image a pass writes while it reads the previous image the last frame wrote.
+  `isHistoryValid` says whether that previous image holds content, which it does not on the first
+  frame, after a resize, or after `resetHistories`; the first barrier of an invalid previous image,
+  and of every current image, discards its content.
+
+A compute pass that writes a texture writes it as storage. The usages `StorageRead` and
+`StorageWrite` apply to textures as to buffers, and `AccelerationInput`, `AccelerationBuild` and
+`AccelerationRead` order the builds of acceleration structures and the rays that read them.
+
+## Shaders for Vulkan
+
+Techniques that only the explicit backends run are written once, in GLSL 4.60 (4.50 without ray
+queries) for Vulkan 1.3, and given to a pipeline as [[Prism.ShaderSources.glslVulkanCompute]] and
+its siblings; a SPIR-V device compiles them through `std/shader`. Each source includes
+`bindless.glsl` (`src/renderer/shaders/`), which declares the five tables in set 3:
+
+| Binding | Table | GLSL arrays |
+|---|---|---|
+| 0 | sampled textures | `prismTextures2D`, `prismTexturesCube`, `prismTextures3D`, `prismTextures2DArray`, `prismUTextures2D` |
+| 1 | samplers | `prismSamplers`, `prismShadowSamplers` |
+| 2 | storage buffers | blocks declared with `PRISM_BUFFER_TABLE`; `prismWords`, `prismTexels` |
+| 3 | storage textures | `prismImages2D<Format>`, `prismImages2DArray<Format>`, `prismImages3D<Format>` |
+| 4 | acceleration structures | `prismAccelerationStructures`, with `PRISM_RAY_QUERY` |
+
+Push constants are declared with `PRISM_PUSH_CONSTANTS`. Helpers sample each kind of texture by
+descriptor index (`prismSampleLod`, `prismSampleCube`, `prismSample3D`, `prismSampleArray`,
+`prismSampleShadow`, `prismFetch`, `prismFetchUint`) and trace rays (`prismTraceAny`,
+`prismTraceClosest`). A source names its headers with `#include`; the renderer expands them before
+handing the text to the device. `tools/prism-shaders.py` compiles every such source of the module,
+and each variant its `// variant:` lines name, to SPIR-V with `glslangValidator` and `spirv-val`:
+
+```
+python3 tools/prism-shaders.py
+python3 tools/prism-shaders.py path/to/gtao.comp --define TAPS=8
+```
+
 ## Mapping
 
 | Prism | Vulkan 1.3 | Direct3D 12 | OpenGL fallback |
@@ -127,6 +222,11 @@ or to the OpenGL form. Tests compile every shader both ways.
 | timestamps | timestamp query pool, `timestampPeriod` | timestamp query heap, queue frequency | `glQueryCounter` |
 | uploads | staging buffer, `vkCmdCopyBufferToImage` | upload heap, `CopyTextureRegion` | pixel unpack buffer, `glTexSubImage2D` |
 | shaders | SPIR-V | DXIL from SPIR-V | GLSL |
+| storage textures | storage image arrays, `GENERAL` layout | UAV descriptors | none |
+| several color images | color attachments of dynamic rendering | render target views | none |
+| 3D textures, 2D arrays | `VK_IMAGE_TYPE_3D`, array layers | 3D and array resources | none |
+| acceleration structures | `VK_KHR_acceleration_structure` | raytracing acceleration structures | none |
+| ray queries | `VK_KHR_ray_query` | inline ray tracing, DXR 1.1 | none |
 
 ## What OpenGL cannot do
 
@@ -138,4 +238,7 @@ of the last decade. At any version, OpenGL has:
 - no buffer device addresses;
 - one queue, so no async compute and no copy queue;
 - no persistent mapping: mapped memory is a CPU copy, which costs one more copy per flush;
-- no pipeline cache.
+- no pipeline cache;
+- none of the resources of the lighting: no storage textures, 3D or array textures, sampled
+  depth, targets of several color images or ray queries. The fallback keeps the forward lighting
+  of today and freezes.

@@ -10,11 +10,11 @@ using Core
 // sampler heap. Shaders index them with the values of [[Prism.Descriptor.index]].
 enum DescriptorKind
 {
-    Texture                 // Sampled images: textures, and the color and depth images of sampled targets.
-    Sampler                 // Sampler states.
-    Buffer                  // Storage buffer ranges.
-    StorageTexture          // Storage images: one level of a texture that shaders load and store.
-    AccelerationStructure   // Top level acceleration structures that ray queries trace.
+    Texture                   // Sampled images: textures, and the color and depth images of sampled targets.
+    Sampler                   // Sampler states.
+    Buffer                    // Storage buffer ranges.
+    StorageTexture            // Storage images: one level of a texture that shaders load and store.
+    AccelerationStructure     // Top level acceleration structures that ray queries trace.
 }
 
 // Number of [[Prism.DescriptorKind]] values: the bindless tables of a device.
@@ -30,7 +30,7 @@ struct Descriptor
     public
     {
         kind:  DescriptorKind     // Table of the entry.
-        index: u32                // Index shaders read the entry by.
+        index: u32     // Index shaders read the entry by.
     }
 }
 
@@ -52,10 +52,10 @@ struct DescriptorSlot
 {
     public
     {
-        name:          string                     // Sampler or storage block the GLSL source declares for the slot.
-        kind:          DescriptorKind = .Texture  // Table indexed: `Texture`, `Buffer`, `StorageTexture` or `AccelerationStructure`.
-        offset:        u32                        // Byte offset of the index in the push constants.
-        samplerOffset: u32 = Swag.U32.Max         // Byte offset of the sampler index of a texture slot.
+        name:          string                        // Sampler or storage block the GLSL source declares for the slot.
+        kind:          DescriptorKind = .Texture     // Table indexed: `Texture`, `Buffer`, `StorageTexture` or `AccelerationStructure`.
+        offset:        u32                           // Byte offset of the index in the push constants.
+        samplerOffset: u32 = Swag.U32.Max            // Byte offset of the sampler index of a texture slot.
     }
 }
 

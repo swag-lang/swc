@@ -26,13 +26,13 @@ struct AccelerationGeometry
         vertexBuffer: BufferHandle               // Positions, read from `vertexOffset`.
         vertexOffset: u64                        // Byte offset of the first position.
         vertexFormat: VertexFormat = .Float3     // Type of a position; only `Float3` is read by every device.
-        vertexStride: u32 = 12                   // Bytes from one position to the next.
+        vertexStride: u32          = 12          // Bytes from one position to the next.
         vertexCount:  u32                        // Positions the indices reach.
         indexBuffer:  BufferHandle               // Indices of the triangles, or nothing.
         indexOffset:  u64                        // Byte offset of the first index.
-        indexFormat:  IndexFormat = .U32         // Width of one index.
+        indexFormat:  IndexFormat  = .U32        // Width of one index.
         indexCount:   u32                        // Indices, three per triangle; zero without an index buffer.
-        opaque:       bool = true                // Whether hits are committed without any-hit logic.
+        opaque:       bool         = true        // Whether hits are committed without any-hit logic.
     }
 }
 
@@ -49,13 +49,13 @@ struct AccelerationStructureDesc
 {
     public
     {
-        level:           AccelerationLevel = .Bottom          // Bottom or top level.
-        geometries:      [..] const AccelerationGeometry = []  // Triangles of a bottom level.
-        instanceBuffer:  BufferHandle                         // Instances of a top level, [[Prism.AccelerationInstance]] records.
-        instanceOffset:  u64                                  // Byte offset of the first instance, a multiple of 16.
-        maxInstances:    u32                                  // Instances a top level holds at most.
-        allowUpdate:     bool                                 // Whether it can be updated in place.
-        preferFastBuild: bool                                 // Whether to build fast rather than trace fast, for structures rebuilt every frame.
+        level:           AccelerationLevel = .Bottom     // Bottom or top level.
+        geometries:      [..] const AccelerationGeometry = []     // Triangles of a bottom level.
+        instanceBuffer:  BufferHandle     // Instances of a top level, [[Prism.AccelerationInstance]] records.
+        instanceOffset:  u64              // Byte offset of the first instance, a multiple of 16.
+        maxInstances:    u32              // Instances a top level holds at most.
+        allowUpdate:     bool             // Whether it can be updated in place.
+        preferFastBuild: bool             // Whether to build fast rather than trace fast, for structures rebuilt every frame.
     }
 }
 
@@ -63,11 +63,11 @@ struct AccelerationStructureDesc
 #[Swag.EnumFlags]
 enum AccelerationInstanceFlags
 {
-    None = 0           // No flag.
-    CullDisable        // Both faces of its triangles are hit, whatever the ray query culls.
-    FlipFacing         // Its clockwise triangles face forward, for a mirroring transform.
-    ForceOpaque        // Every geometry is treated as opaque.
-    ForceNoOpaque      // No geometry is treated as opaque.
+    None = 0          // No flag.
+    CullDisable       // Both faces of its triangles are hit, whatever the ray query culls.
+    FlipFacing        // Its clockwise triangles face forward, for a mirroring transform.
+    ForceOpaque       // Every geometry is treated as opaque.
+    ForceNoOpaque     // No geometry is treated as opaque.
 }
 
 // One instance of a top level acceleration structure, as the device reads it from the instance

@@ -64,9 +64,9 @@ func bufferBarrier(barriers: [..] const Barrier, buffer: BufferHandle)->Barrier
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let display = expect gpu.createTarget({width: 4, height: 4})
-    var graph: RenderGraph
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4})
+    var graph:  RenderGraph
     defer graph.release(gpu)
 
     var firstTexture: TextureHandle
@@ -74,9 +74,9 @@ func bufferBarrier(barriers: [..] const Barrier, buffer: BufferHandle)->Barrier
     for frame in 2
     {
         graph.begin()
-        let shown  = graph.importTarget("display", display)
-        let ao     = graph.createTexture("ambient occlusion", {width: 4, height: 4, format: .R8, mipmaps: false, storage: true})
-        let counts = graph.createBuffer("counts", {size: 64, usage: .Storage | .Indirect})
+        let shown   = graph.importTarget("display", display)
+        let ao      = graph.createTexture("ambient occlusion", {width: 4, height: 4, format: .R8, mipmaps: false, storage: true})
+        let counts  = graph.createBuffer("counts", {size: 64, usage: .Storage | .Indirect})
         let compute = graph.addPass("occlusion", .Compute)
         graph.write(compute, ao)
         graph.write(compute, counts)
@@ -92,16 +92,23 @@ func bufferBarrier(barriers: [..] const Barrier, buffer: BufferHandle)->Barrier
         let texture = graph.texture(ao)
         let buffer  = graph.buffer(counts)
         Swag.require(texture.isValid() and buffer.isValid())
-        Swag.require(occlusion.sampled.kind == .Texture and occlusion.storage.kind == .StorageTexture and occlusion.storage.isValid())
+        Swag.require(occlusion.sampled.kind == .Texture and
+                     occlusion.storage.kind == .StorageTexture and
+                     occlusion.storage.isValid())
         Swag.require(occlusion.buffer.kind == .Buffer and occlusion.buffer.isValid())
 
         // The compute pass writes both after discarding what an earlier user left, waiting for
         // the reads of the previous frame.
         let before = graph.barriersBefore(compute)
         let write  = textureBarrier(before, texture)
-        Swag.require(write.before == .ShaderRead and write.after == .ShaderWrite and write.afterStages == .Compute and write.discardContent)
+        Swag.require(write.before == .ShaderRead and
+                     write.after == .ShaderWrite and
+                     write.afterStages == .Compute and
+                     write.discardContent)
         let fill = bufferBarrier(before, buffer)
-        Swag.require(fill.before == (frame == 0 ? .AnyRead : .IndirectArgument) and fill.after == .ShaderWrite and fill.discardContent)
+        Swag.require(fill.before == (frame == 0 ? .AnyRead : .IndirectArgument) and
+                     fill.after == .ShaderWrite and
+                     fill.discardContent)
 
         // The graphics pass samples what the dispatch stored, and reads the arguments it wrote.
         let after  = graph.barriersBefore(shade)
@@ -122,9 +129,13 @@ func bufferBarrier(barriers: [..] const Barrier, buffer: BufferHandle)->Barrier
         }
     }
 
-    Swag.require(graph.pooledCount() == 2 and device.liveEntries(.StorageTexture) == 1 and device.liveEntries(.Buffer) == 1)
+    Swag.require(graph.pooledCount() == 2 and
+                 device.liveEntries(.StorageTexture) == 1 and
+                 device.liveEntries(.Buffer) == 1)
     graph.release(gpu)
-    Swag.require(device.liveEntries(.StorageTexture) == 0 and device.liveEntries(.Texture) == 0 and graph.pooledCount() == 0)
+    Swag.require(device.liveEntries(.StorageTexture) == 0 and
+                 device.liveEntries(.Texture) == 0 and
+                 graph.pooledCount() == 0)
 }
 
 // A transient target declared with descriptors gives each color image and its depth image a
@@ -132,16 +143,18 @@ func bufferBarrier(barriers: [..] const Barrier, buffer: BufferHandle)->Barrier
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let display = expect gpu.createTarget({width: 4, height: 4})
-    var graph: RenderGraph
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4})
+    var graph:  RenderGraph
     defer graph.release(gpu)
 
     graph.begin()
     let shown   = graph.importTarget("display", display)
-    let gbuffer = graph.createTarget("gbuffer", {width: 4, height: 4, format: .Rgba16Float, colorCount: 2, extraFormats: [.Rgb10A2, .Rgba8, .Rgba8],
-                                                 sampled: true, sampledDepth: true}, descriptors: true)
-    let ao = graph.createTexture("ambient occlusion", {width: 4, height: 4, format: .R8, mipmaps: false, storage: true})
+    let gbuffer = graph.createTarget("gbuffer",
+                                     {width: 4, height: 4, format: .Rgba16Float, colorCount: 2, extraFormats: [.Rgb10A2, .Rgba8, .Rgba8],
+                                      sampled: true, sampledDepth: true},
+                                     descriptors: true)
+    let ao      = graph.createTexture("ambient occlusion", {width: 4, height: 4, format: .R8, mipmaps: false, storage: true})
     let prepass = graph.addPass("prepass")
     graph.write(prepass, gbuffer)
     let occlusion = graph.addPass("occlusion", .Compute)
@@ -166,7 +179,11 @@ func bufferBarrier(barriers: [..] const Barrier, buffer: BufferHandle)->Barrier
     for barrier in graph.barriersBefore(occlusion) where barrier.resource == .Target
     {
         depth = depth or (barrier.aspect == .Depth and barrier.before == .DepthWrite and barrier.after == .DepthRead)
-        color = color or (barrier.aspect == .Color and barrier.before == .ColorTarget and barrier.after == .ShaderRead and barrier.afterStages == .Compute)
+        color = color or
+                (barrier.aspect == .Color and
+                 barrier.before == .ColorTarget and
+                 barrier.after == .ShaderRead and
+                 barrier.afterStages == .Compute)
     }
 
     Swag.require(depth and color)

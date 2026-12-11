@@ -720,10 +720,37 @@ modern engine that the first slice must not prevent; they are not part of that s
   Functional tests cover the graph barriers, bindless tables, parallel recording, frame and
   upload rings; `integration.renderer.opengl` covers emulated bindless, indirect draws, compute,
   timestamps and the upload ring. Docs: `help/01-device-contract.md`, and the mapping for the
-  Vulkan author in `src/device/vulkan/README.md`.
+  Vulkan author in `src/device/vulkan/README.md`. The lighting additions are covered on the
+  recording device (`device.textures`, `device.colorimages`, `device.acceleration`,
+  `rendergraph.storage`, `rendergraph.history`, `rendergraph.acceleration`, `glslincludes`), and
+  `tools/prism-shaders.py` compiles every Vulkan GLSL source and variant of the module to SPIR-V
+  with `glslangValidator` and `spirv-val`; none of it has run on a Vulkan device yet.
+- Decision on the lighting of the explicit backends: the contract carries what screen-space and
+  probe global illumination, reflections, ray-traced shadows and temporal denoisers need, behind
+  feature flags that OpenGL leaves false (`storageTextures`, `rayQuery`, `volumeTextures`,
+  `arrayTextures`, `sampledDepth`, `maxColorImages`). Lighting formats (`R8`, `R16Float`,
+  `R32Float`, `Rg32Float`, `R32Uint`, `Rg11B10Float`, `Rgb10A2`); 3D textures and 2D arrays with a
+  `layer` in `TextureView`; storage textures with one `StorageTexture` descriptor per level, kept by
+  Vulkan in the `GENERAL` layout so that `ShaderRead` and `ShaderWrite` only order accesses;
+  targets and texture passes of up to four color images, which change state together, with a
+  descriptor per color image and a sampled depth image; acceleration structures (bottom level from
+  vertex and index buffers, top level from 64-byte `AccelerationInstance` records), built and
+  updated by command lists, in the states `AccelerationInput`, `AccelerationWrite` and
+  `AccelerationRead`, traced by ray queries through the fifth table. Shaders of these techniques
+  are GLSL 4.60 for Vulkan only (`ShaderSources.glslVulkan*`), written against
+  `src/renderer/shaders/bindless.glsl`, which declares the five tables in set 3 at bindings 0 to 4.
+- Decision on the render graph for these techniques: it creates and pools transient textures and
+  buffers with their descriptors, imports persistent textures and acceleration structures with a
+  state, keeps histories (two textures swapped each frame, the previous one valid after a frame
+  wrote it and invalid after a resize or `resetHistories`), writes textures as storage from compute
+  passes, and orders builds and traces with the acceleration structure usages.
 - Limit: an imported resource first used on a queue other than graphics is treated as shared;
   the graph emits no ownership transfer for it.
-- Next: move passes from `setUniforms` and `setTexture` to push constants and descriptors, and the
+- Limit: the graph tracks one state per resource, not per level: a pass that writes the levels of
+  a texture in several dispatches orders them itself with `ShaderWrite` to `ShaderWrite` barriers,
+  and leaves the texture in the state the graph gave it.
+- Next: write the lighting passes of the Vulkan path against this contract (std.prism.023), and
+  check their shaders with `python3 tools/prism-shaders.py`. Move passes from `setUniforms` and `setTexture` to push constants and descriptors, and the
   renderer buffers to `BufferDesc`, then remove the name-bound uniform blocks and samplers, the old
   `createBuffer(usage, data)` and `submit(commands)` in their own commits. Write the Vulkan
   backend over the Vulkan binding module and the shader toolchain (std.prism.010, std.prism.021).

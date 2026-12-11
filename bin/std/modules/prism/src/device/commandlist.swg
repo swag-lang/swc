@@ -55,7 +55,7 @@ struct Command
     sampler:     SamplerHandle
     level:       u32
     face:        u32
-    keep:        bool       // Whether a pass keeps the content of its target instead of clearing it, or a build updates its structure.
+    keep:        bool     // Whether a pass keeps the content of its target instead of clearing it, or a build updates its structure.
     destination: BufferHandle
     size:        u64
     groups:      [3] u32
@@ -86,9 +86,9 @@ struct CommandList
 {
     commands:    Array!{Command}
     data:        Array!{u8}
-    barrierData: Array!{Barrier}     // Barriers of the `Barrier` commands, which give their range.
-    viewData:    Array!{TextureView} // Color images of the texture passes that draw into several, which give their range.
-    explicit:    bool                // Whether the recorder states every barrier.
+    barrierData: Array!{Barrier}         // Barriers of the `Barrier` commands, which give their range.
+    viewData:    Array!{TextureView}     // Color images of the texture passes that draw into several, which give their range.
+    explicit:    bool     // Whether the recorder states every barrier.
 }
 
 impl CommandList

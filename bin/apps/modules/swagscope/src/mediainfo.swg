@@ -38,7 +38,9 @@ enum MediaInfoField
     Typeface
     Duration
     FrameRate
-    ExactFrameRate
+    AverageFrameRate
+    FrameRateRatio
+    Cadence
     Bitrate
     Audio
     Subtitles
@@ -137,7 +139,9 @@ struct MediaInfoStrings
     typeface:          string = "Typeface"
     duration:          string = "Duration"
     frameRate:         string = "Frame rate"
-    exactFrameRate:    string = "Exact frame rate"
+    averageFrameRate:  string = "Average frame rate"
+    frameRateRatio:    string = "Frame rate ratio"
+    cadence:           string = "Presentation cadence"
     bitrate:           string = "Approx. bitrate"
     audio:             string = "Audio tracks"
     subtitles:         string = "Subtitle tracks"
@@ -231,7 +235,9 @@ const VideoInfoDimensionsTag  = "ScopeVideoDimensions"
 const VideoInfoDisplaySizeTag = "ScopeVideoDisplaySize"
 const VideoInfoAspectRatioTag = "ScopeVideoAspectRatio"
 const VideoInfoFrameRateTag   = "ScopeVideoFrameRate"
-const VideoInfoExactRateTag   = "ScopeVideoExactRate"
+const VideoInfoAverageRateTag = "ScopeVideoAverageRate"
+const VideoInfoRateRatioTag   = "ScopeVideoExactRate"     // The existing thumbnail cache key.
+const VideoInfoCadenceTag     = "ScopeVideoCadence"
 const VideoInfoFramesTag      = "ScopeVideoFrames"
 const VideoInfoBitrateTag     = "ScopeVideoBitrate"
 
@@ -302,7 +308,9 @@ impl MediaInfoRow
         case .Typeface:          return s.typeface
         case .Duration:          return s.duration
         case .FrameRate:         return s.frameRate
-        case .ExactFrameRate:    return s.exactFrameRate
+        case .AverageFrameRate:  return s.averageFrameRate
+        case .FrameRateRatio:    return s.frameRateRatio
+        case .Cadence:           return s.cadence
         case .Bitrate:           return s.bitrate
         case .Audio:             return s.audio
         case .Subtitles:         return s.subtitles
@@ -371,9 +379,9 @@ impl MediaInfoRow
         {
         case .Dimensions, .DisplaySize, .AspectRatio, .Depth, .Frames, .Pages, .Lines,
              .ByteCount, .CountExtent, .Sections, .Members, .Duration, .FrameRate,
-             .ExactFrameRate, .Bitrate, .SampleRate, .Channels, .SampleSize,
-             .SamplePeak, .RmsLevel, .FullScale, .Bookmarks, .UnitsPerEm, .Faces,
-             .Meter, .LineEnds, .LongestLine, .ControlCharacters, .Replacements:
+             .AverageFrameRate, .FrameRateRatio, .Cadence, .Bitrate, .SampleRate, .Channels,
+             .SampleSize, .SamplePeak, .RmsLevel, .FullScale, .Bookmarks, .UnitsPerEm,
+             .Faces, .Meter, .LineEnds, .LongestLine, .ControlCharacters, .Replacements:
             return true
 
         default: return false
@@ -1072,9 +1080,17 @@ impl MediaInfoData
             {
                 result.add(.FrameRate, value)
             }
-            else if record.isTag(cast([..] const u8, VideoInfoExactRateTag))
+            else if record.isTag(cast([..] const u8, VideoInfoAverageRateTag))
             {
-                result.add(.ExactFrameRate, value)
+                result.add(.AverageFrameRate, value)
+            }
+            else if record.isTag(cast([..] const u8, VideoInfoRateRatioTag))
+            {
+                result.add(.FrameRateRatio, value)
+            }
+            else if record.isTag(cast([..] const u8, VideoInfoCadenceTag))
+            {
+                result.add(.Cadence, value)
             }
             else if record.isTag(cast([..] const u8, VideoInfoFramesTag))
             {

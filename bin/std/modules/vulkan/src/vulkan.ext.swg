@@ -8,6 +8,8 @@ const VK_EXT_MESH_SHADER_SPEC_VERSION           = 1_u32
 const VK_EXT_MESH_SHADER_EXTENSION_NAME         = "VK_EXT_mesh_shader"
 const VK_EXT_DEBUG_UTILS_SPEC_VERSION           = 2_u32
 const VK_EXT_DEBUG_UTILS_EXTENSION_NAME         = "VK_EXT_debug_utils"
+const VK_EXT_DEPTH_CLIP_CONTROL_SPEC_VERSION    = 1_u32
+const VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME  = "VK_EXT_depth_clip_control"
 
 #[Swag.Strict]
 alias VkDebugUtilsMessengerEXT = u64
@@ -155,6 +157,20 @@ struct VkDebugUtilsObjectTagInfoEXT
     tagName:      u64
     tagSize:      u64
     pTag:         maybe *const void
+}
+
+struct VkPhysicalDeviceDepthClipControlFeaturesEXT
+{
+    sType:            VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT
+    pNext:            maybe *void
+    depthClipControl: VkBool32
+}
+
+struct VkPipelineViewportDepthClipControlCreateInfoEXT
+{
+    sType:            VkStructureType   = .VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_DEPTH_CLIP_CONTROL_CREATE_INFO_EXT
+    pNext:            maybe *const void
+    negativeOneToOne: VkBool32
 }
 
 #[Swag.CallingConvention(.C)]

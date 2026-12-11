@@ -22,6 +22,8 @@ const VK_KHR_SYNCHRONIZATION_2_SPEC_VERSION          = 1_u32
 const VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME        = "VK_KHR_synchronization2"
 const VK_KHR_TIMELINE_SEMAPHORE_SPEC_VERSION         = 2_u32
 const VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME       = "VK_KHR_timeline_semaphore"
+const VK_KHR_PUSH_DESCRIPTOR_SPEC_VERSION            = 2_u32
+const VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME          = "VK_KHR_push_descriptor"
 const VK_KHR_BUFFER_DEVICE_ADDRESS_SPEC_VERSION      = 1_u32
 const VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME    = "VK_KHR_buffer_device_address"
 const VK_KHR_MAINTENANCE_4_SPEC_VERSION              = 2_u32
@@ -444,6 +446,15 @@ alias VkSemaphoreWaitInfoKHR = VkSemaphoreWaitInfo
 
 alias VkSemaphoreSignalInfoKHR = VkSemaphoreSignalInfo
 
+alias VkPhysicalDevicePushDescriptorPropertiesKHR = VkPhysicalDevicePushDescriptorProperties
+
+struct VkPhysicalDevicePushDescriptorProperties
+{
+    sType:              VkStructureType = .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES_KHR
+    pNext:              maybe *void
+    maxPushDescriptors: u32
+}
+
 alias VkPhysicalDeviceBufferDeviceAddressFeaturesKHR = VkPhysicalDeviceBufferDeviceAddressFeatures
 
 alias VkBufferDeviceAddressInfoKHR = VkBufferDeviceAddressInfo
@@ -847,6 +858,12 @@ alias PFN_vkQueueSubmit2KHR = PFN_vkQueueSubmit2
 alias PFN_vkGetSemaphoreCounterValueKHR = PFN_vkGetSemaphoreCounterValue
 alias PFN_vkWaitSemaphoresKHR = PFN_vkWaitSemaphores
 alias PFN_vkSignalSemaphoreKHR = PFN_vkSignalSemaphore
+alias PFN_vkCmdPushDescriptorSetKHR = PFN_vkCmdPushDescriptorSet
+#[Swag.CallingConvention(.C)]
+alias PFN_vkCmdPushDescriptorSet = func(commandBuffer: VkCommandBuffer, pipelineBindPoint: VkPipelineBindPoint, layout: VkPipelineLayout, set: u32, descriptorWriteCount: u32, pDescriptorWrites: maybe [*] const VkWriteDescriptorSet)
+alias PFN_vkCmdPushDescriptorSetWithTemplateKHR = PFN_vkCmdPushDescriptorSetWithTemplate
+#[Swag.CallingConvention(.C)]
+alias PFN_vkCmdPushDescriptorSetWithTemplate = func(commandBuffer: VkCommandBuffer, descriptorUpdateTemplate: VkDescriptorUpdateTemplate, layout: VkPipelineLayout, set: u32, pData: maybe *const void)
 alias PFN_vkGetBufferDeviceAddressKHR = PFN_vkGetBufferDeviceAddress
 alias PFN_vkGetBufferOpaqueCaptureAddressKHR = PFN_vkGetBufferOpaqueCaptureAddress
 alias PFN_vkGetDeviceMemoryOpaqueCaptureAddressKHR = PFN_vkGetDeviceMemoryOpaqueCaptureAddress

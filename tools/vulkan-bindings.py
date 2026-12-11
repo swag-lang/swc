@@ -41,6 +41,7 @@ EXTENSIONS = [
     'VK_KHR_synchronization2',
     'VK_KHR_timeline_semaphore',
     'VK_EXT_descriptor_indexing',
+    'VK_KHR_push_descriptor',
     'VK_KHR_buffer_device_address',
     'VK_KHR_maintenance4',
     'VK_KHR_maintenance5',
@@ -53,6 +54,7 @@ EXTENSIONS = [
     'VK_KHR_external_memory_fd',
     'VK_KHR_external_semaphore_fd',
     'VK_EXT_debug_utils',
+    'VK_EXT_depth_clip_control',
 ]
 
 SCALARS = {

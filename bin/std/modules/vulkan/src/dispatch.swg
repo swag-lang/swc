@@ -347,6 +347,8 @@ struct DeviceTable
     vkGetDeviceGroupPresentCapabilitiesKHR:                maybe PFN_vkGetDeviceGroupPresentCapabilitiesKHR
     vkGetDeviceGroupSurfacePresentModesKHR:                maybe PFN_vkGetDeviceGroupSurfacePresentModesKHR
     vkAcquireNextImage2KHR:                                maybe PFN_vkAcquireNextImage2KHR
+    vkCmdPushDescriptorSet:                                maybe PFN_vkCmdPushDescriptorSet
+    vkCmdPushDescriptorSetWithTemplate:                    maybe PFN_vkCmdPushDescriptorSetWithTemplate
     vkCmdBindIndexBuffer2:                                 maybe PFN_vkCmdBindIndexBuffer2
     vkGetRenderingAreaGranularity:                         maybe PFN_vkGetRenderingAreaGranularity
     vkGetDeviceImageSubresourceLayout:                     maybe PFN_vkGetDeviceImageSubresourceLayout
@@ -590,6 +592,8 @@ impl DeviceTable
         result.vkGetDeviceGroupPresentCapabilitiesKHR = cast(maybe PFN_vkGetDeviceGroupPresentCapabilitiesKHR, resolve(device, "vkGetDeviceGroupPresentCapabilitiesKHR".buffer))
         result.vkGetDeviceGroupSurfacePresentModesKHR = cast(maybe PFN_vkGetDeviceGroupSurfacePresentModesKHR, resolve(device, "vkGetDeviceGroupSurfacePresentModesKHR".buffer))
         result.vkAcquireNextImage2KHR = cast(maybe PFN_vkAcquireNextImage2KHR, resolve(device, "vkAcquireNextImage2KHR".buffer))
+        result.vkCmdPushDescriptorSet = cast(maybe PFN_vkCmdPushDescriptorSet, resolve(device, "vkCmdPushDescriptorSet".buffer) orelse resolve(device, "vkCmdPushDescriptorSetKHR".buffer))
+        result.vkCmdPushDescriptorSetWithTemplate = cast(maybe PFN_vkCmdPushDescriptorSetWithTemplate, resolve(device, "vkCmdPushDescriptorSetWithTemplate".buffer) orelse resolve(device, "vkCmdPushDescriptorSetWithTemplateKHR".buffer))
         result.vkCmdBindIndexBuffer2 = cast(maybe PFN_vkCmdBindIndexBuffer2, resolve(device, "vkCmdBindIndexBuffer2".buffer) orelse resolve(device, "vkCmdBindIndexBuffer2KHR".buffer))
         result.vkGetRenderingAreaGranularity = cast(maybe PFN_vkGetRenderingAreaGranularity, resolve(device, "vkGetRenderingAreaGranularity".buffer) orelse resolve(device, "vkGetRenderingAreaGranularityKHR".buffer))
         result.vkGetDeviceImageSubresourceLayout = cast(maybe PFN_vkGetDeviceImageSubresourceLayout, resolve(device, "vkGetDeviceImageSubresourceLayout".buffer) orelse resolve(device, "vkGetDeviceImageSubresourceLayoutKHR".buffer))

@@ -261,6 +261,10 @@ and open one ordinary file through the real decoder before enabling it in the ap
   network namespace with no prior Scope profile. The test used a virtual audio output.
   The executable SHA-256 was
   `eabfffe2527c9afd7dedceeda3231ce7202cb7eb42146d0a5744e5b814cb3477`.
+  A 27,988,992-byte x64 Release at `9e1c5ecd6b` repeated the same audit and all
+  26 openings after rebuilding the Windows compiler at `bfe2eba2c9`. It imports 13
+  allowed system libraries and has SHA-256
+  `04dabbf202da9ad2dbb65350e02ec74369972fbfb5edac3c4b1a58144b134560`.
 - Next: repeat the audit and opening checks on clean offline Windows, including after a reboot,
   and wire the import and single-file checks into the release gate. Keep any parser worker
   as a mode of the same executable.

@@ -1,10 +1,13 @@
 #pragma once
+#include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Support/Core/DenseBits.h"
 #include "Support/Report/Assert.h"
 
 SWC_BEGIN_NAMESPACE();
 
-// Cyclic dataflow updates dense rows in place. Acyclic dataflow publishes each row once,
-// allowing zero prefixes and suffixes to be omitted without changing register numbering.
+// An instruction-level cyclic fixed point updates dense rows in place. Acyclic dataflow and
+// the block-level cyclic solver below publish each row once, allowing zero prefixes and
+// suffixes to be omitted without changing register numbering.
 class MicroLivenessMatrix
 {
 public:
@@ -130,6 +133,131 @@ private:
     uint32_t              wordCount_ = 0;
     uint32_t              rowCount_  = 0;
     bool                  compact_   = false;
+};
+
+// Exact backward liveness for an instruction graph with back-edges. Straight-line runs, where
+// each instruction has one successor and that successor has one predecessor, collapse into
+// blocks. Only block live-in rows iterate to the fixed point; every instruction row is then
+// derived once from its block's live-out, so the caller can publish compact rows that a
+// cyclic instruction-level fixed point would have to keep dense and update in place.
+// The result is the least fixed point, the same one an instruction worklist starting from
+// empty rows reaches.
+class MicroBlockLiveness
+{
+public:
+    using EdgeList = MicroControlFlowGraph::EdgeList;
+
+    // Returns false, leaving no usable partition, once more than maxBlocks blocks appear.
+    bool partition(std::span<const EdgeList> successors, std::span<const EdgeList> predecessors, uint32_t maxBlocks)
+    {
+        SWC_ASSERT(successors.size() == predecessors.size());
+        successors_   = successors;
+        predecessors_ = predecessors;
+        blockStarts_.clear();
+        const uint32_t count = static_cast<uint32_t>(successors.size());
+        blockOf_.resize(count);
+        for (uint32_t idx = 0; idx < count; ++idx)
+        {
+            const bool joinsPrevious = idx != 0 &&
+                                       predecessors[idx].size() == 1 && predecessors[idx][0] == idx - 1 &&
+                                       successors[idx - 1].size() == 1 && successors[idx - 1][0] == idx;
+            if (!joinsPrevious)
+            {
+                if (blockStarts_.size() == maxBlocks)
+                {
+                    blockStarts_.clear();
+                    return false;
+                }
+                blockStarts_.push_back(idx);
+            }
+            blockOf_[idx] = static_cast<uint32_t>(blockStarts_.size() - 1);
+        }
+        blockStarts_.push_back(count);
+        return true;
+    }
+
+    uint32_t blockCount() const { return blockStarts_.empty() ? 0 : static_cast<uint32_t>(blockStarts_.size() - 1); }
+
+    // transfer(instructionIndex, row) turns that instruction's live-out row into its live-in row.
+    template<typename Transfer>
+    void solve(uint32_t words, Transfer&& transfer)
+    {
+        words_                   = words;
+        const uint32_t numBlocks = blockCount();
+        liveIn_.assign(static_cast<size_t>(numBlocks) * words, 0);
+        row_.resize(words);
+        worklist_.resize(numBlocks);
+        queued_.assign(numBlocks, 1);
+        for (uint32_t block = 0; block < numBlocks; ++block)
+            worklist_[block] = block;
+
+        // Later blocks are popped first, so forward code converges in few sweeps.
+        while (!worklist_.empty())
+        {
+            const uint32_t block = worklist_.back();
+            worklist_.pop_back();
+            queued_[block] = 0;
+            computeBlockLiveIn(block, transfer);
+            if (!DenseBits::copyIfChanged(DenseBits::row(liveIn_, block, words_), row_))
+                continue;
+            for (const uint32_t pred : predecessors_[blockStarts_[block]])
+            {
+                const uint32_t predBlock = blockOf_[pred];
+                if (queued_[predBlock])
+                    continue;
+                queued_[predBlock] = 1;
+                worklist_.push_back(predBlock);
+            }
+        }
+    }
+
+    // publish(instructionIndex, row) receives each instruction's final live-in row exactly once.
+    template<typename Transfer, typename Publish>
+    void publish(Transfer&& transfer, Publish&& publish)
+    {
+        for (uint32_t block = blockCount(); block-- > 0;)
+        {
+            computeLiveOut(block);
+            for (uint32_t idx = blockStarts_[block + 1]; idx-- > blockStarts_[block];)
+            {
+                transfer(idx, std::span<uint64_t>{row_});
+                publish(idx, std::span<const uint64_t>{row_});
+            }
+        }
+    }
+
+private:
+    void computeLiveOut(uint32_t block)
+    {
+        std::ranges::fill(row_, 0);
+        for (const uint32_t succ : successors_[blockStarts_[block + 1] - 1])
+        {
+            // A successor of a block tail always starts a block.
+            const uint32_t succBlock = blockOf_[succ];
+            SWC_ASSERT(blockStarts_[succBlock] == succ);
+            const auto succLiveIn = DenseBits::row(std::as_const(liveIn_), succBlock, words_);
+            for (uint32_t word = 0; word < words_; ++word)
+                row_[word] |= succLiveIn[word];
+        }
+    }
+
+    template<typename Transfer>
+    void computeBlockLiveIn(uint32_t block, Transfer& transfer)
+    {
+        computeLiveOut(block);
+        for (uint32_t idx = blockStarts_[block + 1]; idx-- > blockStarts_[block];)
+            transfer(idx, std::span<uint64_t>{row_});
+    }
+
+    std::span<const EdgeList> successors_;
+    std::span<const EdgeList> predecessors_;
+    std::vector<uint32_t>     blockStarts_;
+    std::vector<uint32_t>     blockOf_;
+    std::vector<uint64_t>     liveIn_;
+    std::vector<uint64_t>     row_;
+    std::vector<uint32_t>     worklist_;
+    std::vector<uint8_t>      queued_;
+    uint32_t                  words_ = 0;
 };
 
 SWC_END_NAMESPACE();

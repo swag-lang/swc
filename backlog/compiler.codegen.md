@@ -196,18 +196,17 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 ### compiler.codegen.028 — Preserve dynamic fields when forwarding fresh aggregates
 
-- Evidence: forwarding `SqueezePlane{width, height}` directly to `Array.add` left its `samples`
-  array in an invalid state while decoding `libjxl-squeeze-rgb23.jxl`. `SqueezePlane` owns a
-  dynamic `Array!{s32}` field. Naming the value before `Array.add` selects the copy path and
-  restores the decoder test. Existing `fwd_temporary_move.swg` covers nested lifecycle methods and
-  fixed arrays, but no aggregate with dynamic storage. Both the temporary-to-call handoff and the
-  reserved/growing `Array.add` slot paths remain possible fault sites.
-- Next: add native regressions that first observe a fresh aggregate with dynamic fields through a
-  `#fwd` parameter, then insert the same aggregate into a reserved and a growing `Array`; inspect
-  ownership transfer and dynamic identity at each boundary.
-- Done when: fresh literals and by-value call results preserve scalar fields and nested dynamic
-  storage through `#fwd` and `Array.add`, while named copy and explicit move controls retain their
-  documented behavior.
+- Evidence: JPEG XL's `SqueezePlane` owns a dynamic `Array!{s32}` field. The decoder still names
+  the value before calling `Array.add` after direct forwarding once left `samples` invalid on
+  `libjxl-squeeze-rgb23.jxl`. Restoring `planes.add({width, height})` passes that fixture on Linux
+  Release. The original host's behavior remains unverified.
+- Evidence: a user `opCast` that creates a different owner can lose its input's pending drop
+  when its unparenthesized result is forwarded by value. Parenthesizing either the result or the
+  input preserves the drop in the standalone native probe.
+- Next: retest the direct JPEG XL literal on Windows, and distinguish a cast that types an
+  existing value from an `opCast` that constructs a new one in the move-argument binder.
+- Done when: both fresh aggregate paths preserve nested storage and each conversion owner drops
+  exactly once through `#fwd` and `Array.add`, with named copy and explicit move controls.
 
 ### compiler.codegen.030 — Evaluate compact enum and function reflection rows
 

@@ -70,6 +70,12 @@ impl Store
 #[Swag.NoInline]
 func makeHolder(id: s32)->Holder => {inner: {id}, tag: 5}
 
+#[Swag.NoInline]
+func takeHolder(store: *Store, value: #fwd Holder)
+{
+    store.add(#fwd value)
+}
+
 func reset()
 {
     g_copies = 0
@@ -116,6 +122,59 @@ func reset()
     Swag.require(store.items[0].inner.id == 9)
     store.drop()
     Swag.require(g_drops == 1)
+}
+
+#test
+{
+    reset()
+    var store: Store
+    takeHolder(ref store, (makeHolder(12)))
+    Swag.require(g_copies == 0)
+    Swag.require(g_drops == 0)
+    Swag.require(store.items[0].inner.id == 12)
+    store.drop()
+    Swag.require(g_drops == 1)
+}
+
+var g_castSourceDrops: s32
+
+struct CastSource
+{
+    id:  s32
+    pad: [4] u64
+}
+
+impl CastSource
+{
+    #[Swag.NoInline]
+    mtd const opCast()->Holder => makeHolder(.id)
+
+    mtd opDrop()
+    {
+        if .id
+        {
+            g_castSourceDrops += 1
+        }
+    }
+}
+
+#[Swag.NoInline]
+func makeCastSource(id: s32)->CastSource => {id}
+
+// A value-producing conversion leaves its input with its own lifetime.
+#test
+{
+    reset()
+    g_castSourceDrops = 0
+    var store: Store
+    takeHolder(ref store, (cast(Holder, makeCastSource(33))))
+    Swag.require(g_castSourceDrops == 1)
+    Swag.require(store.items[0].inner.id == 33)
+
+    takeHolder(ref store, cast(Holder, (makeCastSource(34))))
+    Swag.require(g_castSourceDrops == 2)
+    Swag.require(store.items[1].inner.id == 34)
+    store.drop()
 }
 
 #test

@@ -259,14 +259,14 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 ### app.scope.viewers.020 — Bound sibling and retained container previews and expose member provenance
 
-- Evidence: Explorer composes a nested archive path and preserves its parent route. Each active
-  preview route caps the number and cumulative extracted size of its ancestors. Separate sibling
-  previews can still retain temporary files through navigation history. Byte ranges, compression
-  and checksums are not part of the child-file identity. RIFF, SCC, and Binary report assets use
-  separate paths.
-- Next: replace the temporary-path-only seam with a virtual child-file contract carrying parent
-  identity, member path, source offset, compression, sizes, and checksum. Share the work and
-  residency budget across siblings and history as well as ancestors.
+- Evidence: Explorer composes a nested archive path and caps the number and extracted size of
+  ancestors on each active route. The information sheet shows the member path, compression,
+  exact sizes, stored range and checksum where available. ZIP, uncompressed TAR and standalone
+  GZIP have source ranges. A member of TAR.GZ has no independent packed range or checksum.
+  Navigation history can still retain separate sibling files. RIFF, SCC and Binary report assets
+  use separate paths.
+- Next: give each retained preview a shared work and residency budget across siblings and history.
+  Expose the recorded provenance through a virtual child-file contract with a parent identity.
 - Done when: sibling previews and history stay within the declared shared scratch and work
   budgets. Users can inspect the member's compression, source range and checksum where available,
   and extraction remains an explicit action using safe destination names.

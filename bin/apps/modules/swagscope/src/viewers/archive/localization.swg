@@ -19,6 +19,12 @@ struct Texts
     ui_Entries:             string = "% entries"
     ui_Details:             string = "% · % unpacked · % packed"
     ui_SearchPlaceholder:   string = "Filter archive entries"
+    ui_Unpacked:            string = "Unpacked"
+    ui_OneByte:             string = "1 byte"
+    ui_ByteCount:           string = "% bytes"
+    ui_SourceRange:         string = "Byte Range"
+    ui_GzipContainer:       string = "GZIP container"
+    ui_ZipMethod:           string = "ZIP method %"
     err_ShortField16:       string = "ZIP record ends before a 16-bit field"     // Diagnostics of an archive the reader cannot open.
     err_ShortField32:       string = "ZIP record ends before a 32-bit field"
     err_ExtraField:         string = "ZIP extra field extends past its directory entry"
@@ -64,6 +70,7 @@ struct Texts
     err_GzipHeader:         string = "GZIP header is invalid or truncated"
     err_GzipTooLarge:       string = "GZIP stream is too large to open safely"
     err_GzipChecksum:       string = "GZIP checksum does not match its payload"
+    err_GzipEntryChanged:   string = "the GZIP entry changed after the listing was read"
     err_GzipSize:           string = "GZIP payload size does not match its trailer"
     err_TempWrite:          string = "temporary preview file was not written completely"
 }

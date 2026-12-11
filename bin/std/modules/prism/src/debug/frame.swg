@@ -77,8 +77,24 @@ struct Stats
         wires:   u64     // Shapes drawn as wire.
         solids:  u64     // Shapes drawn as solid.
         blocks:  u32     // Blocks the records used.
+        batches: u32     // Retained batches drawn, counted in the records above.
         dropped: u64     // Records dropped past the budget.
         bytes:   u64     // Bytes uploaded for the GPU.
+    }
+}
+
+internal impl Stats
+{
+    // Adds the records of `other`, without its bytes.
+    mtd add(other: Stats)
+    {
+        .lines  += other.lines
+        .points += other.points
+        .rects  += other.rects
+        .glyphs += other.glyphs
+        .wires  += other.wires
+        .solids += other.solids
+        .blocks += other.blocks
     }
 }
 

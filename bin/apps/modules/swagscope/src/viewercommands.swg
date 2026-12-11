@@ -10,6 +10,9 @@ namespace ViewerCommands
     const About             = "scope.about"
     const Quit              = "scope.quit"
     const Information       = "scope.information"
+    const ComputeSha256     = "scope.information.computeSha256"
+    const CancelSha256      = "scope.information.cancelSha256"
+    const CopySha256        = "scope.information.copySha256"
     const Open              = "scope.open"
     const Explore           = "scope.explore"
     const ReturnToExplorer  = "scope.explore.return"
@@ -174,6 +177,9 @@ impl ViewerWindow
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.Explore, func()->string => appStrings().search_Browse)
             .addCommands(func()->string => appStrings().lens_File, [ViewerCommands.Close, ViewerCommands.ReturnToExplorer, ViewerCommands.Reload, ViewerCommands.Print])
             .addCommands(func()->string => appStrings().lens_File, [ViewerCommands.PreviousFile, ViewerCommands.NextFile], menuSection: 1)
+            .addCommands(func()->string => appStrings().lens_File,
+                         [ViewerCommands.ComputeSha256, ViewerCommands.CancelSha256, ViewerCommands.CopySha256],
+                         inMenu: false)
             .addCommands(func()->string => appStrings().lens_File,
                          [ViewerCommands.OpenDefault, ViewerCommands.OpenWith, ViewerCommands.Locate,
                           ViewerCommands.CopyPath, ViewerCommands.CopyName, ViewerCommands.Forget],
@@ -923,6 +929,19 @@ impl ViewerWindow
             toggle   = true
             checked  = .informationOpen()
 
+        case ViewerCommands.ComputeSha256:
+            name     = texts.cmd_ComputeSha256
+            hidden   = not .information.canComputeDigest()
+            disabled = .information.digest.load.started
+
+        case ViewerCommands.CancelSha256:
+            name   = texts.cmd_CancelSha256
+            hidden = not .information.digestMatchesFile() or not .information.digest.load.started
+
+        case ViewerCommands.CopySha256:
+            name   = texts.cmd_CopySha256
+            hidden = not .information.digestMatchesFile() or .information.digest.value.text.isEmpty()
+
         case ViewerCommands.GeneralOptions:
             name = texts.ui_GeneralOptions
             icon = .commandGlyph(.Settings)
@@ -1456,6 +1475,19 @@ impl ViewerWindow
 
         case ViewerCommands.Information:
             .toggleInformation()
+
+        case ViewerCommands.ComputeSha256:
+            .information.startDigest()
+
+        case ViewerCommands.CancelSha256:
+            .information.forgetDigest()
+            .refreshInformation()
+
+        case ViewerCommands.CopySha256:
+            if .information.digestMatchesFile() and not .information.digest.value.text.isEmpty()
+            {
+                Clipboard.setString(.information.digest.value.text)
+            }
 
         case ViewerCommands.TextLongestLine:
             if .activeChoiceIndex >= .instances.count or .activeChoiceIndex >= .choices.count

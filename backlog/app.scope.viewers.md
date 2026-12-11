@@ -99,9 +99,10 @@ are separate product capabilities.
 - Evidence: the information sheet shows how the active viewer was offered. For a directly opened
   file, classification on the worker also captures the size and available timestamps. The sheet
   keeps those facts if the file disappears and avoids pairing a link's timestamp with its target's
-  length. Exact presentation, Explorer metadata and cancellable hashes still need a shared contract.
-- Next: extend the existing information surface with host-owned facts, optional viewer
-  properties and warnings, cancellable hashing and links to the described content.
+  length. The information sheet can calculate, cancel and copy SHA-256 for a directly opened
+  regular file. It checks the opened revision before publishing the digest.
+- Next: expose exact sizes and dates in the existing information surface, extend its shared facts
+  to Explorer, and link optional viewer properties and warnings to the described content.
 - Done when: facts can be selected and copied with exact sizes and dates, detection explains its
   evidence separately from decoding, hashing can be cancelled, and viewer properties can link
   to source content.

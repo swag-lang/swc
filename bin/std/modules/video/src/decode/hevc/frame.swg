@@ -449,8 +449,9 @@ impl Frame
     private mtd const packPlanarWide(low, high: Simd.U16x16)->Simd.U8x32
     {
         let packed = Simd.packUnsigned(cast #bit(Simd.S16x16, low), cast #bit(Simd.S16x16, high))
+
         // The pack alternates eight-sample groups within each 16-byte half.
-        let order  = cast(Simd.U64x4, [0, 2, 1, 3])
+        let order = cast(Simd.U64x4, [0, 2, 1, 3])
         return cast #bit(Simd.U8x32, Simd.permute(cast #bit(Simd.U64x4, packed), order))
     }
 

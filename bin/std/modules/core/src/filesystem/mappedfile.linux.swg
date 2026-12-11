@@ -18,6 +18,7 @@ internal func beginSnapshotCopyNative(source, destination: *FileStream, maxBytes
     let total     = Math.min(size, maxBytes)
     var remaining = total
     try reportSnapshotCopy(progress, 0, total)
+
     // Keep cancellation responsive during an observed copy. Other copies keep the kernel's
     // maximum transfer size.
     let transferLimit = progress ? 1_048_576_u64 : 0x7FFFF000_u64

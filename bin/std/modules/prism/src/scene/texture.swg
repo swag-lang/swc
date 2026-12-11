@@ -40,9 +40,9 @@ struct Sampler
     {
         magFilter:    TextureFilter = .Linear     // Filter when a texel covers several pixels.
         minFilter:    TextureFilter = .Linear     // Filter when a pixel covers several texels.
-        mipmapFilter: MipmapFilter = .Linear      // Filter between mipmap levels while minifying.
-        wrapS:        TextureWrap = .Repeat       // Wrapping along the first coordinate, U.
-        wrapT:        TextureWrap = .Repeat       // Wrapping along the second coordinate, V.
+        mipmapFilter: MipmapFilter  = .Linear     // Filter between mipmap levels while minifying.
+        wrapS:        TextureWrap   = .Repeat     // Wrapping along the first coordinate, U.
+        wrapT:        TextureWrap   = .Repeat     // Wrapping along the second coordinate, V.
     }
 }
 
@@ -51,8 +51,8 @@ struct Texture
 {
     public
     {
-        name:    String                    // Name given by the source file, possibly empty.
-        image:   u32 = NoImage             // Index in [[Prism.Scene.images]], or `NoImage` when no source could be read.
-        sampler: u32 = NoSampler           // Index in [[Prism.Scene.samplers]], or `NoSampler` for the defaults.
+        name:    String              // Name given by the source file, possibly empty.
+        image:   u32 = NoImage       // Index in [[Prism.Scene.images]], or `NoImage` when no source could be read.
+        sampler: u32 = NoSampler     // Index in [[Prism.Scene.samplers]], or `NoSampler` for the defaults.
     }
 }

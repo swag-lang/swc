@@ -7,8 +7,8 @@ struct Bounds
 {
     public
     {
-        min: Vector3 = {Swag.F32.Max, Swag.F32.Max, Swag.F32.Max}       // Smallest corner.
-        max: Vector3 = {-Swag.F32.Max, -Swag.F32.Max, -Swag.F32.Max}    // Largest corner.
+        min: Vector3 = {Swag.F32.Max, Swag.F32.Max, Swag.F32.Max}        // Smallest corner.
+        max: Vector3 = {-Swag.F32.Max, -Swag.F32.Max, -Swag.F32.Max}     // Largest corner.
     }
 }
 

@@ -134,7 +134,7 @@ func isSameTriangle(decoded, expected: [..] const u8, indexSize, triangle: u64)-
         }
 
         views += 1
-        modes[cast(u32, encoding.mode)] += 1
+        modes[cast(u32, encoding.mode)]     += 1
         filters[cast(u32, encoding.filter)] += 1
     }
 
@@ -247,12 +247,14 @@ func cubeView(mode: Meshopt.Mode, loc = #callerlocation)->{bytes: Array!{u8}, en
         discard catch Meshopt.parseMode("STRIPS") into error
         Swag.require(error.value() != null)
     }
+
     scope
     {
         var error: Swag.Error
         discard catch Meshopt.parseFilter("ZIGZAG") into error
         Swag.require(error.value() != null)
     }
+
     Swag.require(expect Meshopt.parseFilter("") == .None)
 
     // A destination of the wrong size, or one that overlaps the source, is refused.
@@ -264,6 +266,7 @@ func cubeView(mode: Meshopt.Mode, loc = #callerlocation)->{bytes: Array!{u8}, en
         discard catch Meshopt.decodeInto(small, view.bytes.toSlice(), view.encoding) into error
         Swag.require(error.value() != null)
     }
+
     var buffer = view.bytes
     buffer.resize(Math.max(view.bytes.count, view.encoding.decodedByteCount()))
     scope

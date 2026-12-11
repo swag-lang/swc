@@ -1543,8 +1543,8 @@ namespace
         if (hasStackPointerOperand(MicroInstr::info(inst.op), ops, win.stackPointer, false) ||
             MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::WritesMemory))
             return false;
-        const MicroInstrUseDef useDef = inst.collectUseDef(*context.operands, context.encoder);
-        const auto persistent = [&](const MicroReg reg) {
+        const MicroInstrUseDef useDef     = inst.collectUseDef(*context.operands, context.encoder);
+        const auto             persistent = [&](const MicroReg reg) {
             return reg == win.stackPointer || win.isIntPersistentReg(reg) || win.isFloatPersistentReg(reg);
         };
         return std::ranges::none_of(useDef.uses, persistent) && std::ranges::none_of(useDef.defs, persistent);
@@ -1632,7 +1632,7 @@ namespace
 
         if (prologue.reserveRef.isValid())
         {
-            const MicroInstr* release = storage.ptr(ref);
+            const MicroInstr* release      = storage.ptr(ref);
             uint64_t          releaseBytes = 0;
             if (!release || !isStackAdjustWithOp(*release, release->ops(operands), conv.stackPointer, MicroOp::Add, releaseBytes) || releaseBytes != reserveBytes)
                 return false;
@@ -1711,7 +1711,7 @@ namespace
             return {};
 
         // Keep the original epilogue for the other incoming edges.
-        const MicroInstrRef epilogueStart = storage.findNextInstructionRef(sumRef);
+        const MicroInstrRef        epilogueStart = storage.findNextInstructionRef(sumRef);
         std::vector<MicroInstrRef> epilogue;
         if (!matchEarlyExit(context, conv, epilogue, epilogueStart, prologue) || epilogue.empty() || epilogue.front() != epilogueStart)
             return {};
@@ -1859,7 +1859,7 @@ namespace
             return false;
 
         const Runtime::TargetOs targetOs = context.builder->ctx().cmdLine().targetOs;
-        const bool windows = targetOs == Runtime::TargetOs::Windows;
+        const bool              windows  = targetOs == Runtime::TargetOs::Windows;
         if (windows && (!context.encoder || (context.callConvKind != CallConvKind::Swag && context.callConvKind != CallConvKind::WindowsX64)))
             return false;
         if (!windows && (targetOs != Runtime::TargetOs::Linux || conv.stackShadowSpace))
@@ -1916,12 +1916,12 @@ namespace
 
         // The entry test: straight-line work that reads no saved register before writing it.
         // A saved register it writes is set again on the path that keeps the frame.
-        const MicroInstrRef        bodyStart = ref;
-        MicroInstrRef              branchRef = MicroInstrRef::invalid();
-        bool                       setsFlags = false;
-        std::vector<MicroInstrRef>   testRefs;
+        const MicroInstrRef           bodyStart = ref;
+        MicroInstrRef                 branchRef = MicroInstrRef::invalid();
+        bool                          setsFlags = false;
+        std::vector<MicroInstrRef>    testRefs;
         SmallVector<MicroInstrRef, 2> entryLabels;
-        std::vector<MicroReg>        written;
+        std::vector<MicroReg>         written;
         for (; ref.isValid(); ref = storage.findNextInstructionRef(ref))
         {
             const MicroInstr& inst = *storage.ptr(ref);
@@ -1962,9 +1962,9 @@ namespace
         const MicroControlFlowGraph& graph = context.builder->controlFlowGraph();
         if (windows && (graph.hasUnsupportedControlFlowForCfgLiveness() || !graph.addressTakenLabelIndices().empty()))
             return false;
-        const uint32_t               branchIndex = graph.indexOf(branchRef);
-        const uint64_t               targetId    = storage.ptr(branchRef)->ops(operands)[2].valueU64;
-        const uint32_t               targetIndex = graph.indexOfLabel(targetId);
+        const uint32_t branchIndex = graph.indexOf(branchRef);
+        const uint64_t targetId    = storage.ptr(branchRef)->ops(operands)[2].valueU64;
+        const uint32_t targetIndex = graph.indexOfLabel(targetId);
         if (branchIndex == MicroControlFlowGraph::K_NO_INDEX || targetIndex == MicroControlFlowGraph::K_NO_INDEX)
             return false;
         const MicroInstrRef targetRef      = graph.instructionRefs()[targetIndex];
@@ -1975,9 +1975,9 @@ namespace
         const EntryPrologue              prologue{.pushes = pushes, .saved = saved, .reserveRef = reserveRef, .xmmSaves = xmmSaves, .written = written, .windows = windows};
         std::vector<MicroInstrRef>       epilogue;
         std::optional<SharedEarlyReturn> sharedReturn;
-        MicroInstrRef                   earlyReturn  = MicroInstrRef::invalid();
-        const bool                      uniqueTarget = hasOnlyPredecessor(graph, targetRef, branchIndex);
-        bool                            exitIsTarget = entryLabels.empty() && uniqueTarget && matchEarlyExit(context, conv, epilogue, targetRef, prologue, &earlyReturn);
+        MicroInstrRef                    earlyReturn  = MicroInstrRef::invalid();
+        const bool                       uniqueTarget = hasOnlyPredecessor(graph, targetRef, branchIndex);
+        bool                             exitIsTarget = entryLabels.empty() && uniqueTarget && matchEarlyExit(context, conv, epilogue, targetRef, prologue, &earlyReturn);
         if (!exitIsTarget && (!entryLabels.empty() || !hasOnlyPredecessor(graph, fallthroughRef, branchIndex) ||
                               !matchEarlyExit(context, conv, epilogue, fallthroughRef, prologue, &earlyReturn)))
         {
@@ -2081,7 +2081,7 @@ namespace
             const uint64_t    frameId = context.builder->createLabel().get();
             MicroInstrOperand labelOps[1];
             labelOps[0].valueU64 = frameId;
-            insertBefore = exitIsTarget ? fallthroughRef : targetRef;
+            insertBefore         = exitIsTarget ? fallthroughRef : targetRef;
             storage.insertSyntheticBefore(operands, insertBefore, MicroInstrOpcode::Label, labelOps);
             storage.ptr(branchRef)->ops(operands)[2].valueU64 = frameId;
         }

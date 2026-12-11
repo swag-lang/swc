@@ -25,7 +25,7 @@ func appendBroadcastExtension(wave: *Array!{u8}, payload: [..] const u8)
     defer discard catch File.delete(path)
 
     var payload: Array!{u8}
-    payload.resize(603)    // Fixed extension followed by one coding history byte.
+    payload.resize(603)     // Fixed extension followed by one coding history byte.
     var writer = ByteStream.openWrite(ref payload)
     writer.writeBytes(cast([..] const u8, "Location recording\r\nWild track"))
     writer.setPosition(256)
@@ -87,11 +87,13 @@ func appendBroadcastExtension(wave: *Array!{u8}, payload: [..] const u8)
 
     var wave = expect File.readAllBytes(audioGetTestFixturePath("pcm16-stereo.wav"))
     var payload: [602] u8
-    payload[0] = 0xFF
+    payload[0]   = 0xFF
     payload[256] = 'A'
     appendBroadcastExtension(ref wave, payload)
     expect File.writeAllBytes(path, wave.toSlice())
     let tags = SoundTags.read(path, SoundTagReadFlags.BroadcastWave)
-    Swag.require(tags.broadcastWave.present and tags.broadcastWave.timeReference == 0 and tags.broadcastWave.version == 0)
+    Swag.require(tags.broadcastWave.present and
+                 tags.broadcastWave.timeReference == 0 and
+                 tags.broadcastWave.version == 0)
     Swag.require(tags.broadcastWave.description.isEmpty() and tags.broadcastWave.originator == "A")
 }

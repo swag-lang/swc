@@ -34,8 +34,8 @@ impl IRenderOverlay for ProbeOverlay
 // they keep, and a frame without overlays has no such pass.
 #test
 {
-    var scene: Scene
-    let corners: [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+    var scene:     Scene
+    let corners:   [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
     var primitive: Primitive
     primitive.positions.add(corners)
     let indices: [3] u32 = [0, 1, 2]
@@ -47,8 +47,8 @@ impl IRenderOverlay for ProbeOverlay
     scene.roots.add(0)
 
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu)
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu)
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -60,7 +60,7 @@ impl IRenderOverlay for ProbeOverlay
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     Swag.require(device.submissions.count == 2)
 
-    var probe: ProbeOverlay
+    var probe:    ProbeOverlay
     let overlays: [1] IRenderOverlay = [ref probe]
     renderer.settings.exposure = {0.5}
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)

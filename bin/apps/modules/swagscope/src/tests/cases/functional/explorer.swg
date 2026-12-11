@@ -200,9 +200,9 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     let folder = Testing.tempFilePath("scope-folder-save-", "")
     expect Directory.create(folder)
     defer discard catch Directory.delete(folder, recurse: true)
-    let saved = Path.combine(folder, "a.txt")
+    let saved    = Path.combine(folder, "a.txt")
     let neighbor = Path.combine(folder, "b.txt")
-    let staging = Path.combine(folder, ".swag-export-test.tmp")
+    let staging  = Path.combine(folder, ".swag-export-test.tmp")
     expect File.writeAllText(saved, "old")
     expect File.writeAllText(neighbor, "neighbor")
 
@@ -218,8 +218,8 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 
     let texture = host.app.renderer.addImage(Testing.indexedImage(8, 8))
     Swag.require(texture.isValid())
-    explorer.entries[1].texture    = texture
-    explorer.entries[1].attempted  = true
+    explorer.entries[1].texture   = texture
+    explorer.entries[1].attempted = true
     explorer.cached.add(1)
 
     let originalRevision = explorer.listingRevision

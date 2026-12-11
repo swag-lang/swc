@@ -80,10 +80,10 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
             psdAddU32(ref layers, 0)     // Empty layer bounds.
         }
 
-        psdAddU16(ref layers, 0)         // Layer channel count.
+        psdAddU16(ref layers, 0)     // Layer channel count.
         layers.addBytes("8BIMnorm")
         psdAddU32(ref layers, 0xFF00_0000)
-        psdAddU32(ref layers, 12)        // Empty mask, blending ranges and layer name.
+        psdAddU32(ref layers, 12)     // Empty mask, blending ranges and layer name.
         for 3
         {
             psdAddU32(ref layers, 0)
@@ -92,7 +92,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
         var section: ConcatBuffer
         psdAddU32(ref section, cast(u32, layers.count()))
         section.addBytes(nnBytes(layers.toSlice()))
-        psdAddU32(ref section, 0)        // Global mask.
+        psdAddU32(ref section, 0)     // Global mask.
 
         for compression in [0_u16, 1]
         {

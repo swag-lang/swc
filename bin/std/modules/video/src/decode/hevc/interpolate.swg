@@ -302,7 +302,7 @@ private func filterLumaParityBytes8!{Final: bool}(source: [*] const u16, stride:
     cursor += 6 * stride
     for count
     {
-        let a3 = rowPairBytes(cursor, cursor + stride)
+        let a3      = rowPairBytes(cursor, cursor + stride)
         let samples = Simd.mulAddPairs(a0, pair0) + Simd.mulAddPairs(a1, pair1) + Simd.mulAddPairs(a2, pair2) + Simd.mulAddPairs(a3, pair3)
         Simd.store(sink, finishLumaAxis8!{Final}(samples))
         a0     = a1
@@ -600,7 +600,10 @@ impl Decoder
                         continue
                     }
                 }
-                else if not component and sps.bitDepthLuma == 8 and (not xFrac or not yFrac) and (width & 3) == 0
+                else if not component and
+                        sps.bitDepthLuma == 8 and
+                        (not xFrac or not yFrac) and
+                        (width & 3) == 0
                 {
                     let reference = .refList.frames[list, cast(u32, motion.refIdx[list])]
                     if reference and .tryPredictLumaAxis8(reference, x, y, width, height, mvX, mvY, xFrac, yFrac)

@@ -246,19 +246,19 @@ func detectionEvidence(fileName: string)->String
     switch extension.toString()
     {
     case ".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx", ".inl", ".ipp", ".cs",
-         ".java", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".go",
-         ".rs", ".py", ".pyw", ".pyi", ".rb", ".rake", ".gemspec", ".sh", ".bash", ".zsh",
-         ".fish", ".ps1", ".psm1", ".psd1", ".php", ".phtml", ".lua", ".sql", ".json",
-         ".jsonc", ".json5", ".xml", ".xsd", ".xsl", ".xslt", ".csproj", ".vcxproj", ".props",
-         ".targets", ".css", ".scss", ".sass", ".less", ".yaml", ".yml", ".toml", ".ini",
-         ".cfg", ".conf", ".properties", ".kt", ".kts", ".swift", ".dart", ".r", ".pl", ".pm",
-         ".vb", ".glsl", ".vert", ".frag", ".geom", ".comp", ".hlsl", ".fx", ".cmake", ".bat",
-         ".cmd", ".htm", ".html", ".shtml", ".xht", ".xhtml", ".asm", ".s", ".incasm", ".zig",
-         ".nim", ".nims", ".nimble", ".hs", ".lhs", ".scala", ".sc", ".groovy", ".gvy", ".gy",
-         ".gsh", ".ex", ".exs", ".erl", ".hrl", ".clj", ".cljs", ".cljc", ".edn", ".jl",
-         ".f", ".for", ".f77", ".f90", ".f95", ".f03", ".f08", ".pas", ".pp", ".lpr", ".d",
-         ".di", ".mm", ".m", ".tcl", ".tk", ".awk", ".vim", ".tex", ".sty", ".cls", ".bib",
-         ".proto", ".graphql", ".gql", ".gradle", ".mk", ".mak", ".make", ".dockerfile", ".nix", ".diff", ".patch":
+         ".java", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".go", ".rs",
+         ".py", ".pyw", ".pyi", ".rb", ".rake", ".gemspec", ".sh", ".bash", ".zsh", ".fish",
+         ".ps1", ".psm1", ".psd1", ".php", ".phtml", ".lua", ".sql", ".json", ".jsonc",
+         ".json5", ".xml", ".xsd", ".xsl", ".xslt", ".csproj", ".vcxproj", ".props", ".targets",
+         ".css", ".scss", ".sass", ".less", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf",
+         ".properties", ".kt", ".kts", ".swift", ".dart", ".r", ".pl", ".pm", ".vb", ".glsl",
+         ".vert", ".frag", ".geom", ".comp", ".hlsl", ".fx", ".cmake", ".bat", ".cmd", ".htm",
+         ".html", ".shtml", ".xht", ".xhtml", ".asm", ".s", ".incasm", ".zig", ".nim", ".nims",
+         ".nimble", ".hs", ".lhs", ".scala", ".sc", ".groovy", ".gvy", ".gy", ".gsh", ".ex",
+         ".exs", ".erl", ".hrl", ".clj", ".cljs", ".cljc", ".edn", ".jl", ".f", ".for", ".f77",
+         ".f90", ".f95", ".f03", ".f08", ".pas", ".pp", ".lpr", ".d", ".di", ".mm", ".m",
+         ".tcl", ".tk", ".awk", ".vim", ".tex", ".sty", ".cls", ".bib", ".proto", ".graphql",
+         ".gql", ".gradle", ".mk", ".mak", ".make", ".dockerfile", ".nix", ".diff", ".patch":
         return Format.toString("extension %", extension)
     }
 
@@ -825,7 +825,7 @@ impl IRichEditLexer for GenericLexer
 
     mtd impl setupTheme(ed: *RichEditCtrl)
     {
-        let theme = ed.themeColors()
+        let theme  = ed.themeColors()
         var colors = genericSyntaxColors()
         colors[cast(u64, Style.PatchAdded)]   = theme.added
         colors[cast(u64, Style.PatchRemoved)] = theme.removed

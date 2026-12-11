@@ -9,10 +9,10 @@ const GridSide = 64_u32
 // Returns a scene placing one triangle mesh on every point of a grid, two units apart.
 func gridScene()->Scene
 {
-    var result: #returntype
+    var result:    #returntype
     var primitive: Primitive
-    let corners: [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
-    let indices: [3] u32     = [0, 1, 2]
+    let corners:   [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+    let indices:   [3] u32     = [0, 1, 2]
     primitive.positions.add(corners)
     primitive.indices.add(indices)
     var mesh: Mesh

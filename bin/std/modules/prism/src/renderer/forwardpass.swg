@@ -73,7 +73,7 @@ impl ForwardPass
 
     // Names of the uniform blocks and samplers, by binding and unit.
     const UniformBlocks: [3] string = ["Frame", "Material", "Draw"]
-    const Samplers: [5] string      = ["baseColorMap", "metallicRoughnessMap", "normalMap", "occlusionMap", "emissiveMap"]
+    const Samplers:      [5] string = ["baseColorMap", "metallicRoughnessMap", "normalMap", "occlusionMap", "emissiveMap"]
 }
 
 impl IRenderPass for ForwardPass

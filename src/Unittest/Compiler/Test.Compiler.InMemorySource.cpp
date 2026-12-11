@@ -980,7 +980,7 @@ SWC_TEST_END()
 
 SWC_TEST_BEGIN(Compiler_AutoInlineRepeatedNullableValuePointerBindings)
 {
-    static constexpr std::string_view SOURCE = R"(#global private
+    static constexpr std::string_view SOURCE     = R"(#global private
 
 #[Swag.NoInline]
 func readValue(value: *const s32)->s32 => deref value
@@ -1007,7 +1007,7 @@ public func scan(optional: maybe *const s32, value: *const s32, count: u32)->s32
     return result + deref unwrap optional
 }
 )";
-    const fs::path sourcePath = Unittest::makeTestSourcePath("Compiler", "AutoInlineRepeatedNullableValuePointerBindings");
+    const fs::path                    sourcePath = Unittest::makeTestSourcePath("Compiler", "AutoInlineRepeatedNullableValuePointerBindings");
 
     CommandLine cmdLine;
     cmdLine.command  = CommandKind::Sema;
@@ -1045,10 +1045,10 @@ public func scan(optional: maybe *const s32, value: *const s32, count: u32)->s32
             if (!call)
                 return Ast::VisitResult::Continue;
 
-            const AstNode& callee = file->ast().node(call->nodeExprRef);
-            const auto     name   = file->ast().srcView().tokenString(callee.tokRef());
-            const bool expanded = sema.hasSubstitute(ref) && sema.inlinePayload(sema.viewZero(ref).nodeRef());
-            const bool expected = name == "readOptional" || name == "readChecked";
+            const AstNode& callee   = file->ast().node(call->nodeExprRef);
+            const auto     name     = file->ast().srcView().tokenString(callee.tokRef());
+            const bool     expanded = sema.hasSubstitute(ref) && sema.inlinePayload(sema.viewZero(ref).nodeRef());
+            const bool     expected = name == "readOptional" || name == "readChecked";
             matches &= expanded == expected;
             ++checked;
             return Ast::VisitResult::Continue;
@@ -1673,9 +1673,9 @@ SWC_TEST_BEGIN(Compiler_TypeInfoWaitsForAnUnfinishedDependencyCycle)
     TaskContext testCtx(compiler);
     Sema        sema(testCtx, source->nodePayloadContext(), false);
 
-    constexpr SymbolFlags flags = SymbolFlagsE::Declared | SymbolFlagsE::Typed;
-    const auto makeStruct = [&](const char* name) {
-        const auto id = testCtx.idMgr().addIdentifierOwned(name);
+    constexpr SymbolFlags flags      = SymbolFlagsE::Declared | SymbolFlagsE::Typed;
+    const auto            makeStruct = [&](const char* name) {
+        const auto id     = testCtx.idMgr().addIdentifierOwned(name);
         auto*      symbol = Symbol::make<SymbolStruct>(testCtx, nullptr, TokenRef::invalid(), id, flags);
         symbol->setTypeRef(testCtx.typeMgr().addType(TypeInfo::makeStruct(symbol)));
         return symbol;
@@ -1685,8 +1685,8 @@ SWC_TEST_BEGIN(Compiler_TypeInfoWaitsForAnUnfinishedDependencyCycle)
 
     const TypeRef recursiveLink = testCtx.typeMgr().addType(TypeInfo::makeValuePointer(record->typeRef(), TypeInfoFlagsE::Nullable));
     const TypeRef pendingLink   = testCtx.typeMgr().addType(TypeInfo::makeValuePointer(pending->typeRef(), TypeInfoFlagsE::Nullable));
-    const auto addField = [&](const char* name, TypeRef type) {
-        const auto id = testCtx.idMgr().addIdentifierOwned(name);
+    const auto    addField      = [&](const char* name, TypeRef type) {
+        const auto id    = testCtx.idMgr().addIdentifierOwned(name);
         auto*      field = Symbol::make<SymbolVariable>(testCtx, nullptr, TokenRef::invalid(), id, flags);
         field->setTypeRef(type);
         record->addField(field);
@@ -1699,10 +1699,10 @@ SWC_TEST_BEGIN(Compiler_TypeInfoWaitsForAnUnfinishedDependencyCycle)
 
     // The first field can be wired back to the record before the second field pauses.
     // Completing an unrelated type must leave the recursive link unavailable.
-    DataSegment             storage;
-    TypeGen::TypeGenResult  result;
-    TypeGen&                typeGen = testCtx.typeGen();
-    const AstNodeRef        owner   = source->ast().root();
+    DataSegment            storage;
+    TypeGen::TypeGenResult result;
+    TypeGen&               typeGen = testCtx.typeGen();
+    const AstNodeRef       owner   = source->ast().root();
     if (typeGen.makeTypeInfo(sema, storage, record->typeRef(), owner, result) != Result::Pause || testCtx.state().symbol != pending)
         return Result::Error;
     SWC_RESULT(typeGen.makeTypeInfo(sema, storage, testCtx.typeMgr().typeS32(), owner, result));

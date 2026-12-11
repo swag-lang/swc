@@ -764,8 +764,11 @@ impl Painter
 
         // Positive uniform scaling keeps the bitmap's texels square and axis-aligned.
         // Include the translation in snapping so the sampler reads their centers.
-        if info.snapPixels and transform.m11 > 0 and transform.m11 == transform.m22 and
-           transform.m12 == 0 and transform.m21 == 0
+        if info.snapPixels and
+           transform.m11 > 0 and
+           transform.m11 == transform.m22 and
+           transform.m12 == 0 and
+           transform.m21 == 0
         {
             info.snapOffsetX = transform.tx / transform.m11
             info.snapOffsetY = transform.ty / transform.m22

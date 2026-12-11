@@ -109,8 +109,8 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     let fileName = resumePdf(5)
     defer discard catch File.delete(fileName)
     var position: PdfReadingPosition
-    var scale: f32
-    var saved: String
+    var scale:    f32
+    var saved:    String
     scope
     {
         var host: Testing.HeadlessHost
@@ -636,7 +636,7 @@ func writeResumeWave(fileName: string, sampleFrames: u32)
     writeResumeWave(replacement, SampleFrames)
     let original = expect File.version(fileName)
 
-    var saved: String
+    var saved:      String
     var savedFrame: u64
     scope
     {
@@ -650,7 +650,7 @@ func writeResumeWave(fileName: string, sampleFrames: u32)
         let seconds = view.playbackPosition()
         let rate    = cast(f32, view.sound.sampleRateHz())
         let rounded = cast(u64, Math.round(seconds * rate))
-        savedFrame  = rounded == FirstFrame ? FirstFrame + 1 : FirstFrame
+        savedFrame = rounded == FirstFrame ? FirstFrame + 1 : FirstFrame
         Swag.require(view.goToSampleFrame(savedFrame, remember: false))
         let voice = unwrap view.voice
         Swag.require(view.playbackPosition() == seconds and voice.playbackSampleFrame() == savedFrame)

@@ -52,7 +52,7 @@ impl InspectorView
 
         with let result = scroll.createView!{InspectorView}()
         {
-            .scroll          = scroll
+            .scroll = scroll
             .backgroundStyle = .Transparent
         }
 

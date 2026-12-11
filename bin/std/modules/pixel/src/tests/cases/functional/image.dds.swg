@@ -792,7 +792,10 @@ func ddsRoundtrip(source: Image)->Image
         Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == checksum)
 
         let probe = expect Image.decode("hdr.dds", bytes, {decodePixels: false})
-        Swag.require(probe.pixelFormat == .RGBF16 and probe.width == 71 and probe.height == 3 and probe.pixels.isEmpty())
+        Swag.require(probe.pixelFormat == .RGBF16 and
+                     probe.width == 71 and
+                     probe.height == 3 and
+                     probe.pixels.isEmpty())
         var problem: Swag.Error
         discard catch Image.decode("hdr.dds", bytes[until bytes.count - 1]) into problem
         Swag.require(problem.value() != null)

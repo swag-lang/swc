@@ -26,20 +26,20 @@ func aiffFixture(bits: u16, compression: string = "")->Array!{u8}
     writer.writeBigEndian(2_u32)
     writer.writeBigEndian(bits)
     writer.writeBigEndian(0x400E_u16)
-    writer.writeBigEndian(0xAC44_0000_0000_0000_u64)    // 44100 as an extended precision float.
+    writer.writeBigEndian(0xAC44_0000_0000_0000_u64)     // 44100 as an extended precision float.
     if aifc
     {
         writer.writeBytes(cast([..] const u8, compression))
-        writer.writeBigEndian(0_u16)    // Empty compression name and its pad.
+        writer.writeBigEndian(0_u16)     // Empty compression name and its pad.
     }
 
     writer.writeBytes(cast([..] const u8, "JUNK"))
     writer.writeBigEndian(1_u32)
-    writer.writeBytes([0x7F_u8, 0x00])    // Odd-length chunk and its pad.
+    writer.writeBytes([0x7F_u8, 0x00])     // Odd-length chunk and its pad.
     writer.writeBytes(cast([..] const u8, "SSND"))
     writer.writeBigEndian(10_u32 + 4 * (cast(u32, bits) / 8))
-    writer.writeBigEndian(2_u32)           // The first sound sample begins after two offset bytes.
-    writer.writeBigEndian(0_u32)           // No block alignment.
+    writer.writeBigEndian(2_u32)     // The first sound sample begins after two offset bytes.
+    writer.writeBigEndian(0_u32)     // No block alignment.
     writer.writeBytes([0xFE_u8, 0xED])
     for sample in AiffSamples
     {
@@ -87,8 +87,10 @@ func aiffFixture(bits: u16, compression: string = "")->Array!{u8}
             {
                 let sound = expect SoundFile.load(path, preloadData: preload)
                 let encoding: SoundFileEncoding = compression == "sowt" ? (bits == 16 ? .Pcm16 : .Pcm24) :
-                                                                          (bits == 16 ? .Pcm16Be : .Pcm24Be)
-                Swag.require(sound.sampleRateHz() == 44_100 and sound.numChannels() == 2 and sound.sampleFrameCount() == 2)
+                                                  (bits == 16 ? .Pcm16Be : .Pcm24Be)
+                Swag.require(sound.sampleRateHz() == 44_100 and
+                             sound.numChannels() == 2 and
+                             sound.sampleFrameCount() == 2)
                 Swag.require(sound.sampleEncoding() == encoding and sound.sampleStorageBits() == bits)
                 Swag.require(sound.payloadSize() == 4 * (cast(u64, bits) / 8) and sound.isDataPreloaded() == preload)
                 let raw = expect sound.readPayload(1, 2)
@@ -134,7 +136,7 @@ func aiffFixture(bits: u16, compression: string = "")->Array!{u8}
     defer discard catch File.delete(path)
 
     let original = aiffFixture(16)
-    for fieldOffset in [4_u64, 22_u64, 52_u64, 56_u64] // FORM size, COMM frames, SSND size and SSND offset.
+    for fieldOffset in [4_u64, 22_u64, 52_u64, 56_u64]     // FORM size, COMM frames, SSND size and SSND offset.
     {
         var bytes  = original
         var writer = ByteStream.openWrite(ref bytes)

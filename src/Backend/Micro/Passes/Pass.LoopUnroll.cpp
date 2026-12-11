@@ -917,9 +917,10 @@ namespace
                 (filtered && (bytes || op[3] != MicroInstrOpcode::CmpRegReg || op[4] != MicroInstrOpcode::LoadCondRegReg)) ||
                 op[addIndex] != MicroInstrOpcode::OpBinaryRegReg || add[3].microOp != MicroOp::Add)
                 return false;
-            const MicroOpBits bits         = add[2].opBits;
+            const MicroOpBits bits        = add[2].opBits;
             const MicroOpBits loadDstBits = bytes || signedDwords ? bits : MicroOpBits::B32;
-            const MicroOpBits loadSrcBits = bytes ? MicroOpBits::B8 : signedDwords ? MicroOpBits::B32 : MicroOpBits::B64;
+            const MicroOpBits loadSrcBits = bytes ? MicroOpBits::B8 : signedDwords ? MicroOpBits::B32
+                                                                                   : MicroOpBits::B64;
             const uint64_t    scale       = bytes ? 1 : sizeof(uint32_t);
             if ((bits != MicroOpBits::B64 && (!bytes || bits != MicroOpBits::B32)) ||
                 load[3].opBits != loadDstBits || load[4].opBits != loadSrcBits || load[5].valueU64 != scale || load[6].hasWideImmediateValue())
@@ -1950,10 +1951,10 @@ namespace
         };
         struct Lane
         {
-            uint32_t defined   = 0;
-            uint32_t lastUsed  = 0;
-            bool     usesRaw   = false;
-            bool     usesBias  = false;
+            uint32_t defined  = 0;
+            uint32_t lastUsed = 0;
+            bool     usesRaw  = false;
+            bool     usesBias = false;
         };
 
         // A loop-invariant integer computation inside the body is repeated, on fresh registers, ahead
@@ -2119,8 +2120,8 @@ namespace
         };
         std::vector<Reduction>               reductions;
         std::map<uint32_t, AccumulatorAlias> accAlias;       // temporary -> the register it was copied from
-        std::map<uint32_t, uint32_t> copyMentions;   // copies into and out of temporaries, per register
-        std::set<uint32_t>           pendingCarried; // registers whose temporary has not been written back
+        std::map<uint32_t, uint32_t>         copyMentions;   // copies into and out of temporaries, per register
+        std::set<uint32_t>                   pendingCarried; // registers whose temporary has not been written back
         // A temporary that was copied onward: it still holds the register's value, for reading by a
         // compare, until the register is updated or written back.
         std::map<uint32_t, MicroReg> snapshots;
@@ -2485,7 +2486,8 @@ namespace
                         case MicroCond::AboveOrEqual: wantMin = !sourceFirst; break;
                         default: return false;
                     }
-                    const MicroOp vectorOp = wide ? MicroOp::VecCmpGtS64 : wantMin ? (isSigned ? MicroOp::VecMinS32 : MicroOp::VecMinU32) : (isSigned ? MicroOp::VecMaxS32 : MicroOp::VecMaxU32);
+                    const MicroOp vectorOp = wide ? MicroOp::VecCmpGtS64 : wantMin ? (isSigned ? MicroOp::VecMinS32 : MicroOp::VecMinU32)
+                                                                                   : (isSigned ? MicroOp::VecMaxS32 : MicroOp::VecMaxU32);
                     FloatInfo     value;
                     if (!dataInfo(source, value))
                         return false;
@@ -2557,7 +2559,7 @@ namespace
                 {
                     if (relocsBySlot.contains(inst.ref.get()))
                         return false;
-                    const bool floatCopy = cfg.math.unsafe && ops[0].reg.isVirtualFloat() && ops[1].reg.isVirtualFloat();
+                    const bool floatCopy   = cfg.math.unsafe && ops[0].reg.isVirtualFloat() && ops[1].reg.isVirtualFloat();
                     const bool integerCopy = ops[0].reg.isVirtualInt() && ops[1].reg.isVirtualInt();
                     if ((floatCopy || integerCopy) && !isLane(ops[1].reg) && (ops[2].opBits == MicroOpBits::B32 || ops[2].opBits == MicroOpBits::B64))
                     {
@@ -3428,7 +3430,7 @@ namespace
             maxLive = std::max(maxLive, live);
         }
         const bool usesReductionMask = std::ranges::any_of(reductions, &Reduction::usesMask);
-        const bool usesUnsignedBias   = std::ranges::any_of(reductions, &Reduction::usesBias);
+        const bool usesUnsignedBias  = std::ranges::any_of(reductions, &Reduction::usesBias);
         // Keep lanes in biased form after their definition when every reader is an
         // unsigned reduction. A store, arithmetic operation, or signed reduction
         // requires the raw lane and a separate temporary for the biased copy.
@@ -3450,12 +3452,12 @@ namespace
                     lanes[statement.rhs.index].usesRaw = true;
             }
         }
-        const bool     needsBiasedCopy   = usesUnsignedBias && std::ranges::any_of(lanes, [](const Lane& lane) { return lane.usesBias && lane.usesRaw; });
-        const uint32_t reductionScratch  = usesReductionMask + usesUnsignedBias + needsBiasedCopy;
-        const uint32_t reserved           = std::min<uint32_t>(static_cast<uint32_t>(splats.size()), 8) + reductionScratch;
-        const uint32_t transientRegs      = usesUnsignedBias ? static_cast<uint32_t>(CallConv::get(context.callConvKind).floatTransientRegs.size()) : 15;
-        const bool     limitToTransient   = usesUnsignedBias && !immBound && transientRegs < 15;
-        const uint32_t registerLimit      = limitToTransient ? transientRegs : 15;
+        const bool     needsBiasedCopy  = usesUnsignedBias && std::ranges::any_of(lanes, [](const Lane& lane) { return lane.usesBias && lane.usesRaw; });
+        const uint32_t reductionScratch = usesReductionMask + usesUnsignedBias + needsBiasedCopy;
+        const uint32_t reserved         = std::min<uint32_t>(static_cast<uint32_t>(splats.size()), 8) + reductionScratch;
+        const uint32_t transientRegs    = usesUnsignedBias ? static_cast<uint32_t>(CallConv::get(context.callConvKind).floatTransientRegs.size()) : 15;
+        const bool     limitToTransient = usesUnsignedBias && !immBound && transientRegs < 15;
+        const uint32_t registerLimit    = limitToTransient ? transientRegs : 15;
         maxLive += static_cast<uint32_t>(reductions.size());
         // A runtime short path also pays for the Windows prologue. Keep its dynamic
         // unsigned groups inside the calling convention's transient vector registers.
@@ -3927,9 +3929,9 @@ namespace
             }
         }
 
-        const MicroReg reductionMask = usesReductionMask ? freshFloat() : MicroReg::invalid();
-        const MicroReg biasedLane    = needsBiasedCopy ? freshFloat() : MicroReg::invalid();
-        const auto combineReduction = [&](const Reduction& reduction, MicroReg dst, MicroReg src, MicroOpBits width) {
+        const MicroReg reductionMask    = usesReductionMask ? freshFloat() : MicroReg::invalid();
+        const MicroReg biasedLane       = needsBiasedCopy ? freshFloat() : MicroReg::invalid();
+        const auto     combineReduction = [&](const Reduction& reduction, MicroReg dst, MicroReg src, MicroOpBits width) {
             MicroInstrOperand args[5] = {};
             args[0].reg               = dst;
             args[1].reg               = dst;
@@ -4061,7 +4063,7 @@ namespace
         for (uint32_t r = 0; r < reductions.size(); ++r)
         {
             const Reduction& reduction = reductions[r];
-            const MicroReg total = accRegs[r][0];
+            const MicroReg   total     = accRegs[r][0];
             for (uint32_t i = 1; i < groupRegs; ++i)
                 combineReduction(reduction, total, accRegs[r][i], vectorBits);
             const MicroReg swapped = freshFloat();
@@ -4093,7 +4095,7 @@ namespace
             MicroReg scalar = total;
             if (!reduction.reg.isVirtualFloat())
             {
-                scalar = freshInt();
+                scalar                    = freshInt();
                 MicroInstrOperand args[3] = {};
                 args[0].reg               = scalar;
                 args[1].reg               = total;

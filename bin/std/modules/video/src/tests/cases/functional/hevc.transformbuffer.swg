@@ -23,8 +23,8 @@ using Core
     for bitDepth in [8_u32, 10, 12]
     {
         sps.bitDepthLuma = bitDepth
-        let shift       = 20 - bitDepth
-        let rounding    = 1_s32 << (shift - 1)
+        let shift    = 20 - bitDepth
+        let rounding = 1_s32 << (shift - 1)
         for index in 8_u32
         {
             let log2Size = 4 + (index & 1)
@@ -66,6 +66,7 @@ using Core
                     {
                         sum += cast(s32, decoder.coefficients[k * size + x]) * cast(s32, Hevc.TransMatrix32[k * basis, y])
                     }
+
                     intermediate[y * size + x] = cast(s16, Math.clamp((sum + 64) >> 7, -32768, 32767))
                 }
             }
@@ -79,6 +80,7 @@ using Core
                     {
                         sum += cast(s32, intermediate[y * size + k]) * cast(s32, Hevc.TransMatrix32[k * basis, x])
                     }
+
                     Swag.require(decoder.residual[y * size + x] == (sum + rounding) >> shift)
                 }
             }

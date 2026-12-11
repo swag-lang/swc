@@ -329,10 +329,10 @@ impl ViewerWorkspace
             }
         }
 
-        result.primary = ViewerWindow.create(result, #move index, result)
+        result.primary             = ViewerWindow.create(result, #move index, result)
         result.primary.focusPolicy = .Click
-        result.tabs    = SceneTabs.create(result)
-        result.dropHighlight = FileDropHighlight.create(result, "", "scope.workspace.drop.highlight")
+        result.tabs                = SceneTabs.create(result)
+        result.dropHighlight       = FileDropHighlight.create(result, "", "scope.workspace.drop.highlight")
         for slot in result.columnDividers.count
         {
             result.columnDividers[slot] = SceneDivider.create(result, slot + 1, columns: true)
@@ -709,6 +709,7 @@ impl ViewerWorkspace
     mtd suspendScene(capturePreview = true)
     {
         discard .primary.endPdfPresentation()
+
         // Retiring viewers briefly report an empty document. Keep that state out of the caption.
         .sceneCaptionPending = .scene() != null
         .focusOnGrid         = false

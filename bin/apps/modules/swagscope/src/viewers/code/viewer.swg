@@ -1001,8 +1001,11 @@ impl Panel
             .style.setFont(me.theme().createDefaultFontFs(me.themeMetrics().defaultFixedFontSize), .Regular)
             .querySelectionScope = func|view = me|()->RichEditSelectionScope
             {
-                return Viewer.loadedTextSelection(view.residentStart, view.residentEnd, view.contentStart,
-                                                  view.fileSize, readFailed: not view.failureReason.isEmpty())
+                return Viewer.loadedTextSelection(view.residentStart,
+                                                  view.residentEnd,
+                                                  view.contentStart,
+                                                  view.fileSize,
+                                                  readFailed: not view.failureReason.isEmpty())
             }
 
             // The column follows the width the editor really has: the panel is told of its own

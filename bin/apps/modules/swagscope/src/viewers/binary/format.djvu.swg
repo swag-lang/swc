@@ -103,7 +103,7 @@ private func reportDjvuPage(image: *BinaryImage, report: *Report, page: DjvuChun
 
 private func reportDjvuBundle(image: *BinaryImage, report: *Report, root: DjvuChunk)
 {
-    let local = texts()
+    let local     = texts()
     let directory = djvuChunk(image, root.payload + 4, root.end)
     if directory.kind != "DIRM" or directory.end - directory.payload < 3
     {
@@ -164,12 +164,12 @@ private func reportDjvuBundle(image: *BinaryImage, report: *Report, root: DjvuCh
     var pageNumber = 0_u64
     for index in count where not Swag.isCancelled()
     {
-        let field = offsets + index * 4
+        let field  = offsets + index * 4
         let offset = cast(u64, image.u32At(field))
         var form: DjvuChunk
         for ref member in forms where member.start == offset
         {
-            form = deref member
+            form         = deref member
             member.start = 0
             break
         }

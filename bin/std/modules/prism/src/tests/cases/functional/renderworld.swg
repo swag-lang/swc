@@ -10,8 +10,8 @@ func triangles(offsets: [..] const Vector3)->Mesh
     for offset in offsets
     {
         var primitive: Primitive
-        let corners: [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
-        let indices: [3] u32     = [0, 1, 2]
+        let corners:   [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+        let indices:   [3] u32     = [0, 1, 2]
         for corner in corners
         {
             primitive.positions.add(corner + offset)

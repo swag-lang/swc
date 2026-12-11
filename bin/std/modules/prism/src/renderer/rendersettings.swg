@@ -48,8 +48,8 @@ struct RenderSettings
 {
     public
     {
-        exposure:   Exposure                       // Camera exposure applied to scene radiance.
-        toneMapper: ToneMapper = .PbrNeutral       // Curve from exposed radiance to display range.
-        samples:    u32 = 4                        // Samples per pixel of the scene color, for anti-aliasing.
+        exposure:   Exposure           // Camera exposure applied to scene radiance.
+        toneMapper: ToneMapper = .PbrNeutral     // Curve from exposed radiance to display range.
+        samples:    u32        = 4     // Samples per pixel of the scene color, for anti-aliasing.
     }
 }

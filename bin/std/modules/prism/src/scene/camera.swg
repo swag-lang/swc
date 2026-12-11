@@ -20,14 +20,14 @@ struct Camera
 {
     public
     {
-        name:        String                              // Name given by the source file, possibly empty.
-        kind:        CameraKind = .Perspective           // Projection.
-        verticalFov: Angle = Angle.fromDegrees(45)       // Vertical field of view of a perspective camera.
-        aspect:      f32                                 // Width over height of a perspective camera, 0 to follow the viewport.
-        xMagnify:    f32 = 1                             // Half the width of an orthographic view.
-        yMagnify:    f32 = 1                             // Half the height of an orthographic view.
-        nearPlane:   f32 = 0.01                          // Distance of the near clipping plane, positive.
-        farPlane:    f32                                 // Distance of the far clipping plane, 0 for none with a perspective camera.
+        name:        String                        // Name given by the source file, possibly empty.
+        kind:        CameraKind = .Perspective     // Projection.
+        verticalFov: Angle      = Angle.fromDegrees(45)     // Vertical field of view of a perspective camera.
+        aspect:      f32                           // Width over height of a perspective camera, 0 to follow the viewport.
+        xMagnify:    f32        = 1                // Half the width of an orthographic view.
+        yMagnify:    f32        = 1                // Half the height of an orthographic view.
+        nearPlane:   f32        = 0.01             // Distance of the near clipping plane, positive.
+        farPlane:    f32                           // Distance of the far clipping plane, 0 for none with a perspective camera.
     }
 }
 

@@ -186,7 +186,6 @@ impl DifferentialStyle
         {
             font.color = .fontColor
         }
-
     }
 
     mtd const applyEdges(look: *CellLook)

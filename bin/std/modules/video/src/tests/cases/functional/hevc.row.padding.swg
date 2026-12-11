@@ -30,12 +30,12 @@ using Core
             for published in [false, true]
             {
                 frame.prepare(ref sps, monochrome: monochrome)
-                let bottom = cast(s32, (frame.height - 1))
+                let bottom       = cast(s32, (frame.height - 1))
                 let chromaBottom = cast(s32, frame.chromaHeight) - 1
-                frame.lumaAtMutable(0, 0)[0]           = Top
-                frame.lumaAtMutable(0, bottom)[0]      = Bottom
-                frame.lumaAtMutable(0, -Padding)[0]    = Guard
-                frame.lumaAtMutable(0, bottom + 1)[0]  = Guard
+                frame.lumaAtMutable(0, 0)[0]          = Top
+                frame.lumaAtMutable(0, bottom)[0]     = Bottom
+                frame.lumaAtMutable(0, -Padding)[0]   = Guard
+                frame.lumaAtMutable(0, bottom + 1)[0] = Guard
                 if not monochrome
                 {
                     for component in 2_u32

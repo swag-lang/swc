@@ -110,9 +110,9 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
 #test
 {
     assertFixtureFontLoads("arial-regular.ttf", .None)
-    assertFixtureFontLoads("arial-regular-regularbd.ttf", .Bold)
-    assertFixtureFontLoads("arial-regular-regulari.ttf", .Italic)
-    assertFixtureFontLoads("arial-regular-regularbi.ttf", .Bold | .Italic)
+    assertFixtureFontLoads("arial-bold.ttf", .Bold)
+    assertFixtureFontLoads("arial-italic.ttf", .Italic)
+    assertFixtureFontLoads("arial-bold-italic.ttf", .Bold | .Italic)
 }
 
 #test

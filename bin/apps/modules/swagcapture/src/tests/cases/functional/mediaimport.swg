@@ -89,7 +89,7 @@ func writeImportVideo(path: string)
     var publisher: File.MountPrivacyPublisher
     expect publisher.open(root, true)
 
-    let image = Path.combine(root, "picture.png")
+    let image   = Path.combine(root, "picture.png")
     var picture = Testing.indexedImage(18, 12)
     expect picture.save(image)
     Swag.require(f.gui.dropFilesOnWnd(f.editView, [image.toString()]) == .Copy)
@@ -122,13 +122,19 @@ func writeImportVideo(path: string)
     f.gui.pump()
     let timed = unwrap f.main.getCapture()
     Swag.require(timed.media == .Video and timed.isPrivate() and Path.equals(timed.mediaFile(), video))
-    Swag.require(timed.file.isEmpty() and f.main.recentWnd.recentView.items.isEmpty() and g_Library.files.isEmpty())
+    Swag.require(timed.file.isEmpty() and
+                 f.main.recentWnd.recentView.items.isEmpty() and
+                 g_Library.files.isEmpty())
     Swag.require(f.main.fileDlgState.currentFolder.isEmpty() and f.main.fileDlgState.recentFolders.isEmpty())
 
     timed.setTrim(100_000, 0)
     let outputVideo = Testing.tempFilePath("capture-private-export-", ".mp4")
     defer discard catch File.delete(outputVideo)
     f.main.doSaveAsImage(outputVideo)
+    let videoExport = unwrap f.main.videoTrimJob
+    videoExport.task.wait()
+    f.gui.pump()
+    Swag.require(f.main.videoTrimJob == null)
     scope
     {
         var export = expect Mp4.openReader(outputVideo)
@@ -173,8 +179,8 @@ func writeImportVideo(path: string)
     defer discard catch Directory.delete(root, recurse: true)
     var publisher: File.MountPrivacyPublisher
     expect publisher.open(root, true)
-    let path = Path.combine(root, "animation.gif")
-    var gif = expect Gif.AnimationWriter.create(path, 16, 8)
+    let path    = Path.combine(root, "animation.gif")
+    var gif     = expect Gif.AnimationWriter.create(path, 16, 8)
     var picture = Image.create(16, 8, .BGRA8)
     picture.fill(Argb.Black)
     expect gif.addFrame(picture, 100_000)

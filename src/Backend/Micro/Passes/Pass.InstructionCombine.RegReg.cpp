@@ -1344,10 +1344,10 @@ namespace InstructionCombine
             if (ctx.ssa->valueInfo(earlyArm)->blockIndex != block || ctx.ssa->valueInfo(maskValue)->blockIndex != block)
                 return false;
 
-            const uint32_t                                         firstInput = std::min(earlyArm, maskValue);
+            const uint32_t                                           firstInput = std::min(earlyArm, maskValue);
             SmallVector<uint32_t, K_MAX_BITWISE_SELECT_PREDECESSORS> pending{lateArm};
-            bool                                                   dependsOnArm  = false;
-            bool                                                   dependsOnMask = false;
+            bool                                                     dependsOnArm  = false;
+            bool                                                     dependsOnMask = false;
             for (size_t index = 0; index < pending.size(); ++index)
             {
                 const auto* value  = ctx.ssa->valueInfo(pending[index]);
@@ -1627,7 +1627,7 @@ namespace InstructionCombine
                 if (!ctx.ssa->sameValueAt(other, address.instRef, otherRef) ||
                     !ctx.claimAll({ref, address.instRef, otherRef, addressCopy.isValid() ? addressCopy : ref, otherCopy.isValid() ? otherCopy : ref}))
                     continue;
-                const uint64_t difference = lea[3].valueU64 - otherDisplacement;
+                const uint64_t    difference = lea[3].valueU64 - otherDisplacement;
                 MicroInstrOperand result[3];
                 result[0].reg      = ops[0].reg;
                 result[1].opBits   = bits;

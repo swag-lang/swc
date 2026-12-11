@@ -42,7 +42,7 @@ using Core, Pdf
 #test
 {
     const Markup = "<record>Example descriptive text. Example descriptive text. Example descriptive text. Example descriptive text. Example descriptive text.</record>"
-    let text = cast([..] const u8, Markup)
+    let text   = cast([..] const u8, Markup)
     var codec: Compress.ZLib
     let packed = expect codec.compress(text)
     Swag.require(packed.count < text.count - 1)

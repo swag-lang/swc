@@ -6,7 +6,7 @@ alias S32x4 = #simd [4] s32
 alias S32x8 = #simd [8] s32
 
 const UnsignedDivisors: [8] u32 = [1, 3, 2_147_483_649, 7, 31, 4_294_967_295, 256, 65_537]
-const SignedDivisors: [8] s32 = [-1, 3, -2_147_483_648, -7, 31, -2_147_483_647, -1, 65_537]
+const SignedDivisors:   [8] s32 = [-1, 3, -2_147_483_648, -7, 31, -2_147_483_647, -1, 65_537]
 
 const UnsignedWide = cast(U32x8, UnsignedDivisors)
 const UnsignedHalf = cast(U32x4, [1, 3, 2_147_483_649, 7])
@@ -35,8 +35,8 @@ func checkUnsigned(values: [8] u32)
     var second   = input
     packed, second /= UnsignedWide
     Swag.require(cast([8] u32, packed) == bigDiv and cast([8] u32, second) == bigDiv)
-    packed = input
-    second = input
+    packed         = input
+    second         = input
     packed, second %= UnsignedWide
     Swag.require(cast([8] u32, packed) == bigRem and cast([8] u32, second) == bigRem)
     for index in 8
@@ -88,7 +88,7 @@ func checkSigned(values: [8] s32)
     for offset in 3
     {
         var unsigned: [8] u32
-        var signed: [8] s32
+        var signed:   [8] s32
         for index in 8
         {
             let unsignedValue = cast(u64, UnsignedDivisors[index]) + offset - 1
@@ -107,12 +107,12 @@ func checkSigned(values: [8] s32)
     for 65_536
     {
         var unsigned: [8] u32
-        var signed: [8] s32
+        var signed:   [8] s32
         for index in 8
         {
-            bits ^= bits << 13
-            bits ^= bits >> 17
-            bits ^= bits << 5
+            bits            ^= bits << 13
+            bits            ^= bits >> 17
+            bits            ^= bits << 5
             unsigned[index] = bits
             signed[index]   = cast #bit (s32, bits)
         }

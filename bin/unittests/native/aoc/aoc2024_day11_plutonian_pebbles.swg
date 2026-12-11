@@ -77,9 +77,9 @@ struct StoneMap
 func mapInit()->StoneMap
 {
     var result: #returntype
-    result.keys   = cast(maybe [*] u64, test-alloc(cast(u64, MapCap) * #sizeof(u64)))
-    result.counts = cast(maybe [*] u64, test-alloc(cast(u64, MapCap) * #sizeof(u64)))
-    result.alive  = cast(maybe [*] bool, test-alloc(cast(u64, MapCap) * #sizeof(bool)))
+    result.keys   = cast(maybe [*] u64, testAlloc(cast(u64, MapCap) * #sizeof(u64)))
+    result.counts = cast(maybe [*] u64, testAlloc(cast(u64, MapCap) * #sizeof(u64)))
+    result.alive  = cast(maybe [*] bool, testAlloc(cast(u64, MapCap) * #sizeof(bool)))
     result.used   = 0
     let alive  = unwrap result.alive
     let counts = unwrap result.counts

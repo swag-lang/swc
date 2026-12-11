@@ -220,14 +220,13 @@ func markSoundOpenFailure(wnd: *Wnd, _: string)
     view.tags.flacComments.add({name: "Software", value: "Edison"})
     view.tags.flacComments.add({name: "COMMENTS", value: "Recorded on 11/25/2014 in Edison."})
     view.tags.skippedFlacComments = 1
-    view.tags.broadcastWave = {
-        present:         true,
-        originator:      "ZOOM F4",
+    view.tags.broadcastWave       = {
+        present: true,
+        originator: "ZOOM F4",
         originationDate: "2018-09-22",
         originationTime: "13-31-09",
-        timeReference:   2_018_019,
-        version:         1,
-    }
+        timeReference: 2_018_019,
+        version: 1}
     let sheet = InfoSheet.create(ref host.root)
     view.describeInformation(sheet)
     let information = sheet.text()
@@ -642,6 +641,7 @@ func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, 
     {
         Swag.require(wave.detail.samples[index] == cast(f32, sample) / 32768)
     }
+
     Swag.require(host.render(window).isValid() and view.elapsed == 4)
 
     window.lens.open(">Show Full Waveform")

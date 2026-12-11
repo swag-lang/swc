@@ -462,11 +462,11 @@ SWC_TEST_END()
 // address, or a base refreshed before the next probe, keeps the original form.
 SWC_TEST_BEGIN(SinkToUse_RebuildsIndexedReturnAfterLoopCall)
 {
-    const CallConv& conv = CallConv::get(CallConvKind::Swag);
-    SymbolFunction callee(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
-    constexpr MicroReg base = MicroReg::virtualIntReg(1);
-    constexpr MicroReg index = MicroReg::virtualIntReg(2);
-    constexpr MicroReg scaled = MicroReg::virtualIntReg(3);
+    const CallConv&    conv = CallConv::get(CallConvKind::Swag);
+    SymbolFunction     callee(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+    constexpr MicroReg base    = MicroReg::virtualIntReg(1);
+    constexpr MicroReg index   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg scaled  = MicroReg::virtualIntReg(3);
     constexpr MicroReg address = MicroReg::virtualIntReg(4);
     for (uint32_t mode = 0; mode < 3; ++mode)
     {
@@ -516,8 +516,8 @@ SWC_TEST_BEGIN(SinkToUse_RebuildsIndexedReturnAfterLoopCall)
         }
         if (storage.ptr(addressRef) || storage.ptr(copyRef))
             return Result::Error;
-        const auto restoreRef = storage.findPreviousInstructionRef(returnRef);
-        const auto* restore = storage.ptr(restoreRef);
+        const auto  restoreRef = storage.findPreviousInstructionRef(returnRef);
+        const auto* restore    = storage.ptr(restoreRef);
         if (!restore || restore->op != MicroInstrOpcode::OpBinaryRegImm)
             return Result::Error;
         const auto* formed = storage.ptr(storage.findPreviousInstructionRef(restoreRef));

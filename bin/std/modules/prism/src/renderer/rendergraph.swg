@@ -215,7 +215,7 @@ impl RenderGraph
         .post.clear()
         .waits.clear()
         .badRead = 0
-        .frame += 1
+        .frame   += 1
     }
 
     // Declares the caller's `target`, whose content is the frame's result.
@@ -711,7 +711,11 @@ private impl RenderGraph
         for ref pooled, index in .pool where not pooled.held
         {
             let have = pooled.desc
-            if have.width == desc.width and have.height == desc.height and have.samples == desc.samples and have.format == desc.format and have.sampled == desc.sampled
+            if have.width == desc.width and
+               have.height == desc.height and
+               have.samples == desc.samples and
+               have.format == desc.format and
+               have.sampled == desc.sampled
             {
                 pooled.held     = true
                 pooled.lastUsed = .frame

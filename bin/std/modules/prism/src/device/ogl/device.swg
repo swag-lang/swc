@@ -62,12 +62,12 @@ private struct OglFence
 
 private struct OglTarget
 {
-    framebuffer: GLuint         // Framebuffer drawn into, multisampled when `samples` exceeds one.
-    color:       GLuint         // Color renderbuffer, unless a single-sample target draws into `texture`.
+    framebuffer: GLuint     // Framebuffer drawn into, multisampled when `samples` exceeds one.
+    color:       GLuint     // Color renderbuffer, unless a single-sample target draws into `texture`.
     depth:       GLuint
-    resolve:     GLuint         // Single-sample framebuffer a multisampled color image resolves into.
-    resolved:    GLuint         // Color renderbuffer of `resolve`, unless it holds `texture`.
-    texture:     GLuint         // Single-sample color texture of a sampled target.
+    resolve:     GLuint     // Single-sample framebuffer a multisampled color image resolves into.
+    resolved:    GLuint     // Color renderbuffer of `resolve`, unless it holds `texture`.
+    texture:     GLuint     // Single-sample color texture of a sampled target.
     width:       s32
     height:      s32
     samples:     s32
@@ -1571,7 +1571,7 @@ impl IDevice for OglDevice
     }
     mtd impl readTarget(target: TargetHandle)->Pixel.Image fail
     {
-        let owned = try .target(target)
+        let owned  = try .target(target)
         var source = owned.framebuffer
         if owned.resolve
         {

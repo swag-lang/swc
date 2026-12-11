@@ -81,7 +81,9 @@ impl IActionUI for ActionCopyPaste
         case .CopyAsImage:
             evt.updatedFields |= .Disabled | .Name | .LongName | .Icon | .Hidden
             evt.hidden        = main.libraryMode
-            evt.disabled      = not capture or (capture.isPrivate() and capture.privateSourceLost) or (capture.isTimed() and capture.mediaMissing)
+            evt.disabled      = not capture or
+                                (capture.isPrivate() and capture.privateSourceLost) or
+                                (capture.isTimed() and capture.mediaMissing)
             if capture and capture.media == .Video
             {
                 evt.name     = appStrings().act_CopyVideo
@@ -122,27 +124,15 @@ impl IActionUI for ActionCopyPaste
 
         switch cxt.id
         {
-        case .Copy:
-            capture.copy()
-
-        case .Cut:
-            capture.cut()
-
-        case .Paste:
-            capture.paste()
-
-        case .PasteImageInside:
-            capture.pasteImageInside()
+        case .Copy:  capture.copy()
+        case .Cut:   capture.cut()
+        case .Paste: capture.paste()
+        case .PasteImageInside: capture.pasteImageInside()
 
         // The library holds only the preview of a capture: its copy reads the whole capture first.
-        case .CopyAsImage where main.libraryMode:
-            main.copyLibraryImage(capture.file)
-
-        case .CopyAsImage:
-            main.copyCaptureToClipboard(capture)
-
-        case .Duplicate:
-            capture.duplicate()
+        case .CopyAsImage where main.libraryMode: main.copyLibraryImage(capture.file)
+        case .CopyAsImage: main.copyCaptureToClipboard(capture)
+        case .Duplicate:   capture.duplicate()
         }
 
         return true

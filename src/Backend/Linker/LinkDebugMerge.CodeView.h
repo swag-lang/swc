@@ -39,12 +39,12 @@ private:
     uint32_t imageFileIndex(ObjectSymbols& symbols, uint32_t checksumOffset);
     uint32_t compilandIndex(const Utf8& name);
 
-    LinkDebugInfo*                            debugInfo_ = nullptr;
-    std::unordered_map<std::string, uint32_t> typeIndices_;
+    LinkDebugInfo*                                                  debugInfo_ = nullptr;
+    std::unordered_map<std::string, uint32_t>                       typeIndices_;
     std::map<std::tuple<std::string, uint32_t, uint32_t>, uint32_t> inlineeIds_;
-    std::unordered_map<Utf8, uint32_t>        fileIndices_;
-    std::unordered_map<Utf8, uint32_t>        compilands_;
-    std::set<std::pair<Utf8, uint32_t>>       udts_;
+    std::unordered_map<Utf8, uint32_t>                              fileIndices_;
+    std::unordered_map<Utf8, uint32_t>                              compilands_;
+    std::set<std::pair<Utf8, uint32_t>>                             udts_;
 };
 
 SWC_END_NAMESPACE();

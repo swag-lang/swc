@@ -17,10 +17,10 @@ struct PageBox
 {
     public
     {
-        left:   f64 // Lower horizontal coordinate.
-        bottom: f64 // Lower vertical coordinate.
-        right:  f64 // Upper horizontal coordinate.
-        top:    f64 // Upper vertical coordinate.
+        left:   f64     // Lower horizontal coordinate.
+        bottom: f64     // Lower vertical coordinate.
+        right:  f64     // Upper horizontal coordinate.
+        top:    f64     // Upper vertical coordinate.
     }
 }
 
@@ -35,13 +35,13 @@ struct PageGeometry
 {
     public
     {
-        mediaBox:    Math.Rectangle // Resolved MediaBox in the PDF's bottom-left user coordinates.
-        cropBox:     Math.Rectangle // Explicit or inherited CropBox in the same coordinates when hasCropBox is true.
-        hasCropBox:  bool           // Whether the page contains or inherits a valid CropBox.
-        displaySize: Math.Point     // Width and height in points after intersecting the boxes and applying page rotation.
-        bleedBox:    PageBox        // Page-local BleedBox, or an empty boundary when absent or invalid.
-        trimBox:     PageBox        // Page-local TrimBox, or an empty boundary when absent or invalid.
-        artBox:      PageBox        // Page-local ArtBox, or an empty boundary when absent or invalid.
+        mediaBox:    Math.Rectangle     // Resolved MediaBox in the PDF's bottom-left user coordinates.
+        cropBox:     Math.Rectangle     // Explicit or inherited CropBox in the same coordinates when hasCropBox is true.
+        hasCropBox:  bool               // Whether the page contains or inherits a valid CropBox.
+        displaySize: Math.Point         // Width and height in points after intersecting the boxes and applying page rotation.
+        bleedBox:    PageBox            // Page-local BleedBox, or an empty boundary when absent or invalid.
+        trimBox:     PageBox            // Page-local TrimBox, or an empty boundary when absent or invalid.
+        artBox:      PageBox            // Page-local ArtBox, or an empty boundary when absent or invalid.
     }
 }
 

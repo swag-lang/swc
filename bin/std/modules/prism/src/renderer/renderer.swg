@@ -8,7 +8,7 @@ private struct GpuPrimitive
     vertices:   BufferHandle
     indices:    BufferHandle
     indexCount: u32
-    material:   u32               // Index in `Renderer.materials`, never `NoMaterial`.
+    material:   u32     // Index in `Renderer.materials`, never `NoMaterial`.
 }
 
 // What the forward pass binds for one material.
@@ -36,24 +36,24 @@ private struct GpuMaterial
 #[Swag.NoCopy]
 struct Renderer
 {
-    public settings: RenderSettings             // Exposure, tone mapping and anti-aliasing of following frames.
+    public settings: RenderSettings     // Exposure, tone mapping and anti-aliasing of following frames.
 
     device:           IDevice
-    forwardPipelines: [4] PipelineHandle         // Indexed by variant: one for double-sided, two for mirrored.
+    forwardPipelines: [4] PipelineHandle     // Indexed by variant: one for double-sided, two for mirrored.
     toneMapPipeline:  PipelineHandle
-    whiteTexture:     TextureHandle              // Stands for a missing color, metallic-roughness or occlusion texture.
-    flatTexture:      TextureHandle              // Stands for a missing normal texture.
-    primitives:       Array!{GpuPrimitive}       // Every primitive, mesh by mesh.
-    meshFirst:        Array!{u32}                // First primitive of each mesh in `primitives`, then their count.
-    materials:        Array!{GpuMaterial}        // Each scene material, then the default material.
-    colorTextures:    Array!{TextureHandle}      // sRGB copy of each scene image a material reads as a color.
-    dataTextures:     Array!{TextureHandle}      // Linear copy of each scene image a material reads as data.
+    whiteTexture:     TextureHandle             // Stands for a missing color, metallic-roughness or occlusion texture.
+    flatTexture:      TextureHandle             // Stands for a missing normal texture.
+    primitives:       Array!{GpuPrimitive}      // Every primitive, mesh by mesh.
+    meshFirst:        Array!{u32}               // First primitive of each mesh in `primitives`, then their count.
+    materials:        Array!{GpuMaterial}       // Each scene material, then the default material.
+    colorTextures:    Array!{TextureHandle}     // sRGB copy of each scene image a material reads as a color.
+    dataTextures:     Array!{TextureHandle}     // Linear copy of each scene image a material reads as data.
     graph:            RenderGraph
 
     // Draw list of the current frame, kept between frames to allocate nothing in a steady state.
-    drawItems:        Array!{DrawItem}
-    drawKeys:         Array!{u64}                // Sort key of each draw, its index in `drawItems` in the low bits.
-    cullBatches:      Array!{Array!{DrawItem}}   // Draws kept by each culling job.
+    drawItems:   Array!{DrawItem}
+    drawKeys:    Array!{u64}     // Sort key of each draw, its index in `drawItems` in the low bits.
+    cullBatches: Array!{Array!{DrawItem}}     // Draws kept by each culling job.
 }
 
 impl Renderer
@@ -65,12 +65,12 @@ impl Renderer
 
     // Layout of a draw sort key, from the most significant bit: the pipeline variant, the
     // material, then the index of the draw, which keeps the cull order within a material.
-    internal const VariantShift   = 62_u64
-    internal const MaterialShift  = 40_u64
-    internal const MaterialMask   = (1_u64 << 22) - 1
-    internal const DrawIndexMask  = (1_u64 << 40) - 1
-    private const DoubleSidedBit  = 1_u64
-    private const MirroredBit     = 2_u64
+    internal const VariantShift  = 62_u64
+    internal const MaterialShift = 40_u64
+    internal const MaterialMask  = (1_u64 << 22) - 1
+    internal const DrawIndexMask = (1_u64 << 40) - 1
+    private const DoubleSidedBit = 1_u64
+    private const MirroredBit    = 2_u64
 
     // Instance slots one culling job tests. A world of fewer slots than two jobs is culled on the
     // calling thread, where distributing would cost more than it saves.
@@ -204,7 +204,7 @@ impl Renderer
 
             if dataUse[index]
             {
-                desc.format          = .Rgba8
+                desc.format = .Rgba8
                 .dataTextures[index] = try .device.createTexture(desc, pixels.pixels.toSlice())
             }
         }
@@ -302,9 +302,10 @@ impl Renderer
                                         samples: Math.max(.settings.samples, 1),
                                         format: .Rgba16Float,
                                         sampled: true}
+
         // One recorder per declared pass, in order.
         var recorders: [3] IRenderPass = [ref forwardPass, ref outputPass, ref outputPass]
-        var passCount = 0_u64
+        var passCount  = 0_u64
         with let graph = ref .graph
         {
             .begin()
@@ -548,7 +549,7 @@ private func computeTangents(vertices: *Array!{Vertex}, indices: Array!{u32})
             continue
         }
 
-        let unit = tangent * (1 / length)
+        let unit      = tangent * (1 / length)
         let sign: f32 = normal.cross(unit).dot(bitangents[index]) < 0 ? -1 : 1
         vertex.tangent = {unit.x, unit.y, unit.z, sign}
     }

@@ -426,10 +426,11 @@ impl ImageReader
         let sourceByte = (source >> Shift) & 255_u32
         let behindByte = (behind >> Shift) & 255_u32
         let numerator  = sourceByte * sourceWeight + behindByte * behindWeight + bias
+
         // The rounded numerator is below 2^24 and at most 255.5 times
         // the divisor, so its product with the Q24 reciprocal fits in a dword.
-        let estimate   = (numerator * reciprocal) >> 24
-        let residual   = numerator - estimate * divisor
+        let estimate = (numerator * reciprocal) >> 24
+        let residual = numerator - estimate * divisor
         return (estimate - (residual >= divisor)) << Shift
     }
 
@@ -448,6 +449,7 @@ impl ImageReader
         let reciprocal = cast(U32x4, [ReciprocalScale / lanes[0], ReciprocalScale / lanes[1],
                                       ReciprocalScale / lanes[2], ReciprocalScale / lanes[3]])
         let bias = alpha >> 1
+
         // The input to the multiply is at most 65,152, within the exact range of division by 255.
         let roundedAlpha = ((alpha + 127_u32) * 0x8081_u32) >> 23
         return blendRgba8Divide!{0}(source, behind, sourceWeight, behindWeight, divisor, reciprocal, bias) |

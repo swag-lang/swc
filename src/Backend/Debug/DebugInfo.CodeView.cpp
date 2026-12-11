@@ -138,7 +138,7 @@ namespace
 
     struct FunctionLines
     {
-        std::vector<LineBlock> blocks;
+        std::vector<LineBlock>  blocks;
         std::vector<InlineSite> inlineSites;
     };
 
@@ -545,8 +545,8 @@ namespace
     {
         FunctionLines result;
         collectInlineSites(ctx, result, code);
-        size_t        currentBlock = std::numeric_limits<size_t>::max();
-        Utf8          currentFileName;
+        size_t currentBlock = std::numeric_limits<size_t>::max();
+        Utf8   currentFileName;
 
         for (const auto& range : code.debugSourceRanges)
         {

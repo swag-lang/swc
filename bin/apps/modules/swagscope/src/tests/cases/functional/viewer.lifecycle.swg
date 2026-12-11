@@ -72,13 +72,13 @@ struct SnapshotRetirementGate
     window.openFile(scopeTestFixturePath("pdf/sample.pdf"), remember: false)
     completeQueuedViewerFile(ref host, window)
 
-    let active = ref window.instances[window.activeChoiceIndex]
+    let active   = ref window.instances[window.activeChoiceIndex]
     let progress = unwrap active.readLoadingProgress
     let decoded  = progress()
     Swag.require(decoded.phase == .ReadingFirstPage and decoded.percent == -1)
 
     let panel = assume cast(*Viewers.PdfDocument.Panel, window.currentView)
-    let held = ref gate
+    let held  = ref gate
     panel.load.start(func|held|()->Viewers.PdfDocument.ViewerContent fail
     {
         held.entered.signal()
@@ -90,7 +90,8 @@ struct SnapshotRetirementGate
         }
 
         return {}
-    }, panel)
+    },
+                     panel)
     defer gate.release.signal()
     gate.entered.wait()
 

@@ -125,7 +125,7 @@ struct RecordedSlot
 // One texture created by a [[RecordingDevice]].
 struct RecordedTexture
 {
-    id:   u32                   // Id of its handle.
+    id:   u32     // Id of its handle.
     desc: Prism.TextureDesc     // Description it was created with.
 }
 
@@ -432,6 +432,7 @@ impl RecordingDevice
         Swag.require(false, "no pass draws into a target of this format")
         return {}
     }
+
     // Returns the pipeline named by `id`.
     mtd const pipeline(id: u32)->RecordedPipeline
     {
@@ -741,7 +742,7 @@ impl Prism.IDevice for RecordingDevice
         let id = .add(.Target)
         .targetDescs.resize(id)
         .targetDescs[id - 1] = desc
-        .targetsCreated += 1
+        .targetsCreated      += 1
         return {id}
     }
 
@@ -776,7 +777,6 @@ impl Prism.IDevice for RecordingDevice
         .pipelines.add(#move recorded)
         return {id}
     }
-
 
     mtd impl destroyPipeline(pipeline: Prism.PipelineHandle)
     {

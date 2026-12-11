@@ -1413,7 +1413,7 @@ SWC_TEST_BEGIN(PeLinker_MergesInterfaceRowsAndRetainsOnlyReachableTables)
                                     Scenario::DuplicateOwnerSlice, Scenario::DuplicateRightRow, Scenario::DuplicateRightMethod})
     {
         std::vector<CoffObject> objects;
-        auto&                  recordName = objects.emplace_back(makeData(structName, 0));
+        auto&                   recordName = objects.emplace_back(makeData(structName, 0));
         recordName.sections.front().bytes.append(name);
         LinkImage   image;
         LinkSection references;
@@ -1423,7 +1423,7 @@ SWC_TEST_BEGIN(PeLinker_MergesInterfaceRowsAndRetainsOnlyReachableTables)
         {
             const TypeCopy& copy = copies[i];
             references.relocs.push_back({.offset = static_cast<uint32_t>(i * sizeof(uint64_t)), .kind = LinkRelocKind::Abs64, .symbolName = Utf8(copy.descriptor)});
-            auto& descriptor = objects.emplace_back(makeData(copy.descriptor, sizeof(Runtime::TypeInfoStruct))).sections.front();
+            auto& descriptor                                    = objects.emplace_back(makeData(copy.descriptor, sizeof(Runtime::TypeInfoStruct))).sections.front();
             descriptor.bytes[offsetof(Runtime::TypeInfo, kind)] = std::byte{std::to_underlying(Runtime::TypeInfoKind::Struct)};
             addString(descriptor, offsetof(Runtime::TypeInfo, fullname), structName, name);
             if (!i && scenario == Scenario::EmptyOwner)
@@ -1438,11 +1438,11 @@ SWC_TEST_BEGIN(PeLinker_MergesInterfaceRowsAndRetainsOnlyReachableTables)
 
             const std::string_view interfaceName = copy.name;
             objects.emplace_back(makeData(copy.interfaceName, 0)).sections.front().bytes.append(interfaceName);
-            auto& metadata = objects.emplace_back(makeData(copy.interfaceType, sizeof(Runtime::TypeInfo))).sections.front();
+            auto& metadata                                    = objects.emplace_back(makeData(copy.interfaceType, sizeof(Runtime::TypeInfo))).sections.front();
             metadata.bytes[offsetof(Runtime::TypeInfo, kind)] = std::byte{std::to_underlying(Runtime::TypeInfoKind::Interface)};
             addString(metadata, offsetof(Runtime::TypeInfo, fullname), copy.interfaceName, interfaceName);
 
-            auto& row = objects.emplace_back(makeData(copy.interfaces, sizeof(Runtime::TypeValue))).sections.front();
+            auto&      row     = objects.emplace_back(makeData(copy.interfaces, sizeof(Runtime::TypeValue))).sections.front();
             const auto rowName = i == 2 && scenario == Scenario::InvalidRight ? interfaceName.substr(1) : interfaceName;
             addString(row, offsetof(Runtime::TypeValue, name), copy.interfaceName, rowName);
             addPointer(row, offsetof(Runtime::TypeValue, pointedType), copy.interfaceType);
@@ -1481,8 +1481,8 @@ SWC_TEST_BEGIN(PeLinker_MergesInterfaceRowsAndRetainsOnlyReachableTables)
         const size_t count = scenario == Scenario::EmptyOwner ? 2 : 3;
         if (owner->bytes.readLe64(offsetof(Runtime::TypeInfoStruct, interfaces.count)) != count)
             return Result::Error;
-        const auto slice = std::ranges::find(owner->relocs, offsetof(Runtime::TypeInfoStruct, interfaces.ptr), &CoffInputReloc::offset);
-        const auto* rows = slice == owner->relocs.end() ? nullptr : findSection(objects, slice->symbolName.view());
+        const auto  slice = std::ranges::find(owner->relocs, offsetof(Runtime::TypeInfoStruct, interfaces.ptr), &CoffInputReloc::offset);
+        const auto* rows  = slice == owner->relocs.end() ? nullptr : findSection(objects, slice->symbolName.view());
         if (!rows || rows->bytes.size() != count * sizeof(Runtime::TypeValue) || rows->relocs.size() != count * 3)
             return Result::Error;
         for (const auto& copy : std::span{copies}.subspan(scenario == Scenario::EmptyOwner ? 1 : 0))
@@ -2546,12 +2546,12 @@ SWC_TEST_BEGIN(ELFObject_PreservesFunctionExtentsAndAliases)
                alias->section == answer->section && alias->value == answer->value;
     };
     ELF::File input;
-    Utf8 error;
+    Utf8      error;
     if (!input.read(error, object.span()) || !hasExtents(input))
         return Result::Error;
 
     LinkJob job;
-    job.output = LinkJob::Output::SharedLibrary;
+    job.output     = LinkJob::Output::SharedLibrary;
     job.outputPath = "function-extents.so";
     job.archiveMembers.resize(1);
     job.archiveMembers.front().bytes = std::move(object);

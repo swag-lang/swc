@@ -16,7 +16,6 @@ func closeDevice(device: IDevice)
 {
     switch device
     {
-    case OglDevice as ogl:
-        OglDevice.close(ogl)
+    case OglDevice as ogl: OglDevice.close(ogl)
     }
 }

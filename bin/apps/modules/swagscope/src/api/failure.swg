@@ -6,12 +6,12 @@ using Core
 // Classifies why a viewer could not show its input.
 enum FailureKind
 {
-    None              // The operation succeeded.
-    Missing           // The input file could not be found.
-    Unsupported       // The reader lacks support for a format, version or feature.
-    InvalidContent    // The input content could not be decoded as specified.
-    Limit             // The operation reached a supported resource or size limit.
-    Unreadable        // Another system or decoder failure stopped the read.
+    None               // The operation succeeded.
+    Missing            // The input file could not be found.
+    Unsupported        // The reader lacks support for a format, version or feature.
+    InvalidContent     // The input content could not be decoded as specified.
+    Limit              // The operation reached a supported resource or size limit.
+    Unreadable         // Another system or decoder failure stopped the read.
 }
 
 // Owns a viewer failure category and the detail supplied by the reader or operating system.
@@ -19,8 +19,8 @@ struct FailureDiagnostic
 {
     public readonly
     {
-        kind:   FailureKind  // The stable category, independent of the display language.
-        detail: String       // The underlying explanation, empty when the cause supplied none.
+        kind:   FailureKind     // The stable category, independent of the display language.
+        detail: String          // The underlying explanation, empty when the cause supplied none.
     }
 }
 
@@ -40,10 +40,12 @@ impl FailureDiagnostic
         switch err
         {
         case Errors.FileNotFoundError: result.kind = .Missing
-        case Errors.UnsupportedFormatError, Errors.InvalidVersion:
-            result.kind = .Unsupported
-        case Errors.InvalidFormatError, Errors.SerializationError, Errors.SyntaxError, Errors.ParseIncompleteError:
+        case Errors.UnsupportedFormatError, Errors.InvalidVersion: result.kind = .Unsupported
+
+        case Errors.InvalidFormatError, Errors.SerializationError,
+             Errors.SyntaxError, Errors.ParseIncompleteError:
             result.kind = .InvalidContent
+
         case Errors.OverflowError: result.kind = .Limit
         default: result.kind = .Unreadable
         }

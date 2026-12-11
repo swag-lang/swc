@@ -379,12 +379,12 @@ impl Decoder
                 switch #complete blocks
                 {
                 case .None, .BC6HUnsigned, .BC6HSigned, .UASTC: unreachable
-                case .BC1:  compressedFormat = .BC1
-                case .BC2:  compressedFormat = .BC2
-                case .BC3:  compressedFormat = .BC3
-                case .BC4:  compressedFormat = .BC4
-                case .BC5:  compressedFormat = .BC5
-                case .BC7:  compressedFormat = .BC7
+                case .BC1: compressedFormat = .BC1
+                case .BC2: compressedFormat = .BC2
+                case .BC3: compressedFormat = .BC3
+                case .BC4: compressedFormat = .BC4
+                case .BC5: compressedFormat = .BC5
+                case .BC7: compressedFormat = .BC7
                 }
 
                 let isSrgb = vkFormat == 132 or

@@ -79,7 +79,7 @@ const TrianglePositions = "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"
     Swag.require(all.diffuseTransmission.factor == 0.25)
     requireVector(all.diffuseTransmission.color, {0.1, 0.2, 0.3})
     Swag.require(all.features() == .Unlit | .Ior | .Specular | .Clearcoat | .Sheen | .Transmission | .Volume |
-                                   .Iridescence | .Anisotropy | .Dispersion | .DiffuseTransmission | .TextureTransform)
+                 .Iridescence | .Anisotropy | .Dispersion | .DiffuseTransmission | .TextureTransform)
 
     // Each texture lands in its slot, with its coordinate set and transform.
     let slots: [8] TextureSlot = [.BaseColor, .Specular, .SpecularColor, .ClearcoatNormal, .SheenColor,
@@ -123,7 +123,7 @@ const TrianglePositions = "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"
 // normalized u8, each padded to 4 bytes per element.
 func quantizedBuffer()->Array!{u8}
 {
-    var result: #returntype
+    var result:    #returntype
     let positions: [9] u16 = [0, 0, 0, 65535, 0, 0, 0, 65535, 0]
     for vertex in 3
     {
@@ -285,7 +285,7 @@ func texCoordPrimitive(primitive: string)->Primitive
 #test
 {
     let attributes = #raw """"attributes": {"POSITION": 0, "TEXCOORD_0": 1, "TEXCOORD_1": 1}"""
-    let firstOnly  = texCoordPrimitive(Format.toString("{%, \"material\": 0}", attributes))
+    let firstOnly = texCoordPrimitive(Format.toString("{%, \"material\": 0}", attributes))
     Swag.require(firstOnly.texCoordSets.count == 1 and firstOnly.texCoords(1).count == 0)
 
     let both = texCoordPrimitive(Format.toString("{%, \"material\": 1}", attributes))
@@ -318,7 +318,9 @@ func texCoordPrimitive(primitive: string)->Primitive
     Swag.require(scene.ignoredExtensions.isEmpty())
 
     let primitive = ref scene.meshes[0].primitives[0]
-    Swag.require(primitive.materialFor(0) == 1 and primitive.materialFor(1) == 2 and primitive.materialFor(7) == 0)
+    Swag.require(primitive.materialFor(0) == 1 and
+                 primitive.materialFor(1) == 2 and
+                 primitive.materialFor(7) == 0)
 
     document.replace("VARIANT", "2")
     Swag.require(decodeFailure(document) == "glTF mesh 0 primitive 0 refers to missing material variant 2")
@@ -363,7 +365,9 @@ func texCoordPrimitive(primitive: string)->Primitive
     let scene = expect Scene.decode(#raw """{"asset": {"version": "2.0"},
 "extensions": {"KHR_lights_punctual": {"lights": [{"type": "directional", "intensity": 3}]}},
 "nodes": [{"extensions": {"KHR_lights_punctual": {"light": 0}}}]}""", "")
-    Swag.require(scene.lights[0].kind == .Directional and scene.lights[0].intensity == 3 and scene.lights[0].range == 0)
+    Swag.require(scene.lights[0].kind == .Directional and
+                 scene.lights[0].intensity == 3 and
+                 scene.lights[0].range == 0)
     requireVector(scene.lights[0].color, {1, 1, 1})
     Swag.require(Math.isEqualEpsilon(scene.lights[0].outerConeAngle.radians, Math.ConstF32.Pi / 4, Tolerance))
     Swag.require(scene.nodes[0].light == 0)
@@ -379,6 +383,7 @@ func texCoordPrimitive(primitive: string)->Primitive
               {"bufferView": 0, "componentType": 5126, "count": 2, "type": "VEC3"}],
 "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
 "nodes": [NODE]}"""
+
     func document(json, node: string)->String
     {
         var result: String = json

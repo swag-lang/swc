@@ -5,7 +5,7 @@ using Core, Gui, Viewers
 
 func writeSlideResumeDeck()->String
 {
-    const Order = """
+    const Order         = """
         <p:presentation><p:sldIdLst>
         <p:sldId id="256" r:id="first"/><p:sldId id="257" r:id="middle"/><p:sldId id="258" r:id="last"/>
         </p:sldIdLst></p:presentation>
@@ -17,10 +17,10 @@ func writeSlideResumeDeck()->String
         <Relationship Id="last" Type="relationships/slide" Target="slides/last.xml"/>
         </Relationships>
         """
-    const Slide = "<p:sld><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>%</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"
-    let first   = Format.toString(Slide, "Beginning")
-    let middle  = Format.toString(Slide, "Middle")
-    let last    = Format.toString(Slide, "End")
+    const Slide         = "<p:sld><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>%</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"
+    let first    = Format.toString(Slide, "Beginning")
+    let middle   = Format.toString(Slide, "Middle")
+    let last     = Format.toString(Slide, "End")
     let contents = storedZipBytes([{name: "ppt/presentation.xml", bytes: cast([..] const u8, Order)},
                                    {name: "ppt/_rels/presentation.xml.rels", bytes: cast([..] const u8, Relationships)},
                                    {name: "ppt/slides/first.xml", bytes: cast([..] const u8, first.toString())},
@@ -83,7 +83,9 @@ func writeSlideResumeDrawing()->String
             completeQueuedViewerFile(ref host, window)
             Swag.require(window.choices[window.activeChoiceIndex].key == fixture.key and window.currentView is Pptx.Panel)
             let view = assume cast(*Pptx.Panel, window.currentView)
-            Swag.require(view.slide == 1 and view.navigation.currentPage == 1 and not window.readingState.restoring)
+            Swag.require(view.slide == 1 and
+                         view.navigation.currentPage == 1 and
+                         not window.readingState.restoring)
 
             // A remembered alternate remains the reader for this session.
             if fixture.key == "pptx"
@@ -146,6 +148,7 @@ func writeSlideResumeDrawing()->String
 
             Pptx.createPresentationViewer(host, ref replaceDuringLoad)
         }
+
         break
     }
 

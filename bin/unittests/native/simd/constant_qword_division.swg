@@ -37,12 +37,12 @@ func scalarSigned(dividend, divisor: s64)->{quotient: s64, remainder: s64}
 #[Swag.NoInline]
 func checkUnsigned!{Divisor: u64}(values: [4] u64)
 {
-    let wide     = cast(U64x4, values)
-    let half     = Swag.vecHalfLo(wide)
-    let wideQuot = cast([4] u64, wide / Divisor)
-    let wideRem  = cast([4] u64, wide % Divisor)
-    let halfQuot = cast([2] u64, half / Divisor)
-    let halfRem  = cast([2] u64, half % Divisor)
+    let wide         = cast(U64x4, values)
+    let half         = Swag.vecHalfLo(wide)
+    let wideQuot     = cast([4] u64, wide / Divisor)
+    let wideRem      = cast([4] u64, wide % Divisor)
+    let halfQuot     = cast([2] u64, half / Divisor)
+    let halfRem      = cast([2] u64, half % Divisor)
     var assignedWide = wide
     var secondWide   = wide
     assignedWide, secondWide /= Divisor
@@ -66,12 +66,12 @@ func checkUnsigned!{Divisor: u64}(values: [4] u64)
 #[Swag.NoInline]
 func checkSigned!{Divisor: s64}(values: [4] s64)
 {
-    let wide     = cast(S64x4, values)
-    let half     = Swag.vecHalfLo(wide)
-    let wideQuot = cast([4] s64, wide / Divisor)
-    let wideRem  = cast([4] s64, wide % Divisor)
-    let halfQuot = cast([2] s64, half / Divisor)
-    let halfRem  = cast([2] s64, half % Divisor)
+    let wide         = cast(S64x4, values)
+    let half         = Swag.vecHalfLo(wide)
+    let wideQuot     = cast([4] s64, wide / Divisor)
+    let wideRem      = cast([4] s64, wide % Divisor)
+    let halfQuot     = cast([2] s64, half / Divisor)
+    let halfRem      = cast([2] s64, half % Divisor)
     var assignedHalf = half
     assignedHalf /= Divisor
     Swag.require(cast([2] s64, assignedHalf) == halfQuot)
@@ -99,8 +99,8 @@ func checkSignedNarrowDivisor(values: [4] s64)
     wide, half /= -8_s8
     Swag.require(cast([4] s64, wide) == cast([4] s64, input / -8_s64))
     Swag.require(cast([2] s64, half) == cast([2] s64, Swag.vecHalfLo(input) / -8_s64))
-    wide = input
-    half = Swag.vecHalfLo(input)
+    wide       = input
+    half       = Swag.vecHalfLo(input)
     wide, half %= -8_s8
     Swag.require(cast([4] s64, wide) == cast([4] s64, input % -8_s64))
     Swag.require(cast([2] s64, half) == cast([2] s64, Swag.vecHalfLo(input) % -8_s64))
@@ -146,9 +146,9 @@ func signedDivisors(values: [4] s64)
         var signed:   [4] s64
         for index in 4
         {
-            bits ^= bits << 13
-            bits ^= bits >> 7
-            bits ^= bits << 17
+            bits            ^= bits << 13
+            bits            ^= bits >> 7
+            bits            ^= bits << 17
             unsigned[index] = bits
             signed[index]   = cast #bit (s64, bits)
         }

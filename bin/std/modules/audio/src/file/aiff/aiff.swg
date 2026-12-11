@@ -15,7 +15,8 @@ private func readU32(bytes: [..] const u8, offset: u64)->u32
 
 func matchesFileHeader(bytes: [..] const u8)->bool
 {
-    return bytes.count >= 12 and bytes[0 until 4] == cast([..] const u8, "FORM") and
+    return bytes.count >= 12 and
+           bytes[0 until 4] == cast([..] const u8, "FORM") and
            readU32(bytes, 4) >= 4 and
            (bytes[8 until 12] == cast([..] const u8, "AIFF") or bytes[8 until 12] == cast([..] const u8, "AIFC"))
 }
@@ -80,8 +81,8 @@ private func readCommon(source: *ByteSource, bytes: u64, aifc: bool)->Common fai
         }
 
         let compression = header[18 until 22]
-        let bigEndian = compression == cast([..] const u8, "NONE") or
-                        (compression == cast([..] const u8, "twos") and result.bits == 16)
+        let bigEndian   = compression == cast([..] const u8, "NONE") or
+                          (compression == cast([..] const u8, "twos") and result.bits == 16)
         littleEndian = compression == cast([..] const u8, "sowt")
         if not littleEndian and not bigEndian
         {
@@ -120,10 +121,10 @@ func openFile(path: string, preloadData: bool)->SoundFile fail
         fail InvalidFormatError{"truncated AIFF form"}
     }
 
-    let aifc = form[8 until 12] == cast([..] const u8, "AIFC")
+    let aifc        = form[8 until 12] == cast([..] const u8, "AIFC")
     var common: Common
     var seenCommon, seenSound, seenVersion: bool
-    var dataOffset, availableBytes: u64
+    var dataOffset, availableBytes:         u64
     var chunkOffset = 12_u64
     while chunkOffset < formEnd
     {
@@ -206,7 +207,7 @@ func openFile(path: string, preloadData: bool)->SoundFile fail
     }
 
     var result: SoundFile
-    result.path = path
+    result.path               = path
     result.encoding           = common.encoding
     result.sampleRate         = common.sampleRate
     result.channelCount       = common.channels
@@ -216,7 +217,14 @@ func openFile(path: string, preloadData: bool)->SoundFile fail
     result.dataOffset         = dataOffset
     result.dataSize           = dataSize
     result.durationSeconds    = cast(f32, cast(f64, common.frames) / cast(f64, common.sampleRate))
-    result.availableFields    = .Format | .SampleRate | .ChannelCount | .BitsPerSample | .ValidBitsPerSample | .FrameCount | .Data | .Duration
+    result.availableFields    = .Format |
+                                .SampleRate |
+                                .ChannelCount |
+                                .BitsPerSample |
+                                .ValidBitsPerSample |
+                                .FrameCount |
+                                .Data |
+                                .Duration
     if preloadData and dataSize
     {
         result.data.resize(dataSize)

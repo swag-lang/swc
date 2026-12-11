@@ -203,10 +203,10 @@ public struct DecodeOptions
         // Decoder-private indexes and scratch storage are not included. Set this to zero to remove the aggregate limit.
         maxRetainedBytes: u64 = 1073741824
 
-        keepJpegGrayscale  = false     // Decode single-component JPEG frames into [[Pixel.PixelFormat.Gray8]].
-        keepJpegRgbSamples = false     // Read a three-component JPEG's stored samples as RGB, repeating subsampled values as needed. Adobe APP14 takes precedence.
-        useExrDisplayWindow = false    // Project OpenEXR samples into their display window, filling missing pixels with zero. By default, return the data window.
-        useFitsDisplayRange = false    // Map finite GrayF32 FITS samples linearly to [0, 1] for display. By default, return physical values.
+        keepJpegGrayscale   = false     // Decode single-component JPEG frames into [[Pixel.PixelFormat.Gray8]].
+        keepJpegRgbSamples  = false     // Read a three-component JPEG's stored samples as RGB, repeating subsampled values as needed. Adobe APP14 takes precedence.
+        useExrDisplayWindow = false     // Project OpenEXR samples into their display window, filling missing pixels with zero. By default, return the data window.
+        useFitsDisplayRange = false     // Map finite GrayF32 FITS samples linearly to [0, 1] for display. By default, return physical values.
     }
 }
 

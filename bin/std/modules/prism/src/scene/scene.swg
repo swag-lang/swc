@@ -13,17 +13,17 @@ struct Scene
 {
     public
     {
-        nodes:             Array!{Node}           // Every node, referenced by index.
-        roots:             Array!{u32}            // Nodes without a parent, drawn in this order.
-        meshes:            Array!{Mesh}           // Geometry placed by nodes.
-        materials:         Array!{Material}       // Surfaces used by primitives.
-        textures:          Array!{Texture}        // Images read through samplers, referenced by materials.
-        samplers:          Array!{Sampler}        // Filtering and wrapping modes of textures.
-        images:            Array!{Pixel.Image}    // Decoded texture images; one that could not be read is empty.
-        lights:            Array!{Light}          // Punctual lights placed by nodes.
-        cameras:           Array!{Camera}         // Cameras placed by nodes.
-        variants:          Array!{String}         // Names of the material variants primitives can switch to.
-        ignoredExtensions: Array!{String}         // Extensions the source file uses that the importer did not read.
+        nodes:             Array!{Node}            // Every node, referenced by index.
+        roots:             Array!{u32}             // Nodes without a parent, drawn in this order.
+        meshes:            Array!{Mesh}            // Geometry placed by nodes.
+        materials:         Array!{Material}        // Surfaces used by primitives.
+        textures:          Array!{Texture}         // Images read through samplers, referenced by materials.
+        samplers:          Array!{Sampler}         // Filtering and wrapping modes of textures.
+        images:            Array!{Pixel.Image}     // Decoded texture images; one that could not be read is empty.
+        lights:            Array!{Light}           // Punctual lights placed by nodes.
+        cameras:           Array!{Camera}          // Cameras placed by nodes.
+        variants:          Array!{String}          // Names of the material variants primitives can switch to.
+        ignoredExtensions: Array!{String}          // Extensions the source file uses that the importer did not read.
     }
 }
 

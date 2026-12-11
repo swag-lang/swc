@@ -24,8 +24,7 @@ private const ImageCommands: [17] string = [
     "scope.image.previousPage",
     "scope.image.nextPage",
     "scope.image.playPause",
-    "scope.image.copyImage",
-]
+    "scope.image.copyImage"]
 
 impl Panel
 {
@@ -33,11 +32,10 @@ impl Panel
     {
         let local = texts()
         let directions: [4] {delta: Math.Point, title: string, id: WndId, key: Input.Key, icon: ThemeIcons} = [
-            {{-1, 0}, local.ui_PanLeft, "scope.image.panLeft", .Left, .ChevronLeft},
-            {{1, 0}, local.ui_PanRight, "scope.image.panRight", .Right, .ChevronRight},
-            {{0, -1}, local.ui_PanUp, "scope.image.panUp", .Up, .ChevronUp},
-            {{0, 1}, local.ui_PanDown, "scope.image.panDown", .Down, .ChevronDown},
-        ]
+            {{-1, 0}, local.ui_PanLeft,  "scope.image.panLeft",  .Left,  .ChevronLeft},
+            {{1, 0},  local.ui_PanRight, "scope.image.panRight", .Right, .ChevronRight},
+            {{0, -1}, local.ui_PanUp,    "scope.image.panUp",    .Up,    .ChevronUp},
+            {{0, 1},  local.ui_PanDown,  "scope.image.panDown",  .Down,  .ChevronDown}]
 
         for ref direction in directions
         {
@@ -87,7 +85,7 @@ impl Accessibility.ISource for Panel
             return result
         }
 
-        let name = Path.fileName(.load.fileName) orelse texts().ui_Image
+        let name  = Path.fileName(.load.fileName) orelse texts().ui_Image
         var image = Accessibility.Node{id: ImageNode, parent: ImageNode, name: name, value: .details,
                                        bounds: .imageView.localToSurface(Math.Rectangle.intersect(viewport, content))}
         if .hasFocus()
@@ -131,7 +129,7 @@ impl Accessibility.ISource for Panel
                     if control.isVisible()
                     {
                         node.bounds = control.localToSurface(control.clientRect())
-                        node.state = .None
+                        node.state  = .None
                     }
                 }
 
@@ -158,7 +156,10 @@ impl Accessibility.ISource for Panel
 
     mtd impl perform(id: Accessibility.NodeId, action: Accessibility.Action)->bool
     {
-        if .isPendingDestroy or not .isVisible() or not .isEnabled() or .imageView.contentRect().isEmpty()
+        if .isPendingDestroy or
+           not .isVisible() or
+           not .isEnabled() or
+           .imageView.contentRect().isEmpty()
         {
             return false
         }
@@ -174,7 +175,7 @@ impl Accessibility.ISource for Panel
             return false
         }
 
-        let binding = ImageCommands[id.address]
+        let binding  = ImageCommands[id.address]
         var commands = .imageCommandResults()
         for section in commands.sections where section
         {

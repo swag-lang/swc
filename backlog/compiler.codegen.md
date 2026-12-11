@@ -20,21 +20,20 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: `bin/unittests/native` reproduces this stack-depth aliasing independently of
   GUI, alongside the existing C++ regression and PDF consumer tests.
 
-### compiler.codegen.002 — WebP's macroblock reconstruction takes seconds to generate and holds back `pixel`
+### compiler.codegen.002 — Reduce the longest Pixel DevMode code-generation job
 
-- Evidence: with 16 DevMode workers, one WebP function bounds the first Pixel code-generation
-  round at 3–8 s even when scheduled first. Several passes share the cost. Last-call auto-inlining
-  expands the `vp8ReconstructMacroblock` chain under a 4,096-token callee limit without a caller
-  growth cap, then unrolling duplicates two 4×4 loops.
-- Evidence: the current local helpers keep `vp8Predict4` and `vp8ReconstructMacroblock`
-  out of automatic inlining. A scheduler trace with four DevMode workers and cached dependencies
-  completed all 217 WebP jobs during a 90-second Pixel build. The macroblock job took 11.59 ms,
-  the largest WebP job (`vp8ParseResiduals`) took 1.455 s, and the largest Pixel job
-  (`LosslessFrame.reconstructCanon`) took 6.257 s. All 73 native Release WebP cases pass.
-- Next: repeat the job trace with 16 workers on a host with enough memory. Size the current
-  longest jobs and verify the WebP decode controls before changing the inlining budget.
+- Evidence: last-call inlining once expanded `vp8ReconstructMacroblock` and unrolled two
+  4x4 loops. The current local helpers keep the WebP reconstruction bodies out of automatic
+  inlining. All 73 native Release WebP cases pass.
+- Evidence: a fresh 16-worker DevMode trace on the four-CPU host completed all 217 WebP jobs
+  in a 68-second Pixel build. The macroblock job took 85 ms (0.13% of module time), and the
+  largest WebP job (`vp8ParseResiduals`) took 3.376 s (4.96%). The longest Pixel slice was
+  lossless JPEG `LosslessFrame.reconstructCanonSmall` at 22.864 s (33.62%). In the four-worker
+  control the largest WebP job took 1.455 s and the largest Pixel job took 6.257 s.
+- Next: attribute the Canon job’s time to its lowering and optimization passes, then measure
+  a bounded change against the same Pixel build and lossless JPEG fixtures.
 - Done when: at 16 workers no individual `bin/std` code-generation job takes more than a tenth
-  of its module wall time, and WebP decoding shows no measurable slowdown.
+  of its module wall time, and the affected codec fixtures show no measurable slowdown.
 - Related: compiler.build.069
 
 ### compiler.codegen.005 — Reduce measured frame traffic in video interpolation

@@ -126,3 +126,20 @@ Shared provenance and resource budgets for nested previews live in
   provenance, exact member lengths and an explicit status for unavailable inner codecs.
   Compare the same package against `dpkg-deb --info` and `dpkg-deb --contents`.
 - Related: app.scope.archive.001, app.scope.archive.005
+
+### app.scope.archive.009 — Use recorded UTC modification times in ZIP listings
+
+- Evidence: the official curl 8.15.0 source ZIP records a DOS modification time of
+  `2025-07-15 23:21:06` and an extended UTC modification time of `2025-07-16 06:21:07Z` in
+  its central directory. For `.gitattributes` and the root directory, Info-ZIP shows
+  `2025-07-16 08:21:07` in Europe/Paris. Scope reads the DOS fields and lists both entries
+  under July 15. All 4,159 central-directory records contain the extended time.
+  [curl 8.15.0 source ZIP](https://codeload.github.com/curl/curl/zip/refs/tags/curl-8_15_0) ·
+  [Info-ZIP zipinfo](https://manpages.debian.org/bookworm/unzip/zipinfo.1.en.html)
+- Next: read a valid modification value from the central-directory `0x5455` UTC
+  field, apply the local time zone for display, and keep DOS as the fallback when
+  that value is unavailable. Preserve stored seconds in member information.
+- Done when: the listing date, modification sort and exact member information
+  agree with the extended time in the selected zone. An absent or malformed
+  extra field leaves the DOS date usable.
+- Related: app.scope.archive.004, app.scope.archive.007

@@ -404,3 +404,17 @@ backends are the supported architecture. Refresh measurements before using them 
 - Next: serialize the prelude through the ordinary module-interface mechanism and include source, compiler, target, and relevant configuration in its cache key.
 - Done when: warm module builds and script launches skip prelude lexing, parsing, and semantic analysis, while fresh and reused paths produce identical diagnostics and artifacts.
 - Related: compiler.build.120, compiler.build.016.
+
+### compiler.build.124 — Parallel builds emit different artifacts for the same input
+
+- Evidence: on Linux, three 4-worker DevMode `gui` workspace rebuilds from unchanged sources gave
+  three different sets of artifact hashes, and the read-only allocation count of one module
+  changed between runs; single-worker builds are reproducible. Parallel `core` builds also
+  differed in borrow-summary attributes and in the order of `.swgsrc` files. Three 4-worker
+  Release `core` rebuilds produced one `core.so`. `Linker_ParallelBuildsProduceIdenticalArtifacts`
+  passes, so the variation enters before linking.
+- Next: diff two parallel `gui` artifacts section by section, then trace each difference to
+  the compiler state whose publication order it follows.
+- Done when: repeated parallel `gui` rebuilds produce byte-identical artifacts under both
+  compiler executables, with a workspace check that compares two parallel builds.
+- Related: compiler.build.003, compiler.build.030.

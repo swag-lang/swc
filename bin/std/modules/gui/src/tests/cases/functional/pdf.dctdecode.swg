@@ -20,7 +20,7 @@ private func dctDecodeDocument(width, height: s32, space, decode: string, jpeg: 
 // A grayscale JPEG keeps one byte per sample when the PDF remaps its brightness.
 #test
 {
-    let bytes          = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let bytes          = expect File.readAllBytes(guiTestFixturePath("pdf-device-gray.jpg"))
     let source         = expect Image.decode(".jpg", bytes.toSlice(), {keepJpegGrayscale: true})
     let inverted       = dctDecodeDocument(source.width, source.height, "Gray", "/Decode [1 0]", bytes.toSlice())
     let ranged         = dctDecodeDocument(source.width, source.height, "Gray", "/Decode [0.125 0.875]", bytes.toSlice())
@@ -80,7 +80,7 @@ private func dctDecodeDocument(width, height: s32, space, decode: string, jpeg: 
 // Color and alpha each apply their own /Decode before a JPEG soft mask is composed.
 #test
 {
-    let bytes  = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let bytes  = expect File.readAllBytes(guiTestFixturePath("pdf-device-gray.jpg"))
     let source = expect Image.decode(".jpg", bytes.toSlice(), {keepJpegGrayscale: true})
     let masked = dctDecodeDocument(source.width, source.height, "Gray", "/Decode [0.125 0.875]", bytes.toSlice(), bytes.toSlice(), "/Decode [1 0]")
     let image  = unwrap onlyItem(masked.pages[0], .Image).imageValue()
@@ -101,7 +101,7 @@ private func dctDecodeDocument(width, height: s32, space, decode: string, jpeg: 
 {
     const Width  = 7
     const Height = 5
-    let bytes  = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let bytes  = expect File.readAllBytes(guiTestFixturePath("pdf-device-gray.jpg"))
     let source = expect Image.decode(".jpg", bytes.toSlice(), {keepJpegGrayscale: true})
     var samples: [Width * Height] u8
     for i in samples.count
@@ -143,7 +143,7 @@ private func dctDecodeDocument(width, height: s32, space, decode: string, jpeg: 
     let photo = Image.create(Width, Height, .RGB8, samples)
     let jpeg  = (expect photo.encode(".jpg")).toArray()
     let plain = expect Image.decode(".jpg", jpeg.toSlice())
-    let alpha = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let alpha = expect File.readAllBytes(guiTestFixturePath("pdf-device-gray.jpg"))
     let mask  = expect Image.decode(".jpg", alpha.toSlice(), {keepJpegGrayscale: true})
 
     let document = dctDecodeDocument(Width, Height, "RGB", "", jpeg.toSlice(), alpha.toSlice(), "/Decode [1 0]")

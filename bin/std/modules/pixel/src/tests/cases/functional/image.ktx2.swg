@@ -489,7 +489,7 @@ func ktx2Roundtrip(source: Image)->Image
     const Crcs:  [2] u64    = [11740699541499367249_u64, 6821568150130671602_u64]
     for name, index in Names
     {
-        let path  = getTestDataPath(name)
+        let path  = getTestFixturePath(name)
         let image = expect Image.load(path)
         assertImage(image, 3, 5, .RGBA8)
         Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == Crcs[index])
@@ -504,7 +504,7 @@ func ktx2Roundtrip(source: Image)->Image
 #test
 {
     const Name = "ktx2-rgba-packed-srgb.ktx2"
-    var fixture  = expect File.readAllBytes(getTestDataPath(Name))
+    var fixture  = expect File.readAllBytes(getTestFixturePath(Name))
     let metadata = deref cast(*const u32, fixture.storage() + 56)
     let entry    = cast(*u32, fixture.storage() + metadata)
     let suffix   = metadata + 4 + deref entry - 1
@@ -539,7 +539,7 @@ func ktx2Roundtrip(source: Image)->Image
 // BC7 sRGB retains its stored values and clips both edges of its last block row.
 #test
 {
-    let path   = getTestDataPath("bc7-srgb-clipped.ktx2")
+    let path   = getTestFixturePath("bc7-srgb-clipped.ktx2")
     let result = expect Image.load(path)
     assertImage(result, 13, 7, .RGBA8)
     Swag.require(Hash.Crc64.compute(result.pixels.toSlice()) == 1839993950864328395_u64)
@@ -552,7 +552,7 @@ func ktx2Roundtrip(source: Image)->Image
 // BC7 sRGB blocks remain owned and preserve their clipped edge pixels through CPU decode.
 #test
 {
-    let path   = getTestDataPath("bc7-srgb-clipped.ktx2")
+    let path   = getTestFixturePath("bc7-srgb-clipped.ktx2")
     var reader = expect ImageReader.load(path)
     let source = expect reader.readCompressedTexture(0)
     Swag.require(source.format == .BC7 and

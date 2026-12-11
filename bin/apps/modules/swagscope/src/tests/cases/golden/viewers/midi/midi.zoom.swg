@@ -16,5 +16,5 @@ using Core, Gui, Viewers
     roll.applyPitchZoom(2)
     roll.scroll.setScrollPos(0, 120)
     let image = host.renderSettled(ref host.root)
-    assertScopeImageGolden(ref image, "viewer.midi.vertical-zoom")
+    assertScopeImageGolden(ref image, "sample.midi.vertical-zoom")
 }

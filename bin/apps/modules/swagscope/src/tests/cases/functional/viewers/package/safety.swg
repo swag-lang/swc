@@ -195,8 +195,8 @@ func firstText(source: string)->{ text: String, damaged: bool }
 // description cannot leave the attribute it is written in.
 #test
 {
-    let png = expect File.readAllBytes(scopeTestDataPath("viewer.png"))
-    let jpg = expect File.readAllBytes(scopeTestDataPath("viewer.jpg"))
+    let png = expect File.readAllBytes(scopeTestFixturePath("png/sample.png"))
+    let jpg = expect File.readAllBytes(scopeTestFixturePath("jpg/sample.jpg"))
 
     let sized = Package.embeddedImageHtml(png.toSlice(), "image/png", 120, 80, "A \"quoted\" <figure>")
     Swag.require(Utf8.startsWith(sized, "<img width=\"120\" height=\"80\""))
@@ -209,8 +209,8 @@ func firstText(source: string)->{ text: String, damaged: bool }
     let halfSized = Package.embeddedImageHtml(jpg.toSlice(), "image/jpeg", 120, 0, "")
     Swag.require(not Utf8.contains(halfSized, "width=\"120\""))
 
-    let gif      = expect File.readAllBytes(scopeTestDataPath("viewer.gif"))
-    let webp     = expect File.readAllBytes(scopeTestDataPath("viewer.webp"))
+    let gif      = expect File.readAllBytes(scopeTestFixturePath("gif/sample.gif"))
+    let webp     = expect File.readAllBytes(scopeTestFixturePath("webp/sample.webp"))
     let gifHtml  = Package.embeddedImageHtml(gif.toSlice(), "image/gif", 0, 0, "")
     let webpHtml = Package.embeddedImageHtml(webp.toSlice(), "image/webp", 0, 0, "")
     Swag.require(Utf8.contains(gifHtml, "src=\"data:image/gif;base64,"))

@@ -6,7 +6,7 @@ using Core, Pixel, Gui, Viewers
 #[Swag.TestTag("golden")]
 #test
 {
-    let fileName = scopeTestDataPath("viewer.synthetic-review.webp")
+    let fileName = scopeTestFixturePath("webp/synthetic-review.webp")
     var host: Testing.HeadlessHost
     host.setup(1000, 760)
     var session = openTestViewer(Picture.viewerPlugin(), ref host.root, fileName)

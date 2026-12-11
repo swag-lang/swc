@@ -202,26 +202,18 @@ impl CellRichText
     }
 }
 
-private func cellRunFont(original: *const CellFont, theme: *Theme, cache: *FontCache, bold, italic: bool)->*Font
+private func cellRunFont(original: *const CellFont, theme: *Theme, bold, italic: bool)->*Font
 {
     var font = deref original
     font.bold   = bold
     font.italic = italic
-    if font.familyStyle() != original.familyStyle()
-    {
-        if let face = font.face
-        {
-            font.resolveFamily(face.familyName())
-        }
-    }
-
-    return font.create(theme, cache)
+    return createCellFont(font, theme)
 }
 
-func cellRunFamily(font: *const CellFont, theme: *Theme, cache: *FontCache)->FontFamily
+func cellRunFamily(font: *const CellFont, theme: *Theme)->FontFamily
 {
-    return {regular: cellRunFont(font, theme, cache, false, false),
-            bold: cellRunFont(font, theme, cache, true, false),
-            italic: cellRunFont(font, theme, cache, false, true),
-            boldItalic: cellRunFont(font, theme, cache, true, true)}
+    return {regular: cellRunFont(font, theme, false, false),
+            bold: cellRunFont(font, theme, true, false),
+            italic: cellRunFont(font, theme, false, true),
+            boldItalic: cellRunFont(font, theme, true, true)}
 }

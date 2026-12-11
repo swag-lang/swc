@@ -7,7 +7,7 @@ using Core, Gui, Pixel
 func commandMenuWorkspace(host: *Testing.HeadlessHost)->*ViewerWorkspace
 {
     let workspace = testWorkspace(host, width: ViewerWindow.MinWidth, height: 420)
-    workspace.openDocument(scopeTestDataPath("comprehensive.txt"), newTab: true)
+    workspace.openDocument(scopeTestFixturePath("txt/comprehensive.txt"), newTab: true)
     openViews(host, workspace)
     return workspace
 }

@@ -7,49 +7,49 @@ using Core, Gui, Pixel, Viewers
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.pptx"), true, "viewer.pptx.slide")
+    picturedViewer(scopeTestFixturePath("pptx/sample.pptx"), true, "sample.pptx.slide")
 }
 
 // A presentation with an embedded photo in Encre.
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.pictures.pptx"), false, "viewer.pptx.picture")
+    picturedViewer(scopeTestFixturePath("pptx/pictures.pptx"), false, "sample.pptx.picture")
 }
 
 // Cached chart categories and values stay visible in Encre.
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.chart.pptx"), false, "viewer.pptx.chart")
+    picturedViewer(scopeTestFixturePath("pptx/chart.pptx"), false, "sample.pptx.chart")
 }
 
 // Cached column categories and values stay visible in Encre.
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.column-chart.pptx"), false, "viewer.pptx.column-chart")
+    picturedViewer(scopeTestFixturePath("pptx/column-chart.pptx"), false, "sample.pptx.column-chart")
 }
 
 // Table cells retain their row and column rhythm in Encre.
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.table.pptx"), false, "viewer.pptx.table")
+    picturedViewer(scopeTestFixturePath("pptx/table.pptx"), false, "sample.pptx.table")
 }
 
 // Aligned and styled presentation text in Papier.
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.formatted.pptx"), true, "viewer.pptx.formatted")
+    picturedViewer(scopeTestFixturePath("pptx/formatted.pptx"), true, "sample.pptx.formatted")
 }
 
 // An authored widescreen slide retains its text, photograph and master decoration in Encre.
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.geometry.pptx"), false, "viewer.pptx.geometry.encre")
+    picturedViewer(scopeTestFixturePath("pptx/geometry.pptx"), false, "sample.pptx.geometry.encre")
 }
 
 // The real producer's inherited title layout is visible beside its slide list in Papier.
@@ -57,14 +57,14 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.poi-sample.pptx"), true, 1000, 680)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/poi-sample.pptx"), true, 1000, 680)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     Swag.require(view.outline.headings.count == 2)
     window.sendCommandEvent(ViewerCommands.Outline)
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.pptx.inherited-layout.paper")
+    assertScopeImageGolden(ref image, "sample.pptx.inherited-layout.paper")
 }
 
 // A slide from the licensed real-world lecture deck retains its comparison diagrams.
@@ -72,12 +72,12 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.cluster-analysis.pptx"), false, 1100, 700)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/cluster-analysis.pptx"), false, 1100, 700)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     view.showSlide(9)
     window.applyLayout()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.pptx.cluster-analysis.encre")
+    assertScopeImageGolden(ref image, "sample.pptx.cluster-analysis.encre")
 }
 
 // The lecture deck's callouts and clustered point markers render in Papier.
@@ -85,12 +85,12 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.cluster-analysis.pptx"), true, 1100, 700)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/cluster-analysis.pptx"), true, 1100, 700)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     view.showSlide(3)
     window.applyLayout()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.pptx.cluster-analysis.callouts.paper")
+    assertScopeImageGolden(ref image, "sample.pptx.cluster-analysis.callouts.paper")
 }
 
 // Three cached distance matrices and their point table retain their authored geometry.
@@ -98,12 +98,12 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.chap2-data.pptx"), false, 1100, 700)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/chap2-data.pptx"), false, 1100, 700)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     view.showSlide(52)
     window.applyLayout()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.pptx.chap2-data.minkowski.encre")
+    assertScopeImageGolden(ref image, "sample.pptx.chap2-data.minkowski.encre")
 }
 
 // The OLE-backed graph and HTML-link slide stays inert and readable in the canvas.
@@ -111,12 +111,12 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.chap2-data.pptx"), false, 1100, 700)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/chap2-data.pptx"), false, 1100, 700)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     view.showSlide(15)
     window.applyLayout()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.pptx.chap2-data.graph-data.encre")
+    assertScopeImageGolden(ref image, "sample.pptx.chap2-data.graph-data.encre")
 }
 
 // The attribute/object annotations keep their authored curly braces in the slide canvas.
@@ -124,12 +124,12 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.chap2-data.pptx"), false, 1100, 700)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/chap2-data.pptx"), false, 1100, 700)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     view.showSlide(12)
     window.applyLayout()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.pptx.chap2-data.data-matrix-braces.encre")
+    assertScopeImageGolden(ref image, "sample.pptx.chap2-data.data-matrix-braces.encre")
 }
 
 // The OLE-backed coordinate plot omission stays explicit beside the native distance tables.
@@ -137,12 +137,12 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.chap2-data.pptx"), true, 1100, 700)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/chap2-data.pptx"), true, 1100, 700)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     view.showSlide(49)
     window.applyLayout()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.pptx.chap2-data.euclidean-distance.paper")
+    assertScopeImageGolden(ref image, "sample.pptx.chap2-data.euclidean-distance.paper")
 }
 
 // The licensed Noise slide keeps its chart pair and Noisy measurement arrow on the canvas.
@@ -150,12 +150,12 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.chap2-data.pptx"), false, 1100, 700)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/chap2-data.pptx"), false, 1100, 700)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     view.showSlide(23)
     window.applyLayout()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.pptx.chap2-data.noise.encre")
+    assertScopeImageGolden(ref image, "sample.pptx.chap2-data.noise.encre")
 }
 
 // Text groups and their green band retain the source presentation's canvas arrangement.
@@ -163,12 +163,12 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.cluster-analysis.pptx"), true, 1100, 700)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/cluster-analysis.pptx"), true, 1100, 700)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     view.showSlide(6)
     window.applyLayout()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.pptx.cluster-analysis.exclusions.paper")
+    assertScopeImageGolden(ref image, "sample.pptx.cluster-analysis.exclusions.paper")
 }
 
 // The licensed density-cluster slide applies its source crop to the embedded diagram.
@@ -176,12 +176,12 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.cluster-analysis.pptx"), false, 1100, 700)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/cluster-analysis.pptx"), false, 1100, 700)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     view.showSlide(18)
     window.applyLayout()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.pptx.cluster-analysis.crop.encre")
+    assertScopeImageGolden(ref image, "sample.pptx.cluster-analysis.crop.encre")
 }
 
 // The second widescreen slide's three cards stay aligned at a narrower window size.
@@ -189,12 +189,12 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.pptx"), true, 800, 560)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/geometry.pptx"), true, 800, 560)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     view.showSlide(1)
     window.applyLayout()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.pptx.cards.paper")
+    assertScopeImageGolden(ref image, "sample.pptx.cards.paper")
 }
 
 // Theme-aware text reading keeps styled content legible without canvas-relative type sizes.
@@ -202,13 +202,13 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.poi-sample.pptx"), false, 820, 540)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/poi-sample.pptx"), false, 820, 540)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     view.showSlide(1)
     view.setTextMode(true)
     window.applyLayout()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.pptx.text.encre")
+    assertScopeImageGolden(ref image, "sample.pptx.text.encre")
 }
 
 // The visual slide index beside an authored deck, with its second slide selected.
@@ -219,13 +219,13 @@ using Core, Gui, Pixel, Viewers
     let workspace = testWorkspace(ref host, width: 980, height: 590)
     defer host.shutdown()
     let window = workspace.primary
-    window.openFile(scopeTestDataPath("viewer.geometry.pptx"), remember: false)
+    window.openFile(scopeTestFixturePath("pptx/geometry.pptx"), remember: false)
     completeQueuedViewerFile(ref host, window)
     let deck = assume cast(*Pptx.Panel, window.currentView)
     deck.openPages()
     deck.showSlide(1)
     let image = host.renderSettled(ref host.surfaceWnd)
-    assertScopeImageGolden(ref image, "viewer.pptx.thumbnails.encre")
+    assertScopeImageGolden(ref image, "sample.pptx.thumbnails.encre")
 }
 
 // Opening a cell's slide index leaves its neighbor reading a different presentation.
@@ -235,11 +235,11 @@ using Core, Gui, Pixel, Viewers
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, light: true, width: 1280, height: 660)
     defer host.shutdown()
-    workspace.openScene([scopeTestDataPath("viewer.poi-sample.pptx"), scopeTestDataPath("viewer.geometry.pptx")], .SideBySide)
+    workspace.openScene([scopeTestFixturePath("pptx/poi-sample.pptx"), scopeTestFixturePath("pptx/geometry.pptx")], .SideBySide)
     openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     let deck  = assume cast(*Pptx.Panel, scene.views[0].document!.currentView)
     deck.openPages()
     let image = host.renderSettled(ref host.surfaceWnd)
-    assertScopeImageGolden(ref image, "viewer.pptx.thumbnails.grid.paper")
+    assertScopeImageGolden(ref image, "sample.pptx.thumbnails.grid.paper")
 }

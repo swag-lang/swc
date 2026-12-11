@@ -70,8 +70,8 @@ func makeMrwFixture(jpeg, thumb: [..] const u8, repair, badPreview: bool, usePai
 
 #test
 {
-    let large     = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
-    let small     = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let large     = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
+    let small     = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let reference = expect Image.decode("preview.jpg", large.toSlice())
     let path      = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-mrw-%.MrW", Guid128.random()))
     defer discard catch File.delete(path)
@@ -101,8 +101,8 @@ func makeMrwFixture(jpeg, thumb: [..] const u8, repair, badPreview: bool, usePai
 
 #test
 {
-    let large = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
-    let small = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let large = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
+    let small = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let file  = makeMrwFixture(large.toSlice(), small.toSlice(), false, true)
     let image = expect Image.decode("fallback.mrw", file.toSlice())
     Swag.require(image.width == 1 and image.height == 1)

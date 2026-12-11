@@ -16,7 +16,7 @@ const HTCAPTION = 2
     let surface   = unwrap workspace.surface
     surface.show()
     defer surface.destroy()
-    workspace.openScene([scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.srt")], .SideBySide)
+    workspace.openScene([scopeTestFixturePath("cpp/sample.cpp"), scopeTestFixturePath("srt/sample.srt")], .SideBySide)
     waitForWorkspace(ref app, workspace)
 
     let frame   = surface.wnd

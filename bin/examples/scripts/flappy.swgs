@@ -494,7 +494,7 @@ func loadAssets(wnd: *Wnd) fail
     let render = wnd.app().renderer
 
     var dataPath: String = Path.directoryName(#curlocation.fileName)
-    dataPath = Path.combine(dataPath, "datas")
+    dataPath = Path.combine(dataPath, "assets")
     dataPath = Path.combine(dataPath, "flappy")
 
     // Load all sounds.
@@ -517,5 +517,5 @@ func loadAssets(wnd: *Wnd) fail
     img.flip()
     g_PipeTextureU = render.addImage(img)
 
-    g_Font = render.fontCache().createFont(Path.combine(dataPath, "FlappyBirdy.ttf"), 50)
+    g_Font = wnd.theme().createDefaultFont(50)
 }

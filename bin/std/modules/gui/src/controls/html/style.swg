@@ -1329,7 +1329,7 @@ impl HtmlComputedStyle
                 return result
 
             case "sans-serif", "ui-sans-serif", "system-ui", "-apple-system", "segoe ui",
-                 "roboto", "arial", "helvetica", "helvetica neue", "inter", "noto sans":
+                 "roboto", "arial-regular", "helvetica", "helvetica neue", "inter", "noto sans":
                 result.kind    = .Sans
                 result.matched = true
                 return result

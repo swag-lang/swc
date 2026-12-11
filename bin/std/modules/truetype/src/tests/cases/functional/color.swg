@@ -26,7 +26,7 @@ func colorTableRecord(bytes: *Array!{u8}, tag: u32)->u64
 
 func buildColorFont()->Array!{u8}
 {
-    var source       = loadFontBytes("arial.ttf")
+    var source       = loadFontBytes("arial-regular.ttf")
     let tableCount   = readBigU16(ref source, 4)
     let directoryEnd = 12_u64 + cast(u64, tableCount) * 16
 
@@ -224,7 +224,7 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
 
 #test
 {
-    let face = expect Face.loadFile(getTestDataPath("google-colrv1-test-glyphs.ttf"))
+    let face = expect Face.loadFile(getTestFixturePath("google-colrv1-test-glyphs.ttf"))
     defer face.destroy()
 
     // Layer order, palette entries, and ARGB values from FreeType 2.14.3.
@@ -298,7 +298,7 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
 
 #test
 {
-    var bytes = loadFontBytes("arial.ttf")
+    var bytes = loadFontBytes("arial-regular.ttf")
     let face  = expect Face.load(bytes.toSlice())
     defer face.destroy()
 
@@ -381,7 +381,7 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
 
 #test
 {
-    let face = expect Face.loadFile(getTestDataPath("bungee-color-regular.ttf"))
+    let face = expect Face.loadFile(getTestFixturePath("bungee-color-regular.ttf"))
     defer face.destroy()
     Swag.require(face.glyphCount == 868)
 

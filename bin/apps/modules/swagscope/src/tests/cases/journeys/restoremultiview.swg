@@ -46,9 +46,9 @@ internal func waitForWorkspace(app: *Application, workspace: *ViewerWorkspace)
 {
     let state = Testing.tempFilePath("scope-multiview-session-", ".scc")
     defer catch File.delete(state)
-    let first  = scopeTestDataPath("sample.cpp")
-    let second = scopeTestDataPath("comprehensive.txt")
-    let third  = scopeTestDataPath("viewer.srt")
+    let first  = scopeTestFixturePath("cpp/sample.cpp")
+    let second = scopeTestFixturePath("txt/comprehensive.txt")
+    let third  = scopeTestFixturePath("srt/sample.srt")
     scope
     {
         var app: Application

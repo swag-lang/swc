@@ -29,7 +29,14 @@ func videoReferenceChroma(plane: [*] const u8, stride: u64, planeWidth, planeHei
 }
 
 // Returns the path of a fixture of this test suite.
-func videoFixturePath(name: string)->String => Path.combine(testSourceRoot(#curlocation), "datas", name)
+func videoFixturePath(name: string)->String
+{
+    let extension = Path.extension(name) orelse ""
+    Swag.require(extension.count > 1)
+    let fixtureRoot = Path.combine(testSourceRoot(#curlocation), "fixtures")
+    let extensionRoot = Path.combine(fixtureRoot, String.toLower(extension[1 to]))
+    return Path.combine(extensionRoot, name)
+}
 
 // Returns a unique path in the temporary directory, for a stream a test writes itself.
 //
@@ -96,7 +103,7 @@ func videoAssertGray(actual: Color, value: s32, tolerance = 3)
 
 // One point of a fixture frame, and the colour it must hold.
 //
-// The `datas/ffmpeg-*` and `datas/edited-*` clips all show the same picture: three quadrants of
+// The `fixtures/mkv/ffmpeg-*` and `fixtures/mkv/edited-*` clips all show the same picture: three quadrants of
 // fixed colour, which prove the frame was not turned over or transposed, and a fourth neutral
 // one whose level identifies the frame. A seek landing on the wrong frame therefore cannot pass,
 // and neither can a row order read backwards.

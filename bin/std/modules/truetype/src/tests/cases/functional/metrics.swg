@@ -5,7 +5,7 @@ using Swag, Core
 #test
 {
     var faceScope: FaceScope
-    faceScope.init("arial.ttf")
+    faceScope.init("arial-regular.ttf")
     let face     = unwrap faceScope.face
     let faceData = getFaceData(face)
     let hmtx     = expect getTableSlice(faceData, TAG_HMTX, 0x93)

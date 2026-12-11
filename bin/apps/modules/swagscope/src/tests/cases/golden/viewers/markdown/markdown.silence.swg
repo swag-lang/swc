@@ -132,13 +132,13 @@ func assertMarkdownPlanAppearance(light: bool, readerTheme: u32, title, source, 
 }
 
 #[Swag.TestTag("golden")]
-#test { assertMarkdownSilence(false, 0, "viewer.markdown.silence.encre") }
+#test { assertMarkdownSilence(false, 0, "sample.markdown.silence.encre") }
 
 #[Swag.TestTag("golden")]
-#test { assertMarkdownSilence(true, 0, "viewer.markdown.silence.paper") }
+#test { assertMarkdownSilence(true, 0, "sample.markdown.silence.paper") }
 
 #[Swag.TestTag("golden")]
-#test { assertMarkdownSilence(false, 5, "viewer.markdown.silence.whitey") }
+#test { assertMarkdownSilence(false, 5, "sample.markdown.silence.whitey") }
 
 #[Swag.TestTag("golden")]
 #test
@@ -147,7 +147,7 @@ func assertMarkdownPlanAppearance(light: bool, readerTheme: u32, title, source, 
                                  1,
                                  "GitHub.md",
                                  "# The northern route\n\nThe reader keeps a light page in a dark workspace.\n\n## Departure\n\nA calm outline beside the text.\n\n## Arrival\n\nThe outline follows the reading appearance.\n",
-                                 "viewer.markdown.plan.github.encre")
+                                 "sample.markdown.plan.github.encre")
 }
 
 #[Swag.TestTag("golden")]
@@ -157,5 +157,5 @@ func assertMarkdownPlanAppearance(light: bool, readerTheme: u32, title, source, 
                                  3,
                                  "Night.md",
                                  "# Carnet des saisons\n\nLa page garde son apparence sombre.\n\n## Automne\n\nLes notes restent lisibles.\n\n### Première marche\n\nLe sommaire accompagne la lecture.\n",
-                                 "viewer.markdown.plan.night.paper")
+                                 "sample.markdown.plan.night.paper")
 }

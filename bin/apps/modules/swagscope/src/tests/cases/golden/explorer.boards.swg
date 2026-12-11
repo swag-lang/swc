@@ -562,12 +562,12 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
 #[Swag.TestTag("golden")]
 #test
 {
-    let picturePath = isolatedScopeFixture("viewer.png")
+    let picturePath = isolatedScopeFixture("png/sample.png")
     defer discardIsolatedScopeFixture(picturePath)
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    let codePath = scopeTestDataPath("sample.cpp")
+    let codePath = scopeTestFixturePath("cpp/sample.cpp")
     workspace.openScene([picturePath, codePath], .SideBySide)
     openViews(ref host, workspace)
     workspace.selectView(1)

@@ -26,9 +26,13 @@ func audioAssertSamples(actual: [..] const u8, expected: [..] const s16)
 
 // Returns the OWNED path: a 'string' view would dangle as soon as the intermediate
 // 'Path.combine' results are dropped (caught by the owner-view escape analysis).
-func audioGetTestDataPath(fileName: string, loc = #callerlocation)->String
+func audioGetTestFixturePath(fileName: string, loc = #callerlocation)->String
 {
-    let path = Path.combine(testSourceRoot(loc), "datas", fileName)
+    let extension = Path.extension(fileName) orelse ""
+    Swag.require(extension.count > 1)
+    let fixtureRoot = Path.combine(testSourceRoot(loc), "fixtures")
+    let extensionRoot = Path.combine(fixtureRoot, String.toLower(extension[1 to]))
+    let path = Path.combine(extensionRoot, fileName)
     Swag.require(File.exists(path))
     return path
 }

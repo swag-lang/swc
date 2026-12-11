@@ -31,14 +31,14 @@ func assertHomeCombination(files, folders: u32, light: bool, name: string)
     window.exploredFolders.clear()
     window.systemPlaces.clear()
 
-    const Names: [4] string = ["comprehensive.md", "title.png", "sample.cpp", "viewer.pdf"]
+    const Names: [4] string = ["md/comprehensive.md", "png/title.png", "cpp/sample.cpp", "pdf/sample.pdf"]
     for index in files
     {
-        window.recent.add(scopeTestDataPath(Names[index]))
+        window.recent.add(scopeTestFixturePath(Names[index]))
         window.recentOpened.add(HomeNow - cast(u64, index) * Time.TicksPerHour)
     }
 
-    let data    = scopeTestDataDirectory()
+    let data    = scopeTestFixtureDirectory()
     let tests   = Path.directoryName(data) orelse ""
     let sources = Path.directoryName(tests) orelse ""
     let Paths: [3] string = [data, tests, sources]

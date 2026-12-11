@@ -196,8 +196,8 @@ using Core, Core.Math, Pdf
     let subset = StandardFont.fromBaseName("ABCDEF+Times-BoldItalic")
     Swag.require(subset.found and subset.font == .TimesBoldItalic)
 
-    let arial = StandardFont.fromBaseName("Arial-BoldMT")
-    Swag.require(arial.found and arial.font == .HelveticaBold)
+    let arial-regular = StandardFont.fromBaseName("Arial-BoldMT")
+    Swag.require(arial-regular.found and arial-regular.font == .HelveticaBold)
 
     let courier = StandardFont.fromBaseName("CourierNewPS-ItalicMT")
     Swag.require(courier.found and courier.font == .CourierOblique)

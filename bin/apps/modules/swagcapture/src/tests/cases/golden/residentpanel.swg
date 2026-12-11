@@ -64,7 +64,7 @@ using Swag, Core, Gui, Pixel
     host.notify(.ThemeChanged)
     defer discard catch host.app.setLanguage(Gui.ReferenceLanguage)
     expect host.app.setLanguage("fr")
-    testAddMonitorAt(main, {1440, 0, 1440, 900})
+    test-addMonitorAt(main, {1440, 0, 1440, 900})
     main.captureOptions.delay         = 5
     main.captureOptions.captureCursor = true
     main.clipboardPreview             = testFramePicture(135, 30)
@@ -88,7 +88,7 @@ using Swag, Core, Gui, Pixel
 
     host.theme.setDark()
     host.notify(.ThemeChanged)
-    testAddMonitorAt(main, {1440, 0, 1440, 900})
+    test-addMonitorAt(main, {1440, 0, 1440, 900})
     main.captureOptions.pictureDestination = .Clipboard
 
     let panel = testOpenResidentPanel(ref host, main, .Centered)

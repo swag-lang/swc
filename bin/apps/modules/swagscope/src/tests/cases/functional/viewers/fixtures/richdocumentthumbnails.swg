@@ -6,8 +6,8 @@ using Core, Gui, Viewers
 // Both generated producer documents retain their opening text without materializing the book.
 #test
 {
-    let wordFile   = scopeTestDataPath("viewer.christmas-carol.docx")
-    let writerFile = scopeTestDataPath("viewer.christmas-carol.odt")
+    let wordFile   = scopeTestFixturePath("docx/christmas-carol.docx")
+    let writerFile = scopeTestFixturePath("odt/christmas-carol.odt")
     let wordHtml   = expect Docx.loadPreviewHtml(wordFile)
     let writer     = expect Odt.loadPreview(writerFile)
     for source in [wordHtml.toString(), writer.html.toString()]
@@ -28,8 +28,8 @@ using Core, Gui, Viewers
 // Embedded and external pictures do not send the text projection to other package parts.
 #test
 {
-    let word   = expect Docx.loadPreviewHtml(scopeTestDataPath("viewer.image.docx"))
-    let writer = expect Odt.loadPreview(scopeTestDataPath("viewer.image.odt"))
+    let word   = expect Docx.loadPreviewHtml(scopeTestFixturePath("docx/image.docx"))
+    let writer = expect Odt.loadPreview(scopeTestFixturePath("odt/image.odt"))
     Swag.require(Utf8.contains(word, "Embedded photo") and Utf8.contains(word, "External picture"))
     Swag.require(Utf8.contains(writer.html, "The image keeps") and Utf8.contains(writer.html, "The words continue"))
     for source in [word.toString(), writer.html.toString()]
@@ -42,7 +42,7 @@ using Core, Gui, Viewers
 #test
 {
     let wordThumbnail = unwrap Docx.viewerPlugin().thumbnail
-    let wordImage     = expect wordThumbnail(scopeTestDataPath("viewer.damaged.docx"), 96)
+    let wordImage     = expect wordThumbnail(scopeTestFixturePath("docx/damaged.docx"), 96)
     Swag.require(not wordImage.isValid())
     let writerFile = Testing.tempFilePath("scope-writer-preview-", ".odt")
     defer discard catch File.delete(writerFile)
@@ -55,8 +55,8 @@ using Core, Gui, Viewers
 // A retired Explorer request receives no image from either otherwise readable package.
 #test
 {
-    let wordFile       = scopeTestDataPath("viewer.docx")
-    let writerFile     = scopeTestDataPath("viewer.odt")
+    let wordFile       = scopeTestFixturePath("docx/sample.docx")
+    let writerFile     = scopeTestFixturePath("odt/sample.odt")
     let word:   string = wordFile
     let writer: string = writerFile
     var task:   Swag.Task!{bool}

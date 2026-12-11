@@ -8,7 +8,6 @@ enum CellVertical { Bottom, Center, Top }
 
 struct CellFont
 {
-    face:            maybe *TypeFace
     size:            f32 = 11
     color:           u32 = 0xFF000000
     bold:            bool
@@ -29,68 +28,25 @@ impl CellFont
 
     mtd resolveFamily(name: string)
     {
-        func carlitoFace(style: FontFamilyStyle)->*TypeFace fail
-        {
-            switch #complete style
-            {
-            case .Regular, .Light: return try TypeFace.create("scope:carlito-regular", #include("../../../vendor/carlito/Carlito-Regular.ttf"))
-            case .Bold, .SemiBold: return try TypeFace.create("scope:carlito-bold", #include("../../../vendor/carlito/Carlito-Bold.ttf"))
-            case .Italic:          return try TypeFace.create("scope:carlito-italic", #include("../../../vendor/carlito/Carlito-Italic.ttf"))
-            case .BoldItalic:      return try TypeFace.create("scope:carlito-bold-italic", #include("../../../vendor/carlito/Carlito-BoldItalic.ttf"))
-            }
-        }
-
         if not name.count
         {
             return
         }
 
         let family = String.toLower(name)
-        .mono = family == "courier new" or
-                family == "courier" or
-                family == "consolas" or
-                family == "cascadia mono" or
-                family == "cascadia code" or
-                family == "monospace"
-        let style = .familyStyle()
-        .face = catch FontFamily.createTypeFace(name, style) orelse null
-        if not .face
-        {
-            switch family.toString()
-            {
-            case "calibri", "carlito":
-                if family == "calibri"
-                {
-                    .face = catch FontFamily.createTypeFace("Carlito", style) orelse null
-                }
-
-                if not .face
-                {
-                    catch { .face = try carlitoFace(style) }
-                }
-
-            case "arial":
-                .face = catch FontFamily.createTypeFace("Liberation Sans", style) orelse null
-
-            case "times new roman":
-                .face = catch FontFamily.createTypeFace("Liberation Serif", style) orelse null
-            }
-        }
+        .mono = Utf8.contains(family, "mono") or
+                Utf8.contains(family, "courier") or
+                Utf8.contains(family, "consolas")
     }
 
     mtd const pixelSize()->u32 => cast(u32, Math.max(Math.round(.size * 4 / 3), 1))
+}
 
-    mtd const create(theme: *Theme, cache: *FontCache)->*Font
-    {
-        let size = .pixelSize()
-        if let face = .face
-        {
-            return cache.createFont(face, size)
-        }
-
-        let style = .familyStyle()
-        return .mono ? theme.createDefaultFontFs(size, style) : theme.createDefaultFont(size, style)
-    }
+func createCellFont(font: CellFont, theme: *Theme)->*Font
+{
+    let size  = font.pixelSize()
+    let style = font.familyStyle()
+    return font.mono ? theme.createDefaultFontFs(size, style) : theme.createDefaultFont(size, style)
 }
 
 struct CellEdge

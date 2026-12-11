@@ -4,8 +4,8 @@ using Core
 
 private func aacCheckExternalReference(name: string, channels: u32, frames: u64)
 {
-    let audioPath = audioGetTestDataPath(Format.toString("%.aac", name).toString())
-    let pcmPath   = audioGetTestDataPath(Format.toString("%.pcm", name).toString())
+    let audioPath = audioGetTestFixturePath(Format.toString("%.aac", name).toString())
+    let pcmPath   = audioGetTestFixturePath(Format.toString("%.pcm", name).toString())
     let sound     = expect SoundFile.load(audioPath, preloadData: false)
     let reference = expect File.readAllBytes(pcmPath)
     Swag.require(sound.sampleEncoding() == .AacLc)

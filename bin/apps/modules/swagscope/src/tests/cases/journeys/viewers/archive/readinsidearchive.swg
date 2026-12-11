@@ -9,7 +9,7 @@ using Core, Gui, Pixel
 {
     var journey: ScopeJourney
     journey.setup()
-    let archive = journey.copyData("viewer.archive.zip", "documents.zip")
+    let archive = journey.copyData("zip/archive.zip", "documents.zip")
     let window  = journey.window
 
     window.openFile(archive)

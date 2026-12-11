@@ -5,7 +5,7 @@ using Core, Pixel, Pdf
 // Equal JPEG data shares an object only when its explicit dictionary values agree.
 #test
 {
-    let jpeg = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let jpeg = expect File.readAllBytes(guiTestFixturePath("pdf-device-gray.jpg"))
     const Dictionary = "/Type /XObject /Subtype /Image /Width 48 /Height 32 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode"
     let fields = ["/DecodeParms << /ColorTransform 0 >>",
                   "/DecodeParms << /ColorTransform 1 >>",

@@ -11,7 +11,7 @@ using Core, Gui, Viewers
     for ref plugin in registry.plugins
     {
         var host: Testing.HeadlessHost
-        let file   = scopeTestDataPath(plugin.smokeFixture)
+        let file   = scopeTestFixturePath(plugin.smokeFixture)
         let window = plugin.key == "archive" ? framedViewerWindow(ref host, file, false) :
                      picturedWindowAs(ref host, file, plugin.key, false)
         defer host.shutdown()
@@ -71,7 +71,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("comprehensive.txt"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/comprehensive.txt"), true)
     for id in [ViewerCommands.Forget, ViewerCommands.ClearHistory]
     {
         let state = window.sendComputeCommandStateEvent(id)

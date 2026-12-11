@@ -13,8 +13,8 @@ using Swag, Core
     let context = Swag.getContext()
     let previousAllocator = context.allocator
     defer context.allocator = previousAllocator
-    let testAllocator: IAllocator = ref allocator
-    context.allocator = testAllocator
+    let test-allocator: IAllocator = ref allocator
+    context.allocator = test-allocator
 
     let baseline = allocator.stats().countAlloc
     var typeface: TypeFace

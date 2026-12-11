@@ -6,7 +6,7 @@ using Core, Pixel, Gui, Viewers
 // A dangling quote on an otherwise empty final record leaves all complete records available.
 #test
 {
-    let source   = expect File.readAllText(scopeTestDataPath("viewer.trailing-quote.csv"))
+    let source   = expect File.readAllText(scopeTestFixturePath("csv/trailing-quote.csv"))
     let document = expect Table.parseDocument(source, ','_u8)
     Swag.require(document.rows.count == 1 and document.cell(document.rows[0], 1) == "22")
 
@@ -35,8 +35,8 @@ using Core, Pixel, Gui, Viewers
 // A generated monthly survey table keeps its field labels and twelve realistic observations.
 #test
 {
-    let source    = expect File.readAllText(scopeTestDataPath("viewer.field-observations.csv"))
-    let delimiter = Table.detectDelimiter("viewer.field-observations.csv", source)
+    let source    = expect File.readAllText(scopeTestFixturePath("csv/field-observations.csv"))
+    let delimiter = Table.detectDelimiter("csv/field-observations.csv", source)
     let document  = expect Table.parseDocument(source, delimiter)
     Swag.require(document.columns.count == 6 and document.rows.count == 12)
     Swag.require(document.columns[0] == "site_id" and document.columns[4] == "conductivity_us_cm")
@@ -47,7 +47,7 @@ using Core, Pixel, Gui, Viewers
 // Explorer shows the parsed table surface, using only the bounded source prefix.
 #test
 {
-    let file     = scopeTestDataPath("viewer.field-observations.csv")
+    let file     = scopeTestFixturePath("csv/field-observations.csv")
     let registry = createViewerPluginRegistry()
     var renderer = expect ThumbnailRenderer.create()
     let image    = expect renderThumbnail(ref registry, ref renderer, file)

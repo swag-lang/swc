@@ -87,8 +87,8 @@ func decodeRawFixture(bytes: [..] const u8, options: DecodeOptions = {}, preferr
     }
 
     Swag.require(not Raw.matchesFileName("ordinary.tiff"))
-    let large    = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
-    let small    = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let large    = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
+    let small    = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let main     = expect Image.decode("main.jpg", large.toSlice())
     let thumb    = expect Image.decode("thumb.jpg", small.toSlice())
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-raw-%.DnG", Guid128.random()))
@@ -129,8 +129,8 @@ func decodeRawFixture(bytes: [..] const u8, options: DecodeOptions = {}, preferr
 #test
 {
     const Lossless: [17] u8 = [0xFF, 0xD8, 0xFF, 0xC3, 0, 11, 12, 0, 1, 0, 1, 1, 1, 0x11, 0, 0xFF, 0xD9]
-    let large    = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
-    let small    = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let large    = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
+    let small    = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let thumb    = expect Image.decode("thumb.jpg", small.toSlice())
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-fallback-%.DNG", Guid128.random()))
     defer discard catch File.delete(fileName)
@@ -148,8 +148,8 @@ func decodeRawFixture(bytes: [..] const u8, options: DecodeOptions = {}, preferr
 
 #test
 {
-    let large    = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
-    let small    = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let large    = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
+    let small    = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     var invalid  = rawPreviewFixture(large.toSlice(), small.toSlice(), true)
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-invalid-%.DNG", Guid128.random()))
     defer discard catch File.delete(fileName)
@@ -252,7 +252,7 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
 
 #test
 {
-    let jpeg     = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    let jpeg     = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
     let expected = expect Image.decode("preview.jpg", jpeg.toSlice())
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-nikon-%.NEF", Guid128.random()))
     defer discard catch File.delete(fileName)
@@ -276,7 +276,7 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
 
 #test
 {
-    let jpeg     = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    let jpeg     = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
     let expected = expect Image.decode("preview.jpg", jpeg.toSlice())
     for innerLittleEndian in [true, false]
     {
@@ -299,7 +299,7 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
 
 #test
 {
-    let jpeg     = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    let jpeg     = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
     let expected = expect Image.decode("preview.jpg", jpeg.toSlice())
     var padded: Array!{u8}
     padded.add(jpeg.toSlice())
@@ -323,7 +323,7 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
 
 #test
 {
-    let jpeg     = expect File.readAllBytes(getTestDataPath("restart-progressive.jpg"))
+    let jpeg     = expect File.readAllBytes(getTestFixturePath("restart-progressive.jpg"))
     let expected = expect Image.decode("preview.jpg", jpeg.toSlice())
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-p7100-%.nrw", Guid128.random()))
     defer discard catch File.delete(fileName)
@@ -360,8 +360,8 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
 
 #test
 {
-    let large    = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
-    let small    = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let large    = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
+    let small    = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let main     = expect Image.decode("main.jpg", large.toSlice())
     let thumb    = expect Image.decode("thumb.jpg", small.toSlice())
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-ricoh-%.DNG", Guid128.random()))
@@ -394,7 +394,7 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
     const MakeOffset       = 230_u32
     const RgbOffset        = 236_u32
     const JpegOffset       = RgbOffset + RgbRows.count
-    let jpeg     = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    let jpeg     = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
     let expected = expect Image.decode("preview.jpg", jpeg.toSlice())
     let name     = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-nikon-rgb-%.NEF", Guid128.random()))
     defer discard catch File.delete(name)
@@ -445,7 +445,7 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
     const Make: [6] u8 = ['N', 'I', 'K', 'O', 'N', 0]
     const Child        = 64_u64
     const Data         = 160_u64
-    let jpeg     = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    let jpeg     = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
     let expected = expect Image.decode("preview.jpg", jpeg.toSlice())
     for littleEndian in [true, false]
     {

@@ -33,9 +33,9 @@ func pageListEpub()->String
 // EPUB 2 and EPUB 3 expose the same authored titles, nesting, order and fragment destinations.
 #test
 {
-    for name in ["viewer.navigation.epub", "viewer.navigation.ncx.epub"]
+    for name in ["epub/navigation.epub", "epub/navigation-ncx.epub"]
     {
-        let book = expect Epub.Book.load(scopeTestDataPath(name))
+        let book = expect Epub.Book.load(scopeTestFixturePath(name))
         Swag.require(book.navigation.failure.isEmpty())
         Swag.require(book.navigation.entries.count == 3)
         let entries = book.navigation.entries.toSlice()
@@ -49,7 +49,7 @@ func pageListEpub()->String
 // The real Gutenberg publication's navigation is usable, including nested sections.
 #test
 {
-    let book = expect Epub.Book.load(scopeTestDataPath("viewer.christmas-carol.epub"))
+    let book = expect Epub.Book.load(scopeTestFixturePath("epub/christmas-carol.epub"))
     Swag.require(book.navigation.failure.isEmpty())
     var linked = 0_u64
     var nested = 0_u64
@@ -200,7 +200,7 @@ func pageListEpub()->String
 #test
 {
     var host: HeadlessHost
-    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true)
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("epub/navigation.epub"), true)
     let view   = assume cast(*Epub.Panel, window.currentView)
     Swag.require(view.contents.count == 4 and view.outline.headings.count == 4)
     view.selectContents(2)
@@ -222,7 +222,7 @@ func pageListEpub()->String
 #test
 {
     var host: HeadlessHost
-    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), false)
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("epub/navigation.epub"), false)
     let view   = assume cast(*Epub.Panel, window.currentView)
     var chosen = 0
     view.outline.sigSelected += func|ref chosen|(_, _) { chosen += 1 }
@@ -250,7 +250,7 @@ func pageListEpub()->String
 #test
 {
     var host: HeadlessHost
-    let window  = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true)
+    let window  = openFramedViewerWindow(ref host, scopeTestFixturePath("epub/navigation.epub"), true)
     let view    = assume cast(*Epub.Panel, window.currentView)
     let outline = view.outline
     let details = ref window.instances[window.activeChoiceIndex].details
@@ -288,7 +288,7 @@ func pageListEpub()->String
 #test
 {
     var host: HeadlessHost
-    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), false)
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("epub/navigation.epub"), false)
     let view   = assume cast(*Epub.Panel, window.currentView)
     view.followLink("two.xhtml#arrival")
     completeQueuedViewerFile(ref host, window)
@@ -317,7 +317,7 @@ func pageListEpub()->String
 #test
 {
     var host: HeadlessHost
-    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true)
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("epub/navigation.epub"), true)
     let view   = assume cast(*Epub.Panel, window.currentView)
     Swag.require(view.chapter == 0 and view.book.chapters.count == 2)
 

@@ -6,7 +6,7 @@ using Core, Gui
 // Repackages a producer-style workbook with one controlled XML change.
 func formattedWorkbookVariant(part: string, before, after: string, replacePart = false)->String
 {
-    let source  = scopeTestDataPath("viewer.formats.xlsx")
+    let source  = scopeTestFixturePath("xlsx/formats.xlsx")
     let archive = expect Archive.Zip.load(source)
     var entries: Array!{ZipFixtureEntry}
     for item in archive.entries

@@ -37,7 +37,7 @@ private func mp3DecodeAll(sound: *const SoundFile)->Array!{s16} fail
 
 private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
 {
-    var sound = expect SoundFile.load(audioGetTestDataPath(Format.toString("%.mp3", name).toString()))
+    var sound = expect SoundFile.load(audioGetTestFixturePath(Format.toString("%.mp3", name).toString()))
     let bytes = expect File.readAllBytes(sound.sourcePath())
     var found = false
     for index in sound.packetCount()
@@ -66,7 +66,7 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
 // A too-small output buffer must not consume the packet or disturb decoder history.
 #test
 {
-    let path                        = audioGetTestDataPath("mp3-stereo-44100.mp3")
+    let path                        = audioGetTestFixturePath("mp3-stereo-44100.mp3")
     var sound                       = expect SoundFile.load(path.toString())
     let file                        = expect File.readAllBytes(path.toString())
     let packet                      = expect sound.packet(0)
@@ -101,7 +101,7 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
 // MPEG-1 side information cannot claim more than 288 spectral value pairs per granule.
 #test
 {
-    let sourcePath = audioGetTestDataPath("mp3-stereo-44100.mp3")
+    let sourcePath = audioGetTestFixturePath("mp3-stereo-44100.mp3")
     var bytes      = expect File.readAllBytes(sourcePath.toString())
     var sound      = expect SoundFile.load(sourcePath.toString())
     let packet     = expect sound.packet(0)
@@ -130,7 +130,7 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
 // encoder delay that must be removed before frame zero reaches analysis consumers.
 #test
 {
-    var sound = expect SoundFile.load(audioGetTestDataPath("mp3-stereo-44100.mp3").toString())
+    var sound = expect SoundFile.load(audioGetTestFixturePath("mp3-stereo-44100.mp3").toString())
     var decoded: Array!{s16}
     expect sound.decodePcm16(func|decoded = ref decoded|(samples: [..] const s16)->bool
     {
@@ -156,7 +156,7 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
     discard expect createNoSoundEngine()
     defer destroyEngine()
 
-    var sound = expect SoundFile.load(audioGetTestDataPath("mp3-stereo-44100.mp3").toString())
+    var sound = expect SoundFile.load(audioGetTestFixturePath("mp3-stereo-44100.mp3").toString())
     let voice = expect Voice.create(ref sound)
     defer voice.destroy()
     discard expect voice.play(.Loop)
@@ -172,12 +172,12 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
 // tighter than the standard's, because two decoders of the same stream really do agree that well.
 private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
 {
-    var sound = expect SoundFile.load(audioGetTestDataPath(Format.toString("%.mp3", name).toString()).toString())
+    var sound = expect SoundFile.load(audioGetTestFixturePath(Format.toString("%.mp3", name).toString()).toString())
     Swag.require(sound.sampleEncoding() == .Mp3)
     Swag.require(sound.sampleRateHz() == sampleRate and sound.numChannels() == channels)
 
     let decoded = expect mp3DecodeAll(ref sound)
-    let wanted  = expect File.readAllBytes(audioGetTestDataPath(Format.toString("%.pcm", name).toString()).toString())
+    let wanted  = expect File.readAllBytes(audioGetTestFixturePath(Format.toString("%.pcm", name).toString()).toString())
 
     // The reader states the priming the encoder added; what a player hears starts after it.
     let skip     = sound.leadingTrim * cast(u64, channels)
@@ -269,13 +269,13 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
 // The reader states what the file says about itself rather than decoding to find out.
 #test
 {
-    var tagged = expect SoundFile.load(audioGetTestDataPath("mp3-stereo-44100.mp3").toString())
+    var tagged = expect SoundFile.load(audioGetTestFixturePath("mp3-stereo-44100.mp3").toString())
     Swag.require(tagged.isPacketStream() and not tagged.isDataPreloaded())
     Swag.require((expect tagged.packet(0)).sampleFrameCount == 1152)
     Swag.require(tagged.leadingTrim == 1105)
     Swag.require(tagged.speakerChannelMask() == 0x0003)
 
-    var bare = expect SoundFile.load(audioGetTestDataPath("mp3-mono-22050.mp3").toString())
+    var bare = expect SoundFile.load(audioGetTestFixturePath("mp3-mono-22050.mp3").toString())
     Swag.require((expect bare.packet(0)).sampleFrameCount == 576)
     Swag.require(bare.leadingTrim == 0)
 }
@@ -285,7 +285,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
 #test
 {
     const Name = "mp3-mpeg25-gapless-11025"
-    var sound = expect SoundFile.load(audioGetTestDataPath(Format.toString("%.mp3", Name).toString()))
+    var sound = expect SoundFile.load(audioGetTestFixturePath(Format.toString("%.mp3", Name).toString()))
     Swag.require(sound.sampleRateHz() == 11_025 and sound.numChannels() == 1)
     Swag.require(sound.sampleFrameCount() == 3_307)
     Swag.require(sound.leadingTrim == 1_105 and sound.trailingTrim == 196)
@@ -301,7 +301,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
 // Resynchronization crosses a read window and reuses the prior shape with a changed padding bit.
 #test
 {
-    let fixture = audioGetTestDataPath("mp3-stereo-44100.mp3")
+    let fixture = audioGetTestFixturePath("mp3-stereo-44100.mp3")
     let sound   = expect SoundFile.load(fixture.toString())
     let packet  = expect sound.packet(0)
     let source  = expect File.readAllBytes(fixture.toString())
@@ -334,7 +334,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
 // A CRC-protected Xing frame includes the CRC word before its side information.
 #test
 {
-    let sourcePath = audioGetTestDataPath("mp3-stereo-44100.mp3")
+    let sourcePath = audioGetTestFixturePath("mp3-stereo-44100.mp3")
     let source     = expect File.readAllBytes(sourcePath)
     Swag.require(source[0] == 'I' and source[1] == 'D' and source[2] == '3')
     let audioOffset = 10_u64 +
@@ -386,7 +386,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
 // A frame header whose final frame is cut short must not silently shorten the sound.
 #test
 {
-    let sourcePath = audioGetTestDataPath("mp3-mono-22050.mp3")
+    let sourcePath = audioGetTestFixturePath("mp3-mono-22050.mp3")
     var bytes      = expect File.readAllBytes(sourcePath.toString())
     let original   = expect SoundFile.load(sourcePath.toString())
     let lastPacket = expect original.packet(original.packetCount() - 1)
@@ -405,7 +405,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
 // A valid later frame cannot silently change the sample rate and truncate the indexed stream.
 #test
 {
-    let sourcePath = audioGetTestDataPath("mp3-stereo-44100.mp3")
+    let sourcePath = audioGetTestFixturePath("mp3-stereo-44100.mp3")
     let original   = expect SoundFile.load(sourcePath.toString())
     let packet     = expect original.packet(1)
     var bytes      = expect File.readAllBytes(sourcePath.toString())
@@ -429,7 +429,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
 // A valid later frame cannot silently change the channel count and truncate the indexed stream.
 #test
 {
-    let sourcePath = audioGetTestDataPath("mp3-stereo-44100.mp3")
+    let sourcePath = audioGetTestFixturePath("mp3-stereo-44100.mp3")
     let original   = expect SoundFile.load(sourcePath.toString())
     let packet     = expect original.packet(1)
     var bytes      = expect File.readAllBytes(sourcePath.toString())
@@ -483,7 +483,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
 
 private func mp3ChunkTestSound(name: string)->SoundFile
 {
-    let path   = audioGetTestDataPath(name)
+    let path   = audioGetTestFixturePath(name)
     let source = expect SoundFile.load(path.toString())
     var packets: Array!{SoundPacket}
     var frames = 0_u64

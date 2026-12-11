@@ -6,14 +6,14 @@ using Core, Gui, Viewers
 // The external identifier in an OpenOffice manifest does not prevent reading the document.
 #test
 {
-    let document = expect Odt.Document.load(scopeTestDataPath("viewer.legacy-manifest.odt"))
+    let document = expect Odt.Document.load(scopeTestFixturePath("odt/legacy-manifest.odt"))
     Swag.require(Utf8.contains(document.html, "Legacy manifest"))
 }
 
 // A Writer-produced OpenDocument opens its actual text, headings and table before the archive.
 #test
 {
-    let document = expect Odt.Document.load(scopeTestDataPath("viewer.odt"))
+    let document = expect Odt.Document.load(scopeTestFixturePath("odt/sample.odt"))
     Swag.require(document.paragraphs >= 12 and document.tables == 1)
     Swag.require(Utf8.contains(document.html, "A quieter reading room"))
     Swag.require(Utf8.contains(document.html, "<h1") and Utf8.contains(document.html, "<h2"))
@@ -24,7 +24,7 @@ using Core, Gui, Viewers
 // Embedded pictures keep their location in the reading order and their authored raster dimensions.
 #test
 {
-    let document = expect Odt.Document.load(scopeTestDataPath("viewer.image.odt"))
+    let document = expect Odt.Document.load(scopeTestFixturePath("odt/image.odt"))
     Swag.require(document.images == 1 and document.omitted == 0)
     Swag.require(Utf8.contains(document.html, "data:image/jpeg;base64,"))
     Swag.require(Utf8.contains(document.html, "width=\"320\" height=\"240\""))
@@ -37,7 +37,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.odt"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("odt/sample.odt"), false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "odt")
     let panel = assume cast(*Odt.Panel, window.currentView)
     Swag.require(panel.view != null and panel.outline!.headings.count == 4)

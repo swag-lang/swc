@@ -13,7 +13,7 @@ using Core
     defer catch Directory.delete(root, recurse: true)
     expect Directory.create(external)
     defer catch Directory.delete(external, recurse: true)
-    let bytes = expect File.readAllBytes(getTestDataPath("segoeui.ttf"))
+    let bytes = expect File.readAllBytes(getTestFixturePath("segoe-ui.ttf"))
     discard expect File.writeAllBytes(Path.combine(root, "font.ttf"), bytes.toSlice())
     discard expect File.writeAllBytes(Path.combine(external, "font.ttf"), bytes.toSlice())
     let cycle   = Path.combine(root, "cycle")

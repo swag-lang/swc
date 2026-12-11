@@ -21,13 +21,13 @@ private func vorbisDecodeAll(sound: *const SoundFile)->Array!{s16} fail
 // full scale, with a threshold a few last bits wide.
 private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
 {
-    var sound = expect SoundFile.load(audioGetTestDataPath(Format.toString("%.ogg", name).toString()).toString())
+    var sound = expect SoundFile.load(audioGetTestFixturePath(Format.toString("%.ogg", name).toString()).toString())
     Swag.require(sound.sampleEncoding() == .Vorbis)
     Swag.require(sound.sampleRateHz() == sampleRate and sound.numChannels() == channels)
     Swag.require(sound.isPacketStream() and not sound.isDataPreloaded())
 
     let decoded = expect vorbisDecodeAll(ref sound)
-    let wanted  = expect File.readAllBytes(audioGetTestDataPath(Format.toString("%.pcm", name).toString()).toString())
+    let wanted  = expect File.readAllBytes(audioGetTestFixturePath(Format.toString("%.pcm", name).toString()).toString())
     Swag.require(decoded.count == sound.sampleFrameCount() * channels)
     Swag.require(decoded.count * #sizeof(s16) == wanted.count)
 
@@ -59,7 +59,7 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
 // Six distinct speaker tones verify Vorbis-to-WAVE channel placement across a 5.1 stream.
 #test
 {
-    var sound = expect SoundFile.load(audioGetTestDataPath("vorbis-5.1-48000.ogg").toString())
+    var sound = expect SoundFile.load(audioGetTestFixturePath("vorbis-5.1-48000.ogg").toString())
     Swag.require(sound.numChannels() == 6 and sound.speakerChannelMask() == 0x003F)
     vorbisAssertCloseTo("vorbis-5.1-48000", 48_000, 6)
 }
@@ -68,7 +68,7 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
 #test
 {
     const Name = "vorbis-5ch-remap-48000"
-    var sound = expect SoundFile.load(audioGetTestDataPath(Format.toString("%.ogg", Name).toString()))
+    var sound = expect SoundFile.load(audioGetTestFixturePath(Format.toString("%.ogg", Name).toString()))
     Swag.require(sound.numChannels() == 5 and sound.speakerChannelMask() == 0x0037)
     Swag.require(sound.sampleFrameCount() == 16_003)
     vorbisAssertCloseTo(Name, 48_000, 5)
@@ -78,7 +78,7 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
 #test
 {
     const Name = "vorbis-quad-48000"
-    var sound = expect SoundFile.load(audioGetTestDataPath(Format.toString("%.ogg", Name).toString()))
+    var sound = expect SoundFile.load(audioGetTestFixturePath(Format.toString("%.ogg", Name).toString()))
     Swag.require(sound.numChannels() == 4 and sound.speakerChannelMask() == 0x0033)
     Swag.require(sound.sampleFrameCount() == 16_003)
     vorbisAssertCloseTo(Name, 48_000, 4)
@@ -89,7 +89,7 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
 #test
 {
     const Name = "vorbis-3ch-remap-48000"
-    var sound = expect SoundFile.load(audioGetTestDataPath(Format.toString("%.ogg", Name).toString()))
+    var sound = expect SoundFile.load(audioGetTestFixturePath(Format.toString("%.ogg", Name).toString()))
     Swag.require(sound.numChannels() == 3 and sound.speakerChannelMask() == 0x0007)
     Swag.require(sound.sampleFrameCount() == 16_003)
     vorbisAssertCloseTo(Name, 48_000, 3)
@@ -100,13 +100,13 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
 {
     const Name     = "vorbis-6.1-continued-48000"
     const Channels = 7_u64
-    let sound = expect SoundFile.load(audioGetTestDataPath("vorbis-6.1-continued-48000.ogg"))
+    let sound = expect SoundFile.load(audioGetTestFixturePath("vorbis-6.1-continued-48000.ogg"))
     Swag.require(sound.numChannels() == Channels and sound.speakerChannelMask() == 0x070F)
     Swag.require(sound.sampleFrameCount() == 16_003)
     Swag.require((expect sound.packet(0)).sampleFrameCount == 256)
     vorbisAssertCloseTo(Name, 48_000, 7)
 
-    let reference = expect File.readAllBytes(audioGetTestDataPath("vorbis-6.1-continued-48000.pcm"))
+    let reference = expect File.readAllBytes(audioGetTestFixturePath("vorbis-6.1-continued-48000.pcm"))
     let samples   = cast([*] const s16, reference.storage())
     const Ranges = [(128_u64, 289_u64), (1_171_u64, 773_u64), (15_929_u64, 74_u64)]
     for range in Ranges
@@ -137,7 +137,7 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
 // Mono Vorbis uses a center speaker mask even though its lone channel needs no reordering.
 #test
 {
-    var sound = expect SoundFile.load(audioGetTestDataPath("vorbis-mono-48000.ogg").toString())
+    var sound = expect SoundFile.load(audioGetTestFixturePath("vorbis-mono-48000.ogg").toString())
     Swag.require(sound.numChannels() == 1 and sound.speakerChannelMask() == 0x0004)
     vorbisAssertCloseTo("vorbis-mono-48000", 48_000, 1)
 }
@@ -145,7 +145,7 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
 // Eight channels reach the format's maximum and exercise every position in the WAVE remapping.
 #test
 {
-    var sound = expect SoundFile.load(audioGetTestDataPath("vorbis-8ch-48000.ogg").toString())
+    var sound = expect SoundFile.load(audioGetTestFixturePath("vorbis-8ch-48000.ogg").toString())
     Swag.require(sound.numChannels() == 8 and sound.speakerChannelMask() == 0x063F)
     vorbisAssertCloseTo("vorbis-8ch-48000", 48_000, 8)
 }
@@ -161,7 +161,7 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
 // granule position trims the stream to the length the encoder was given.
 #test
 {
-    var sound = expect SoundFile.load(audioGetTestDataPath("vorbis-stereo-44100.ogg").toString())
+    var sound = expect SoundFile.load(audioGetTestFixturePath("vorbis-stereo-44100.ogg").toString())
     Swag.require(sound.packetCount() == 2)
     Swag.require((expect sound.packet(0)).sampleFrameCount == 44_032)
     Swag.require(sound.sampleFrameCount() == 44_160)
@@ -177,7 +177,7 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
     discard expect createNoSoundEngine()
     defer destroyEngine()
 
-    var sound  = expect SoundFile.load(audioGetTestDataPath("vorbis-transient-44100.ogg").toString())
+    var sound  = expect SoundFile.load(audioGetTestFixturePath("vorbis-transient-44100.ogg").toString())
     let wanted = expect vorbisDecodeAll(ref sound)
     let voice  = expect Voice.create(ref sound)
     defer voice.destroy()
@@ -212,7 +212,7 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
 // A raw Vorbis header packet is rejected when a packet stream presents it as audio.
 #test
 {
-    let template = expect SoundFile.load(audioGetTestDataPath("vorbis-stereo-44100.ogg").toString())
+    let template = expect SoundFile.load(audioGetTestFixturePath("vorbis-stereo-44100.ogg").toString())
     let path     = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
                                 Format.toString("audio-vorbis-header-as-audio-%.ogg", Guid64.random()).toString())
     defer discard catch File.delete(path.toString())

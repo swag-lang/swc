@@ -14,7 +14,7 @@ using Core, Gui
     let divider = unwrap workspace.columnDividers[0]
     Swag.require(not divider.isLocallyVisible() and divider.mouseCapture() == null)
 
-    let paths = [scopeTestDataPath("comprehensive.txt"), scopeTestDataPath("sample.cpp")]
+    let paths = [scopeTestFixturePath("txt/comprehensive.txt"), scopeTestFixturePath("cpp/sample.cpp")]
     workspace.openScene(paths, .SideBySide)
     openViews(ref host, workspace)
 

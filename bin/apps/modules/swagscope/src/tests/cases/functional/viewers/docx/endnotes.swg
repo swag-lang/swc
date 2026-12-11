@@ -6,7 +6,7 @@ using Core, Viewers
 // Endnote references keep first-use order, support repeated return links and expose missing IDs.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.endnotes.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/endnotes.docx"))
     Swag.require(Utf8.contains(document.html, "Opening <sup id=\"docx-endnote-ref-1\"><a href=\"#docx-endnote-2\">2</a></sup> middle <sup id=\"docx-endnote-ref-2\"><a href=\"#docx-endnote-1\">1</a></sup> ending <sup id=\"docx-endnote-ref-3\"><a href=\"#docx-endnote-2\">2</a></sup> missing <sup>9</sup>[Endnote not shown]."), document.html)
     Swag.require(Utf8.contains(document.html, "<section class=\"docx-endnotes\"><h2>Endnotes</h2><div id=\"docx-endnote-2\"><sup>2</sup><p>Second endnote appears first.</p><p><a href=\"#docx-endnote-ref-1\">Return to reference 1</a></p><p><a href=\"#docx-endnote-ref-3\">Return to reference 2</a></p></div>"), document.html)
     Swag.require(Utf8.contains(document.html, "<div id=\"docx-endnote-1\"><sup>1</sup><p>First &amp; safely &lt;escaped&gt; endnote.</p><p><a href=\"#docx-endnote-ref-2\">Return to reference 1</a></p></div></section>"), document.html)
@@ -17,7 +17,7 @@ using Core, Viewers
 // Endnote references keep first-use order, support repeated return links and expose missing IDs.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.endnotes.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/endnotes.docx"))
     Swag.require(Utf8.contains(document.html, "Opening <sup id=\"docx-endnote-ref-1\"><a href=\"#docx-endnote-2\">2</a></sup> middle <sup id=\"docx-endnote-ref-2\"><a href=\"#docx-endnote-1\">1</a></sup> ending <sup id=\"docx-endnote-ref-3\"><a href=\"#docx-endnote-2\">2</a></sup> missing <sup>9</sup>[Endnote not shown]."), document.html)
     Swag.require(Utf8.contains(document.html, "<section class=\"docx-endnotes\"><h2>Endnotes</h2><div id=\"docx-endnote-2\"><sup>2</sup><p>Second endnote appears first.</p><p><a href=\"#docx-endnote-ref-1\">Return to reference 1</a></p><p><a href=\"#docx-endnote-ref-3\">Return to reference 2</a></p></div>"), document.html)
     Swag.require(Utf8.contains(document.html, "<div id=\"docx-endnote-1\"><sup>1</sup><p>First &amp; safely &lt;escaped&gt; endnote.</p><p><a href=\"#docx-endnote-ref-2\">Return to reference 1</a></p></div></section>"), document.html)

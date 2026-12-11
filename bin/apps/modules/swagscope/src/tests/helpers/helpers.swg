@@ -21,15 +21,15 @@ func pollFileWatch(host: *Testing.HeadlessHost, window: *ViewerWindow)
 }
 
 // Locates the fixtures for categorized viewer tests.
-func scopeTestDataDirectory(loc: Swag.SourceCodeLocation = #callerlocation)->String => Path.combine(testSourceRoot(loc), "datas")
+func scopeTestFixtureDirectory(loc: Swag.SourceCodeLocation = #callerlocation)->String => Path.combine(testSourceRoot(loc), "fixtures")
 
-// Resolves a fixture from the application's test data.
-func scopeTestDataPath(name: string, loc: Swag.SourceCodeLocation = #callerlocation)->String => Path.combine(scopeTestDataDirectory(loc), name)
+// Resolves a fixture by its extension folder and descriptive filename.
+func scopeTestFixturePath(name: string, loc: Swag.SourceCodeLocation = #callerlocation)->String => Path.combine(scopeTestFixtureDirectory(loc), name)
 
 // Copies a fixture into a folder of its own, using `asName` when supplied.
 //
 // A viewer that walks the folder of the file it opens shows how many siblings it found. Opened
-// from the test data directory, that count moves with every fixture it gains, so a picture
+// from the fixture directory, that count moves with every fixture it gains, so a picture
 // recorded there goes stale without any change in what it shows. The caller deletes the folder
 // with [[discardIsolatedScopeFixture]].
 func isolatedScopeFixture(name: string, loc: Swag.SourceCodeLocation = #callerlocation, asName: string = "")->String
@@ -37,8 +37,9 @@ func isolatedScopeFixture(name: string, loc: Swag.SourceCodeLocation = #callerlo
     let folder = Testing.tempFilePath("scope-fixture-", "")
     expect Directory.create(folder)
 
-    let bytes  = expect File.readAllBytes(scopeTestDataPath(name, loc))
-    let result = Path.combine(folder, asName.count == 0 ? name : asName)
+    let bytes  = expect File.readAllBytes(scopeTestFixturePath(name, loc))
+    let fileName = asName.count == 0 ? name : asName
+    let result   = Path.combine(folder, Path.fileName(fileName) orelse fileName)
     discard expect File.writeAllBytes(result, bytes.toSlice())
     return result
 }
@@ -548,7 +549,7 @@ func picturedViewer(fileName: string, light: bool, golden: string, width = 960, 
         // The picture's rank belongs to this scenario, not to the growing fixture directory.
         window.siblings.clear()
         window.siblings.add(window.currentFile)
-        window.siblings.add(picturedFixture("title.png"))
+        window.siblings.add(picturedFixture("png/title.png"))
         window.siblingIndex  = 0
         window.siblingsDirty = false
         window.updateFileInfo(view.shownDetails())
@@ -581,4 +582,4 @@ func photographViewer(host: *Testing.HeadlessHost, window: *ViewerWindow, golden
     Pixel.Testing.assertImageGolden(ref image, golden)
 }
 
-func picturedFixture(name: string)->String => scopeTestDataPath(name, #curlocation)
+func picturedFixture(name: string)->String => scopeTestFixturePath(name, #curlocation)

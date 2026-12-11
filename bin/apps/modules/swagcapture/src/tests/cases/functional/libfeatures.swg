@@ -69,13 +69,13 @@ using Swag, Core
 
     // A capture whose file is already gone can be neither erased nor moved back.
     let missing = testTempCapturePath()
-    discard testAddLibraryItem(lib.view, missing, 10, 1)
+    discard test-addLibraryItem(lib.view, missing, 10, 1)
     lib.view.selModel.select(0)
     f.gui.clickModalButtonWhenShown(Dialog.BtnOk)
     lib.deleteForeverSelected()
     Swag.require(f.gui.autoHandled)
 
-    discard testAddLibraryItem(lib.view, missing, 10, 1)
+    discard test-addLibraryItem(lib.view, missing, 10, 1)
     lib.view.selModel.select(0)
     f.gui.clickModalButtonWhenShown(Dialog.BtnOk)
     lib.restoreSelected()
@@ -679,7 +679,7 @@ using Swag, Core
     expect cap.save()
     defer discard catch File.delete(path)
 
-    let item = testAddLibraryItem(lib.view, path, 1, 1)
+    let item = test-addLibraryItem(lib.view, path, 1, 1)
     Memory.delete(item.capture)
     item.capture       = expect Capture.load(path, preview: true)
     lib.view.focusItem = 0

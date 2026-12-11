@@ -262,10 +262,10 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     f.main.monitors.clear()
     for 4
     {
-        testAddMonitorAt(f.main, {0, 0, 8, 8})
+        test-addMonitorAt(f.main, {0, 0, 8, 8})
     }
 
-    testAddMonitorAt(f.main, {10, 20, 64, 48})
+    test-addMonitorAt(f.main, {10, 20, 64, 48})
 
     Swag.require(Gui.Testing.actionExecute!{ActionCapture}(f.main, ActionCapture.screenId(4)))
     let image = Clipboard.getImage()
@@ -467,7 +467,7 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     Swag.require(expect Gui.Testing.verifyNativePresentation(surface))
 
     // The next selection uses XTEST motion and button events through the Linux input backend.
-    let script = Path.combine(testSourceRoot(), "datas/capture-area.x11.peer.py")
+    let script = Path.combine(testSourceRoot(), "fixtures/py/capture-area-x11.peer.py")
     var peer   = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [script.toString()],
                                                        standardError: .Pipe})
     defer { discard catch peer.kill(); discard catch peer.waitForExit(); }

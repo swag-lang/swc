@@ -64,7 +64,7 @@ using Core, Pixel, Gui, Viewers
     let view   = assume cast(*Film.Panel, window.currentView)
     waitForVideoFrame(view)
     pinVideoFrame(view, 0)
-    view.subtitleOverlay.sidecars.add(expect Video.Subtitle.Track.loadOwned(scopeTestDataPath("viewer.srt")))
+    view.subtitleOverlay.sidecars.add(expect Video.Subtitle.Track.loadOwned(scopeTestFixturePath("srt/sample.srt")))
     view.finishSubtitles()
     expect host.app.setLanguage("fr")
     defer discard catch host.app.setLanguage(ReferenceLanguage)

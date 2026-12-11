@@ -11,8 +11,8 @@ using Core, Pixel
     host.setup(960, 680)
 
     // Golden inputs own their fallback faces; installed CJK and emoji fonts differ by OS.
-    let cjk   = expect TypeFace.load(guiFixturePath("fonts/html-cjk.otf"))
-    let emoji = expect TypeFace.load(guiTestDataPath("font-fixture-emoji.ttf"))
+    let cjk   = expect TypeFace.load(guiFixturePath("html-cjk.otf"))
+    let emoji = expect TypeFace.load(guiTestFixturePath("font-fixture-emoji.ttf"))
     host.app.renderer.fontCache().setFallbackTypeFaces([cjk, emoji], false)
 
     let view = HtmlView.createText(ref host.root, (expect File.readAllText(htmlFixturePath())).toString())

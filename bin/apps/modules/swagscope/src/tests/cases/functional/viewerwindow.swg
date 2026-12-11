@@ -173,7 +173,7 @@ internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
 internal func viewerFixturePath()->String
 {
     var result: #returntype
-    result = Path.combine(testSourceRoot(#curlocation), "datas/comprehensive.txt")
+    result = Path.combine(testSourceRoot(#curlocation), "fixtures/txt/comprehensive.txt")
     Path.normalize(ref result)
     return result
 }
@@ -181,7 +181,7 @@ internal func viewerFixturePath()->String
 func hexViewerFixturePath()->String
 {
     var result: #returntype
-    result = Path.combine(testSourceRoot(#curlocation), "datas/viewer.hex")
+    result = Path.combine(testSourceRoot(#curlocation), "fixtures/hex/sample.hex")
     Path.normalize(ref result)
     return result
 }
@@ -336,7 +336,7 @@ func createSidePanelFixture(host: Viewer.Host)
     let fileName = Gui.Testing.tempFilePath("scope-text-stream-", ".txt")
     defer discard catch File.delete(fileName)
 
-    let fixture = Path.combine(testSourceRoot(#curlocation), "datas/comprehensive.txt")
+    let fixture = Path.combine(testSourceRoot(#curlocation), "fixtures/txt/comprehensive.txt")
     var source  = expect File.readAllText(fixture)
     for 2_000
     {
@@ -1389,7 +1389,7 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
     Swag.require(window.searchCountLabel.textHorizontalAlignment == .Center)
 
     // A viewer without search puts the bar away and the keyboard back.
-    let midiFile = Path.combine(Path.combine(testSourceRoot(#curlocation), "datas"), "viewer.mid")
+    let midiFile = Path.combine(Path.combine(testSourceRoot(#curlocation), "fixtures"), "mid/sample.mid")
     window.openFile(midiFile)
     completeQueuedViewerFile(ref host, window)
     Swag.require(not window.searchBar.isLocallyVisible() and not window.searchBox.isEnabled())
@@ -1455,7 +1455,7 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
 
     var index  = createViewerPluginRegistry()
     let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
-    window.openFile(scopeTestDataPath("viewer.arabic.ttf"), remember: false)
+    window.openFile(scopeTestFixturePath("ttf/arabic.ttf"), remember: false)
     completeQueuedViewerFile(ref host, window)
 
     let position = host.surface.position
@@ -1541,9 +1541,9 @@ func downwardArrows(wnd: *Wnd)->u64
     var host: Testing.HeadlessHost
     host.setup(960, 680)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    for name in ["comprehensive.txt", "sample.cpp", "viewer.hex", "viewer.groove.mid", "viewer.pdf", "title.png", "viewer.page.html"]
+    for name in ["txt/comprehensive.txt", "cpp/sample.cpp", "hex/sample.hex", "mid/groove.mid", "pdf/sample.pdf", "png/title.png", "html/page.html"]
     {
-        window.openFile(scopeTestDataPath(name), remember: false)
+        window.openFile(scopeTestFixturePath(name), remember: false)
         completeQueuedViewerFile(ref host, window)
         Swag.require(window.readingLine.isLocallyVisible())
         Swag.require(downwardArrows(window.readingLine) == 0)
@@ -1554,7 +1554,7 @@ func downwardArrows(wnd: *Wnd)->u64
 // the file and its own application, and an offer opens the file in that viewer.
 #test
 {
-    var bytes = expect File.readAllBytes(scopeTestDataPath("title.png"))
+    var bytes = expect File.readAllBytes(scopeTestFixturePath("png/title.png"))
     bytes[29] ^= 0xFF     // Breaks the checksum of the IHDR chunk.
     let fileName = writeTempFile("broken.png", bytes.toSlice())
     defer discard catch File.delete(fileName)
@@ -1608,7 +1608,7 @@ var selectionRetireCalls: u32
         var host: Testing.HeadlessHost
         host.setup(800, 560)
         let window    = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-        let imageFile = scopeTestDataPath("viewer.jpg")
+        let imageFile = scopeTestFixturePath("jpg/sample.jpg")
         window.openFile(imageFile, remember: false)
         completeQueuedViewerFile(ref host, window)
 
@@ -1723,7 +1723,7 @@ var selectionRetireCalls: u32
 
     var index  = createViewerPluginRegistry()
     let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
-    window.pendingFile = "sample.svg"
+    window.pendingFile = "svg/sample.svg"
     window.updateLoadingIndicator()
 
     Swag.require(not window.loadingOverlay.isLocallyVisible() and window.loadingTimer != null)
@@ -1749,7 +1749,7 @@ var selectionRetireCalls: u32
     window.instances.resize(1)
     window.instances[0].view     = window.currentView
     window.instances[0].commands = window.currentCommands
-    window.currentFile           = "sample.cpp"
+    window.currentFile           = "cpp/sample.cpp"
     window.showEmpty(appStrings().ui_Unsupported)
     Swag.require(window.currentView == null)
     Swag.require(window.currentCommands == null)
@@ -2096,7 +2096,7 @@ var selectionRetireCalls: u32
     discard expect File.writeAllBytes(Path.combine(folder, "t1.txt"), "a readable line\n")
     discard expect File.writeAllBytes(Path.combine(folder, "t2.txt"), "a readable line\n")
     discard expect File.writeAllBytes(Path.combine(folder, "bundle.zip"), "not an image")
-    let imageSource = expect File.readAllText(Path.combine(testSourceRoot(#curlocation), "datas/sample.svg"))
+    let imageSource = expect File.readAllText(Path.combine(testSourceRoot(#curlocation), "fixtures/svg/sample.svg"))
     let imageBytes  = imageSource.bytes()
     discard expect File.writeAllBytes(Path.combine(folder, "pic1.svg"), imageBytes)
     discard expect File.writeAllBytes(Path.combine(folder, "pic2.svg"), imageBytes)
@@ -2144,7 +2144,7 @@ func createPictureFolder(stem: string, names: [..] const string)->String
 {
     let folder = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("%_%", stem, Guid64.random()))
     expect Directory.create(folder)
-    let imageSource = expect File.readAllText(Path.combine(testSourceRoot(#curlocation), "datas/sample.svg"))
+    let imageSource = expect File.readAllText(Path.combine(testSourceRoot(#curlocation), "fixtures/svg/sample.svg"))
     let imageBytes  = imageSource.bytes()
     for name in names
     {
@@ -2161,7 +2161,7 @@ func createPictureFolder(stem: string, names: [..] const string)->String
     expect Directory.create(folder)
     defer discard catch Directory.delete(folder, recurse: true)
 
-    let imageSource = expect File.readAllText(Path.combine(testSourceRoot(#curlocation), "datas/sample.svg"))
+    let imageSource = expect File.readAllText(Path.combine(testSourceRoot(#curlocation), "fixtures/svg/sample.svg"))
     let imageBytes  = imageSource.bytes()
     for i in 24
     {

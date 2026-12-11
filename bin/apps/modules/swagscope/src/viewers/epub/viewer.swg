@@ -15,7 +15,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Epub)
         .create       = ref createViewer
-        .smokeFixture = "viewer.epub"
+        .smokeFixture = "epub/sample.epub"
         .thumbnail    = ref loadThumbnail
         .addSelectors(".epub")
     }

@@ -890,7 +890,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
     const Red: [3] u16 = [0x0000, 0x3400, 0x3C00]
     for fixture in fixtures
     {
-        let decoded = expect Image.load(getTestDataPath(fixture.name))
+        let decoded = expect Image.load(getTestFixturePath(fixture.name))
         assertImage(decoded, fixture.width, fixture.height, .RGBAF16)
         let samples = cast([*] const u16, decoded.pixels.storage())
         for y in decoded.height
@@ -910,7 +910,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
 // OpenEXR 3.5.5 wrote these synthetic PIZ images with odd dimensions and partial final blocks.
 #test
 {
-    let image = expect Image.load(getTestDataPath("exr-piz-half.exr"))
+    let image = expect Image.load(getTestFixturePath("exr-piz-half.exr"))
     assertImage(image, 17, 33, .GrayAlphaF16)
     let samples = cast([*] const u16, image.pixels.storage())
     for y in image.height
@@ -927,7 +927,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
 
 #test
 {
-    let image = expect Image.load(getTestDataPath("exr-piz-mixed.exr"))
+    let image = expect Image.load(getTestFixturePath("exr-piz-mixed.exr"))
     assertImage(image, 31, 35, .GrayAlphaF32)
     let samples = cast([*] const u32, image.pixels.storage())
     for y in image.height
@@ -944,7 +944,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
 // This synthetic image exercises a 14-bit code and a 58-bit code that spans two refills.
 #test
 {
-    let image = expect Image.load(getTestDataPath("exr-piz-long-code.exr"))
+    let image = expect Image.load(getTestFixturePath("exr-piz-long-code.exr"))
     assertImage(image, 58, 1, .GrayF16)
     let samples = cast([*] const u16, image.pixels.storage())
     for x in image.width

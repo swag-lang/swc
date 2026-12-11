@@ -18,7 +18,7 @@ using Core, Gui
     var held:    Swag.Task
     var journey: ScopeJourney
     journey.setup()
-    let file   = journey.copyData("viewer.html", "dropped.html")
+    let file   = journey.copyData("html/sample.html", "dropped.html")
     let window = journey.window
     window.privacy.scan.executor.start(.Background)
     held.submit(func|gate = ref release|() { gate.wait() }, executor: ref window.privacy.scan.executor)

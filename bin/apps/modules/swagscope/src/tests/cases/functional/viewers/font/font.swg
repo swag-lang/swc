@@ -3,8 +3,8 @@
 
 using Core, Pixel, Gui, TrueType, Viewers
 
-internal func fontFixturePath()->String     => scopeTestDataPath("viewer.arabic.ttf")
-internal func openTypeFixturePath()->String => scopeTestDataPath("font-fixture-cjk.otf")
+internal func fontFixturePath()->String     => scopeTestFixturePath("ttf/arabic.ttf")
+internal func openTypeFixturePath()->String => scopeTestFixturePath("otf/cjk.otf")
 
 func containsCharacter(characters: [..] const rune, expected: rune)->bool
 {
@@ -29,7 +29,7 @@ func containsCharacter(characters: [..] const rune, expected: rune)->bool
     }
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.arabic.ttc"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("ttc/arabic.ttc"), false)
     let view   = assume cast(*Typeface.Panel, window.instances[window.activeChoiceIndex].view)
     completeViewerBackgroundLoad(ref host, ref view.load)
 
@@ -75,7 +75,7 @@ func containsCharacter(characters: [..] const rune, expected: rune)->bool
         Typeface.g_FaceSelectionStoreOverride = previousStore
     }
 
-    let path   = scopeTestDataPath("viewer.arabic.partial.ttc")
+    let path   = scopeTestFixturePath("ttc/arabic-partial.ttc")
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, path, false)
     let view   = assume cast(*Typeface.Panel, window.instances[window.activeChoiceIndex].view)
@@ -108,7 +108,7 @@ func containsCharacter(characters: [..] const rune, expected: rune)->bool
     }
 
     Typeface.g_FaceSelectionStoreOverride = storePath
-    let sourcePath  = scopeTestDataPath("viewer.arabic.ttc")
+    let sourcePath  = scopeTestFixturePath("ttc/arabic.ttc")
     let sourceBytes = expect File.readAllBytes(sourcePath)
     expect File.writeAllBytes(copyPath, sourceBytes.toSlice())
 
@@ -124,7 +124,7 @@ func containsCharacter(characters: [..] const rune, expected: rune)->bool
         saved = expect File.readAllText(storePath)
     }
 
-    Swag.require(not Utf8.contains(saved, "viewer.arabic.ttc"))
+    Swag.require(not Utf8.contains(saved, "ttc/arabic.ttc"))
 
     scope
     {
@@ -189,7 +189,7 @@ private func captureFontFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.F
 // A damaged CFF table reports a loading error while Binary and Hex remain available.
 #test
 {
-    let path        = scopeTestDataPath("font-fixture-damaged.otf")
+    let path        = scopeTestFixturePath("otf/damaged.otf")
     let choices     = createViewerPluginRegistry().choices(path)
     var foundFont   = false
     var foundBinary = false

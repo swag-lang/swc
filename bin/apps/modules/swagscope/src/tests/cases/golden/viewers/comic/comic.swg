@@ -7,5 +7,5 @@ using Core, Gui, Viewers
 #[Swag.TestTag("golden")]
 #test
 {
-    picturedViewer(scopeTestDataPath("viewer.cbz"), false, "viewer.comic.page")
+    picturedViewer(scopeTestFixturePath("cbz/sample.cbz"), false, "viewer.comic.page")
 }

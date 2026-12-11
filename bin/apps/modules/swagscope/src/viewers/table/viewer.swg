@@ -17,7 +17,7 @@ func viewerPlugin()->Viewer.Plugin
         .create       = ref createViewer
         .thumbnail    = ref loadThumbnail
         .textual      = true
-        .smokeFixture = "viewer.csv"
+        .smokeFixture = "csv/sample.csv"
         .addSelectors(".csv;.tsv;.tab")
     }
 

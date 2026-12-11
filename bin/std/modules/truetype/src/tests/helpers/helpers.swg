@@ -12,14 +12,18 @@ struct OutlineCounter
 
 // Returns the OWNED path: a 'string' view would dangle as soon as the intermediate
 // 'Path.combine' results are dropped (caught by the owner-view escape analysis).
-func getTestDataPath(fileName: string, loc = #callerlocation)->String
+func getTestFixturePath(fileName: string, loc = #callerlocation)->String
 {
-    let path = Path.combine(testSourceRoot(loc), "datas", fileName)
+    let extension = Path.extension(fileName) orelse ""
+    Swag.require(extension.count > 1)
+    let fixtureRoot = Path.combine(testSourceRoot(loc), "fixtures")
+    let extensionRoot = Path.combine(fixtureRoot, String.toLower(extension[1 to]))
+    let path = Path.combine(extensionRoot, fileName)
     Swag.require(File.exists(path))
     return path
 }
 
-func loadFontBytes(fileName: string = "segoeui.ttf")->Array!{u8} => expect File.readAllBytes(getTestDataPath(fileName))
+func loadFontBytes(fileName: string = "segoe-ui.ttf")->Array!{u8} => expect File.readAllBytes(getTestFixturePath(fileName))
 
 func writeBigU32(buffer: *Array!{u8}, offset: u64, value: u32)
 {
@@ -334,7 +338,7 @@ struct FaceScope
 
 impl FaceScope
 {
-    mtd init(fileName: string = "segoeui.ttf")
+    mtd init(fileName: string = "segoe-ui.ttf")
     {
         .bytes = loadFontBytes(fileName)
 

@@ -6,7 +6,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 // A cached positive single-series pie renders sectors and keeps the exact labels and values.
 #test
 {
-    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.pie-chart.pptx"))
+    let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/pie-chart.pptx"))
     let page = ref deck.slides[0]
     Swag.require(not page.simplified and page.title == "Budget shares")
     let reading = page.readingHtml()
@@ -19,9 +19,9 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 // Multiple series, negative values, and mixed chart families retain the simplified fallback.
 #test
 {
-    for file in ["viewer.pie-multiple-chart.pptx", "viewer.pie-negative-chart.pptx", "viewer.pie-combo-chart.pptx"]
+    for file in ["pptx/pie-multiple-chart.pptx", "pptx/pie-negative-chart.pptx", "pptx/pie-combo-chart.pptx"]
     {
-        let deck = expect Pptx.Presentation.load(scopeTestDataPath(file))
+        let deck = expect Pptx.Presentation.load(scopeTestFixturePath(file))
         Swag.require(deck.slides[0].simplified, file)
         Swag.require(not Utf8.contains(deck.slides[0].canvasHtml(deck.width, deck.height), "data:image/png;base64,"), file)
     }

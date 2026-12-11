@@ -9,9 +9,9 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup(registerHeadlessCommands: true)
     defer f.shutdown()
-    discard testAddShape(f.capture, 10, 10, 10, 10)
-    discard testAddText(f.capture, 30, 10, 10, 10)
-    discard testAddShape(f.capture, 50, 10, 10, 10)
+    discard test-addShape(f.capture, 10, 10, 10, 10)
+    discard test-addText(f.capture, 30, 10, 10, 10)
+    discard test-addShape(f.capture, 50, 10, 10, 10)
 
     f.main.sendCommandEvent(ActionSelection.SelectAll)
     Swag.require(f.capture.selection.count == 3)
@@ -41,8 +41,8 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let a = testAddShape(f.capture, 20, 50, 20, 20)
-    let b = testAddShape(f.capture, 80, 10, 40, 60)
+    let a = test-addShape(f.capture, 20, 50, 20, 20)
+    let b = test-addShape(f.capture, 80, 10, 40, 60)
     f.capture.selection.add(0)
     f.capture.selection.add(1)
 
@@ -95,9 +95,9 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let a = testAddShape(f.capture, 0, 0, 10, 10)
-    let b = testAddShape(f.capture, 20, 0, 10, 10)
-    let c = testAddText(f.capture, 40, 0, 10, 10)
+    let a = test-addShape(f.capture, 0, 0, 10, 10)
+    let b = test-addShape(f.capture, 20, 0, 10, 10)
+    let c = test-addText(f.capture, 40, 0, 10, 10)
 
     f.capture.selection.add(0)
     f.capture.pushUndo(f.capture.newUndo(.MoveToFront))
@@ -142,8 +142,8 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let a = testAddShape(f.capture, 10, 10, 10, 10)
-    let b = testAddShape(f.capture, 30, 30, 10, 10)
+    let a = test-addShape(f.capture, 10, 10, 10, 10)
+    let b = test-addShape(f.capture, 30, 30, 10, 10)
     f.capture.selection.add(0)
     f.capture.selection.add(1)
 
@@ -192,8 +192,8 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let a = testAddShape(f.capture, 0, 0, 10, 10)
-    discard testAddText(f.capture, 20, 0, 10, 10)
+    let a = test-addShape(f.capture, 0, 0, 10, 10)
+    discard test-addText(f.capture, 20, 0, 10, 10)
     f.capture.selection.add(0)
 
     f.capture.pushUndo(f.capture.newUndo(.DeleteSelection))
@@ -235,8 +235,8 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let shape = testAddShape(f.capture, 10, 20, 30, 40)
-    let line  = testAddLine(f.capture, 100, 120, 150, 170)
+    let shape = test-addShape(f.capture, 10, 20, 30, 40)
+    let line  = test-addLine(f.capture, 100, 120, 150, 170)
 
     var moveBase = f.capture.newUndo(.MoveBaseForm)
     moveBase.baseForm = shape
@@ -319,13 +319,13 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let text = testAddText(f.capture, 0, 0, 120, 60)
+    let text = test-addText(f.capture, 0, 0, 120, 60)
     text.text      = "before"
     text.fontName  = "font-a"
     text.fontStyle = .Regular
     text.rotate    = 45
 
-    with let shape = testAddShape(f.capture, 150, 0, 50, 50)
+    with let shape = test-addShape(f.capture, 150, 0, 50, 50)
     {
         .borderSize = 3
         .rotate     = 30
@@ -394,7 +394,7 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup(registerHeadlessCommands: true)
     defer f.shutdown()
-    let shape = testAddShape(f.capture, 10, 10, 20, 20)
+    let shape = test-addShape(f.capture, 10, 10, 20, 20)
     f.capture.selection.add(0)
 
     var evt = Gui.Testing.commandState(ActionSelection.Freeze)
@@ -428,8 +428,8 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    discard testAddShape(f.capture, 20, 20, 40, 40)
-    let moving = testAddShape(f.capture, 100, 100, 20, 20)
+    discard test-addShape(f.capture, 20, 20, 40, 40)
+    let moving = test-addShape(f.capture, 100, 100, 20, 20)
     f.capture.selection.add(1)
     f.main.snap = true
 
@@ -464,8 +464,8 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    discard testAddShape(f.capture, 20, 20, 40, 40)
-    let moving = testAddShape(f.capture, 100, 100, 20, 20)
+    discard test-addShape(f.capture, 20, 20, 40, 40)
+    let moving = test-addShape(f.capture, 100, 100, 20, 20)
     f.main.snap = true
 
     f.dragImage({110, 110}, {52, 110})

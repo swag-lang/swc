@@ -5,7 +5,7 @@ using Swag, Core
 // The processing instruction ends at '?>', including when its data looks like SVG markup.
 #test
 {
-    let source  = expect File.readAllText(getTestDataPath("svg.xml.instruction.svg"))
+    let source  = expect File.readAllText(getTestFixturePath("svg.xml.instruction.svg"))
     let size    = expect Svg.parseImageSize(source)
     let drawing = expect Svg.Drawing.parse(source)
     Swag.require(size == Math.Vector2{25, 12} and drawing.naturalSize() == size)
@@ -18,10 +18,10 @@ using Swag, Core
 // Comments and instructions leave continuous character data in a text run or tspan.
 #test
 {
-    let fontPath = getTestDataPath("segoeui.ttf")
+    let fontPath = getTestFixturePath("segoe-ui.ttf")
     let options  = Svg.ParseOptions{fontFileName: fontPath.toString()}
-    let source   = expect File.readAllText(getTestDataPath("svg.xml.inline.svg"))
-    let control  = expect File.readAllText(getTestDataPath("svg.xml.inline.control.svg"))
+    let source   = expect File.readAllText(getTestFixturePath("svg.xml.inline.svg"))
+    let control  = expect File.readAllText(getTestFixturePath("svg.xml.inline.control.svg"))
     let drawing  = expect Svg.Drawing.parse(source, options)
     let expected = expect Svg.Drawing.parse(control, options)
     let image    = drawing.rasterize(200, 36, 1)

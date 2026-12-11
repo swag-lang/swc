@@ -3,7 +3,7 @@
 
 using Core, Gui, Viewers
 
-func viewerRegistryFixturePath(name: string)->String => scopeTestDataPath(name, #curlocation)
+func viewerRegistryFixturePath(name: string)->String => scopeTestFixturePath(name, #curlocation)
 
 private func choicePlugin(registry: *const ViewerPluginRegistry, choice: *const ViewerPluginChoice)->*const Viewer.Plugin => ref registry.plugins[choice.pluginIndex]
 
@@ -21,7 +21,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     result.staticName   = "Custom"
     result.iconAtlas    = viewerIcons()
     result.create       = ref createTestPlugin
-    result.smokeFixture = "custom.plug"
+    result.smokeFixture = "plug/custom.plug"
     result.addSelectors(selector)
     return result
 }
@@ -80,14 +80,14 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     Swag.require(compressed[0].key == "binary" and compressed[0].selector == ".zst")
 }
 
-// Every descriptor carries one immutable smoke basename, and that file discovers the descriptor
+// Every descriptor carries one extension-qualified fixture path, and that file discovers the descriptor
 // through the same generic selector and probe phases used by the application.
 #test
 {
     let registry = createViewerPluginRegistry()
     for plugin, i in registry.plugins
     {
-        Swag.require((Path.fileName(plugin.smokeFixture.toString()) orelse "") == plugin.smokeFixture.toString())
+        Swag.require(Utf8.contains(plugin.smokeFixture.toString(), "/"))
         let fixture = viewerRegistryFixturePath(plugin.smokeFixture)
         Swag.require(File.exists(fixture))
 
@@ -209,31 +209,31 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
 {
     let registry = createViewerPluginRegistry()
 
-    let markdown = registry.choices(viewerRegistryFixturePath("comprehensive.md"))
+    let markdown = registry.choices(viewerRegistryFixturePath("md/comprehensive.md"))
     Swag.require(markdown.count == 4)
     Swag.require(markdown[0].key == "markdown" and
                  markdown[1].key == PlainText.ViewerKey and
                  markdown[2].key == "binary" and
                  markdown[3].key == "hex")
 
-    let source = registry.choices(viewerRegistryFixturePath("sample.cpp"))
+    let source = registry.choices(viewerRegistryFixturePath("cpp/sample.cpp"))
     Swag.require(source[0].key == "code" and source[1].key == PlainText.ViewerKey)
 
-    let table = registry.choices(viewerRegistryFixturePath("viewer.csv"))
+    let table = registry.choices(viewerRegistryFixturePath("csv/sample.csv"))
     Swag.require(table[0].key == "table" and table[1].key == PlainText.ViewerKey)
 
-    let subtitles = registry.choices(viewerRegistryFixturePath("viewer.srt"))
+    let subtitles = registry.choices(viewerRegistryFixturePath("srt/sample.srt"))
     Swag.require(subtitles[0].key == "subtitle" and subtitles[1].key == PlainText.ViewerKey)
 
-    let page = registry.choices(viewerRegistryFixturePath("viewer.html"))
+    let page = registry.choices(viewerRegistryFixturePath("html/sample.html"))
     Swag.require(page[0].key == "html" and page[1].key == "code" and page[2].key == PlainText.ViewerKey)
 
-    for choice in registry.choices(viewerRegistryFixturePath("viewer.pdf"))
+    for choice in registry.choices(viewerRegistryFixturePath("pdf/sample.pdf"))
     {
         Swag.require(choice.key != PlainText.ViewerKey)
     }
 
-    for choice in registry.choices(viewerRegistryFixturePath("viewer.arabic.ttf"))
+    for choice in registry.choices(viewerRegistryFixturePath("ttf/arabic.ttf"))
     {
         Swag.require(choice.key != PlainText.ViewerKey)
     }
@@ -243,7 +243,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
 // recognized through a copy renamed to an extension nothing claims.
 #test
 {
-    const Fixtures: [6] string = ["viewer.pdf", "viewer.mid", "viewer.arabic.ttf", "viewer.archive.zip", "viewer.html", "font-fixture-cjk.otf"]
+    const Fixtures: [6] string = ["pdf/sample.pdf", "mid/sample.mid", "ttf/arabic.ttf", "zip/archive.zip", "html/sample.html", "otf/cjk.otf"]
     const Keys:     [6] string = ["pdf", "midi", "font", "archive", "html", "font"]
 
     let registry = createViewerPluginRegistry()

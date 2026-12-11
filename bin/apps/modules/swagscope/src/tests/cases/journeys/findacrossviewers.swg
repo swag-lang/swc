@@ -11,7 +11,7 @@ using Core, Gui, Pixel
     journey.setup()
     let text = Path.combine(journey.root, "notes.txt")
     expect File.writeAllText(text, "alpha beta alpha\nALPHA\n")
-    let midi   = journey.copyData("viewer.mid", "music.mid")
+    let midi   = journey.copyData("mid/sample.mid", "music.mid")
     let window = journey.window
 
     window.openFile(text)

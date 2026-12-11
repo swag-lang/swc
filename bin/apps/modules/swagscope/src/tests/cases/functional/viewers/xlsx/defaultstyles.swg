@@ -6,7 +6,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Real producer defaults supply number formatting and paint to cells without a direct style.
 #test
 {
-    let book  = expect Xlsx.Workbook.load(scopeTestDataPath("viewer.default-styles.xlsx"))
+    let book  = expect Xlsx.Workbook.load(scopeTestFixturePath("xlsx/default-styles.xlsx"))
     let sheet = ref book.sheets[0]
     Swag.require(sheet.cellAt({1, 1})!.text == "€18.50")
     Swag.require(sheet.cellAt({2, 1})!.text == "75.00")
@@ -60,7 +60,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.inherited-blank.xlsx"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/inherited-blank.xlsx"), false)
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     let grid   = unwrap panel.grid
     let sheet  = unwrap grid.sheet

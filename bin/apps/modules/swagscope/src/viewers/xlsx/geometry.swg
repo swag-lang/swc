@@ -17,26 +17,7 @@ private func dimension(value: string, maximum: f64)->f32 fail
 // The width is the largest advance of the decimal digits in the Normal style at 96 dpi.
 func maximumDigitWidth(normal: *const CellFont)->f32
 {
-    if let face = normal.face
-    {
-        // Round the digit advance at 96 dpi without first rounding the font size to a pixel.
-        var cache: FontCache
-        let font  = cache.createFont(face, 1, .Msdf)
-        let scale = font.scale() * Math.max(normal.size * 4 / 3, 1)
-        var width = 0.0_f32
-        for digit in "0123456789"
-        {
-            let advance = catch font.referenceGlyphAdvance(font.glyphIndex(cast(rune, digit))) orelse 0
-            width = Math.max(width, advance * scale)
-        }
-
-        if width > 0
-        {
-            return Math.max(Math.round(width), 1)
-        }
-    }
-
-    // Estimate a missing face from its Normal point size, anchored to common Office metrics.
+    // Estimate digit width from the Normal point size, anchored to common Office metrics.
     return Math.max(Math.floor(normal.size * (normal.mono ? 0.8 : 0.625) + 1), 1)
 }
 

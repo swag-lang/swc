@@ -82,7 +82,7 @@ func viewerPlugin()->Viewer.Plugin
         // for either its listing or the open entry, never both at once.
         .showReadingLine = false
         .probe           = ref pluginProbe
-        .smokeFixture    = "viewer.archive.zip"
+        .smokeFixture    = "zip/archive.zip"
         .addSelectors(".zip;.tar;.gz;.tgz;.tar.gz;.tar.zst;.tzst;.deb;.jar;.war;.apk;.aar;.epub;.cbz;.whl;.nupkg;.vsix;.crx;.xpi;.docx;.xlsx;.pptx;.odt;.ods;.odp;.odg;.fodg")
     }
 

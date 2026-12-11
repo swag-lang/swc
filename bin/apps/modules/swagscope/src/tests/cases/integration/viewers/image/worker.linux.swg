@@ -168,7 +168,7 @@ private func requestDecode(child: *Env.Process, jobId: u32, size: u64)
     Swag.require(waiting.standardOutput().count == waitingOffset)
 
     const JobId = 41_u32
-    var source = expect File.openReadLive(scopeTestDataPath("viewer.qoi"))
+    var source = expect File.openReadLive(scopeTestFixturePath("qoi/sample.qoi"))
     let size   = expect source.size()
     requestDecode(ref healthy, JobId, size)
     let read = readTestValue!{Header}(ref healthy, ref offset)

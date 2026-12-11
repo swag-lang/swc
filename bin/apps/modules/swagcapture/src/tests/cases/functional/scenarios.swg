@@ -185,7 +185,7 @@ func scenarioDeleteCaptureFiles(path: String)
     let path = scenarioNewCapture(f.main, "Repeated editing")
     defer scenarioDeleteCaptureFiles(path)
     let capture = unwrap f.main.editWnd.getCapture()
-    let text    = testAddText(capture, 8, 8, 80, 40)
+    let text    = test-addText(capture, 8, 8, 80, 40)
     text.text     = "Before"
     text.fontSize = 14
     capture.selection.add(0)
@@ -232,7 +232,7 @@ func scenarioDeleteCaptureFiles(path: String)
 
     let capture = unwrap f.main.editWnd.getCapture()
     capture.title = "Persisted scenario"
-    discard testAddShape(capture, 8, 10, 30, 20)
+    discard test-addShape(capture, 8, 10, 30, 20)
     capture.changed = true
     f.main.captureHasChanged()
     Swag.require(f.main.recentWnd.timer != null)

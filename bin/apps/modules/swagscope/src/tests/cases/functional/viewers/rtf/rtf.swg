@@ -23,14 +23,14 @@ func loadRtfBytes(source: string)->Rtf.Document fail
     discard catch Rtf.Control.parse(cast([..] const u8, "\\listid2147483648 "), 0) into overflow
     Swag.require(overflow.value() != null)
 
-    let document = expect Rtf.Document.load(scopeTestDataPath("viewer.large-control.rtf"))
+    let document = expect Rtf.Document.load(scopeTestFixturePath("rtf/large-control.rtf"))
     Swag.require(Utf8.contains(document.html, "Read the document."))
 }
 
 // A long public-domain story retains its narrative scale, opening prose and Unicode typography.
 #test
 {
-    let document = expect Rtf.Document.load(scopeTestDataPath("viewer.christmas-carol.rtf"))
+    let document = expect Rtf.Document.load(scopeTestFixturePath("rtf/christmas-carol.rtf"))
     Swag.require(document.paragraphs > 700 and document.paragraphs < 850)
     Swag.require(Utf8.contains(document.html, "Marley was dead") and
                  Utf8.contains(document.html, "A merry Christmas, uncle!"))
@@ -40,7 +40,7 @@ func loadRtfBytes(source: string)->Rtf.Document fail
 // Formatted body text becomes a reading page; metadata and styles stay out of its prose.
 #test
 {
-    let document = expect Rtf.Document.load(scopeTestDataPath("viewer.rtf"))
+    let document = expect Rtf.Document.load(scopeTestFixturePath("rtf/sample.rtf"))
     Swag.require(document.paragraphs == 3 and document.omittedObjects == 0)
     Swag.require(Utf8.contains(document.html, "text-align:center;") and Utf8.contains(document.html, "<b>Rich text reading</b>"))
     Swag.require(Utf8.contains(document.html, "This is ") and Utf8.contains(document.html, "<i>formatted</i>"))
@@ -53,7 +53,7 @@ func loadRtfBytes(source: string)->Rtf.Document fail
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.rtf"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("rtf/sample.rtf"), false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "rtf")
     let view = assume cast(*Rtf.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.view != null and view.document.paragraphs == 3)
@@ -62,7 +62,7 @@ func loadRtfBytes(source: string)->Rtf.Document fail
 // ANSI escaped bytes, Unicode fallback text and surrogate pairs each produce one visible character.
 #test
 {
-    let document = expect Rtf.Document.load(scopeTestDataPath("viewer.unicode.rtf"))
+    let document = expect Rtf.Document.load(scopeTestFixturePath("rtf/unicode.rtf"))
     Swag.require(Utf8.contains(document.html, "Café, € and 😀 survive."))
     Swag.require(not Utf8.contains(document.html, "?"))
 }
@@ -110,7 +110,7 @@ func loadRtfBytes(source: string)->Rtf.Document fail
 // Cells retain reading order and prose resumes after a simple row.
 #test
 {
-    let document = expect Rtf.Document.load(scopeTestDataPath("viewer.table.rtf"))
+    let document = expect Rtf.Document.load(scopeTestFixturePath("rtf/table.rtf"))
     Swag.require(Utf8.contains(document.html, "<table><tr><td>One</td><td>Two</td></tr></table>"))
     Swag.require(Utf8.contains(document.html, "<p style=\"margin-top:0pt;margin-bottom:0pt\">After the table.</p>"))
 }
@@ -118,7 +118,7 @@ func loadRtfBytes(source: string)->Rtf.Document fail
 // A document written outside this repository keeps its repeated prose and paragraph structure.
 #test
 {
-    let document = expect Rtf.Document.load(scopeTestDataPath("viewer.libreoffice.rtf"))
+    let document = expect Rtf.Document.load(scopeTestFixturePath("rtf/libreoffice.rtf"))
     Swag.require(document.paragraphs >= 2)
     Swag.require(Utf8.contains(document.html, "This text should have single line spacing"))
     Swag.require(not Utf8.contains(document.html, "Normal Table Copy"))
@@ -127,7 +127,7 @@ func loadRtfBytes(source: string)->Rtf.Document fail
 // Ignorable destinations and binary image bytes never leak into the visible page.
 #test
 {
-    let document = expect Rtf.Document.load(scopeTestDataPath("viewer.destinations.rtf"))
+    let document = expect Rtf.Document.load(scopeTestFixturePath("rtf/destinations.rtf"))
     Swag.require(document.omittedObjects == 1)
     Swag.require(Utf8.contains(document.html, "[Image not shown]"))
     Swag.require(Utf8.contains(document.html, "Visible body."))
@@ -166,6 +166,6 @@ func loadRtfBytes(source: string)->Rtf.Document fail
 #test
 {
     var loadError: Swag.Error
-    discard catch Rtf.Document.load(scopeTestDataPath("viewer.damaged.rtf")) into loadError
+    discard catch Rtf.Document.load(scopeTestFixturePath("rtf/damaged.rtf")) into loadError
     Swag.require(loadError.value() is Errors.InvalidFormatError)
 }

@@ -35,7 +35,7 @@ func epubStagePoint(panel: *Epub.Panel, x: f32)->Math.Point
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.christmas-carol.epub"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("epub/christmas-carol.epub"), false)
     let panel  = assume cast(*Epub.Panel, window.currentView)
     panel.showChapter(2)
     completeQueuedViewerFile(ref host, window)
@@ -76,7 +76,7 @@ func epubStagePoint(panel: *Epub.Panel, x: f32)->Math.Point
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), false, 1040, 720)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("epub/navigation.epub"), false, 1040, 720)
     let panel  = assume cast(*Epub.Panel, window.currentView)
     Swag.require(panel.view != null)
     Swag.require(panel.view.findText("Paragraph 15."))
@@ -99,7 +99,7 @@ func epubStagePoint(panel: *Epub.Panel, x: f32)->Math.Point
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("epub/navigation.epub"), true)
     let panel  = assume cast(*Epub.Panel, window.currentView)
     panel.setReadingColumn(.Wide)
     panel.setZoom(125)
@@ -116,7 +116,7 @@ func epubStagePoint(panel: *Epub.Panel, x: f32)->Math.Point
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), false, 1040, 720)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("epub/navigation.epub"), false, 1040, 720)
     let panel  = assume cast(*Epub.Panel, window.currentView)
     Swag.require(panel.view != null)
     panel.setZoom(100)
@@ -133,7 +133,7 @@ func epubStagePoint(panel: *Epub.Panel, x: f32)->Math.Point
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), false, 620, 340)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("epub/navigation.epub"), false, 620, 340)
     let panel  = assume cast(*Epub.Panel, window.currentView)
     Swag.require(not panel.isPaged() and panel.steps.unit == .Chapter and panel.chapter == 0)
 
@@ -171,7 +171,7 @@ func epubStagePoint(panel: *Epub.Panel, x: f32)->Math.Point
 #test
 {
     var host: Testing.HeadlessHost
-    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true, 620, 340)
+    let window  = framedViewerWindow(ref host, scopeTestFixturePath("epub/navigation.epub"), true, 620, 340)
     let panel   = assume cast(*Epub.Panel, window.instances[window.activeChoiceIndex].view)
     let session = ref window.instances[window.activeChoiceIndex]
     Swag.require(not panel.edges.mirrored)

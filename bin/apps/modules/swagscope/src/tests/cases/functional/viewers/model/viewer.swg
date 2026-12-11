@@ -41,7 +41,7 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 #test
 {
     var host: Testing.HeadlessHost
-    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.glb"), false)
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("glb/scene.glb"), false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "model")
 
     let view = assume cast(*Viewers.Model.ModelView, window.currentView)

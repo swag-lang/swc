@@ -6,7 +6,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 // Cached non-smoothed line series render as an image and retain their exact text values.
 #test
 {
-    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.line-chart.pptx"))
+    let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/line-chart.pptx"))
     let page = ref deck.slides[0]
     Swag.require(not page.simplified and page.title == "Quarterly trend")
     let reading = page.readingHtml()
@@ -19,7 +19,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 // Smoothed line interpolation remains on the viewer's simplified fallback.
 #test
 {
-    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.smooth-line-chart.pptx"))
+    let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/smooth-line-chart.pptx"))
     Swag.require(deck.slides[0].simplified)
     Swag.require(Utf8.contains(deck.slides[0].readingHtml(), "Quarterly trend"))
     Swag.require(not Utf8.contains(deck.slides[0].canvasHtml(deck.width, deck.height), "data:image/png;base64,"))
@@ -28,7 +28,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 // Standard cached area series render with their values retained for text reading.
 #test
 {
-    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.area-chart.pptx"))
+    let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/area-chart.pptx"))
     let page = ref deck.slides[0]
     Swag.require(not page.simplified and page.title == "Quarterly trend")
     Swag.require(Utf8.contains(page.readingHtml(), "Observed") and Utf8.contains(page.readingHtml(), "Q3: 8"))
@@ -38,7 +38,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 // Stacked area charts stay on the explicit simplified fallback.
 #test
 {
-    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.stacked-area-chart.pptx"))
+    let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/stacked-area-chart.pptx"))
     Swag.require(deck.slides[0].simplified)
     Swag.require(Utf8.contains(deck.slides[0].readingHtml(), "Quarterly trend"))
     Swag.require(not Utf8.contains(deck.slides[0].canvasHtml(deck.width, deck.height), "data:image/png;base64,"))

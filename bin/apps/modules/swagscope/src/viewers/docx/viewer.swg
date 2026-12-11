@@ -15,7 +15,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Docx)
         .create       = ref createViewer
-        .smokeFixture = "viewer.docx"
+        .smokeFixture = "docx/sample.docx"
         .thumbnail    = ref loadThumbnail
         .addSelectors(".docx")
     }

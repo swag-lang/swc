@@ -115,7 +115,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
 
     host.moveMouse({-1, -1})
     var image = host.renderSettled(view)
-    assertScopeImageGolden(ref image, "viewer.hex.inspector")
+    assertScopeImageGolden(ref image, "sample.hex.inspector")
 }
 
 // The host keeps a viewer-specific pattern intact across scanner chunks, publishes every exact
@@ -172,7 +172,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
     window.applyLayout()
     host.moveMouse({-1, -1})
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.hex.search-inspector")
+    assertScopeImageGolden(ref image, "sample.hex.search-inspector")
 
     window.searchBox.setText("4G")
     Swag.require(window.searchComplete)
@@ -264,7 +264,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
     window.applyLayout()
     host.moveMouse({-1, -1})
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.hex.analysis")
+    assertScopeImageGolden(ref image, "sample.hex.analysis")
 
     view.closeAnalysis()
     view.grid.moveCaret(0x80, false)
@@ -326,7 +326,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
     window.applyLayout()
     host.moveMouse({-1, -1})
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.hex.repeated-blocks")
+    assertScopeImageGolden(ref image, "sample.hex.repeated-blocks")
 }
 
 // The options of the bytes stand on the line of readings before the zoom, a quiet glyph like it:
@@ -358,7 +358,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
     let readings = unwrap view.optionsButton.parent
     var image    = host.renderSettled(readings)
     image.crop(readings.surfaceRect())
-    assertScopeImageGolden(ref image, "viewer.hex.reading-controls")
+    assertScopeImageGolden(ref image, "sample.hex.reading-controls")
     discard host.render(view)
 }
 
@@ -389,5 +389,5 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
     host.settleAnimations(ref host.root, 4)
 
     var image = host.render(view)
-    assertScopeImageGolden(ref image, "viewer.hex.document")
+    assertScopeImageGolden(ref image, "sample.hex.document")
 }

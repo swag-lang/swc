@@ -9,7 +9,7 @@ using Core, Pixel, Pdf
     const Height           = 13
     const Properties       = "/Type /XObject /Subtype /Image /Width 11 /Height 13 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /DCTDecode"
     const Coverage: [6] u8 = [0, 64, 255, 255, 128, 63]
-    let jpeg = expect File.readAllBytes(guiTestDataPath("cmyk-subsampled-11x13.jpg"))
+    let jpeg = expect File.readAllBytes(guiTestFixturePath("cmyk-subsampled-11x13.jpg"))
     const Stencil: [2] u8 = [0xA0, 0x40]
     for hasDecode in [false, true]
     {

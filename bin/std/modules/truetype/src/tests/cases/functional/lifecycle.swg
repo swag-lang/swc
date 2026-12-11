@@ -109,15 +109,15 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
 
 #test
 {
-    assertFixtureFontLoads("arial.ttf", .None)
-    assertFixtureFontLoads("arialbd.ttf", .Bold)
-    assertFixtureFontLoads("ariali.ttf", .Italic)
-    assertFixtureFontLoads("arialbi.ttf", .Bold | .Italic)
+    assertFixtureFontLoads("arial-regular.ttf", .None)
+    assertFixtureFontLoads("arial-regular-regularbd.ttf", .Bold)
+    assertFixtureFontLoads("arial-regular-regulari.ttf", .Italic)
+    assertFixtureFontLoads("arial-regular-regularbi.ttf", .Bold | .Italic)
 }
 
 #test
 {
-    let bytes = loadFontBytes("arial.ttf")
+    let bytes = loadFontBytes("arial-regular.ttf")
     let path  = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-face-%.ttf", Guid128.random().toString()))
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice())

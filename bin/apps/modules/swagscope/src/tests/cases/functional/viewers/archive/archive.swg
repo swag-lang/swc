@@ -32,7 +32,7 @@ func buildZipFixture()->Array!{u8}
     entries[0].plain.add("Archive preview through the text viewer.\n")
     entries[0].packed = entries[0].plain
 
-    entries[1].name = "data/sample.json"
+    entries[1].name = "data/json/sample.json"
     entries[1].plain.add("{\"answer\": 42}\n")
     entries[1].method = 8
     var deflater: Compress.Deflate
@@ -303,7 +303,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
 
     let archive = expect Archive.Zip.load(archiveFile)
     Swag.require(archive.entries.count == 2)
-    Swag.require(archive.entries[0].path == "data/sample.json")
+    Swag.require(archive.entries[0].path == "data/json/sample.json")
     Swag.require(archive.entries[1].path == "docs/readme.txt")
 
     for ref entry in archive.entries
@@ -313,7 +313,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
         defer discard catch File.delete(output)
         expect Archive.Zip.extractEntry(archiveFile, entry, output)
         let decoded = expect File.readAllBytes(output)
-        if entry.path == "data/sample.json"
+        if entry.path == "data/json/sample.json"
         {
             Swag.require(cast(string, decoded.toSlice()) == "{\"answer\": 42}\n")
         }
@@ -328,9 +328,9 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
 // archive preview tests exercise.
 #test
 {
-    for fileName in ["viewer.archive.zip", "viewer.zip"]
+    for fileName in ["zip/archive.zip", "zip/sample.zip"]
     {
-        let path    = scopeTestDataPath(fileName)
+        let path    = scopeTestFixturePath(fileName)
         let archive = expect Archive.Zip.load(path)
         Swag.require(archive.entries.count == 2)
         var foundReadme = false
@@ -343,7 +343,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
                 foundReadme = true
                 Swag.require(cast(string, payload.toSlice()) == "Archive preview through the text viewer.\n")
             }
-            else if entry.path == "data/sample.json"
+            else if entry.path == "data/json/sample.json"
             {
                 foundJson = true
                 Swag.require(cast(string, payload.toSlice()) == "{\"answer\": 42}\n")
@@ -361,7 +361,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
 // ZIP64 size, offset, and end-directory fields resolve through their extra records and trailer.
 #test
 {
-    let archiveFile = scopeTestDataPath("viewer.zip64.zip")
+    let archiveFile = scopeTestFixturePath("zip/zip64.zip")
     let archive     = expect Archive.Zip.load(archiveFile)
     Swag.require(archive.entries.count == 1)
     let entry = ref archive.entries[0]
@@ -376,7 +376,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
 // A forward-only writer uses bit 3 and a data descriptor after the compressed payload.
 #test
 {
-    let archiveFile = scopeTestDataPath("viewer.zip-descriptor.zip")
+    let archiveFile = scopeTestFixturePath("zip/zip-descriptor.zip")
     let archive     = expect Archive.Zip.load(archiveFile)
     Swag.require(archive.entries.count == 1)
     let entry = ref archive.entries[0]
@@ -390,7 +390,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
 // Valid UTF-8 paths survive decoding, and duplicate member names remain individually browseable.
 #test
 {
-    let archiveFile = scopeTestDataPath("viewer.zip-unicode-duplicates.zip")
+    let archiveFile = scopeTestFixturePath("zip/zip-unicode-duplicates.zip")
     let archive     = expect Archive.Zip.load(archiveFile)
     Swag.require(archive.entries.count == 3)
     Swag.require(archive.tryFindEntry("field notes/café-日本語.txt") != null)
@@ -421,7 +421,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
 // A generated PKZIP/ZipCrypto member is listed, then reported as unsupported before output.
 #test
 {
-    let archiveFile = scopeTestDataPath("viewer.zipcrypto-encrypted.zip")
+    let archiveFile = scopeTestFixturePath("zip/zipcrypto-encrypted.zip")
     let archive     = expect Archive.Zip.load(archiveFile)
     Swag.require(archive.entries.count == 1 and archive.entries[0].flags & 1 != 0)
     let output = Gui.Testing.tempFilePath("scope-zip-encrypted-", ".txt")
@@ -436,7 +436,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
 #test
 {
     var error: Swag.Error
-    discard catch Archive.Zip.load(scopeTestDataPath("viewer.zip-damaged-directory.zip")) into error
+    discard catch Archive.Zip.load(scopeTestFixturePath("zip/zip-damaged-directory.zip")) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
 
@@ -481,7 +481,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
 // A declared output above PreviewLimit remains listable but never reaches extraction or disk.
 #test
 {
-    let archiveFile = scopeTestDataPath("viewer.zip-preview-limit.zip")
+    let archiveFile = scopeTestFixturePath("zip/zip-preview-limit.zip")
     let archive     = expect Archive.Zip.load(archiveFile)
     let entry       = archive.tryFindEntry("data/preview-limit.txt")
     Swag.require(entry != null and entry.uncompressedSize == 256 * 1024 * 1024 + 1)
@@ -496,7 +496,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
 // A realistic, generated project archive keeps its nested source and data files browseable.
 #test
 {
-    let archiveFile = scopeTestDataPath("viewer.project.zip")
+    let archiveFile = scopeTestFixturePath("zip/project.zip")
     let archive     = expect Archive.Zip.load(archiveFile)
     Swag.require(archive.entries.count == 7)
 
@@ -518,7 +518,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
 // The JAR fallback fixture is a valid, deterministic Java package rather than a renamed text ZIP.
 #test
 {
-    let archive = expect Archive.Zip.load(scopeTestDataPath("viewer.jar"))
+    let archive = expect Archive.Zip.load(scopeTestFixturePath("jar/sample.jar"))
     Swag.require(archive.entries.count == 4)
     Swag.require(archive.tryFindEntry("META-INF/MANIFEST.MF") != null)
     Swag.require(archive.tryFindEntry("FixtureApp.class") != null)
@@ -528,7 +528,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
 // A generated POSIX ustar package is browsable and its bounded payload opens through the shared extractor.
 #test
 {
-    let archiveFile = scopeTestDataPath("viewer.field-kit.tar")
+    let archiveFile = scopeTestFixturePath("tar/field-kit.tar")
     let archive     = expect Archive.Zip.load(archiveFile)
     Swag.require(archive.entries.count == 3)
     Swag.require(archive.tryFindEntry("data/observations.csv") != null)
@@ -544,7 +544,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
 // TAR headers are checked before any member is offered to preview.
 #test
 {
-    var bytes = expect File.readAllBytes(scopeTestDataPath("viewer.field-kit.tar"))
+    var bytes = expect File.readAllBytes(scopeTestFixturePath("tar/field-kit.tar"))
     bytes[0] ^= 1
     let archiveFile = Gui.Testing.tempFilePath("scope-tar-bad-header-", ".tar")
     defer discard catch File.delete(archiveFile)
@@ -558,7 +558,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
 #test
 {
     const Path = "field-reports/observations/2026/seasonal/north-marsh/watershed-measurements-early-summer-early-summer-early-summer-early-summer-early-summer-summary.txt"
-    let archiveFile = scopeTestDataPath("viewer.pax-field-kit.tar")
+    let archiveFile = scopeTestFixturePath("tar/pax-field-kit.tar")
     let archive     = expect Archive.Zip.load(archiveFile)
     Swag.require(archive.entries.count == 1, Format.toString("PAX entries: %", archive.entries.count))
     Swag.require(archive.entries[0].path == Path, Format.toString("PAX path: %", archive.entries[0].path))
@@ -571,7 +571,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
 // A GZIP member opens by its stored filename, checks its trailer, and extracts through Archive's preview path.
 #test
 {
-    let archiveFile = scopeTestDataPath("viewer.field-notes.txt.gz")
+    let archiveFile = scopeTestFixturePath("gz/field-notes.txt.gz")
     let archive     = expect Archive.Zip.load(archiveFile)
     Swag.require(archive.entries.count == 1 and archive.entries[0].path == "field-notes.txt")
     Swag.require(archive.entries[0].isGzip and archive.entries[0].uncompressedSize > 0)
@@ -584,7 +584,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
 // A TAR.GZ keeps each TAR payload offset relative to the bounded, CRC-checked GZIP output.
 #test
 {
-    let archiveFile = scopeTestDataPath("viewer.field-kit.tar.gz")
+    let archiveFile = scopeTestFixturePath("gz/field-kit.tar.gz")
     let archive     = expect Archive.Zip.load(archiveFile)
     Swag.require(archive.entries.count == 3 and archive.entries[0].isGzip and archive.entries[0].isTar)
     let entry = ref archive.entries[1]
@@ -599,7 +599,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
 // A GZIP CRC mismatch rejects the compressed document before offering a browsable member.
 #test
 {
-    var bytes = expect File.readAllBytes(scopeTestDataPath("viewer.field-notes.txt.gz"))
+    var bytes = expect File.readAllBytes(scopeTestFixturePath("gz/field-notes.txt.gz"))
     bytes[bytes.count - 8] ^= 1
     let path = Gui.Testing.tempFilePath("scope-gzip-crc-", ".gz")
     defer discard catch File.delete(path)
@@ -612,7 +612,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
 // A GZIP ISIZE mismatch also rejects the stream before exposing its payload.
 #test
 {
-    var bytes = expect File.readAllBytes(scopeTestDataPath("viewer.field-notes.txt.gz"))
+    var bytes = expect File.readAllBytes(scopeTestFixturePath("gz/field-notes.txt.gz"))
     bytes[bytes.count - 4] ^= 1
     let path = Gui.Testing.tempFilePath("scope-gzip-size-", ".gz")
     defer discard catch File.delete(path)
@@ -809,7 +809,7 @@ func openArchiveMember(host: *Testing.HeadlessHost, explorer: *Explorer, index: 
 {
     let zip = writeZipFixture()
     defer discard catch File.delete(zip)
-    let tar = scopeTestDataPath("viewer.field-kit.tar")
+    let tar = scopeTestFixturePath("tar/field-kit.tar")
     for fixture, index in [zip.toString(), tar.toString()]
     {
         let source      = Testing.tempFilePath("scope-child-parent-", ".archive")

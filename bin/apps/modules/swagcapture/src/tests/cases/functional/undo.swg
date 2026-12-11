@@ -14,8 +14,8 @@ using Swag, Core
     f.capture.widthOrg        = 123
     f.capture.heightOrg       = 77
 
-    let a = testAddShape(f.capture, 10, 10, 20, 20)
-    discard testAddText(f.capture, 50, 10, 30, 20)
+    let a = test-addShape(f.capture, 10, 10, 20, 20)
+    discard test-addText(f.capture, 50, 10, 30, 20)
     f.capture.selection.add(0)
 
     f.capture.pushUndo(f.capture.newUndo(.RestoreOrg))
@@ -47,8 +47,8 @@ using Swag, Core
     f.setup()
     defer f.shutdown()
     f.capture.backImg.fill(ColorBlue)
-    let shape = testAddShape(f.capture, 10, 10, 30, 25)
-    let text  = testAddText(f.capture, 70, 10, 30, 20)
+    let shape = test-addShape(f.capture, 10, 10, 30, 25)
+    let text  = test-addText(f.capture, 70, 10, 30, 20)
     f.capture.selection.add(0)
 
     f.capture.pushUndo(f.capture.newUndo(.Flatten))
@@ -77,8 +77,8 @@ using Swag, Core
     f.setup()
     defer f.shutdown()
     f.capture.backImg.fill(ColorBlue)
-    discard testAddShape(f.capture, 10, 10, 30, 25)
-    discard testAddText(f.capture, 70, 10, 30, 20)
+    discard test-addShape(f.capture, 10, 10, 30, 25)
+    discard test-addText(f.capture, 70, 10, 30, 20)
 
     f.capture.pushUndo(f.capture.newUndo(.FlattenAll))
     Swag.require(f.capture.forms.count == 0)
@@ -125,7 +125,7 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let imgForm = testAddImage(f.capture, 50, 50, 60, 40)
+    let imgForm = test-addImage(f.capture, 50, 50, 60, 40)
     imgForm.image = Image.create(10, 10, .BGRA8)
     f.capture.selection.add(0)
 
@@ -149,8 +149,8 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let shape = testAddShape(f.capture, 10, 10, 20, 20)
-    let text  = testAddText(f.capture, 50, 10, 30, 20)
+    let shape = test-addShape(f.capture, 10, 10, 20, 20)
+    let text  = test-addText(f.capture, 50, 10, 30, 20)
     shape.rotate = 33
     text.rotate  = 15
     f.capture.selection.add(0)
@@ -184,8 +184,8 @@ using Swag, Core
     defer f.shutdown()
 
     // SetText over [shape, text]
-    let shape = testAddShape(f.capture, 10, 10, 20, 20)
-    let text  = testAddText(f.capture, 50, 10, 30, 20)
+    let shape = test-addShape(f.capture, 10, 10, 20, 20)
+    let text  = test-addText(f.capture, 50, 10, 30, 20)
     text.text = "before"
     f.capture.selection.add(0)
     f.capture.selection.add(1)
@@ -238,8 +238,8 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    discard testAddShape(f.capture, 10, 50, 20, 20)
-    let line = testAddLine(f.capture, 100, 120, 150, 170)
+    discard test-addShape(f.capture, 10, 50, 20, 20)
+    let line = test-addLine(f.capture, 100, 120, 150, 170)
     f.capture.selection.add(0)
     f.capture.selection.add(1)
 
@@ -264,8 +264,8 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    discard testAddShape(f.capture, 10, 10, 20, 20)
-    let imgForm = testAddImage(f.capture, 50, 50, 60, 40)
+    discard test-addShape(f.capture, 10, 10, 20, 20)
+    let imgForm = test-addImage(f.capture, 50, 50, 60, 40)
     imgForm.image = Image.create(10, 10, .BGRA8)
     f.capture.selection.add(0)
     f.capture.selection.add(1)
@@ -399,19 +399,19 @@ func testUndoFuzzSelect(capture: *Capture, rng: *Random.Generator, count: u32)
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    discard testAddShape(f.capture, 10, 10, 40, 30)
-    discard testAddShape(f.capture, 60, 20, 30, 30)
-    discard testAddText(f.capture, 100, 10, 50, 20)
-    discard testAddLine(f.capture, 20, 80, 90, 120)
-    discard testAddArrow(f.capture, 120, 80, 180, 130)
-    discard testAddStep(f.capture, 200, 40, 30, 30)
+    discard test-addShape(f.capture, 10, 10, 40, 30)
+    discard test-addShape(f.capture, 60, 20, 30, 30)
+    discard test-addText(f.capture, 100, 10, 50, 20)
+    discard test-addLine(f.capture, 20, 80, 90, 120)
+    discard test-addArrow(f.capture, 120, 80, 180, 130)
+    discard test-addStep(f.capture, 200, 40, 30, 30)
 
     var points: Array!{Math.Vector2}
     points.add({30, 150})
     points.add({80, 150})
     points.add({60, 200})
-    discard testAddPolygon(f.capture, points.toSlice())
-    discard testAddDraw(f.capture, points.toSlice())
+    discard test-addPolygon(f.capture, points.toSlice())
+    discard test-addDraw(f.capture, points.toSlice())
 
     Swag.require(not f.capture.canUndo())
     var snapInitial = testUndoFuzzSnapshot(f.capture)

@@ -108,7 +108,7 @@ private func largeRestartJpeg(corrupt: bool)->Array!{u8}
     }
 
     let baseline    = largeRestartJpeg(false)
-    let progressive = expect File.readAllBytes(getTestDataPath("restart-progressive.jpg"))
+    let progressive = expect File.readAllBytes(getTestFixturePath("restart-progressive.jpg"))
     for bytes in [baseline.toSlice(), progressive.toSlice()]
     {
         var start: Swag.AtomicFlag

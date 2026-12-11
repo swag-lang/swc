@@ -53,12 +53,12 @@ var g_Cards: [PageCount][CardsPerPage] DecoderCard
 func dataPath(fileName: string, loc = #callerlocation)->String
 {
     let srcPath = Path.directoryName(loc.fileName) orelse ""
-    return Path.combine(Path.combine(srcPath, "data"), fileName)
+    return Path.combine(Path.combine(srcPath, "assets"), fileName)
 }
 
 func loadFonts() fail
 {
-    let regular = try TypeFace.create("Inter Regular", #include("../../../assets/inter-regular.ttf"))
+    let regular = try TypeFace.create("Inter Regular", #include("../../../../std/modules/gui/src/theme/inter-regular.ttf"))
     g_TitleFont = g_Renderer.fonts.createFont(regular, 34)
     g_LabelFont = g_Renderer.fonts.createFont(regular, 18)
     g_HelpFont  = g_Renderer.fonts.createFont(regular, 14)

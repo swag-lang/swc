@@ -232,7 +232,7 @@ using Core, Viewers
 // Styles resolve through workbook relationships, including cached formulas and formatted dates.
 #test
 {
-    let workbook = expect Xlsx.Workbook.load(scopeTestDataPath("viewer.formats.xlsx"))
+    let workbook = expect Xlsx.Workbook.load(scopeTestFixturePath("xlsx/formats.xlsx"))
     Swag.require(workbook.sheets.count == 2 and workbook.omittedFormats == 0)
     for displayed in ["$1,250.50", "12.50%", "(45.70)", "12,345", "00042", "1/1/24", "2026-11-15", "36:00:00", "12:00:00", "75.00%"]
     {
@@ -245,7 +245,7 @@ using Core, Viewers
 // Real producer number formats turn budget amounts and calculated percentages into readable values.
 #test
 {
-    let workbook = expect Xlsx.Workbook.load(scopeTestDataPath("viewer.monthly-budget.xlsx"))
+    let workbook = expect Xlsx.Workbook.load(scopeTestFixturePath("xlsx/monthly-budget.xlsx"))
     Swag.require(workbook.omittedFormats == 0)
     for displayed in ["$2,500.00", "$1,414", "62%"]
     {

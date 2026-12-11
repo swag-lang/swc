@@ -64,7 +64,7 @@ using Swag, Core, Core.Errors
                                Format.toString("aac-silence-after-sound-%.aac", Guid128.random()))
     defer discard catch File.delete(path)
 
-    let source = expect File.readAllBytes(audioGetTestDataPath("aac-lc-stereo-44100.aac"))
+    let source = expect File.readAllBytes(audioGetTestFixturePath("aac-lc-stereo-44100.aac"))
     var file:    Array!{u8}
     var packets: Array!{SoundPacket}
     var offset = 0_u64

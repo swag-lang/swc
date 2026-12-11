@@ -4,7 +4,7 @@
 using Core, Pixel, Gui, Viewers
 
 // Returns the path of one immutable fixture of this test suite.
-func binaryFixturePath(name: string)->String => Path.combine(scopeTestDataDirectory(), name)
+func binaryFixturePath(name: string)->String => Path.combine(scopeTestFixtureDirectory(), name)
 
 // Total size of the synthesized image. Two sections of one file-alignment unit each, behind a
 // header block of the same size.
@@ -244,7 +244,7 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
 // The binary view exposes every image in an ICO instead of silently keeping only its largest one.
 #test
 {
-    let fileName = binaryFixturePath("appicon.ico")
+    let fileName = binaryFixturePath("ico/appicon.ico")
 
     var doc: Binary.Document
     let documentOpened = doc.open(fileName)
@@ -272,7 +272,7 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
 // Swag Capture's preview role is decoded after SCC deflate, using only the public container contract.
 #test
 {
-    let pngPath = binaryFixturePath("appicon.png")
+    let pngPath = binaryFixturePath("png/appicon.png")
     let png     = expect File.readAllBytes(pngPath)
 
     let fileName = Testing.tempFilePath("viewer_binary_capture_", ".scc")
@@ -633,7 +633,7 @@ func appendArFixture(bytes: *Array!{u8}, name: string, payload: [..] const u8)->
 #test
 {
     var doc: Binary.Document
-    Swag.require(doc.open(binaryFixturePath("viewer.field-station.elf")))
+    Swag.require(doc.open(binaryFixturePath("elf/field-station.elf")))
     Swag.require(doc.kind == .Elf and doc.report.formatName == "ELF64")
     Swag.require(Utf8.contains(doc.report.summary.toSlice(), "ET_DYN") and
                  Utf8.contains(doc.report.summary.toSlice(), "x86-64"))
@@ -648,7 +648,7 @@ func appendArFixture(bytes: *Array!{u8}, name: string, payload: [..] const u8)->
     Swag.require(isa.detail == "x86-64-baseline" and isa.length == 4 and doc.image.u32At(isa.offset) == 1)
 
     // The GNU property cannot borrow bytes from the next ELF section.
-    var clipped = expect File.readAllBytes(binaryFixturePath("viewer.field-station.elf"))
+    var clipped = expect File.readAllBytes(binaryFixturePath("elf/field-station.elf"))
     poke(ref clipped, isa.offset - 20, 0xFFFF_FFFF, 4)
     let fileName = writeFixture("elf_short_property", clipped.toSlice())
     defer discard catch File.delete(fileName)
@@ -1019,7 +1019,7 @@ func appendArFixture(bytes: *Array!{u8}, name: string, payload: [..] const u8)->
 // A PNG is read as its chunk chain: each chunk a structure of its own, the image header decoded.
 #test
 {
-    let fileName = scopeTestDataPath("title.png")
+    let fileName = scopeTestFixturePath("png/title.png")
 
     var doc: Binary.Document
     Swag.require(doc.open(fileName) and doc.kind == .Png and doc.image.bigEndian)
@@ -1036,7 +1036,7 @@ func appendArFixture(bytes: *Array!{u8}, name: string, payload: [..] const u8)->
 {
     var host: Testing.HeadlessHost
     host.setup(1100, 640)
-    let view = binaryTestViewer(ref host, scopeTestDataPath("title.png"), 1100, 600)
+    let view = binaryTestViewer(ref host, scopeTestFixturePath("png/title.png"), 1100, 600)
     defer expect host.app.setLanguage(ReferenceLanguage)
     Swag.require(rowDetail(ref view.doc.report, "IHDR") == "image header")
     Swag.require(rowValue(ref view.doc.report, "Width") == "5000")
@@ -1268,7 +1268,7 @@ internal func binaryCellText(line: *ListLine, column: Binary.Column)->String => 
 #test
 {
     var doc: Binary.Document
-    Swag.require(doc.open(binaryFixturePath("viewer.arabic.ttf")))
+    Swag.require(doc.open(binaryFixturePath("ttf/arabic.ttf")))
     Swag.require(doc.report.formatName == Binary.texts().font_Font)
     Swag.require(Utf8.contains(doc.report.summary.toSlice(), "Swag Scope Arabic Fixture"))
     Swag.require(not Utf8.contains(doc.report.summary.toSlice(), ".S.e"))

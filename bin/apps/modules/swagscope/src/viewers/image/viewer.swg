@@ -27,7 +27,7 @@ func viewerPlugin()->Viewer.Plugin
         .create       = ref createViewer
         .probe        = ref pluginProbe
         .thumbnail    = ref loadThumbnail
-        .smokeFixture = "sample.svg"
+        .smokeFixture = "svg/sample.svg"
     }
 
     for format in Image.decodableFormats()

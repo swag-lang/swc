@@ -163,7 +163,7 @@ func videoInspectFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("ffmpeg-h264-baseline.mp4"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("mp4/ffmpeg-h264-baseline.mp4"), false)
     let view   = assume cast(*Film.Panel, window.currentView)
     waitForVideoFrame(view)
     if view.playing

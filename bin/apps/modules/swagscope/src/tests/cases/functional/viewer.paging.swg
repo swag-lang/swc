@@ -78,7 +78,7 @@ func stagePoint(stage: *Wnd, x: f32)->Math.Point
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.pptx"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/geometry.pptx"), true)
     let deck   = assume cast(*Pptx.Panel, window.currentView)
     deck.setTextMode(true)
     let least = deck.themeMetrics().pageEdge_MinWidth
@@ -93,7 +93,7 @@ func stagePoint(stage: *Wnd, x: f32)->Math.Point
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.comic.cbz"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/comic.cbz"), false)
     let comic  = assume cast(*Comic.Panel, window.currentView)
     Swag.require(comic.pageLabel.text() == "p. 1 / 2" and comic.pageLabel.parent == window.currentInfo)
     Swag.require(comic.pageBounds().width > 0)

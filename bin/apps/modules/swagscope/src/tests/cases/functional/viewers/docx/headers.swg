@@ -95,7 +95,7 @@ using Core, Gui, Viewers
 // The package relationship IDs connect section references to their bounded header/footer parts.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.headers.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/headers.docx"))
     Swag.require(Utf8.contains(document.html,
                                "<header><p>Field notes</p></header><div class=\"docx-page-body\" style=\"width:100%;box-sizing:border-box;flex:1 0 auto;\"><p>Document body</p></div><footer><p>Page footer</p></footer></div>"),
                  document.html)
@@ -248,7 +248,7 @@ using Core, Gui, Viewers
 // A damaged optional header does not prevent its body or valid footer from opening.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.bad-header.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/bad-header.docx"))
     Swag.require(Utf8.contains(document.html, "<p>Document body</p>"))
     Swag.require(Utf8.contains(document.html, "<footer><p>Page footer</p></footer></div>"))
     Swag.require(not Utf8.contains(document.html, "<header>"))

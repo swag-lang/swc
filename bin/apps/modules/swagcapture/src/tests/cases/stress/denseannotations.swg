@@ -17,7 +17,7 @@ using Swag, Core, Pixel
         {
             let x = 8 + cast(f32, column) * 24
             let y = 8 + cast(f32, row) * 14
-            discard testAddShape(fixture.capture, x, y, 18, 10)
+            discard test-addShape(fixture.capture, x, y, 18, 10)
         }
     }
 

@@ -7,7 +7,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.christmas-carol.epub"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("epub/christmas-carol.epub"), false)
     let panel  = assume cast(*Epub.Panel, window.currentView)
     panel.showChapter(1)
     completeQueuedViewerFile(ref host, window)
@@ -30,7 +30,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true)
+    let window  = framedViewerWindow(ref host, scopeTestFixturePath("epub/navigation.epub"), true)
     let panel   = assume cast(*Epub.Panel, window.instances[window.activeChoiceIndex].view)
     let session = ref window.instances[window.activeChoiceIndex]
     Swag.require(panel.view != null and panel.view.findText("Paragraph 15."))
@@ -51,7 +51,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("epub/navigation.epub"), true)
     let panel  = assume cast(*Epub.Panel, window.currentView)
     Swag.require(panel.view != null and panel.view.findText("Paragraph 15."))
     let expectedProgress = panel.view.readingProgress()
@@ -104,7 +104,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), false)
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("epub/navigation.epub"), false)
     let panel  = assume cast(*Epub.Panel, window.currentView)
     Swag.require(panel.history.backVisits.isEmpty() and panel.history.forwardVisits.isEmpty())
 

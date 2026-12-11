@@ -6,7 +6,7 @@ using Core, Gui, Gui.Testing, Viewers
 // The generated Word conversion preserves the complete public-domain story and its late ending.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.christmas-carol.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/christmas-carol.docx"))
     Swag.require(document.paragraphs > 800 and document.paragraphs < 900)
     Swag.require(Utf8.contains(document.html, "Marley was dead: to begin with."))
     Swag.require(Utf8.contains(document.html, "Scrooge was better than his word."))
@@ -16,7 +16,7 @@ using Core, Gui, Gui.Testing, Viewers
 // The large Internet Governance report keeps its list numbering, authored page width and notes readable.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.internet-governance.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/internet-governance.docx"))
     let style    = Docx.readingStyle(ref document)
     Swag.require(document.paragraphs == 1922 and document.tables == 5)
     Swag.require(style.maxContentWidth > 793 and style.maxContentWidth < 794)
@@ -37,7 +37,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Basic Word content becomes a reading page with escaped text, tables, and named omissions.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/sample.docx"))
     Swag.require(document.paragraphs == 4 and document.tables == 1 and document.omittedImages == 1)
     Swag.require(Utf8.contains(document.html, "Hello &amp; welcome"))
     Swag.require(Utf8.contains(document.html, "<table><tr><td><p>One</p></td><td><p>Two</p></td></tr></table>"))
@@ -48,7 +48,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.docx"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("docx/sample.docx"), false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "docx")
     let view = assume cast(*Docx.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.view != null and view.document.paragraphs == 4)
@@ -57,7 +57,7 @@ using Core, Gui, Gui.Testing, Viewers
 // A Word document from the Apache POI corpus retains its prose across formatted runs.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.poi-sample.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/poi-sample.docx"))
     Swag.require(document.paragraphs >= 3)
     Swag.require(Utf8.contains(document.html, "I am a test document"))
     Swag.require(Utf8.contains(document.html, "This is page two"))
@@ -67,7 +67,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Split text runs, tabs, line breaks and escaped characters retain a readable order.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.runs.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/runs.docx"))
     Swag.require(document.paragraphs == 2)
     Swag.require(Utf8.contains(document.html, "First run &amp; second&emsp;tab<br>line"))
     Swag.require(Utf8.contains(document.html, "&lt;escaped&gt;"))
@@ -76,7 +76,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Direct run formatting and paragraph properties become visible without changing text order.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.formatted.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/formatted.docx"))
     Swag.require(document.paragraphs == 3)
     Swag.require(Utf8.contains(document.html, "<h1 style=\"text-align:center;font-size:inherit;\"><b>Styled title</b></h1>"))
     Swag.require(Utf8.contains(document.html, "<p>Plain &amp; <i>italic</i> and <u><s>marked</s></u><span style=\"font-weight:normal;\"> text.</span></p>"))
@@ -86,7 +86,7 @@ using Core, Gui, Gui.Testing, Viewers
 // An authored page break remains visible between text runs.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.pagebreak.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/pagebreak.docx"))
     Swag.require(Utf8.contains(document.html, "line</p></div></div><hr><div class=\"docx-section\""), document.html)
     Swag.require(Utf8.contains(document.html, "Page two"))
 }
@@ -94,7 +94,7 @@ using Core, Gui, Gui.Testing, Viewers
 // DOCX reading width follows the final authored page size instead of a generic prose column.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.sections.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/sections.docx"))
     let style    = Docx.readingStyle(ref document)
     Swag.require(document.pageWidth > 9000 and document.pageWidth < 10000)
     Swag.require(Math.abs(style.maxContentWidth - cast(f32, document.pageWidth) / 15) < 0.1)
@@ -103,7 +103,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Local image relationships render inline; an external relationship stays an explicit omission.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.image.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/image.docx"))
     Swag.require(document.paragraphs == 3 and document.omittedImages == 1)
     Swag.require(Utf8.contains(document.html, "data:image/jpeg;base64,"))
     Swag.require(Utf8.contains(document.html, "width=\"320\" height=\"240\""))
@@ -115,7 +115,7 @@ using Core, Gui, Gui.Testing, Viewers
 // A published document mixes readable PNG/JPEG drawings with unsupported metafiles.
 #test
 {
-    let document = expect Docx.Document.load(scopeTestDataPath("viewer.poi-pictures.docx"))
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/poi-pictures.docx"))
     Swag.require(document.paragraphs > 0 and document.omittedImages > 0)
     Swag.require(Utf8.contains(document.html, "data:image/png;base64,"))
     Swag.require(Utf8.contains(document.html, "data:image/jpeg;base64,"))
@@ -126,6 +126,6 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var loadError: Swag.Error
-    discard catch Docx.Document.load(scopeTestDataPath("viewer.damaged.docx")) into loadError
+    discard catch Docx.Document.load(scopeTestFixturePath("docx/damaged.docx")) into loadError
     Swag.require(loadError.value() is Errors.InvalidFormatError)
 }

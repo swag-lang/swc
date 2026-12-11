@@ -7,7 +7,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true)
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("epub/navigation.epub"), true)
     let view   = assume cast(*Epub.Panel, window.currentView)
 
     Swag.require(view.contents.count == 4 and view.outline.headings.count == 4)

@@ -173,8 +173,8 @@ private const TableStyleOrder: [13] TableStylePart = [.Whole,
                                                       .Header, .Total,
                                                       .FirstHeader, .LastHeader, .FirstTotal, .LastTotal]
 
-private const PivotPresets = #include("../../../datas/xlsx/pivot-presets.xml")
-private const TablePresets = #include("../../../datas/xlsx/table-presets.xml")
+private const PivotPresets = #include("presets/pivot-presets.xml")
+private const TablePresets = #include("presets/table-presets.xml")
 
 private func readPresetTableStyle(name: string, colors: *const CellColors, pivot: bool)->TableStyleDefinition
 {
@@ -538,7 +538,7 @@ impl Sheet
         // A cell font chosen directly takes precedence over the table style.
         let normal = styles.look(0).font
         if base.font.familyStyle() != normal.familyStyle() or
-           base.font.face != normal.face or
+           base.font.mono != normal.mono or
            base.font.color != normal.color or
            base.font.size != normal.size or
            base.font.underline != normal.underline or

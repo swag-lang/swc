@@ -3,9 +3,9 @@
 
 using Swag, Core
 
-func testAddMonitor(main: *MainWnd, idx: u32)
+func test-addMonitor(main: *MainWnd, idx: u32)
 {
-    testAddMonitorAt(main, Math.Rectangle{cast(f32, idx) * 320, 0, 320, 240})
+    test-addMonitorAt(main, Math.Rectangle{cast(f32, idx) * 320, 0, 320, 240})
 }
 
 // The capture arrow offers modes and settings before opening any capture overlay.
@@ -20,8 +20,8 @@ func testAddMonitor(main: *MainWnd, idx: u32)
     }
 
     main.monitors.clear()
-    testAddMonitor(main, 0)
-    testAddMonitor(main, 1)
+    test-addMonitor(main, 0)
+    test-addMonitor(main, 1)
 
     var inspected: bool
     host.app.sigFrame += func|host = ref host, main, inspected = ref inspected|(_)
@@ -182,10 +182,10 @@ func testAddMonitor(main: *MainWnd, idx: u32)
     f.setup(registerHeadlessCommands: true)
     defer f.shutdown()
     f.main.monitors.clear()
-    testAddMonitor(f.main, 0)
-    testAddMonitor(f.main, 1)
-    testAddMonitor(f.main, 2)
-    testAddMonitor(f.main, 3)
+    test-addMonitor(f.main, 0)
+    test-addMonitor(f.main, 1)
+    test-addMonitor(f.main, 2)
+    test-addMonitor(f.main, 3)
 
     var evt = Gui.Testing.commandState(ActionCapture.DoIt)
     Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, ActionCapture.DoIt, ref evt))
@@ -275,7 +275,7 @@ func testAddMonitor(main: *MainWnd, idx: u32)
     Swag.require(repeatName(f.main) == appStrings().act_RecordAnimation)
 
     f.main.monitors.clear()
-    testAddMonitor(f.main, 0)
+    test-addMonitor(f.main, 0)
     f.main.lastCapture = ActionCapture.screenId(0)
     Swag.require(f.main.lastCaptureCommand() == ActionCapture.screenId(0))
     f.main.lastCapture = ActionCapture.recordScreenId(0)

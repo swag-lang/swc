@@ -60,7 +60,7 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup(registerHeadlessCommands: true)
     defer f.shutdown()
-    let shape = testAddShape(f.capture, 10, 10, 20, 20)
+    let shape = test-addShape(f.capture, 10, 10, 20, 20)
     shape.kind = .Rectangle
 
     f.dragImage({15, 15}, {45, 35})
@@ -85,9 +85,9 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    discard testAddShape(f.capture, 10, 10, 20, 20)
-    discard testAddShape(f.capture, 70, 70, 20, 20)
-    discard testAddShape(f.capture, 180, 180, 20, 20)
+    discard test-addShape(f.capture, 10, 10, 20, 20)
+    discard test-addShape(f.capture, 70, 70, 20, 20)
+    discard test-addShape(f.capture, 180, 180, 20, 20)
 
     f.main.editMode = .Selection
     f.dragImage({0, 0}, {120, 120})
@@ -187,9 +187,9 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    discard testAddShape(f.capture, 10, 10, 40, 40)
-    discard testAddShape(f.capture, 80, 10, 40, 40)
-    discard testAddShape(f.capture, 150, 10, 40, 40)
+    discard test-addShape(f.capture, 10, 10, 40, 40)
+    discard test-addShape(f.capture, 80, 10, 40, 40)
+    discard test-addShape(f.capture, 150, 10, 40, 40)
 
     f.clickImage({30, 30})
     Swag.require(f.capture.selection.count == 1)
@@ -222,7 +222,7 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    discard testAddShape(f.capture, 10, 10, 40, 40)
+    discard test-addShape(f.capture, 10, 10, 40, 40)
 
     f.clickImage({30, 30})
     Swag.require(f.capture.selection.count == 1)
@@ -244,7 +244,7 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let shape = testAddShape(f.capture, 10, 10, 40, 40)
+    let shape = test-addShape(f.capture, 10, 10, 40, 40)
 
     f.clickImage({30, 30})
     Swag.require(f.capture.selection.count == 1)
@@ -266,8 +266,8 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup(registerHeadlessCommands: true)
     defer f.shutdown()
-    let shape = testAddShape(f.capture, 10, 10, 20, 20)
-    discard testAddText(f.capture, 50, 10, 20, 20)
+    let shape = test-addShape(f.capture, 10, 10, 20, 20)
+    discard test-addText(f.capture, 50, 10, 20, 20)
     f.capture.selection.add(0)
 
     f.gui.clickPopupMenuItemWhenShown(ActionSelection.DeleteSelection)
@@ -288,8 +288,8 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup(registerHeadlessCommands: true)
     defer f.shutdown()
-    let a = testAddShape(f.capture, 10, 30, 20, 20)
-    let b = testAddShape(f.capture, 50, 70, 20, 20)
+    let a = test-addShape(f.capture, 10, 30, 20, 20)
+    let b = test-addShape(f.capture, 50, 70, 20, 20)
     f.capture.selection.add(0)
     f.capture.selection.add(1)
 
@@ -311,9 +311,9 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup(registerHeadlessCommands: true)
     defer f.shutdown()
-    let a = testAddShape(f.capture, 10, 10, 20, 20)
-    let b = testAddShape(f.capture, 50, 10, 20, 20)
-    let c = testAddText(f.capture, 90, 10, 20, 20)
+    let a = test-addShape(f.capture, 10, 10, 20, 20)
+    let b = test-addShape(f.capture, 50, 10, 20, 20)
+    let c = test-addText(f.capture, 90, 10, 20, 20)
     f.capture.selection.add(0)
 
     f.gui.openPopupSubMenuWhenShown("Arrange")
@@ -341,9 +341,9 @@ using Swag, Core
     testRegisterLocalEditorShortcuts(f.main)
     f.gui.focus(f.editView)
 
-    let a = testAddShape(f.capture, 10, 10, 20, 20)
-    discard testAddText(f.capture, 50, 10, 20, 20)
-    discard testAddShape(f.capture, 90, 10, 20, 20)
+    let a = test-addShape(f.capture, 10, 10, 20, 20)
+    discard test-addText(f.capture, 50, 10, 20, 20)
+    discard test-addShape(f.capture, 90, 10, 20, 20)
 
     f.gui.shortcut(Input.Key.A, Input.KeyModifiers.Control)
     Swag.require(f.capture.selection.count == 3)
@@ -382,8 +382,8 @@ using Swag, Core
     defer f.shutdown()
     f.gui.focus(f.editView)
 
-    let a = testAddShape(f.capture, 10, 10, 20, 20)
-    discard testAddText(f.capture, 50, 10, 20, 20)
+    let a = test-addShape(f.capture, 10, 10, 20, 20)
+    discard test-addText(f.capture, 50, 10, 20, 20)
     f.capture.selection.add(0)
 
     f.gui.shortcut(Input.Key.Left, Input.KeyModifiers.None)
@@ -412,7 +412,7 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let shape = testAddShape(f.capture, 20, 30, 40, 30)
+    let shape = test-addShape(f.capture, 20, 30, 40, 30)
     shape.kind = .Rectangle
     f.capture.selection.add(0)
     testPrimeGizmo(shape)
@@ -450,7 +450,7 @@ using Swag, Core
     f.dragImage({100, 100}, {104, 100})
     Swag.require(f.capture.forms.count == 0)
 
-    let image = testAddImage(f.capture, 40, 50, 80, 60)
+    let image = test-addImage(f.capture, 40, 50, 80, 60)
     image.kind  = .Image
     image.image = Image.create(20, 20, .BGRA8)
     f.capture.selection.add(0)
@@ -471,7 +471,7 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let image = testAddImage(f.capture, 40, 50, 80, 60)
+    let image = test-addImage(f.capture, 40, 50, 80, 60)
     image.kind    = .Image
     image.place   = .Free
     image.image   = Image.create(20, 20, .BGRA8)
@@ -503,7 +503,7 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let line = testAddLine(f.capture, 20, 30, 70, 45)
+    let line = test-addLine(f.capture, 20, 30, 70, 45)
     f.capture.selection.add(0)
     testPrimeGizmo(line)
 
@@ -544,7 +544,7 @@ using Swag, Core
     f.setup()
     defer f.shutdown()
 
-    let shape = testAddShape(f.capture, 20, 20, 80, 60)
+    let shape = test-addShape(f.capture, 20, 20, 80, 60)
     shape.backColor   = Argb.Zero
     shape.borderColor = Argb.Red
     f.capture.selection.add(0)
@@ -597,8 +597,8 @@ using Swag, Core
     defer f.shutdown()
     f.editView.setZoom(1)
     f.main.editMode = .Shape
-    discard testAddShape(f.capture, 20, 20, 40, 30)
-    discard testAddShape(f.capture, 330, 240, 50, 40)
+    discard test-addShape(f.capture, 20, 20, 40, 30)
+    discard test-addShape(f.capture, 330, 240, 50, 40)
     f.capture.hasChanged()
 
     let surface = unwrap f.editView.surface

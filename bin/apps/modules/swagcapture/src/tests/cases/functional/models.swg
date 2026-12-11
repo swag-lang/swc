@@ -9,7 +9,7 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    with let shape = testAddShape(f.capture, 10, 10, 40, 30, .Highlight)
+    with let shape = test-addShape(f.capture, 10, 10, 40, 30, .Highlight)
     {
         .kind  = .Rectangle
         .alpha = 35
@@ -27,7 +27,7 @@ using Swag, Core
 
     var emptyPoints: Array!{Math.Vector2}
 
-    with let draw = testAddDraw(f.capture, emptyPoints.toSlice())
+    with let draw = test-addDraw(f.capture, emptyPoints.toSlice())
     {
         .subKind     = .PixSel
         .paintShadow = false

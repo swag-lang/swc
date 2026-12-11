@@ -9,7 +9,7 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     var host: Testing.HeadlessHost
     host.setup(960, 680, dpiScale)
 
-    let fileName = scopeTestDataPath("markdown.images.md")
+    let fileName = scopeTestFixturePath("md/markdown-images.md")
     var result   = openTestViewer(MarkdownText.viewerPlugin(), ref host.root, fileName)
     Swag.require(result.view != null and result.failureReason.isEmpty())
     let view = assume cast(*Markdown.View, result.view)
@@ -45,7 +45,7 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     view.applyLayout()
     Testing.assertContentFits(view)
     var image = host.render(view)
-    assertScopeImageGolden(ref image, "viewer.markdown.whitey.arrows")
+    assertScopeImageGolden(ref image, "sample.markdown.whitey.arrows")
 }
 
 // Full-screen reading reaches every edge; transient controls never resize the document.
@@ -63,7 +63,7 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     // Complete first-show initialization before measuring the windowed layout.
     host.surface.show()
     window.applyTheme(cast(u32, AppearanceTheme.Dark))
-    let fileName = scopeTestDataPath("markdown.images.md")
+    let fileName = scopeTestFixturePath("md/markdown-images.md")
     window.openFile(fileName, remember: false)
     completeQueuedViewerFile(ref host, window)
     let padding  = window.documentHost.padding
@@ -91,7 +91,7 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     var image = host.renderSettled(window)
     Swag.require(image.width == cast(u32, viewport.width) and image.height == cast(u32, viewport.height))
     Swag.require(image.pixelColor(0, 0).argb == 0xFFFFFFFF)
-    assertScopeImageGolden(ref image, "viewer.markdown.fullscreen")
+    assertScopeImageGolden(ref image, "sample.markdown.fullscreen")
     window.setFullScreen(false)
     Swag.require(window.documentHost.padding == padding and window.documentPanel.backgroundStyle == .View)
     Swag.require(window.appearanceButton.appearanceTheme == .Dark)
@@ -136,7 +136,7 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     zoom.applyZoom(150)
     Testing.assertContentFits(view)
     var image = host.render(view)
-    assertScopeImageGolden(ref image, "viewer.markdown.zoom")
+    assertScopeImageGolden(ref image, "sample.markdown.zoom")
     var second     = openTestViewer(MarkdownText.viewerPlugin(), ref host.root, markdownFixturePath())
     let secondZoom = assume cast(*MarkdownText.ZoomButton, second.info!.children[0])
     Swag.require(secondZoom.zoomPercent == 150)
@@ -178,7 +178,7 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     Swag.require(Utf8.startsWith(window.readingLine.details.text(), "Markdown · UTF-8 · 2 lines · 4 words · 23 characters · "))
     window.applyLayout()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.markdown.information")
+    assertScopeImageGolden(ref image, "sample.markdown.information")
 
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
@@ -187,13 +187,13 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
 }
 
 #[Swag.TestTag("golden")]
-#test { assertMarkdownImages(1, 1, "viewer.markdown.images") }
+#test { assertMarkdownImages(1, 1, "sample.markdown.images") }
 
 #[Swag.TestTag("golden")]
-#test { assertMarkdownImages(5, 1, "viewer.markdown.images.whitey") }
+#test { assertMarkdownImages(5, 1, "sample.markdown.images.whitey") }
 
 #[Swag.TestTag("golden")]
-#test { assertMarkdownImages(1, 1.5, "viewer.markdown.images.hidpi") }
+#test { assertMarkdownImages(1, 1.5, "sample.markdown.images.hidpi") }
 
 #[Swag.TestTag("golden")]
 #test
@@ -213,7 +213,7 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     Swag.require(view.documentStyle.maxContentWidth == style.maxContentWidth)
     Testing.assertContentFits(view)
     var image = host.renderSettled(view)
-    assertScopeImageGolden(ref image, "viewer.markdown.document")
+    assertScopeImageGolden(ref image, "sample.markdown.document")
     Swag.require(view.findText("Notes provide useful context"))
     Swag.require(view.findText("Alignment"))
     Swag.require(view.findText("fibonacci"))
@@ -236,7 +236,7 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     view.applyLayout()
     Testing.assertContentFits(view)
     var image = host.render(view)
-    assertScopeImageGolden(ref image, "viewer.markdown.whitey")
+    assertScopeImageGolden(ref image, "sample.markdown.whitey")
 }
 
 // Whitey's justified fluid measure keeps an ordinary blank visible after styled text and between
@@ -253,5 +253,5 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     MarkdownText.applyViewerStyle(view, 5, 3)
     view.applyLayout()
     var image = host.render(view)
-    assertScopeImageGolden(ref image, "viewer.markdown.whitey.justified")
+    assertScopeImageGolden(ref image, "sample.markdown.whitey.justified")
 }

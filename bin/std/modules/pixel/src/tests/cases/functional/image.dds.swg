@@ -243,7 +243,7 @@ func ddsRoundtrip(source: Image)->Image
 #test
 {
     const Name = "bc7-eight-modes.dds"
-    var texture = expect File.readAllBytes(getTestDataPath(Name))
+    var texture = expect File.readAllBytes(getTestFixturePath(Name))
     Swag.require(deref cast(*const u32, texture.storage() + 128) == 98)
     deref cast(*u32, texture.storage() + 128) = 99
 
@@ -803,7 +803,7 @@ func ddsRoundtrip(source: Image)->Image
 #test
 {
     const Name = "bc7-eight-modes.dds"
-    let texture = expect File.readAllBytes(getTestDataPath(Name))
+    let texture = expect File.readAllBytes(getTestFixturePath(Name))
     let result  = expect Image.decode(Name, texture.toSlice())
     assertImage(result, 16, 8, .RGBA8)
     Swag.require(Hash.Crc64.compute(result.pixels.toSlice()) == 17406574498934867642_u64)
@@ -822,7 +822,7 @@ func ddsRoundtrip(source: Image)->Image
 #test
 {
     const Name = "bc7-eight-modes.dds"
-    var reader = expect ImageReader.load(getTestDataPath(Name))
+    var reader = expect ImageReader.load(getTestFixturePath(Name))
     let source = expect reader.readCompressedTexture(0)
     Swag.require(source.format == .BC7 and
                  source.width == 16 and

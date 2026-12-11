@@ -39,7 +39,7 @@ struct ParseOptions
     public
     {
         externalResourceRoot: string = ""     // Canonical containment root for relative image references; empty disables them.
-        fontFileName:         string = "segoeui.ttf"        // Typeface used by text with no recognized or no serif/monospace family.
+        fontFileName:         string = "segoe-ui.ttf"        // Typeface used by text with no recognized or no serif/monospace family.
         serifFontFileName:    string = "times.ttf"          // Typeface used by a `serif` family; empty selects `fontFileName`.
         monoFontFileName:     string = "consola.ttf"        // Typeface used by a `monospace` family; empty selects `fontFileName`.
         maxImageBytes:        u64    = 16 * 1024 * 1024     // Maximum encoded bytes accepted for each embedded or external image.
@@ -1289,7 +1289,7 @@ private func parseFontFamily(value: string)->{ kind: FontFamilyKind, matched: bo
             return result
 
         case "sans-serif", "ui-sans-serif", "system-ui", "-apple-system", "segoe ui",
-             "roboto", "arial", "helvetica", "helvetica neue", "inter", "noto sans":
+             "roboto", "arial-regular", "helvetica", "helvetica neue", "inter", "noto sans":
             result.kind    = .Sans
             result.matched = true
             return result

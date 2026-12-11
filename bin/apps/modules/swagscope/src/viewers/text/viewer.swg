@@ -33,7 +33,7 @@ internal func setDefaultTabWidth(width: s32)
 
 // Stable identity and smoke input of the text plugin.
 const ViewerKey    = "text"
-const SmokeFixture = "comprehensive.txt"
+const SmokeFixture = "txt/comprehensive.txt"
 
 // What the text surface owns by name, like every other format-specific viewer.
 private const NamedExtensions = ".txt;.text;.log;.nfo;.diz;.rst;.adoc;.asc;.srt;.vtt;.sub;.ssa;.ass;.lrc;.diff;.patch;readme;license;licence;changelog;authors;copying;install;news;todo"

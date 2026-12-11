@@ -7,8 +7,8 @@ using Core, Pixel, Gui
 #test
 {
     var service: ThumbnailService
-    let cjk    = expect service.render(scopeTestDataPath("font-fixture-cjk.otf"))
-    let arabic = expect service.render(scopeTestDataPath("viewer.arabic.ttc"))
+    let cjk    = expect service.render(scopeTestFixturePath("otf/cjk.otf"))
+    let arabic = expect service.render(scopeTestFixturePath("ttc/arabic.ttc"))
     for image in [ref cjk, ref arabic]
     {
         Swag.require(image.isValid() and image.width <= 320 and image.height <= 320)
@@ -35,7 +35,7 @@ using Core, Pixel, Gui
 {
     let oversized = Testing.tempFilePath("scope-font-thumbnail-budget-", ".otf")
     defer discard catch File.delete(oversized)
-    let source = expect File.readAllBytes(scopeTestDataPath("font-fixture-cjk.otf"))
+    let source = expect File.readAllBytes(scopeTestFixturePath("otf/cjk.otf"))
     expect File.writeAllBytes(oversized, source.toSlice())
     scope
     {
@@ -44,7 +44,7 @@ using Core, Pixel, Gui
     }
 
     var service: ThumbnailService
-    for path in [scopeTestDataPath("font-fixture-damaged.otf"), oversized]
+    for path in [scopeTestFixturePath("otf/damaged.otf"), oversized]
     {
         let fallback = expect service.render(path.toString())
         Swag.require(fallback.isValid() and not ThumbnailFraming.fromImage(ref fallback).specimen)
@@ -56,7 +56,7 @@ using Core, Pixel, Gui
 #test
 {
     var service: ThumbnailService
-    let source = scopeTestDataPath("font-fixture-cjk.otf")
+    let source = scopeTestFixturePath("otf/cjk.otf")
     var mask   = expect service.render(source)
     ThumbnailFraming.labelImage(ref mask)
     let path = Testing.tempFilePath("scope-font-thumbnail-", ".png")

@@ -167,7 +167,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window   = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), false)
+    let window   = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/monthly-budget.xlsx"), false)
     let panel    = assume cast(*Xlsx.Panel, window.currentView)
     let grid     = unwrap panel.grid
     let sheet    = unwrap grid.sheet

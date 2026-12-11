@@ -78,7 +78,7 @@ func dctParametersDocument(width, height: s32, space, filters: string, samples: 
 // A grayscale JPEG still interprets its PDF decode range with a ColorTransform parameter.
 #test
 {
-    let jpeg   = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let jpeg   = expect File.readAllBytes(guiTestFixturePath("pdf-device-gray.jpg"))
     let source = expect Image.decode(".jpg", jpeg.toSlice(), {keepJpegGrayscale: true})
     let pdf    = dctParametersDocument(source.width, source.height, "Gray", "/Filter /DCTDecode /DecodeParms << /ColorTransform 0 >> /Decode [1 0]", jpeg.toSlice())
     let image  = unwrap onlyItem(pdf.pages[0], .Image).imageValue()

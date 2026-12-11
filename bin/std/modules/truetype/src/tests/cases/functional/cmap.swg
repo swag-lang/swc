@@ -683,7 +683,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
 #test
 {
     var faceScope: FaceScope
-    faceScope.init("arial.ttf")
+    faceScope.init("arial-regular.ttf")
     let face = unwrap faceScope.face
 
     Swag.require(not face.hasVariant('A', 0xFE0F))

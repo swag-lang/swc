@@ -10,9 +10,9 @@ using Gui
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
 
-    workspace.openDocument(scopeTestDataPath("comprehensive.txt"))
+    workspace.openDocument(scopeTestFixturePath("txt/comprehensive.txt"))
     openViews(ref host, workspace)
-    workspace.openDocument(scopeTestDataPath("sample.cpp"), newTab: true)
+    workspace.openDocument(scopeTestFixturePath("cpp/sample.cpp"), newTab: true)
     openViews(ref host, workspace)
     let document = workspace.activeDocument()
     let lens     = document.lens

@@ -20,7 +20,7 @@ func viewerPlugin()->Viewer.Plugin
         .create       = ref createViewer
         .probe        = func(content: Viewer.ProbeContent)->bool => SoundFile.tryDetectFormat(content.head)
         .thumbnail    = ref loadThumbnail
-        .smokeFixture = "pacman_beginning.wav"
+        .smokeFixture = "wav/pacman-beginning.wav"
     }
 
     let extensions = SoundFile.decodableExtensions()

@@ -5,7 +5,7 @@ using Core, Pixel, Pdf
 // Equal JPEGs with different color keys use distinct objects. Each key is independently reusable.
 #test
 {
-    let jpeg = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    let jpeg = expect File.readAllBytes(guiTestFixturePath("pdf-device-gray.jpg"))
     var objects: Array!{u8}
     const ImageDictionary = "/Type /XObject /Subtype /Image /Width 48 /Height 32 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode /Decode [1 0] /Interpolate true"
     for limits, i in ["-10 95", "115 300", "115 300", "-10 95"]

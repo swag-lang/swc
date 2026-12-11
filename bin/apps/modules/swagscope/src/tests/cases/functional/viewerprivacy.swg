@@ -185,7 +185,7 @@ using Core, Gui, Pixel
     host.setup(880, 560)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(root)
-    let publicFile = scopeTestDataPath("comprehensive.txt")
+    let publicFile = scopeTestFixturePath("txt/comprehensive.txt")
     window.rememberRecent(publicFile)
     window.privacy.inherit(member, root)
     window.rememberRecent(member)

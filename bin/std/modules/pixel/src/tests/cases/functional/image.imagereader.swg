@@ -170,8 +170,8 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
 
 #test
 {
-    var reader = expect ImageReader.load(getTestDataPath("imageset-restore.apng"))
-    let pixels = expect File.readAllBytes(getTestDataPath("imageset-restore.apng.rgba"))
+    var reader = expect ImageReader.load(getTestFixturePath("imageset-restore.apng"))
+    let pixels = expect File.readAllBytes(getTestFixturePath("imageset-restore.apng.rgba"))
     Swag.require(reader.info.frames.count == 4 and reader.info.frames[2].disposal == .Previous)
     for index in [0_u32, 1, 2, 3, 1, 3]
     {
@@ -179,10 +179,10 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
         Swag.require(Memory.compare(image.pixels.storage(), pixels.storage() + cast(u64, index) * 64, 64) == 0)
     }
 
-    var poster = expect ImageReader.load(getTestDataPath("imageset-poster.apng"))
+    var poster = expect ImageReader.load(getTestFixturePath("imageset-poster.apng"))
     Swag.require(poster.info.frames.count == 2)
     let animated = expect poster.read(0)
-    let still    = expect Image.load(getTestDataPath("imageset-poster.apng"))
+    let still    = expect Image.load(getTestFixturePath("imageset-poster.apng"))
     Swag.require(still.pixelColor(0, 0).r == 255 and animated.pixelColor(0, 0).a == 0)
 }
 
@@ -203,7 +203,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     let properties = expect Exif.decode(decoded.metadata[0].toSlice())
     Swag.require(properties.count == 1 and properties[0].value == "6")
 
-    var webp = expect File.readAllBytes(getTestDataPath("imageset-animation.webp"))
+    var webp = expect File.readAllBytes(getTestFixturePath("imageset-animation.webp"))
     webp[20] |= 8
     webp.add("EXIF")
     webp.add([26_u8, 0, 0, 0])
@@ -224,7 +224,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
 // Cyclic page chains and oversized indexed containers fail during indexing.
 #test
 {
-    var tiff    = expect File.readAllBytes(getTestDataPath("imageset-pages-raw.tiff"))
+    var tiff    = expect File.readAllBytes(getTestFixturePath("imageset-pages-raw.tiff"))
     let first   = deref cast(*const u32, (tiff.storage() + 4))
     let entries = deref cast(*const u16, (tiff.storage() + first))
     deref cast(*u32, (tiff.storage() + first + 2 + cast(u64, entries) * 12)) = first
@@ -233,7 +233,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     catch { reader = try ImageReader.decode("cycle.tiff", tiff.toSlice()) } into cycleErrorOutcome
     let cycleError = cycleErrorOutcome.value()
     Swag.require(cycleError != null)
-    var dds = expect File.readAllBytes(getTestDataPath("imageset-array.dds"))
+    var dds = expect File.readAllBytes(getTestFixturePath("imageset-array.dds"))
     deref cast(*u32, (dds.storage() + 140)) = Swag.U32.Max
     var arrayErrorOutcome: Swag.Error
     catch { reader = try ImageReader.decode("oversized.dds", dds.toSlice()) } into arrayErrorOutcome
@@ -247,8 +247,8 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     for extension in ["webp", "apng", "gif"]
     {
         let name     = Format.toString("imageset-animation.%", extension)
-        var reader   = expect ImageReader.load(getTestDataPath(name.toString()))
-        let expected = expect File.readAllBytes(getTestDataPath(Format.toString("%.rgba", name.toString()).toString()))
+        var reader   = expect ImageReader.load(getTestFixturePath(name.toString()))
+        let expected = expect File.readAllBytes(getTestFixturePath(Format.toString("%.rgba", name.toString()).toString()))
         Swag.require(reader.info.frames.count == 3)
         Swag.require(reader.info.canvasWidth == 4 and reader.info.canvasHeight == 4)
         Swag.require(reader.info.frames[0].durationSeconds == 0.04)
@@ -278,7 +278,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
 {
     for compression in ["raw", "packbits", "tiff-lzw"]
     {
-        var reader = expect ImageReader.load(getTestDataPath(Format.toString("imageset-pages-%.tiff", compression).toString()))
+        var reader = expect ImageReader.load(getTestFixturePath(Format.toString("imageset-pages-%.tiff", compression).toString()))
         Swag.require(reader.info.frames.count == 3)
         Swag.require(reader.info.frames[0].kind == .Page)
         for index in [2_u32, 0, 1]
@@ -292,7 +292,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
         }
     }
 
-    var icons = expect ImageReader.load(getTestDataPath("imageset-icons.ico"))
+    var icons = expect ImageReader.load(getTestFixturePath("imageset-icons.ico"))
     Swag.require(icons.info.frames.count == 2 and icons.info.representativeIndex == 1)
     let small = expect icons.read(0)
     let large = expect icons.read(1)
@@ -306,7 +306,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     {
         for variant in ["array", "cube", "volume"]
         {
-            var reader = expect ImageReader.load(getTestDataPath(Format.toString("imageset-%.%", variant, extension).toString()))
+            var reader = expect ImageReader.load(getTestFixturePath(Format.toString("imageset-%.%", variant, extension).toString()))
             let count  = variant == "array" ? 4_u64 : (variant == "cube" ? 12_u64 : 3_u64)
             Swag.require(reader.info.frames.count == count)
             for index in range(0_u64, count).reversed()
@@ -320,7 +320,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
         }
     }
 
-    var compressed = expect ImageReader.load(getTestDataPath("imageset-zlib.ktx2"))
+    var compressed = expect ImageReader.load(getTestFixturePath("imageset-zlib.ktx2"))
     Swag.require(compressed.info.frames.count == 4)
     let last = expect compressed.read(3)
     Swag.require(last.width == 1 and last.pixelColor(0, 0).r == 50)
@@ -328,7 +328,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
 
 #test
 {
-    var reader = expect ImageReader.load(getTestDataPath("imageset-parts.exr"))
+    var reader = expect ImageReader.load(getTestFixturePath("imageset-parts.exr"))
     Swag.require(reader.info.frames.count == 2)
     Swag.require(reader.info.frames[1].name == "Part 2")
     for index in [1_u32, 0, 1]
@@ -344,7 +344,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
 {
     for compression in 4
     {
-        var reader = expect ImageReader.load(getTestDataPath(Format.toString("imageset-layers-%.psd", compression).toString()))
+        var reader = expect ImageReader.load(getTestFixturePath(Format.toString("imageset-layers-%.psd", compression).toString()))
         Swag.require(reader.info.frames.count == 3 and reader.info.representativeIndex == 0)
         Swag.require(reader.info.frames[1].kind == .Layer and reader.info.frames[2].name == "Layer 2")
         let composite = expect reader.read(0)
@@ -374,23 +374,23 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
 
     for name in ["imageset-animation.webp", "imageset-animation.apng", "imageset-animation.gif", "imageset-pages-raw.tiff", "imageset-icons.ico", "imageset-array.dds", "imageset-array.ktx2", "imageset-parts.exr", "imageset-layers-0.psd"]
     {
-        var probe = expect ImageReader.load(getTestDataPath(name), {decodePixels: false})
+        var probe = expect ImageReader.load(getTestFixturePath(name), {decodePixels: false})
         let image = expect probe.read(0)
         Swag.require(image.width > 0 and image.height > 0 and image.pixels.isEmpty())
         var frameErrorOutcome: Swag.Error
-        var limited: #decltype(expect ImageReader.load(getTestDataPath(name), {maxFrames: 1}))
-        catch { limited = try ImageReader.load(getTestDataPath(name), {maxFrames: 1}) } into frameErrorOutcome
+        var limited: #decltype(expect ImageReader.load(getTestFixturePath(name), {maxFrames: 1}))
+        catch { limited = try ImageReader.load(getTestFixturePath(name), {maxFrames: 1}) } into frameErrorOutcome
         let frameError = frameErrorOutcome.value()
         Swag.require(frameError != null)
         var pixelErrorOutcome: Swag.Error
-        catch { limited = try ImageReader.load(getTestDataPath(name), {maxPixels: 1}) } into pixelErrorOutcome
+        catch { limited = try ImageReader.load(getTestFixturePath(name), {maxPixels: 1}) } into pixelErrorOutcome
         let pixelError = pixelErrorOutcome.value()
         Swag.require(pixelError != null)
         var inputErrorOutcome: Swag.Error
-        catch { limited = try ImageReader.load(getTestDataPath(name), {maxInputBytes: 4}) } into inputErrorOutcome
+        catch { limited = try ImageReader.load(getTestFixturePath(name), {maxInputBytes: 4}) } into inputErrorOutcome
         let inputError = inputErrorOutcome.value()
         Swag.require(inputError != null)
-        let bytes = expect File.readAllBytes(getTestDataPath(name))
+        let bytes = expect File.readAllBytes(getTestFixturePath(name))
         for length in [0_u64, 4, 12]
         {
             var truncatedErrorOutcome: Swag.Error

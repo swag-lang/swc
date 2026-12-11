@@ -58,7 +58,7 @@ func sameFontSample(a, b: *const FontSample)->bool
         return
     }
 
-    let face = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    let face = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
     for mode in [FontRenderMode.Bitmap, .Msdf]
     {
         let small = renderFontSample(face, 13, mode)

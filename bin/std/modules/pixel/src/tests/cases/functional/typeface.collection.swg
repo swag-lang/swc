@@ -39,7 +39,7 @@ using Core, TrueType
     discard catch TypeFace.loadAt(path.toString(), 2) into outcome
     Swag.require(outcome.value() != null)
     outcome = {}
-    discard catch TypeFace.loadAt(getTestDataPath("segoeui.ttf").toString(), 1) into outcome
+    discard catch TypeFace.loadAt(getTestFixturePath("segoe-ui.ttf").toString(), 1) into outcome
     Swag.require(outcome.value() != null)
     discard expect File.delete(path.toString())
     Swag.require((expect TypeFace.loadAt(path.toString(), 1)) == bold)

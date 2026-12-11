@@ -45,7 +45,7 @@ internal func boardWindow(host: *Testing.HeadlessHost, light: bool, films: bool,
     // These tests supply their own entries and thumbnails. Opening the entire media corpus
     // first would decode unrelated previews only to discard them before the assertion.
     // Keep the normal asynchronous listing lifecycle, with an empty sandbox-owned directory.
-    let folder = Path.combine(Testing.tempFilePath("scope-board-", ""), "datas")
+    let folder = Path.combine(Testing.tempFilePath("scope-board-", ""), "fixtures")
     expect Directory.create(folder, recurse: true)
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
@@ -174,7 +174,7 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
         Swag.require(not onlineSettings.localArtworkOnly)
         let folder = unwrap Path.directoryName(#curlocation.fileName)
         let audio  = Path.combine(folder, "song.flac")
-        let video  = Path.combine(folder, "datas", "Film (1982).mkv")
+        let video  = Path.combine(folder, "fixtures", "Film (1982).mkv")
         Swag.require(onlinePreviewWanted(audio, ref onlineSettings) and onlinePreviewWanted(video, ref onlineSettings, 5400))
         onlineSettings.localArtworkOnly = true
         Swag.require(not onlinePreviewWanted(audio, ref onlineSettings) and not onlinePreviewWanted(video, ref onlineSettings))
@@ -217,13 +217,13 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
 // a document, the lines and first lines of code, the sections of Markdown, a font's face.
 #test
 {
-    let folder  = Path.combine(testSourceRoot(#curlocation), "datas")
-    var picture = ExplorerEntry{name: "title.png", path: Path.combine(folder, "title.png")}
-    var pdf     = ExplorerEntry{name: "viewer.pdf", path: Path.combine(folder, "viewer.pdf")}
-    var code    = ExplorerEntry{name: "sample.cpp", path: Path.combine(folder, "sample.cpp")}
-    var notes   = ExplorerEntry{name: "comprehensive.md", path: Path.combine(folder, "comprehensive.md")}
-    var font    = ExplorerEntry{name: "viewer.arabic.ttf", path: Path.combine(folder, "viewer.arabic.ttf")}
-    var archive = ExplorerEntry{name: "viewer.archive.zip", path: Path.combine(folder, "viewer.archive.zip")}
+    let folder  = Path.combine(testSourceRoot(#curlocation), "fixtures")
+    var picture = ExplorerEntry{name: "png/title.png", path: Path.combine(folder, "png/title.png")}
+    var pdf     = ExplorerEntry{name: "pdf/sample.pdf", path: Path.combine(folder, "pdf/sample.pdf")}
+    var code    = ExplorerEntry{name: "cpp/sample.cpp", path: Path.combine(folder, "cpp/sample.cpp")}
+    var notes   = ExplorerEntry{name: "md/comprehensive.md", path: Path.combine(folder, "md/comprehensive.md")}
+    var font    = ExplorerEntry{name: "ttf/arabic.ttf", path: Path.combine(folder, "ttf/arabic.ttf")}
+    var archive = ExplorerEntry{name: "zip/archive.zip", path: Path.combine(folder, "zip/archive.zip")}
     var other   = ExplorerEntry{name: "notes.bin", path: Path.combine(folder, "notes.bin")}
     Swag.require(probeEntry(ref archive) and archive.members >= 2)
     Swag.require(probeEntry(ref picture) and picture.width > 0 and picture.height > 0)

@@ -2,7 +2,7 @@
 
 using Core, Video
 
-private func subtitleFixturePath()->String => Path.combine(testSourceRoot(#curlocation), "datas/subtitle-sample.srt")
+private func subtitleFixturePath()->String => Path.combine(testSourceRoot(#curlocation), "fixtures/srt/subtitle-sample.srt")
 
 // SubRip keeps explicit lines, strips presentation markup, and represents overlapping cues.
 #test

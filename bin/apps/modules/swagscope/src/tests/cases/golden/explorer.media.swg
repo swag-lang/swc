@@ -21,7 +21,7 @@ using Core, Gui, Pixel
     explorer.entries.add({name: "Blade Runner.mkv", attempted: true,
                           movie: {title: "Blade Runner", imdbRating: "8.1/10", director: "Ridley Scott", actors: "Harrison Ford"}})
     explorer.entries.add({name: "notes.txt", attempted: true})
-    let artwork = expect Image.load(Path.combine(testSourceRoot(#curlocation), "datas", "title.png"))
+    let artwork = expect Image.load(Path.combine(testSourceRoot(#curlocation), "fixtures", "png/title.png"))
     explorer.entries[0].texture = host.app.renderer.addImage(ref artwork)
     explorer.fill()
     explorer.setShown(true)

@@ -45,7 +45,7 @@ func presentationPart(name, source: string)->StoredZipFile => {name, cast([..] c
     let image     = expect thumbnail(file, 96)
     Swag.require(image.isValid() and image.height == 96 and image.width < image.height)
 
-    let damaged = expect thumbnail(scopeTestDataPath("viewer.damaged.pptx"), 96)
+    let damaged = expect thumbnail(scopeTestFixturePath("pptx/damaged.pptx"), 96)
     Swag.require(not damaged.isValid())
 }
 

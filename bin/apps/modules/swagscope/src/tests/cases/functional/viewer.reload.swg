@@ -354,7 +354,7 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
     var host: Testing.HeadlessHost
     host.setup(960, 680)
     let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    let fileName = Path.combine(testSourceRoot(#curlocation), "datas/title.png")
+    let fileName = Path.combine(testSourceRoot(#curlocation), "fixtures/png/title.png")
     window.openFile(fileName, remember: false)
     completeQueuedViewerFile(ref host, window)
     with let view = assume cast(*Picture.Panel, window.currentView).imageView

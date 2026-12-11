@@ -6,7 +6,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Embedded JPEG pictures keep their reading position and declared size rather than a placeholder.
 #test
 {
-    let document = expect Rtf.Document.load(scopeTestDataPath("viewer.pictures.rtf"))
+    let document = expect Rtf.Document.load(scopeTestFixturePath("rtf/pictures.rtf"))
     Swag.require(document.images == 1 and document.omittedObjects == 0)
     Swag.require(Utf8.contains(document.html, "data:image/jpeg;base64,"))
     Swag.require(Utf8.contains(document.html, "width=\"320\" height=\"240\""))
@@ -18,7 +18,7 @@ using Core, Gui, Gui.Testing, Viewers
 // A modern shape picture and its compatibility fallback are displayed once.
 #test
 {
-    let document = expect Rtf.Document.load(scopeTestDataPath("viewer.alternate-picture.rtf"))
+    let document = expect Rtf.Document.load(scopeTestFixturePath("rtf/alternate-picture.rtf"))
     Swag.require(document.images == 1 and document.omittedObjects == 0)
     let at = Utf8.indexOf(document.html, "data:image/png;base64,")
     Swag.require(at != Swag.U64.Max)
@@ -29,7 +29,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Binary PNG payloads may contain RTF braces and backslashes without changing group structure.
 #test
 {
-    let png = expect File.readAllBytes(scopeTestDataPath("viewer.png"))
+    let png = expect File.readAllBytes(scopeTestFixturePath("png/sample.png"))
     var bytes: Array!{u8}
     bytes.add(Format.toString("{\\rtf1\\ansi {\\pict\\pngblip\\picwgoal2400\\pichgoal2400\\bin% ", png.count))
     bytes.add(png.toSlice())
@@ -45,7 +45,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Nested picture metadata is ignored; only the declared picture payload becomes image bytes.
 #test
 {
-    let png = expect File.readAllBytes(scopeTestDataPath("viewer.png"))
+    let png = expect File.readAllBytes(scopeTestFixturePath("png/sample.png"))
     var payload: String = "\\pngblip{\\*\\picprop{\\sp{\\sn hex}{\\sv ABCDEF}}} "
     for byte in png
     {

@@ -10,7 +10,7 @@ using Core, Gui, Viewers
     var host: Testing.HeadlessHost
     let window    = boardWindow(ref host, false, films: false, width: 880, height: 560)
     let explorer  = unwrap window.explorer
-    let file      = scopeTestDataPath("viewer.odt")
+    let file      = scopeTestFixturePath("odt/sample.odt")
     let thumbnail = unwrap Odt.viewerPlugin().thumbnail
     var preview   = expect thumbnail(file, 320)
     Swag.require(preview.isValid())

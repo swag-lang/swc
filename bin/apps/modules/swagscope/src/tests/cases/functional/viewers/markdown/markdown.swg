@@ -10,7 +10,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     defer MarkdownText.g_ViewerSettings = previous
     MarkdownText.g_ViewerSettings = {themeIndex: 5}
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("comprehensive.md"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("md/comprehensive.md"), false)
     let view   = assume cast(*Markdown.View, window.currentView)
     let paper  = view.themeColors().view_Bk
     let ink    = ThemeColors.encrePalette().ground
@@ -67,8 +67,8 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(options.arrowPosition == .RightUpward)
 }
 
-internal func markdownFixturePath()->String       => scopeTestDataPath("comprehensive.md")
-internal func markdownWhiteyFixturePath()->String => scopeTestDataPath("whitey.md")
+internal func markdownFixturePath()->String       => scopeTestFixturePath("md/comprehensive.md")
+internal func markdownWhiteyFixturePath()->String => scopeTestFixturePath("md/whitey.md")
 
 // Changing files keeps the old page until a manuscript's first streamed block can paint.
 #test
@@ -85,7 +85,7 @@ internal func markdownWhiteyFixturePath()->String => scopeTestDataPath("whitey.m
     expect File.writeAllText(path, source)
 
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.txt"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/sample.txt"), false)
     defer host.shutdown()
     let previous = window.currentView
     window.queueFile(path)

@@ -32,7 +32,7 @@ private func aacTestPackets(path: string)->Array!{SoundPacket} fail
 private func aacTestSound()->SoundFile fail
 {
     const Config: [2] u8 = [0x12, 0x10]
-    let path    = audioGetTestDataPath("aac-lc-stereo-44100.aac")
+    let path    = audioGetTestFixturePath("aac-lc-stereo-44100.aac")
     let packets = try aacTestPackets(path)
     return try SoundFile.openPacketStream(path, .AacLc, 44_100, 2, packets.count * 1024, packets.toSlice(), Config)
 }
@@ -40,7 +40,7 @@ private func aacTestSound()->SoundFile fail
 private func aacTestSound51()->SoundFile fail
 {
     const Config: [2] u8 = [0x11, 0xB0]
-    let path    = audioGetTestDataPath("aac-lc-5.1-48000.aac")
+    let path    = audioGetTestFixturePath("aac-lc-5.1-48000.aac")
     let packets = try aacTestPackets(path)
     return try SoundFile.openPacketStream(path, .AacLc, 48_000, 6, packets.count * 1024, packets.toSlice(), Config)
 }
@@ -52,7 +52,7 @@ private func aacTestSound51()->SoundFile fail
     const Config:    [2] u8 = [0x12, 0x10]
     const GapAt:     u64    = 10
     const GapFrames: u32    = 2048
-    let path    = audioGetTestDataPath("aac-lc-stereo-44100.aac")
+    let path    = audioGetTestFixturePath("aac-lc-stereo-44100.aac")
     let packets = expect aacTestPackets(path)
     var gapped: Array!{SoundPacket}
     for packet, index in packets
@@ -142,7 +142,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
     const Config: [2] u8 = [0x12, 0x10]
     const Lead = 1_024_u64
     const Tail = 37_u64
-    let path          = audioGetTestDataPath("aac-lc-stereo-44100.aac")
+    let path          = audioGetTestFixturePath("aac-lc-stereo-44100.aac")
     let packets       = expect aacTestPackets(path)
     let decodedFrames = packets.count * 1_024
     var full          = expect SoundFile.openPacketStream(path, .AacLc, 44_100, 2, decodedFrames, packets.toSlice(), Config)
@@ -204,7 +204,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
 #test
 {
     const Config: [2] u8 = [0x12, 0x10]
-    let path    = audioGetTestDataPath("aac-lc-stereo-44100.aac")
+    let path    = audioGetTestFixturePath("aac-lc-stereo-44100.aac")
     var packets = expect aacTestPackets(path)
     packets.add({0, 0, 1_024})
     var sound = expect SoundFile.openPacketStream(path, .AacLc, 44_100, 2, packets.count * 1_024, packets.toSlice(), Config, {trailingTrimFrames: 37})
@@ -233,7 +233,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
 
     // Logical payload reads cross the ADTS headers between sparse access units instead of
     // treating their file offsets as a contiguous byte stream.
-    let source = expect File.readAllBytes(audioGetTestDataPath("aac-lc-stereo-44100.aac"))
+    let source = expect File.readAllBytes(audioGetTestFixturePath("aac-lc-stereo-44100.aac"))
     let first  = expect sound.packet(0)
     let second = expect sound.packet(1)
     let joined = expect sound.readPayload(first.byteSize - 3, 6)
@@ -310,7 +310,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
 {
     const Trim = 1280_u64
     const Config: [2] u8 = [0x12, 0x10]
-    let path    = audioGetTestDataPath("aac-lc-stereo-44100.aac")
+    let path    = audioGetTestFixturePath("aac-lc-stereo-44100.aac")
     let packets = expect aacTestPackets(path)
     var full    = expect SoundFile.openPacketStream(path, .AacLc, 44_100, 2, packets.count * 1024, packets.toSlice(), Config)
     var trimmed = expect SoundFile.openPacketStream(path, .AacLc, 44_100, 2, packets.count * 1024, packets.toSlice(), Config, {leadingTrimFrames: Trim})
@@ -390,7 +390,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
 // it proves the reader without decoding anything twice.
 #test
 {
-    let path   = audioGetTestDataPath("aac-lc-stereo-44100.aac")
+    let path   = audioGetTestFixturePath("aac-lc-stereo-44100.aac")
     let wanted = expect aacTestPackets(path)
     var sound  = expect SoundFile.load(path.toString())
 
@@ -414,7 +414,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
 // into the two bytes a codec expects.
 #test
 {
-    let path  = audioGetTestDataPath("aac-lc-5.1-48000.aac")
+    let path  = audioGetTestFixturePath("aac-lc-5.1-48000.aac")
     var sound = expect SoundFile.load(path.toString())
     Swag.require(sound.sampleRateHz() == 48_000 and sound.numChannels() == 6)
     Swag.require(sound.speakerChannelMask() == 0x3F)
@@ -426,7 +426,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
 // An incomplete trailing header or frame is ignored; all complete AAC packets remain indexed.
 #test
 {
-    let sourcePath      = audioGetTestDataPath("aac-lc-stereo-44100.aac")
+    let sourcePath      = audioGetTestFixturePath("aac-lc-stereo-44100.aac")
     let source          = expect File.readAllBytes(sourcePath)
     let reference       = expect SoundFile.load(sourcePath)
     let last            = expect reference.packet(reference.packetCount() - 1)
@@ -456,7 +456,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
 // The reader rejects ADTS packets with multiple raw data blocks, which the packet decoder cannot decode.
 #test
 {
-    var bytes = expect File.readAllBytes(audioGetTestDataPath("aac-lc-stereo-44100.aac"))
+    var bytes = expect File.readAllBytes(audioGetTestFixturePath("aac-lc-stereo-44100.aac"))
     bytes[6] = (bytes[6] & 0xFC) | 1
     let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
                                  Format.toString("audio-aac-multiblock-%.aac", Guid128.random()))
@@ -471,7 +471,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
 // The reader rejects a channel configuration that the packet decoder cannot initialize.
 #test
 {
-    var bytes = expect File.readAllBytes(audioGetTestDataPath("aac-lc-stereo-44100.aac"))
+    var bytes = expect File.readAllBytes(audioGetTestFixturePath("aac-lc-stereo-44100.aac"))
     bytes[2] = bytes[2] | 1
     bytes[3] = (bytes[3] & 0x3F) | 0xC0
     let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
@@ -487,7 +487,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
 // The ADTS reader rejects the valid 7350 Hz index that the packet decoder does not implement.
 #test
 {
-    var bytes = expect File.readAllBytes(audioGetTestDataPath("aac-lc-stereo-44100.aac"))
+    var bytes = expect File.readAllBytes(audioGetTestFixturePath("aac-lc-stereo-44100.aac"))
     bytes[2] = (bytes[2] & 0xC3) | 0x30
     let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
                                  Format.toString("audio-aac-rate-index-%.aac", Guid128.random()))
@@ -505,7 +505,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
     const Config: [2] u8 = [0x12, 0x10]
     const PacketCount    = 560_u64
     const Damaged        = 530_u64
-    let path    = audioGetTestDataPath("aac-lc-stereo-44100.aac")
+    let path    = audioGetTestFixturePath("aac-lc-stereo-44100.aac")
     let fixture = expect aacTestPackets(path)
     var packets: Array!{SoundPacket}
     for PacketCount

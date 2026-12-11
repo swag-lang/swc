@@ -28,7 +28,7 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     host.moveMouse(view.timeline.surfaceRect().center())
     host.finishAnimations()
     assertScopeAnchoredMenu(ref host, window, view.optionsButton, "menus.video.options")
-    view.subtitleOverlay.sidecars.add(expect Video.Subtitle.Track.loadOwned(scopeTestDataPath("viewer.srt")))
+    view.subtitleOverlay.sidecars.add(expect Video.Subtitle.Track.loadOwned(scopeTestFixturePath("srt/sample.srt")))
     view.finishSubtitles()
     assertScopeAnchoredMenu(ref host, window, view.tracksButton, "menus.video.tracks")
     assertScopeAnchoredMenuWith(ref host, window, "menus.video.audio", func|view, host = ref host|() { openVideoLensChoice(host, view, Film.texts().cmd_AudioTrack) })

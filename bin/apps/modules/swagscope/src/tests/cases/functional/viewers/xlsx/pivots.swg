@@ -463,7 +463,7 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.pivot.average.xlsx"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/pivot-average.xlsx"), false)
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     let sheet  = ref panel.workbook.sheets[2]
     let pivot  = ref sheet.pivots[0]

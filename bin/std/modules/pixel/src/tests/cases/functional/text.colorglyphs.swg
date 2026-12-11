@@ -25,7 +25,7 @@ func renderBungeeSpecimen(font: *Font, palette = 0_u16, colorGlyphs = true)->Ima
 // Reuse TrueType's licensed Bungee fixture. The three base glyphs each have two ordered layers.
 #test
 {
-    let path = Path.combine(testSourceRoot(), "../../../truetype/src/tests/datas/bungee-color-regular.ttf")
+    let path = Path.combine(testSourceRoot(), "../../../truetype/src/tests/fixtures/bungee-color-regular.ttf")
     let face = expect TypeFace.load(path)
     var cache: FontCache
     for mode in [FontRenderMode.Bitmap, .Msdf]

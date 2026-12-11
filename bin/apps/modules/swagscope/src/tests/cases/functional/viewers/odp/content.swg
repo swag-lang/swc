@@ -6,7 +6,7 @@ using Core, Viewers
 // An expanded generated briefing keeps speaker notes separate and preserves vector drawing bounds.
 #test
 {
-    let presentation = expect Odp.load(scopeTestDataPath("viewer.watershed.odp"))
+    let presentation = expect Odp.load(scopeTestFixturePath("odp/watershed.odp"))
     Swag.require(presentation.slides.count == 3)
     let slide = ref presentation.slides[2]
     Swag.require(slide.title == "Field station status" and slide.shapes.count == 5)

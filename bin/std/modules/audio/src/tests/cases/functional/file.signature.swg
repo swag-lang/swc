@@ -10,7 +10,7 @@ using Core
     defer discard catch File.delete(temporary)
 
     const Sounds = [
-        {name: "pcm16_stereo.wav",        format: ".wav"},
+        {name: "pcm16-stereo.wav",        format: ".wav"},
         {name: "flac-stereo-44100.flac",  format: ".flac"},
         {name: "mp3-stereo-44100.mp3",    format: ".mp3"},
         {name: "aac-lc-stereo-44100.aac", format: ".aac"},
@@ -23,7 +23,7 @@ using Core
 
     for fixture in Sounds
     {
-        let original    = audioGetTestDataPath(fixture.name)
+        let original    = audioGetTestFixturePath(fixture.name)
         let bytes       = expect File.readAllBytes(original)
         var extension = ""
         let foundFormat = SoundFile.tryDetectFormat(bytes.toSlice(), ref extension)
@@ -51,8 +51,8 @@ using Core
     let contained = SoundFile.tryDetectFormat(IsoMedia, ref unchanged)
     Swag.require(not contained and unchanged == "original" and not SoundFile.canLoad("clip.m4a"))
 
-    let unsupported = expect File.readAllBytes(audioGetTestDataPath("opus-5.1-mapping-family1.opus"))
+    let unsupported = expect File.readAllBytes(audioGetTestFixturePath("opus-5.1-mapping-family1.opus"))
     Swag.require(not SoundFile.tryDetectFormat(unsupported.toSlice()))
-    let supported = expect File.readAllBytes(audioGetTestDataPath("opus-stereo-48000.opus"))
+    let supported = expect File.readAllBytes(audioGetTestFixturePath("opus-stereo-48000.opus"))
     Swag.require(not SoundFile.tryDetectFormat(supported.toSlice()[until 27]))
 }

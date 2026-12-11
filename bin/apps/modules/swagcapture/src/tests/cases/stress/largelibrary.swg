@@ -18,7 +18,7 @@ using Swag, Core, Pixel
     {
         let name  = Format.toString("capture%.scc", index)
         let title = index == 799 ? "Target final capture" : "Regular capture"
-        discard testAddLibraryItem(view, name, cast(u64, index + 1), cast(u16, 1 + index % 28), title: title)
+        discard test-addLibraryItem(view, name, cast(u64, index + 1), cast(u16, 1 + index % 28), title: title)
     }
 
     Swag.require(view.items.count == 800)

@@ -29,7 +29,7 @@ using Core, Gui, Viewers
 // A producer notebook previews its first source cell instead of JSON metadata or a later cell.
 #test
 {
-    let path = scopeTestDataPath("viewer.field-notes.ipynb")
+    let path = scopeTestFixturePath("ipynb/field-notes.ipynb")
     let text = expect Notebook.loadPreviewText(path)
     Swag.require(Utf8.contains(text, "Wetland survey") and Utf8.contains(text, "The north marsh was sampled after rain."))
     Swag.require(not Utf8.contains(text, "Python 3") and not Utf8.contains(text, "measurements ="))

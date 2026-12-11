@@ -1,0 +1,34 @@
+From: Field Desk <field-desk@example.invalid>
+To: Lab Coordinator <lab@example.invalid>
+Date: Tue, 2 Jan 2024 09:30:00 +0000
+Message-ID: <north-basin-20240102@example.invalid>
+Subject: North Basin
+ =?UTF-8?Q?R=C3=A9ception?=
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="scope-mixed"
+
+--scope-mixed
+Content-Type: multipart/alternative; boundary="scope-alternative"
+
+--scope-alternative
+Content-Type: text/plain; charset=ISO-8859-1
+Content-Transfer-Encoding: quoted-printable
+
+Relev=E9 du matin au bassin nord.
+--scope-alternative
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: 7bit
+
+<!doctype html>
+<html lang="fr"><body>
+<p><a href="https://example.invalid/field-notes">Field notes</a></p>
+<img src="https://example.invalid/north-basin.png" alt="North Basin">
+</body></html>
+--scope-alternative--
+--scope-mixed
+Content-Type: text/csv; charset=UTF-8
+Content-Disposition: attachment; filename*=UTF-8''relev%C3%A9.csv
+Content-Transfer-Encoding: base64
+
+c2l0ZSxyZWFkaW5nDQpOb3J0aCBCYXNpbiwxMi41DQo=
+--scope-mixed--

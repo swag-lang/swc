@@ -473,8 +473,18 @@ modern engine that the first slice must not prevent; they are not part of that s
   (a CPU-side `CompressedTextureSource`), about 7.5 ms for 2048x2048 with per-selector cached
   fits and SIMD endpoints, decoding to 43 to 53 dB PSNR of the RGBA8 path. The reader layers
   around both add 1 to 3 ms per image. The ETC1S global codebooks are decoded again for each
-  image read; cache them per file when mip streaming needs it. Missing: UASTC to GPU block
-  formats, BC7 upload through the device contract, and Draco.
+  image read; cache them per file when mip streaming needs it. `Prism.Draco` (`src/codec/draco/`)
+  is a native port of Draco 2.2 mesh decoding: sequential and Edgebreaker connectivity
+  (standard and valence traversals, attribute seams), rANS and tagged/raw symbol coding, and
+  every attribute prediction of 2.2 (difference, parallelogram, multi- and constrained
+  multi-parallelogram, portable texture coordinates, geometric normals, wrap and octahedron
+  transforms). It decodes all 253 Draco primitives of the 16 glTF-Draco sample models with the
+  same triangles as their plain glTF variant within quantization, at about 2.8 Mtri/s or 29 MB/s
+  of compressed input (134,483 faces in 47.6 ms, one thread, Linux release). `decode` takes
+  `Limits` on faces, points and bytes, and `Draco.GltfDecoder` implements
+  `Gltf.IPrimitiveDecoder` for `KHR_draco_mesh_compression`; the importer has yet to register
+  it. Missing: UASTC to GPU block formats, BC7 upload through the device contract, and the
+  Draco importer registration.
 - Next: transcode UASTC directly to BC7 (mode-by-mode, as the reference transcoder does, with
   RGBA8 kept as the fallback) and to ASTC 4x4 and ETC2 for other devices, behind one
   `transcode(target block format)` entry next to `Uastc.decodeBlock`, which the ETC1S to BC7
@@ -484,16 +494,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   stream texture mips from the smallest up and mesh levels of detail from the coarsest up,
   within a GPU memory budget that evicts what is least visible, and show the scene as soon as
   its coarsest data is resident.
-- Draco (`KHR_draco_mesh_compression`, Sponza and others of the streaming tier): port the
-  decoder of the Draco bitstream specification as its own `src/codec/draco/` family, not a
-  binding to the C++ library, so it runs in the task graph and stays bounds-checked. Order:
-  the decoder buffer and varint/rANS entropy decoders; sequential connectivity (used by small
-  meshes) then Edgebreaker with the valence and standard traversals; the attribute decoders
-  (sequential integer and quantized, normal octahedron prediction, parallelogram and
-  multi-parallelogram prediction, texture-coordinate portable prediction); dequantization into
-  the importer's vertex layout. Validate per mesh against the uncompressed glTF variant of each
-  sample model (positions within the quantization step, identical triangle sets up to vertex
-  order) and fuzz truncated streams like the meshopt tests.
+- Draco: register `Draco.GltfDecoder` in the glTF importer, then decode primitives on task-graph
+  jobs. In release-safe, a fixed local `[4] u64` indexed at run time in
+  `Prediction.constrainedMultiParallelogram` read stale values, so it is an `Array` there until
+  the compiler defect is fixed.
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
   within a fixed time from its coarsest data whatever the scene size, and GPU memory stays within
   the configured budget while the camera moves through Sponza.

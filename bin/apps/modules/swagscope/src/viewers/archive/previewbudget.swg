@@ -37,7 +37,8 @@ impl PreviewBudget
     // file alone, and is published only after the archive validates and writes the entry.
     mtd const extractEntry(archiveFileName: string,
                            entry: *const ZipEntry,
-                           destination: string)->PreviewBudget fail
+                           destination: string,
+                           sourceRange: maybe *MemberRange = null)->PreviewBudget fail
     {
         if .members >= MemberLimit
         {
@@ -49,7 +50,7 @@ impl PreviewBudget
             fail PreviewLimit.Bytes
         }
 
-        try Zip.extractEntry(archiveFileName, entry, destination)
+        try Zip.extractEntry(archiveFileName, entry, destination, sourceRange)
         return {members: .members + 1, unpackedBytes: .unpackedBytes + entry.uncompressedSize}
     }
 }

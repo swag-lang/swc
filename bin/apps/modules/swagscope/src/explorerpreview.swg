@@ -69,6 +69,7 @@ struct ExplorerPreview
     mediaFile:       String     // First track for a folder that represents an album.
     archivePath:     String
     archiveBudget:   Viewers.Archive.PreviewBudget
+    archiveRange:    Viewers.Archive.MemberRange
     entry:           Viewers.Archive.ZipEntry
     service:         ThumbnailService
     image:           Image
@@ -91,6 +92,7 @@ impl ExplorerPreview
         .durationHint = durationHint
         .image        = {}
         .needsOnline  = false
+        .archiveRange = {}
         .error.clear()
         .temporary.clear()
         let operation = me
@@ -182,7 +184,7 @@ impl ExplorerPreview
             }
 
             let temporary = Path.combine(Env.getSpecialDirectory(.Temp), name)
-            .archiveBudget = try .archiveBudget.extractEntry(.archivePath, ref .entry, temporary)
+            .archiveBudget = try .archiveBudget.extractEntry(.archivePath, ref .entry, temporary, ref .archiveRange)
             .temporary     = temporary
             file           = .temporary
         }

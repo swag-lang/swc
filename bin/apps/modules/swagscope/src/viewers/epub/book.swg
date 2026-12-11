@@ -288,17 +288,7 @@ impl Book
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}
         }
 
-        let mimetype = try requiredEntry(ref archive, "mimetype")
-        let kind     = try Archive.Zip.loadEntry(fileName, mimetype)
-        if cast(string, kind.toSlice()) != "application/epub+zip"
-        {
-            fail Errors.InvalidFormatError{texts().err_Invalid}
-        }
-
-        let container    = try requiredEntry(ref archive, "META-INF/container.xml")
-        let packagePath  = try rootFile(fileName, container)
-        let packageEntry = try requiredEntry(ref archive, packagePath)
-        var index        = try readPackage(fileName, packageEntry, ref archive)
+        var index = try readBookPackage(fileName, ref archive)
         result.chapters                 = #move index.chapters
         result.metadata                 = #move index.metadata
         result.renditionLayout          = index.renditionLayout
@@ -383,31 +373,57 @@ impl Book
     }
 }
 
-// Returns the encoded bytes and the package path of the picture an EPUB names as its cover, read
-// from the archive without extracting the rest of the book; both are empty when the package names
-// none.
-func loadCover(fileName: string)->{ bytes: Array!{u8}, path: String } fail
+// Reads the declared cover or the first spine document directly from the archive. A nonempty
+// cover path identifies picture bytes. Allow a larger entry for existing cover image formats.
+func loadThumbnailSource(fileName: string)->{ bytes: Array!{u8}, coverPath: String } fail
 {
-    let archive      = try Archive.Zip.load(fileName)
-    let container    = try requiredEntry(ref archive, "META-INF/container.xml")
-    let packagePath  = try rootFile(fileName, container)
-    let packageEntry = try requiredEntry(ref archive, packagePath)
-    let index        = try readPackage(fileName, packageEntry, ref archive)
     var result: #returntype
-    if index.coverPath.isEmpty()
+    let archive = try Archive.Zip.load(fileName)
+    if Swag.isCancelled()
     {
         return result
     }
 
-    let entry = try requiredEntry(ref archive, index.coverPath)
-    if entry.uncompressedSize > 32 * 1024 * 1024_u64
+    let index = try readBookPackage(fileName, ref archive)
+    if Swag.isCancelled()
     {
-        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+        return result
     }
 
-    result.bytes = try Archive.Zip.loadEntry(fileName, entry)
-    result.path  = index.coverPath
+    let cover = not index.coverPath.isEmpty()
+    let path  = cover ? index.coverPath.toString() : index.chapters[0].path.toString()
+    let limit = cover ? 32 * 1024 * 1024_u64 : 256 * 1024_u64
+    let entry = try requiredEntry(ref archive, path)
+    if entry.compressedSize > limit or entry.uncompressedSize > limit
+    {
+        return result
+    }
+
+    result.bytes     = try Archive.Zip.loadEntry(fileName, entry)
+    result.coverPath = #move index.coverPath
     return result
+}
+
+private func readBookPackage(fileName: string, archive: *const Archive.Zip)->PackageIndex fail
+{
+    const EpubMimeType = "application/epub+zip"
+    let mimetype = try requiredEntry(archive, "mimetype")
+    if mimetype.isTar or mimetype.isGzip or
+       mimetype.uncompressedSize != EpubMimeType.count or mimetype.compressedSize > 256
+    {
+        fail Errors.InvalidFormatError{texts().err_Invalid}
+    }
+
+    let kind = try Archive.Zip.loadEntry(fileName, mimetype)
+    if cast(string, kind.toSlice()) != EpubMimeType
+    {
+        fail Errors.InvalidFormatError{texts().err_Invalid}
+    }
+
+    let container    = try requiredEntry(archive, "META-INF/container.xml")
+    let packagePath  = try rootFile(fileName, container)
+    let packageEntry = try requiredEntry(archive, packagePath)
+    return try readPackage(fileName, packageEntry, archive)
 }
 
 // Reads the unique root package path from the EPUB container.

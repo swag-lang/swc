@@ -145,18 +145,90 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(loadError.value() is Errors.InvalidFormatError)
 }
 
-// The Explorer preview of a book is the cover its package names, decoded from the archive and
-// fitted; a book that names no cover has none to give.
+// The cover takes precedence over the first spine page and fits the requested side.
 #test
 {
-    let cover = expect Epub.loadCover(scopeTestDataPath("viewer.christmas-carol.epub"))
-    Swag.require(Utf8.endsWith(cover.path.toString(), "_cover.jpg") and cover.bytes.count > 0)
+    let path  = scopeTestDataPath("viewer.christmas-carol.epub")
+    let cover = expect Epub.loadThumbnailSource(path)
+    Swag.require(Utf8.endsWith(cover.coverPath.toString(), "_cover.jpg") and cover.bytes.count > 0)
 
     let plugin = Epub.viewerPlugin()
-    let image  = expect plugin.thumbnail!(scopeTestDataPath("viewer.christmas-carol.epub"), 128)
-    Swag.require(image.isValid() and Math.max(image.width, image.height) == 128 and image.height > image.width)
+    let image  = expect plugin.thumbnail!(path, 128)
+    Swag.require(image.isValid() and image.height == 128 and image.width < image.height)
+}
 
-    let none = expect Epub.loadCover(scopeTestDataPath("viewer.epub"))
-    Swag.require(none.bytes.isEmpty() and none.path.isEmpty())
-    Swag.require(not (expect plugin.thumbnail(scopeTestDataPath("viewer.epub"), 128)).isValid())
+// Without a cover, the Explorer shows parsed text from the first spine page, independent of
+// manifest order. The plugin also honors smaller thumbnail sizes on this path.
+#test
+{
+    let path = scopeTestDataPath("viewer.epub")
+    var service: ThumbnailService
+    let image = expect service.render(path)
+    Swag.require(image.width == 256 and image.height == 320 and service.renderer.bodyFont == null)
+
+    const Chapter = "<html><body><h1>First chapter</h1><p>A readable EPUB page.</p></body></html>"
+    var content = HtmlView.extractText(Chapter)
+    content.trim()
+    var renderer = expect ThumbnailRenderer.create()
+    let expected = expect renderer.renderContent("EPUB", content)
+    Swag.require(Slice.equals(image.pixels.toSlice(), expected.pixels.toSlice()))
+
+    let plugin = Epub.viewerPlugin()
+    let small  = expect plugin.thumbnail!(path, 128)
+    Swag.require(small.isValid() and small.height == 128 and small.width < small.height)
+}
+
+// A damaged EPUB declines the plugin image and keeps the shared neutral card.
+#test
+{
+    let path   = scopeTestDataPath("viewer.damaged.epub")
+    let plugin = Epub.viewerPlugin()
+    Swag.require(not (expect plugin.thumbnail!(path, 320)).isValid())
+
+    var service: ThumbnailService
+    let image = expect service.render(path)
+    Swag.require(image.isValid() and service.renderer.bodyFont != null)
+}
+
+// A retired preview does not decode a valid book after cancellation.
+#test
+{
+    let fixture = scopeTestDataPath("viewer.epub")
+    let path: string = fixture
+    var task: Swag.Task!{bool}
+    let self = ref task
+    task.submit(func|self, path|()->bool
+    {
+        self.cancel()
+        let plugin = Epub.viewerPlugin()
+        let image  = catch plugin.thumbnail!(path, 320) { return false }
+        return not image.isValid()
+    })
+
+    Swag.require(expect task.take())
+}
+
+// A chapter beyond the preview budget declines the plugin image before loading the entry.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Container = """<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"""
+    const Package = """<package><manifest><item id="first" href="first.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="first"/></spine></package>"""
+    var source = String.from("<html><body><p>First chapter.</p><!--")
+    for 4_096
+    {
+        source += "Filler keeps the encoded chapter larger than the preview budget and remains invisible."
+    }
+
+    source += "--></body></html>"
+    let bytes = storedZipBytes([{name: "mimetype", bytes: cast([..] const u8, "application/epub+zip")},
+                                {name: "META-INF/container.xml", bytes: cast([..] const u8, Container)},
+                                {name: "book.opf", bytes: cast([..] const u8, Package)},
+                                {name: "first.xhtml", bytes: source.toSlice()}])
+    let path = tempFilePath("scope-epub-thumbnail-", ".epub")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, bytes.toSlice())
+
+    let plugin = Epub.viewerPlugin()
+    Swag.require(not (expect plugin.thumbnail!(path, 320)).isValid())
 }

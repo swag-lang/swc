@@ -275,14 +275,16 @@ ships; history lives in Git, not here.
   payloads, and an ordinary JXL image reports that no original JPEG is present.
 - Related: std.pixel.image.027
 
-### std.pixel.image.065 — Decode BigTIFF and tiled or planar TIFF pages
+### std.pixel.image.065 — Read BigTIFF, separate planes and tiled regions
 
-- Evidence: `Tiff.Decoder.decodePage` reads classic TIFF directories and chunky strips; its
-  addressable region path currently requires uncompressed upright strips. Libtiff handles
-  64-bit directories, separate planes and tile offsets.
+- Evidence: `Tiff.Decoder.decodePage` reads 8-bit chunky strips and tiles in classic TIFF,
+  including the older strip-offset aliases in the published `cramps-tile.tif`. Its pixels
+  match libtiff. Regional reads still require uncompressed upright strips. Libtiff also
+  handles 64-bit directories and separate planes.
+  [Published tiled artwork](https://raw.githubusercontent.com/OpenImageIO/oiio-images/d13e98f92b4e75ae7cd949cc5aa1df219560fb93/libtiffpic/cramps-tile.tif)
   [Libtiff directory reader](https://github.com/vadz/libtiff/blob/master/libtiff/tif_dirread.c)
-- Next: add 64-bit offset and count parsing without widening legacy file data incorrectly.
-  Read tiled and separate-plane samples one bounded tile at a time and expose region access.
+- Next: add 64-bit offset and count parsing, decode separate planes, and extend the
+  region reader to request only the intersecting tiles.
 - Done when: independently generated classic and BigTIFF tiled fixtures expose the correct
   dimensions and tile/plane pixels, including 64-bit offsets, short edge tiles and a cropped read.
 - Related: std.pixel.image.038, std.pixel.image.039

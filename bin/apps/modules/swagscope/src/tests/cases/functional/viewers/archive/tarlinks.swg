@@ -23,14 +23,18 @@ func writeTarText(header: [..] u8, offset: u64, text: string)
     }
 }
 
-func appendTarMember(bytes: *Array!{u8}, name: string, kind: u8, body: string = "", target: string = "")
+func appendTarMember(bytes: *Array!{u8}, name: string, kind: u8, body: string = "", target: string = "", ustar = true)
 {
     Swag.require(name.count <= 100 and target.count <= 100)
     var header: [512] u8
     writeTarText(header[0 until header.count], 0, name)
     writeTarText(header[0 until header.count], 157, target)
-    writeTarText(header[0 until header.count], 257, "ustar")
-    writeTarText(header[0 until header.count], 263, "00")
+    if ustar
+    {
+        writeTarText(header[0 until header.count], 257, "ustar")
+        writeTarText(header[0 until header.count], 263, "00")
+    }
+
     writeOctal(header[100 until 107], kind == '2' ? 0x1FF_u64 : 0x1A4_u64)
     writeOctal(header[124 until 135], body.count)
     header[156] = kind
@@ -268,4 +272,49 @@ func buildTarLinks(longTarget: string)->Array!{u8}
     expect Archive.Zip.extractEntry(source, member, output, ref range, ref pool)
     let materialized = expect File.readAllBytes(output)
     Swag.require(materialized.isEmpty() and not range.known)
+}
+
+// Old TAR headers have no signature. Their checksum and archive structure still matter.
+#test
+{
+    var tar: Array!{u8}
+    appendTarMember(ref tar, "release/", 0, ustar: false)
+    appendTarMember(ref tar, "release/readme.txt", 0, Content, ustar: false)
+    tar.resize(tar.count + 1024)
+    for extension, index in [".tar", ".tar.gz", ".tar.zst"]
+    {
+        let fileName = Testing.tempFilePath("scope-tar-v7-", extension)
+        defer discard catch File.delete(fileName)
+        var data: Array!{u8}
+        switch index
+        {
+        case 1: data = gzipTar(tar.toSlice())
+        case 2: data = Compress.Zstd.compress(tar.toSlice())
+        default: data = tar
+        }
+
+        discard expect File.writeAllBytes(fileName, data.toSlice())
+        let listing = expect ExplorerListing.load(fileName, null)
+        Swag.require(listing.isArchive and listing.archive.entries.count == 2)
+        let folder = unwrap listing.archive.tryFindEntry("release")
+        let member = unwrap listing.archive.tryFindEntry("release/readme.txt")
+        Swag.require(folder.isDirectory and folder.isTar and member.isTar)
+        Swag.require(Archive.memberPermissions(member) == "-rw-r--r--")
+        let decoded = expect Archive.Zip.loadEntry(fileName, member)
+        Swag.require(cast(string, decoded.toSlice()) == Content)
+    }
+
+    let fileName = Testing.tempFilePath("scope-tar-v7-invalid-", ".tar.gz")
+    defer discard catch File.delete(fileName)
+    let truncated = gzipTar(tar[until tar.count - 512])
+    discard expect File.writeAllBytes(fileName, truncated.toSlice())
+    var missingEnd: Swag.Error
+    discard catch Archive.Zip.load(fileName) into missingEnd
+    Swag.require(Utf8.contains(Viewer.failureText(missingEnd.value()), Archive.texts().err_TarEnd))
+
+    tar[0] = 'R'
+    let badChecksum = gzipTar(tar.toSlice())
+    discard expect File.writeAllBytes(fileName, badChecksum.toSlice())
+    let ordinaryGzip = expect Archive.Zip.load(fileName)
+    Swag.require(ordinaryGzip.entries.count == 1 and ordinaryGzip.entries[0].isGzip and not ordinaryGzip.entries[0].isTar)
 }

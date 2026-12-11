@@ -308,12 +308,12 @@ impl Zip
             }
         }
 
-        // TAR has no end directory. Its ustar header begins at byte zero; it shares the same
+        // TAR has no end directory. Its first header begins at byte zero; it shares the same
         // entry model so Explorer, previews, and nested browsing use the regular archive path.
         if fileSize >= TarBlockSize
         {
             let first = try file.map(0, TarBlockSize)
-            if isTarHeader(first.bytes())
+            if isTarHeader(first.bytes(), fileSize)
             {
                 var tar = try loadTar(ref file, fileSize)
                 try checkArchiveVersion(version, catch file.version() orelse {})
@@ -816,19 +816,41 @@ private impl Zip
     const FlagEncrypted = 1_u16
     const FlagUtf8      = 1_u16 << 11
 
-    // Confirms the ustar marker before treating a file as TAR.
-    func isTarHeader(bytes: [..] const u8)->bool
+    // Recognizes ustar or the first header of a Version 7 TAR, which has no magic field.
+    func isTarHeader(bytes: [..] const u8, fileSize: u64)->bool
     {
         if bytes.count < TarBlockSize
         {
             return false
         }
 
-        return bytes[257] == 'u' and
-               bytes[258] == 's' and
-               bytes[259] == 't' and
-               bytes[260] == 'a' and
-               bytes[261] == 'r'
+        let header = bytes[until TarBlockSize]
+        if tarField(header[257 until 262]) == "ustar"
+        {
+            return true
+        }
+
+        const EndBytes = 2 * TarBlockSize
+        let kind = header[156]
+        if fileSize < TarBlockSize + EndBytes or not header[0] or
+           (kind != 0 and kind != '0' and kind != '1' and kind != '2' and kind != '5')
+        {
+            return false
+        }
+
+        for value in header[257 to] where value
+        {
+            return false
+        }
+
+        let size = catch tarOctal(header[124 until 136]) { return false; }
+        let available = (fileSize - TarBlockSize - EndBytes) & ~(TarBlockSize - 1)
+        if size > available or ((kind == '1' or kind == '2' or kind == '5') and size)
+        {
+            return false
+        }
+
+        return catch validTarChecksum(header) orelse false
     }
 
     // Reads an octal TAR number, rejecting base-256 encodings and invalid digits.
@@ -1230,7 +1252,7 @@ private impl Zip
         defer pool?.releaseListingWork(ZstdTarWorkLimit)
         let size = try file.size()
         var decoded = try decodeZstdTarFile(ref file, version)
-        if decoded.count < TarBlockSize or not isTarHeader(decoded.toSlice())
+        if not isTarHeader(decoded.toSlice(), decoded.count)
         {
             fail Errors.UnsupportedFormatError{texts().err_ZstdTarExpected}
         }
@@ -1257,7 +1279,7 @@ private impl Zip
         let generation = pool ? try pool.reserveListingWork(GzipWorkLimit) : 0_u64
         defer pool?.releaseListingWork(GzipWorkLimit)
         var decoded = try decodeGzipFile(ref file, version)
-        if decoded.bytes.count >= TarBlockSize and isTarHeader(decoded.bytes.toSlice())
+        if isTarHeader(decoded.bytes.toSlice(), decoded.bytes.count)
         {
             return try indexCompressedTar(ref decoded.bytes, decoded.fileSize, version, false, pool, generation)
         }
@@ -1320,14 +1342,14 @@ private impl Zip
         return expected == actual
     }
 
-    // Parses a bounded ustar archive, keeping file payloads as source offsets until preview.
+    // Parses a bounded TAR archive, keeping file payloads as source offsets until preview.
     func loadTar(file: *File.MappedFile, fileSize: u64)->Zip fail
     {
         let mapped = try file.map(0, fileSize)
         return try loadTarBytes(mapped.bytes())
     }
 
-    // Parses a bounded ustar archive from either a mapped file or a validated GZIP payload.
+    // Parses a bounded TAR archive from either a mapped file or a decoded stream.
     func loadTarBytes(bytes: [..] const u8)->Zip fail
     {
         let fileSize    = bytes.count
@@ -1500,6 +1522,7 @@ private impl Zip
                 fail Errors.InvalidFormatError{texts().err_TarPayloadOutside}
             }
 
+            let directory = kind == '5' or Utf8.endsWith(path, "/")
             path = cleanPath(path)
             if not path.isEmpty()
             {
@@ -1516,7 +1539,7 @@ private impl Zip
                 entry.dataOffset       = dataAt
                 entry.compressedSize   = kind == '5' ? 0 : size
                 entry.uncompressedSize = kind == '5' ? 0 : size
-                entry.isDirectory      = kind == '5' or Utf8.endsWith(path, "/")
+                entry.isDirectory      = directory
                 entry.isTar            = true
                 entry.linkKind         = linkKind
                 entry.tarLinkTarget    = #move target

@@ -6,13 +6,17 @@ Shared provenance and resource budgets for nested previews live in
 
 ### app.scope.archive.001 — Extend archive browsing to xz, 7z, RAR and large compressed TAR
 
-- Evidence: Archive and Explorer share ZIP/ZIP64, ustar/PAX, GZIP, and bounded Zstandard TAR
-  readers. `.tar.zst` and `.tzst` support a 64 MiB input and 128 MiB expanded TAR. On the RustDesk
-  1.4.0 Arch package, Scope and GNU tar agree on 124 records and the 449-byte `.PKGINFO` payload.
+- Evidence: Archive and Explorer share ZIP/ZIP64, Version 7 TAR, ustar/PAX, GZIP, and bounded
+  Zstandard TAR readers. For the Libarchive 3.8.1 release TAR.GZ, Scope and GNU tar agree on
+  1,510 Version 7 member paths, modes and decoded sizes, and the 11,023-byte README payload.
+  `.tar.zst` and `.tzst` support a 64 MiB input and 128 MiB expanded TAR.
+  On the RustDesk 1.4.0 Arch package, Scope and GNU tar agree on 124 records and the 449-byte
+  `.PKGINFO` payload.
   TAR+Zstandard members carry their own decoded size and the enclosing compression method. Standalone `.zst`,
   xz, 7z and RAR still use Binary identification. Libarchive handles compressed TAR through
   separate stream filters and supports 7z and RAR/RAR5.
   [RustDesk 1.4.0 release](https://github.com/rustdesk/rustdesk/releases/tag/1.4.0) ·
+  [Libarchive 3.8.1 release TAR.GZ](https://github.com/libarchive/libarchive/releases/download/v3.8.1/libarchive-3.8.1.tar.gz) ·
   [Libarchive formats](https://github.com/libarchive/libarchive#supported-formats)
 - Next: add a bounded xz decoder and standalone Zstandard inspection, then reuse the entry
   model for 7z and RAR. Use streaming filters for larger compressed TAR files. Track

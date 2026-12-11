@@ -736,6 +736,7 @@ void MicroPassManager::configureDefaultPipeline(const Runtime::BuildCfgBackend& 
 Result MicroPassManager::run(MicroPassContext& context) const
 {
     SWC_ASSERT(context.instructions != nullptr);
+    context.vectorizedLoopHeaders.clear();
     VerifyStateCache verifyCache;
 
     SWC_RESULT(runLinearPasses(context, startPasses_, verifyCache));

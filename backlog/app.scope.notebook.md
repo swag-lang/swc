@@ -53,7 +53,11 @@ The read-only reader for Jupyter notebooks and their stored outputs.
   static nbconvert export also handles other inline emphasis and controls. Scope substitutes
   labels for the known toolbar pairs and escapes other HTML-like source as text. The same
   escapes place entity spellings inside literal Markdown code.
-  [Running Code notebook](https://github.com/jupyter/notebook/blob/1992b5c1f41f00c188bd306ad97a88ad87ee605d/docs/source/examples/Notebook/Running%20Code.ipynb).
+  In chapter 14 of *Physical Modeling in MATLAB*, Scope's visible automatic link includes an
+  escaped closing angle bracket after the URL. nbconvert preserves the URL independently of
+  its delimiters.
+  [Running Code notebook](https://github.com/jupyter/notebook/blob/1992b5c1f41f00c188bd306ad97a88ad87ee605d/docs/source/examples/Notebook/Running%20Code.ipynb) ·
+  [MATLAB chapter](https://github.com/AllenDowney/PhysicalModelingInMatlab/blob/430e45b7d379a46bbb07b9e1185ff4d8ef0f3603/site/jb/chap14.ipynb).
 - Next: preserve a small set of additional prose marks and authored control labels, and keep
   exact literal Markdown code through a rendering path that disables HTML and resource actions.
 - Done when: supported inline markup has a readable inert equivalent, unknown markup remains

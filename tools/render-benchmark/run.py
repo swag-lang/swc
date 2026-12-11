@@ -1,4 +1,4 @@
-"""Fetch the pinned 3D scene corpus, render it with Prism and with a reference renderer, and score the difference."""
+"""Fetch the pinned 3D scene corpus, render it with Prism and with a reference renderer, and compare them."""
 
 import argparse
 import base64
@@ -9,6 +9,7 @@ import math
 from pathlib import Path
 import platform
 import shutil
+import statistics
 import struct
 import subprocess
 import sys
@@ -26,6 +27,8 @@ import benchimage
 HERE = Path(__file__).parent
 MANIFEST = HERE / "scenes.json"
 REFERENCE_HARNESS = [HERE / "reference" / "render.cjs", HERE / "reference" / "page.html"]
+METRICS = ("flip", "ssim", "psnr", "iou")
+TIMES = ("import_us", "first_frame_us", "frame_median_us")
 
 
 def load_manifest():
@@ -281,7 +284,8 @@ def prepare_reference(manifest, cache):
 
 
 def reference_key(manifest, scene, camera, width, height):
-    harness = [file_sha256(path) for path in REFERENCE_HARNESS]
+    # Line ends normalized, so that a checkout with CRLF ends finds the same images.
+    harness = [hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest() for path in REFERENCE_HARNESS]
     return text_sha256({"scene": {key: scene[key] for key in ("name", "variant", "entry", "files")},
                         "camera": camera, "width": width, "height": height,
                         "reference": manifest["reference"], "harness": harness})
@@ -320,35 +324,37 @@ def render_references(manifest, scenes, cameras, args):
         print(f"reference: rendering {len(jobs)} scenes", flush=True)
         process = subprocess.Popen(["node", str(REFERENCE_HARNESS[0]), str(scratch / "jobs.json")],
                                    stdout=subprocess.PIPE, text=True)
-        environment = {"browser": "", "gpu": ""}
+        browser = ""
         for line in process.stdout:
-            words = line.rstrip("\n").split(" ", 2)
+            words = line.rstrip("\n").split(" ", 3)
             if words[0] == "browser":
-                browser, _, gpu = line.rstrip("\n")[len("browser "):].partition(" gpu ")
-                environment = {"browser": browser, "gpu": gpu}
+                browser = " ".join(words[1:])
                 continue
-            if words[0] not in ("ok", "error") or len(words) < 2:
+            if words[0] not in ("ok", "error") or len(words) < 3:
                 continue
             job = jobs[int(words[1])]
             if words[0] == "error":
-                outcome[job["key"]] = words[2] if len(words) > 2 else "failed"
-            else:
-                black = benchimage.read_netpbm(Path(plan["jobs"][job["id"]]["black"]))
-                white = benchimage.read_netpbm(Path(plan["jobs"][job["id"]]["white"]))
-                color, coverage = benchimage.coverage_from_mattes(black, white)
-                job["folder"].mkdir(parents=True, exist_ok=True)
-                benchimage.write_png(job["folder"] / "color.png", color)
-                benchimage.write_png(job["folder"] / "coverage.png", coverage)
-                job["done"] = True
-            print(f"reference: {job['key']} {words[0]}{' ' + words[2] if len(words) > 2 else ''}", flush=True)
+                outcome[job["key"]] = " ".join(words[2:])
+                print(f"reference: {job['key']} failed: {outcome[job['key']]}", flush=True)
+                continue
+            # Stored at once, so that an interrupted run keeps every scene it finished.
+            black = benchimage.read_netpbm(Path(plan["jobs"][job["id"]]["black"]))
+            white = benchimage.read_netpbm(Path(plan["jobs"][job["id"]]["white"]))
+            color, coverage = benchimage.coverage_from_mattes(black, white)
+            job["folder"].mkdir(parents=True, exist_ok=True)
+            benchimage.write_png(job["folder"] / "color.png", color)
+            benchimage.write_png(job["folder"] / "coverage.png", coverage)
+            meta = {"scene": job["key"], "camera": job["camera"], "browser": browser,
+                    "gpu": words[3] if len(words) > 3 else "", "seconds": float(words[2]),
+                    "engine": manifest["reference"]["engine"],
+                    "packages": [f"{p['name']}@{p['version']}" for p in manifest["reference"]["packages"]]}
+            (job["folder"] / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+            print(f"reference: {job['key']} ok in {words[2]} s", flush=True)
         if process.wait() != 0:
             raise RuntimeError(f"the reference renderer exited with code {process.returncode}")
-        for job in jobs:
-            if job.get("done"):
-                meta = {"scene": job["key"], "camera": job["camera"], **environment,
-                        "engine": manifest["reference"]["engine"],
-                        "packages": [f"{p['name']}@{p['version']}" for p in manifest["reference"]["packages"]]}
-                (job["folder"] / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    for job in jobs:
+        if isinstance(outcome[job["key"]], Path) and not (job["folder"] / "meta.json").exists():
+            outcome[job["key"]] = "not rendered"
     return outcome
 
 
@@ -419,9 +425,8 @@ def score(manifest, result, frame, reference_folder, output):
     images = {}
     if frame is not None:
         rgba = benchimage.read_netpbm(frame)
-        prism = benchimage.composite(rgba[:, :, :3], rgba[:, :, 3], background)
         prism_alpha = rgba[:, :, 3]
-        images["prism"] = prism
+        images["prism"] = benchimage.composite(rgba[:, :, :3], prism_alpha, background)
     if reference_folder is not None:
         color = benchimage.read_png(reference_folder / "color.png")
         reference_alpha = benchimage.read_png(reference_folder / "coverage.png")[:, :, 0]
@@ -433,10 +438,16 @@ def score(manifest, result, frame, reference_folder, output):
                              "ssim": round(benchimage.ssim(images["reference"], images["prism"]), 5),
                              "psnr": round(benchimage.psnr(images["reference"], images["prism"]), 3),
                              "iou": round(benchimage.iou(reference_alpha, prism_alpha), 5)}
+    (output / "thumbs").mkdir(exist_ok=True)
     for role, image in images.items():
         name = f"{stem}.png" if role == "prism" else f"{stem}.{role}.png"
         benchimage.write_png(output / name, image)
+        benchimage.write_png(output / "thumbs" / name, benchimage.downscale(image, thumbnail_factor(image)))
         result.setdefault("files", {})[role] = name
+
+
+def thumbnail_factor(image):
+    return max(1, image.shape[1] // 320)
 
 
 def run(args, manifest):
@@ -513,33 +524,163 @@ def check_parity(manifest, results):
 # --- Report -------------------------------------------------------------------------------------------------------
 
 
+def tier_summary(results):
+    ok = [r for r in results if r["status"] == "ok"]
+    scored = [r["metrics"] for r in results if r.get("metrics")]
+    summary = {"scenes": len(results), "ok": len(ok), "failed": len(results) - len(ok), "scored": len(scored)}
+    for metric in METRICS:
+        summary[metric] = statistics.mean(m[metric] for m in scored) if scored else None
+    for name in TIMES:
+        values = [r[name] for r in ok if name in r]
+        summary[name] = statistics.median(values) if values else None
+    return summary
+
+
+def format_value(value, digits):
+    return "" if value is None else f"{value:.{digits}f}"
+
+
 def write_html(manifest, report, output):
-    rows = []
+    scenes = {scene_key(scene): scene for scene in manifest["scenes"]}
+    sections = []
+    summary_rows = []
     for tier in manifest["tiers"]:
         tier_results = [r for r in report["results"] if r["tier"] == tier["name"]]
         if not tier_results:
             continue
-        rows.append(f"<h2>{html.escape(tier['name'])}</h2><p>{html.escape(tier['description'])}</p>")
+        summary = tier_summary(tier_results)
+        summary_rows.append(
+            f"<tr><td><a href='#{tier['name']}'>{html.escape(tier['name'])}</a></td><td>{summary['scenes']}</td>"
+            f"<td>{summary['ok']}</td><td>{summary['failed']}</td><td>{summary['scored']}</td>"
+            + "".join(f"<td>{format_value(summary[m], 4 if m != 'psnr' else 2)}</td>" for m in METRICS)
+            + "".join(f"<td>{format_value(summary[t] / 1000 if summary[t] is not None else None, 2)}</td>" for t in TIMES)
+            + "</tr>")
+        rows = []
         for result in tier_results:
-            images = "".join(f"<img src='{html.escape(name)}'>" for name in result.get("files", {}).values())
+            scene = scenes[f"{result['scene']}/{result['variant']}"]
+            metrics = result.get("metrics") or {}
+            images = result.get("files", {})
+            cells = []
+            for role in ("prism", "reference", "flip"):
+                name = images.get(role)
+                cells.append(f"<td><a href='{html.escape(name)}'><img src='thumbs/{html.escape(name)}'></a></td>" if name
+                             else "<td><div class='none'>none</div></td>")
             if result["status"] == "ok":
-                facts = (f"import {result['import_us'] / 1000:.1f} ms, first frame {result['first_frame_us'] / 1000:.1f} ms, "
-                         f"frame {result['frame_median_us'] / 1000:.2f} ms median, {result['triangles']} triangles")
+                failure = ""
             else:
-                facts = f"{html.escape(result['stage'])}: {html.escape(str(result['message']))}"
-            metrics = result.get("metrics")
-            scores = (f", FLIP {metrics['flip']:.4f}, SSIM {metrics['ssim']:.4f}, PSNR {metrics['psnr']:.2f} dB, "
-                      f"silhouette IoU {metrics['iou']:.4f}" if metrics else "")
-            rows.append(f"<div class='scene'><h3>{html.escape(result['scene'])} <small>{html.escape(result['variant'])}"
-                        f"</small></h3><p>{facts}{scores}</p>"
-                        f"<div class='pair'>{images}</div></div>")
+                failure = f"{html.escape(result['stage'])}: {html.escape(str(result['message']))}"
+            if result.get("reference") not in (None, "ok"):
+                failure += f"{'<br>' if failure else ''}reference: {html.escape(str(result['reference']))}"
+            extensions = ", ".join(scene["extensionsRequired"]) or ""
+            used = ", ".join(e for e in scene["extensionsUsed"] if e not in scene["extensionsRequired"])
+            rows.append(
+                f"<tr><td><b>{html.escape(result['scene'])}</b><br><small>{html.escape(result['variant'])}</small></td>"
+                + "".join(cells)
+                + "".join(f"<td data-v='{metrics[m] if m in metrics else ''}'>"
+                          f"{format_value(metrics.get(m), 4 if m != 'psnr' else 2)}</td>" for m in METRICS)
+                + "".join(f"<td data-v='{result.get(t, '')}'>"
+                          f"{format_value(result[t] / 1000 if t in result else None, 2)}</td>" for t in TIMES)
+                + f"<td data-v='{result.get('triangles', '')}'>{result.get('triangles', '')}</td>"
+                + f"<td class='why'>{failure + '<br>' if failure else ''}<small>requires: {html.escape(extensions) or 'core'}"
+                + (f"; uses: {html.escape(used)}" if used else "") + "</small></td></tr>")
+        header = ("<tr><th>Scene</th><th>Prism</th><th>Reference</th><th>FLIP map</th>"
+                  "<th class='sort'>FLIP</th><th class='sort'>SSIM</th><th class='sort'>PSNR</th><th class='sort'>IoU</th>"
+                  "<th class='sort'>Import ms</th><th class='sort'>First frame ms</th><th class='sort'>Median frame ms</th>"
+                  "<th class='sort'>Triangles</th><th>Failure and extensions</th></tr>")
+        sections.append(f"<h2 id='{tier['name']}'>{html.escape(tier['name'])}</h2><p>{html.escape(tier['description'])} "
+                        f"Mean FLIP {format_value(summary['flip'], 4)}, mean SSIM {format_value(summary['ssim'], 4)}, "
+                        f"{summary['failed']} of {summary['scenes']} failed.</p>"
+                        f"<table class='scenes'><thead>{header}</thead><tbody>{''.join(rows)}</tbody></table>")
+    reference = report.get("reference")
+    if reference:
+        packages = ", ".join(f"{p['name']} {p['version']}" for p in reference["packages"])
+        environment = next(f for f in reference["files"] if f["role"] == "environment")
+        settings = ", ".join(f"{key} {json.dumps(value)}" for key, value in reference["settings"].items())
+        reference_text = (f"Reference: {html.escape(reference['engine'])} ({html.escape(packages)}) in "
+                          f"{html.escape(reference.get('browser', ''))} on {html.escape(reference.get('gpu', ''))}, "
+                          f"environment {html.escape(environment['name'])}, {html.escape(settings)}.")
+    else:
+        reference_text = "No reference renderer: run with --cache to score the frames."
+    camera = report["camera"]
     page = ("<!DOCTYPE html><html><head><meta charset='utf-8'><title>Prism render benchmark</title><style>"
-            "body{font-family:sans-serif;background:#16171a;color:#ddd;margin:2em}"
-            ".pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pair img{width:100%}"
-            "small{color:#888}</style></head><body><h1>Prism render benchmark</h1>"
+            "body{font-family:sans-serif;background:#16171a;color:#ddd;margin:2em}a{color:#9bd}"
+            "table{border-collapse:collapse}td,th{border-bottom:1px solid #333;padding:4px 6px;text-align:right;"
+            "vertical-align:middle}th{background:#222;position:sticky;top:0}th.sort{cursor:pointer}"
+            "th.sort:hover{color:#fff}td:first-child,td.why{text-align:left}td.why{max-width:24em;font-size:90%}"
+            ".scenes img{width:200px;display:block}.none{width:200px;height:60px;border:1px dashed #555;display:flex;"
+            "align-items:center;justify-content:center;color:#777}small{color:#888}</style></head><body>"
+            "<h1>Prism render benchmark</h1>"
             f"<p>{html.escape(report['platform'])}, {report['width']}x{report['height']}, {report['frames']} frames. "
-            "Left: Prism. Right: the reference renderer, from the same camera.</p>" + "".join(rows) + "</body></html>")
+            f"Camera: fit to the scene bounds, yaw {camera['yaw']}, pitch {camera['pitch']}, vertical field of view "
+            f"{camera['verticalFov']} degrees, unless the scene overrides it. Both images are composited over "
+            f"{report['background']}. FLIP is the mean LDR FLIP error (lower is better); SSIM is on luma; IoU compares "
+            "the silhouettes. Times are medians over the scenes that rendered.</p>"
+            f"<p>{reference_text}</p><p>Camera parity, silhouette IoU of at least {manifest['parity']['minimumIoU']}: "
+            + (", ".join(f"{html.escape(c['scene'])} {html.escape(c['status'])} ({c['iou']})" for c in report["parity"])
+               or "not measured") + ".</p>"
+            "<table><thead><tr><th>Tier</th><th>Scenes</th><th>Rendered</th><th>Failed</th><th>Scored</th>"
+            "<th>FLIP</th><th>SSIM</th><th>PSNR</th><th>IoU</th><th>Import ms</th><th>First frame ms</th>"
+            "<th>Median frame ms</th></tr></thead><tbody>" + "".join(summary_rows) + "</tbody></table>"
+            + "".join(sections) +
+            "<script>for (const th of document.querySelectorAll('th.sort')) th.addEventListener('click', () => {"
+            "const table = th.closest('table'), body = table.tBodies[0], column = th.cellIndex;"
+            "const up = th.dataset.up !== '1'; th.dataset.up = up ? '1' : '0';"
+            "const value = (row) => { const v = row.cells[column].dataset.v; return v === '' ? NaN : Number(v); };"
+            "const rows = [...body.rows].sort((a, b) => { const x = value(a), y = value(b);"
+            "if (isNaN(x)) return isNaN(y) ? 0 : 1; if (isNaN(y)) return -1; return up ? x - y : y - x; });"
+            "for (const row of rows) body.appendChild(row); });</script></body></html>")
     (output / "report.html").write_text(page, encoding="utf-8")
+
+
+# --- Compare ------------------------------------------------------------------------------------------------------
+
+
+def compare(args):
+    """Prints the scenes whose quality or time regressed from `old` to `new`; exits with 1 when any did."""
+    old, new = (json.loads(path.read_text(encoding="utf-8")) for path in (args.old, args.new))
+    before = {(r["scene"], r["variant"]): r for r in old["results"]}
+    regressions, improvements, compared = [], [], 0
+    for result in new["results"]:
+        previous = before.get((result["scene"], result["variant"]))
+        if previous is None:
+            continue
+        compared += 1
+        name = f"{result['scene']}/{result['variant']}"
+        if previous["status"] == "ok" and result["status"] != "ok":
+            regressions.append(f"{name}: now fails at {result['stage']}: {result['message']}")
+            continue
+        if previous["status"] != "ok" and result["status"] == "ok":
+            improvements.append(f"{name}: now renders")
+        old_metrics, new_metrics = previous.get("metrics") or {}, result.get("metrics") or {}
+        # Higher is better for every metric but FLIP.
+        limits = {"flip": -args.flip, "ssim": args.ssim, "psnr": args.psnr, "iou": args.iou}
+        for metric, limit in limits.items():
+            if metric not in old_metrics or metric not in new_metrics:
+                continue
+            delta = new_metrics[metric] - old_metrics[metric]
+            digits = 2 if metric == "psnr" else 4
+            change = f"{name}: {metric} {old_metrics[metric]:.{digits}f} -> {new_metrics[metric]:.{digits}f}"
+            if (limit > 0 and delta < -limit) or (limit < 0 and delta > -limit):
+                regressions.append(change)
+            elif (limit > 0 and delta > limit) or (limit < 0 and delta < limit):
+                improvements.append(change)
+        for time_name in TIMES:
+            if result["status"] != "ok" or time_name not in previous or time_name not in result:
+                continue
+            was, now = previous[time_name] / 1000, result[time_name] / 1000
+            if now - was > max(args.time * was, args.time_floor):
+                regressions.append(f"{name}: {time_name[:-3]} {was:.2f} ms -> {now:.2f} ms")
+            elif was - now > max(args.time * was, args.time_floor):
+                improvements.append(f"{name}: {time_name[:-3]} {was:.2f} ms -> {now:.2f} ms")
+    for line in regressions:
+        print(f"regressed {line}")
+    if args.improvements:
+        for line in improvements:
+            print(f"improved {line}")
+    print(f"compared {compared} scenes: {len(regressions)} regressions, {len(improvements)} improvements")
+    if old.get("platform") != new.get("platform") or old.get("width") != new.get("width"):
+        print("note: the two results come from different platforms or image sizes; times are not comparable")
+    return 1 if regressions else 0
 
 
 def main():
@@ -562,7 +703,20 @@ def main():
     run_parser.add_argument("--output", type=Path, required=True, help="directory for images and reports")
     run_parser.add_argument("--cache", type=Path, help="reference cache; renders missing reference images and scores")
     run_parser.add_argument("--frames", type=int, default=30, help="steady frames measured after the first")
+    compare_parser = commands.add_parser("compare", help="print the scenes that regressed between two results.json")
+    compare_parser.add_argument("old", type=Path)
+    compare_parser.add_argument("new", type=Path)
+    compare_parser.add_argument("--flip", type=float, default=0.01, help="largest accepted rise of the FLIP mean")
+    compare_parser.add_argument("--ssim", type=float, default=0.01, help="largest accepted fall of SSIM")
+    compare_parser.add_argument("--psnr", type=float, default=0.5, help="largest accepted fall of PSNR, in dB")
+    compare_parser.add_argument("--iou", type=float, default=0.005, help="largest accepted fall of the silhouette IoU")
+    compare_parser.add_argument("--time", type=float, default=0.15, help="largest accepted relative rise of a time")
+    compare_parser.add_argument("--time-floor", type=float, default=1.0,
+                                help="time changes below this many milliseconds are ignored")
+    compare_parser.add_argument("--improvements", action="store_true", help="also print the scenes that improved")
     args = parser.parse_args()
+    if args.command == "compare":
+        return compare(args)
     manifest = load_manifest()
     if args.command == "prepare":
         prepare(args, manifest)

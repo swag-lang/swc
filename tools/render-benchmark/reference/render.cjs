@@ -4,8 +4,9 @@
 //
 // The jobs file, written by run.py, names the unpacked viewer and gl-matrix packages, the pinned
 // environment and BRDF table, the rendering settings and one entry per scene: the model, its
-// camera and the two images to write, the scene over black and over white, as binary PPM files. Prints one line per
-// scene, `ok <id>` or `error <id> <message>`, then `browser <version> gpu <renderer>`.
+// camera and the two images to write, the scene over black and over white, as binary PPM files.
+// Prints `browser <version>`, then one line per scene: `ok <id> <seconds> <WebGL renderer>` or
+// `error <id> <message>`.
 
 "use strict";
 
@@ -13,6 +14,8 @@ const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
 const { chromium } = require("playwright");
+
+const SCENES_PER_PAGE = 12;
 
 const MIME_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -97,7 +100,7 @@ async function main() {
     const browser = await chromium.launch({
         args: ["--ignore-gpu-blocklist", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"]
     });
-    let gpu = "";
+    console.log(`browser ${browser.version()}`);
     try {
         const page = await browser.newPage({ viewport: { width: plan.width, height: plan.height }, deviceScaleFactor: 1 });
         let consoleErrors = [];
@@ -107,35 +110,42 @@ async function main() {
             }
         });
         page.on("pageerror", (error) => consoleErrors.push(error.message));
+        const setup = {
+            width: plan.width,
+            height: plan.height,
+            settings: plan.settings,
+            environment: `/environment/${encodeURIComponent(path.basename(plan.environment))}`
+        };
+        // One page renders several scenes: its first frame prefilters the environment and compiles
+        // the shaders, which costs about a minute on SwiftShader. A new page every `SCENES_PER_PAGE`
+        // scenes, and after a failure, releases the WebGL memory of the scenes it rendered.
+        let pageScenes = SCENES_PER_PAGE;
         for (const job of plan.jobs) {
             consoleErrors = [];
-            const settings = {
-                width: plan.width,
-                height: plan.height,
-                settings: plan.settings,
-                environment: `/environment/${encodeURIComponent(path.basename(plan.environment))}`,
-                model: `/corpus/${job.model.split("/").map(encodeURIComponent).join("/")}`,
-                camera: job.camera
-            };
+            const scene = { model: `/corpus/${job.model.split("/").map(encodeURIComponent).join("/")}`, camera: job.camera };
+            const started = performance.now();
             try {
-                // A fresh page per scene releases the previous scene's WebGL context and heap.
-                await page.goto("about:blank");
-                await page.goto(`${url}/#${encodeURIComponent(JSON.stringify(settings))}`);
-                const info = await withTimeout(page.evaluate(async () => (await window.bench).gpu), plan.timeout * 1000, "loading");
-                gpu ||= info;
+                if (pageScenes >= SCENES_PER_PAGE) {
+                    await page.goto("about:blank");
+                    await page.goto(`${url}/#${encodeURIComponent(JSON.stringify(setup))}`);
+                    pageScenes = 0;
+                }
+                pageScenes++;
+                const gpu = await withTimeout(page.evaluate(async () => (await window.bench).gpu), plan.timeout * 1000, "setup");
+                await withTimeout(page.evaluate(async (s) => (await window.bench).load(s), scene), plan.timeout * 1000, "loading");
                 for (const [file, color] of [[job.black, [0, 0, 0, 1]], [job.white, [1, 1, 1, 1]]]) {
                     const pixels = await withTimeout(page.evaluate(async (clear) => (await window.bench).render(clear), color),
                                                      plan.timeout * 1000, "rendering");
                     writePpm(file, plan.width, plan.height, pixels);
                 }
-                console.log(`ok ${job.id}`);
+                console.log(`ok ${job.id} ${((performance.now() - started) / 1000).toFixed(1)} ${gpu.replace(/\s+/g, " ")}`);
             } catch (error) {
+                pageScenes = SCENES_PER_PAGE;
                 const reason = [error.message.split("\n")[0], ...consoleErrors.slice(0, 3)].join(" | ");
                 console.log(`error ${job.id} ${reason.replace(/\s+/g, " ")}`);
             }
         }
     } finally {
-        console.log(`browser ${browser.version()} gpu ${gpu.replace(/\s+/g, " ")}`);
         await browser.close();
         server.close();
     }

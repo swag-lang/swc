@@ -285,6 +285,7 @@ struct BrushBinding
     // Inclusive texel bounds, kept before normalization so fractional edges cannot lose a texel.
     texturePixelBounds:       Vector4
     internal radialTransform: Vector4 = {1, 0, 0, 1}
+    internal radialFocus:     Vector3
 }
 
 // The operation a command performs and the parameters it reads.
@@ -753,6 +754,7 @@ impl Painter
         params.gradientRadius0   = brush.gradientRadius0
         params.gradientRadius1   = brush.gradientRadius1
         params.radialTransform   = brush.radialTransform
+        params.radialFocus       = brush.radialFocus
         params.gradientAngle0    = brush.gradientAngle0
         params.gradientAngle1    = brush.gradientAngle1
         params.gradientSpread    = brush.gradientSpread

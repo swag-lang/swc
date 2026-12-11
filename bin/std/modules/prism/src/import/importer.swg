@@ -1,0 +1,295 @@
+using Core, Core.Errors
+
+// Names one 3D scene file format and the filename extensions that select it.
+//
+// An importer declares this once, and the registry derives extension matching from it:
+// [[Prism.Scene.canLoad]] and importer selection read the same declaration. A user interface
+// enumerates the formats with [[Prism.Scene.importableFormats]] to build its file filters.
+public struct SceneFormat
+{
+    public
+    {
+        // Display name of the format, such as `glTF 2.0 - GL Transmission Format`.
+        //
+        // It is a literal with static storage and is not translated.
+        name: string
+
+        // Accepted extensions, lowercase, dot-prefixed, separated by `;`, as in `.gltf;.glb`.
+        //
+        // The convention is the one of [[Pixel.ImageFormat]], so a file dialog filter takes it
+        // unchanged.
+        extensions: string
+    }
+}
+
+public impl SceneFormat
+{
+    // Reports whether this format claims `fileName`, by its extension alone.
+    //
+    // The comparison is case-insensitive and no file is opened. An empty name, or a name
+    // without an extension, matches nothing.
+    mtd const matches(fileName: string)->bool => .matchesExtension(lowercaseExtension(fileName))
+
+    // Reports whether `extension`, lowercase and dot-prefixed, is one of this format's.
+    mtd const matchesExtension(extension: string)->bool
+    {
+        if extension.count == 0
+        {
+            return false
+        }
+
+        var start = 0_u64
+        for end in .extensions.count + 1
+        {
+            if end == .extensions.count or .extensions[end] == ';'
+            {
+                if extension == .extensions[start until end]
+                {
+                    return true
+                }
+
+                start = end + 1
+            }
+        }
+
+        return false
+    }
+}
+
+// Bounds what an importer reads and builds, so a hostile file cannot exhaust memory.
+public struct ImportOptions
+{
+    public
+    {
+        maxInputBytes:  u64 = 256 * 1024 * 1024     // Bytes read: the file plus every buffer and image it loads.
+        maxVertices:    u64 = 64 * 1024 * 1024      // Vertices over all primitives.
+        maxIndices:     u64 = 192 * 1024 * 1024     // Triangle indices over all primitives.
+        maxNodes:       u64 = 16384     // Nodes in the hierarchy.
+        maxImagePixels: u64 = 128 * 1024 * 1024     // Pixels in one decoded texture image.
+        maxImageBytes:  u64 = 512 * 1024 * 1024     // Bytes in one decoded texture image.
+    }
+}
+
+// Reads one 3D scene file format into a [[Prism.Scene]].
+//
+// Register an implementation with [[Prism.Scene.registerImporter]]. [[Prism.Scene.load]] then
+// selects it by content, or by extension when no importer recognizes the content.
+public interface ISceneImporter
+{
+    // Describes the format this importer reads.
+    //
+    // The registry stores the result once, at registration. It is called on an importer with no
+    // instance behind it, so it must return a constant and must not read the importer's state.
+    mtd format()->SceneFormat
+
+    // Reports whether `head`, the first bytes of a file, carries this format's signature.
+    //
+    // Like [[Prism.ISceneImporter.format]], it is called with no instance behind it. It must be
+    // cheap and allocate nothing. A format without a signature returns false.
+    mtd matches(head: [..] const u8)->bool
+
+    // Imports one complete file held in `bytes`.
+    //
+    // Files the scene refers to are read from `baseDirectory`; when it is null, such a reference
+    // fails. The importer enforces `options` and validates every index it stores in the scene.
+    mtd load(bytes: [..] const u8, baseDirectory: maybe string, options: ImportOptions)->Scene fail
+}
+
+// Bytes of a file given to [[Prism.ISceneImporter.matches]].
+private const SignatureHeadBytes = 4096_u64
+
+// One registered importer: the format it reads, and the type that reads it.
+private struct RegisteredImporter
+{
+    format: SceneFormat
+    type:   *const Swag.TypeInfoStruct
+}
+
+// Reads the format at compile time: an interface table built here would also need the
+// importer's methods, which can call back into the registry.
+#[Swag.Compiler]
+private func builtinImporterFormat!{T}()->SceneFormat
+{
+    var importer: T
+    return importer.ISceneImporter.format()
+}
+
+#[Swag.Macro]
+private func builtinImporter!{T}()->RegisteredImporter => {#run builtinImporterFormat!{T}(), #typeof(T)}
+
+private const BuiltinImporters = [builtinImporter!{Gltf.Importer}()]
+
+// Returns the lowercase, dot-prefixed extension of `fileName`, or an empty string.
+private func lowercaseExtension(fileName: string)->String
+{
+    if fileName.count == 0 or not Path.isValidPathName(fileName)
+    {
+        return {}
+    }
+
+    return Path.lowercaseExtension(fileName)
+}
+
+private func stateless(type: *const Swag.TypeInfoStruct)->ISceneImporter
+{
+    // The registry only holds types that implement the interface, so the table resolves.
+    return unwrap Swag.makeInterface(null, type, ISceneImporter)
+}
+
+impl Scene
+{
+    private var customImporters: Array!{RegisteredImporter}
+
+    // Returns the registered importer claiming the extension of `fileName`, or null.
+    private func importerFor(fileName: string)->maybe *const RegisteredImporter
+    {
+        let extension = lowercaseExtension(fileName)
+        for ref importer in BuiltinImporters where importer.format.matchesExtension(extension)
+        {
+            return importer
+        }
+
+        for ref importer in customImporters where importer.format.matchesExtension(extension)
+        {
+            return importer
+        }
+
+        return null
+    }
+
+    // Selects by signature first. The extension breaks a tie between several signatures, and
+    // is the fallback when no signature matches.
+    private func selectImporter(fileName: string, bytes: [..] const u8)->*const RegisteredImporter fail
+    {
+        let head = bytes[until Math.min(bytes.count, SignatureHeadBytes)]
+        let extensionMatch = importerFor(fileName)
+
+        var selected:      maybe *const RegisteredImporter
+        var matchCount:    u32
+        var extensionSeen: bool
+        for ref importer in BuiltinImporters where stateless(importer.type).matches(head)
+        {
+            selected      = importer
+            matchCount    += 1
+            extensionSeen = extensionSeen or importer == extensionMatch
+        }
+
+        for ref importer in customImporters where stateless(importer.type).matches(head)
+        {
+            selected      = importer
+            matchCount    += 1
+            extensionSeen = extensionSeen or importer == extensionMatch
+        }
+
+        if matchCount == 1
+        {
+            return unwrap selected
+        }
+
+        if extensionMatch and (matchCount == 0 or extensionSeen)
+        {
+            return extensionMatch
+        }
+
+        if matchCount > 1
+        {
+            fail InvalidFormatError{"3D scene signature matches multiple registered importers"}
+        }
+
+        fail UnsupportedFormatError{"no matching 3D scene importer"}
+    }
+
+    private func registerCustomImporter(type: *const Swag.TypeInfoStruct)
+    {
+        for ref importer in BuiltinImporters where importer.type == type
+        {
+            return
+        }
+
+        for ref importer in customImporters where importer.type == type
+        {
+            return
+        }
+
+        customImporters.add({stateless(type).format(), type})
+    }
+}
+
+// Importer registration and content-selected loading.
+public impl Scene
+{
+    // Registers an importer type unless it is already present.
+    func registerImporter!{T}()
+    {
+        #assert(Reflection.hasInterface(#typeof(T), ISceneImporter))
+        registerImporter(#typeof(T))
+    }
+
+    // Registers an importer described by reflection, unless that type is already registered.
+    //
+    // `type` must implement [[Prism.ISceneImporter]]. Registration updates the module's shared
+    // registry and is not synchronized with a concurrent load.
+    func registerImporter(type: *const Swag.TypeInfoStruct)
+    {
+        registerCustomImporter(type)
+    }
+
+    // Returns the format read by each registered importer, built-in ones first.
+    //
+    // The caller owns the result, a snapshot that later registrations do not change.
+    func importableFormats()->Array!{SceneFormat}
+    {
+        var result: #returntype
+        result.reserve(BuiltinImporters.count + customImporters.count)
+        for ref importer in BuiltinImporters
+        {
+            result.add(importer.format)
+        }
+
+        for ref importer in customImporters
+        {
+            result.add(importer.format)
+        }
+
+        return result
+    }
+
+    // Returns whether a registered importer claims the extension of `fileName`.
+    //
+    // No file is opened, so a file can still fail to load.
+    func canLoad(fileName: string)->bool => importerFor(fileName) != null
+
+    // Loads the 3D scene file `fileName` with the importer its content selects.
+    //
+    // The extension breaks ties and is the fallback for content no importer recognizes. Files
+    // the scene refers to are read from the directory of `fileName`. Fails with
+    // `UnsupportedFormatError` when no importer accepts the file, and with the importer's error
+    // when the file is malformed or exceeds `options`.
+    func load(fileName: string, options: ImportOptions = {})->Scene fail
+    {
+        let bytes = try File.readAllBytes(fileName, options.maxInputBytes)
+        return try decode(bytes.toSlice(), fileName, Path.directoryName(fileName) orelse ".", options)
+    }
+
+    // Imports a 3D scene file held in memory.
+    //
+    // `fileName` is only an extension hint and can be empty. Files the scene refers to are read
+    // from `baseDirectory`; when it is null, such a reference fails.
+    func decode(bytes: [..] const u8, fileName: string, baseDirectory: maybe string = null, options: ImportOptions = {})->Scene fail
+    {
+        let importer = try selectImporter(fileName, bytes)
+        let instance = Memory.new(importer.type)
+        defer
+        {
+            if importer.type.opDrop
+            {
+                importer.type.opDrop(instance)
+            }
+
+            Memory.free(instance, cast(u64, importer.type.sizeof))
+        }
+
+        let itf = unwrap Swag.makeInterface(instance, importer.type, ISceneImporter)
+        return try itf.load(bytes, baseDirectory, options)
+    }
+}

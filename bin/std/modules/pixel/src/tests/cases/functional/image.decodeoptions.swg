@@ -174,3 +174,11 @@ using Swag, Core.Errors
         }
     }
 }
+
+// Decoding by signature alone takes no file name to probe for an extension.
+#test
+{
+    let bytes = expect Core.File.readAllBytes(getTestDataPath("paletted.png"))
+    let image = expect Image.decode(bytes.toSlice())
+    Swag.require(image.width > 0 and image.height > 0)
+}

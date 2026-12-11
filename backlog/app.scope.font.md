@@ -27,19 +27,21 @@ hinting and color-glyph engines are tracked in [std.truetype.md](std.truetype.md
   selectors are visible, missing characters in pasted text can be listed, and large CJK coverage is
   virtualized.
 
-### app.scope.font.004 — Inspect original SFNT names and table records
+### app.scope.font.004 — Inspect localized SFNT names and validate original table records
 
 - Evidence: the information sheet shows the selected face's family, style, units per em,
   version, designer, copyright and OS/2 weight and embedding permissions. It also shows the
   best readable full and PostScript names, unique identifier, manufacturer, vendor ID,
   description, license text and license URL when the font declares them (`TrueType.FaceIdentity`).
-  ABeeZee Regular's visible identity agrees with the same font's TTX dump. The sheet still lacks
-  individual localized records, source dates, PANOSE, width/classification and a table inventory.
-  The existing two-column readings can still elide longer values, as in ABeeZee's copyright row.
+  ABeeZee Regular's visible identity agrees with the same font's TTX dump. The Lens now shows and
+  copies the original SFNT or TTC directory. All 19 BIZ UDGothic Regular tags, offsets, lengths and
+  recorded checksums agree with TTX. Individual localized records, source dates, PANOSE and
+  width/classification are still absent. Longer two-column readings can still be elided.
   [ABeeZee Regular](https://github.com/google/fonts/blob/main/ofl/abeezee/ABeeZee-Regular.ttf) ·
+  [BIZ UDGothic Regular](https://github.com/google/fonts/blob/01ac47e0b1cddbc298334c69a5dfafb0205ffa28/ofl/bizudgothic/BIZUDGothic-Regular.ttf) ·
   [FontTools TTX](https://github.com/fonttools/fonttools/blob/main/Doc/source/ttx.rst).
-- Next: expose each localized name record and the remaining technical properties, then show the
-  table directory and link to source records, including tables the font engine does not decode.
+- Next: expose each localized name record and the remaining technical properties. Validate stored
+  checksums and link table entries to their source ranges, including tables the engine does not decode.
 - Done when: all name records retain platform/language IDs, permissions are explained without
   legal inference, table inventory has offset/size/checksum status, full values can be read and
   copied, and damaged metadata produces findings while leaving the specimen usable.
@@ -49,11 +51,11 @@ hinting and color-glyph engines are tracked in [std.truetype.md](std.truetype.md
 
 - Evidence: each cell paints a glyph and `U+` label. A click on a cell marks its character, as the
   lens's Show command does; the information sheet then gives its code point and glyph index, and
-  the lens copies it. There is no keyboard selection, and glyph name, advance, bearings, bounding
-  box, contours/points, components, instructions, anchors, color layers and substitutions cannot be
-  inspected.
-- Next: make the existing map selection reachable by keyboard and expose available outline,
-  metric and mapping facts in a detail panel, with unsupported table families labelled.
+  the lens copies it. The character map supports keyboard selection. Glyph name, advance, bearings,
+  bounding box, contours, points, components, instructions, anchors, color layers and substitutions
+  still lack a detail view.
+- Next: expose available outline, metric and mapping facts in a detail panel, with unsupported
+  table families labelled.
 - Done when: keyboard selection reports glyph identity; available mappings, advance/bearings,
   ink/control bounds, contour/component summary, hinting presence, and source table records are
   inspectable; related glyphs and components are navigable.

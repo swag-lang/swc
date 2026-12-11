@@ -1,5 +1,17 @@
 using Core, Swag
 
+// One directory record from the original bytes of a TrueType or OpenType SFNT face.
+public struct SfntTableRecord
+{
+    public
+    {
+        tag:      u32     // Four tag bytes in big-endian order.
+        offset:   u32     // Byte offset from the start of the file, including for a collection.
+        length:   u32     // Table size in bytes before alignment padding.
+        checksum: u32     // Recorded checksum from the directory.
+    }
+}
+
 private struct CMapCacheEntry
 {
     bytes:      [..] const u8
@@ -408,6 +420,32 @@ public impl FontSource
     // The result owns its strings. Record selection follows [[TrueType.Face.identityAt]].
     mtd const identityAt(faceIndex: u32 = 0)->FaceIdentity fail =>
         try Face.identityAt(try .prepareBytes(faceIndex), faceIndex)
+
+    // Reads the original table directory of a zero-based SFNT or TTC face in source order.
+    //
+    // Checks that the directory and each table lie within the snapshot. The result owns only
+    // the records. WOFF and bare PostScript programs fail, and stored checksums are not recomputed.
+    mtd const sfntTableDirectory(faceIndex: u32 = 0)->Array!{SfntTableRecord} fail
+    {
+        let bytes     = .bytes()
+        let offset    = try findFaceOffset(bytes, faceIndex)
+        let count     = try readU16(bytes, offset + 4)
+        let directory = try getSlice(bytes, offset + 12, cast(u64, count) * 16)
+        var records: #returntype
+        records.reserve(count)
+        for index in count
+        {
+            let position = cast(u64, index) * 16
+            let record   = SfntTableRecord{tag: peekU32(directory, position),
+                                           offset: peekU32(directory, position + 8),
+                                           length: peekU32(directory, position + 12),
+                                           checksum: peekU32(directory, position + 4)}
+            try assertRange(bytes, record.offset, record.length)
+            records.add(record)
+        }
+
+        return records
+    }
 
     // Loads one zero-based face while retaining this snapshot.
     //

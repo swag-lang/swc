@@ -37,6 +37,12 @@ ui_VendorId           Identifiant du fournisseur
 ui_Description        Description
 ui_License            Licence
 ui_LicenseUrl         URL de la licence
+ui_FontTables         Inspecter les tables de la police
+ui_CopyFontTables     Copier le répertoire des tables
+ui_NoFontTables       Le répertoire de tables d’origine est indisponible.
+ui_FontTableRecord    "% · position % · % octets · somme 0x%{X08}"
+ui_FontTablesLimited  "% enregistrements sur % affichés. Copiez le répertoire pour tous les obtenir."
+ui_FontTableHeaders   "Tag\tPosition\tOctets\tSomme enregistrée"
 ui_Metrics            % glyphes · % unités/em
 ui_CollectionFaces % variantes
 ui_Glyphs             Glyphes

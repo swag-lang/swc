@@ -90,6 +90,7 @@ using Core
     Swag.require(layout.bindings[0].name == "Frame" and layout.bindings[0].stages == (.Vertex | .Fragment))
     Swag.require(layout.bindings[1].name == "Material" and layout.bindings[2].name == "Draw")
     Swag.require(layout.bindings[3].binding == 16 and layout.bindings[3].kind == .CombinedImageSampler)
+    Swag.require(layout.bindings[3].dimension == .Image2D and layout.bindings[0].dimension == .None)
     for input in fragmentLayout.inputs
     {
         for output in vertexLayout.outputs where output.name == input.name

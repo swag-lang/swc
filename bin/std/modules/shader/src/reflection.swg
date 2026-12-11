@@ -22,13 +22,29 @@ struct Binding
 {
     public
     {
-        set:     u32              // Descriptor set index.
-        binding: u32              // Binding index inside the set.
-        kind:    ResourceKind     // Kind of resource bound.
-        count:   u32              // Array size: 1 for one resource, 0 for a runtime-sized array.
-        stages:  StageFlags       // Stages that declare the binding.
-        name:    String           // Variable name, or the block name of an unnamed block; empty when stripped.
+        set:       u32                       // Descriptor set index.
+        binding:   u32                       // Binding index inside the set.
+        kind:      ResourceKind              // Kind of resource bound.
+        count:     u32                       // Array size: 1 for one resource, 0 for a runtime-sized array.
+        stages:    StageFlags                // Stages that declare the binding.
+        name:      String                    // Variable name, or the block name of an unnamed block; empty when stripped.
+        dimension: ImageDimension = .None    // Dimension of an image resource; `None` for other resources.
     }
+}
+
+// Dimension of the image a descriptor reads, as SPIR-V declares it.
+//
+// Backends bind a default image of the matching view type to a binding nothing else fills.
+enum ImageDimension: u32
+{
+    None            // The resource is not an image.
+    Image1D         // One-dimensional image.
+    Image2D         // Two-dimensional image.
+    Image3D         // Three-dimensional image.
+    Cube            // Cube of six square faces.
+    Rect            // Rectangle image, addressed by texel coordinates.
+    Buffer          // Texel buffer.
+    SubpassData     // Input attachment.
 }
 
 // The push-constant range a shader or a pipeline reads.
@@ -276,7 +292,7 @@ impl Reflection
                 name = parser.literal(parser.ids[resource].nameAt)
             }
 
-            result.bindings.add({variable.set, variable.binding, try parser.kindOf(storage, resource), count, stages, #move name})
+            result.bindings.add({variable.set, variable.binding, try parser.kindOf(storage, resource), count, stages, #move name, parser.dimensionOf(resource)})
         }
 
         result.bindings.sort(func(a, b: Binding)->s32 => compareSlots(a, b))
@@ -545,6 +561,33 @@ internal impl SpirvParser
         }
 
         fail Errors.UnsupportedFormatError{"a SPIR-V descriptor has an unsupported type"}
+    }
+
+    // Returns the dimension of an image or sampled image type, `None` for any other type.
+    mtd const dimensionOf(typeId: u32)->ImageDimension
+    {
+        var info = .ids[typeId]
+        if info.opcode == Spv.OpTypeSampledImage
+        {
+            info = .ids[.words[info.operand]]
+        }
+
+        if info.opcode != Spv.OpTypeImage
+        {
+            return .None
+        }
+
+        switch .words[info.operand + 1]
+        {
+        case 0:                 return .Image1D
+        case 1:                 return .Image2D
+        case 2:                 return .Image3D
+        case 3:                 return .Cube
+        case 4:                 return .Rect
+        case Spv.DimBuffer:     return .Buffer
+        case Spv.DimSubpassData: return .SubpassData
+        default:                return .None
+        }
     }
 
     // Returns the first byte and the extent of a push-constant block.

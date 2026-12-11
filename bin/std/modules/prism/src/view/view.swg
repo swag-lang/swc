@@ -34,6 +34,8 @@ struct View
     settings:     RenderSettings     // Settings of following requests.
     overlays:     Array!{IRenderOverlay}
     overlaysSet:  bool     // Whether `overlays` changed since the worker last took them.
+    players:      Array!{AnimationPlayer}     // Clips that pose the scene in following frames.
+    playersSet:   bool     // Whether `players` changed since the worker last took them.
     requested:    bool
     serial:       u64
     frame:        Pixel.Image
@@ -139,6 +141,20 @@ impl View
         .overlaysSet = true
     }
 
+    // Poses the scene of the frames requested from now on with `players`, clips of the scene's
+    // [[Prism.Scene.animations]] blended by weight; an empty list shows the rest pose.
+    //
+    // The players are copied as they are: the owner advances their time between requests, so
+    // the pose follows its clock, and a paused player holds still. Setting players allocates
+    // nothing once the list has held as many.
+    mtd setAnimation(players: [..] const AnimationPlayer)
+    {
+        Sync.scopedLock(ref .mutex)
+        .players.clear()
+        .players.add(players)
+        .playersSet = true
+    }
+
     // Returns the newest frame rendered since the last call, or an empty image when there is none.
     mtd takeFrame()->Pixel.Image
     {
@@ -204,6 +220,10 @@ private impl View
         // The scene is kept for later updates; frames draw from the world extracted from it.
         var scene:         Scene
         var world:         RenderWorld
+        var rig:           AnimationRig
+        var pose:          AnimationInstance
+        var players:       Array!{AnimationPlayer}
+        var posed:         bool     // Whether the world holds the pose of `players`.
         var target:        TargetHandle
         var width, height: u32
         defer device.destroyTarget(target)
@@ -241,6 +261,14 @@ private impl View
                 request        = view.wanted
                 requested      = view.requested
                 view.requested = false
+                if view.playersSet
+                {
+                    players.clear()
+                    players.add(view.players.toSlice())
+                    view.playersSet = false
+                    posed           = false
+                }
+
                 if view.overlaysSet
                 {
                     overlays.clear()
@@ -274,6 +302,20 @@ private impl View
                 {
                     failure = Format.toString("cannot upload the scene: %", Errors.message(error))
                 }
+
+                rig  = AnimationRig.create(ref scene)
+                pose = AnimationInstance.create(ref rig)
+                pose.bind(ref world)
+                posed = false
+            }
+
+            // Pose the scene when its players changed; without players it takes its rest pose.
+            if not posed
+            {
+                pose.players.clear()
+                pose.players.add(players.toSlice())
+                pose.evaluate(ref world)
+                posed = true
             }
 
             if not requested

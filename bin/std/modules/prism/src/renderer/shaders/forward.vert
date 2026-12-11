@@ -39,10 +39,16 @@ VARYING(7) out vec4 vertexColor;
 
 void main()
 {
-    vec4 world    = model * vec4(inPosition, 1.0);
+    vec3 position = inPosition;
+    vec3 normal   = inNormal;
+    vec3 tangent  = inTangent.xyz;
+#ifdef DEFORMED
+    deformVertex(position, normal, tangent);
+#endif
+    vec4 world    = model * vec4(position, 1.0);
     worldPosition = world.xyz;
-    worldNormal   = mat3(normalMatrix) * inNormal;
-    worldTangent  = vec4(mat3(model) * inTangent.xyz, inTangent.w);
+    worldNormal   = mat3(normalMatrix) * normal;
+    worldTangent  = vec4(mat3(model) * tangent, inTangent.w);
     texCoord0     = inTexCoord0;
 #if TEXCOORD_SETS > 1
     texCoord1 = inTexCoord1;

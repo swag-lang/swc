@@ -149,6 +149,11 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
             primitive = item.primitive
         }
 
+        if renderer.pipelines.key(drawn).has(ShaderKey.DeformedBit)
+        {
+            renderer.deformation.bind(commands, world, item.instance, item.primitive, gpu.vertices)
+        }
+
         commands.setUniforms(ForwardPass.DrawBinding, DrawUniforms{world.transforms[item.instance], world.normalMatrices[item.instance]})
         commands.drawIndexed(gpu.indexCount)
     }

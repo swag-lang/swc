@@ -3,16 +3,72 @@
 
 using Core
 
+private enum PageElementSlot
+{
+    HeaderDefault
+    HeaderFirst
+    HeaderEven
+    FooterDefault
+    FooterFirst
+    FooterEven
+}
+
 struct SectionPageElements
 {
-    references:    SectionReferences
-    headerDefault: String
-    headerEven:    String
-    headerFirst:   String
-    footerDefault: String
-    footerEven:    String
-    footerFirst:   String
-    limited:       bool
+    references:     SectionReferences
+    markup:         [PageElementSlot.count] String
+    sourceSections: [PageElementSlot.count] u64
+}
+
+// Only the saved document-level switch enables even-page parts. Other settings are inert.
+private func evenPageElements(path: string, parts: *const Package.PartReader)->bool fail
+{
+    if not path.count
+    {
+        return false
+    }
+
+    let source = try parts.text(path, limit: 1024 * 1024)
+    var scan   = Package.Scanner.create(source)
+    var token: Package.Token
+    var depth  = 0_u32
+    while scan.next(ref token)
+    {
+        if token.kind == .Start
+        {
+            if not depth and not token.isElement("settings")
+            {
+                fail Errors.InvalidFormatError{texts().err_Invalid}
+            }
+
+            if depth == 1 and token.isElement("evenAndOddHeaders")
+            {
+                let value = token.attribute("val") orelse "true"
+                if value == "1" or value == "true" or value == "on"
+                {
+                    return true
+                }
+
+                if value == "0" or value == "false" or value == "off"
+                {
+                    return false
+                }
+
+                fail Errors.InvalidFormatError{texts().err_Invalid}
+            }
+
+            if not token.empty
+            {
+                depth += 1
+            }
+        }
+        else if token.kind == .End
+        {
+            depth -= 1
+        }
+    }
+
+    return false
 }
 
 private func readPageElement(id, kind: string, parts: *const Package.PartReader, relationships: [..] const Package.Relationship, styles: *const StyleCatalog)->HeaderFooterContent
@@ -49,7 +105,7 @@ private func readPageElement(id, kind: string, parts: *const Package.PartReader,
     return content
 }
 
-private func renderPageSlots(source: string, kind: string, sections: [..] const SectionPageElements)->String
+private func renderPageSlots(source, kind: string, sections: [..] const SectionPageElements, hasEvenPages: bool)->String fail
 {
     var result: String
     let prefix = Format.toString("<!--swagscope:docx-%:", kind)
@@ -147,35 +203,33 @@ private func renderPageSlots(source: string, kind: string, sections: [..] const 
             let pageNumber = sectionIndex < pageNumberStarts.count and sectionPage > 0 ?
                              pageNumberStarts[sectionIndex] + sectionPage - 1 : pageIndex
             let isHeader = kind == "header"
-            var markup: String
-            if isHeader
+            var variant  = isHeader ? PageElementSlot.HeaderDefault : PageElementSlot.FooterDefault
+            if section.references.titlePage and sectionPage == 1
             {
-                let firstRef = section.references.titlePage and
-                               sectionPage == 1 and
-                               not section.references.headerFirst.isEmpty()
-                let evenRef = pageIndex % 2 == 0 and not section.references.headerEven.isEmpty()
-                markup = firstRef ? section.headerFirst : evenRef ? section.headerEven : section.headerDefault
-                if not markup.isEmpty()
-                {
-                    markup = Format.toString("<header>%</header>", markup)
-                }
+                variant = isHeader ? .HeaderFirst : .FooterFirst
             }
-            else
+            else if hasEvenPages and pageIndex % 2 == 0
             {
-                let firstRef = section.references.titlePage and
-                               sectionPage == 1 and
-                               not section.references.footerFirst.isEmpty()
-                let evenRef = pageIndex % 2 == 0 and not section.references.footerEven.isEmpty()
-                markup = firstRef ? section.footerFirst : evenRef ? section.footerEven : section.footerDefault
+                variant = isHeader ? .HeaderEven : .FooterEven
+            }
+
+            let slot  = cast(u64, variant)
+            let owner = section.sourceSections[slot]
+            if owner
+            {
+                var markup = sections[owner - 1].markup[slot]
                 if not markup.isEmpty()
                 {
-                    markup = Format.toString("<footer>%</footer>", markup)
+                    markup.replace("{{SWAGSCOPE_PAGE}}", Format.toString("%", pageNumber))
+                    markup.replace("{{SWAGSCOPE_NUMPAGES}}", Format.toString("%", total))
+                    result += Format.toString("<%>%</%>", kind, markup, kind)
                 }
             }
 
-            markup.replace("{{SWAGSCOPE_PAGE}}", Format.toString("%", pageNumber))
-            markup.replace("{{SWAGSCOPE_NUMPAGES}}", Format.toString("%", total))
-            result += markup
+            if result.count > 32 * 1024 * 1024
+            {
+                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            }
         }
 
         offset = end + 3
@@ -612,32 +666,29 @@ impl Document
             }
         }
 
-        for references in reader.sectionReferences
+        var settingsError: Swag.Error
+        let settingsPath = Package.relationshipPath(relations.toSlice(), "/settings")
+        let hasEvenPages = catch evenPageElements(settingsPath, ref parts) into settingsError orelse false
+        reader.document.pageElementsSimplified = reader.document.pageElementsSimplified or settingsError.value() != null
+
+        var sourceSections: [PageElementSlot.count] u64
+        for references, sectionIndex in reader.sectionReferences
         {
-            var elements      = SectionPageElements{references}
-            let headerDefault = readPageElement(references.headerDefault.toString(), "header", ref parts, relations.toSlice(), ref reader.styles)
-            let headerEven    = readPageElement(references.headerEven.toString(), "header", ref parts, relations.toSlice(), ref reader.styles)
-            let headerFirst   = readPageElement(references.headerFirst.toString(), "header", ref parts, relations.toSlice(), ref reader.styles)
-            let footerDefault = readPageElement(references.footerDefault.toString(), "footer", ref parts, relations.toSlice(), ref reader.styles)
-            let footerEven    = readPageElement(references.footerEven.toString(), "footer", ref parts, relations.toSlice(), ref reader.styles)
-            let footerFirst   = readPageElement(references.footerFirst.toString(), "footer", ref parts, relations.toSlice(), ref reader.styles)
-            elements.headerDefault = #move headerDefault.html
-            elements.headerEven    = #move headerEven.html
-            elements.headerFirst   = #move headerFirst.html
-            elements.footerDefault = #move footerDefault.html
-            elements.footerEven    = #move footerEven.html
-            elements.footerFirst   = #move footerFirst.html
-            elements.limited       = headerDefault.limited or
-                                     headerEven.limited or
-                                     headerFirst.limited or
-                                     footerDefault.limited or
-                                     footerEven.limited or
-                                     footerFirst.limited
-            if elements.limited
+            var elements = SectionPageElements{references}
+            let ids: [PageElementSlot.count] string = [references.headerDefault.toString(), references.headerFirst.toString(), references.headerEven.toString(),
+                                                       references.footerDefault.toString(), references.footerFirst.toString(), references.footerEven.toString()]
+            for id, slot in ids where id.count
             {
-                reader.document.pageElementsSimplified = true
+                // An explicit part replaces its variant even when the new part is empty.
+                let kind = slot < cast(u64, PageElementSlot.FooterDefault) ? "header" : "footer"
+                let part = readPageElement(id, kind, ref parts, relations.toSlice(), ref reader.styles)
+                elements.markup[slot] = #move part.html
+                sourceSections[slot]  = sectionIndex + 1
+                reader.document.pageElementsSimplified = reader.document.pageElementsSimplified or part.limited
             }
 
+            // Missing references keep the previous owner without copying or decoding its markup again.
+            elements.sourceSections = sourceSections
             reader.document.sectionElements.add(#move elements)
         }
 
@@ -662,10 +713,10 @@ impl Document
             html += "\">"
         }
 
-        let pageHtml = renderPageSlots(reader.document.html, "header", reader.document.sectionElements.toSlice())
+        let pageHtml = try renderPageSlots(reader.document.html, "header", reader.document.sectionElements.toSlice(), hasEvenPages)
         html += pageHtml
 
-        html = renderPageSlots(html, "footer", reader.document.sectionElements.toSlice())
+        html = try renderPageSlots(html, "footer", reader.document.sectionElements.toSlice(), hasEvenPages)
 
         html += "</body></html>"
         if html.count > 32 * 1024 * 1024

@@ -226,6 +226,32 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     Swag.require(decoder.presentationEndTime == 300)
 }
 
+// Adjacent pictures have separate playback and media timestamps even when the file stores
+// their access units in a different order. A query also leaves the decoder where it was.
+#test
+{
+    var reader = expect Reader.open(videoFixturePath("ffmpeg-h264-pyramid.mp4"))
+    let first  = reader.frameDiagnostics(0)
+    let second = reader.frameDiagnostics(1)
+    let third  = reader.frameDiagnostics(2)
+    Swag.require(first.isValid() and second.isValid() and third.isValid())
+    Swag.require(first.playback.ticks == 0 and first.media.ticks == 1024 and first.syncSample == .Sync)
+    Swag.require(second.playback.ticks == 512 and second.media.ticks == 1536 and second.syncSample == .NonSync)
+    Swag.require(third.playback.ticks == 1024 and third.media.ticks == 2048 and third.syncSample == .NonSync)
+    Swag.require(second.playback.timescale == 12_800 and second.media.timescale == 12_800)
+    Swag.require(reader.frameTimestamp(1) == 0.04 and not reader.frameDiagnostics(reader.frameCount()).isValid())
+
+    var picture: Image
+    expect reader.decodeFrameInto(ref picture, 2)
+    let later = reader.frameDiagnostics(1)
+    Swag.require(later.playback.ticks == 512 and later.media.ticks == 1536 and later.syncSample == .NonSync)
+    Swag.require(picture.isValid())
+
+    var jpeg     = expect Reader.open(videoFixturePath("ffmpeg-mjpeg.mp4"))
+    let authored = jpeg.frameDiagnostics(0)
+    Swag.require(authored.isValid() and authored.syncSample == .Unavailable)
+}
+
 // A Motion JPEG MP4 written by the module reads back out of order and preserves the exact rate.
 #test
 {

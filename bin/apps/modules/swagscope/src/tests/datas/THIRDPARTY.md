@@ -28,6 +28,18 @@ repository's licence and carry no third-party content or private correspondence.
 | `viewer.eml` | `537273cfd2f5b2a3dd9806ed69ff79195b308b3a1c49d0730ce048a04d5c7a26` |
 | `viewer.truncated.eml` | `c700fdf23f963d15b4b14de67076019dba067822c323f3a0cfedbebc151c2789` |
 
+`dicom/viewer.grayscale.dcm` and `dicom/viewer.deflated.dcm` are original generated DICOM Part 10
+fixtures with fictional UIDs and no patient data. Both contain a 32 x 48 unsigned 12-bit grayscale
+frame in 16-bit little-endian words. The upper half is a linear ramp, and the lower half reverses it.
+The deflated example wraps the same data set in raw DEFLATE. These fixtures are covered by this
+repository's licence. The fixed-package tests also generate original two-page XPS and OpenXPS files
+with basic vector paths and a declared page order that differs from the ZIP order.
+
+| Fixture | SHA-256 |
+| --- | --- |
+| `dicom/viewer.grayscale.dcm` | `a90be2af41cd7684454ed58dfaf54444142d52ab631ec02952b45d3c519600aa` |
+| `dicom/viewer.deflated.dcm` | `4567fc8e068be0d0ac70e561de67da20204bde09841286aa1cca44f92daa512f` |
+
 `viewer.ensemble.mid` is a generated Standard MIDI File format 1 score with four tracks: a
 conductor carrying tempo, meter and key metadata, plus piano, bass and percussion. Its notes and
 track labels are original test data; no musical composition is copied. The file is emitted from

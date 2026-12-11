@@ -358,8 +358,10 @@ preview. Leave message accounts, remote assets, active HTML and automatically op
 outside that scope. Qualify `.msg` through [app.scope.binary.016](app.scope.binary.md#appscopebinary016--inspect-compound-file-binary-directories-and-streams)
 and defer archived HTML resource behavior to [app.scope.html.004](app.scope.html.md).
 
-Qualify XPS and OpenXPS next with independently authored two-page packages whose ZIP order differs
-from their declared page order. Show page count, fit and navigation with authored page sizes,
+The XPS and OpenXPS fixtures have two authored pages with different dimensions and vector
+fills. Their declared reading order reverses the physical ZIP member order. Scope opens both
+as Archive and verifies the page records through the package. Show page count, fit and
+navigation with authored page sizes,
 static paths and locally resolved images and glyphs. Preserve selectable text where Unicode text
 is available. Report missing local fonts, unsupported markup and external relationships at the
 affected page. Keep resources local and leave printing, signing and conversion outside the first
@@ -367,9 +369,12 @@ reader. DjVu starts with inspection of single-page `DJVU` and bundled `DJVM` pag
 and chunk records. Generate original bitonal and continuous-tone pages for separate JB2 and IW44
 decoder qualification. Keep external files and indirect bundles outside the first slice.
 
-Use a synthetic DICOM Part 10 file with Explicit VR Little Endian, fictional UIDs and generated
-pixels. Inspect tags, value representations and offsets, and identify unsupported transfer
-syntaxes. A later image slice can qualify a single uncompressed grayscale frame and its windowing.
+Two original DICOM Part 10 fixtures carry the same generated 32 x 48 grayscale frame in
+Explicit VR Little Endian and Deflated Explicit VR Little Endian. Scope exercises their file
+metadata, raw pixel offsets and a truncated payload through the generic byte readers. An
+independent decoder verified identical pixels in both inputs. Inspect tags, value representations
+and offsets, and identify unsupported transfer syntaxes. A later image slice can qualify
+the grayscale frame and its windowing.
 Keep headerless files, clinical workflows, patient data and network retrieval outside that slice.
 
 For Visio, reuse the attributed Michael Hahsler CC BY 4.0 presentation in place. The member
@@ -476,7 +481,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | AIFF and AIFF-C | `.aiff` `.aif` `.aifc` | generic routing | dedicated PCM and codec-qualified reading | [std.audio.021](std.audio.md) |
 | MP4 audio | `.m4a` | AAC elementary streams and AAC in video containers | standalone AAC-in-M4A playback and MP4 tags | [std.video.047](std.video.md), [std.audio.025](std.audio.md), [app.scope.audio.008](app.scope.audio.md) |
 | Video containers | `.mp4` `.mkv` `.webm` `.mov` `.avi` | AVI structure; others identified | ISO-BMFF and EBML trees | [app.scope.binary.011](app.scope.binary.md) |
-| Video playback | `.avi` `.mp4` `.m4v` `.mov` `.mkv` `.webm` | Motion JPEG, uncompressed AVI, H.264, H.265, MPEG-4 Part 2 plus VP8 and RV40 in supported Matroska/WebM paths | professional transport/inspection; VP9 and AV1 | [app.scope.video.001](app.scope.video.md), [std.video.010](std.video.md), [std.video.011](std.video.md) |
+| Video playback | `.avi` `.mp4` `.m4v` `.mov` `.mkv` `.webm` | Motion JPEG, uncompressed AVI, H.264, H.265, MPEG-4 Part 2 plus VP8 and RV40 in supported Matroska/WebM paths; indexed MP4 frame rank, playback/raw PTS and authored sync status | professional transport/inspection; VP9 and AV1 | [app.scope.video.001](app.scope.video.md), [app.scope.video.002](app.scope.video.md), [std.video.010](std.video.md), [std.video.011](std.video.md) |
 | MIDI | `.mid` `.midi` | piano roll and structure | playback, event lanes, scalable timeline, optional score | [app.scope.midi.001](app.scope.midi.md), [app.scope.midi.014](app.scope.midi.md) |
 
 #### Binaries, containers, and developer artifacts

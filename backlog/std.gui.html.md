@@ -64,25 +64,25 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Done when: browser-checked `html.flex-grid.html` fixtures cover explicit and implicit positions,
   line-based spans, named and negative lines, and width-dependent repetition alongside named areas.
 
-### std.gui.html.005 — Flex containers ignore half of their alignment surface
+### std.gui.html.005 — Complete flex ordering, alignment and column wrapping
 
 - Intent: four parsed properties never reach flex layout. `order` is stored and never sorted on.
   `align-content` never distributes the cross axis of a wrapped container. `align-items:
   baseline` falls through to start alignment because `layoutFlexLine` only handles center, end
   and stretch. And a column container ignores `justify-content` entirely — `layoutFlexColumn`
   stacks from the top whatever the document asks — and cannot wrap.
-- Evidence: on the original Python 3.13 `pathlib` manual, the sidebar uses `margin-left: -100%`
-  and overlaps the article in Scope. `layoutFlexLine` omits non-auto margins from free-space
-  distribution and resolves the sidebar margin against the item's allocated width. Chromium uses
-  the flex container's inner width and places the sidebar at the left of the article.
+- Evidence: Scope and Chromium place the sidebar to the left of the article in the original Python
+  3.13 `pathlib` and What's New pages. Both use the flex container's width to resolve the authored
+  `margin-left: -100%`. The row flex regressions cover signed percentages, auto margins, flexible
+  sizing, and line wrapping.
   [Python 3.13 documentation package](https://deb.debian.org/debian/pool/main/p/python3.13/python3.13-doc_3.13.5-2+deb13u5_all.deb).
 - Next: apply order, align-content, baseline alignment, and column justify-content in flex layout
-  and cover each in the flex fixture. Include non-auto margins in line sizing and placement, and
-  resolve percentage margins against the flex container.
+  and cover each in the flex fixture. Include margins on the row cross axis and column main axis,
+  and implement column wrapping.
 - Done when: items lay out in `order` order, a wrapped container distributes its lines per
   `align-content`, row items align on their first baselines, a column container distributes free
-  main-axis space per `justify-content`, and positive and negative percentage margins match
-  browser geometry, including the Python sidebar.
+  main-axis space per `justify-content`, and cross-axis margins and wrapped columns match browser
+  geometry.
 
 ### std.gui.html.006 — A fixed box is placed against the viewport and then scrolls away from it
 

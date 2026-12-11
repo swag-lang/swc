@@ -236,6 +236,8 @@ struct Track
     hasSingleEdit:     bool
     editBoxOffset:     u64
     editList:          Box
+
+    hasSyncSampleTable: bool     // Whether the classic sample table explicitly records sync samples.
 }
 
 private impl Track
@@ -1377,6 +1379,7 @@ impl Track
             fail InvalidFormatError{"MP4 sync-sample table exceeds the supported sample count"}
         }
 
+        .hasSyncSampleTable = true
         .syncSamples.reserve(count)
         var previous = 0_u32
         for count
@@ -1946,6 +1949,11 @@ struct Decoder
         editedPictureRanks:    Array!{u32}
         presentationTimescale: u32
         presentationEndTime:   s64
+
+        presentationOrigin:       s64
+        hasMovieFrameDiagnostics: bool
+        hasSourceSyncSamples:     bool
+        sourceSyncSamples:        Array!{u32}
     }
 }
 
@@ -2056,6 +2064,9 @@ impl IDecoder for Decoder
                     .presentationEndTime = presentationEndTime - videoOrigin
                 }
             }
+
+            .hasMovieFrameDiagnostics = layout.track.handler == VideoHandlerId
+            .presentationOrigin       = videoOrigin
         }
 
         let path = source.path()
@@ -2279,6 +2290,14 @@ impl IDecoder for Decoder
                 .info.displayWidth  = display.width
                 .info.displayHeight = display.height
             }
+
+            if .hasMovieFrameDiagnostics and
+               not layout.hasFragments and
+               layout.track.hasSyncSampleTable
+            {
+                .hasSourceSyncSamples = true
+                .sourceSyncSamples    = #move layout.track.syncSamples
+            }
         }
         else
         {
@@ -2439,5 +2458,31 @@ impl ITimedDecoder for Decoder
         }
 
         return low ? low - 1 : 0
+    }
+}
+
+impl IFrameDiagnostics for Decoder
+{
+    mtd const impl frameDiagnostics(index: u64)->FrameDiagnostics
+    {
+        if not .hasMovieFrameDiagnostics or
+           index >= .presentationTimes.count or
+           not .presentationTimescale
+        {
+            return {}
+        }
+
+        let ticks  = .presentationTimes[index]
+        var result = FrameDiagnostics{
+            playback: {ticks, .presentationTimescale},
+            media: {ticks + .presentationOrigin, .presentationTimescale}}
+
+        if .hasSourceSyncSamples
+        {
+            let sample = .isCoded ? .video.sampleIndexAtRank(index) : cast(u32, index)
+            result.syncSample = Slice.containsSorted(.sourceSyncSamples.toSlice(), sample) ? .Sync : .NonSync
+        }
+
+        return result
     }
 }

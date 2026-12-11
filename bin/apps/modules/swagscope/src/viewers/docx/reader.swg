@@ -1820,15 +1820,12 @@ private impl Reader
                 // Word attaches this sectPr to the paragraph that ends the current section.
                 .paragraphEndsSection = true
                 .sectionBreak         = "nextPage"
-                .inSectionProperties  = not token.empty
             }
-            else
+
+            .inSectionProperties = not token.empty
+            if token.empty
             {
-                .inSectionProperties = not token.empty
-                if token.empty
-                {
-                    .flushSection()
-                }
+                .finishSectionProperties()
             }
 
             return
@@ -2270,6 +2267,21 @@ private impl Reader
         }
     }
 
+    mtd finishSectionProperties()
+    {
+        .inSectionProperties = false
+        .sectionReferences.add(.currentSectionRefs)
+        .currentSectionRefs = {}
+        .sectionEndPending  = true
+        if not .inParagraph
+        {
+            .flushSection()
+            .sectionIndex      += 1
+            .sectionPageIndex  = 0
+            .sectionEndPending = false
+        }
+    }
+
     internal mtd end(token: *const Package.Token)
     {
         if .skipMergedCell
@@ -2294,18 +2306,7 @@ private impl Reader
 
         if token.isElement("sectPr")
         {
-            .inSectionProperties = false
-            .sectionReferences.add(.currentSectionRefs)
-            .currentSectionRefs = {}
-            .sectionEndPending  = true
-            if not .inParagraph
-            {
-                .flushSection()
-                .sectionIndex      += 1
-                .sectionPageIndex  = 0
-                .sectionEndPending = false
-            }
-
+            .finishSectionProperties()
             return
         }
 

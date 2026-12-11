@@ -68,7 +68,7 @@ using Core, Gui, Viewers
     defer discard catch File.delete(path)
     var error: Swag.Error
     discard catch Odg.load(path) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    Swag.require(error.value() is Errors.OverflowError)
     let drawing = expect Odg.loadPreviewDrawing(path)
     Swag.require(drawing.slides.count == 1 and Utf8.contains(drawing.slides[0].readingHtml(), "First label"))
 }

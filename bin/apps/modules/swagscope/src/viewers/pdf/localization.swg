@@ -41,6 +41,9 @@ struct Texts
     ui_SinglePage:             string = "Single Page"                                                            // Layout action that shows one page at a time.
     ui_OnePage:                string = "1 page"                                                                 // Length of a one-page document.
     ui_Pages:                  string = "% pages"                                                                // Length of a longer document.
+    ui_PageGeometry:           string = "Page Geometry"                                                          // Section showing the page's box coordinates and size.
+    ui_GeometryPage:           string = "Page"                                                                   // Page whose dimensions are shown.
+    ui_DisplayedSize:          string = "Displayed size"                                                         // Size of the page after crop and rotation.
     err_NoPage:                string = "PDF document contains no page"                                          // Diagnostic of a document with nothing to show.
     ui_NoTextLayer:            string = "The pages are pictures with no text layer, so their words cannot be searched"     // Why a search of a scanned document finds nothing.
     ui_SomeNoText:             string = "% of % pages are pictures with no text layer and were not searched"     // Why a search of a partly scanned document may miss words.

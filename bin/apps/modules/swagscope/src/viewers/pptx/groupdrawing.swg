@@ -142,7 +142,7 @@ impl SlideGroup
                         result.shapes.add(nested.shapes.toSlice())
                         if result.shapes.count > 2048
                         {
-                            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                            fail Errors.OverflowError{texts().err_TooLarge}
                         }
 
                         nestedGroupStart = Swag.U64.Max

@@ -633,8 +633,7 @@ impl ViewerErrorView
         return result
     }
 
-    // Offers the viewers of `window` other than `failing` that have not failed on the file, and
-    // the file's own application, as direct actions under the reason.
+    // Offers working alternatives under the reason and reserves a place for raw byte inspection.
     mtd offer(window: *ViewerWindow, failing: u32)
     {
         while not .actions.children.isEmpty()
@@ -643,17 +642,28 @@ impl ViewerErrorView
         }
 
         .alternativeChoices.clear()
-        for index in window.choices.count where index != failing and .alternativeChoices.count < MaxViewers
+        for choice, index in window.choices where index != failing
         {
             if index < window.instances.count and not window.instances[index].failureReason.isEmpty()
             {
                 continue
             }
 
-            let button = PushButton.create(.actions, "", {}, null)
             let target = cast(u32, index)
+            if .alternativeChoices.count < MaxViewers
+            {
+                .alternativeChoices.add(target)
+            }
+            else if choice.key == "hex"
+            {
+                .alternativeChoices[MaxViewers - 1] = target
+            }
+        }
+
+        for target in .alternativeChoices
+        {
+            let button = PushButton.create(.actions, "", {}, null)
             button.sigPressed += func|window, target|(_) { window.selectViewer(target) }
-            .alternativeChoices.add(target)
         }
 
         discard PushButton.create(.actions, "", {}, ViewerCommands.OpenDefault, .Flat)

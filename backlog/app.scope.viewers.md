@@ -332,8 +332,10 @@ and open one ordinary file through the real decoder before enabling it in the ap
 - Evidence: the shared message distinguishes format errors, unsupported features and limits.
   The PDF loading worker now gives the foreground or embedded host a structured failure with its
   category and decoder detail. EPUB also reports structured failures, including its 512 MiB
-  unpacked package limit. The hexadecimal fallback remains available. Partial content in PDF,
-  Office, RTF and notebooks still uses viewer-specific surfaces.
+  unpacked package limit. Presentation and Draw readers distinguish legacy formats, damaged
+  content and explicit limits and retain the decoder detail. The failure surface keeps a direct
+  hexadecimal choice when several readers are available. Partial content in PDF, Office, RTF
+  and notebooks still uses viewer-specific surfaces.
 - Next: adopt structured diagnostics in other readers and define partial and cancelled outcomes
   with locations where available. Let Open With show the claimed format, diagnostic and fallback.
 - Done when: equivalent failures across documents, media and archives give consistent reason,

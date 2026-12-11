@@ -101,7 +101,7 @@ private func readSlides(source, relationships: string)->Array!{SlideReference} f
 
         if result.count > 200
         {
-            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            fail Errors.OverflowError{texts().err_TooLarge}
         }
     }
 
@@ -334,7 +334,7 @@ impl Presentation
 
             if textBytes > 32 * 1024 * 1024
             {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                fail Errors.OverflowError{texts().err_TooLarge}
             }
         }
 

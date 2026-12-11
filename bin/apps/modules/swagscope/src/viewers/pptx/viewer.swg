@@ -68,10 +68,16 @@ private impl IWnd for Panel
             return
         }
 
-        let failure = .load.finish(ref .presentation)
-        if not failure.isEmpty()
+        let cancelled = .load.task.isCancelled()
+        let failure   = .load.finishDiagnostic(ref .presentation)
+        if cancelled
         {
-            .services.failed(me, failure)
+            return
+        }
+
+        if failure.kind != .None
+        {
+            .services.failed(me, ref failure)
             return
         }
 

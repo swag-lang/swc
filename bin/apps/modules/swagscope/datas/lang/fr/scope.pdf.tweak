@@ -33,6 +33,9 @@ ui_Continuous Continu
 ui_SinglePage Page par page
 ui_OnePage    1 page
 ui_Pages      % pages
+ui_PageGeometry Géométrie de la page
+ui_GeometryPage Page
+ui_DisplayedSize Dimensions affichées
 
 err_NoPage le document PDF ne contient aucune page
 ui_NoTextLayer Les pages sont des images sans couche de texte : leurs mots ne peuvent pas être recherchés

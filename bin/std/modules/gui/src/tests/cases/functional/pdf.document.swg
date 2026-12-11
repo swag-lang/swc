@@ -458,6 +458,40 @@ private func sampleDocument()->Document
     Swag.require(document.pages[1].width == 200 and document.pages[1].height == 100)
 }
 
+// Geometry keeps authored boxes, including inherited ones, apart from the displayed dimensions.
+#test
+{
+    var bytes: Array!{u8}
+    bytes.add(cast([..] const u8, "%PDF-1.7\n"))
+    addObject(ref bytes, 1, "<< /Type /Catalog /Pages 2 0 R >>")
+    addObject(ref bytes, 2, "<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] /MediaBox [0 0 200 100] /CropBox [10 20 110 70] /Rotate 90 >>")
+    addObject(ref bytes, 3, "<< /Type /Page /Parent 2 0 R >>")
+    addObject(ref bytes, 4, "<< /Type /Page /Parent 2 0 R /MediaBox [-20 -10 100 100] /CropBox [-20 -15 120 80] /Rotate 0 >>")
+    addObject(ref bytes, 5, "<< /Type /Page /Parent 2 0 R /CropBox [0 0 0 0] >>")
+    bytes.add(cast([..] const u8, "trailer\n<< /Root 1 0 R >>\n%%EOF\n"))
+
+    let fileName = Testing.tempFilePath("gui-pdf-page-geometry-", ".pdf")
+    defer discard catch File.delete(fileName)
+    expect File.writeAllBytes(fileName, bytes.toSlice())
+    var reader = #move expect Reader.open(fileName)
+
+    let inherited = expect reader.pageGeometry(0)
+    Swag.require(inherited.mediaBox == Math.Rectangle{0, 0, 200, 100})
+    Swag.require(inherited.hasCropBox and inherited.cropBox == Math.Rectangle{10, 20, 100, 50})
+    Swag.require(inherited.displaySize == Math.Point{50, 100})
+
+    let cropped = expect reader.pageGeometry(1)
+    Swag.require(cropped.mediaBox == Math.Rectangle{-20, -10, 120, 110})
+    Swag.require(cropped.hasCropBox and cropped.cropBox == Math.Rectangle{-20, -15, 140, 95})
+    Swag.require(cropped.displaySize == Math.Point{120, 90})
+
+    let malformed = expect reader.pageGeometry(2)
+    Swag.require(not malformed.hasCropBox and malformed.displaySize == Math.Point{100, 200})
+    var error: Swag.Error
+    discard catch reader.pageGeometry(3) into error
+    Swag.require(error.value() is Errors.BadParameterError)
+}
+
 // A preamble before the header does not cost the document: every reader accepts a file whose
 // `%PDF-` marker sits within the first bytes rather than at byte zero.
 #test

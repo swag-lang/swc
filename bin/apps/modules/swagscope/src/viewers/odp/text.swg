@@ -130,7 +130,7 @@ func readText(source: string, styles: *const Odf.StyleCatalog, base: Docx.RunFor
                         let count = catch StrConv.toU32(token.attribute("c") orelse "1") orelse 0
                         if count > 8192
                         {
-                            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                            fail Errors.OverflowError{texts().err_TooLarge}
                         }
 
                         for count
@@ -159,7 +159,7 @@ func readText(source: string, styles: *const Odf.StyleCatalog, base: Docx.RunFor
 
         if text.count + result.html.count > 1024 * 1024
         {
-            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            fail Errors.OverflowError{texts().err_TooLarge}
         }
 
         if token.kind == .End or token.empty

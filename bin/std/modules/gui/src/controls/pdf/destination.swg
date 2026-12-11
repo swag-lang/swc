@@ -4,8 +4,24 @@ using Core
 
 internal struct PageRegion
 {
-    box:    Math.Rectangle
-    rotate: s64
+    box:        Math.Rectangle
+    mediaBox:   Math.Rectangle
+    cropBox:    Math.Rectangle
+    hasCropBox: bool
+    rotate:     s64
+}
+
+internal impl PageRegion
+{
+    mtd const displayedSize()->Math.Point
+    {
+        if .rotate == 90 or .rotate == 270
+        {
+            return {.box.height, .box.width}
+        }
+
+        return {.box.width, .box.height}
+    }
 }
 
 // Converts from PDF user space to the cropped and rotated page's top-left origin.

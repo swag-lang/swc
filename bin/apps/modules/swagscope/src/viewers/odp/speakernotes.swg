@@ -51,7 +51,7 @@ func readSpeakerNotes(source: string, styles: *const Odf.StyleCatalog)->String f
             frames += 1
             if frames > 2048 or result.count > 1024 * 1024
             {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                fail Errors.OverflowError{texts().err_TooLarge}
             }
         }
     }

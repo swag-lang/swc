@@ -33,9 +33,16 @@ impl ViewerFileFacts
     {
         if value.isValid()
         {
-            deref text += Format.toString("\n%\t%{04}-%{02}-%{02}T%Z", title, value.year, value.month, value.day, value.toString(.TimeIsoMs))
+            deref text += Format.toString("\n%\t%", title, timeText(value))
         }
     }
+
+    func timeText(value: Time.DateTime)->String
+    {
+        return value.isValid() ? Format.toString("%{04}-%{02}-%{02}T%Z", value.year, value.month, value.day, value.toString(.TimeIsoMs)) : String{}
+    }
+
+    mtd const sizeText()->String => .available ? Format.toString("% B", .size) : String{}
 
     mtd const clipboardText()->String
     {
@@ -45,7 +52,7 @@ impl ViewerFileFacts
         }
 
         let texts  = appStrings()
-        var result = Format.toString("%\t% B", texts.explore_Size, .size)
+        var result = Format.toString("%\t%", texts.explore_Size, .sizeText())
         appendTime(ref result, texts.explore_Modified, .modified)
         appendTime(ref result, texts.explore_Created, .created)
         appendTime(ref result, texts.explore_Accessed, .accessed)

@@ -32,6 +32,16 @@ using Core, Gui
     Swag.require(facts.available and facts.size == bytes.count and facts.modified.isValid())
     expect File.delete(path)
 
+    window.toggleInformation()
+    window.infoSheet.setFocus()
+    Swag.require(window.infoSheet.hasFocus())
+    host.keyPress(.Down)
+    host.keyPress(.C, .Control)
+    Swag.require(Clipboard.getString() == "1537 B")
+    host.keyPress(.Down)
+    host.keyPress(.C, .Control)
+    Swag.require(Clipboard.getString() == ViewerFileFacts.timeText(facts.modified))
+
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.CopyFileFacts).hidden)
     window.sendCommandEvent(ViewerCommands.CopyFileFacts)
     Swag.require(Clipboard.getString() == facts.clipboardText())

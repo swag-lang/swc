@@ -204,13 +204,10 @@ namespace
         if (!sym.ownerSymMap())
             return false;
 
-        if (!file->isImportedApi() && !file->isRuntime())
-            return false;
-
-        // Start with the small leaf bodies eligible for automatic inlining. Deferring
-        // imported method chains also needs cycle handling across sema and JIT work.
-        if (file->isImportedApi() && sym.isMethod() &&
-            (!node.hasFlag(AstFunctionFlagsE::AutoInlineBody) || node.hasFlag(AstFunctionFlagsE::AutoInlineHasCalls) || node.autoInlineCost > K_AUTO_INLINE_MAX_BODY_TOKENS))
+        // Imported methods need the receiver binding created while walking their declaration
+        // scope. Replaying only the function body cannot currently reconstruct that binding.
+        const bool delayImported = file->isImportedApi() && !sym.isMethod();
+        if (!delayImported && !file->isRuntime())
             return false;
         if (declImpl && declImpl->isForInterface())
             return false;
@@ -339,9 +336,7 @@ namespace
             child = std::make_unique<Sema>(sema.ctx(), sema, *payloadContext, declRef);
         }
 
-        // The requesting walk can be inside an unrelated impl. Restore the callee's
-        // declaration context so its signature and body see the same receiver and lookup.
-        SemaGeneric::prepareGenericInstantiationContext(*child, lazyFunctionStartSymMap(calledFn), calledFn.declImplContext(), calledFn.declInterfaceContext(), calledFn.attributes());
+        SemaGeneric::prepareGenericInstantiationContext(*child, lazyFunctionStartSymMap(calledFn), functionDeclImplContext(sema, &calledFn), functionDeclInterfaceContext(sema, &calledFn), calledFn.attributes());
 
         return child;
     }

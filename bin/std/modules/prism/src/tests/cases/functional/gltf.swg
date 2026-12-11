@@ -79,6 +79,43 @@ func requireCube(scene: Scene)
     Swag.require(scene.materials[0].baseColorTexture == 0)
 }
 
+// Every material map is imported with its factors, and tangents keep their bitangent sign.
+#test
+{
+    let scene = expect Scene.load(testDataPath("materialmaps.gltf"))
+    Swag.require(scene.images.count == 5)
+    for image in scene.images
+    {
+        Swag.require(image.width == 2 and image.height == 2)
+    }
+
+    let material = ref scene.materials[0]
+    Swag.require(material.name == "Maps")
+    Swag.require(material.baseColorTexture == 0)
+    Swag.require(material.metallicRoughnessTexture == 1)
+    Swag.require(material.normalTexture == 2)
+    Swag.require(material.occlusionTexture == 3)
+    Swag.require(material.emissiveTexture == 4)
+    Swag.require(Math.isEqualEpsilon(material.normalScale, 0.8, Tolerance))
+    Swag.require(Math.isEqualEpsilon(material.occlusionStrength, 0.9, Tolerance))
+    requireVector(material.emissive, {0.5, 0.5, 0.5})
+
+    let primitive = ref scene.meshes[0].primitives[0]
+    Swag.require(primitive.tangents.count == 4)
+    Swag.require(primitive.tangents[3].isEqualEpsilon({1, 0, 0, 1}, Tolerance))
+
+    // A material without maps keeps the neutral defaults.
+    let plain = expect Scene.load(testDataPath("cube.gltf"))
+    with let defaults = ref plain.materials[0]
+    {
+        Swag.require(.metallicRoughnessTexture == NoTexture and .normalTexture == NoTexture)
+        Swag.require(.occlusionTexture == NoTexture and .emissiveTexture == NoTexture)
+        Swag.require(.normalScale == 1 and .occlusionStrength == 1)
+    }
+
+    Swag.require(plain.meshes[0].primitives[0].tangents.isEmpty())
+}
+
 // The GLB container is recognized by content, whatever the file name or directory.
 #test
 {
@@ -176,4 +213,7 @@ func triangleDocument(accessor: string)->String
 {
     Swag.require(decodeFailure(triangleDocument("1")) == "glTF accessor 1 reads past the end of buffer view 0")
     Swag.require(decodeFailure(triangleDocument("2")) == "glTF accessor 2 is sparse, which is not supported")
+    Swag.require(decodeFailure(triangleDocument("0, \"TANGENT\": 0")) == "glTF accessor 0 holds TANGENT values that are not float VEC4")
+    Swag.require(decodeFailure(#raw """{"asset": {"version": "2.0"}, "materials": [{"normalTexture": {"index": 3}}]}""") ==
+                 "glTF material 0 refers to missing texture 3")
 }

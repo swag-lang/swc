@@ -337,30 +337,31 @@ impl Parser
         return result
     }
 
-    // Returns the index in `Scene.images` of the image a texture reference shows.
-    mtd const textureImage(info: TextureInfo, user: string)->u32 fail
+    // Returns the index in `Scene.images` of the image that texture `index` shows, read with
+    // the coordinate set `texCoord`.
+    mtd const textureImage(index, texCoord: u32, user: string)->u32 fail
     {
-        if info.index == Missing
+        if index == Missing
         {
             return NoTexture
         }
 
-        if info.index >= .document.textures.count
+        if index >= .document.textures.count
         {
-            fail invalidError("glTF % refers to missing texture %", user, info.index)
+            fail invalidError("glTF % refers to missing texture %", user, index)
         }
 
         // A texture whose image comes from an extension, or that reads another coordinate set
         // than the one imported, is left out.
-        let source = .document.textures[info.index].source
-        if source == Missing or info.texCoord != 0
+        let source = .document.textures[index].source
+        if source == Missing or texCoord != 0
         {
             return NoTexture
         }
 
         if source >= .document.images.count
         {
-            fail invalidError("glTF texture % refers to missing image %", info.index, source)
+            fail invalidError("glTF texture % refers to missing image %", index, source)
         }
 
         return source
@@ -371,14 +372,26 @@ impl Parser
         var result: #returntype
         for material, index in .document.materials
         {
-            let pbr = ref material.pbrMetallicRoughness
+            let pbr                  = ref material.pbrMetallicRoughness
+            let baseColorMap         = ref pbr.baseColorTexture
+            let metallicRoughnessMap = ref pbr.metallicRoughnessTexture
+            let normalMap            = ref material.normalTexture
+            let occlusionMap         = ref material.occlusionTexture
+            let emissiveMap          = ref material.emissiveTexture
+            let user                 = Format.toString("material %", index)
             with var imported: Material
             {
-                .name             = material.name
-                .metallic         = pbr.metallicFactor
-                .roughness        = pbr.roughnessFactor
-                .doubleSided      = material.doubleSided
-                .baseColorTexture = try me.textureImage(pbr.baseColorTexture, Format.toString("material %", index))
+                .name                     = material.name
+                .metallic                 = pbr.metallicFactor
+                .roughness                = pbr.roughnessFactor
+                .normalScale              = normalMap.scale
+                .occlusionStrength        = occlusionMap.strength
+                .doubleSided              = material.doubleSided
+                .baseColorTexture         = try me.textureImage(baseColorMap.index, baseColorMap.texCoord, user)
+                .metallicRoughnessTexture = try me.textureImage(metallicRoughnessMap.index, metallicRoughnessMap.texCoord, user)
+                .normalTexture            = try me.textureImage(normalMap.index, normalMap.texCoord, user)
+                .occlusionTexture         = try me.textureImage(occlusionMap.index, occlusionMap.texCoord, user)
+                .emissiveTexture          = try me.textureImage(emissiveMap.index, emissiveMap.texCoord, user)
             }
 
             let baseColor = pbr.baseColorFactor
@@ -479,6 +492,28 @@ impl Parser
             for vertex in vertexCount
             {
                 result.normals.add({normals.float(vertex, 0), normals.float(vertex, 1), normals.float(vertex, 2)})
+            }
+        }
+
+        if attributes.tangent != Missing
+        {
+            let tangents = try .accessor(attributes.tangent, user)
+            if tangents.components != 4 or tangents.componentType != ComponentFloat
+            {
+                fail invalidError("glTF accessor % holds TANGENT values that are not float VEC4", attributes.tangent)
+            }
+
+            if tangents.count != vertexCount
+            {
+                fail invalidError("glTF % has % tangents for % positions", user, tangents.count, vertexCount)
+            }
+
+            // Only the sign of W matters: a negative W gives -1, any other 1.
+            result.tangents.reserve(vertexCount)
+            for vertex in vertexCount
+            {
+                let sign: f32 = tangents.float(vertex, 3) < 0 ? -1 : 1
+                result.tangents.add({tangents.float(vertex, 0), tangents.float(vertex, 1), tangents.float(vertex, 2), sign})
             }
         }
 

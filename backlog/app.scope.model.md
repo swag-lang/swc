@@ -55,7 +55,7 @@ concept; app.scope.model.001 tracks what it still lacks, and later entries build
   palette roles of the active theme.
 - Done when: each mode is a lens command, modes combine where it makes sense, and goldens cover
   them with one theme per scenario.
-- Related: app.scope.model.001, std.prism.007, std.prism.008
+- Related: app.scope.model.001, std.prism.008
 
 ### app.scope.model.005 — Open OBJ, STL, and PLY models
 
@@ -86,4 +86,4 @@ concept; app.scope.model.001 tracks what it still lacks, and later entries build
   skinning and morph evaluation.
 - Done when: animated fixtures play at their authored timing, seek exactly, and the inspector
   lists every clip with its duration.
-- Related: app.scope.model.001, std.prism.007
+- Related: app.scope.model.001

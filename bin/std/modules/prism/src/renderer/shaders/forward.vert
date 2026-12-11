@@ -22,9 +22,11 @@ layout(std140) uniform Draw
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec2 inTexCoord;
+layout(location = 3) in vec4 inTangent;
 
 out vec3 worldPosition;
 out vec3 worldNormal;
+out vec4 worldTangent;
 out vec2 texCoord;
 
 void main()
@@ -32,6 +34,7 @@ void main()
     vec4 world    = model * vec4(inPosition, 1.0);
     worldPosition = world.xyz;
     worldNormal   = mat3(normalMatrix) * inNormal;
+    worldTangent  = vec4(mat3(model) * inTangent.xyz, inTangent.w);
     texCoord      = inTexCoord;
     gl_Position   = viewProjection * world;
 }

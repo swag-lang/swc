@@ -8,13 +8,16 @@ const NoMaterial = Swag.U32.Max
 // One indexed triangle list drawn with one material.
 //
 // Every attribute array is empty or holds one element per vertex. `positions` is never empty in
-// an imported scene. Missing normals are computed by the renderer from the faces.
+// an imported scene. Missing normals are computed by the renderer from the faces, and missing
+// tangents from the faces and texture coordinates. As in glTF, the bitangent of a vertex is the
+// cross product of its normal and tangent, multiplied by the tangent's W.
 struct Primitive
 {
     public
     {
         positions: Array!{Vector3}      // Vertex positions in the node's local space.
         normals:   Array!{Vector3}      // Unit vertex normals, or empty.
+        tangents:  Array!{Vector4}      // Unit tangents in XYZ and a bitangent sign of 1 or -1 in W, or empty.
         texCoords: Array!{Vector2}      // First texture coordinate set, or empty.
         indices:   Array!{u32}          // Three vertex indices per triangle.
         material:  u32 = NoMaterial     // Index in [[Prism.Scene.materials]], or `NoMaterial`.

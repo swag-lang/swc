@@ -150,10 +150,15 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   multiply and mask to a 32-bit multiply restores a 68-instruction pair with no hot-loop
   stack accesses, compared with 87 instructions and seven stack references for one round
   in the masked baseline. The Linux and Windows fixtures agree on checksum 2503168387.
-- Next: identify how the two-round grouping chooses the outer homes, including the `h0`
-  reload when allocation repurposes its register for the majority calculation. The four-round
-  form executes 132 instructions versus 136 for two pairs, but writes three values in the
-  hot loop that are read only at exit. Keep all four rounds spill-free with a joint allocation.
+- Evidence: a carried integer can share its register with the sole latch exit value
+  once interference has been checked across the complete function. On the measured
+  SHA-256 compression path on Linux and Windows, this takes a default pair from 68 to 66
+  instructions and a forced four-round group from 132 to 119, with three fewer stack
+  accesses in the latter loop. Both forms agree on checksum 2503168387. The forced
+  four-round form grows the function, and paired timings did not establish a win over
+  the pair, so the default grouping remains at two.
+- Next: explain or remove the `h0` reload after the retained pair and recheck the
+  four-round code-size and runtime trade with a controlled workload and a second use.
 - Done when: wider grouping saves per-round work while keeping the hot loop spill-free, and the
   retained two-round form no longer incurs the extra outer frame accesses.
 - Related: compiler.optimization.005, compiler.codegen.006, compiler.codegen.009.

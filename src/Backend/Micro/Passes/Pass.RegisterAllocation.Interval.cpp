@@ -2427,8 +2427,10 @@ bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& re
 //
 // What a join may cost is the shape of the interval the walk splits: one value now carries both
 // roles. So a join is kept to copies whose overlap crosses control flow, inside the copy's own
-// loop nest. Integer sources must stay in that loop; full-vector sources can also supply its
-// exit value. The definition/liveness proof below applies to both classes.
+// loop nest. Full-vector sources may supply the loop's exit value. An integer
+// copy in a loop's straight-line latch may share its register between the sole
+// exit and the next iteration. The definition/liveness proof below applies to
+// both classes.
 //
 // Returns whether a value was renamed, in which case every analysis of the pass is stale.
 bool MicroRegisterAllocationPass::coalesceSameValueCopies()
@@ -2516,13 +2518,11 @@ bool MicroRegisterAllocationPass::coalesceSameValueCopies()
     uint32_t                                      nextBackEdgeHeader = 0;
     bool                                          backEdgeCacheReady = false;
 
-    // Inside a loop, the source of a joined copy must die in the loop: outside
-    // it, the joined value then lives exactly where the destination did, and
-    // the walk sees the destination's interval there unchanged. A source that
-    // leaves the loop would stretch the destination's register past its exits,
-    // where the walk splits and stores it on every exit edge rather than once
-    // at the definition it spilled from before.
-    const auto sourceStaysInCopyLoop = [&](const uint32_t copyIdx, const uint32_t src) {
+    // Most integer sources must die in the loop. A carried value may also
+    // share with a source that is live only on the sole exit from the latch:
+    // keeping two copies would make both compete for registers at the latch,
+    // even though each successor reads only one.
+    const auto sourceFitsCopyLoop = [&](const uint32_t copyIdx, const uint32_t dst, const uint32_t src) {
         SWC_ASSERT(copyIdx < predecessors_.size());
         uint32_t   head          = 0;
         uint32_t   tail          = 0;
@@ -2576,6 +2576,8 @@ bool MicroRegisterAllocationPass::coalesceSameValueCopies()
         if (!inLoop)
             return true;
 
+        uint32_t exitCount       = 0;
+        bool     exitsWithSource = false;
         for (uint32_t idx = head; idx <= tail; ++idx)
         {
             for (const uint32_t succ : controlFlowGraph_->successors(idx))
@@ -2583,10 +2585,22 @@ bool MicroRegisterAllocationPass::coalesceSameValueCopies()
                 SWC_ASSERT(succ < instructionCount_);
                 if (succ >= head && succ <= tail)
                     continue;
+                ++exitCount;
                 if (liveInVirtualBits_.contains(succ, src))
-                    return false;
+                {
+                    if (idx != tail || succ != tail + 1 || liveInVirtualBits_.contains(succ, dst))
+                        return false;
+                    exitsWithSource = true;
+                }
             }
         }
+        if (!exitsWithSource)
+            return true;
+        if (exitCount != 1 || liveInVirtualBits_.contains(head, src) || !liveInVirtualBits_.contains(head, dst) || intervalHasCall(head, tail))
+            return false;
+        for (uint32_t idx = copyIdx + 1; idx <= tail; ++idx)
+            if (predecessors_[idx].size() != 1 || predecessors_[idx].front() != idx - 1)
+                return false;
         return true;
     };
 
@@ -2644,12 +2658,11 @@ bool MicroRegisterAllocationPass::coalesceSameValueCopies()
         if (!sourceLeavesCopyBlock(idx, src))
             continue;
 
-        // Keep integer joins confined to avoid moving their spill traffic onto
-        // loop exits. A full-vector result may also be the value consumed after
-        // the loop: sharing its carried register removes the latch copy while
-        // retaining the same-value interference proof below.
+        // Keep integer joins confined to avoid moving their spill traffic to
+        // unrelated exits. Sharing a carried register with an eligible exit
+        // value still requires the same-value interference proof below.
         const uint32_t copyDepth = depthAt(idx);
-        const bool     confined  = !copyDepth || srcReg.isVirtualFloat() || sourceStaysInCopyLoop(idx, src);
+        const bool     confined  = !copyDepth || srcReg.isVirtualFloat() || sourceFitsCopyLoop(idx, dst, src);
         Candidate*     known     = nullptr;
         uint64_t       pairKey   = 0;
         if (candidateIndexByPair.empty() && candidates.size() < K_CANDIDATE_LOOKUP_THRESHOLD)

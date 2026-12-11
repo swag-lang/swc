@@ -37,7 +37,7 @@ func closeDevice(device: IDevice)
         VulkanDevice.close(vulkan)
         if messages and Env.variable("SWAG_PRISM_VALIDATION") == "1"
         {
-            Swag.panic(Errors.mkString(Format.toString("the Vulkan validation layer reported % messages", messages)), #curlocation)
+            Swag.panic(Errors.mkString(Format.toString("the graphics validation layer reported % messages", messages)), #curlocation)
         }
     }
 }

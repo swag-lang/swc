@@ -650,9 +650,9 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.134 — Share the cleanup of a function's failure exits
 
-- Evidence: every `try` that can leave a function emits the deferred drops of the live locals on
-  each failure branch, and the error check has two branches (the TLS fast test and `__hasErr`).
-  Releasing the local built in the return slot on failure, which the former `retval` leaked, took
+- Evidence: each `try` that can leave a function emits the deferred drops of the live locals
+  at its own exit. The TLS fast test and `__hasErr` fallback converge at that exit on both native
+  targets. Releasing the local built in the return slot on failure took
   `TrueType.parseCffFont` from 120 to 588 inlined drop calls and 1 033 to 2 180 final instructions
   in release; 104 other fallible constructors grew the same way (+3 266 instructions in all).
 - Evidence: a machine-level cross-jump before emission (identical runs ending in a jump to the
@@ -661,8 +661,9 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   without profile data it also merged hot paths. Restricted to runs that call out, it matched
   nothing, because each failure branch calls its drops at its own source location, which a
   shared copy must keep for traces. The sharing has to be decided where the scope is lowered.
-- Next: give the failure exits of one scope a shared landing block that runs the drops once and
-  jumps to the function's failure return, keeping the fast success path unchanged.
+- Next: share cleanup between sites only when the live actions match and every triggering source
+  location remains visible in runtime stack traces. Check the cleanup and source-location records
+  together. The runtime can report source locations even when full debug information is disabled.
 - Done when: a fallible constructor with several `try` calls emits its live-local drops once per
   scope rather than once per failure branch, with failure-path drop counts unchanged in the
   `native` lifecycle tests.

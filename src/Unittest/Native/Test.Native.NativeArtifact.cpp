@@ -1663,6 +1663,74 @@ SWC_FILESYSTEM_TEST_BEGIN(NativeArtifact_StartupCallsRuntimeSetupAndCloseWrapper
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(NativeArtifact_WindowsErrorChecksShareFailureCleanup)
+{
+    static constexpr std::string_view SOURCE     = R"(#global private
+var input: s32
+var trace: s32
+
+#[Swag.NoInline]
+func mayFail(value: s32)->s32 fail
+{
+    if value < 0
+    {
+        fail Swag.BaseError{"negative input"}
+    }
+    return value
+}
+
+#[Swag.NoInline]
+func guarded(value: s32)->s32 fail
+{
+    defer trace += value
+    let first  = try mayFail(value)
+    let second = try mayFail(first - 1)
+    return first + second
+}
+
+#main
+{
+    discard catch guarded(input)
+}
+)";
+    const fs::path                    sourcePath = Unittest::makeTestSourcePath("NativeArtifact", "WindowsErrorChecksShareFailureCleanup");
+
+    CommandLine cmdLine = makeNativeArtifactCmdLine();
+    cmdLine.buildCfg    = "release";
+    cmdLine.rebuild     = true;
+    cmdLine.directories.clear();
+    cmdLine.files.insert(sourcePath);
+    CommandLineParser::refreshBuildCfg(cmdLine);
+
+    const uint64_t   errorsBefore = Stats::getNumErrors();
+    CompilerInstance compiler(ctx.global(), cmdLine);
+    Unittest::registerTestSource(compiler, sourcePath, SOURCE);
+    Command::sema(compiler);
+    if (Stats::getNumErrors() != errorsBefore)
+        return Result::Error;
+
+    NativeBackendBuilder nativeBuilder(compiler, false);
+    SWC_RESULT(nativeBuilder.prepare());
+
+    const TaskContext compilerCtx(compiler);
+    const auto        guarded = std::ranges::find_if(nativeBuilder.functionInfos, [&](const NativeFunctionInfo& info) {
+        return info.symbol && info.symbol->name(compilerCtx) == "guarded";
+    });
+    if (guarded == nativeBuilder.functionInfos.end() || !guarded->machineCode)
+        return Result::Error;
+
+    // Each try has one runtime fallback and parks the error only once.
+    for (const std::string_view name : {"__hasErr", "__pushErr", "__popErr"})
+    {
+        const auto count = std::ranges::count_if(guarded->machineCode->codeRelocations, [&](const MicroRelocation& relocation) {
+            return relocation.targetSymbol && relocation.targetSymbol->name(compilerCtx) == name;
+        });
+        if (count != 2)
+            return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(NativeArtifact_CompilerRunExprInsideTestKeepsJitRunnable)
 {
     static constexpr std::string_view SOURCE     = R"(#global private

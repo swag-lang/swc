@@ -175,11 +175,14 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.021 — Move remaining capture export work off the interface thread
 
-- Evidence: edited image composition, edited timed-media encoding, linked-image writes, and
-  the closing in-place editor's save still include interface-thread work. Existing document
-  snapshots and unchanged MP4 copies already have worker paths.
-- Next: move encoding and eligible composition into owned jobs where renderer ownership permits.
-  Preserve save order and failure reports, including when the editor closes immediately.
+- Evidence: video exports with unannotated source pixels now use one owned, cancellable worker
+  job for streaming copies, source-preserving trims and conversion; bulk library exports advance
+  only after publication. Still-image encoding and in-place saves also write on workers, and
+  replacing an existing linked image commits its up-to-date state after success. Composition and
+  timed exports that need the editor renderer still run on the interface thread.
+- Next: move renderer-independent image composition and timed animation work into owned jobs;
+  then find a bounded handoff for renderer-bound video frames. Preserve save order and failure
+  reports, including when the editor closes immediately.
 - Done when: these paths leave the interface responsive and cancel, failure and window-close
   release each result without disturbing save ordering.
 - Related: app.capture.025, app.capture.037, language.parallelism.001
@@ -236,15 +239,16 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.037 — Make export conversion explicit and cancellable
 
-- Evidence: geometry changes, incompatible imported AVC and non-frame-aligned cuts can force
-  synchronous H.264/AAC conversion. `Capture.exportVideo` already publishes a complete MP4
-  atomically and can keep unaffected compressed passages. The editor does not disclose that
-  choice or offer progress, cancellation or explicit encoder/quality/cadence controls.
+- Evidence: worker exports now distinguish copying, retaining compatible compressed passages
+  and conversion in the timeline status, with progress and cancellation; copies stream through a
+  bounded buffer, and cancellation leaves the destination untouched. Conversion uses the video
+  quality option and retains source cadence. Renderer-bound exports still run synchronously, and
+  the status does not yet explain the conversion choice before work starts.
   [OBS Studio](https://github.com/obsproject/obs-studio/blob/master/frontend/data/locale/en-US.ini)
   names remuxing as a distinct export operation.
-- Next: distinguish source-preserving export from conversion and add cancellable progress.
-  Keep the original and existing destination intact on cancellation. Retain source cadence by
-  default, test realistic 1080p I/O and memory, and resolve external AAC end edits in std.video.016.
+- Next: move renderer-bound conversion into cancellable work with bounded frame handoff; add an
+  up-front mode decision and verify realistic 1080p I/O and memory. Resolve external AAC end edits
+  in std.video.016.
 - Done when: the user can predict whether export copies or converts, stop slow work safely,
   and select a supported conversion setting.
 - Related: app.capture.011, app.capture.014, app.capture.021, std.video.016, std.video.017, std.audio.015

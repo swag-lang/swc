@@ -123,7 +123,7 @@ struct CaptureOptions
     #[Description("Record system sound on its own video sound track")]
     recordSystemSound = false
 
-    #[Description("Keep every pixel, balance detail and file size, or make the smallest file")]
+    #[Description("Set the quality used for video recording and converted video exports")]
     recordVideoQuality: VideoQuality = .Balanced
 
     #[Description("Stop an animation after this many seconds"), SliderMinMax(1, 60), Unit("s")]

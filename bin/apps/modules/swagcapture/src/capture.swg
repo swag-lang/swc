@@ -350,10 +350,36 @@ struct CaptureImageWriteJob
     image:  Image
     source: String
     target: String
+    linked: bool
     error:  Swag.Error
 }
 
-// An unchanged MP4 is copied without borrowing its editable capture.
+enum CaptureVideoExportMode
+{
+    Preparing
+    Copying
+    Preserving
+    Converting
+}
+
+struct CaptureVideoExportProgress
+{
+    mode:    u32
+    current: u64
+    total:   u64
+}
+
+struct CaptureVideoExportSnapshot
+{
+    file:          String
+    linkedImage:   String
+    timeline:      CaptureTimeline
+    width, height: s32
+    privateSource: File.MountPrivacy
+    privateMode:   bool
+}
+
+// Copies an unchanged library recording while its export queue advances.
 struct CaptureVideoCopyJob
 {
     task:   Swag.Task
@@ -362,16 +388,16 @@ struct CaptureVideoCopyJob
     error:  Swag.Error
 }
 
-// Owns the range and unpublished result of a cut independently of the editor.
-struct CaptureVideoTrimJob
+// Owns the source, conversion settings, progress and unpublished result independently of the editor.
+struct CaptureVideoExportJob
 {
     task:      Swag.Task
     document:  String
     target:    String
     temporary: String
-    timeline:  CaptureTimeline
-    width:     s32
-    height:    s32
+    snapshot:  CaptureVideoExportSnapshot
+    quality:   VideoQuality
+    progress:  CaptureVideoExportProgress
     replace:   bool
     error:     Swag.Error
 }

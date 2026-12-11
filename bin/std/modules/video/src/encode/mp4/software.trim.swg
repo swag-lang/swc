@@ -44,6 +44,9 @@ struct SoftwareTrimEdits
     public render: maybe SoftwareFrameRenderer             // Required when at least one range is supplied.
 }
 
+// Reports retained pictures processed while [[Video.Mp4.trimSoftwareRecording]] scans and writes.
+alias SoftwareTrimProgress = func||(u64, u64)
+
 private struct SoftwareTrimAudio
 {
     firstTime:    u64
@@ -77,6 +80,8 @@ private struct SoftwareTrimPlan
 // The destination is replaced atomically after completion; the original and a previous target
 // survive failure. The source and target may name the same file.
 // A cancelled calling task fails with [[Video.Mp4.SoftwareTrimCancelledError]].
+// `progress`, when supplied, reports the retained picture count through the plan scan and packet
+// write. Its callback runs on the calling thread and must not block.
 //
 // ## Example
 //
@@ -84,7 +89,7 @@ private struct SoftwareTrimPlan
 // let work = try Video.Mp4.trimSoftwareRecording("recording.mp4", "excerpt.mp4", 31, 215_969)
 // Core.Console.println("Pictures copied: ", work.copiedVideoFrames)
 // ```
-func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, afterLastFrame: u64, options: FragmentedOptions = {60, 4 * 1024 * 1024, 100, true}, edits: SoftwareTrimEdits = {})->SoftwareTrimResult fail
+func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, afterLastFrame: u64, options: FragmentedOptions = {60, 4 * 1024 * 1024, 100, true}, edits: SoftwareTrimEdits = {}, progress: maybe SoftwareTrimProgress = null)->SoftwareTrimResult fail
 {
     if firstFrame >= afterLastFrame
     {
@@ -99,7 +104,12 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
         fail UnsupportedFormatError{"software video trim needs a compatible AVC configuration"}
     }
 
-    var plan   = try SoftwareTrimPlan.create(sourceFileName, firstFrame, afterLastFrame)
+    let frames = afterLastFrame - firstFrame
+    if progress
+    {
+        progress(0, frames * 2)
+    }
+    var plan   = try SoftwareTrimPlan.create(sourceFileName, firstFrame, afterLastFrame, progress)
     var reader = try openReader(sourceFileName)
     defer reader.close()
     if edits.ranges.count and not edits.render
@@ -235,6 +245,11 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
             {
                 let index = videoIndex
                 videoIndex += 1
+                if progress and index >= firstFrame and index < afterLastFrame
+                {
+                    progress(frames + index - firstFrame + 1, frames * 2)
+                }
+
                 if index < firstFrame or index >= afterLastFrame
                 {
                     continue
@@ -315,6 +330,10 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
 
     reader.close()
     source.close()
+    if progress
+    {
+        progress(frames * 2, frames * 2)
+    }
     if Swag.isCancelled()
     {
         fail SoftwareTrimCancelledError{}
@@ -327,7 +346,7 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
 
 private impl SoftwareTrimPlan
 {
-    func create(path: string, firstFrame, afterLastFrame: u64)->SoftwareTrimPlan fail
+    func create(path: string, firstFrame, afterLastFrame: u64, progress: maybe SoftwareTrimProgress)->SoftwareTrimPlan fail
     {
         var source = try FragmentedPacketCursor.open(path)
         var result: #returntype
@@ -344,6 +363,11 @@ private impl SoftwareTrimPlan
 
             if packet.isVideo
             {
+                if progress and index >= firstFrame and index < afterLastFrame
+                {
+                    progress(index - firstFrame + 1, (afterLastFrame - firstFrame) * 2)
+                }
+
                 if packet.info.presentationTime < 0 or
                    cast(u64, packet.info.presentationTime) != packet.info.decodeTime
                 {

@@ -1165,8 +1165,25 @@ SWC_FILESYSTEM_TEST_BEGIN(ModuleApi_ScriptCacheRepublishesDamagedEntry)
     if (fs::exists(firstPath) || !fs::exists(WorkspaceLayout::dependencyCacheUsedMarkerPath(entryDir)))
         return Result::Error;
 
-    fs::path     secondPath;
-    std::string  secondContent;
+    fs::path    secondPath;
+    std::string secondContent;
+    SWC_RESULT(loadScriptCachedApi(secondPath, secondContent, ctx, script));
+    if (secondPath != firstPath || secondContent != apiSource)
+        return Result::Error;
+
+    // A copy restored from an older generation may keep the same size and timestamp.
+    const auto writeTime = fs::last_write_time(secondPath, ec);
+    if (ec)
+        return Result::Error;
+
+    std::string staleSource = apiSource;
+    char&       lastDigit   = staleSource[staleSource.size() - 2];
+    lastDigit               = lastDigit == '0' ? '1' : '0';
+    SWC_RESULT(CompilerTestFile::writeText(secondPath, staleSource));
+    fs::last_write_time(secondPath, writeTime, ec);
+    if (ec)
+        return Result::Error;
+
     const Result reloaded = loadScriptCachedApi(secondPath, secondContent, ctx, script);
     fs::remove_all(entryDir, ec);
     SWC_RESULT(reloaded);

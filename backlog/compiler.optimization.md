@@ -307,9 +307,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.109 — Cache bodies and the assumptions used by callers
 
-- Evidence: [NativeBackendBuilder.cpp](../src/Backend/Native/NativeBackendBuilder.cpp) fingerprints
-  Micro for its native function cache and currently excludes bodies with relocations. Importing
-  implementations creates dependencies that public API fingerprints alone cannot describe.
+- Evidence: the incremental ELF object cache in [NativeBackendBuilder.cpp](../src/Backend/Native/NativeBackendBuilder.cpp)
+  keys Micro without relocations. The shared `MachineCodeCache` also fingerprints relocations.
+  Workspace import mirrors now repair a cached API copy that differs from captured bytes
+  even with the original size and timestamp. Importing implementations still creates
+  dependencies that public API fingerprints alone cannot describe.
 - Next: define separate immutable caches for typed bodies/summaries and native variants. Key variants
   by body, referenced types/constants, compiler/IR schema, target/CPU, semantic configuration,
   optimization policy, and relevant profile identity.

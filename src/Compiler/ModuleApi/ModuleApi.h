@@ -27,6 +27,7 @@ namespace ModuleApi
 
     bool   isCurrentModuleSourceFile(const SourceFile& sourceFile);
     bool   isPublishedFile(const fs::path& path);
+    bool   sourceMatches(std::vector<char>& buffer, const fs::path& path, std::string_view content);
     Result writeSnapshot(TaskContext& ctx, std::span<const SourceSnapshot> files, const fs::path& sourceDirectory, const fs::path& destinationDirectory);
 
     void   onSymbolSemaCompleted(ModuleApiPerThreadData& state, TaskContext& ctx, const Symbol& symbol);

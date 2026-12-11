@@ -1884,8 +1884,9 @@ namespace
     // One file an entry must hold, named relative to the directory it was copied from.
     struct DependencyCacheFile
     {
-        fs::path  relativePath;
-        uintmax_t size = 0;
+        fs::path             relativePath;
+        uintmax_t            size = 0;
+        const SourceContent* apiContent = nullptr;
     };
 
     // Cache identity describes the bytes and their paths, not where one workspace happened to
@@ -1927,7 +1928,7 @@ namespace
                 const fs::path         relativePath = file.path.lexically_relative(srcDir);
                 const auto             digest       = sha256(std::span{reinterpret_cast<const std::byte*>(content.data()), content.size()});
                 entries.emplace_back(std::format("{}\t{}\t{}", Utf8(relativePath).c_str(), content.size(), Utf8Helper::toLowerHex(digest).c_str()));
-                outFiles.push_back({.relativePath = relativePath, .size = content.size()});
+                outFiles.push_back({.relativePath = relativePath, .size = content.size(), .apiContent = file.content.get()});
             }
         }
 
@@ -1995,17 +1996,27 @@ namespace
     // A published entry is never rewritten, but nothing stops something outside the compiler from
     // removing part of it: an age-based sweep of the temporary directory deletes the old copied
     // files and keeps the marker every use re-dates, leaving a directory that only looks like an
-    // entry. Every file the name stands for must still be there, at its size.
+    // entry. Check every file's size and compare API sources with the captured bytes: a
+    // different API can have the same size even when its timestamp was preserved.
     bool isCompleteDependencyCacheEntry(const fs::path& mirroredDir, std::span<const DependencyCacheFile> files)
     {
         std::error_code ec;
         if (!fs::is_directory(mirroredDir, ec) || ec)
             return false;
 
+        std::vector<char> apiBytes;
         for (const DependencyCacheFile& file : files)
         {
+            const fs::path path = mirroredDir / file.relativePath;
+            if (file.apiContent)
+            {
+                if (!ModuleApi::sourceMatches(apiBytes, path, file.apiContent->view()))
+                    return false;
+                continue;
+            }
+
             ec.clear();
-            const uintmax_t size = fs::file_size(mirroredDir / file.relativePath, ec);
+            const uintmax_t size = fs::file_size(path, ec);
             if (ec || size != file.size)
                 return false;
         }
@@ -2156,7 +2167,8 @@ namespace
             // A damaged entry is replaced by a fresh copy under the same name. Another compiler
             // repairing it at the same moment publishes the same bytes, so whichever copy ends up
             // under that name holds what this one would have.
-            retireDependencyCacheEntry(entryDir);
+            if (!retireDependencyCacheEntry(entryDir) && fs::is_directory(entryDir, ec) && !isCompleteDependencyCacheEntry(mirroredDir, files))
+                return reportWorkspaceDependencySyncFailure(ctx, mirroredDir, "cannot replace the damaged dependency copy");
         }
 
         ec.clear();

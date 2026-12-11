@@ -317,19 +317,11 @@ func instanceOf(block: *const DebugDraw.Block, index: u32)->DebugDraw.Instance
 
     Swag.require(wired == 300)
 
-    // The pass reads the shape buffer, whose descriptors the draws name.
+    // The pass reads the shape buffer, whose descriptors the push constants of the draws name.
     let shapes = overlay.library.buffer
     Swag.require(device.owns(shapes.id, .Buffer) and device.stateOf(shapes.id) == .AnyRead)
-    var named = 0_u32
-    for use in device.descriptorUses where use.kind == .Buffer
-    {
-        if use.index == overlay.library.edges.index or use.index == overlay.library.vertices.index
-        {
-            named += 1
-        }
-    }
-
-    Swag.require(named >= 4)
+    let push = overlay.drawer.push
+    Swag.require(push.edges == overlay.library.edges.index and push.vertices == overlay.library.vertices.index and push.edges != 0)
 
     // A released mesh draws nothing, from a new shape buffer; the old one outlives the frames in
     // flight, then is destroyed.

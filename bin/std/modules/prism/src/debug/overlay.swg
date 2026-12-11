@@ -878,12 +878,7 @@ private impl Overlay
         .cullable = features.compute
         if .cullable
         {
-            let cullSlots: [3] DescriptorSlot = [{name: "CullTable", kind: .Buffer, offset: 80},
-                                                 {name: "CullTable", kind: .Buffer, offset: 84},
-                                                 {name: "ArgsTable", kind: .Buffer, offset: 88}]
-            .culler.pipeline = try device.createComputePipeline({shaders: {glslCompute: CullShader},
-                                                                 pushConstantBytes: cast(u32, #sizeof(CullPush)),
-                                                                 descriptorSlots: cullSlots})
+            .culler.pipeline = try device.createComputePipeline({shaders: {glslCompute: CullShader}, pushConstantBytes: cast(u32, #sizeof(CullPush))})
         }
 
         for kind in KindCount

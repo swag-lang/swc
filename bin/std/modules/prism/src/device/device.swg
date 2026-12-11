@@ -32,17 +32,56 @@ struct SamplerHandle
     id: u32
 }
 
-impl BufferHandle   { mtd const isValid()->bool => .id != 0 }
-impl TextureHandle  { mtd const isValid()->bool => .id != 0 }
-impl TargetHandle   { mtd const isValid()->bool => .id != 0 }
-impl PipelineHandle { mtd const isValid()->bool => .id != 0 }
-impl SamplerHandle  { mtd const isValid()->bool => .id != 0 }
+// Names a pool of GPU timestamp queries created by an [[Prism.IDevice]]; the zero value names nothing.
+struct QueryPoolHandle
+{
+    id: u32
+}
 
-// Says how a buffer is bound.
+impl BufferHandle    { mtd const isValid()->bool => .id != 0 }
+impl TextureHandle   { mtd const isValid()->bool => .id != 0 }
+impl TargetHandle    { mtd const isValid()->bool => .id != 0 }
+impl PipelineHandle  { mtd const isValid()->bool => .id != 0 }
+impl SamplerHandle   { mtd const isValid()->bool => .id != 0 }
+impl QueryPoolHandle { mtd const isValid()->bool => .id != 0 }
+
+// Says how a buffer is used; one buffer may serve several uses.
+#[Swag.EnumFlags]
 enum BufferUsage
 {
-    Vertex      // Per-vertex attributes, bound with [[Prism.CommandList.setVertexBuffer]].
-    Index       // Vertex indices, bound with [[Prism.CommandList.setIndexBuffer]].
+    None = 0       // No use declared.
+    Vertex         // Per-vertex attributes, bound with [[Prism.CommandList.setVertexBuffer]].
+    Index          // Vertex indices, bound with [[Prism.CommandList.setIndexBuffer]].
+    Uniform        // Constant data read by shaders through a buffer descriptor.
+    Storage        // Data read and written by shaders through a buffer descriptor.
+    Indirect       // Arguments of indirect draws and dispatches.
+    CopySource     // Source of [[Prism.CommandList.copyBuffer]] and [[Prism.CommandList.copyBufferToTexture]].
+    CopyDest       // Destination of [[Prism.CommandList.copyBuffer]].
+}
+
+// Memory a buffer lives in, which decides who reads and writes it.
+//
+// Device memory is the fastest for the GPU and the CPU never sees it: it is filled by copies from
+// upload memory, by shaders, or once at creation. Upload memory is written by the CPU through
+// [[Prism.IDevice.mapBuffer]] and read by the GPU, for staging rings and data that changes every
+// frame. Readback memory is written by GPU copies and read by the CPU once the work is complete.
+enum MemoryKind
+{
+    Device      // GPU memory, filled at creation, by copies or by shaders.
+    Upload      // CPU-written memory the GPU reads; it stays mapped while it lives.
+    Readback    // GPU-written memory the CPU reads; it stays mapped while it lives.
+}
+
+// Describes a buffer created by [[Prism.IDevice.createBuffer]].
+struct BufferDesc
+{
+    public
+    {
+        size:          u64                    // Size in bytes, at least one.
+        usage:         BufferUsage            // Every use the buffer serves.
+        memory:        MemoryKind = .Device   // Memory it lives in.
+        deviceAddress: bool                   // Whether shaders reach it by address, through [[Prism.IDevice.bufferAddress]].
+    }
 }
 
 // Width of one vertex index.
@@ -226,14 +265,36 @@ struct VertexAttribute
 
 // Carries the shader stages of a pipeline, one source per shading language.
 //
-// The portable layer supplies every language it has; a backend compiles the one it reads and
-// fails when that one is missing. OpenGL reads GLSL 3.30.
+// The portable layer supplies every language it has; a backend compiles the one it reads, given
+// by [[Prism.DeviceFeatures.shaderLanguage]], and fails when that one is missing. Vulkan and
+// Direct3D 12 read SPIR-V modules whose entry point is `main`. OpenGL reads GLSL: version 3.30
+// for graphics stages, 4.30 for a compute stage.
 struct ShaderSources
 {
     public
     {
-        glslVertex:   string     // GLSL vertex stage.
-        glslFragment: string     // GLSL fragment stage.
+        glslVertex:    string                // GLSL vertex stage.
+        glslFragment:  string                // GLSL fragment stage.
+        glslCompute:   string = ""           // GLSL compute stage of a compute pipeline.
+        spirvVertex:   [..] const u8 = []    // SPIR-V vertex stage.
+        spirvFragment: [..] const u8 = []    // SPIR-V fragment stage.
+        spirvCompute:  [..] const u8 = []    // SPIR-V compute stage of a compute pipeline.
+    }
+}
+
+// Formats of the images a graphics pipeline draws into.
+//
+// Vulkan and Direct3D 12 compile them into the pipeline. A sample count of zero leaves them
+// unknown: such a backend then specializes the pipeline when it first draws into a target, which
+// is a compilation on the frame path that std.prism.021 forbids, so state them. OpenGL ignores
+// them.
+struct AttachmentLayout
+{
+    public
+    {
+        color:   TextureFormat = .Rgba8     // Format of the color image.
+        samples: u32                        // Samples per pixel; zero when unknown.
+        depth:   bool = true                // Whether the pass has a depth image, as a target has and a texture pass has not.
     }
 }
 
@@ -242,34 +303,99 @@ struct ShaderSources
 // Slices are borrowed during the call. Uniform block `i` of `uniformBlocks` is bound at binding
 // `i` of [[Prism.CommandList.setUniforms]], and sampler `i` of `samplers` at unit `i` of
 // [[Prism.CommandList.setTexture]]. Uniform blocks use the std140 layout.
+//
+// A pipeline of the explicit binding model reads its per-draw values from push constants
+// ([[Prism.CommandList.setPushConstants]]) and its resources from the bindless tables through
+// descriptor indices those values carry. `descriptorSlots` tells backends without bindless tables
+// where those indices are; see [[Prism.DescriptorSlot]].
 struct PipelineDesc
 {
     public
     {
-        shaders:       ShaderSources                  // Shader stages.
-        attributes:    [..] const VertexAttribute = []     // Vertex inputs.
-        uniformBlocks: [..] const string = []         // Uniform block names, by binding.
-        samplers:      [..] const string = []         // Sampler names, by texture unit.
-        cullMode:      CullMode = .Back               // Faces discarded by the rasterizer.
-        frontFace:     FrontFace = .CounterClockwise  // Winding of front faces on screen.
-        depthTest:     bool = true                    // Whether fragments farther than the depth image are discarded.
-        depthWrite:    bool = true                    // Whether drawn fragments store their depth, when `depthTest` is set.
-        blend:         BlendMode = .Opaque            // How drawn colors combine with the target.
+        shaders:           ShaderSources                     // Shader stages.
+        attributes:        [..] const VertexAttribute = []   // Vertex inputs.
+        uniformBlocks:     [..] const string = []            // Uniform block names, by binding.
+        samplers:          [..] const string = []            // Sampler names, by texture unit.
+        cullMode:          CullMode = .Back                  // Faces discarded by the rasterizer.
+        frontFace:         FrontFace = .CounterClockwise     // Winding of front faces on screen.
+        depthTest:         bool = true                       // Whether fragments farther than the depth image are discarded.
+        depthWrite:        bool = true                       // Whether drawn fragments store their depth, when `depthTest` is set.
+        blend:             BlendMode = .Opaque               // How drawn colors combine with the target.
+        attachments:       AttachmentLayout                  // Formats of the images drawn into.
+        pushConstantBytes: u32                               // Size of the push constants, at most [[Prism.DeviceFeatures.maxPushConstantBytes]].
+        descriptorSlots:   [..] const DescriptorSlot = []    // Descriptor indices among the push constants.
+    }
+}
+
+// Describes a compute pipeline created by [[Prism.IDevice.createComputePipeline]].
+//
+// Slices are borrowed during the call. The shader reads its parameters from push constants and
+// its resources from the bindless tables, as a graphics pipeline of the explicit binding model
+// does.
+struct ComputePipelineDesc
+{
+    public
+    {
+        shaders:           ShaderSources                     // Only the compute stages are read.
+        pushConstantBytes: u32                               // Size of the push constants.
+        descriptorSlots:   [..] const DescriptorSlot = []    // Descriptor indices among the push constants.
     }
 }
 
 // Executes rendering work on one GPU through one graphics API.
 //
 // Every backend implements this explicit contract; nothing above the device layer talks to a
-// graphics API. Resources are named by handles that only the device creating them understands.
-// A device is used from one thread at a time, the thread that created it unless the backend
-// says otherwise. Creation reports driver failures through `fail`. Destroying an invalid handle
-// does nothing. Commands are recorded in a [[Prism.CommandList]] and run by
-// [[Prism.IDevice.submit]].
+// graphics API. The contract is shaped after Vulkan and Direct3D 12, and OpenGL implements it as
+// a fallback; [[Prism.DeviceFeatures]] says what a device supports. Resources are named by
+// handles that only the device creating them understands. A device is used from one thread at a
+// time, the thread that created it unless the backend says otherwise. Creation reports driver
+// failures through `fail`. Destroying an invalid handle does nothing.
+//
+// Work is recorded into [[Prism.CommandList]] values, which are plain data: any thread records
+// one, typically one per job of the frame's task graph, and the device thread submits them in
+// order to a queue ([[Prism.QueueKind]]) with [[Prism.IDevice.submit]]. Each submission returns a
+// [[Prism.SubmitTicket]], a point on the queue's timeline that the CPU polls or waits for and
+// that later submissions wait for on the GPU; [[Prism.FrameRing]] keeps frames in flight with it.
+//
+// Every resource is in one [[Prism.ResourceState]] at a time. A list declared explicit moves its
+// resources between states with [[Prism.CommandList.barrier]], as the render graph computes them;
+// in any other list the device moves them itself, from its record of the state each resource was
+// left in. Shaders of the explicit binding model reach textures, samplers and buffers through
+// bindless tables, by the index of a [[Prism.Descriptor]], and take their per-draw values from push
+// constants.
 interface IDevice
 {
+    // Returns what the device supports.
+    mtd features()->DeviceFeatures
+
     // Creates a buffer holding a copy of `data`.
     mtd createBuffer(usage: BufferUsage, data: [..] const u8)->BufferHandle fail
+
+    // Creates a buffer of `desc.size` bytes, starting with a copy of `data`.
+    //
+    // `data` is empty or at most `desc.size` bytes long; bytes past it are zero. A buffer of
+    // [[Prism.MemoryKind.Readback]] memory starts in the `CopyDest` state, any other in `AnyRead`.
+    mtd createBuffer(desc: BufferDesc, data: [..] const u8)->BufferHandle fail
+
+    // Returns the bytes of a buffer of upload or readback memory, mapped while the buffer lives.
+    //
+    // Write upload memory only where no submitted work that reads it is still running, then call
+    // [[Prism.IDevice.flushBuffer]] before submitting work that reads the written range. Read
+    // readback memory once the work that wrote it is complete, after
+    // [[Prism.IDevice.invalidateBuffer]]. Fails for a buffer of device memory.
+    mtd mapBuffer(buffer: BufferHandle)->[..] u8 fail
+
+    // Makes the CPU writes into a range of a mapped upload buffer visible to later submissions.
+    mtd flushBuffer(buffer: BufferHandle, offset, size: u64) fail
+
+    // Makes the GPU writes into a range of a mapped readback buffer visible to the CPU.
+    //
+    // Call it once the submission that wrote the range is complete.
+    mtd invalidateBuffer(buffer: BufferHandle, offset, size: u64) fail
+
+    // Returns the GPU address of a buffer created with `deviceAddress`, zero when the device has
+    // no buffer addresses ([[Prism.DeviceFeatures.deviceAddress]]).
+    mtd bufferAddress(buffer: BufferHandle)->u64
 
     // Releases a buffer.
     mtd destroyBuffer(buffer: BufferHandle)
@@ -320,13 +446,68 @@ interface IDevice
     // Fails with the compiler log when no shader source of the device's language compiles.
     mtd createPipeline(desc: PipelineDesc)->PipelineHandle fail
 
-    // Releases a pipeline state.
+    // Compiles a compute pipeline.
+    //
+    // Fails when the device has no compute ([[Prism.DeviceFeatures.compute]]), and with the
+    // compiler log when the compute stage of the device's language does not compile.
+    mtd createComputePipeline(desc: ComputePipelineDesc)->PipelineHandle fail
+
+    // Releases a graphics or compute pipeline.
     mtd destroyPipeline(pipeline: PipelineHandle)
 
-    // Runs the recorded commands in order.
+    // Writes a texture into the bindless texture table and returns its entry.
     //
-    // Fails when a command names a resource the device does not own.
+    // Shaders sample it by the entry's index with a sampler of the sampler table. Release the
+    // entry before the texture.
+    mtd createTextureDescriptor(texture: TextureHandle)->Descriptor fail
+
+    // Writes the color image of a sampled target into the bindless texture table.
+    mtd createTargetDescriptor(target: TargetHandle)->Descriptor fail
+
+    // Writes a sampler into the bindless sampler table and returns its entry.
+    mtd createSamplerDescriptor(sampler: SamplerHandle)->Descriptor fail
+
+    // Writes `size` bytes of a buffer from `offset` into the bindless buffer table.
+    //
+    // A zero `size` reaches to the end of the buffer. Fails when the device has no storage buffers
+    // ([[Prism.DeviceFeatures.storageBuffers]]).
+    mtd createBufferDescriptor(buffer: BufferHandle, offset, size: u64)->Descriptor fail
+
+    // Releases a table entry; its index is reused once no submitted work can read it.
+    mtd destroyDescriptor(descriptor: Descriptor)
+
+    // Creates a pool of `count` timestamp queries, written by [[Prism.CommandList.writeTimestamp]].
+    mtd createQueryPool(count: u32)->QueryPoolHandle fail
+
+    // Releases a query pool.
+    mtd destroyQueryPool(pool: QueryPoolHandle)
+
+    // Reads `results.count` timestamps of `pool` from query `first`, in nanoseconds.
+    //
+    // Waits for the GPU when the submission that wrote them is not complete: read them once its
+    // ticket is. Only differences between timestamps of one queue are meaningful. Fails when the
+    // device has no timestamps or the range leaves the pool.
+    mtd readTimestamps(pool: QueryPoolHandle, first: u32, results: [..] u64) fail
+
+    // Runs the recorded commands on the graphics queue, in order.
+    //
+    // Fails when a command names a resource the device does not own. Same as a [[Prism.SubmitDesc]]
+    // of one list.
     mtd submit(commands: *const CommandList) fail
+
+    // Runs the lists of `desc` in order on its queue, after the work of its waits, and returns the
+    // point of the queue's timeline that completes with them.
+    //
+    // Fails when a command names a resource the device does not own, and then submits nothing.
+    mtd submit(desc: SubmitDesc)->SubmitTicket fail
+
+    // Reports whether the work of `ticket` is complete; the zero ticket always is.
+    mtd isComplete(ticket: SubmitTicket)->bool
+
+    // Blocks the calling thread until the work of `ticket` is complete.
+    //
+    // Fails when the device is lost.
+    mtd wait(ticket: SubmitTicket) fail
 
     // Copies the color image of `target`, resolved to one sample, into a new RGBA8 image.
     //

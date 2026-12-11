@@ -557,15 +557,15 @@ visibility in the reproduction boundary. Use `tools/apps.bat smoke swagscope -bc
 the shipped executable's startup smoke. `--run-timeout` bounds the test process; each individual
 journey must still finish within its own deadline below 40 seconds.
 
-For a standalone Windows Scope release, copy the built `swagscope.exe` into an empty
-staging directory and check that directory before distributing it.
+For a standalone Windows Scope release, audit the built executable and stage it in a new directory.
 
 ```powershell
-python tools/scope-release-audit.py C:\staging\scope
+python tools/scope-release-audit.py C:\staging\scope --stage-from C:\build\swagscope.exe
 ```
 
-The audit checks the one-file manifest and the normal and delay-loaded PE import names
-against the Windows libraries and API sets. Run the shipped executable separately on a
+The parent staging directory must exist. Pass only the directory to recheck a staged release.
+The audit checks the one-file manifest and the normal and delay-loaded PE import names against
+the Windows libraries and API sets. Run the shipped executable separately on a
 clean offline Windows profile, opening the viewer fixtures without placing them beside it.
 
 Tests tagged `integration.renderer.reset` make their own OpenGL context stall until the system

@@ -342,11 +342,14 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.070 — Decode remaining production OpenEXR compression methods
 
-- Evidence: the OpenEXR decoder accepts raw, RLE, ZIP and PIZ for flat parts. PXR24, B44,
-  DWA and HTJ2K are unsupported.
+- Evidence: the OpenEXR decoder accepts raw, RLE, ZIP and PIZ for flat parts, plus B44/B44A
+  for unit-sampled HALF channels without `pLinear` and stored FLOAT planes. The published
+  ILM photograph `Cannon.exr` uses B44 and matches libOpenEXR sample for sample.
+  B44/B44A with `pLinear` HALF channels, PXR24, DWA and HTJ2K remain unsupported.
+  [ILM B44 original](https://raw.githubusercontent.com/AcademySoftwareFoundation/openexr-images/e38ffb0790f62f05a6f083a6fa4cac150b3b7452/ScanLines/Cannon.exr)
   [OpenEXR header API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfHeader.h)
-- Next: survey production artwork to prioritize the missing encodings, starting with PXR24
-  and DWA fixtures that can isolate reconstruction from image layout.
+- Next: cover the B44 linear lookup and survey production artwork for PXR24 and DWA files
+  that can isolate reconstruction from image layout.
 - Done when: the selected encodings match reference output within codec tolerance for
   scanline and tiled parts, and unsupported encodings remain explicit.
 - Related: std.pixel.image.036, std.pixel.image.050, std.pixel.image.069

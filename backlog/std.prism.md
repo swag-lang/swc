@@ -333,3 +333,30 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Done when: a benchmark report gives, per scene, the time of each pass and job, and the sum
   matches the measured frame.
 - Related: std.prism.009, std.prism.018
+
+### std.prism.027 — Keep debug drawing apart from the renderer
+
+- Evidence: tools need drawings a shipped game never shows: the reference grid of Swag Scope,
+  and later bounds, normals, light volumes, wireframes, cascade and cluster views, and the pass
+  timings of std.prism.026. Drawn inside the renderer, each of them would add a branch to the
+  frame code and stay in every game.
+- Decision: debug drawing lives in `src/debug/` under the `Prism.DebugDraw` namespace, and
+  nothing else in the module refers to it. The renderer knows only a generic overlay pass,
+  recorded after the opaque scene into the same HDR color and depth, depth-tested, with alpha
+  blending, and free when no overlay is given. A game that never builds a `DebugDraw` overlay
+  draws nothing more and pays nothing; deleting `src/debug/` and its tests leaves the module
+  compiling. The namespace is not `Debug`, which would hide `Core.Debug` in generic code
+  instantiated inside the module.
+- Progress: `DebugDraw.GridSettings` and its shaders draw an infinite ground grid. A full-screen
+  triangle casts a ray per pixel onto the plane, so the grid reaches the horizon without a mesh,
+  writes the depth of the plane so the scene hides it, and keeps a vanishing depth beyond the far
+  plane. Lines are analytic and anti-aliased from screen-space derivatives. The minor, major and
+  next coarser levels fade out as they crowd below a few pixels apart, so the grid stays readable
+  at every zoom. It also fades with distance in camera heights and at grazing angles. The
+  X and Z axis lines are colored. Swag Scope shows it from its options and the lens (G), with
+  the cell size on a 1-2-5 series or following the scene radius, and the major spacing.
+- Next: wire the grid as an overlay pass once the render graph of std.prism.009 lands. Then add
+  the next debug views on the same overlay: bounds, normals, wireframe, light volumes.
+- Done when: Swag Scope shows the grid over every benchmark scene, a test renders it through
+  OpenGL and finds it hidden behind a model, and the renderer has no debug-specific code.
+- Related: std.prism.009, std.prism.026, app.scope.model.008

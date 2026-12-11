@@ -176,7 +176,7 @@
   "buffers": [
     {
       "byteLength": 840,
-      "uri": "../bin/nodes.bin"
+      "uri": "nodes.bin"
     }
   ],
   "extensionsUsed": [

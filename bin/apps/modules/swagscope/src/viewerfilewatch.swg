@@ -2,7 +2,7 @@
 
 using Core
 
-// Polls metadata off the GUI thread and waits for two identical observations before reloading.
+// Checks file access and revision off the GUI thread and waits for two matching observations before reloading.
 // Watching the path also detects editors that save by replacing the file atomically.
 struct ViewerFileWatch
 {
@@ -78,6 +78,30 @@ impl ViewerFileWatch
         return {version, hasVersion: true}
     }
 
+    // Check access without consuming bytes, then sample the revision of the object we opened.
+    private func observeReadable(fileName: string)->Observation
+    {
+        var stream = catch File.openReadRegular(fileName) as error
+        {
+            if error is File.RegularFileAccessUnavailableError
+            {
+                return observe(fileName)
+            }
+
+            let missing = error is Errors.FileNotFoundError or error is Errors.BadParameterError
+            return {availability: missing ? .Missing : .Unavailable}
+        }
+
+        let version = catch stream.version()
+        {
+            // Some filesystems allow reading without supplying the object identity.
+            stream.close()
+            return observe(fileName)
+        }
+
+        return {version, hasVersion: true}
+    }
+
     func classify(previous, next: Observation)->Change
     {
         if agrees(ref previous, ref next)
@@ -122,7 +146,7 @@ impl ViewerFileWatch
     {
         if not .load.started
         {
-            .load.start(fileName, ref observe)
+            .load.start(fileName, ref observeReadable)
             return .None
         }
 

@@ -165,3 +165,23 @@ Shared provenance and resource budgets for nested previews live in
   by the independent reader, and Archive distinguishes GZIP integrity from
   any package-level check it actually performs.
 - Related: app.scope.archive.002, app.scope.archive.003, app.scope.archive.005
+
+### app.scope.archive.011 — Inspect RPM package headers and payload ranges
+
+- Evidence: Scope displays the published nFPM 2.49.1 x86_64 RPM as unrecognized
+  binary. RPM 4.20.1 reports package `nfpm`, version `2.49.1`, release `1`,
+  architecture `x86_64`, and a GZIP-compressed CPIO payload. The source lead
+  occupies `[0, 96)`, the signature header `[96, 356)`, the main header
+  `[360, 2712)`, and the stored payload `[2712, 8257800)`.
+  [nFPM 2.49.1 RPM](https://github.com/goreleaser/nfpm/releases/download/v2.49.1/nfpm-2.49.1-1.x86_64.rpm) ·
+  [RPM v4 package format](https://github.com/rpm-software-management/rpm/blob/rpm-4.20.1-release/docs/manual/format_v4.md)
+- To reproduce, open the original RPM in Scope and compare `rpm -qpi` and
+  `rpm -qp --queryformat '%{PAYLOADFORMAT} %{PAYLOADCOMPRESSOR}\n'` on that file.
+- Next: recognize the RPM lead and validate the two header tables and alignment.
+  Show the package identity, compressor, signature header and payload ranges
+  through a bounded read-only package view. Keep payload browsing under
+  app.scope.archive.005.
+- Done when: the package fields agree with RPM and every reported section
+  resolves to the original bytes. Invalid table counts, types or offsets
+  produce bounded diagnostics and stored signature metadata is labelled.
+- Related: app.scope.archive.002, app.scope.archive.005

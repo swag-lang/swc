@@ -256,6 +256,9 @@ class ToolTests(unittest.TestCase):
             witness = next(stage for stage in self.stages if stage.name == 'workspace-include-witness')
             self.assertTrue(witness.command[1].endswith('include-witness.py'))
             self.assertEqual(witness.command[-4:], ['--build-cfg', 'release', '--workers', '6'])
+            determinism = next(stage for stage in self.stages if stage.name == 'workspace-parallel-determinism')
+            self.assertTrue(determinism.command[1].endswith('parallel-determinism.py'))
+            self.assertEqual(determinism.command[-4:], ['--build-cfg', 'release', '--workers', '6'])
 
     def test_workers_and_explicit_runtime_override(self):
         for workers, expected in (('1', '1'), ('2', '2'), ('0', str(os.cpu_count() or 1)), ('8', '8')):

@@ -24,6 +24,29 @@ struct AvcColorDescription
     }
 }
 
+// Numeric colour description carried by an ISO-BMFF visual sample entry.
+enum IsoBmffColorKind
+{
+    None     // No supported numeric colour description was read.
+    Nclx     // An ISO-BMFF `nclx` declaration with an explicit sample range.
+    Nclc     // A QuickTime `nclc` declaration without a sample-range field.
+}
+
+// Source colour values declared by the selected visual sample entry's `colr` box.
+//
+// These values describe the container declaration independently of codec headers and rendering.
+struct IsoBmffColorDescription
+{
+    public
+    {
+        kind:      IsoBmffColorKind     // Encoding of the numeric fields, or `.None` when absent.
+        range:     VideoSampleRange     // Sample-range flag when the format contains one.
+        primaries: u16                  // Original 16-bit colour primaries code.
+        transfer:  u16                  // Original 16-bit transfer characteristics code.
+        matrix:    u16                  // Original 16-bit matrix coefficients code.
+    }
+}
+
 private const MaxRetainedIsoBmffBrands = 16_u64
 
 // File-type declaration from the ISO-BMFF `ftyp` box.
@@ -82,6 +105,7 @@ struct StreamInfo
 
         avcColor:        AvcColorDescription     // Colour from the initial AVC configuration of an ISO-BMFF track, when available.
         isoBmffFileType: IsoBmffFileType         // File-type declaration when the ISO-BMFF source supplies one.
+        isoBmffColor:    IsoBmffColorDescription     // Numeric colour declaration of the selected ISO-BMFF visual sample entry.
 
         frameRate: FrameRate     // Exact playback rate.
 

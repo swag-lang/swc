@@ -62,6 +62,15 @@ class CompilerInstance
     struct alignas(64) OwnedJobStorage;
 
 public:
+    // A function whose early-read parameters depend on callees not yet proven when its body
+    // completed: 'mask' holds once every callee is proven to write nothing visible.
+    struct PendingEarlyReadParams
+    {
+        SymbolFunction*                    function = nullptr;
+        uint64_t                           mask     = 0;
+        std::vector<const SymbolFunction*> callees;
+    };
+
     struct ModuleSetupImport
     {
         Utf8                         moduleName;
@@ -310,6 +319,8 @@ public:
     void                                 recordErrorDiagnostic() { hasErrorDiagnostic_.store(true, std::memory_order_release); }
     void                                 addPendingWriteSummary(SymbolFunction* function);
     std::vector<SymbolFunction*>         takePendingWriteSummaries();
+    void                                 addPendingEarlyReadParams(PendingEarlyReadParams&& pending);
+    std::vector<PendingEarlyReadParams>  takePendingEarlyReadParams();
     void                                 addDeferredEscapeCheck(SemaEscapeDeferredCheck&& check);
     std::vector<SemaEscapeDeferredCheck> takeDeferredEscapeChecks();
     // The callees whose final borrow summaries the recorded escape checks and summary edges read.
@@ -742,6 +753,7 @@ private:
     std::unordered_set<Utf8>                       reportedDiagnostics_;
     std::mutex                                     pendingWriteSummariesMutex_;
     std::vector<SymbolFunction*>                   pendingWriteSummaries_;
+    std::vector<PendingEarlyReadParams>            pendingEarlyReadParams_;
     mutable std::shared_mutex                      deferredEscapeChecksMutex_;
     std::vector<SemaEscapeDeferredCheck>           deferredEscapeChecks_;
     std::vector<SemaEscapeSummaryEdge>             escapeSummaryEdges_;

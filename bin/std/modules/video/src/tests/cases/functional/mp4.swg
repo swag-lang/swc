@@ -138,6 +138,64 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     Swag.require(codecDisplay.width == 768 and codecDisplay.height == 480)
 }
 
+// Numeric sample-entry color is independent of the codec configuration and retains 16-bit codes.
+#test
+{
+    const ColorBox: [19] u8 = [0, 0, 0, 19, 'c', 'o', 'l', 'r', 'n', 'c', 'l', 'x', 1, 17, 0, 1, 0, 6, 0x80]
+    var bytes: [97] u8
+    for value, index in ColorBox
+    {
+        bytes[78 + index] = value
+    }
+
+    var source = ByteSource.openMemory(Swag.makeSlice(ref bytes[0], bytes.count))
+    var track: Mp4.Track
+    let entry  = Mp4.Box{data: 0, end: bytes.count}
+    Swag.require(not (expect track.parseCodecConfiguration(ref source, entry, Mp4.AvcConfigId)))
+    Swag.require(track.colorDescription.kind == .Nclx and track.colorDescription.range == .Full)
+    Swag.require(track.colorDescription.primaries == 273 and track.colorDescription.transfer == 1 and track.colorDescription.matrix == 6)
+
+    bytes[81] = 18
+    bytes[89] = 'c'
+    var legacy: Mp4.Track
+    expect legacy.parseStillSampleProperties(ref source, {data: 0, end: bytes.count - 1})
+    Swag.require(legacy.colorDescription.kind == .Nclc and legacy.colorDescription.range == .Unspecified)
+    Swag.require(legacy.colorDescription.primaries == 273 and legacy.colorDescription.matrix == 6)
+}
+
+// An unsupported or malformed optional `colr` payload does not reject the visual sample entry.
+#test
+{
+    const ColorBox: [19] u8 = [0, 0, 0, 19, 'c', 'o', 'l', 'r', 'n', 'c', 'l', 'x', 0, 1, 0, 1, 0, 1, 1]
+    var bytes: [97] u8
+    for value, index in ColorBox
+    {
+        bytes[78 + index] = value
+    }
+
+    var source = ByteSource.openMemory(Swag.makeSlice(ref bytes[0], bytes.count))
+    var track: Mp4.Track
+    let entry = Mp4.Box{data: 0, end: bytes.count}
+    expect track.parseStillSampleProperties(ref source, entry)
+    Swag.require(track.colorDescription.kind == .None)
+
+    bytes[96] = 0
+    expect track.parseStillSampleProperties(ref source, entry)
+    Swag.require(track.colorDescription.kind == .Nclx and track.colorDescription.range == .Limited)
+
+    bytes[81] = 18
+    var shortTrack: Mp4.Track
+    expect shortTrack.parseStillSampleProperties(ref source, {data: 0, end: bytes.count - 1})
+    Swag.require(shortTrack.colorDescription.kind == .None)
+
+    for value, index in "prof"
+    {
+        bytes[86 + index] = value
+    }
+    expect shortTrack.parseStillSampleProperties(ref source, {data: 0, end: bytes.count - 1})
+    Swag.require(shortTrack.colorDescription.kind == .None)
+}
+
 // A fixed-size `stsz` table has no per-sample payload to bound its count, so reject an
 // unreasonable count before expanding the track's sample-size array.
 #test

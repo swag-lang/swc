@@ -99,3 +99,30 @@ lives in `app.scope.viewers.003`.
 - Done when: cached values remain readable, supported internal cross-references target their
   bookmarks, absent or unsupported values are explicit and field instructions remain inert.
 - Related: app.scope.docx.001, app.scope.docx.004
+
+### app.scope.docx.008 — Honor right-to-left visual order in Word tables
+
+- Evidence: the published Hebrew index of Knesset document templates marks its first table with
+  `w:bidiVisual="1"`. Writer puts the first stored column, the template codes, at the right
+  edge. Scope puts the same column at the left edge. The code `01-01` makes the column position
+  visible in both readers.
+  [Template index and guide](https://github.com/Zikithezikit/knesset-documents-templates/blob/bd7d20a802d2e2064c6cc1340ecf6c545bef39e9/%D7%AA%D7%91%D7%A0%D7%99%D7%95%D7%AA%20%D7%9E%D7%A1%D7%9E%D7%9B%D7%99%20%D7%94%D7%9B%D7%A0%D7%A1%D7%AA%20%E2%80%93%20%D7%94%D7%9B%D7%A0%D7%A1%D7%AA%20%D7%94-26/00%20%D7%90%D7%99%D7%A0%D7%93%D7%A7%D7%A1%20%D7%95%D7%9E%D7%93%D7%A8%D7%99%D7%9A%20%D7%9C%D7%AA%D7%91%D7%A0%D7%99%D7%95%D7%AA.docx).
+- Next: retain the table-level visual direction independently of paragraph direction. Lay out
+  the stored grid and its cell spans in that direction while preserving the logical cell order.
+- Done when: the index keeps its code column at the right, its corresponding source column
+  at the left, and the saved widths and row contents remain attached to the correct cells.
+- Related: app.scope.docx.004, app.scope.viewers.009
+
+### app.scope.docx.009 — Preserve complex-script runs in mixed DOCX paragraphs
+
+- Evidence: rule 3 of the published Russian spelling guide contains three Arabic words in
+  `w:rtl` runs with the complex-script font hint. Its minor theme identifies Arial for the
+  Arabic script. Writer displays the Arabic words with joined letters and their diacritics,
+  using a compatible installed fallback. Scope draws missing glyphs for all three words
+  while the surrounding Russian text is readable.
+  [Rules for spelling Arabisms No. 2](https://github.com/IlmanEl/Tafsir-editor/blob/65d60beedd66bb448c2892ee2f004f7ea52268da/%D0%9F%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0_%D0%BF%D1%80%D0%B0%D0%B2%D0%BE%D0%BF%D0%B8%D1%81%D0%B0%D0%BD%D0%B8%D1%8F_%D0%B0%D1%80%D0%B0%D0%B1%D0%B8%D0%B7%D0%BC%D0%BE%D0%B2_%E2%84%962.docx).
+- Next: resolve the complex-script face and theme slot from `w:rFonts`, carry run direction
+  and language into the reading projection, and use a script-capable fallback when needed.
+- Done when: all three Arabic examples are readable right-to-left within the Russian paragraph,
+  with diacritics, punctuation and logical text order preserved.
+- Related: std.gui.html.007, std.truetype.012

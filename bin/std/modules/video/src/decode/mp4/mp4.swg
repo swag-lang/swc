@@ -35,6 +35,9 @@ const VideoHandlerId        = fourCc('v'_u32, 'i'_u32, 'd'_u32, 'e'_u32)
 const AudioHandlerId        = fourCc('s'_u32, 'o'_u32, 'u'_u32, 'n'_u32)
 const ElementaryStreamId    = fourCc('e'_u32, 's'_u32, 'd'_u32, 's'_u32)
 const PixelAspectRatioId    = fourCc('p'_u32, 'a'_u32, 's'_u32, 'p'_u32)
+const ColorInformationId    = fourCc('c'_u32, 'o'_u32, 'l'_u32, 'r'_u32)
+const NclxColorId           = fourCc('n'_u32, 'c'_u32, 'l'_u32, 'x'_u32)
+const NclcColorId           = fourCc('n'_u32, 'c'_u32, 'l'_u32, 'c'_u32)
 const Mpeg4VisualId         = fourCc('m'_u32, 'p'_u32, '4'_u32, 'v'_u32)
 const Mpeg4AudioId          = fourCc('m'_u32, 'p'_u32, '4'_u32, 'a'_u32)
 const Ac3AudioId            = fourCc('a'_u32, 'c'_u32, '-'_u32, '3'_u32)
@@ -124,6 +127,42 @@ private func ac3SpeakerMask(packet: [..] const u8)->u32 fail
     let lfe = ac3PacketBits(packet, lfePosition, 1) != 0
     const Masks: [8] u32 = [0x0003, 0x0004, 0x0003, 0x0007, 0x0103, 0x0107, 0x0033, 0x0037]
     return Masks[acmod] | (lfe ? 0x0008 : 0)
+}
+
+// Reads a numeric `colr` payload. Unsupported encodings and malformed declarations are omitted.
+private func readColorDescription(source: *ByteSource, end: u64)->IsoBmffColorDescription fail
+{
+    var result: #returntype
+    let size = end - source.position()
+    if size != 10 and size != 11
+    {
+        return result
+    }
+
+    let kind = try source.readBigEndian!{u32}()
+    if (size == 10 and kind != NclcColorId) or (size == 11 and kind != NclxColorId)
+    {
+        return result
+    }
+
+    result.primaries = try source.readBigEndian!{u16}()
+    result.transfer  = try source.readBigEndian!{u16}()
+    result.matrix    = try source.readBigEndian!{u16}()
+    if size == 10
+    {
+        result.kind = .Nclc
+        return result
+    }
+
+    let flags = try source.readByte()
+    if flags & 0x7F
+    {
+        return {}
+    }
+
+    result.kind  = .Nclx
+    result.range = flags & 0x80 ? .Full : .Limited
+    return result
 }
 
 // One bounded box in the stream.
@@ -221,6 +260,7 @@ struct Track
     pixelAspectWidth:  u32
     pixelAspectHeight: u32
     displayRotationQuarterTurns: u32
+    colorDescription:  IsoBmffColorDescription
     aacConfig:         Array!{u8}     // MPEG-4 AudioSpecificConfig of an AAC track.
     channelCount:      u32
     sampleRate:        u32
@@ -1177,18 +1217,13 @@ impl Track
         }
 
         .isJpeg = Slice.contains(JpegCodecIds, .codec)
-        if .isJpeg
-        {
-            try .parsePixelAspectRatio(source, entry)
-        }
-
         if .codec == Mpeg4VisualId
         {
             .isJpeg = try .parseMpeg4VisualDescription(source, entry)
-            if .isJpeg
-            {
-                try .parsePixelAspectRatio(source, entry)
-            }
+        }
+        if .isJpeg
+        {
+            try .parseStillSampleProperties(source, entry)
         }
 
         if Slice.contains(AvcCodecIds, .codec)
@@ -1202,8 +1237,8 @@ impl Track
         }
     }
 
-    // A Motion JPEG sample entry has no decoder-configuration box to carry its optional `pasp`.
-    mtd parsePixelAspectRatio(source: *ByteSource, entry: Box) fail
+    // Motion JPEG has no configuration record to find. Read its visual properties directly.
+    mtd parseStillSampleProperties(source: *ByteSource, entry: Box) fail
     {
         const VisualSampleEntrySize = 78_u64
         var position = entry.data + VisualSampleEntrySize
@@ -1211,22 +1246,30 @@ impl Track
         {
             try source.seek(position)
             let child = try readBox(source, entry.end)
-            if child.kind == PixelAspectRatioId
-            {
-                if child.end - child.data < 8
-                {
-                    fail InvalidFormatError{"MP4 pixel-aspect-ratio box is truncated"}
-                }
+            try .parseVisualProperty(source, child)
+            position = child.end
+        }
+    }
 
-                .pixelAspectWidth  = try source.readBigEndian!{u32}()
-                .pixelAspectHeight = try source.readBigEndian!{u32}()
-                if not .pixelAspectWidth or not .pixelAspectHeight
-                {
-                    fail InvalidFormatError{"MP4 pixel-aspect-ratio box has a zero dimension"}
-                }
+    mtd parseVisualProperty(source: *ByteSource, child: Box) fail
+    {
+        if child.kind == PixelAspectRatioId
+        {
+            if child.end - child.data < 8
+            {
+                fail InvalidFormatError{"MP4 pixel-aspect-ratio box is truncated"}
             }
 
-            position = child.end
+            .pixelAspectWidth  = try source.readBigEndian!{u32}()
+            .pixelAspectHeight = try source.readBigEndian!{u32}()
+            if not .pixelAspectWidth or not .pixelAspectHeight
+            {
+                fail InvalidFormatError{"MP4 pixel-aspect-ratio box has a zero dimension"}
+            }
+        }
+        else if child.kind == ColorInformationId and .colorDescription.kind == .None
+        {
+            .colorDescription = try readColorDescription(source, child.end)
         }
     }
 
@@ -1404,19 +1447,9 @@ impl Track
                 try source.readExact(.videoConfig.toSlice())
                 found = true
             }
-            else if child.kind == PixelAspectRatioId
+            else
             {
-                if child.end - child.data < 8
-                {
-                    fail InvalidFormatError{"MP4 pixel-aspect-ratio box is truncated"}
-                }
-
-                .pixelAspectWidth  = try source.readBigEndian!{u32}()
-                .pixelAspectHeight = try source.readBigEndian!{u32}()
-                if not .pixelAspectWidth or not .pixelAspectHeight
-                {
-                    fail InvalidFormatError{"MP4 pixel-aspect-ratio box has a zero dimension"}
-                }
+                try .parseVisualProperty(source, child)
             }
 
             position = child.end
@@ -2061,6 +2094,7 @@ impl IDecoder for Decoder
         var videoOrigin         = 0_s64
         if layout.hasVideo
         {
+            .info.isoBmffColor = layout.track.colorDescription
             if layout.hasFragments
             {
                 frames.reserve(layout.fragments.count)

@@ -25,6 +25,7 @@
 #include "Compiler/Sema/Helpers/SemaRuntime.h"
 #include "Compiler/Sema/Helpers/SemaSpecOp.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
+#include "Compiler/Sema/Symbol/SymbolOwnerFunction.h"
 #include "Compiler/Sema/Symbol/Symbols.h"
 #include "Compiler/SourceFile.h"
 #include "Main/Command/CommandLine.h"
@@ -120,6 +121,22 @@ namespace
         }
     }
 
+    // A symbol nested in a generic function is cloned with each instance of it, and its own
+    // name, type and arguments are the same in every one of them.
+    void appendEnclosingGenericInstances(Utf8& key, const TaskContext& ctx, const SymbolFunction* parent)
+    {
+        SmallVector<GenericInstanceKey> args;
+        for (; parent; parent = parent->parentLexicalFunction())
+        {
+            args.clear();
+            if (!parent->tryGetGenericInstanceArgs(ctx, args))
+                continue;
+            key += "|in:";
+            key += parent->getFullScopedName(ctx);
+            appendGenericInstanceArgs(key, ctx, args);
+        }
+    }
+
     Utf8 locationTieKey(const TaskContext& ctx, const SymbolFunction& symbol)
     {
         // The public API name and function type do not include the generic arguments of an
@@ -143,6 +160,8 @@ namespace
             key += "|function:";
             appendGenericInstanceArgs(key, ctx, args);
         }
+
+        appendEnclosingGenericInstances(key, ctx, symbol.parentLexicalFunction());
         return key;
     }
 
@@ -152,6 +171,7 @@ namespace
         key += "|";
         if (symbol.typeRef().isValid())
             key += ctx.typeMgr().get(symbol.typeRef()).toFullName(ctx);
+        appendEnclosingGenericInstances(key, ctx, SymbolOwnerFunction::nearest(symbol.ownerSymMap()));
         return key;
     }
 
@@ -187,17 +207,20 @@ namespace
     // Generic instances, and other symbols generated from one declaration, share a source
     // location. The stable location sort leaves them in discovery order, which depends on
     // compilation scheduling, so order each such run by the symbols' own identity instead.
+    // Two generated sections of equal text are distinct files with one location key.
     template<typename T>
-    void orderLocationTies(const TaskContext& ctx, std::vector<T*>& values, std::vector<SymbolSort::Entry<T>>& ties)
+    void orderLocationTies(const TaskContext& ctx, std::vector<T*>& values, std::vector<SymbolSort::Entry<T>>& ties, SymbolSort::LocationKeyCache& keys)
     {
         const CompilerInstance& compiler = ctx.compiler();
         size_t                  first    = 0;
         while (first < values.size())
         {
-            const SourceFile* file  = compiler.srcView(values[first]->srcViewRef()).file();
-            const uint32_t    token = values[first]->tokRef().get();
-            size_t            last  = first + 1;
-            while (last < values.size() && values[last]->tokRef().get() == token && compiler.srcView(values[last]->srcViewRef()).file() == file)
+            const SourceFile* file   = compiler.srcView(values[first]->srcViewRef()).file();
+            const Utf8&       prefix = keys.prefix(*values[first]);
+            const uint32_t    token  = values[first]->tokRef().get();
+            size_t            last   = first + 1;
+            while (last < values.size() && values[last]->tokRef().get() == token &&
+                   (compiler.srcView(values[last]->srcViewRef()).file() == file || keys.prefix(*values[last]) == prefix))
                 ++last;
 
             if (last - first > 1)
@@ -1894,13 +1917,13 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
     {
         std::vector<SymbolSort::Entry<SymbolFunction>> functionLocationTies;
         for (std::vector<SymbolFunction*>* roots : {&testFunctions, &initFunctions, &preMainFunctions, &dropFunctions, &mainFunctions})
-            orderLocationTies(ctx_, *roots, functionLocationTies);
+            orderLocationTies(ctx_, *roots, functionLocationTies, sortKeys);
     }
     // Release hooks in the reverse source order of initialization hooks.
     std::ranges::reverse(dropFunctions);
     {
         std::vector<SymbolSort::Entry<SymbolVariable>> variableLocationTies;
-        orderLocationTies(ctx_, regularGlobals, variableLocationTies);
+        orderLocationTies(ctx_, regularGlobals, variableLocationTies, sortKeys);
     }
     appendGlobalFunctionInitDependencies(*this, functions, seenCodeGenFunctions, regularGlobals);
     std::vector<SymbolFunction*> executableRoots;
@@ -2048,7 +2071,7 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
             // once the dependency set and executable reachability have stopped changing.
             SWC_SCHED_PHASE(ctx_.global().jobMgr(), "function infos");
             std::vector<SymbolSort::Entry<SymbolFunction>> functionLocationTies;
-            orderLocationTies(ctx_, functions, functionLocationTies);
+            orderLocationTies(ctx_, functions, functionLocationTies, sortKeys);
             sourceSortedFunctionInfoCount = orderClosureAdapters(ctx_, functions);
             if (preparesArtifact)
                 SWC_RESULT(rebuildFunctionInfos(*this, functions, sortKeys));

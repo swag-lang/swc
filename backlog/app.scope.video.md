@@ -46,8 +46,13 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
   passage in the MDN clip. The range still cannot be drawn on the timeline or played once.
   [Published MDN clip](https://raw.githubusercontent.com/mdn/shared-assets/ae5b843ec692b2d445405c17aed0af5dfcca985e/videos/learn/bug_video_640.mp4)
   [mpv loop options](https://github.com/mpv-player/mpv/blob/master/DOCS/man/options.rst)
-- Next: let readers draw and adjust ranges on the existing source-time axis. Add play-once preview
-  and verify audio and subtitles across repeated seeks to the range start.
+  On the published Chrome animation, both players started at frame 31 and 1.001 s with
+  B set to 2.002 s. mpv completed one pass and held frame 61. Scope was still playing
+  after 2.77 s and displayed a different picture at 4.38 s with the A/B loop armed.
+  [Published animation](https://raw.githubusercontent.com/GoogleChrome/samples/e794e5640cebaa53c227a013e063ae957534a17c/muted-autoplay/chrome-clip.mp4)
+- Next: add a one-pass audition that starts at A and pauses at B on the existing source-time
+  axis. Let readers draw and adjust the same boundaries with a pointer. Verify audio and
+  subtitles at the B boundary and across repeated seeks to the range start.
 - Done when: precise pointer selection complements the existing time and playhead controls, a range
   can play once, preroll stays hidden, audio and subtitles repeat in sync, and clearing the range restores
   normal end behavior.
@@ -102,8 +107,14 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
   codes when declared. The original Sony A7M3 clip identifies limited range, BT.709 primaries
   and matrix, and IEC 61966-2-4 transfer, matching the FFmpeg header trace.
   [Published camera clip](https://raw.githubusercontent.com/drewnoakes/metadata-extractor-images/7b56b649039c57903bcd5cbe9846ab81eb518ec4/mp4/Sony%20ILCE-7M3%20%28A7M3%29.mp4)
-  The sheet still lacks per-frame and other codec/container color information, chroma location,
-  bit depth, HDR metadata, tone mapping, interlace handling and effective conversion details.
+  The selected ISO-BMFF visual sample entry has a separate `colr` section. The published
+  [seascape MP4](https://raw.githubusercontent.com/drewnoakes/metadata-extractor-images/7b56b649039c57903bcd5cbe9846ab81eb518ec4/mp4/uuid540.mp4)
+  declares `nclx` BT.709 codes and limited range in the container. The published
+  [QuickTime rendition](https://raw.githubusercontent.com/drewnoakes/metadata-extractor-images/7b56b649039c57903bcd5cbe9846ab81eb518ec4/mov/xmp480qt.mov)
+  declares `nclc` codes 6, 1 and 6 without a range field. MediaInfo attributes the QuickTime
+  range to the AVC stream alone and the three codes to both the stream and container.
+  The sheet still lacks ICC declarations, per-frame and other codec/container color information,
+  chroma location, bit depth, HDR metadata, tone mapping, interlace handling and effective conversion details.
 - Next: extend source and effective color inspection to other codecs and to changing declarations
   within a clip. Add temporary override and deinterlace controls as the video and pixel pipelines
   support them.
@@ -262,3 +273,20 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
   captions continue when compatible, failed alternates explain their status and leave the prior
   picture available, and default tracks remain automatically selected.
 - Related: app.scope.video.010, app.scope.video.012, app.scope.video.015
+
+### app.scope.video.020 — Show embedded audio the video reader cannot play
+
+- Evidence: the published p5.js crosswalk MP4 carries H.264 video and mono 24 kHz Vorbis audio.
+  The `mp4a` sample entry identifies Vorbis with object type `0xdd` in `esds`. mpv selects and
+  decodes it at presentation frame 49 and 2.002 s. FFmpeg decodes a non-silent waveform from
+  the original stream. Scope displays the same picture and omits the sound track from its
+  Technical sheet. The MP4 reader collects only supported audio descriptions before the
+  application can describe the tracks.
+  [Published crosswalk video](https://raw.githubusercontent.com/processing/p5.js-website/1648d3ddc25e2b34adb971d766ac1fa22833166e/public/assets/DiagonalCrosswalkYongeDundas.mp4)
+- Next: retain declared sound-track descriptors and an availability reason independently of
+  the playable index. Show the source codec and unavailable state during picture playback.
+  Evaluate mapping MP4 Vorbis headers and samples to the existing Vorbis decoder.
+- Done when: the original Vorbis track is identified in the Technical sheet, the availability
+  reason is visible when decoding is unsupported, and picture playback and playable sound
+  selection remain available on mixed-codec files.
+- Related: app.scope.video.010, app.scope.video.015, std.video.051

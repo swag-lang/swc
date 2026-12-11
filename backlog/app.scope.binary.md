@@ -218,3 +218,45 @@ hierarchical Field / Value / Offset / Meaning report with previews. Archive brow
   reported offsets locate the same bytes, and malformed name lengths cannot shift
   the next member boundary.
 - Related: app.scope.binary.003, app.scope.binary.005, app.scope.binary.006
+
+### app.scope.binary.020 — Inspect the Android APK Signing Block and v2 signers
+
+- Evidence: Scope Binary lists 1,584 ZIP entries from Fossify Calculator 1.4.0.
+  The APK Signing Block at `[0x69B950, 0x69C950)` and its v2 signer are absent
+  from the report. Android `apksigner verify --verbose --print-certs` verifies v2
+  with one RSA-2048 signer. The DER certificate fingerprint independently matches
+  the tool's SHA-256 digest. The 4,096-byte block precedes the central directory
+  and is outside the ZIP entry list.
+  [Fossify Calculator 1.4.0 APK](https://github.com/FossifyOrg/Calculator/releases/download/1.4.0/calculator-10-foss-release.apk) ·
+  [Android APK Signature Scheme v2](https://source.android.com/docs/security/features/apksigning/v2)
+- To reproduce, verify the published APK with `apksigner verify --verbose --print-certs`
+  and view the same bytes in Scope Binary. A byte-identical `.lib` alias selects
+  Binary directly for the comparison.
+- Next: recognize the bounded APK Signing Block before the ZIP central directory,
+  report scheme IDs and ranges, and expose v2 signer certificate fingerprints.
+  Show stored metadata independently of signature verification.
+- Done when: the block, pair and certificate ranges resolve to their original
+  bytes, v2 signer fingerprints agree with the reference tool, and unknown pair
+  IDs and malformed lengths yield bounded readings.
+- Related: app.scope.binary.003, app.scope.binary.006, app.scope.binary.013, app.scope.archive.002
+
+### app.scope.binary.021 — Inspect ISO 9660 volume and El Torito boot metadata
+
+- Evidence: Scope displays the published UEFI Shell 2.2 26H2 release ISO as
+  unrecognized binary. `isoinfo` identifies ISO 9660 volume `UEFI SHELL 2.2
+  26H2v2 RELEASE`, 10,895 logical blocks of 2,048 bytes, a root directory
+  at LBA 29, and an EFI El Torito catalog at LBA 36. The primary volume
+  descriptor occupies `[32768, 34816)`; the boot catalog occupies
+  `[73728, 75776)`, and its default entry points to load RBA 6,649.
+  [UEFI Shell 2.2 26H2 release ISO](https://github.com/pbatard/UEFI-Shell/releases/download/26H2/UEFI-Shell-2.2-26H2-RELEASE.iso) ·
+  [ECMA-119 ISO 9660 specification](https://ecma-international.org/publications-and-standards/standards/ecma-119/)
+- To reproduce, open the original ISO in Scope Binary and compare
+  `isoinfo -d -i UEFI-Shell-2.2-26H2-RELEASE.iso` and `isoinfo -l -i`
+  on the same image.
+- Next: read the bounded volume descriptor sequence and root extent, then
+  decode the El Torito boot record, validation entry and default boot
+  entry. Report the source ranges and the unit of each block address.
+- Done when: the volume name, block size, root extent and EFI boot catalog
+  agree with the reference tool. Invalid descriptors or catalog entries
+  yield bounded diagnostics. This entry covers Binary metadata inspection.
+- Related: app.scope.binary.002, app.scope.binary.006

@@ -230,6 +230,10 @@ fixture and receives its absolute path. Script fixtures use assertions and the p
 same time, then checks the artifact manifest and that editing an included file rebuilds it. A
 development compiler also gets `--dev-include-rendezvous 6`, which makes those workers enter the
 registration together, so a registration without its lock fails the compiler's race check.
+`parallel-determinism.py` generates a shared library spread over many `#ast` sections, generic
+instances and constants, and an executable importing it, then rebuilds both three times with six
+workers: every artifact must keep the same bytes. Per-worker `.swgsrc` dumps and the artifact
+manifest's read times are not compared.
 
 The launcher stages this checkout's sources, runtime, fixtures and compilers in a new external
 folder. It isolates caches with `TMPDIR`.

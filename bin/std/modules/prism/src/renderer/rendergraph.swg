@@ -535,7 +535,8 @@ private impl RenderGraph
                 .transition(resource, .Color, need.main, shaderState ? stages : .All, pass)
             }
 
-            if need.usesDepth
+            // Only a target has a depth image; a texture drawn into has its color image alone.
+            if need.usesDepth and resource.kind == .Target
             {
                 .transition(resource, .Depth, need.depth, .All, pass)
             }

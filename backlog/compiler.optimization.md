@@ -632,23 +632,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Related: compiler.optimization.110, compiler.optimization.114, compiler.optimization.115,
   compiler.optimization.119.
 
-### compiler.optimization.126 — Preserve nullable value-pointer types in automatic inline bindings
-
-- Evidence: nullable inline bindings retain their declared parameter contract, including widened
-  non-null arguments and constants (`nullable_parameter_widening.swg`). Automatic eligibility
-  still excludes nullable value-pointer wrappers with calls or postfix assertions; repeated
-  single-site wrappers with nullable block pointers qualify. The inline frame also bounds flow
-  facts so a callee assertion cannot change the caller's subsequent `unwrap value`
-  (`inline_nullable_assert.swg`).
-- Next: evaluate automatic nullable value-pointer eligibility without adding unnecessary homes
-  or volunteering one-time setup. Broad nullable eligibility previously added frame
-  loads and stores to an inlined scan. Inspect actual call-site conversions and use a nullable
-  scan as a control.
-- Done when: repeated wrappers with nullable value-pointer parameters auto-inline with their
-  flow contract intact and the emitted hot paths of representative callers gain no
-  per-iteration work.
-- Related: compiler.codegen.008, compiler.optimization.117.
-
 ### compiler.optimization.133 — Calibrate optional optimizer work independently of convergence guards
 
 - Evidence: two earlier probes reached no pre-RA/post-RA stops and often changed code in the

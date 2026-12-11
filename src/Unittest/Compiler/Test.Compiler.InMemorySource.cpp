@@ -978,6 +978,88 @@ func increaseWithFallibleArgument(counter: *Counter, delta: s32)->s32 fail
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(Compiler_AutoInlineRepeatedNullableValuePointerBindings)
+{
+    static constexpr std::string_view SOURCE = R"(#global private
+
+#[Swag.NoInline]
+func readValue(value: *const s32)->s32 => deref value
+
+func readOptional(value: maybe *const s32)->s32
+{
+    if not value
+    {
+        return -1
+    }
+    return readValue(value)
+}
+
+func readChecked(value: maybe *const s32)->s32 => readValue(unwrap value)
+func readSetup(value: maybe *const s32)->s32 => readValue(unwrap value)
+
+public func scan(optional: maybe *const s32, value: *const s32, count: u32)->s32
+{
+    var result = readSetup(optional)
+    for count
+    {
+        result += readOptional(value) + readChecked(optional)
+    }
+    return result + deref unwrap optional
+}
+)";
+    const fs::path sourcePath = Unittest::makeTestSourcePath("Compiler", "AutoInlineRepeatedNullableValuePointerBindings");
+
+    CommandLine cmdLine;
+    cmdLine.command  = CommandKind::Sema;
+    cmdLine.targetOs = hostTargetOs();
+    cmdLine.name     = "compiler_auto_inline_repeated_nullable_value_pointer";
+    cmdLine.silent   = true;
+    cmdLine.numCores = Unittest::compilerWorkerCount(ctx);
+    cmdLine.buildCfg = "release";
+    cmdLine.files.insert(sourcePath);
+    CommandLineParser::refreshBuildCfg(cmdLine);
+
+    const uint64_t                    errorsBefore = Stats::getNumErrors();
+    Unittest::ScopedErrorCountRestore restoreErrors{errorsBefore};
+    CompilerInstance                  compiler(ctx.global(), cmdLine);
+    Unittest::registerTestSource(compiler, sourcePath, SOURCE);
+    Command::sema(compiler);
+    if (Stats::getNumErrors() != errorsBefore)
+        return Result::Error;
+
+    TaskContext compilerCtx(compiler);
+    for (SourceFile* file : compiler.files())
+    {
+        if (!FileSystem::pathEquals(file->path(), sourcePath))
+            continue;
+
+        const AstFunctionDecl* scan = findFunctionDecl(file->ast(), "scan");
+        if (!scan)
+            return Result::Error;
+
+        Sema   sema(compilerCtx, file->nodePayloadContext(), false);
+        size_t checked = 0;
+        bool   matches = true;
+        Ast::visit(file->ast(), scan->nodeBodyRef, [&](AstNodeRef ref, const AstNode& node) {
+            const auto* call = node.safeCast<AstCallExpr>();
+            if (!call)
+                return Ast::VisitResult::Continue;
+
+            const AstNode& callee = file->ast().node(call->nodeExprRef);
+            const auto     name   = file->ast().srcView().tokenString(callee.tokRef());
+            const bool expanded = sema.hasSubstitute(ref) && sema.inlinePayload(sema.viewZero(ref).nodeRef());
+            const bool expected = name == "readOptional" || name == "readChecked";
+            matches &= expanded == expected;
+            ++checked;
+            return Ast::VisitResult::Continue;
+        });
+        return checked == 3 && matches ? Result::Continue : Result::Error;
+    }
+
+    return Result::Error;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(Compiler_AutoInlineCompileTimeCallsKeepTheirExecutionContext)
 {
     static constexpr std::string_view SOURCE     = R"(#global private

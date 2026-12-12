@@ -133,6 +133,33 @@ private func circlePath(cx, cy, r: f32)->String
     Swag.require(transparent.pixelColor(110, 50).a == 0)
 }
 
+// Nonuniform image coordinates can send an almost collinear sweep back along the same edge.
+#test
+{
+    var content: String = "q "
+    content += circlePath(50, 50, 40).toString()
+    content += " W n "
+    content += circlePath(80, 50, 40).toString()
+    content += " W n 110 0 0 80 10 10 cm /Im0 Do Q"
+
+    var document = clipDocument(content.toString())
+    let image    = renderClipped(ref document)
+    Swag.require(isRed(image.pixelColor(65, 50)))
+    Swag.require(isWhite(image.pixelColor(20, 50)))
+    Swag.require(isWhite(image.pixelColor(110, 50)))
+
+    var softEdge = false
+    for y in 27 to 31
+    {
+        for x in 82 to 86
+        {
+            let color = image.pixelColor(x, y)
+            softEdge = softEdge or (color.r > 240 and color.g > 20 and color.g < 235)
+        }
+    }
+    Swag.require(softEdge)
+}
+
 // `Q` restores the clip that was in force before the shape was established.
 #test
 {

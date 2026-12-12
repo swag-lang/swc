@@ -494,8 +494,9 @@ ships; history lives in Git, not here.
   the image's nonuniform local coordinates. This reproduces on the Linux Release
   baseline at `838d348519` and at `8f3ae068e1adb6113ae2ac496b540af9391a9cbc`;
   on the latter, the seven existing PDF clip tests pass before the reproducer faults in JIT.
-- Next: isolate the constrained-edge traversal on that contour and route failed
-  sweeps to the existing slab tessellation.
+- Progress: two circular clips over a 110 by 80 image reproduce a repeating triangle walk.
+  The collinearity tolerance admitted vertices beyond the remaining constrained segment.
+  The sweep now requires progress along that segment and uses the slab fill when it fails.
 - Done when: all renderers draw the clipped image, including a fractional boundary,
   and the spline and hole tessellation tests continue to pass.
 

@@ -64,7 +64,7 @@ PRISM_BUFFER(TraceAlias) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceAliasBuffer
 
 const float TracePi      = 3.14159265358979;
 const uint  TraceNone    = 0xFFFFFFFFu;
-const uint  TraceStack   = 48u;
+const uint  TraceStack   = 40u; // One deferred sibling per level, up to BvhMaxDepth.
 const float TraceEpsilon = 1e-4;
 
 // Cosine between a guarded surface and a hit face above which the face may stand in for it.
@@ -126,27 +126,34 @@ float traceNext(inout TraceRandom random)
 
 // ---- Geometry -----------------------------------------------------------------------------
 
-// Returns the entry distance of the ray into the box, or -1 when it misses it before `tMax`.
-// A miss is never told by a distance beyond `tMax`: rays without end use a tMax of 1e30,
-// which adding anything leaves unchanged.
-float traceBox(vec3 origin, vec3 inverse, vec3 lo, vec3 hi, float tMax)
+// A parallel ray on a slab boundary stays inside it. A large substitute inverse alone
+// would give the ray an exit distance of zero, losing hits on the far face of a box.
+bool traceBox(vec3 origin, vec3 inverse, bvec3 parallel, vec3 lo, vec3 hi, float tMax)
 {
     vec3 a     = (lo - origin) * inverse;
     vec3 b     = (hi - origin) * inverse;
     vec3 near  = min(a, b);
     vec3 far   = max(a, b);
+    if (any(parallel))
+    {
+        bvec3 inside = greaterThanEqual(min(origin - lo, hi - origin), vec3(0.0));
+        near = mix(near, vec3(0.0), parallel);
+        far  = mix(far, mix(vec3(-1.0), vec3(tMax), inside), parallel);
+    }
+
     float tIn  = max(max(near.x, near.y), max(near.z, 0.0));
     float tOut = min(min(far.x, far.y), min(far.z, tMax));
-
-    // An inverted box is the empty hierarchy of a primitive without triangles or a world
-    // without instances.
-    return tIn <= tOut && all(lessThanEqual(lo, hi)) ? tIn : -1.0;
+    // An inverted box is the empty hierarchy of a primitive or world.
+    return tIn <= tOut && all(lessThanEqual(lo, hi));
 }
 
-vec3 traceSafeInverse(vec3 direction)
+// The builder partitions centroids from low to high. Approximate its split axis by the
+// longest box axis to visit the likely nearer child first without fetching both children.
+uint traceFirstChild(vec3 extent, vec3 direction)
 {
-    vec3 safe = mix(direction, vec3(1e-20), lessThan(abs(direction), vec3(1e-20)));
-    return 1.0 / safe;
+    float d = extent.y > extent.x && extent.y >= extent.z ? direction.y :
+              extent.z > extent.x && extent.z > extent.y ? direction.z : direction.x;
+    return d < 0.0 ? 1u : 0u;
 }
 
 // Applies the three rows of an affine transform.
@@ -223,6 +230,12 @@ bool traceGuardSkips(vec4 w0, vec4 w1, vec4 w2, vec3 objectNormal, float height,
     return abs(dot(normal, traceGuard.xyz)) > TraceGuardParallel;
 }
 
+// Ties follow the original leaf order. A ray endpoint with no hit stays exclusive.
+bool traceEarlier(uint instance, uint triangle, TraceHit hit)
+{
+    return hit.instance != TraceNone && (instance < hit.instance || (instance == hit.instance && triangle < hit.triangle));
+}
+
 // Intersects the triangles of the primitive of `instance`, in its object space; returns whether
 // it found a hit closer than `hit.t`, which it updates.
 bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection, bool anyHit, inout TraceHit hit)
@@ -240,7 +253,8 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
     uvec4 primitive = tracePrimitive(info.x);
     vec3 origin     = traceTransformPoint(w0, w1, w2, worldOrigin);
     vec3 direction  = traceTransformDirection(w0, w1, w2, worldDirection);
-    vec3 inverse    = traceSafeInverse(direction);
+    bvec3 parallel  = equal(direction, vec3(0.0));
+    vec3 inverse    = 1.0 / mix(direction, vec3(1.0), parallel);
     uint flags      = traceMaterialFlags(primitive.z);
     bool masked     = (flags & TraceMaterialMasked) != 0u;
 #ifdef PROBE_TRACES
@@ -248,32 +262,30 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
     if (sheet && instance == probeSourceSheet)
         return false;
 #endif
-    float guarded   = traceGuard.w > 0.0 ? traceInstanceOffset(instance) : 0.0;
+    float guarded   = traceGuard.w > 0.0 ? uintBitsToFloat(info.z) : 0.0;
 
     bool found = false;
     uint stack[TraceStack];
     uint top = 0u;
-    stack[top++] = primitive.x;
-    while (top > 0u)
+    uint node = primitive.x;
+    while (node != TraceNone)
     {
-        uint node = stack[--top];
-        vec4 lo   = traceBlasNode(node * 2u);
-        vec4 hi   = traceBlasNode(node * 2u + 1u);
-        if (traceBox(origin, inverse, lo.xyz, hi.xyz, hit.t) < 0.0)
-            continue;
-
+        vec4 lo = traceBlasNode(node * 2u);
+        vec4 hi = traceBlasNode(node * 2u + 1u);
         uint first = floatBitsToUint(lo.w);
         uint count = floatBitsToUint(hi.w);
-        if (count == 0u)
+        bool intersects = traceBox(origin, inverse, parallel, lo.xyz, hi.xyz, hit.t);
+        if (intersects && count == 0u)
         {
-            if (top + 2u <= TraceStack)
-            {
-                stack[top++] = first + 1u;
-                stack[top++] = first;
-            }
-
+            uint child   = traceFirstChild(hi.xyz - lo.xyz, direction);
+            stack[top++] = first + (1u - child);
+            node         = first + child;
             continue;
         }
+
+        node = top > 0u ? stack[--top] : TraceNone;
+        if (!intersects)
+            continue;
 
         for (uint i = first; i < first + count; i++)
         {
@@ -297,7 +309,9 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
             if (v < 0.0 || u + v > 1.0)
                 continue;
             float t = dot(e2, q) * inv;
-            if (t <= 0.0 || t >= hit.t)
+            if (t <= 0.0 || t > hit.t)
+                continue;
+            if (t == hit.t && !traceEarlier(instance, i, hit))
                 continue;
 
             if (guarded > 0.0 && traceGuardSkips(w0, w1, w2, cross(e1, e2), t * dot(worldDirection, traceGuard.xyz), guarded))
@@ -313,7 +327,7 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
 #ifdef PROBE_TRACES
             if (sheet)
             {
-                if (t < probeShadowSheet.t)
+                if (t < probeShadowSheet.t || (t == probeShadowSheet.t && traceEarlier(instance, i, probeShadowSheet)))
                     probeShadowSheet = TraceHit(t, instance, i, vec2(u, v));
                 continue;
             }
@@ -341,30 +355,29 @@ TraceHit traceScene(vec3 origin, vec3 direction, float tMax, bool anyHit)
     hit.triangle = 0u;
     hit.barycentrics = vec2(0.0);
 
-    vec3 inverse = traceSafeInverse(direction);
+    bvec3 parallel = equal(direction, vec3(0.0));
+    vec3 inverse   = 1.0 / mix(direction, vec3(1.0), parallel);
     uint stack[TraceStack];
     uint top = 0u;
-    stack[top++] = 0u;
-    while (top > 0u)
+    uint node = 0u;
+    while (node != TraceNone)
     {
-        uint node = stack[--top];
-        vec4 lo   = traceTlasNode(node * 2u);
-        vec4 hi   = traceTlasNode(node * 2u + 1u);
-        if (traceBox(origin, inverse, lo.xyz, hi.xyz, hit.t) < 0.0)
-            continue;
-
+        vec4 lo = traceTlasNode(node * 2u);
+        vec4 hi = traceTlasNode(node * 2u + 1u);
         uint first = floatBitsToUint(lo.w);
         uint count = floatBitsToUint(hi.w);
-        if (count == 0u)
+        bool intersects = traceBox(origin, inverse, parallel, lo.xyz, hi.xyz, hit.t);
+        if (intersects && count == 0u)
         {
-            if (top + 2u <= TraceStack)
-            {
-                stack[top++] = first + 1u;
-                stack[top++] = first;
-            }
-
+            uint child   = traceFirstChild(hi.xyz - lo.xyz, direction);
+            stack[top++] = first + (1u - child);
+            node         = first + child;
             continue;
         }
+
+        node = top > 0u ? stack[--top] : TraceNone;
+        if (!intersects)
+            continue;
 
         for (uint i = first; i < first + count; i++)
         {

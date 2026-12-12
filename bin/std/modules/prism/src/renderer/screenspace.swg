@@ -146,6 +146,8 @@ struct ScreenResolveConstants
     spread:      f32
     previousDepth: u32
     depthTolerance: f32
+    probeVolume: u32
+    probeData:   u32
 }
 
 // Push constants of `shaders/taa.comp`.
@@ -298,6 +300,7 @@ struct ScreenSpaceLighting
     previousDepthValid:   bool
     history:              {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
     guides:               [2] GraphResource          // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
+    probes:               ScreenProbes               // Probe volume that lights the hits of the diffuse resolve, set each frame; none by default.
 }
 
 impl ScreenSpaceLighting
@@ -326,6 +329,8 @@ impl ScreenSpaceLighting
     private const TaaSource       = #include("shaders/taa.comp")
     private const TraceSource     = #include("shaders/trace.comp")
     private const ResolveSource   = #include("shaders/resolve.comp")
+    private const ProbeGlueSource = #include("shaders/screenprobes.glsl")
+    private const ProbesSource    = #include("../lighting/shaders/probes.glsl")
     private const DebugSource     = #include("shaders/debugview.frag")
     private const DepthCopySource = #include("shaders/depthcopy.frag")
 
@@ -378,7 +383,10 @@ impl ScreenSpaceLighting
         .tracePipelines[0]   = try compute(device, cast(string, TraceSource))
         .tracePipelines[1]   = try compute(device, cast(string, TraceSource), "#define INDIRECT_DIFFUSE\n")
         .resolvePipelines[0] = try compute(device, cast(string, ResolveSource))
-        .resolvePipelines[1] = try compute(device, cast(string, ResolveSource), "#define INDIRECT_DIFFUSE\n")
+        var diffuseResolve = String.from(cast(string, ProbeGlueSource))
+        diffuseResolve += cast(string, ProbesSource)
+        diffuseResolve += cast(string, ResolveSource)
+        .resolvePipelines[1] = try compute(device, cast(string, diffuseResolve), "#define INDIRECT_DIFFUSE\n#define SCREEN_PROBES\n")
 
         let debugText = source(cast(string, DebugSource))
         .debugPipeline = try device.createPipeline({shaders: {fullScreenVertex, debugText},
@@ -912,6 +920,15 @@ private impl ScreenSpaceLighting
         resolve.bind(#offsetof(ScreenResolveConstants.previousDepth), previousDepth, .Texture)
         resolve.bind(#offsetof(ScreenResolveConstants.destination), resolved, .Storage)
         let resolving = graph.addPass(diffuse ? "diffuse resolve" : "reflection resolve", .Compute)
+        if diffuse and .probes.volume != 0
+        {
+            resolve.constants[#offsetof(ScreenResolveConstants.probeVolume) / 4] = .probes.volume
+            resolve.constants[#offsetof(ScreenResolveConstants.probeData) / 4]   = .probes.data
+            graph.read(resolving, .probes.resources.irradiance)
+            graph.read(resolving, .probes.resources.visibility)
+            graph.read(resolving, .probes.resources.data)
+        }
+
         graph.read(resolving, .gbuffer)
         graph.read(resolving, guide)
         graph.read(resolving, rays)

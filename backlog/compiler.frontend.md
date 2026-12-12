@@ -167,9 +167,8 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   struct of `layout.swg`, so the impl the frame names may also be stale, from another job.
 - Progress: `SemaAccess.cpp` now reads an impl's target by its kind (`implTargetRoot`), both for
   the current impl in `inDeclaringType` and for the owner of a private method, and a private
-  method of an enum's `impl` answers to its enum; `errors/sema/sema_err_method_private.swg`
-  reads a private field from an enum's `impl`. A private method of an `impl` called as
-  `Type.method()` is not checked at all (seen while writing that test), a separate lead.
+  method of an enum's `impl` answers to its enum. `errors/sema/sema_err_method_private.swg`
+  also checks qualified enum access, including calls, address-taking, and overloads.
 - Next: loop the build
   above with the DevMode compiler, whose assertion names the impl and the member, to find why
   the frame holds that impl.

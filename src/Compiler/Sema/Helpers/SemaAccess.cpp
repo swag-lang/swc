@@ -120,7 +120,7 @@ namespace
         if (!impl || impl->isForInterface())
             return nullptr;
 
-        return impl->symStruct();
+        return implTargetRoot(*impl);
     }
 
     bool canCallPrivateMethod(Sema& sema, const SymbolFunction& method, const SymbolMap& owner, const SourceViewRef siteViewRef)

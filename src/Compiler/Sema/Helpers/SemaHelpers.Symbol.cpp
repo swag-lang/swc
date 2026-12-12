@@ -1370,7 +1370,13 @@ namespace
             return reportUnknownMemberSymbol(sema, node, idRef, tokNameRef, &enumSym);
         }
 
+        SemaAccess::dropUnreachableOverloads(sema, lookUpCxt.symbols(), codeRef.srcViewRef);
         SWC_RESULT(bindMatchedMemberSymbols(sema, targetNodeRef, node.nodeRightRef, allowOverloadSet, lookUpCxt.symbols().span()));
+
+        const SemaNodeView nodeRightView = sema.viewSymbol(node.nodeRightRef);
+        for (const Symbol* memberSym : nodeRightView.symList())
+            SWC_RESULT(SemaAccess::checkMemberAccess(sema, *memberSym, codeRef));
+
         return Result::SkipChildren;
     }
 

@@ -68,10 +68,13 @@ enum AccessColor
 private impl AccessColor
 {
     func secretCode(_: AccessColor)->s32 => 7
+    func pick(_: s32)->s32               => 3
 }
 
 impl AccessColor
 {
     func code(c: AccessColor)->s32  => AccessColor.secretCode(c)
     func keyOf(s: AccessSafe)->s32  => s.key
+    func pick(_: s64)->s32         => 9
+    func pickLocal()->s32          => AccessColor.pick(1_s32)
 }

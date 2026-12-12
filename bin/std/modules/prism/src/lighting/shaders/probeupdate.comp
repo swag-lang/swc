@@ -4,8 +4,12 @@
 // Each invocation also writes the border texels that repeat its texel, so bilinear filtering
 // across the edges of a map reads the texels the sphere puts there.
 //
-// The new value keeps `hysteresis` of the previous one, using a progressive mean for newly
-// placed probes and a faster response when the input lighting has changed.
+// The new value keeps the hysteresis per frame raised to the frames since the probe's previous
+// blend, so that the history lasts as long whatever the period of the probe's updates; less for a
+// probe updated few times at its place, so a probe that just became active converges in a few
+// updates, and less after an edit of the scene's lighting, so that light changes show within a
+// few updates. The irradiance blend also measures how far its update lies beyond its noise, which
+// the schedule reads to update a probe whose light changed before the others.
 
 #ifdef PROBE_IRRADIANCE
 #define TEXELS 8u
@@ -23,6 +27,18 @@ shared vec4 sharedDirections[256];
 shared vec4 sharedResults[256];
 
 #ifdef PROBE_IRRADIANCE
+// Per texel, then summed over the probe: the difference of luminance between the update and the
+// stored irradiance, half the difference between the halves of the update, the stored luminance,
+// the luminance of the update.
+shared vec4 sharedChange[TEXELS * TEXELS];
+
+const vec3  ProbeLuminance        = vec3(0.2126, 0.7152, 0.0722);
+const float ProbeNoiseFloor       = 0.02;     // Smallest noise an update is judged against, relative to the luminance of the probe.
+const float ProbeChangeHysteresis = 0.3;      // Least hysteresis after an edit of the lighting.
+const uint  ProbeRampPower        = 3u;       // A new probe weighs its update of rank k by k to this power.
+#endif
+
+#ifdef PROBE_IRRADIANCE
 PRISM_IMAGE(rgba16f, image2D, probeMaps);
 #else
 PRISM_IMAGE(rg16f, image2D, probeMaps);
@@ -34,6 +50,9 @@ void main()
 {
     uvec4 rays    = probeRays();
     uint  slot    = gl_WorkGroupID.x;
+    if (slot >= probeListed().x)
+        return;
+
     uint  probe   = probeOfSlot(slot);
     if (probeState(probe) != ProbeStateActive)
         return;
@@ -41,15 +60,19 @@ void main()
     uint  local   = gl_LocalInvocationIndex;
     uint  blended = rays.x - rays.y;
     float spacing = probeCascadeSpacing(probe / probesPerCascade()).x;
+#ifdef PROBE_IRRADIANCE
+#endif
     for (uint index = local; index < blended; index += TEXELS * TEXELS)
     {
         uint ray    = rays.y + index;
         vec4 result = probeRayResult(slot, ray);
 #ifdef PROBE_IRRADIANCE
-        // A probe facing a back face sees no light that way.
+        // A probe facing a back face sees no light that way. The odd rays also count apart, in
+        // luminance, for the estimate of the noise of the update.
         vec3  radiance = result.w < 0.0 ? vec3(0.0) : result.rgb;
-        sharedDirections[index] = vec4(probeRayDirection(ray), 0.0);
-        sharedResults[index]    = vec4(radiance, 0.0);
+        float odd      = float(index & 1u);
+        sharedDirections[index] = vec4(probeRayDirection(ray), odd);
+        sharedResults[index]    = vec4(radiance, dot(radiance, ProbeLuminance) * odd);
 #else
         sharedDirections[index] = vec4(probeRayDirection(ray), 0.0);
         // Distances stop at the cell's diagonal, past which no point reads this probe.
@@ -65,6 +88,7 @@ void main()
 
     vec4  sum       = vec4(0.0);
     float weight    = 0.0;
+    float weightOdd = 0.0;
     for (uint index = 0u; index < blended; index++)
     {
         vec4  ray    = sharedDirections[index];
@@ -72,6 +96,7 @@ void main()
 #ifdef PROBE_IRRADIANCE
         sum       += sharedResults[index] * cosine;
         weight    += cosine;
+        weightOdd += cosine * ray.w;
 #else
         // A sharp lobe, the cosine to the power 50, keeps the distances of one direction apart
         // from the others: products of squares rather than pow, which costs a logarithm and an
@@ -90,8 +115,22 @@ void main()
     }
 
     uvec2 origin     = probeTileOrigin(probe, TEXELS);
-    uint  updates    = probeUpdates(probe);
-    float hysteresis = min(probeParams().x, 1.0 - 1.0 / float(max(updates, 1u)));
+    uint  updates    = max(probeUpdates(probe), 1u);
+    float hysteresis = pow(probeParams().x, float(max(probePeriod(probe), 1u)));
+#ifdef PROBE_IRRADIANCE
+    // A new probe weighs its updates by the cube of their rank rather than equally: the early
+    // updates read probes that do not hold the further bounces yet, and their weight fades as
+    // the bounces arrive. An edit of the lighting restarts a plain mean from the first update
+    // after it, never below ProbeChangeHysteresis, which a light animated every frame then keeps:
+    // the probe forgets the old light at once, and its noise falls as the updates since the edit
+    // grow.
+    hysteresis = min(hysteresis, 1.0 - float(ProbeRampPower + 1u) / float(updates + ProbeRampPower));
+    uint relit = max(probeRelit(probe), 1u);
+    if (relit < updates)
+        hysteresis = min(hysteresis, max(1.0 - 1.0 / float(relit), ProbeChangeHysteresis));
+#else
+    hysteresis = min(hysteresis, 1.0 - 1.0 / float(updates));
+#endif
     // The tile may still hold data from a different world cell or origin.
     vec4  previous   = updates > 1u ? LOAD(origin + texel) : vec4(0.0);
 
@@ -99,10 +138,42 @@ void main()
 #ifdef PROBE_IRRADIANCE
     // The cosine-weighted mean of the radiance, times pi, is the irradiance.
     vec4 value = weight > 1e-6 ? vec4(sum.rgb * (ProbePi / weight), 1.0) : previous;
-    if (probeParams().w > 0.0)
-        hysteresis = min(hysteresis, 0.3);
 #else
     vec4 value = weight > 1e-6 ? vec4(sum.rg / weight, 0.0, 1.0) : previous;
+#endif
+
+#ifdef PROBE_IRRADIANCE
+    // How far this update lies from the stored irradiance, over the whole probe, against how far
+    // its two halves, the even and the odd rays, lie from each other: half their difference has
+    // the spread of the noise of the update. Within the noise, the probe keeps its full
+    // hysteresis and does not flicker; well beyond it, the light changed (after the adaptive
+    // hysteresis of Majercik et al. 2021).
+    float newLuminance = dot(value.rgb, ProbeLuminance);
+    float oldLuminance = dot(previous.rgb, ProbeLuminance);
+    float weightEven   = weight - weightOdd;
+    float oddLuminance = weightOdd > 1e-6 ? sum.w * ProbePi / weightOdd : newLuminance;
+    float evenLuminance = weightEven > 1e-6 ? (dot(sum.rgb, ProbeLuminance) - sum.w) * ProbePi / weightEven : newLuminance;
+    sharedChange[local] = vec4(abs(newLuminance - oldLuminance), 0.5 * abs(oddLuminance - evenLuminance), oldLuminance, newLuminance);
+    barrier();
+    for (uint stride = TEXELS * TEXELS / 2u; stride > 0u; stride >>= 1)
+    {
+        if (local < stride)
+            sharedChange[local] += sharedChange[local + stride];
+        barrier();
+    }
+
+    // The excess only orders the schedule, which updates a probe whose last update lay far beyond
+    // its noise before the others; it no longer lowers the hysteresis. Choosing the weight of the
+    // blends from it pulled the mean of a probe toward its noisy updates: 20 to 40 % of the probes
+    // of a settled scene lie beyond their noise at any frame, half rays of a few dozen rays being
+    // a coarse estimate of it.
+    vec4  total  = sharedChange[0];
+    float noise  = max(total.y, ProbeNoiseFloor * max(total.z, total.w));
+    float excess = total.x / max(noise, 1e-9);
+    value.a      = 1.0;
+    previous.a   = 1.0;
+    if (local == 0u)
+        prismBuffer(probeBuffers, probePushData).texels[probe * ProbeDataTexels + 2u].z = floatBitsToUint(updates <= 1u ? 0.0 : excess);
 #endif
 
     value = mix(value, previous, hysteresis);

@@ -8,6 +8,21 @@ const ProductName   = "Swag Scope"
 const ApplicationId = "swagscope"
 const SurfaceId     = "swag.scope"
 
+private const ViewerCommandHelp = """
+Swag Scope
+  swagscope [FILE_OR_FOLDER ...]
+  swagscope --orbit-preview [--window-rect=X,Y,WIDTH,HEIGHT] SCENE
+
+  --grid                     Open the given files side by side in a grid.
+  --window-rect=RECT         Set the outer window rectangle in physical pixels.
+  --orbit-preview            Repeat a camera path through the scene.
+  --freeze-model-animation   Pause the model while the preview camera moves.
+  --model-debug=VIEW         Inspect the preview in one of these views
+    probes, probe-state, probe-light, probe-depth, bvh, diffuse, ao,
+    reflections, motion, direct, unshadowed.
+  --help                     Show this help.
+"""
+
 // Selects a path without touching its drive; classification happens after the first frame.
 func viewerStartupFiles(arguments: [..] const string)->Array!{String}
 {
@@ -104,6 +119,12 @@ private func registerViewerFileTypes(registry: *const ViewerPluginRegistry)
 
 #main
 {
+    if Env.hasArgument("--help")
+    {
+        Console.println(ViewerCommandHelp)
+        return
+    }
+
     #static if #os == Swag.TargetOs.Linux
     {
         Viewers.Picture.Worker.dispatchLinuxWorkerArgument()

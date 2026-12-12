@@ -109,7 +109,9 @@ void main()
         float c4   = c2 * c2;
         float c8   = c4 * c4;
         float c16  = c8 * c8;
-        float lobe = c16 * c16 * c16 * c2;
+        // A visibility texel needs several rays from the rotating set. A narrower kernel
+        // makes the distance estimate depend on a single ray near a blocker edge.
+        float lobe = c16 * c8;
         sum    += sharedResults[index] * lobe;
         weight += lobe;
 #endif

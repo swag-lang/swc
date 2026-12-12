@@ -141,7 +141,7 @@ func requireStable(early, settled: *const Pixel.Image)
     Swag.require(spikeFraction < 0.001, "too many pixels flash as the same Sponza view settles")
 }
 
-// Orbit as the model viewer does when the mouse is dragged one pixel per frame.
+// Check the first frame after a mouse-like rotation and after travelling through the atrium.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -199,4 +199,28 @@ func requireStable(early, settled: *const Pixel.Image)
 
     let settled = expect gpu.readTarget(target)
     requireStable(ref early, ref settled)
+
+    // Move through the atrium while turning. A pure orbit does not exercise probes and
+    // shadow cascades as the view approaches a new part of the building.
+    let back = (camera.position() - camera.target).normalized()
+    let right = Vector3{0, 1, 0}.cross(back).normalized()
+    let step = right * 0.06 - back * 0.14
+    for 12
+    {
+        camera.target += step
+        camera.orbit(Angle.fromDegrees(0.35), Angle.fromDegrees(-0.2))
+        expect renderer.render(ref world, camera, target, black)
+    }
+
+    let travelled = expect gpu.readTarget(target)
+    let movingExposure = readFloats(gpu, renderer.post.exposure, 0, 4)
+    for 47
+    {
+        expect renderer.render(ref world, camera, target, black)
+    }
+
+    let stopped = expect gpu.readTarget(target)
+    let stoppedExposure = readFloats(gpu, renderer.post.exposure, 0, 4)
+    Swag.require(movingExposure[1] == stoppedExposure[1], "metered exposure changed during inspection")
+    requireStable(ref travelled, ref stopped)
 }

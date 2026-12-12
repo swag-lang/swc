@@ -60,7 +60,7 @@ struct TracedInstance
     primitive:  u32
     firstLight: u32             // First emissive triangle record of the instance, `NoLight` for none.
     offset:     f32             // How far the traced surface may lie from the drawn one, in world units: the error of a proxy level times the instance's largest scale.
-    padding:    u32
+    deforming:  u32             // The raster surface uses a skin or morph pose: probe traces skip it.
 }
 
 // Where the geometry of one primitive lies in the arrays of a [[RayScene]].
@@ -425,7 +425,8 @@ func environmentTable(image: Pixel.Image, width, height: u32)->Array!{AliasEntry
 // Punctual lights are listed as they are. The environment is chosen through an alias table over
 // a grid of its radiance.
 //
-// Skinned and morphed instances are traced in their rest pose.
+// The hierarchies hold the bind geometry of skinned and morphed primitives. Persistent probe
+// lighting uses rigid surfaces, and screen-space lighting sees the current deformed pose.
 //
 // A primitive the renderer streams (std.prism.024) is traced through a fixed proxy level of
 // detail, chosen from the spacing of the probes rather than from the camera, so that the traced
@@ -445,6 +446,7 @@ struct RayScene
     vertices:      Array!{TracedVertex}
     triangles:     Array!{TracedTriangle}
     primitives:    Array!{TracedPrimitive}
+    deformation:   Array!{u8}                 // Skin and morph topology present in each primitive.
     materials:     Array!{TracedMaterial}
     emission:      Array!{Array!{Vector3}}     // Emitted radiance of each triangle of each primitive; empty for none.
     descriptors:   Array!{Descriptor}          // Table entries of the material textures and samplers.
@@ -506,6 +508,8 @@ impl RayScene
     const UnlitFlag       = 1_u32
     const DoubleSidedFlag = 2_u32
     const MaskedFlag      = 4_u32
+    private const SkinDeformation  = 1_u8
+    private const MorphDeformation = 2_u8
 
     // Emissive triangle record of an instance without emission.
     const NoLight = 0xFFFFFFFF_u32
@@ -558,6 +562,7 @@ impl RayScene
         .vertices.clear()
         .triangles.clear()
         .primitives.clear()
+        .deformation.clear()
         .materials.clear()
         .emission.clear()
         .errors.clear()
@@ -621,6 +626,9 @@ impl RayScene
                 }
 
                 .primitives.add(TracedPrimitive{root, firstTriangle, material, cast(u32, triangleCount)})
+                let skin = primitive.influences.isEmpty() ? 0_u8 : SkinDeformation
+                let morph = primitive.targets.isEmpty() ? 0_u8 : MorphDeformation
+                .deformation.add(skin | morph)
                 .emission.add(emissionOf(scene, primitive, material < defaultMaterial ? scene.materials[material] : Material{}))
                 .errors.add(0)
                 .spans.add(TracedSpan{firstVertex, cast(u32, .vertices.count) - firstVertex, root, cast(u32, .blasNodes.count) - root, false})
@@ -680,6 +688,8 @@ impl RayScene
 
             let transform = world.transforms[slot]
             let inverse   = transform.inverted()
+            let skin      = world.jointCounts[slot] != 0 ? SkinDeformation : 0_u8
+            let morph     = world.weightCounts[slot] != 0 ? MorphDeformation : 0_u8
             for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1]
             {
                 var instance = TracedInstance{toWorld: affineRows(transform), toObject: affineRows(inverse), primitive: cast(u32, primitive), firstLight: NoLight}
@@ -688,6 +698,7 @@ impl RayScene
                     instance.offset = .errors[primitive] * largestScale(transform)
                 }
 
+                instance.deforming = cast(u32, (.deformation[primitive] & (skin | morph)) != 0)
                 if not .emission[primitive].isEmpty()
                 {
                     instance.firstLight = cast(u32, .lights.count)

@@ -384,6 +384,55 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     Swag.require(device.stats().stateMismatches == 0)
 }
 
+// A morphed panel slides out of the lit room. Its bind positions span the room and would
+// still block the ceiling light in the persistent probe volume.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    var scene = cornellRoom(0.5)
+    let material = cast(u32, scene.materials.count)
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, metallic: 0, roughness: 1, doubleSided: true})
+    var panel = giQuad({0, 1.1, 0}, {1, 0, 0}, {0, 0, 1}, material)
+    var targetOffset: MorphTarget
+    for panel.positions.count
+    {
+        targetOffset.positions.add(Vector3{3, 0, 0})
+    }
+
+    panel.targets.add(#move targetOffset)
+    var mesh: Mesh
+    mesh.primitives.add(#move panel)
+    mesh.weights.add(1.0)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Node{mesh: 1})
+    scene.roots.add(1)
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    var renderer = expect giRenderer(gpu, [5, 6, 5], 0.5)
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: GiSize, height: GiSize})
+    defer gpu.destroyTarget(target)
+    let camera = giCamera({}, 0.8)
+    for 24
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let image = expect gpu.readTarget(target)
+    let center = cast(s32, GiSize / 2)
+    let floor = giLinear(image, center, center)
+    Swag.require(floor > 0.1, Format.toString("the morphed panel's bind geometry still blocks the probes, floor %", floor))
+}
+
 // The sun moves from overhead to low in the west and lights a red wall it grazed before: the red
 // light the wall bounces onto the ground in front of it grows, and settles within a few frames.
 // The state of explicit barriers is not checked here: the shadow passes of a lit frame already

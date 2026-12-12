@@ -36,8 +36,10 @@ enum ProbeDebugView
 // resident whatever the camera sees, and counts as a fixed cost of
 // [[Prism.Renderer.setMeshMemoryBudget]]; traced reflections and emissive lights see it too.
 //
-// The volumes trace Prism's BVH in compute shaders. They need storage buffers and storage
-// textures ([[Prism.DeviceFeatures.storageBuffers]] and [[Prism.DeviceFeatures.storageTextures]]).
+// The volumes trace rigid geometry in Prism's BVH in compute shaders. Skinned and morphed surfaces
+// receive the probes' light, and their current pose contributes through screen-space lighting when
+// enabled. They need storage buffers and storage textures ([[Prism.DeviceFeatures.storageBuffers]]
+// and [[Prism.DeviceFeatures.storageTextures]]).
 // Hardware ray queries accelerate the trace when available; the software BVH is much slower, so
 // lower [[Prism.GlobalIlluminationSettings.rayBudget]] on devices without them.
 struct GlobalIlluminationSettings

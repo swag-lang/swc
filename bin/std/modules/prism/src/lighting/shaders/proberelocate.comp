@@ -6,7 +6,10 @@
 //
 // It also stamps each probe with its current grid coordinate: a probe stamped at another one
 // entered the volume since its last update, and starts again from zero offset and zero updates,
-// so that the blending passes replace its maps rather than blend them.
+// so that the blending passes replace its maps rather than blend them. A probe that moved, or
+// woke up from its fixed rays, is pending until a complete ray set at its origin. A probe that
+// stays active is blended this frame: it counts the update, and keeps the frames since its
+// previous blend, by which the blends scale the hysteresis.
 
 layout(local_size_x = 32) in;
 
@@ -15,18 +18,20 @@ const float MinFrontDistance = 0.3;
 
 void main()
 {
-    uvec4 rays = probeRays();
-    uint  slot = gl_GlobalInvocationID.x;
-    if (slot >= rays.w)
+    uvec4 rays   = probeRays();
+    uvec2 listed = probeListed();
+    uint  slot   = gl_GlobalInvocationID.x;
+    if (slot >= listed.x + listed.y)
         return;
 
     uint  probe   = probeOfSlot(slot);
     ivec3 grid    = probeGridOf(probe);
     float spacing = probeCascadeSpacing(probe / probesPerCascade()).x;
-    bool current       = probeIsCurrent(probe, grid);
-    uint previousState = current ? probeState(probe) : ProbeStateFresh;
-    vec3 oldOffset     = current ? probeOffset(probe) : vec3(0.0);
-    vec3 offset        = oldOffset;
+    bool  current       = probeIsCurrent(probe, grid);
+    uint  previousState = current ? probeState(probe) : ProbeStateFresh;
+    vec3  oldOffset     = current ? probeOffset(probe) : vec3(0.0);
+    vec3  offset        = oldOffset;
+    uvec4 blend         = current ? probeDataTexel(probe * ProbeDataTexels + 2u) : uvec4(0u, 0u, floatBitsToUint(0.0), 0u);
 
     uint  backfaces    = 0u;
     float nearestFront = 1e30;
@@ -90,14 +95,34 @@ void main()
         offset = oldOffset;
 
     // Rays traced before a move belong to the old origin. An inactive probe traced only
-    // fixed rays. In both cases wait for a complete ray set before publishing a new atlas tile.
+    // fixed rays. In both cases a probe that shading would read waits for a complete ray set
+    // before publishing a new atlas tile. A probe still inside geometry or far from any surface
+    // after a move stays inactive: its relocation reads the fixed rays alone, so it keeps moving
+    // on those, and the full rays of a pending probe would buy nothing (a probe deep in a wall
+    // steps out over several traces).
     uint state = ProbeStateInactive;
-    if (moved || (!inside && nearCell && previousState == ProbeStateInactive))
-        state = ProbeStatePending;
-    else if (!inside && nearCell)
-        state = ProbeStateActive;
+    if (!inside && nearCell)
+        state = moved || previousState == ProbeStateInactive ? ProbeStatePending : ProbeStateActive;
 
+    // An active probe traced every ray: it counts the update, keeps the frame of this blend and
+    // the frames since its previous one, and counts its updates since the last edit of the
+    // lighting, from one at its first update after the edit.
     uint updates = state == ProbeStateActive ? (previousState == ProbeStateActive ? probeUpdates(probe) + 1u : 1u) : 0u;
-    prismBuffer(probeBuffers, probePushData).texels[probe * 2u]      = uvec4(floatBitsToUint(offset), state);
-    prismBuffer(probeBuffers, probePushData).texels[probe * 2u + 1u] = uvec4(uvec3(grid), updates);
+    if (state == ProbeStateActive)
+    {
+        uint frame = rays.w;
+        uint edit  = uint(probeParams().w);
+        blend.w = updates <= 1u || blend.x < edit ? 1u : blend.w + 1u;
+        blend.y = updates > 1u ? frame - blend.x : 0u;
+        blend.x = frame;
+    }
+    else
+    {
+        blend = uvec4(0u, 0u, floatBitsToUint(0.0), 0u);
+    }
+
+    uint base = probe * ProbeDataTexels;
+    prismBuffer(probeBuffers, probePushData).texels[base]      = uvec4(floatBitsToUint(offset), state);
+    prismBuffer(probeBuffers, probePushData).texels[base + 1u] = uvec4(uvec3(grid), updates);
+    prismBuffer(probeBuffers, probePushData).texels[base + 2u] = blend;
 }

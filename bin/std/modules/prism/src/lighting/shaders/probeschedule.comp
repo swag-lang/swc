@@ -1,0 +1,126 @@
+// Lists the probes this frame updates, by priority, within the ray budget of the frame, in one
+// workgroup: Prism.ProbeVolume.scheduled is the CPU statement of the same rule.
+//
+// Three sweeps walk every probe in turn. The first lists the fresh and pending probes, which
+// entered the volume, moved or woke up, and wait for a complete ray set there; the second the
+// probes whose last update lay far beyond its noise, whose light changed; the third every
+// other probe. A probe that traces every ray costs the rays per probe; an inactive probe traces
+// its fixed rays only and costs those. The first probe that no longer fits ends the schedule;
+// each sweep starts from where it ended last, so every probe of a sweep takes its turn whatever
+// the sweeps before it took. The pass then writes
+// the dispatch arguments of the trace, the relocation and the blends (`probecommon.glsl`).
+
+layout(local_size_x = 256) in;
+
+const uint  ProbeScheduleGroup  = 256u;
+const uint  ProbeScheduleNone   = 0xFFFFFFFFu;
+const float ProbeChangePriority = 2.0;     // Excess over the noise from which a probe's light changed.
+
+shared uint sharedCost[ProbeScheduleGroup];
+shared uint sharedBudget;
+shared uint sharedFull;
+shared uint sharedFixed;
+shared uint sharedRejected;
+
+// Returns the sweep that lists probe `probe`, and in `fixedOnly` whether it traces its fixed rays
+// only.
+uint probeSweep(uint probe, out bool fixedOnly)
+{
+    ivec3 grid = probeGridOf(probe);
+    fixedOnly = false;
+    if (!probeIsCurrent(probe, grid))
+        return 0u;
+    if (probeState(probe) == ProbeStateInactive)
+    {
+        fixedOnly = true;
+        return 2u;
+    }
+
+    if (probeUpdates(probe) == 0u)
+        return 0u;
+    return probeExcess(probe) >= ProbeChangePriority ? 1u : 2u;
+}
+
+void writeSchedule(uint index, uvec4 value)
+{
+    prismBuffer(probeBuffers, probeScheduleBuffer()).texels[index] = value;
+}
+
+void main()
+{
+    uvec4 rays   = probeRays();
+    uvec4 counts = probeCounts();
+    uint  probes = counts.x * counts.y * counts.z * counts.w;
+    uint  local  = gl_LocalInvocationIndex;
+    uvec4 cursors = probeScheduleTexel(4u) % probes;
+    if (local == 0u)
+    {
+        sharedBudget   = rays.z;
+        sharedFull     = 0u;
+        sharedFixed    = 0u;
+        sharedRejected = ProbeScheduleNone;
+    }
+
+    for (uint sweep = 0u; sweep < 3u; sweep++)
+    {
+        uint cursor = cursors[sweep];
+        for (uint start = 0u; start < probes; start += ProbeScheduleGroup)
+        {
+            barrier();
+            if (sharedRejected != ProbeScheduleNone)
+                break;
+
+            uint rank  = start + local;
+            uint probe = (cursor + rank) % probes;
+            uint cost  = 0u;
+            bool fixedOnly = false;
+            if (rank < probes && probeSweep(probe, fixedOnly) == sweep)
+                cost = fixedOnly ? rays.y : rays.x;
+
+            // The costs of the probes up to this one, in turn.
+            sharedCost[local] = cost;
+            barrier();
+            for (uint offset = 1u; offset < ProbeScheduleGroup; offset <<= 1)
+            {
+                uint before = local >= offset ? sharedCost[local - offset] : 0u;
+                barrier();
+                sharedCost[local] += before;
+                barrier();
+            }
+
+            uint prefix = sharedCost[local];
+            uint total  = sharedCost[ProbeScheduleGroup - 1u];
+            uint left   = sharedBudget;
+            if (cost > 0u && prefix <= left)
+            {
+                // The probes that trace every ray fill the list from its first entry, the others
+                // from its last one.
+                uint entry = fixedOnly ? probes - 1u - atomicAdd(sharedFixed, 1u) : atomicAdd(sharedFull, 1u);
+                prismBuffer(probeBuffers, probeScheduleBuffer()).texels[ProbeScheduleHeader + entry / 4u][entry % 4u] = probe;
+            }
+            else if (cost > 0u)
+            {
+                atomicMin(sharedRejected, rank);
+            }
+
+            barrier();
+            if (local == 0u && sharedRejected == ProbeScheduleNone)
+                sharedBudget = left - total;
+            else if (local == 0u)
+                cursors[sweep] = (cursor + sharedRejected) % probes;
+        }
+    }
+
+    barrier();
+    if (local == 0u)
+    {
+        uint full    = sharedFull;
+        uint partial = sharedFixed;
+        writeSchedule(0u, uvec4(rays.x / 32u, full, 1u, 0u));
+        writeSchedule(1u, uvec4(rays.y / 32u, partial, 1u, 0u));
+        writeSchedule(2u, uvec4((full + partial + 31u) / 32u, 1u, 1u, 0u));
+        writeSchedule(3u, uvec4(full, 1u, 1u, 0u));
+        writeSchedule(4u, cursors);
+        writeSchedule(5u, uvec4(full, partial, 0u, 0u));
+    }
+}

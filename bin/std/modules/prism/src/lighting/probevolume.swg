@@ -19,10 +19,13 @@ enum ProbeDebugView
 // Diffuse Global Illumination (Majercik et al., 2019 and 2021). Each cascade is a grid of
 // `probeCounts` probes spaced `probeSpacing` apart, the next cascade twice as far apart, centered
 // on the camera and scrolled by whole probes as it moves. A frame traces `raysPerProbe` rays from
-// as many probes as `rayBudget` allows, in turn, against the ray tracing scene, shades their hits
-// with the direct light and the probes themselves, which gives every further bounce, and blends
-// the result into each probe's irradiance and distance maps, keeping `hysteresis` of the previous
-// value. Points outside every cascade keep the environment's diffuse light.
+// as many probes as `rayBudget` allows against the ray tracing scene: first the probes that just
+// entered the volume, then those whose light changed, then the others in turn; a probe in open
+// space or inside a wall traces only the few fixed rays that tell when it wakes up, and costs only
+// those. Their hits are shaded with the direct light and the probes themselves, which gives every
+// further bounce, and the result blends into each probe's irradiance and distance maps, keeping
+// `hysteresis` of the previous value per frame since the probe's last update. Points outside every
+// cascade keep the environment's diffuse light.
 //
 // The volumes trace Prism's BVH in compute shaders. They need storage buffers and storage
 // textures ([[Prism.DeviceFeatures.storageBuffers]] and [[Prism.DeviceFeatures.storageTextures]]).
@@ -37,8 +40,8 @@ struct GlobalIlluminationSettings
         probeCounts:  [3] u32        = [16, 8, 16]     // Probes of each cascade along X, Y and Z, from two to 64 each.
         cascades:     u32            = 3               // Cascades, from one to four, each twice as coarse as the previous one.
         raysPerProbe: u32            = 128             // Rays a probe traces when it updates, from 64 to 256, a multiple of 32.
-        rayBudget:    u32            = 131072          // Rays traced per frame, across the cascades; probes update in turn when it does not cover them all.
-        hysteresis:   f32            = 0.97            // Fraction of the previous irradiance kept by an update, from zero to below one. A lighting edit temporarily limits this to 0.3.
+        rayBudget:    u32            = 131072          // Rays traced per frame, across the cascades: new probes first, then those whose light changed, then the others in turn; an inactive probe costs its 32 fixed rays.
+        hysteresis:   f32            = 0.995           // Fraction of the previous irradiance kept per frame since a probe's last update, from zero to below one; after an edit of the lighting, a plain mean of the updates since, from 0.3.
         bias:         f32            = 0.3             // Normal offset for probe visibility, as a fraction of the finest spacing.
         intensity:    f32            = 1               // Scale of the indirect light, one for physically consistent light.
         debugView:    ProbeDebugView                   // What a debug view shows.
@@ -46,8 +49,8 @@ struct GlobalIlluminationSettings
     }
 }
 
-// The layout of the probe volume of a frame: cascades of probes around a point, the probes each
-// frame updates, and how their maps are laid out in the atlases.
+// The layout of the probe volume of a frame: cascades of probes around a point, the rays each
+// frame traces, and how their maps are laid out in the atlases.
 //
 // A probe is named by its index: the probes of cascade zero first, each cascade X fastest, then Y,
 // then Z, in storage order. Storage order wraps around the world grid: the probe at world grid
@@ -63,11 +66,10 @@ internal struct ProbeVolume
     counts:         [3] u32                    // Probes of each cascade along X, Y and Z.
     cascadeCount:   u32
     raysPerProbe:   u32
-    probesPerFrame: u32                        // Probes the ray budget updates each frame.
+    rayBudget:      u32                        // Rays a frame traces at most.
     spacing:        [4] f32                    // Distance between neighbor probes of each cascade.
     origins:        [4] [3] s32                // World grid coordinate of the first probe of each cascade.
-    cursor:         u32                        // First probe the next frame updates.
-    frame:          u32                        // Frames scheduled since the layout was set.
+    frame:          u32                        // Frames since the layout was set.
     placed:         bool                       // Whether the cascade origins are already set.
 }
 
@@ -90,6 +92,11 @@ internal impl ProbeVolume
     // Rays a probe traces at most, the size of the workgroup memory the updates gather them in.
     const MaxRays = 256_u32
 
+    // How far beyond its noise the last update of a probe lies, in multiples of it, from which
+    // the schedule updates the probe before the others in turn: ProbeChangePriority of
+    // `shaders/probeschedule.comp`.
+    const ChangePriority = 2.0_f32
+
     // Returns whether the volume was set to another layout than `settings` asks for; a volume
     // never set always is.
     mtd const needsLayout(settings: GlobalIlluminationSettings)->bool
@@ -101,7 +108,7 @@ internal impl ProbeVolume
                .counts[1] != wanted.probeCounts[1] or
                .counts[2] != wanted.probeCounts[2] or
                .spacing[0] != wanted.probeSpacing or
-               .probesPerFrame != Math.max(wanted.rayBudget / wanted.raysPerProbe, 1)
+               .rayBudget != wanted.rayBudget
     }
 
     // Sets the layout of `settings`, clamped to its limits, and forgets the placement of every
@@ -112,8 +119,7 @@ internal impl ProbeVolume
         .counts         = wanted.probeCounts
         .cascadeCount   = wanted.cascades
         .raysPerProbe   = wanted.raysPerProbe
-        .probesPerFrame = Math.min(Math.max(wanted.rayBudget / wanted.raysPerProbe, 1), .probeCount())
-        .cursor         = 0
+        .rayBudget      = wanted.rayBudget
         .frame          = 0
         .placed         = false
         for cascade in MaxCascades
@@ -239,26 +245,70 @@ internal impl ProbeVolume
         return {(index % columns) * (texels + 2) + 1, (index / columns) * (texels + 2) + 1}
     }
 
-    // Returns the probes the next frame updates, as a first probe and a count that may wrap past
-    // the last probe to the first one, then moves on to the following ones.
-    mtd schedule()->{ first: u32, count: u32 }
+    // Returns the ray results a frame stores at most: the budget, unless every probe tracing
+    // every ray takes fewer.
+    mtd const rayCapacity()->u32 => Math.min(.rayBudget, .probeCount() * .raysPerProbe)
+
+    // Returns the probes a frame updates, in the order of the schedule pass of
+    // `shaders/probeschedule.comp`, from what it reads of every probe and from `cursors`, the
+    // first probe of each sweep; the GPU pass lists the same probes, in another order within each
+    // list.
+    //
+    // Three sweeps walk the probes in turn, each from its own cursor: the fresh probes, which
+    // entered the volume or never got blended there; the probes whose last update lay at least
+    // [[Prism.ProbeVolume.ChangePriority]] times beyond its noise; every other probe. An inactive
+    // probe costs the [[Prism.ProbeVolume.FixedRays]] of its trace, any other the rays per probe.
+    // The first probe the budget left no longer covers ends the schedule, and becomes the cursor
+    // of its sweep.
+    mtd const scheduled(probes: [..] const ProbeStatus, cursors: [3] u32)->ProbeBatch
     {
-        let first = .cursor
-        .cursor = (.cursor + .probesPerFrame) % .probeCount()
-        .frame += 1
-        return {first, .probesPerFrame}
+        var result: #returntype
+        result.cursors = cursors
+        var left = .rayBudget
+        for sweep in 3
+        {
+            let cursor = cursors[sweep] % cast(u32, probes.count)
+            for rank in cast(u32, probes.count)
+            {
+                let probe = (cursor + rank) % cast(u32, probes.count)
+                let place = probes[probe].sweep()
+                if place.sweep != sweep
+                {
+                    continue
+                }
+
+                let cost = place.fixedOnly ? FixedRays : .raysPerProbe
+                if cost > left
+                {
+                    result.cursors[sweep] = probe
+                    return result
+                }
+
+                left -= cost
+                if place.fixedOnly
+                {
+                    result.partial.add(probe)
+                }
+                else
+                {
+                    result.full.add(probe)
+                }
+            }
+        }
+
+        return result
     }
 
-    // Fills the layout part of `result`: counts, the rays of the update of `first` probes on, the
-    // atlas scales, the parameters of `settings` and the rotation of the rays of `frame`.
-    mtd const fillConstants(result: *GpuProbeVolume, settings: GlobalIlluminationSettings, first: u32, frame: u32)
+    // Fills the layout part of `result`: counts, the rays of the frame `frame` and the rotation
+    // of its random rays, the atlas scales, and the parameters of `settings`.
+    mtd const fillConstants(result: *GpuProbeVolume, settings: GlobalIlluminationSettings, frame: u32)
     {
         let irradiance = .atlasSize(IrradianceTexels)
         let visibility = .atlasSize(VisibilityTexels)
         result.counts     = [.counts[0], .counts[1], .counts[2], .cascadeCount]
-        result.rays       = [.raysPerProbe, FixedRays, first, .probesPerFrame]
+        result.rays       = [.raysPerProbe, FixedRays, .rayBudget, frame]
         result.atlasScale = [1.0 / irradiance.width, 1.0 / irradiance.height, 1.0 / visibility.width, 1.0 / visibility.height]
-        result.params     = [Math.clamp(settings.hysteresis, 0, 0.999), settings.bias, settings.intensity, 0]
+        result.params     = [Math.clamp(settings.hysteresis, 0, 0.9999), settings.bias, settings.intensity, 0]
 
         let rotation = rayRotation(frame).toMatrix4x4()
         for row in 3
@@ -314,15 +364,16 @@ internal impl ProbeVolume
 internal struct GpuProbeVolume
 {
     counts:              [4] u32      // Probes along X, Y, Z, then cascades.
-    rays:                [4] u32      // Rays per probe, fixed rays, first probe updated, probes updated.
+    rays:                [4] u32      // Rays per probe, fixed rays, ray budget, frame.
     atlases:             [4] u32      // Irradiance atlas, distance atlas, sampler, probe data: descriptors.
     atlasScale:          [4] f32      // One over the size of the irradiance atlas, then of the distance atlas.
-    params:              [4] f32      // Hysteresis, bias over spacing, intensity, relighting.
+    params:              [4] f32      // Hysteresis per frame, bias over spacing, intensity, frame of the last lighting edit.
     rotation:            [12] f32     // Rows of the rotation of the rays, three words and one unused each.
     cascades:            [32] u32     // Per cascade: grid coordinate of its first probe, then spacing and its inverse.
+    schedule:            [4] u32      // Schedule buffer: descriptor, then unused.
 }
 
-#assert(#sizeof(GpuProbeVolume) == 16 * 16)
+#assert(#sizeof(GpuProbeVolume) == 17 * 16)
 
 // The state of one probe, as the relocation pass decides it.
 internal enum ProbeState
@@ -331,6 +382,48 @@ internal enum ProbeState
     Active       // Traced and read.
     Inactive     // Traces fixed rays only, for classification.
     Pending      // Needs a full ray set at its current origin before shading may read it.
+}
+
+// What the schedule reads of a probe: see [[Prism.ProbeVolume.scheduled]].
+internal struct ProbeStatus
+{
+    current: bool           // Traced at its current grid coordinate.
+    state:   ProbeState
+    updates: u32            // Updates since it became active at its current grid coordinate; zero unless active.
+    excess:  f32            // How far its last irradiance update lay beyond its noise, in multiples of it.
+}
+
+internal impl ProbeStatus
+{
+    // Returns the sweep of the schedule that lists the probe, and whether it traces its fixed
+    // rays only.
+    mtd const sweep()->{ sweep: u32, fixedOnly: bool }
+    {
+        if not .current
+        {
+            return {0, false}
+        }
+
+        if .state == .Inactive
+        {
+            return {2, true}
+        }
+
+        if .updates == 0
+        {
+            return {0, false}
+        }
+
+        return {.excess >= ProbeVolume.ChangePriority ? 1 : 2, false}
+    }
+}
+
+// The probes one frame updates: see [[Prism.ProbeVolume.scheduled]].
+internal struct ProbeBatch
+{
+    full:    Array!{u32}     // Probes that trace every ray.
+    partial: Array!{u32}     // Inactive probes that trace their fixed rays only.
+    cursors: [3] u32         // First probe of each sweep for the next frame.
 }
 
 // What the fixed rays of a probe found, as relocation and classification read it.

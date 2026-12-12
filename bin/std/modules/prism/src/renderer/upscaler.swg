@@ -23,6 +23,8 @@ struct TemporalUpscaleConstants
     previousDepth:     u32
     depthTolerance:    f32
     cut:               u32
+    opaque:            u32
+    response:          f32
 }
 
 // Constants of `shaders/sharpen.frag`, in std140 layout.
@@ -160,7 +162,8 @@ impl Upscaler
                                                  clipGamma: settings.antiAliasing.clipGamma,
                                                  maxWeight: MaxWeight,
                                                  lockDecay: 1.0 / cast(f32, Math.max(jitterPhases, 1)),
-                                                 depthTolerance: settings.temporal.depthTolerance}
+                                                 depthTolerance: settings.temporal.depthTolerance,
+                                                 response: settings.antiAliasing.transparencyResponse}
         .upscale = ScreenDispatch.of(.temporalPipeline, constants, width, height)
         .upscale.bind(#offsetof(TemporalUpscaleConstants.color), sceneColor, .Color, 0)
         .upscale.bind(#offsetof(TemporalUpscaleConstants.depth), screenSpace.gbuffer, .Depth)
@@ -171,6 +174,12 @@ impl Upscaler
         graph.read(pass, screenSpace.gbuffer)
         graph.use(pass, screenSpace.gbuffer, .DepthRead)
         graph.read(pass, sceneColor)
+        if screenSpace.opaque.isValid()
+        {
+            .upscale.bind(#offsetof(TemporalUpscaleConstants.opaque), screenSpace.opaque, .Texture)
+            graph.read(pass, screenSpace.opaque)
+        }
+
         if valid
         {
             .upscale.bind(#offsetof(TemporalUpscaleConstants.history), colors.previous, .Texture)

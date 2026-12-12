@@ -1424,9 +1424,8 @@ impl Renderer
                 transparentPass.transmission = copy
             }
 
-            // The anti-aliasing tells the pixels the transparent draws change from a copy of the
-            // opaque scene (std.prism.023).
-            if antiAliasing and me.transparentKeys.count and me.settings.screenSpace.antiAliasing.transparencyResponse > 0
+            // Both temporal resolves compare the final scene against its opaque color.
+            if (antiAliasing or temporalUpscaling) and me.transparentKeys.count and me.settings.screenSpace.antiAliasing.transparencyResponse > 0
             {
                 recorders.add(me.screenSpace.declareOpaqueCopy(graph, sceneColor, width, height))
             }

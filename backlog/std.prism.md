@@ -3169,8 +3169,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   recorded the moving Sponza and emissive-strength fixtures in the Release viewer.
 - Next: keep one lock per thin line across its width (the locks of a texel's horizontal or
   vertical neighbors with the same luminance could yield to the nearest sample), reject
-  disoccluded history by depth, add reactive and transparency masks for the transparent pass and
-  animated textures, and measure the cost of the lighting passes against the render size on
+  disoccluded history by depth, add a reactive mask for animated textures, and measure
+  the cost of the lighting passes against the render size on
   Sponza.
 - Done when: Sponza rendered at 67 % of 1280x720 and upscaled stays within an agreed FLIP of the
   native frame, thin geometry does not shimmer under a moving camera, and the frame cost of the

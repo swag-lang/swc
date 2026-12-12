@@ -51,6 +51,8 @@ PRISM_PUSH_CONSTANTS
     uint  previousDepth;        // Linear depth of the previous render, on its jittered grid.
     float depthTolerance;       // Relative depth difference past which the history is dropped.
     uint  cut;                  // Camera cut flag, or zero when absent.
+    uint  opaque;               // Scene before transparent draws, or zero when absent.
+    float response;             // Gain of the reactive mask, zero disables it.
 } pc;
 
 #ifdef SPATIAL
@@ -144,15 +146,27 @@ struct Neighborhood
 {
     vec4 sum, m1, m2, low, high;
     vec4 nearLow, nearHigh;
+    float change;
 };
 
 // Each scanline reuses its three source samples for the filter, the history
 // bounds and the thin-feature test. Fixed taps keep the footprint in registers.
 vec3 gatherRow(inout Neighborhood n, ivec2 start, ivec2 last, vec3 weights, float rowWeight, vec2 offset, out vec4 middle)
 {
-    vec4 left = fetchTexel(pc.color, clamp(start - ivec2(1, 0), ivec2(0), last), 0);
-    middle = fetchTexel(pc.color, clamp(start, ivec2(0), last), 0);
-    vec4 right = fetchTexel(pc.color, clamp(start + ivec2(1, 0), ivec2(0), last), 0);
+    ivec2 l = clamp(start - ivec2(1, 0), ivec2(0), last);
+    ivec2 m = clamp(start, ivec2(0), last);
+    ivec2 r = clamp(start + ivec2(1, 0), ivec2(0), last);
+    vec4 left = fetchTexel(pc.color, l, 0);
+    middle = fetchTexel(pc.color, m, 0);
+    vec4 right = fetchTexel(pc.color, r, 0);
+    if (pc.opaque != 0u)
+    {
+        float a = transparencyChange(left, fetchTexel(pc.opaque, l, 0));
+        float b = transparencyChange(middle, fetchTexel(pc.opaque, m, 0));
+        float c = transparencyChange(right, fetchTexel(pc.opaque, r, 0));
+        n.change = max(n.change, max(a, max(b, c)));
+    }
+
     n.sum += (left * weights.x + middle * weights.y + right * weights.z) * rowWeight;
     if (abs(offset.y) < 1.0)
     {
@@ -195,6 +209,7 @@ void main()
 
     // Reconstruct from the render neighborhood and bound the history in YCoCg.
     Neighborhood n;
+    n.change = 0.0;
     n.sum = n.m1 = n.m2 = vec4(0.0);
     n.low = n.nearLow = vec4(1e30);
     n.high = n.nearHigh = vec4(-1e30);
@@ -267,7 +282,8 @@ void main()
 
     // The sample of that texel locks the output texel it lands in: its history is kept unclipped
     // while the lock lasts, about one jitter sequence after the feature was last seen there.
-    bool locks        = thin && !uncovered && all(lessThan(abs(sampleOffset), vec2(0.5)));
+    float reactive = clamp(n.change * pc.response, 0.0, 1.0);
+    bool locks = thin && !uncovered && all(lessThan(abs(sampleOffset), vec2(0.5)));
 
     vec4  result   = current;
     float weight   = confidence;
@@ -296,6 +312,10 @@ void main()
             lockedAt = lockedLuma;
         }
 
+        // Transparent draws have no motion vectors. Store their influence in the
+        // spare weight channel, so a departing surface also releases its history.
+        float keep = pc.response > 0.0 ? 1.0 - max(reactive, previousLock.w) : 1.0;
+        lifetime *= keep;
         float lock = moving && !holds ? 0.0 : clamp(lifetime * 4.0, 0.0, 1.0);
 
         vec4 mean      = n.m1 / 9.0;
@@ -331,19 +351,19 @@ void main()
         // Once a static pixel has enough history, accumulate the actual jittered
         // samples. Filtering each one first would blur the detail they recover.
         // Keep Lanczos for motion, disocclusion and the first samples after a cut.
-        float trust = (1.0 - travel) * min(accumulated * 4.0, 1.0);
+        float trust = keep * (1.0 - travel) * min(accumulated * 4.0, 1.0);
         current = mix(current, nearestColor, trust);
 
         // Cross-multiply the two luminance-normalized weights before normalizing their sum.
         // A sample with zero accumulated history must retain its color even at low confidence.
         float currentWeight = confidence * (1.0 + luminance(history.rgb));
         float historyWeight = accumulated * (1.0 + luminance(current.rgb));
-        result = mix(current, history, historyWeight / max(currentWeight + historyWeight, 1e-30));
-        weight = min(accumulated + confidence, capacity);
+        result = mix(current, history, keep * historyWeight / max(currentWeight + historyWeight, 1e-30));
+        weight = min(keep * accumulated + confidence, capacity);
     }
 
     imageStore(IMAGE_RGBA16F(pc.destination), p, result);
-    imageStore(IMAGE_RGBA16F(pc.weightDestination), p, vec4(weight, lifetime, lockedAt, 0.0));
+    imageStore(IMAGE_RGBA16F(pc.weightDestination), p, vec4(weight, lifetime, lockedAt, reactive));
 }
 
 #endif

@@ -57,6 +57,14 @@ vec4 sampleTexture(uint textureIndex, uint samplerIndex, vec2 uv, float lod)
     return textureLod(prismTexture2D(none, textureIndex, samplerIndex), uv, lod);
 }
 
+// Maximum change after a Reinhard curve, evaluated as a single fraction.
+// Coverage catches dark transparent draws over an unlit background.
+float transparencyChange(vec4 color, vec4 opaque)
+{
+    vec3 delta = abs(color.rgb - opaque.rgb) / ((1.0 + color.rgb) * (1.0 + opaque.rgb));
+    return max(max(delta.r, delta.g), max(delta.b, abs(color.a - opaque.a)));
+}
+
 vec4 toYCoCg(vec4 c)
 {
     return vec4(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b, c.a);

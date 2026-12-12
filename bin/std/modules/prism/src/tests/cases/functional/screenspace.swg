@@ -397,20 +397,26 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
 // camera cut flag. Without transparent draws, or with a zero response, it does neither.
 #test
 {
-    for variant in 3
+    for variant in 6
     {
         var device: RecordingDevice
         let gpu: IDevice = ref device
         var renderer = expect Renderer.create(gpu)
         renderer.settings.screenSpace.enabled              = true
         renderer.settings.screenSpace.antiAliasing.enabled = true
-        if variant == 2
+        let upscaling = variant >= 3
+        if upscaling
+        {
+            renderer.settings.resolution.maxScale = 0.5
+        }
+
+        if variant % 3 == 2
         {
             renderer.settings.screenSpace.antiAliasing.transparencyResponse = 0
         }
 
         var scene = screenCube()
-        if variant != 1
+        if variant % 3 != 1
         {
             scene.materials[0].alphaMode = .Blend
             scene.meshes[0].primitives[0].material = 0
@@ -428,12 +434,13 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
 
-        let reactive = variant == 0
+        let reactive = variant % 3 == 0
         Swag.require(livePasses(ref renderer, "opaque scene copy") == (reactive ? 1 : 0))
         Swag.require(livePasses(ref renderer, "camera cut") == 1)
 
         var reads: [3] bool
-        for pass in renderer.graph.passes where pass.live and pass.name == "anti-aliasing"
+        let resolve = upscaling ? "temporal upscale" : "anti-aliasing"
+        for pass in renderer.graph.passes where pass.live and pass.name == resolve
         {
             for access in renderer.graph.accesses[pass.firstAccess until pass.firstAccess + pass.accessCount]
             {
@@ -444,7 +451,9 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
             }
         }
 
-        Swag.require(reads[0] == reactive and reads[1] == reactive and reads[2])
+        Swag.require(reads[0] == reactive and reads[2])
+        // The upscaler stores the mask with the weights, without a separate image.
+        Swag.require(reads[1] == (reactive and not upscaling))
     }
 }
 

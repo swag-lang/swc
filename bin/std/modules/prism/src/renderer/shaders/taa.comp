@@ -82,11 +82,7 @@ void main()
             vec4  color = fetchTexel(pc.color, q, 0);
             vec4  value = toYCoCg(color);
             if (masked)
-            {
-                vec3 opaque = fetchTexel(pc.opaque, q, 0).rgb;
-                vec3 delta  = abs(color.rgb / (1.0 + color.rgb) - opaque / (1.0 + opaque));
-                change = max(change, max(delta.r, max(delta.g, delta.b)));
-            }
+                change = max(change, transparencyChange(color, fetchTexel(pc.opaque, q, 0)));
 
             m1  += value;
             m2  += value * value;

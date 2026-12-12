@@ -708,17 +708,8 @@ func meanLinearRed(image: Pixel.Image, at: {x: s32, y: s32})->f32
 // history, so the reactive mask of the transparent draws gives the current frame the weight where
 // it is and where it was. The reference is the box resting where it arrives for all the frames:
 // without the mask, where the moving box rested shows darker than there.
-#[Swag.TestTag("integration.renderer.vulkan")]
-#test
+func checkTransparentMotion(gpu: Prism.IDevice, scale: f32)
 {
-    let device = openTestDevice()
-    defer closeTestDevice(device)
-    let gpu: Prism.IDevice = device
-    if not ScreenSpaceLighting.supports(gpu.features())
-    {
-        return
-    }
-
     var scene: Prism.Scene
     scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, unlit: true})
     scene.materials.add(Prism.Material{baseColor: {0, 0, 0, 0.7}, unlit: true, alphaMode: .Blend})
@@ -743,6 +734,7 @@ func meanLinearRed(image: Pixel.Image, at: {x: s32, y: s32})->f32
     for variant in 3
     {
         var renderer = antiAliasingRenderer(gpu, ref scene, true)
+        renderer.settings.resolution.maxScale = scale
         renderer.settings.screenSpace.antiAliasing.transparencyResponse = variant == 1 ? 0 : 4
         var world: Prism.RenderWorld
         world.extract(ref scene)
@@ -752,6 +744,18 @@ func meanLinearRed(image: Pixel.Image, at: {x: s32, y: s32})->f32
         for frame in 16
         {
             var x = frame < 12 ? -1.2 : -1.2 + cast(f32, frame - 11) * 0.35
+            // At reduced resolution, jump on the last frame to isolate the
+            // previous mask. Compare to the same jitter phase without history:
+            // a converged reference averages different samples of the thin bars.
+            if scale < 1
+            {
+                x = frame == 15 ? 0.2 : -1.2
+                if variant == 0 and frame == 15
+                {
+                    renderer.temporal.finished = false
+                }
+            }
+
             if variant == 0
             {
                 x = 0.2
@@ -774,11 +778,25 @@ func meanLinearRed(image: Pixel.Image, at: {x: s32, y: s32})->f32
         box[i]   = meanLinearRed(images[i], arrived)
     }
 
-    Console.printf("anti-aliasing of a transparent box: where it rested % against %, % with the mask; where it is % against %, % with the mask\n", trail[1], trail[0], trail[2], box[1], box[0], box[2])
+    Console.printf("transparent box at scale %: where it rested % against %, % with the mask; where it is % against %, % with the mask\n", scale, trail[1], trail[0], trail[2], box[1], box[0], box[2])
     Swag.require(trail[0] > 0.3, "the bars show where the box rested")
     Swag.require(trail[1] < trail[0] * 0.95, "without the mask, the box leaves a trail")
     Swag.require(Math.abs(trail[2] - trail[0]) <= trail[0] * 0.03, "with the mask, no trail where the box rested")
     Swag.require(Math.abs(box[2] - box[0]) <= box[0] * 0.1, "the box shows where it is")
+}
+
+// Check native TAA and temporal upscaling against the same stationary reference.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if ScreenSpaceLighting.supports(gpu.features())
+    {
+        checkTransparentMotion(gpu, 1)
+        checkTransparentMotion(gpu, 0.75)
+    }
 }
 
 // A camera cut drops the history of the anti-aliasing at once. After twelve frames of a grey

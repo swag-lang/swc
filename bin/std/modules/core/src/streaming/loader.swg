@@ -86,6 +86,10 @@ impl Request
 
     // Returns whether both handles name the same claim.
     mtd const opEquals(other: Request)->bool => .index == other.index and .generation == other.generation
+
+    // Returns a number that differs between the handles of one loader, to key a table of what
+    // their holders attach to them.
+    mtd const id()->u64 => (cast(u64, .generation) << 32) | .index
 }
 
 // Where a request is in its life.

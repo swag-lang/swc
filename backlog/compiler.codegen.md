@@ -596,3 +596,22 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: the hot back edge of the DFA scan has no frame loads, and the regexp kernel's time
   drops without regressing the codec consumers of compiler.codegen.007.
 - Related: compiler.codegen.007.
+
+### compiler.codegen.037 — Release owned temporary arguments after borrowed calls
+
+- Evidence: In a native Release Core probe with a dedicated allocator, 100 calls to
+  `record.addField(1, Serialization.Value.fromBytes([42_u8, 11]))` retain 100 byte buffers after
+  the records leave scope. Discarding the same factory result directly or transferring it with
+  `addFieldMove` retains none. A direct `reader.initialize(expect FileStore.itemPath(root, id))`
+  also retains one allocation per call. Binding the returned path before passing it releases the
+  allocation. The SCC writer now transfers ownership when the record consumes the value.
+- Evidence: the cleanup in `c7344a2a45` fixed the reduced leaks but broke native Release tests.
+  `filestore.catalog.swg` faulted in `Core.Array.free`, the JPEG encoder-alias test saw invalid
+  bytes, Prism `boundary.swg` passed an invalid directory name, and the second Vulkan
+  `meshstreaming.swg` case faulted in `Allocator.allocate`. All four test files pass when only
+  the temporary-drop changes in `CodeGen.cpp` are reverted.
+- Next: replay the owning-struct fixture from `c7344a2a45` and trace storage ownership when a
+  fallible call result initializes a local or a borrowed view outlives the expression that
+  produced its owner. Verify the four native consumer test files before restoring cleanup.
+- Done when: both reduced calls destroy the temporary exactly once on success and failure,
+  and native consumers preserve the ownership of stored results and borrowed views.

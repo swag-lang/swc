@@ -8,7 +8,7 @@
 //     1       rays per probe, fixed rays, ray budget of a frame, frame
 //     2       irradiance atlas, distance atlas, linear clamped sampler, probe data buffer (descriptors)
 //     3       one over the irradiance atlas size, one over the distance atlas size
-//     4       hysteresis per frame, bias over spacing, intensity, relighting
+//     4       hysteresis per frame, bias over spacing, intensity, frame of the last lighting edit
 //     5..7    rows of the rotation of the random rays of this frame
 //     8 + 2c  cascade c: world grid coordinate of its first probe; then spacing, one over spacing
 //     16      schedule buffer (descriptor), then unused
@@ -16,7 +16,8 @@
 // The probe data holds three texels per probe: the relocation offset and the state; the world
 // grid coordinate the probe was last traced at and the number of updates since it became active
 // there; the frame of its last blend, the frames between its last two blends, how far its last
-// irradiance update lay beyond its noise, and one unused word. A probe whose stored
+// irradiance update lay beyond its noise, and the number of updates since the last edit of the
+// lighting. A probe whose stored
 // coordinate is not its current one entered the volume since: it is fresh, and gives no light
 // until its first update.
 //
@@ -110,6 +111,7 @@ ivec3 probeStoredGrid(uint index)  { return ivec3(probeDataTexel(index * ProbeDa
 uint  probeUpdates(uint index)     { return probeDataTexel(index * ProbeDataTexels + 1u).w; }
 uint  probePeriod(uint index)      { return probeDataTexel(index * ProbeDataTexels + 2u).y; }
 float probeExcess(uint index)      { return uintBitsToFloat(probeDataTexel(index * ProbeDataTexels + 2u).z); }
+uint  probeRelit(uint index)       { return probeDataTexel(index * ProbeDataTexels + 2u).w; }
 
 // Reports whether probe `index` was updated at its current grid coordinate `grid`.
 bool probeIsCurrent(uint index, ivec3 grid)

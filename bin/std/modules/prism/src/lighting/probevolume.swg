@@ -41,7 +41,7 @@ struct GlobalIlluminationSettings
         cascades:     u32            = 3               // Cascades, from one to four, each twice as coarse as the previous one.
         raysPerProbe: u32            = 128             // Rays a probe traces when it updates, from 64 to 256, a multiple of 32.
         rayBudget:    u32            = 131072          // Rays traced per frame, across the cascades: new probes first, then those whose light changed, then the others in turn; an inactive probe costs its 32 fixed rays.
-        hysteresis:   f32            = 0.995           // Fraction of the previous irradiance kept per frame since a probe's last update, within the noise of its rays, from zero to below one; the update after one far beyond it, or a lighting edit, keeps down to 0.3.
+        hysteresis:   f32            = 0.995           // Fraction of the previous irradiance kept per frame since a probe's last update, from zero to below one; after an edit of the lighting, a plain mean of the updates since, from 0.3.
         bias:         f32            = 0.3             // Normal offset for probe visibility, as a fraction of the finest spacing.
         intensity:    f32            = 1               // Scale of the indirect light, one for physically consistent light.
         debugView:    ProbeDebugView                   // What a debug view shows.
@@ -367,7 +367,7 @@ internal struct GpuProbeVolume
     rays:                [4] u32      // Rays per probe, fixed rays, ray budget, frame.
     atlases:             [4] u32      // Irradiance atlas, distance atlas, sampler, probe data: descriptors.
     atlasScale:          [4] f32      // One over the size of the irradiance atlas, then of the distance atlas.
-    params:              [4] f32      // Hysteresis per frame, bias over spacing, intensity, relighting.
+    params:              [4] f32      // Hysteresis per frame, bias over spacing, intensity, frame of the last lighting edit.
     rotation:            [12] f32     // Rows of the rotation of the rays, three words and one unused each.
     cascades:            [32] u32     // Per cascade: grid coordinate of its first probe, then spacing and its inverse.
     schedule:            [4] u32      // Schedule buffer: descriptor, then unused.

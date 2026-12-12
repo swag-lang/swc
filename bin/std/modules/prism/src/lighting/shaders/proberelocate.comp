@@ -102,12 +102,15 @@ void main()
     else if (!inside && nearCell)
         state = ProbeStateActive;
 
-    // An active probe traced every ray: it counts the update, and keeps the frame of this blend
-    // and the frames since its previous one.
+    // An active probe traced every ray: it counts the update, keeps the frame of this blend and
+    // the frames since its previous one, and counts its updates since the last edit of the
+    // lighting, from one at its first update after the edit.
     uint updates = state == ProbeStateActive ? (previousState == ProbeStateActive ? probeUpdates(probe) + 1u : 1u) : 0u;
     if (state == ProbeStateActive)
     {
         uint frame = rays.w;
+        uint edit  = uint(probeParams().w);
+        blend.w = updates <= 1u || blend.x < edit ? 1u : blend.w + 1u;
         blend.y = updates > 1u ? frame - blend.x : 0u;
         blend.x = frame;
     }

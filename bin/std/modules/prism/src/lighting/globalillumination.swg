@@ -46,7 +46,7 @@ struct GlobalIllumination
     active:          bool              // Whether the shading of the frame reads the probes.
     lightingHash:    u64               // Hash of the lights and environment of the last frame.
     lightingKnown:   bool              // Whether `lightingHash` holds a frame's lighting.
-    relightFrames:   u32               // Frames the blends still respond quickly to a lighting edit.
+    lightingFrame:   u32               // Frame of the last edit of the lighting, zero before any.
 }
 
 // The compute passes of an update of the probes, in order.
@@ -205,7 +205,7 @@ impl GlobalIllumination
         .active          = false
         .volume          = {}
         .lightingKnown   = false
-        .relightFrames   = 0
+        .lightingFrame   = 0
     }
 
     // Reports whether `device` can trace the scene's BVH and update the irradiance maps on the GPU.
@@ -315,8 +315,10 @@ impl GlobalIllumination
         try device.writeBuffer(.constantBuffer, 0, Swag.makeSlice(cast([*] const u8, ref .constants), #sizeof(GpuProbeVolume)))
     }
 
-    // Let each batch respond quickly to an actual edit of the incident light, then return to
-    // averaging. Camera movement and the noise in one batch of rays cannot trigger this.
+    // Stamps the frame of the last edit of the incident light in the constants: from there each
+    // probe restarts the ramp of its irradiance blends, so it responds quickly to the edit, then
+    // averages again as its updates since the edit grow. Camera movement and the noise in one
+    // batch of rays cannot trigger this.
     mtd setLighting(scene: *const RayScene)
     {
         let lights = Swag.makeSlice(cast([*] const u8, cast(*const void, scene.punctual.toSlice().buffer)), scene.punctual.count * #sizeof(TracedLight))
@@ -325,18 +327,12 @@ impl GlobalIllumination
         let hash = Hash.xxHash64(environment, Hash.xxHash64(worldToEnvironment, Hash.xxHash64(lights)))
         if .lightingKnown and hash != .lightingHash
         {
-            // Twice the frames the budget takes to update every probe once.
-            let batch = Math.max(.volume.rayCapacity() / .volume.raysPerProbe, 1)
-            .relightFrames = 2 * ((.volume.probeCount() + batch - 1) / batch)
+            .lightingFrame = .volume.frame
         }
 
         .lightingHash = hash
         .lightingKnown = true
-        if .relightFrames > 0
-        {
-            .constants.params[3] = 1
-            .relightFrames -= 1
-        }
+        .constants.params[3] = cast(f32, .lightingFrame)
     }
 
     // Adds the passes of the update of the frame to `graph` and their recorders to `recorders`.

@@ -20,19 +20,22 @@ ui_ClipNumber     Séquence %
 ui_Bounds         Boîtes englobantes
 ui_Normals        Normales
 ui_Wireframe      Fil de fer
-ui_Statistics     Statistiques
 cmd_ShowBounds    Afficher les boîtes englobantes
 cmd_HideBounds    Masquer les boîtes englobantes
 cmd_ShowNormals   Afficher les normales
 cmd_HideNormals   Masquer les normales
 cmd_ShowWireframe Afficher le fil de fer
 cmd_HideWireframe Masquer le fil de fer
-cmd_ShowStatistics Afficher les statistiques de débogage
-cmd_HideStatistics Masquer les statistiques de débogage
 ui_Play           Lecture
 ui_Light          Lumière
 ui_Overlays       Superpositions
 ui_Performance    Performances
+ui_RenderQuality  Qualité du rendu
+ui_QualityLow     Basse
+ui_QualityMedium  Moyenne
+ui_QualityHigh    Élevée
+ui_QualityUltraHigh Ultra élevée
+ui_QualitySummary % · %
 ui_Off            Désactivé
 ui_SwitchesOn     % actifs
 cmd_ShowEnvironmentBackground Afficher l'environnement en fond

@@ -110,63 +110,11 @@ func debugViewScene()->Prism.Scene
     Swag.require(views.counts.normals <= Viewers.Model.DebugViews.MaxNormals and views.counts.dropped == 0)
 }
 
-// The statistics read one statistic a line, in the order of their fields.
-#test
-{
-    let stats    = Prism.DebugDraw.Stats{lines: 301, glyphs: 80, wires: 10, blocks: 4, batches: 2, dropped: 7, bytes: 12345}
-    let text     = Viewers.Model.statisticsText(stats)
-    let expected = "lines    301\npoints   0\nrects    0\nglyphs   80\nwires    10\nsolids   0\nblocks   4\nbatches  2\ndropped  7\nbytes    12345"
-    Swag.require(text == expected, text)
-}
-
-// The statistics write nothing until shown, then their text in a box at the bottom left of the
-// view; the settings show and hide them with the other views.
-#test
-{
-    let overlay = Memory.new!{Prism.DebugDraw.Overlay}()
-    defer Memory.delete(overlay)
-    var views: Viewers.Model.DebugViews
-    views.attach(overlay)
-
-    var context: Prism.OverlayContext
-    context.width  = 800
-    context.height = 600
-    var frame: Prism.DebugDraw.Frame
-    frame.reset({})
-    var writer = frame.writer()
-    let emitter: Prism.DebugDraw.IEmitter = ref views.statistics
-    emitter.emit(ref context, ref writer)
-    Swag.require(frame.recordCount() == 0)
-
-    var settings: Viewers.Model.ViewerSettings
-    settings.setOn(.Statistics, true)
-    Swag.require(settings.statisticsVisible and settings.isOn(.Statistics) and not settings.isOn(.Bounds))
-    views.show(settings)
-    Swag.require(views.statistics.showsStatistics())
-    emitter.emit(ref context, ref writer)
-
-    // One glyph a visible character, and the box behind them.
-    var visible: u64
-    for c in Viewers.Model.statisticsText({}) where c != ' ' and c != '\n'
-    {
-        visible += 1
-    }
-
-    Swag.require(frame.recordCount() == visible + 1)
-
-    settings.setOn(.Statistics, false)
-    views.show(settings)
-    frame.reset({})
-    writer = frame.writer()
-    emitter.emit(ref context, ref writer)
-    Swag.require(frame.recordCount() == 0 and not views.statistics.showsStatistics())
-}
-
 // Every switch of the model viewer turns its own setting on and off, and has its own toggle
 // label, lens commands and binding.
 #test
 {
-    let switches: [?] Viewers.Model.ViewSwitch = [.EnvironmentBackground, .Grid, .Bounds, .Normals, .Wireframe, .Statistics, .FrameRate]
+    let switches: [?] Viewers.Model.ViewSwitch = [.EnvironmentBackground, .Grid, .Bounds, .Normals, .Wireframe, .FrameRate]
     var bindings: Array!{String}
     for option in switches
     {
@@ -190,7 +138,7 @@ func debugViewScene()->Prism.Scene
     }
 
     // The inspection switches start with the grid, whose steppers follow it in the options.
-    Swag.require(Viewers.Model.InspectionSwitches[0] == .Grid and Viewers.Model.InspectionSwitches.count == 6)
+    Swag.require(Viewers.Model.InspectionSwitches[0] == .Grid and Viewers.Model.InspectionSwitches.count == 5)
 }
 
 // The frame rate reads frames per second and milliseconds a frame, smoothed over the frames: a
@@ -204,30 +152,23 @@ func debugViewScene()->Prism.Scene
     defer Memory.delete(overlay)
     var views: Viewers.Model.DebugViews
     views.attach(overlay)
-    views.statistics.addPeriod(20)
-    Swag.require(views.statistics.period == 20)
-    views.statistics.addPeriod(30)
-    Swag.require(Math.isEqualEpsilon(views.statistics.period, 21, 1e-4))
+    views.frameRate.addPeriod(20)
+    Swag.require(views.frameRate.period == 20)
+    views.frameRate.addPeriod(30)
+    Swag.require(Math.isEqualEpsilon(views.frameRate.period, 21, 1e-4))
 
-    // Shown alone, the frame rate writes its two lines; with the statistics, one box holds both.
+    // The enabled frame rate writes its two-line readout in the corner of the view.
     var context: Prism.OverlayContext
     context.height = 600
     var frame: Prism.DebugDraw.Frame
     frame.reset({})
     var writer = frame.writer()
-    let emitter:  Prism.DebugDraw.IEmitter = ref views.statistics
+    let emitter:  Prism.DebugDraw.IEmitter = ref views.frameRate
     var settings: Viewers.Model.ViewerSettings
     settings.setOn(.FrameRate, true)
     views.show(settings)
-    Swag.require(views.statistics.showsFrameRate() and not views.statistics.showsStatistics())
+    Swag.require(views.frameRate.isVisible())
     emitter.emit(ref context, ref writer)
     let alone = frame.recordCount()
     Swag.require(alone > 10)
-
-    settings.setOn(.Statistics, true)
-    views.show(settings)
-    frame.reset({})
-    writer = frame.writer()
-    emitter.emit(ref context, ref writer)
-    Swag.require(frame.recordCount() > alone + 50)
 }

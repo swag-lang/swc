@@ -65,18 +65,18 @@ struct DebugCounts
 
 /*
 The inspection drawings of the 3D model viewer: the bounds, the normals and the wireframe of the
-scene, and the frame rate and the statistics of the debug drawing.
+scene, plus an optional frame-rate readout.
 
 The first three do not move with the camera, so they are written once when the scene shows, each
 into a retained batch of the overlay, and only shown or hidden after that. The wireframe draws
-one shape a primitive of a placed mesh, registered with the overlay once. The statistics change
-every frame: an emitter writes them, with the frame rate, on the render thread.
+one shape a primitive of a placed mesh, registered with the overlay once. The frame-rate emitter
+measures the time between frames on the render thread.
 */
 struct DebugViews
 {
     late overlay: *Prism.DebugDraw.Overlay     // Borrowed; it outlives the views or stops drawing first.
 
-    statistics: StatisticsText
+    frameRate:  FrameRateText
     bounds:     Prism.DebugDraw.Batch
     normals:    Prism.DebugDraw.Batch
     wireframe:  Prism.DebugDraw.Batch
@@ -98,12 +98,11 @@ impl DebugViews
     const NormalColor:    Vector4 = {0.35, 0.7, 1, 0.9}
     const WireframeColor: Vector4 = {0.85, 0.85, 0.85, 0.7}
 
-    // Draws through `overlay`, which writes the statistics of what it draws from now on.
+    // Draws through `overlay` and adds the optional frame-rate readout.
     mtd attach(overlay: *Prism.DebugDraw.Overlay)
     {
         .overlay = overlay
-        .statistics.overlay = overlay
-        overlay.addEmitter(ref .statistics)
+        overlay.addEmitter(ref .frameRate)
     }
 
     // Writes the batches of `scene`, whose radius is `radius`, in place of those of the scene
@@ -151,7 +150,7 @@ impl DebugViews
         .overlay.showBatch(.bounds, settings.boundsVisible)
         .overlay.showBatch(.normals, settings.normalsVisible)
         .overlay.showBatch(.wireframe, settings.wireframeVisible)
-        .statistics.setVisible(settings.statisticsVisible, settings.frameRateVisible)
+        .frameRate.setVisible(settings.frameRateVisible)
     }
 }
 
@@ -258,26 +257,6 @@ private impl DebugViews
     }
 }
 
-// Names of the statistics, as `Prism.DebugDraw.Stats` names its fields: a technical readout in the
-// ASCII the debug font holds, not prose.
-const StatisticsFormat = "lines    %\npoints   %\nrects    %\nglyphs   %\nwires    %\nsolids   %\nblocks   %\nbatches  %\ndropped  %\nbytes    %"
-
-// Returns the lines that show `stats`, one statistic a line.
-func statisticsText(stats: Prism.DebugDraw.Stats)->String
-{
-    return Format.toString(StatisticsFormat,
-                           stats.lines,
-                           stats.points,
-                           stats.rects,
-                           stats.glyphs,
-                           stats.wires,
-                           stats.solids,
-                           stats.blocks,
-                           stats.batches,
-                           stats.dropped,
-                           stats.bytes)
-}
-
 // Returns the line that shows a frame period of `period` milliseconds, as frames per second and
 // milliseconds a frame.
 func frameRateText(period: f32)->String
@@ -287,28 +266,23 @@ func frameRateText(period: f32)->String
 }
 
 /*
-Writes the frame rate and the statistics of an overlay in the bottom left corner of the view, as
-an emitter of that overlay: the frame rate first, then what the last frame drawn held, read while
-the next one is declared.
+Writes the frame rate in the bottom left corner of the view as an emitter of its overlay.
 
 The frame rate is measured where the frames are declared, on the render thread, between one call
 and the next, and smoothed over the last frames, so it reads what the view really draws.
 */
 #[Swag.NoCopy]
-struct StatisticsText
+struct FrameRateText
 {
-    late overlay: *Prism.DebugDraw.Overlay
-
-    mutex:      Swag.Mutex
-    statistics: bool     // Whether the statistics are shown.
-    frameRate:  bool     // Whether the frame rate is shown.
+    mutex:  Swag.Mutex
+    visible: bool     // Whether the frame rate is shown.
 
     // Owned by the render thread.
     clock:  Time.Stopwatch
     period: f32     // Smoothed milliseconds between two frames, zero before the second one.
 }
 
-impl StatisticsText
+impl FrameRateText
 {
     // Pixels between the text and the edges of the view.
     const Margin = 12_f32
@@ -316,29 +290,21 @@ impl StatisticsText
     // Share of a new frame period in the smoothed one.
     const Smoothing = 0.1_f32
 
-    // How the statistics look: light mono text on a dark translucent box.
+    // How the frame rate looks: light mono text on a dark translucent box.
     const Style: Prism.DebugDraw.TextStyle = {size: 13, color: {0.92, 0.92, 0.92, 1}, background: {0, 0, 0, 0.6}, padding: 6, vertical: .Bottom}
 
-    // Shows or hides the statistics and the frame rate, from the next frame on.
-    mtd setVisible(statistics, frameRate: bool)
+    // Shows or hides the frame rate, from the next frame on.
+    mtd setVisible(visible: bool)
     {
         Sync.scopedLock(ref .mutex)
-        .statistics = statistics
-        .frameRate  = frameRate
-    }
-
-    // Reports whether the next frames show the statistics.
-    mtd showsStatistics()->bool
-    {
-        Sync.scopedLock(ref .mutex)
-        return .statistics
+        .visible = visible
     }
 
     // Reports whether the next frames show the frame rate.
-    mtd showsFrameRate()->bool
+    mtd isVisible()->bool
     {
         Sync.scopedLock(ref .mutex)
-        return .frameRate
+        return .visible
     }
 
     // Takes `elapsed` milliseconds between two frames into the smoothed period.
@@ -348,7 +314,7 @@ impl StatisticsText
     }
 }
 
-impl Prism.DebugDraw.IEmitter for StatisticsText
+impl Prism.DebugDraw.IEmitter for FrameRateText
 {
     mtd impl emit(context: *const Prism.OverlayContext, writer: *Prism.DebugDraw.Writer)
     {
@@ -359,25 +325,9 @@ impl Prism.DebugDraw.IEmitter for StatisticsText
 
         .clock.restart()
 
-        var text: String
-        if .showsFrameRate()
+        if .isVisible()
         {
-            text += frameRateText(.period)
-        }
-
-        if .showsStatistics()
-        {
-            if text.count
-            {
-                text += "\n"
-            }
-
-            text += statisticsText(.overlay.stats())
-        }
-
-        if text.count
-        {
-            writer.screenText(Margin, cast(f32, context.height) - Margin, text, Style)
+            writer.screenText(Margin, cast(f32, context.height) - Margin, frameRateText(.period), Style)
         }
     }
 }

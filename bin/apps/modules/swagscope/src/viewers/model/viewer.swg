@@ -45,10 +45,10 @@ struct ViewerSettings
     normalsVisible: bool
     #[Properties.Category("Inspection"), Properties.Name("Wireframe"), Properties.Description("Draws the outline and the creases of each placed mesh.")]
     wireframeVisible: bool
-    #[Properties.Category("Inspection"), Properties.Name("Debug Statistics"), Properties.Description("Shows what the debug drawing holds in a corner of the view.")]
-    statisticsVisible: bool
     #[Properties.Category("Inspection"), Properties.Name("Frame Rate"), Properties.Description("Shows the frames per second and the milliseconds a frame in a corner of the view.")]
     frameRateVisible: bool
+    #[Properties.Category("Performance"), Properties.Name("Render Quality"), Properties.Description("Trades frame rate for anti-aliasing, screen-space effects and shadow detail.")]
+    quality: Prism.RenderQuality = .High
 }
 
 // A setting of the model viewer that is on or off: a toggle in the options and a command of the
@@ -60,12 +60,11 @@ enum ViewSwitch: u8
     Bounds
     Normals
     Wireframe
-    Statistics
     FrameRate
 }
 
 // Switches of the inspection drawings, in the order the options and the lens list them.
-const InspectionSwitches: [?] ViewSwitch = [.Grid, .Bounds, .Normals, .Wireframe, .Statistics, .FrameRate]
+const InspectionSwitches: [?] ViewSwitch = [.Grid, .Bounds, .Normals, .Wireframe, .FrameRate]
 
 // A page of the options sheet. The first page links to each one with a summary of its state, so
 // a new option joins the page it belongs to and the first page keeps its length.
@@ -89,7 +88,7 @@ func pageOf(option: ViewSwitch)->OptionsPage
     case .EnvironmentBackground:        return .Light
     case .Grid: return .Grid
     case .Bounds, .Normals, .Wireframe: return .Overlays
-    case .Statistics, .FrameRate:       return .Performance
+    case .FrameRate:                    return .Performance
     }
 }
 
@@ -105,7 +104,6 @@ impl ViewerSettings
         case .Bounds:     return .boundsVisible
         case .Normals:    return .normalsVisible
         case .Wireframe:  return .wireframeVisible
-        case .Statistics: return .statisticsVisible
         case .FrameRate:  return .frameRateVisible
         }
     }
@@ -120,7 +118,6 @@ impl ViewerSettings
         case .Bounds:     .boundsVisible = on
         case .Normals:    .normalsVisible = on
         case .Wireframe:  .wireframeVisible = on
-        case .Statistics: .statisticsVisible = on
         case .FrameRate:  .frameRateVisible = on
         }
     }
@@ -157,7 +154,6 @@ func switchWording(option: ViewSwitch)->SwitchWording
     case .Bounds:     return {strings.ui_Bounds, strings.cmd_ShowBounds, strings.cmd_HideBounds, .FitView, .B, "scope.model.bounds"}
     case .Normals:    return {strings.ui_Normals, strings.cmd_ShowNormals, strings.cmd_HideNormals, .Whitespace, .N, "scope.model.normals"}
     case .Wireframe:  return {strings.ui_Wireframe, strings.cmd_ShowWireframe, strings.cmd_HideWireframe, .Outline, .W, "scope.model.wireframe"}
-    case .Statistics: return {strings.ui_Statistics, strings.cmd_ShowStatistics, strings.cmd_HideStatistics, .Histogram, .None, "scope.model.statistics"}
     case .FrameRate:  return {strings.ui_FrameRate, strings.cmd_ShowFrameRate, strings.cmd_HideFrameRate, .PlaybackSpeed, .None, "scope.model.frameRate"}
     }
 }
@@ -204,11 +200,26 @@ private const RotationStep = 15_f32
 
 // Minor cells along the side of a major cell the stepper offers.
 private const MajorSteps: [?] u32 = [2, 4, 5, 8, 10, 16, 20, 25, 50, 100]
+private const RenderQualities: [?] Prism.RenderQuality = [.Low, .Medium, .High, .UltraHigh]
+
+// Returns the localized label of a quality preset.
+private func qualityLabel(quality: Prism.RenderQuality)->string
+{
+    let strings = texts()
+    switch quality
+    {
+    case .Low:       return strings.ui_QualityLow
+    case .Medium:    return strings.ui_QualityMedium
+    case .High:      return strings.ui_QualityHigh
+    case .UltraHigh: return strings.ui_QualityUltraHigh
+    }
+}
 
 // Returns how the render thread lights and exposes the frames, from the persisted settings.
 private func renderSettings()->Prism.RenderSettings
 {
     var result: #returntype
+    result.setQuality(g_ViewerSettings.quality)
     result.background          = g_ViewerSettings.environmentBackground ? .Environment : .Color
     result.exposure            = Prism.Exposure{}.compensated(g_ViewerSettings.exposureStops)
     result.environmentRotation = Angle.fromDegrees(g_ViewerSettings.environmentRotation)
@@ -251,7 +262,7 @@ struct ModelView
     view:          maybe *Prism.View
     debug:         maybe *Prism.DebugDraw.Overlay     // Debug drawing the view borrows until it closes.
     grid:          maybe *Prism.DebugDraw.Grid        // Grid the debug drawing emits each frame.
-    views:         DebugViews     // Bounds, normals, wireframe and statistics over the scene.
+    views:         DebugViews     // Bounds, normals, wireframe and frame rate over the scene.
     load:          Viewer.BackgroundLoad!{Prism.Scene}
     services:      Viewer.HostServices
     failure:       Viewer.FailureDiagnostic
@@ -558,6 +569,7 @@ impl ModelView
         {
         case .Light:     .describeLightOptions(page)
         case .Grid:      .describeGridOptions(page)
+        case .Performance: .describePerformanceOptions(page)
         case .Animation: .describeAnimationOptions(page)
         default:         .addSwitchRows(page, option)
         }
@@ -574,6 +586,10 @@ impl ModelView
 
         case .Grid:
             return g_ViewerSettings.gridVisible ? .gridCellText() : String.from(strings.ui_Off)
+
+        case .Performance:
+            let frameRate = g_ViewerSettings.frameRateVisible ? strings.ui_FrameRate : strings.ui_Off
+            return Format.toString(strings.ui_QualitySummary, .qualityLabel(g_ViewerSettings.quality), frameRate)
 
         case .Animation:
             return .clipLabel(.player.clip)
@@ -603,6 +619,28 @@ impl ModelView
         {
             .addSwitchRow(page, each)
         }
+    }
+
+    // Adds the quality presets and frame diagnostics to the performance options.
+    mtd describePerformanceOptions(page: *OptionSheet.Page)
+    {
+        let strings = texts()
+        page.addHeading(strings.ui_RenderQuality)
+        for quality in RenderQualities
+        {
+            page.addChoice(.qualityLabel(quality),
+                           quality == g_ViewerSettings.quality,
+                           func|view = me, quality|() { view.setQuality(quality) })
+        }
+        .addSwitchRows(page, .Performance)
+    }
+
+    // Chooses a Prism render-quality preset and draws the scene again.
+    mtd setQuality(quality: Prism.RenderQuality)
+    {
+        g_ViewerSettings.quality = quality
+        .gridChanged()
+        catch .app().saveState()
     }
 
     // Returns the size of a grid cell as the options write it.
@@ -660,6 +698,7 @@ impl ModelView
         g_ViewerSettings.setOn(option, on)
         .views.show(g_ViewerSettings)
         .gridChanged()
+        catch .app().saveState()
     }
 
     // Brightens or darkens the frames by `step` half stops.

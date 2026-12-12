@@ -1406,8 +1406,11 @@ modern engine that the first slice must not prevent; they are not part of that s
   cooker), so any range is read and decompressed chunk by chunk by a CPU or a hardware path.
   Texture levels are stored smallest first in the device's block format, so a streamed texture
   reads its tail and each level as a byte range exactly as from KTX2. Migration of the
-  environment cache: its `PRISMIBL` files become environment sections of this container under the
-  same key; the reader keeps accepting the old files until the cache is rebuilt once.
+  environment cache (`src/lighting/environmentcache.swg`, landed): its `.prismibl` files of kind
+  `Environment` and `BrdfTable` become environment and BRDF sections of this container under the
+  same key, which already hashes the device and the filter shaders; `EnvironmentCache` keeps its
+  read and write contract and reads its payload through the container's reader (an `ISource`),
+  and a file of the old format is treated as a miss and rewritten once.
 - Stage 1 (done): `Core.Streaming` (loader, batched `ISource`, `FileSource`, `MemorySource`) with
   headless tests of priority, reprioritization, cancellation in each stage, coalescing,
   dependencies, failure propagation, budget back-pressure and a stress run; `Pixel.Ktx2Levels`

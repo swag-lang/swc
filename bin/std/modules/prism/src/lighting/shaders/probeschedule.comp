@@ -1,12 +1,13 @@
 // Lists the probes this frame updates, by priority, within the ray budget of the frame, in one
 // workgroup: Prism.ProbeVolume.scheduled is the CPU statement of the same rule.
 //
-// Three sweeps walk every probe in turn. The first lists the fresh probes, which entered the
-// volume or woke up and were never blended there; the second the probes whose last update lay far
-// beyond its noise, whose light changed; the third every other probe. A probe that traces every
-// ray costs the rays per probe; an inactive probe traces its fixed rays only and costs those. The
-// first probe that no longer fits ends the schedule; each sweep starts from where it ended last,
-// so every probe of a sweep takes its turn whatever the sweeps before it took. The pass then writes
+// Three sweeps walk every probe in turn. The first lists the fresh and pending probes, which
+// entered the volume, moved or woke up, and wait for a complete ray set there; the second the
+// probes whose last update lay far beyond its noise, whose light changed; the third every
+// other probe. A probe that traces every ray costs the rays per probe; an inactive probe traces
+// its fixed rays only and costs those. The first probe that no longer fits ends the schedule;
+// each sweep starts from where it ended last, so every probe of a sweep takes its turn whatever
+// the sweeps before it took. The pass then writes
 // the dispatch arguments of the trace, the relocation and the blends (`probecommon.glsl`).
 
 layout(local_size_x = 256) in;

@@ -95,12 +95,14 @@ void main()
         offset = oldOffset;
 
     // Rays traced before a move belong to the old origin. An inactive probe traced only
-    // fixed rays. In both cases wait for a complete ray set before publishing a new atlas tile.
+    // fixed rays. In both cases a probe that shading would read waits for a complete ray set
+    // before publishing a new atlas tile. A probe still inside geometry or far from any surface
+    // after a move stays inactive: its relocation reads the fixed rays alone, so it keeps moving
+    // on those, and the full rays of a pending probe would buy nothing (a probe deep in a wall
+    // steps out over several traces).
     uint state = ProbeStateInactive;
-    if (moved || (!inside && nearCell && previousState == ProbeStateInactive))
-        state = ProbeStatePending;
-    else if (!inside && nearCell)
-        state = ProbeStateActive;
+    if (!inside && nearCell)
+        state = moved || previousState == ProbeStateInactive ? ProbeStatePending : ProbeStateActive;
 
     // An active probe traced every ray: it counts the update, keeps the frame of this blend and
     // the frames since its previous one, and counts its updates since the last edit of the

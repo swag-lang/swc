@@ -538,13 +538,14 @@ func scheduleStatus(words: Array!{u32}, volume: ProbeVolume)->Array!{ProbeStatus
     {
         let base    = index * 12
         let grid    = volume.gridOf(index)
-        var current = words[base + 7] > 0
+        var current = words[base + 3] != cast(u32, ProbeState.Fresh)
         for axis in 3
         {
             current = current and cast #bit (s32, words[base + 4 + axis]) == grid[axis]
         }
 
-        let state: ProbeState = words[base + 3] == 1 ? .Active : (words[base + 3] == 2 ? .Inactive : .Fresh)
+        let word              = words[base + 3]
+        let state: ProbeState = word == 1 ? .Active : (word == 2 ? .Inactive : (word == 3 ? .Pending : .Fresh))
         result.add(ProbeStatus{current: current, state: state, updates: words[base + 7], excess: cast #bit (f32, words[base + 10])})
     }
 
@@ -685,13 +686,20 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
         Swag.require(count == 1, "a fresh probe is not served once in the first round")
     }
 
-    // Known probes: most of the yard's are inactive.
+    // Known probes: most of the yard's are inactive. The probes the first round moved off a
+    // surface are pending and take whole slots first; then every frame serves more probes than
+    // slots.
     var inactive = 0_u64
+    var wide     = 0
     for 8
     {
         let schedule = scheduledFrame(gpu, ref renderer, ref world, camera, target)
         Swag.require(schedule.full.count * 64 + schedule.partial.count * ProbeVolume.FixedRays <= Slots * 64)
-        Swag.require(schedule.full.count + schedule.partial.count > Slots, "inactive probes take whole slots of the budget")
+        if schedule.full.count + schedule.partial.count > Slots
+        {
+            wide += 1
+        }
+
         for probe in schedule.partial
         {
             Swag.require(schedule.status[probe].state == .Inactive)
@@ -701,6 +709,7 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     }
 
     Swag.require(inactive > 0)
+    Swag.require(wide >= 6, "inactive probes take whole slots of the budget")
 
     // One probe along X: the plane entering the volume is fresh, and served before any other.
     camera.target.x += 1

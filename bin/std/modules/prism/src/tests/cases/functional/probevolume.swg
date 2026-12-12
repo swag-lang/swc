@@ -148,7 +148,7 @@ func smallVolume()->ProbeVolume
 }
 
 // Fresh probes come first, then the probes whose light changed, then the others in turn, whatever
-// the turn: the fresh probes, which entered the volume or were never blended there, then the
+// the turn: the fresh probes, which entered the volume or wait for a complete ray set, then the
 // changed ones, are served before any other, and the first probe the budget no longer covers is
 // where its sweep starts next.
 #test
@@ -160,12 +160,13 @@ func smallVolume()->ProbeVolume
         probes.add(ProbeStatus{current: true, state: .Active, updates: 4})
     }
 
-    // Three probes that entered the volume, one woken up and never blended, two changed.
+    // Three probes that entered the volume, one pending after it moved or woke up, two changed.
     let fresh: [4] u32   = [40, 3, 100, 77]
     let changed: [2] u32 = [90, 10]
     probes[40].current = false
     probes[3].current  = false
     probes[100]        = {}
+    probes[77].state   = .Pending
     probes[77].updates = 0
     probes[90].excess  = ProbeVolume.ChangePriority
     probes[10].excess  = 5

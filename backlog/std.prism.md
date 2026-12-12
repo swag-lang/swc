@@ -775,9 +775,9 @@ modern engine that the first slice must not prevent; they are not part of that s
   against, and emissive surfaces light the raster frame through reservoir resampling, both over
   a traced copy of the scene (std.prism.031). The emissive triangle list, its power alias table
   and the light sampling functions of `src/renderer/shaders/raytrace.glsl`
-  (`traceSampleEmissive`, `traceEmissivePdf`) are the hook through which irradiance probes add
-  the bounce light of emissive surfaces: a probe ray that ends on a surface samples them as the
-  emissive lighting pass does.
+  (`traceSampleEmissive`, `traceEmissivePdf`) were meant as the hook through which irradiance
+  probes add the bounce light of emissive surfaces; the probes reach them through their rays'
+  hits instead (decision below).
 - Decision: the world-space half is a probe volume after Majercik et al. (DDGI, 2019 and 2021),
   `RenderSettings.globalIllumination` (`GlobalIlluminationSettings`, off by default): cascades of
   probes around the eye, three by default of 16x8x16 probes one meter apart in the finest, each

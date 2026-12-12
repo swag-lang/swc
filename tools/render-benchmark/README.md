@@ -199,6 +199,19 @@ cache's `cook_local_hits`, `cook_shared_hits`, `cook_misses` and the `sources_ha
 and `-meshLevelError` sets the pixels a drawn level's error may
 cover, and the result line counts `drawn_triangles` and `mesh_resident_bytes`.
 
+A loading measure opens the Vulkan device with the shader tiers it is given: `-shader-cache`
+names its cache directory, whose `shaders` directory is the local tier of cooked shaders,
+`-baked-shaders` the baked set (`bin/std/modules/prism/tools/bake-shaders.swgs` makes one), and
+`-compile-shaders false` runs without shaderc. Pointing `-baked-shaders` at an empty directory and
+`-shader-cache` at a new one measures a cold start, the same cache again a warm start. After full
+detail it draws frames until every pipeline drawn with its fallback has swapped its cooked shaders
+in, so the saved frame is exact, and the result line adds `vulkan_device_us` (the device alone
+within `device_us`), the `shader_compiles`, `blocking_compiles` (compiled while a frame waited),
+`shaders_found`, `fallback_pipelines`, `swapped_pipelines` and `failed_cooks` of the run, the
+same counters after the first frame (`first_frame_*`), and `shaders_cooked_us`, how long the
+swaps still took after full detail. The scene and rig measures draw no fallback: their frames
+are scored.
+
 ## Metrics
 
 `benchimage.py` implements the metrics with numpy only, on display (sRGB) values in [0, 1]:

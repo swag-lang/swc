@@ -128,14 +128,14 @@ func assertViewerPanelCorner(image: *const Image, panel: *Wnd)
 
     window.instances.resize(window.choices.count)
     window.home.hide()
-    let view = ViewerErrorView.create(window.documentPanel, "PNG chunk CRC does not match its payload")
+    let view = ViewerErrorView.create(window.documentPanel, "cannot open a graphics device: the shader is not precompiled and no compiler is available")
     view.dockStyle = .Center
     view.offer(window, 0)
     window.applyLayout()
     host.settleAnimations(window, 4)
 
     Swag.require(view.summaryLabel.text() == appStrings().ui_ViewerError)
-    Swag.require(view.reasonLabel.text() == "PNG chunk CRC does not match its payload")
+    Swag.require(view.reasonLabel.text() == "cannot open a graphics device: the shader is not precompiled and no compiler is available")
     Swag.require(view.actions.isLocallyVisible() and view.actions.children.count == 3)
     let first = assume cast(*PushButton, view.actions.children[0])
     Swag.require(Format.toString(appStrings().ui_ViewAsChoice, window.index.plugins[window.choices[1].pluginIndex].displayName()) == first.text())

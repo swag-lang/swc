@@ -885,7 +885,7 @@ public impl Json
         let count = .pendingProperties.count - base
         if count < JsonLinearPropertyLimit
         {
-            for property in .pendingProperties[base to] where jsonSameName(property.name, key)
+            for property in Swag.makeSlice(.pendingProperties.buffer + base, count) where jsonSameName(property.name, key)
             {
                 return true
             }
@@ -987,7 +987,7 @@ public impl Json
                 .stream.setPosition(origin + cast(u64, next - bytes.buffer) + 1)
                 let first = .properties.count
                 let count = .pendingProperties.count - base
-                .properties.add(.pendingProperties[base to])
+                .properties.add(Swag.makeSlice(.pendingProperties.buffer + base, count))
                 .pendingProperties.resize(base)
                 return {first, count}
             }

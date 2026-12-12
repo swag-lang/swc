@@ -111,6 +111,12 @@ enum IndexFormat
 //
 // The GLSL qualifier of a storage image of each format is given beside it; `Rgba8Srgb` and
 // `Depth32Float` cannot be storage images ([[Prism.TextureFormat.supportsStorage]]).
+//
+// Block-compressed formats store four-by-four texel blocks, a row of blocks per four rows of
+// texels, the last row and column of blocks covering whatever texels remain. Shaders only sample
+// them: they are never storage images or render targets, and the device builds no mip levels
+// from them. Each needs its device feature: [[Prism.DeviceFeatures.bcTextures]],
+// [[Prism.DeviceFeatures.astcTextures]] or [[Prism.DeviceFeatures.etc2Textures]].
 enum TextureFormat
 {
     Rgba8            // Linear 8-bit red, green, blue and alpha; storage `rgba8`.
@@ -126,11 +132,27 @@ enum TextureFormat
     R32Uint          // Red as a 32-bit unsigned integer, read without filtering; storage `r32ui`.
     Rg11B10Float     // Packed HDR color: 11-bit red and green, 10-bit blue floats, no sign; storage `r11f_g11f_b10f`.
     Rgb10A2          // Packed 10-bit red, green, blue and 2-bit alpha, such as encoded normals; storage `rgb10_a2`.
+    Bc1              // Linear BC1 blocks of 8 bytes, with one-bit alpha.
+    Bc1Srgb          // sRGB-encoded BC1 blocks with one-bit alpha.
+    Bc2              // Linear BC2 blocks of 16 bytes: explicit four-bit alpha, then BC1 color.
+    Bc2Srgb          // sRGB-encoded BC2 blocks with linear alpha.
+    Bc3              // Linear BC3 blocks of 16 bytes: interpolated alpha, then BC1 color.
+    Bc3Srgb          // sRGB-encoded BC3 blocks with linear alpha.
+    Bc4              // Unsigned BC4 blocks of 8 bytes, read as red.
+    Bc5              // Unsigned BC5 blocks of 16 bytes, read as red and green.
+    Bc7              // Linear BC7 blocks of 16 bytes.
+    Bc7Srgb          // sRGB-encoded BC7 blocks with linear alpha.
+    Astc4x4          // Linear ASTC 4x4 LDR blocks of 16 bytes.
+    Astc4x4Srgb      // sRGB-encoded ASTC 4x4 LDR blocks with linear alpha.
+    Etc2Rgb          // Linear opaque ETC2 RGB blocks of 8 bytes.
+    Etc2RgbSrgb      // sRGB-encoded opaque ETC2 RGB blocks.
+    Etc2Rgba         // Linear ETC2 RGBA blocks of 16 bytes: EAC alpha, then ETC2 color.
+    Etc2RgbaSrgb     // sRGB-encoded ETC2 RGBA blocks with linear alpha.
 }
 
 impl TextureFormat
 {
-    // Returns the size of one texel, in bytes.
+    // Returns the size of one texel, in bytes, or zero for a block-compressed format.
     func bytesPerTexel(me)->u32
     {
         switch me
@@ -144,11 +166,63 @@ impl TextureFormat
 
         case .Rgba16Float, .Rg32Float: return 8
         case .Rgba32Float: return 16
+
+        case .Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc7, .Bc7Srgb,
+             .Astc4x4, .Astc4x4Srgb, .Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb:
+            return 0
+        }
+    }
+
+    // Returns the size of one four-by-four block of a block-compressed format, in bytes, or zero
+    // for a format stored texel by texel.
+    func bytesPerBlock(me)->u32
+    {
+        switch me
+        {
+        case .Bc1, .Bc1Srgb, .Bc4, .Etc2Rgb, .Etc2RgbSrgb:
+            return 8
+        case .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc5, .Bc7, .Bc7Srgb, .Astc4x4, .Astc4x4Srgb, .Etc2Rgba, .Etc2RgbaSrgb:
+            return 16
+        default:
+            return 0
+        }
+    }
+
+    // Reports whether the format stores four-by-four blocks rather than texels.
+    func isCompressed(me)->bool => me.bytesPerBlock() != 0
+
+    // Returns the bytes of one `width` by `height` image of the format: its texels, or its blocks.
+    func byteCount(me, width, height: u32)->u64
+    {
+        let block = me.bytesPerBlock()
+        if block
+        {
+            return ((cast(u64, width) + 3) / 4) * ((cast(u64, height) + 3) / 4) * block
+        }
+
+        return cast(u64, width) * height * me.bytesPerTexel()
+    }
+
+    // Returns the format that reads the same storage as sRGB-encoded color, or the format itself
+    // when it has no such variant.
+    func srgbVariant(me)->TextureFormat
+    {
+        switch me
+        {
+        case .Rgba8:    return .Rgba8Srgb
+        case .Bc1:      return .Bc1Srgb
+        case .Bc2:      return .Bc2Srgb
+        case .Bc3:      return .Bc3Srgb
+        case .Bc7:      return .Bc7Srgb
+        case .Astc4x4:  return .Astc4x4Srgb
+        case .Etc2Rgb:  return .Etc2RgbSrgb
+        case .Etc2Rgba: return .Etc2RgbaSrgb
+        default:        return me
         }
     }
 
     // Reports whether shaders can write the format as a storage image.
-    func supportsStorage(me)->bool => me != .Rgba8Srgb and me != .Depth32Float
+    func supportsStorage(me)->bool => me != .Rgba8Srgb and me != .Depth32Float and not me.isCompressed()
 
     // Reports whether shaders read the format as unsigned integers, through a `utexture`.
     func isInteger(me)->bool => me == .R32Uint
@@ -533,11 +607,16 @@ interface IDevice
     // to be filled with [[Prism.IDevice.writeTexture]], drawn by a texture pass or written by
     // shaders.
     //
+    // A block-compressed format holds rows of blocks, first row at the top, and the device builds
+    // no levels from them: `pixels` then holds every level of the texture, largest first, each
+    // with all its faces, layers or slices in [[Prism.TextureView]] order.
+    //
     // Fails when the device lacks what the description asks: a 3D texture without
     // [[Prism.DeviceFeatures.volumeTextures]], a 2D array without
-    // [[Prism.DeviceFeatures.arrayTextures]], or `storage` without
+    // [[Prism.DeviceFeatures.arrayTextures]], `storage` without
     // [[Prism.DeviceFeatures.storageTextures]] or with a format that is not
-    // [[Prism.TextureFormat.supportsStorage]].
+    // [[Prism.TextureFormat.supportsStorage]], or a block-compressed format without its feature,
+    // `renderable`, or as a 3D texture.
     mtd createTexture(desc: TextureDesc, pixels: [..] const u8)->TextureHandle fail
 
     // Releases a texture.
@@ -546,14 +625,15 @@ interface IDevice
     // Replaces one level of one face, layer or slice of a texture with tightly packed rows, first
     // row at the top.
     //
-    // `pixels` holds every texel of the level in the layout of the texture's format. Fails when
-    // the view or the size does not match the texture.
+    // `pixels` holds every texel of the level in the layout of the texture's format, or every
+    // block of a block-compressed format. Fails when the view or the size does not match the
+    // texture.
     mtd writeTexture(view: TextureView, pixels: [..] const u8) fail
 
     // Copies one level of one face, layer or slice of a texture into a new RGBAF32 image.
     //
     // Waits for the GPU. Channels missing from the texture's format read as zero, and alpha as
-    // one. The image rows follow the [[Pixel.Image]] convention, so its top row is the first row
+    // one. Fails for a block-compressed format, which the device does not read back. The image rows follow the [[Pixel.Image]] convention, so its top row is the first row
     // of the face.
     mtd readTexture(view: TextureView)->Pixel.Image fail
 

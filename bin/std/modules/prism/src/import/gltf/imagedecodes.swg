@@ -9,17 +9,19 @@ using Core
 // importer starts the jobs as soon as it knows where every image is, imports materials and
 // meshes meanwhile, and joins them before it returns the scene. A job reads the file of an
 // external image itself and releases the encoded bytes once decoded. Each job writes only its
-// own image and failure slot. Jobs start in decreasing order of encoded size, so the largest
+// own slots. Jobs start in decreasing order of encoded size, so the largest
 // images do not end the import alone on one worker.
 #[Swag.NoCopy]
 struct ImageDecodes
 {
-    images:   Array!{Pixel.Image}      // Decoded image of each document image; empty when skipped.
-    failures: Array!{String}           // Why each image could not be read or decoded; empty when it was.
-    files:    Array!{String}           // File holding each encoded image; empty when its bytes are in memory.
-    sources:  Array!{ImageSource}      // Images to decode, in the order their jobs start.
-    options:  Pixel.DecodeOptions
-    graph:    Threading.TaskGraph
+    images:      Array!{Pixel.Image}        // Decoded image of each document image; empty when skipped.
+    compressed:  Array!{CompressedImage}    // GPU blocks of each image the importer keeps them for; empty otherwise.
+    failures:    Array!{String}             // Why each image could not be read or decoded; empty when it was.
+    files:       Array!{String}             // File holding each encoded image; empty when its bytes are in memory.
+    sources:     Array!{ImageSource}        // Images to decode, in the order their jobs start.
+    options:     Pixel.DecodeOptions
+    compression: TextureCompression         // GPU block format images decoded by [[Pixel.Image.decode]] also keep.
+    graph:       Threading.TaskGraph
 }
 
 // One image to read and decode.
@@ -41,11 +43,14 @@ impl ImageDecodes
         .graph.wait()
     }
 
-    // Prepares `count` image slots, decoded with `options`.
-    mtd setup(count: u64, options: Pixel.DecodeOptions)
+    // Prepares `count` image slots, decoded with `options`, and kept as GPU blocks in
+    // `compression` when their file holds such blocks.
+    mtd setup(count: u64, options: Pixel.DecodeOptions, compression: TextureCompression)
     {
-        .options = options
+        .options     = options
+        .compression = compression
         .images.resize(count)
+        .compressed.resize(count)
         .failures.resize(count)
         .files.resize(count)
     }
@@ -73,9 +78,10 @@ impl ImageDecodes
         .graph.start()
     }
 
-    // Waits for the jobs, then moves the decoded images out. Fails with the failure of the image
-    // with the lowest index, whatever order the jobs ran in.
-    mtd finish()->Array!{Pixel.Image} fail
+    // Waits for the jobs, then moves the decoded images out and their GPU blocks into
+    // `compressed`. Fails with the failure of the image with the lowest index, whatever order the
+    // jobs ran in.
+    mtd finish(compressed: *Array!{CompressedImage})->Array!{Pixel.Image} fail
     {
         try .graph.join()
         for failure in .failures where not failure.isEmpty()
@@ -83,6 +89,7 @@ impl ImageDecodes
             fail invalidError("%", failure)
         }
 
+        deref compressed = #move .compressed
         return #move .images
     }
 
@@ -112,7 +119,8 @@ impl ImageDecodes
             }
             else
             {
-                .images[source.index] = try Pixel.Image.decode(bytes, .options)
+                .images[source.index]     = try Pixel.Image.decode(bytes, .options)
+                .compressed[source.index] = blockImage(bytes, .compression, .options)
             }
         } into failure
         if not failure.isEmpty()

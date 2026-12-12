@@ -31,5 +31,55 @@ struct DeviceFeatures
         maxColorImages:                    u32    = 1      // Color images of one target or pass, at most [[Prism.MaxColorImages]].
         maxBindlessStorageTextures:        u32             // Entries of the storage texture table.
         maxBindlessAccelerationStructures: u32             // Entries of the acceleration structure table.
+        bcTextures:                        bool            // Sampled textures of BC1 to BC5 and BC7 blocks.
+        astcTextures:                      bool            // Sampled textures of ASTC 4x4 LDR blocks.
+        etc2Textures:                      bool            // Sampled textures of ETC2 RGB and RGBA blocks.
+    }
+}
+
+// Block format that universal textures, such as KTX2 BasisLZ and UASTC, are transcoded to for
+// the GPU, or `None` to keep them decoded.
+enum TextureCompression
+{
+    None        // Decoded RGBA8 texels.
+    Bc7         // BC7 blocks, for desktop GPUs.
+    Astc4x4     // ASTC 4x4 LDR blocks, for most mobile GPUs.
+    Etc2        // ETC2 RGB or RGBA blocks, for older mobile GPUs.
+}
+
+impl DeviceFeatures
+{
+    // Reports whether the device samples textures of `format`: always for texel formats, and for
+    // a block-compressed format with its feature.
+    mtd const samplesFormat(format: TextureFormat)->bool
+    {
+        switch format
+        {
+        case .Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc7, .Bc7Srgb:
+            return .bcTextures
+        case .Astc4x4, .Astc4x4Srgb:
+            return .astcTextures
+        case .Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb:
+            return .etc2Textures
+        default:
+            return true
+        }
+    }
+
+    // Returns the block format to transcode universal textures to: BC7, then ASTC 4x4, then ETC2,
+    // whichever the device samples first, or `None` when it samples none of them.
+    mtd const preferredTextureCompression()->TextureCompression
+    {
+        if .bcTextures
+        {
+            return .Bc7
+        }
+
+        if .astcTextures
+        {
+            return .Astc4x4
+        }
+
+        return .etc2Textures ? .Etc2 : .None
     }
 }

@@ -428,6 +428,7 @@ struct ModelView
     player:         Prism.AnimationPlayer
     animationClock: Time.Stopwatch
     orbitPreview:   bool
+    dragPreview:    bool
     orbitClock:     Time.Stopwatch
     profilePreview: bool
     authoredView:   bool
@@ -439,8 +440,19 @@ struct ModelView
 
 // A repeatable camera path for comparing live recordings. Translation is relative to the
 // initial framing, so it remains useful for fixtures of different sizes.
-private func previewCamera(start: Prism.OrbitCamera, milliseconds: u64, authored: bool)->Prism.OrbitCamera
+private func previewCamera(start: Prism.OrbitCamera, milliseconds: u64, authored, drag: bool)->Prism.OrbitCamera
 {
+    if drag
+    {
+        // A left drag changes the angles around the fixed pivot, including for authored views.
+        // Hold the initial pose briefly, then sweep in both directions before returning to it.
+        let time = cast(f32, milliseconds % 6_000)
+        let phase = Math.max(time - 750, 0) / 5_250 * (2 * Math.ConstF32.Pi)
+        var result = start
+        result.orbit(Angle.fromDegrees(9 * Math.sin(phase)), Angle.fromDegrees(3 * Math.sin(phase * 2)))
+        return result
+    }
+
     const poses: [?] {time, yaw, pitch, right, forward: f32} = [
         {0, 0, 0, 0, 0}, {3, 0, 0, 0, 0},
         {5, 28, 6, 0, 0}, {7, 28, 6, 0, 0},
@@ -506,6 +518,7 @@ impl ModelView
             .camera.yaw      = Angle.fromDegrees(30)
             .camera.pitch    = Angle.fromDegrees(20)
             .orbitPreview    = Env.hasArgument("--orbit-preview")
+            .dragPreview     = .orbitPreview and Env.hasArgument("--drag-preview")
             .profilePreview  = .orbitPreview and Env.hasArgument("--profile-preview")
             .info            = host.createInfoGroup(Viewer.InfoOptionsWidth)
         }
@@ -610,7 +623,7 @@ impl ModelView
         .updateFrameTiming(width, height)
         .updateDebugDisplay(density)
         .view!.setRenderSettings(.frameSettings())
-        let camera = .orbitPreview ? previewCamera(.camera, .orbitClock.elapsedMilliseconds(), .authoredView) : .camera
+        let camera = .orbitPreview ? previewCamera(.camera, .orbitClock.elapsedMilliseconds(), .authoredView, .dragPreview) : .camera
         .view.request(camera, width, height, background)
         .stale    = false
         .inFlight = true

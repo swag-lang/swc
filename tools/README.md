@@ -358,6 +358,8 @@ On Windows, `--window` accepts a native window handle and records that window's 
 through Windows Graphics Capture, including when another window covers it.
 Start Swag Scope with `--orbit-preview <scene.glb>` to record a repeatable camera path with
 rotation, forward, backward and lateral movement, and pauses.
+Add `--drag-preview` to reproduce a left drag around a fixed camera pivot, including for an
+authored camera. The five-second sweep reverses through the initial pose.
 Add `--freeze-model-animation` to hold the model's pose, or
 `--model-debug=probes|probe-state|probe-light|probe-depth|bvh|diffuse|ao|reflections|motion|direct|unshadowed`
 to record a diagnostic view of the same camera path.

@@ -11,7 +11,7 @@
 //     4       hysteresis per frame, bias over spacing, intensity, frame of the last lighting edit
 //     5..7    rows of the rotation of the random rays of this frame
 //     8 + 2c  cascade c: world grid coordinate of its first probe; then spacing, one over spacing
-//     16      schedule buffer (descriptor), then unused
+//     16      schedule buffer (descriptor), frame of the last change to probe occluders
 //
 // The probe data holds three texels per probe: the relocation offset and the state; the world
 // grid coordinate the probe was last traced at and the number of updates since it became active
@@ -119,6 +119,16 @@ bool probeIsCurrent(uint index, ivec3 grid)
     return all(equal(probeStoredGrid(index), grid)) && probeState(index) != ProbeStateFresh;
 }
 
+// Fixed rays are deterministic at the same origin in the same scene. A probe that still needs
+// to move has no placement stamp, even if its most recent classification was inactive.
+bool probePlacementCurrent(uint index, ivec3 grid)
+{
+    uint state = probeState(index);
+    uint stamp = probeDataTexel(index * ProbeDataTexels + 2u).x;
+    return (state == ProbeStateActive || state == ProbeStateInactive) && all(equal(probeStoredGrid(index), grid))
+        && stamp != 0u && stamp >= probeVolumeTexel(16u).y;
+}
+
 // Returns the world position of probe `index` at grid coordinate `grid`, relocated once it was
 // updated there.
 vec3 probePosition(uint index, ivec3 grid)
@@ -196,7 +206,8 @@ vec2 probeAtlasUv(uint index, vec3 direction, uint texels, vec2 scale)
 }
 
 // Returns the irradiance and usable trilinear coverage of a cascade at a surface.
-vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, out float coverage)
+vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffuseUv, vec2 specularUv,
+                            bool sampleSpecular, out vec3 specular, out float coverage)
 {
     uvec4 atlases = probeAtlases();
     vec4  scale   = probeAtlasScale();
@@ -211,9 +222,8 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, out float 
     ivec3 origin = probeCascadeOrigin(cascade);
     ivec3 firstTile = probeWrap(base, counts);
     uint columns = uint(counts.x * counts.y);
-    vec2 irradianceDirection = (probeOctEncode(normal) * 0.5 + 0.5) * float(ProbeIrradianceTexels);
-
     vec3 sum = vec3(0.0);
+    specular = vec3(0.0);
     float weightSum = 0.0;
     float eligible = 0.0;
     coverage = 0.0;
@@ -285,8 +295,13 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, out float 
 
         // Interpolated in the square root of irradiance, which hides the grid (Majercik et al. 2019).
         vec2 irradianceOrigin = vec2(tile * (ProbeIrradianceTexels + 2u) + 1u);
-        vec3 irradiance = probeSampleAtlas(atlases.x, atlases.z, (irradianceOrigin + irradianceDirection) * scale.xy).rgb;
+        vec3 irradiance = probeSampleAtlas(atlases.x, atlases.z, (irradianceOrigin + diffuseUv) * scale.xy).rgb;
         sum       += sqrt(max(irradiance, vec3(0.0))) * weight;
+        if (sampleSpecular)
+        {
+            vec3 reflected = probeSampleAtlas(atlases.x, atlases.z, (irradianceOrigin + specularUv) * scale.xy).rgb;
+            specular += sqrt(max(reflected, vec3(0.0))) * weight;
+        }
         weightSum += weight;
     }
 
@@ -297,6 +312,8 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, out float 
     }
     // At a cell's edge, smoothly drop the last contribution as its influence vanishes.
     coverage /= max(eligible, 0.125);
+    specular /= weightSum;
+    specular *= specular;
     vec3 result = sum / weightSum;
     return result * result;
 }
@@ -315,10 +332,16 @@ float probeCascadeCoverage(uint cascade, vec3 position)
     return clamp(min(inside.x, min(inside.y, inside.z)) + margin, 0.0, 1.0);
 }
 
-vec4 sampleProbeIrradiance(vec3 position, vec3 normal)
+// Visibility belongs to the receiving surface. Changing a lobe direction reads a different
+// texel of the same visible probes, without moving the receiver across a wall or a grid cell.
+vec4 sampleProbeLobes(vec3 position, vec3 normal, vec3 diffuseDirection, vec3 specularDirection,
+                      bool sampleSpecular, out vec3 specular)
 {
     uint  cascades  = probeCounts().w;
     vec3  result    = vec3(0.0);
+    vec2 diffuseUv = (probeOctEncode(diffuseDirection) * 0.5 + 0.5) * float(ProbeIrradianceTexels);
+    vec2 specularUv = sampleSpecular ? (probeOctEncode(specularDirection) * 0.5 + 0.5) * float(ProbeIrradianceTexels) : vec2(0.0);
+    specular = vec3(0.0);
     float remaining = 1.0;
     for (uint cascade = 0u; cascade < cascades && remaining > 0.0; cascade++)
     {
@@ -327,14 +350,29 @@ vec4 sampleProbeIrradiance(vec3 position, vec3 normal)
             continue;
 
         float available;
-        vec3  irradiance = probeCascadeIrradiance(cascade, position, normal, available);
+        vec3 reflected;
+        vec3 irradiance = probeCascadeIrradiance(cascade, position, normal, diffuseUv, specularUv, sampleSpecular, reflected, available);
         float share = coverage * clamp(available, 0.0, 1.0) * remaining;
         result    += irradiance * share;
+        specular  += reflected * share;
         remaining -= share;
     }
 
     float covered = 1.0 - remaining;
-    return vec4(covered > 0.0 ? result * (probeParams().z / covered) : vec3(0.0), covered);
+    float intensity = covered > 0.0 ? probeParams().z / covered : 0.0;
+    specular *= intensity;
+    return vec4(result * intensity, covered);
+}
+
+vec4 sampleProbeIrradiance(vec3 position, vec3 normal, vec3 direction)
+{
+    vec3 unused;
+    return sampleProbeLobes(position, normal, direction, direction, false, unused);
+}
+
+vec4 sampleProbeIrradiance(vec3 position, vec3 normal)
+{
+    return sampleProbeIrradiance(position, normal, normal);
 }
 
 vec4 sampleProbeRadiance(vec3 position, vec3 direction)

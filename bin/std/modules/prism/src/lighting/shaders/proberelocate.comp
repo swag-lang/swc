@@ -16,23 +16,9 @@ layout(local_size_x = 32) in;
 const float BackfaceFraction = 0.25;
 const float MinFrontDistance = 0.3;
 
-void main()
+uint classifyProbe(uint slot, uint fixedRays, float spacing, uint previousState, inout vec3 offset, out bool moved)
 {
-    uvec4 rays   = probeRays();
-    uvec2 listed = probeListed();
-    uint  slot   = gl_GlobalInvocationID.x;
-    if (slot >= listed.x + listed.y)
-        return;
-
-    uint  probe   = probeOfSlot(slot);
-    ivec3 grid    = probeGridOf(probe);
-    float spacing = probeCascadeSpacing(probe / probesPerCascade()).x;
-    bool  current       = probeIsCurrent(probe, grid);
-    uint  previousState = current ? probeState(probe) : ProbeStateFresh;
-    vec3  oldOffset     = current ? probeOffset(probe) : vec3(0.0);
-    vec3  offset        = oldOffset;
-    uvec4 blend         = current ? probeDataTexel(probe * ProbeDataTexels + 2u) : uvec4(0u, 0u, floatBitsToUint(0.0), 0u);
-
+    vec3 oldOffset = offset;
     uint  backfaces    = 0u;
     float nearestFront = 1e30;
     float nearestBack  = 1e30;
@@ -41,7 +27,7 @@ void main()
     vec3  nearestBackRay   = vec3(0.0);
     vec3  farthestFrontRay = vec3(0.0);
     bool  nearCell = false;
-    for (uint ray = 0u; ray < rays.y; ray++)
+    for (uint ray = 0u; ray < fixedRays; ray++)
     {
         float distance  = probeRayResult(slot, ray).w;
         vec3  direction = probeFixedRayDirection(ray);
@@ -76,7 +62,7 @@ void main()
         }
     }
 
-    bool inside = float(backfaces) > BackfaceFraction * float(rays.y);
+    bool inside = float(backfaces) > BackfaceFraction * float(fixedRays);
     if (inside && nearestBack < 1e30)
     {
         offset += nearestBackRay * (nearestBack + 0.1 * spacing);
@@ -90,7 +76,7 @@ void main()
     }
 
     offset = clamp(offset, vec3(-0.45 * spacing), vec3(0.45 * spacing));
-    bool moved = length(offset - oldOffset) > 0.01 * spacing;
+    moved = length(offset - oldOffset) > 0.01 * spacing;
     if (!moved)
         offset = oldOffset;
 
@@ -103,6 +89,35 @@ void main()
     uint state = ProbeStateInactive;
     if (!inside && nearCell)
         state = moved || previousState == ProbeStateInactive ? ProbeStatePending : ProbeStateActive;
+
+    return state;
+}
+
+void main()
+{
+    uvec4 rays   = probeRays();
+    uvec2 listed = probeListed();
+    uint  slot   = gl_GlobalInvocationID.x;
+    if (slot >= listed.x + listed.y)
+        return;
+
+    uint  probe   = probeOfSlot(slot);
+    ivec3 grid    = probeGridOf(probe);
+    float spacing = probeCascadeSpacing(probe / probesPerCascade()).x;
+    bool  current       = probeIsCurrent(probe, grid);
+    uint  previousState = current ? probeState(probe) : ProbeStateFresh;
+    vec3  oldOffset     = current ? probeOffset(probe) : vec3(0.0);
+    vec3  offset        = oldOffset;
+    uvec4 blend         = current ? probeDataTexel(probe * ProbeDataTexels + 2u) : uvec4(0u, 0u, floatBitsToUint(0.0), 0u);
+
+    bool moved = false;
+    bool cached = probePlacementCurrent(probe, grid);
+    if (cached && previousState == ProbeStateInactive)
+        return;
+
+    uint state = previousState;
+    if (!cached)
+        state = classifyProbe(slot, rays.y, spacing, previousState, offset, moved);
 
     // An active probe traced every ray: it counts the update, keeps the frame of this blend and
     // the frames since its previous one, and counts its updates since the last edit of the
@@ -118,7 +133,7 @@ void main()
     }
     else
     {
-        blend = uvec4(0u, 0u, floatBitsToUint(0.0), 0u);
+        blend = uvec4(moved ? 0u : rays.w, 0u, floatBitsToUint(0.0), 0u);
     }
 
     uint base = probe * ProbeDataTexels;

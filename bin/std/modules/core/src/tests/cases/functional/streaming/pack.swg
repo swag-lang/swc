@@ -59,7 +59,7 @@ func testPack()->TestPack
     }
 
     writer.add(BufferKind, "buffer", ranges.toSlice())
-    writer.add(TextureKind, "texture", levels.toSlice())
+    writer.add(TextureKind, "texture", levels.toSlice(), "RGBA 300x300")
     result.bytes = writer.finish()
     return result
 }
@@ -117,6 +117,7 @@ func parses(bytes: [..] const u8)->bool
     let buffer  = index.find("buffer")
     Swag.require(index.resourceName(texture) == "texture" and index.resourceKind(texture) == TextureKind)
     Swag.require(index.resourceKind(buffer) == BufferKind and index.partCount(texture) == 6 and index.partCount(buffer) == 2)
+    Swag.require(cast(string, index.descriptor(texture)) == "RGBA 300x300" and index.descriptor(buffer).count == 0)
     Swag.require(index.fileSize() == pack.bytes.count)
 
     var memory: Streaming.MemorySource

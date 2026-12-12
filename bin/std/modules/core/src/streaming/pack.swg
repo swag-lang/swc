@@ -8,7 +8,8 @@ A pack is one versioned file of cooked resources, read in byte ranges by a strea
 
 It holds a header (magic, format version, the identity of its producer and the key of its
 content), a table of sections, each a kind of resource chosen by the producer, a table of
-resources, each a named run of parts (the levels of a texture, the ranges of a buffer), and a
+resources, each a named run of parts (the levels of a texture, the ranges of a buffer) with a
+small descriptor its producer reads before any part (the format and size of a texture), and a
 payload cut in chunks. A chunk holds at most [[Core.Streaming.Pack.ChunkSize]] bytes of a resource
 once decompressed, starts on a [[Core.Streaming.Pack.Alignment]] boundary of the file, and is
 decompressed alone, so that any range of a resource is read and decompressed chunk by chunk, on
@@ -86,16 +87,16 @@ struct PackHeader
 {
     magic:         u64
     version:       u32
-    indexSize:     u32     // Bytes of the header, tables and names.
+    indexSize:     u32     // Bytes of the header, tables and strings.
     producer:      u64
     key:           u64
     sectionCount:  u32
     resourceCount: u32
     partCount:     u32
     chunkCount:    u32
-    namesSize:     u32
+    stringsSize:   u32     // Bytes of the names and descriptors of the resources.
     reserved:      u32
-    indexHash:     u64     // xxHash64 of the tables and names, after the header.
+    indexHash:     u64     // xxHash64 of the tables and strings, after the header.
 }
 
 #[Swag.NoDoc]
@@ -110,8 +111,10 @@ struct PackSectionEntry
 #[Swag.NoDoc]
 struct PackResourceEntry
 {
-    nameOffset: u32
-    nameSize:   u32
+    nameOffset:       u32
+    nameSize:         u32
+    descriptorOffset: u32
+    descriptorSize:   u32
     firstPart:  u32
     partCount:  u32
     firstChunk: u32
@@ -131,7 +134,7 @@ struct PackChunkEntry
 }
 
 #assert(#sizeof(PackHeader) == Pack.HeaderSize)
-#assert(#sizeof(PackSectionEntry) == 16 and #sizeof(PackResourceEntry) == 32 and #sizeof(PackChunkEntry) == 32)
+#assert(#sizeof(PackSectionEntry) == 16 and #sizeof(PackResourceEntry) == 40 and #sizeof(PackChunkEntry) == 32)
 
 // Appends the bytes of `value` to `bytes`.
 private func appendRaw!{T}(bytes: *Array!{u8}, value: T)
@@ -164,8 +167,9 @@ struct PackWriter
 #[Swag.NoDoc]
 struct PackWriterResource
 {
-    kind:  u32
-    name:  String
+    kind:       u32
+    name:       String
+    descriptor: Array!{u8}
     parts: Array!{u64}      // Size of each part.
     bytes: Array!{u8}       // The parts, one after the other.
 }
@@ -178,12 +182,16 @@ impl PackWriter
     // its content was computed from; a reader checks both.
     func create(producer, key: u64)->PackWriter => {producer: producer, key: key}
 
-    // Adds resource `name` of section `kind`, made of `parts` in order.
+    // Adds resource `name` of section `kind`, made of `parts` in order, described by
+    // `descriptor`.
     //
-    // Names are unique in a pack; adding a name again replaces its resource.
-    mtd add(kind: u32, name: string, parts: [..] [..] const u8)
+    // The descriptor is stored in the index, so that a reader plans its reads of the parts from the
+    // index alone, as the dimensions and format of a texture let it choose its levels. Names are
+    // unique in a pack; adding a name again replaces its resource.
+    mtd add(kind: u32, name: string, parts: [..] [..] const u8, descriptor: [..] const u8 = [])
     {
         var resource = PackWriterResource{kind: kind, name: String.from(name)}
+        resource.descriptor.add(descriptor)
         for part in parts
         {
             resource.parts.add(part.count)
@@ -224,7 +232,7 @@ impl PackWriter
         var parts:     Array!{PackRange}
         var chunks:    Array!{PackChunkEntry}
         var payloads:  Array!{Array!{u8}}
-        var names:     Array!{u8}
+        var strings:   Array!{u8}
         for index in order
         {
             let resource = ref .resources[index]
@@ -234,13 +242,16 @@ impl PackWriter
             }
 
             sections.backPtr().resourceCount += 1
-            var entry = PackResourceEntry{nameOffset: cast(u32, names.count),
+            var entry = PackResourceEntry{nameOffset: cast(u32, strings.count),
                                           nameSize: cast(u32, resource.name.count),
+                                          descriptorOffset: cast(u32, strings.count + resource.name.count),
+                                          descriptorSize: cast(u32, resource.descriptor.count),
                                           firstPart: cast(u32, parts.count),
                                           partCount: cast(u32, resource.parts.count),
                                           firstChunk: cast(u32, chunks.count),
                                           size: resource.bytes.count}
-            names.add(resource.name.toSlice())
+            strings.add(resource.name.toSlice())
+            strings.add(resource.descriptor.toSlice())
 
             // Cut the resource in chunks; a part that does not fit in the open chunk starts one.
             var offset     = 0_u64
@@ -271,7 +282,7 @@ impl PackWriter
             entries.add(entry)
         }
 
-        // The index: header, tables, names.
+        // The index: header, tables, strings.
         var index: Array!{u8}
         for section in sections
         {
@@ -294,7 +305,7 @@ impl PackWriter
             appendRaw(ref index, deref chunk)
         }
 
-        index.add(names.toSlice())
+        index.add(strings.toSlice())
 
         // Each chunk starts on a boundary after the index.
         let indexSize = Pack.HeaderSize + index.count
@@ -315,7 +326,7 @@ impl PackWriter
                                 resourceCount: cast(u32, entries.count),
                                 partCount: cast(u32, parts.count),
                                 chunkCount: cast(u32, chunks.count),
-                                namesSize: cast(u32, names.count),
+                                stringsSize: cast(u32, strings.count),
                                 indexHash: Hash.xxHash64(index.toSlice())}
 
         var result: #returntype
@@ -394,7 +405,7 @@ struct PackIndex
     parts:       Array!{PackRange}
     chunks:      Array!{PackChunkEntry}
     chunkStarts: Array!{u64}                 // Offset of each chunk in its resource.
-    names:       String
+    strings:     Array!{u8}
     byName:      HashTable!{String, u32}
 }
 
@@ -444,7 +455,7 @@ impl PackIndex
                      cast(u64, header.resourceCount) * #sizeof(PackResourceEntry) +
                      cast(u64, header.partCount) * #sizeof(PackRange) +
                      cast(u64, header.chunkCount) * #sizeof(PackChunkEntry)
-        if Pack.HeaderSize + tables + header.namesSize != size
+        if Pack.HeaderSize + tables + header.stringsSize != size
         {
             fail Errors.InvalidFormatError{"the pack tables do not match the index size"}
         }
@@ -483,7 +494,7 @@ impl PackIndex
             offset += #sizeof(PackChunkEntry)
         }
 
-        result.names = String.from(cast(string, index[offset to]))
+        result.strings.add(index[offset to])
         try result.validate(size)
         return result
     }
@@ -536,7 +547,14 @@ impl PackIndex
     mtd const resourceName(resource: u32)->string
     {
         let entry = .resources[resource]
-        return cast(string, .names.toSlice()[entry.nameOffset until entry.nameOffset + entry.nameSize])
+        return cast(string, .strings.toSlice()[entry.nameOffset until entry.nameOffset + entry.nameSize])
+    }
+
+    // Returns the descriptor of resource `resource`, as its producer wrote it; empty for none.
+    mtd const descriptor(resource: u32)->[..] const u8
+    {
+        let entry = .resources[resource]
+        return .strings.toSlice()[entry.descriptorOffset until entry.descriptorOffset + entry.descriptorSize]
     }
 
     // Returns the kind of the section of resource `resource`.
@@ -629,7 +647,8 @@ private impl PackIndex
         {
             if entry.firstPart > .parts.count or entry.partCount > .parts.count - entry.firstPart or
                entry.firstChunk != nextChunk or entry.chunkCount > .chunks.count - entry.firstChunk or
-               cast(u64, entry.nameOffset) + entry.nameSize > .names.count
+               cast(u64, entry.nameOffset) + entry.nameSize > .strings.count or
+               cast(u64, entry.descriptorOffset) + entry.descriptorSize > .strings.count
             {
                 fail Errors.InvalidFormatError{"a pack resource lies outside its tables"}
             }

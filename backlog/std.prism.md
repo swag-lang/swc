@@ -842,19 +842,124 @@ modern engine that the first slice must not prevent; they are not part of that s
   against, and emissive surfaces light the raster frame through reservoir resampling, both over
   a traced copy of the scene (std.prism.031). The emissive triangle list, its power alias table
   and the light sampling functions of `src/renderer/shaders/raytrace.glsl`
-  (`traceSampleEmissive`, `traceEmissivePdf`) are the hook through which irradiance probes add
-  the bounce light of emissive surfaces: a probe ray that ends on a surface samples them as the
-  emissive lighting pass does.
-- Next: probes for the diffuse light and the misses of the rays (worldgi), through the fallback
-  hooks; then measure the hybrid on the Sponza fixture. Screen-space: halve the cost of the
-  full-resolution passes (resolve at the ray resolution and upsample in the temporal pass, fuse the
-  occlusion blur into its temporal pass), a TAA pass that resolves the jitter, the depth of a
-  single-sampled prepass reused as the G-buffer depth, and turn the passes on by default once the
-  suites that compare frames set them explicitly. Judge each step with `run.py gi-run --fixture
-  sponza` against the cached path-traced reference: sky occlusion first brings the sun rigs'
-  indirect energy toward one, bounce light then the lamp rig's, and the response error below one
-  shows the light following the sun. Render the pinned 1280x720, 1024-sample reference once on a
-  workstation and keep its cache.
+  (`traceSampleEmissive`, `traceEmissivePdf`) were meant as the hook through which irradiance
+  probes add the bounce light of emissive surfaces; the probes reach them through their rays'
+  hits instead (decision below).
+- Decision: the world-space half is a probe volume after Majercik et al. (DDGI, 2019 and 2021),
+  `RenderSettings.globalIllumination` (`GlobalIlluminationSettings`, off by default): cascades of
+  probes around the eye, three by default of 16x8x16 probes one meter apart in the finest, each
+  twice as coarse as the one before; they scroll with the eye through modulo storage, and a probe
+  whose stored grid coordinate is not its current one is fresh and gives no light until it updates.
+  Each probe has an 8x8 octahedral irradiance map (`Rgba16Float`) and a 16x16 map of the mean and
+  mean square distance (`Rg16Float`), with a one-texel border, in two atlases. A ray budget
+  (131072 rays of 128 per probe by default) updates the probes in turn, along a spherical Fibonacci
+  set turned by a random rotation each frame; 32 fixed rays per probe relocate it out of walls and
+  classify it (inactive in open space or inside a wall: traced with its fixed rays only, never
+  read). Updates blend with a hysteresis that ramps as `min(h, 1 - 1/updates)`. Shading reads the
+  eight probes of the cell of each cascade around the point moved toward the viewer and along the
+  normal, weighted by a backface term, Chebyshev visibility with weights below 0.2 crushed, and
+  trilinear weights, interpolated in the square root of irradiance; inner cascades fade into the
+  next over their last cell, the last one fades out one cell beyond its probes, and the environment
+  lights what no cascade covers. Four compute passes of the frame graph, in `lighting/`: trace,
+  relocation and classification, irradiance blend, distance blend.
+- Decision: one traced scene. `RayScene` (std.prism.031) keeps the triangles, materials, instances,
+  lights, emissive triangles and alias tables; `RayTracingScene` (`renderer/raytracingscene.swg`)
+  is its hardware acceleration on devices with ray queries: a bottom level per traced primitive over
+  `RayScene`'s vertices and triangle records (opaque unless masked), and a top level rebuilt each
+  frame from its instances, whose custom index is the `RayScene` instance. `traceClosest` and
+  `traceAny` of `raytrace.glsl` run ray queries when the frame constants name a top level
+  (`TraceFrameData.structures`) and walk the software BVH otherwise, so the path tracer, the
+  emissive lighting and the probe trace share the scene and the hit records. A masked candidate is
+  tested in the query loop with the same alpha test as the software walk.
+- Decision: a probe ray that hits a surface brings its emission plus its diffuse light: the punctual
+  lights with traced shadows, the probes themselves (every further bounce), and the environment
+  times one minus the probes' coverage; one-sided back faces store a negative distance a fifth of
+  the hit's, which relocation reads; a miss brings the environment. Emissive surfaces reach the
+  probes through these hits, not through next-event estimation of the emissive list: the volume's
+  rays already integrate the hemisphere, and sampling the emissive list at each hit as well would
+  count a surface twice.
+- Decision: composition with the screen. The probes are the screen-space lighting's fallback,
+  through `indirectDiffuseFallback` (their irradiance over pi where they cover the point) and
+  `indirectSpecularFallback`: the environment's prefiltered reflection occluded by the ratio of
+  the irradiance the probes hold toward the reflection to the environment's, up to one, moving to
+  the probes' radiance toward the reflection as roughness goes from 0.5 to 1. The screen-space rule
+  above is unchanged: its light replaces the fallback for the share of the lobe or hemisphere its
+  hits cover, the fallback lights the rest, so nothing counts twice. `sampleProbeRadiance` of
+  `lighting/shaders/probes.glsl` is the lookup for any other pass that needs the probes' light from
+  a direction.
+- Decision: `GlobalIlluminationSettings.debugView` draws a sphere per probe the volume reads,
+  shaded with its stored irradiance (red when inactive, coarse cascades hidden where a finer one has
+  a probe), or the irradiance or distance atlas over the frame, after the forward pass
+  (`lighting/probedebug.swg`).
+- Progress: on lavapipe under the validation layer (no message), `integration/globalillumination.swg`
+  checks that probes filled by hand light a white floor with their irradiance over pi (to 0.02) and
+  inactive ones not at all, that turning the volume off frees it, the three debug views, a closed
+  room lit only by its glowing ceiling (black without the glow, the floor lit through the probes,
+  the red and green walls bleeding onto the floor on opposite sides, about the same floor light with
+  the screen-space lighting), and a sun moving from overhead to a red wall (the red bounce grows and
+  settles within a few frames); no explicit barrier disagrees with the device's state except the
+  shadow passes' one per frame, which predates the volume. The path tracer and emissive lighting
+  tests pass on the ray-query path. Cost on lavapipe at 64x64, one cascade of 150 probes of 64 rays,
+  every probe each frame, the last of twelve frames: top level 1.58 ms, trace 1.75 ms, relocation
+  0.18 ms, irradiance blend 7.00 ms, distance blend 1.82 ms, forward 5.56 ms; frame GPU median
+  15.1 ms against 0.95 ms without. The irradiance blend, one invocation per texel over every ray of
+  its probe, dominates on a CPU.
+- Progress: the `sponza` fixture with the probe volume (`gi-run --prism-option=-gi
+  --prism-option=true --frames 120`, default settings), 2026-12-12, lavapipe, 640x360 against the
+  cached 256-sample reference; the baseline above to the volume. Frame times are the medians of 120
+  frames on a loaded machine against 5 for the baseline: they only show the order of the cost.
+
+  | Rig | Camera | FLIP | SSIM | Rel. | Indirect rel. | Indirect energy | Frame ms |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | noon | arcade | 0.967 to 0.116 | 0.050 to 0.513 | 38.9 to 0.49 | 46.1 to 0.57 | 47.1 to 0.87 | 734 to 413 |
+  | noon | gallery | 0.961 to 0.094 | 0.051 to 0.524 | 48.6 to 0.41 | 48.6 to 0.41 | 49.6 to 0.84 | 784 to 394 |
+  | noon | atrium | 0.399 to 0.082 | 0.434 to 0.767 | 1.09 to 0.12 | 2.21 to 0.22 | 3.21 to 1.12 | 1017 to 534 |
+  | noon | floor | 0.417 to 0.078 | 0.398 to 0.809 | 0.49 to 0.05 | 6.50 to 0.45 | 7.50 to 1.13 | 943 to 524 |
+  | noon | court | 0.298 to 0.043 | 0.264 to 0.846 | 1.01 to 0.09 | 4.71 to 0.28 | 5.71 to 1.14 | 693 to 471 |
+  | afternoon | arcade | 0.970 to 0.030 | 0.010 to 0.810 | 270 to 0.58 | 333 to 0.67 | 334 to 0.77 | 806 to 399 |
+  | afternoon | gallery | 0.957 to 0.170 | 0.118 to 0.421 | 9.89 to 0.25 | 20.5 to 0.38 | 21.5 to 1.06 | 748 to 422 |
+  | afternoon | atrium | 0.481 to 0.035 | 0.166 to 0.892 | 3.30 to 0.13 | 4.32 to 0.12 | 5.32 to 1.05 | 885 to 532 |
+  | afternoon | floor | 0.494 to 0.038 | 0.222 to 0.868 | 5.38 to 0.16 | 10.2 to 0.24 | 11.2 to 0.94 | 723 to 501 |
+  | afternoon | court | 0.252 to 0.062 | 0.607 to 0.885 | 0.50 to 0.06 | 2.58 to 0.21 | 3.58 to 0.95 | 694 to 477 |
+  | lamp | arcade | 0.076 to 0.050 | 0.523 to 0.808 | 0.49 to 0.36 | 0.79 to 0.45 | 0.23 to 0.91 | 480 to 383 |
+  | lamp | gallery | 0.062 to 0.040 | 0.545 to 0.830 | 0.30 to 0.21 | 0.82 to 0.42 | 0.21 to 0.71 | 532 to 401 |
+  | lamp | atrium | 0.080 to 0.063 | 0.806 to 0.855 | 0.19 to 0.15 | 1.02 to 0.50 | 0.02 to 0.85 | 721 to 520 |
+  | lamp | floor | 0.092 to 0.060 | 0.766 to 0.898 | 0.09 to 0.06 | 1.01 to 0.39 | 0.01 to 0.81 | 674 to 473 |
+  | lamp | court | 0.052 to 0.040 | 0.877 to 0.897 | 0.13 to 0.10 | 0.99 to 0.47 | 0.03 to 0.69 | 719 to 456 |
+
+  The response error of the indirect light from `noon` to `afternoon` falls from 1.000 to 0.61
+  (arcade), 0.60 (gallery), 0.43 (atrium), 0.67 (floor) and 0.49 (court): the bounce follows the
+  sun. Two steps made the arcades: the probes' occlusion of the environment's reflections (before
+  it, the noon arcade's indirect energy was still 14, the walls' sheen of the open sky), and the
+  third cascade (with two, the far end of the arcade lay outside the volume and kept the sky's
+  light: energy 1.84, then 0.70 with three after 40 frames and 0.80 after 120). The remaining
+  error is mostly the reference's glossy bounces, which the volume does not trace, and convergence:
+  the lamp rig's bounce is 69 to 91 % of the reference after 120 frames.
+- Progress: the same views with the screen-space lighting as well (`--prism-option=-screen-space
+  --prism-option=true`), probes alone to probes and screen: indirect energy noon arcade 0.87 to
+  0.58, gallery 0.84 to 0.68, atrium 1.12 to 0.95, floor 1.13 to 0.99, court 1.14 to 0.99;
+  afternoon arcade 0.77 to 0.49, gallery 1.06 to 0.90, atrium 1.05 to 0.93, floor 0.94 to 0.79,
+  court 0.95 to 0.87; lamp arcade 0.91 to 0.70, gallery 0.71 to 0.60, atrium 0.85 to 0.87, floor
+  0.81 to 0.89, court 0.69 to 0.71. Indirect rel. improves in eleven views of fifteen (noon atrium
+  0.22 to 0.15, floor 0.45 to 0.36), and the response error falls to 0.59, 0.47, 0.31, 0.57 and
+  0.46; the frame median rises by about 130 ms. The screen darkens the enclosed views (the arcades
+  most): its occlusion applies to probe light that already holds the arcade's occlusion beyond the
+  probe spacing, and its diffuse hits read the previous frame's dark arcade.
+- Observation: a second graphics pipeline that the probe debug pass created right after the first,
+  from the same or a slightly different source, drew nothing in the scene's resumed pass on
+  lavapipe, without a validation message, whether it disabled the depth test or kept it with
+  `Always`; the first pipeline drew. The pass now draws everything with one pipeline (the atlases
+  at the near plane). Not explained.
+- Next: judge the screen-space occlusion of probe light (apply it only within the probe spacing, or
+  weaken it where the probes cover the point) against the enclosed views; trace glossy reflections
+  for the rough and missed lobes; amortize the irradiance blend (a probe per workgroup with its rays
+  in shared memory); measure convergence against frames and the ray budget, and lower the default
+  hysteresis or prioritize fresh probes; explain the second pipeline that draws nothing.
+  Screen-space: halve the cost of the full-resolution passes (resolve at the ray resolution and
+  upsample in the temporal pass, fuse the occlusion blur into its temporal pass), a TAA pass that
+  resolves the jitter, the depth of a single-sampled prepass reused as the G-buffer depth, and turn
+  the passes on by default once the suites that compare frames set them explicitly. Render the pinned 1280x720, 1024-sample reference
+  once on a workstation and keep its cache, and time the passes on a GPU.
 - Done when: in Sponza, moving the sun changes the bounced light in the galleries within a few
   frames, at interactive frame times on a mid-range GPU, and the image stays close to the path-
   traced reference.

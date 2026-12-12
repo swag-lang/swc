@@ -38,6 +38,7 @@ impl ShaderKey
     const DeformedBit      = 1_u64 << 39 // The instance skins or morphs the primitive: kept in every pass.
     const PassShift        = 40_u64      // ShadingPass, 3 bits.
     const FlatNormalBit    = 1_u64 << 43 // The primitive has no normals: it is shaded with the normal of each triangle.
+    const ProbesBit        = 1_u64 << 44 // The shading reads the probe volume of global illumination.
 
     // Bits that come from the primitive's vertex streams.
     const PrimitiveMask = VertexColorBit | (3_u64 << TexCoordShift)

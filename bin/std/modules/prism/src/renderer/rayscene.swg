@@ -101,6 +101,7 @@ struct TraceFrameData
     cameraPosition:         Vector4       // Exposure scale in W.
     environment:            Vector4       // Intensity, then the bits of the cube entry and its sampler entry.
     counts:                 [4] u32       // Emissive triangles, punctual lights, environment grid width and height.
+    structures:             [4] u32       // Top level of Prism.RayTracingScene in the acceleration structure table, zero for none.
 }
 
 // Push constants of the traced compute passes: the tables of `shaders/raytrace.glsl`.
@@ -643,6 +644,21 @@ impl RayScene
         try .lightArray.write(device, elementsOf(.lights.toSlice()))
         try .lightTableArray.write(device, elementsOf(.lightTable.entries.toSlice()))
         try .punctualArray.write(device, elementsOf(.punctual.toSlice()))
+        let frameElements = Swag.makeSlice(cast([*] const Vector4, cast(*const void, ref .frame)), #sizeof(TraceFrameData) / #sizeof(Vector4))
+        try .frameArray.write(device, frameElements)
+    }
+
+    // Makes the traced passes of the frame walk the top level acceleration structure of table
+    // entry `top` instead of the hierarchies, zero for the hierarchies, after
+    // [[RayScene.prepareFrame]].
+    mtd useStructures(device: IDevice, top: u32) fail
+    {
+        if .frame.structures[0] == top
+        {
+            return
+        }
+
+        .frame.structures = [top, 0, 0, 0]
         let frameElements = Swag.makeSlice(cast([*] const Vector4, cast(*const void, ref .frame)), #sizeof(TraceFrameData) / #sizeof(Vector4))
         try .frameArray.write(device, frameElements)
     }

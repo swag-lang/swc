@@ -117,6 +117,8 @@ struct Renderer
     lighting:           bool                     // Whether the device reads the light grid: frames shade punctual lights.
     lightGrid:          LightGrid                // Lights of the current frame, by cluster.
     shadows:            ShadowMaps               // Shadow views of the current frame and their atlas.
+    globalIllumination: GlobalIllumination       // Probe volume of the diffuse indirect light (std.prism.023).
+    rayStructures:      RayTracingScene          // Acceleration structures of `rayScene`, on devices with ray queries.
     postProcessing:     bool                     // Whether the current frame runs `post`.
     post:               PostProcess              // Bloom and metered exposure, created by the first frame that asks for them.
     rayScene:           RayScene                 // The uploaded scene for the traced passes, on devices with compute.
@@ -147,6 +149,8 @@ impl Renderer
     private const CopyShader       = #include("shaders/copy.frag")
     private const FullScreenShader = #include("shaders/fullscreen.vert")
     private const ToneMapShader    = #include("shaders/tonemap.frag")
+    private const ProbesSource     = #include("../lighting/shaders/probes.glsl")
+    private const ProbesForward    = #include("../lighting/shaders/probesforward.glsl")
 
     // Layout of an opaque draw sort key, from the most significant bit: the pipeline, the
     // material, then the index of the draw, which keeps the cull order within a material.
@@ -237,7 +241,9 @@ impl Renderer
         .deformation.destroy(.device)
         .lightGrid.release(.device)
         .shadows.release(.device)
+        .globalIllumination.release(.device)
         .post.release(.device)
+        .rayStructures.release(.device)
         .rayScene.release(.device)
         .pathTracer.release(.device)
         .emissiveLighting.release(.device)
@@ -321,6 +327,7 @@ impl Renderer
         }
 
         .deformation.release(.device)
+        .rayStructures.release(.device)
         .rayScene.release(.device)
         .primitives.clear()
         .meshFirst.clear()
@@ -455,10 +462,16 @@ impl Renderer
 
         .meshFirst.add(cast(u32, .primitives.count))
 
-        // The traced passes need the scene in their own form, built only when they are on.
-        if RayScene.isSupported(.device) and (.settings.mode == .PathTraced or .settings.emissiveLights)
+        // The traced passes need the scene in their own form, built only when they are on; with
+        // ray queries, they trace its acceleration structures.
+        let probes = .settings.globalIllumination.enabled and GlobalIllumination.isSupported(.device)
+        if RayScene.isSupported(.device) and (.settings.mode == .PathTraced or .settings.emissiveLights or probes)
         {
             try .rayScene.upload(.device, scene, me)
+            if RayTracingScene.isSupported(.device)
+            {
+                try .rayStructures.build(.device, ref .rayScene)
+            }
         }
 
         // What the traced passes kept from the previous scene no longer applies.
@@ -541,6 +554,9 @@ impl Renderer
             .temporal.reset()
         }
 
+        // Global illumination: the probe volume around the eye, read by the shading passes.
+        try .prepareGlobalIllumination(eye)
+
         // Keep what the camera may see, then order the draws of each pass.
         let culling = profiler.beginJob("cull")
         .cull(world, CullPlanes.from(frame.viewProjection), culling)
@@ -572,9 +588,10 @@ impl Renderer
             }
         }
 
-        // The emissive triangles light the opaque surfaces through the traced scene.
-        let tracing  = profiler.beginJob("emissive lights")
+        // The traced scene of the frame, for the emissive lighting and the probes.
+        let tracing  = profiler.beginJob("traced scene")
         let emissive = try .prepareEmissiveLighting(world, frame, toLight, targetDesc.width, targetDesc.height)
+        let traces   = try .prepareProbeTracing(world, frame, toLight, emissive)
         profiler.endJob(tracing)
         if emissive
         {
@@ -675,6 +692,29 @@ impl Renderer
                 }
             }
 
+            // The traced scene: its acceleration structures, when the frame builds them, for the
+            // passes that trace it.
+            var top: GraphResource
+            if emissive or traces
+            {
+                top = me.rayStructures.declare(graph, ref recorders)
+            }
+
+            // Global illumination (std.prism.023): the probes the frame updates are traced,
+            // relocated and blended; shading reads the volume.
+            var probes: ProbeResources
+            if me.globalIllumination.active
+            {
+                if traces
+                {
+                    probes = me.globalIllumination.declare(graph, ref recorders, me.rayScene.constants(), top)
+                }
+                else
+                {
+                    probes = me.globalIllumination.declareRead(graph)
+                }
+            }
+
             // Emissive lighting: the light of the emissive triangles at the surface of each pixel.
             var emissiveRadiance: GraphResource
             if emissive
@@ -683,6 +723,11 @@ impl Renderer
                 let names: [5] string = ["emissive surfaces", "emissive previous surfaces", "emissive temporal reservoirs", "emissive reservoirs", "emissive radiance"]
                 let buffers: [5] BufferHandle = [lighting.surfaces[lighting.current], lighting.surfaces[1 - lighting.current], lighting.temporal, lighting.history, lighting.radiance]
                 let traced = .addPass("emissive lighting", .Compute)
+                if top.isValid()
+                {
+                    .read(traced, top)
+                }
+
                 for i in 5
                 {
                     lighting.pass.buffers[i] = .importBuffer(names[i], buffers[i])
@@ -721,6 +766,13 @@ impl Renderer
                 .read(shaded, atlas)
             }
 
+            if probes.irradiance.isValid()
+            {
+                .read(shaded, probes.irradiance)
+                .read(shaded, probes.visibility)
+                .read(shaded, probes.data)
+            }
+
             with forwardPass.screenLighting
             {
                 if .occlusion.isValid()
@@ -746,6 +798,13 @@ impl Renderer
 
             .write(shaded, sceneColor)
             recorders.add(ref forwardPass)
+
+            // The debug view of the probe volume the settings ask for (std.prism.023).
+            if probes.irradiance.isValid()
+            {
+                let debugView = me.settings.globalIllumination.debugView
+                try me.globalIllumination.debug.declare(me.device, graph, ref recorders, ref me.globalIllumination, probes, debugView, sceneColor, frame.viewProjection, me.settings.exposure.scale)
+            }
 
             // Overlays declare their passes over the opaque scene, before anything is recorded.
             var overlayGraph = OverlayGraph{graph: ref me.graph, color: sceneColor, recorders: ref me.overlayRecorders}
@@ -872,7 +931,9 @@ internal impl Renderer
         result.materialTable = .materialBuffer.descriptor.index
         if .lighting
         {
-            result.lightData = .lightGrid.descriptor.index
+            result.lightData   = .lightGrid.descriptor.index
+            result.probeVolume = .globalIllumination.probeVolumeIndex()
+            result.probeData   = .globalIllumination.probeDataIndex()
         }
 
         return result
@@ -977,6 +1038,11 @@ private impl Renderer
             key.bits |= ShaderKey.DeformedBit
         }
 
+        if .globalIllumination.active and (pass == .Opaque or pass == .Transparent)
+        {
+            key.bits |= ShaderKey.ProbesBit
+        }
+
         var index = .pipelines.find(key)
         if index == PipelineCache.Missing
         {
@@ -1002,6 +1068,10 @@ private impl Renderer
         }
 
         defines += shaderDefines(key)
+        if lights and key.has(ShaderKey.ProbesBit)
+        {
+            defines += "#define PRISM_PROBES\n"
+        }
 
         var vertex = defines
         if key.has(ShaderKey.DeformedBit)
@@ -1017,6 +1087,12 @@ private impl Renderer
         if lights
         {
             fragment += LightGrid.glslSource()
+        }
+
+        if lights and key.has(ShaderKey.ProbesBit)
+        {
+            fragment += cast(string, ProbesForward)
+            fragment += cast(string, ProbesSource)
         }
 
         fragment += cast(string, MaterialSource)
@@ -1155,7 +1231,78 @@ private impl Renderer
         Slice.sort(view.keys.toSlice())
     }
 
-    // Reports whether a transparent draw of the frame refracts the opaque scene.
+    // Prepares the probe volume of the frame around `eye` when the settings ask for it, or releases
+    // it. The shading passes read it, so their pipelines are resolved again when that changes.
+    mtd prepareGlobalIllumination(eye: Vector3) fail
+    {
+        let wanted = .settings.globalIllumination.enabled and .lighting and GlobalIllumination.isSupported(.device)
+        let before = .globalIllumination.active
+        if wanted
+        {
+            try .globalIllumination.prepare(.device, .settings.globalIllumination)
+            .globalIllumination.beginFrame(.settings.globalIllumination, eye)
+        }
+        else if before
+        {
+            .globalIllumination.release(.device)
+        }
+
+        if .globalIllumination.active != before
+        {
+            for ref primitive in .primitives
+            {
+                primitive.pipelines = Unresolved
+            }
+        }
+    }
+
+    // Prepares the traced scene for a frame seen through `traced`, whose headlight shines toward
+    // -`toLight`: its instances and lights, and on a device with ray queries its top level, which
+    // the frame constants then name.
+    mtd prepareTracedFrame(world: *const RenderWorld, traced: TraceFrameData, toLight: Vector3) fail
+    {
+        var headlight: TracedLight
+        headlight.direction = -toLight
+        headlight.kind      = cast(u32, LightKind.Directional)
+        headlight.radiance  = {.settings.headlight, .settings.headlight, .settings.headlight}
+        try .rayScene.prepareFrame(.device, world, traced, unwrap .environment, .environmentSampling(), .clampSampler, headlight)
+        if .rayStructures.isBuilt()
+        {
+            try .rayStructures.prepareFrame(.device, ref .rayScene)
+            try .rayScene.useStructures(.device, .rayStructures.frameTop())
+        }
+    }
+
+    // Sends the constants of the probe volume of the frame seen through `frame`, and prepares the
+    // traced scene for its trace unless the emissive lighting, when `prepared`, already did.
+    // Returns whether the probes are traced: when the volume is on and the scene was uploaded for
+    // tracing, which needs the settings to ask for the volume before the upload.
+    mtd prepareProbeTracing(world: *const RenderWorld, frame: FrameUniforms, toLight: Vector3, prepared: bool)->bool fail
+    {
+        if not .globalIllumination.active
+        {
+            return false
+        }
+
+        try .globalIllumination.writeConstants(.device)
+        if not .rayScene.uploaded
+        {
+            return false
+        }
+
+        if not prepared
+        {
+            var traced: TraceFrameData
+            traced.viewProjection         = frame.viewProjection
+            traced.inverseViewProjection  = frame.inverseViewProjection
+            traced.previousViewProjection = frame.viewProjection
+            traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
+            try .prepareTracedFrame(world, traced, toLight)
+        }
+
+        return true
+    }
+
     // Prepares the emissive lighting of a frame seen through `frame`, whose headlight shines
     // toward -`toLight`. Returns whether the frame runs it: when the settings ask for it and the
     // traced scene holds emissive triangles.
@@ -1178,15 +1325,12 @@ private impl Renderer
         traced.inverseViewProjection  = frame.inverseViewProjection
         traced.previousViewProjection = .emissiveLighting.previous(frame.viewProjection)
         traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
-        var headlight: TracedLight
-        headlight.direction = -toLight
-        headlight.kind      = cast(u32, LightKind.Directional)
-        headlight.radiance  = {.settings.headlight, .settings.headlight, .settings.headlight}
-        try .rayScene.prepareFrame(.device, world, traced, unwrap .environment, .environmentSampling(), .clampSampler, headlight)
+        try .prepareTracedFrame(world, traced, toLight)
         .emissiveLighting.advance(ref .rayScene, frame.viewProjection)
         return true
     }
 
+    // Reports whether a transparent draw of the frame refracts the opaque scene.
     mtd const needsTransmission()->bool
     {
         for key in .transparentKeys

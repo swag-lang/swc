@@ -1,0 +1,85 @@
+// Traces the rays of the probes this frame updates, one invocation per ray, and stores what each
+// brings back: the light the hit surface sends toward the probe, from its emission, the direct
+// light of the scene's lights, and the irradiance the probes give it, which is every further
+// bounce; the environment on a miss. A probe found inactive traces its fixed rays only, so that it
+// wakes up when the scene changes around it.
+
+layout(local_size_x = 32, local_size_y = 1) in;
+
+// Returns the radiance a surface sends back along a ray from the irradiance `irradiance` arriving
+// at it, besides its emission: the material is reduced to a diffuse surface of its base color,
+// metals included, darkened as they get smoother, which is what a diffuse bounce sees.
+vec3 probeOutgoing(TraceSurface s, vec3 irradiance)
+{
+    vec3 albedo = s.baseColor * mix(1.0, s.roughness, s.metallic);
+    return albedo * irradiance / TracePi;
+}
+
+// Returns the irradiance the punctual lights of the traced scene give a surface, each light's
+// shadow traced.
+vec3 probeDirectIrradiance(TraceSurface s)
+{
+    vec3 result = vec3(0.0);
+    for (uint i = 0u; i < traceFrame.counts.y; i++)
+    {
+        TraceLightSample light = tracePunctual(i, s.position);
+        float cosine = dot(s.normal, light.direction);
+        if (cosine <= 0.0 || all(equal(light.radiance, vec3(0.0))))
+            continue;
+        if (traceAny(traceOffset(s.position, s.geometric, light.direction), light.direction, light.distance * (1.0 - 1e-3)))
+            continue;
+        result += light.radiance * cosine;
+    }
+
+    return result;
+}
+
+void main()
+{
+    uvec4 rays = probeRays();
+    uint  ray  = gl_GlobalInvocationID.x;
+    uint  slot = gl_GlobalInvocationID.y;
+    if (ray >= rays.x || slot >= rays.w)
+        return;
+
+    uint  probe = probeOfSlot(slot);
+    ivec3 grid  = probeGridOf(probe);
+    bool  awake = !probeIsCurrent(probe, grid) || probeState(probe) != ProbeStateInactive;
+    if (!awake && ray >= rays.y)
+        return;
+
+    vec3     origin    = probePosition(probe, grid);
+    vec3     direction = probeRayDirection(ray);
+    TraceHit hit       = traceClosest(origin, direction, ProbeMissDistance);
+    vec4     result;
+    if (hit.instance == TraceNone)
+    {
+        result = vec4(traceEnvironmentRadiance(direction), ProbeMissDistance);
+    }
+    else
+    {
+        TraceSurface s = traceSurface(hit, direction);
+        bool doubleSided = (traceMaterialFlags(s.material) & TraceMaterialDoubleSided) != 0u;
+        if (!s.front && !doubleSided)
+        {
+            // Shortened, as RTXGI does, so that the distance maps keep the probe off the wall.
+            result = vec4(0.0, 0.0, 0.0, -hit.t * 0.2);
+        }
+        else if (s.unlit)
+        {
+            result = vec4(s.baseColor, hit.t);
+        }
+        else
+        {
+            // Emissive surfaces light the probes that see them through their emission, and from
+            // there every surface the probes light: sampling them again at the hit would count
+            // their light twice. Past the volumes, the environment around the normal stands in for
+            // the light of the probes.
+            vec4 probes     = sampleProbeIrradiance(s.position, s.normal, -direction);
+            vec3 irradiance = probeDirectIrradiance(s) + probes.rgb * probes.a + traceEnvironmentRadiance(s.normal) * TracePi * (1.0 - probes.a);
+            result = vec4(s.emission + probeOutgoing(s, irradiance), hit.t);
+        }
+    }
+
+    prismBuffer(probeBuffers, probePushRays).texels[slot * rays.x + ray] = floatBitsToUint(result);
+}

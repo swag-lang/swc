@@ -1,0 +1,491 @@
+#global public
+
+using Core, Core.Math
+
+// What a debug view of the probe volume shows over the frame.
+enum ProbeDebugView
+{
+    None                // Nothing.
+    Probes              // A sphere at each probe, shaded with the irradiance it stores.
+    IrradianceAtlas     // The irradiance atlas of every cascade, over the frame.
+    VisibilityAtlas     // The mean distance of the visibility atlas of every cascade, over the frame.
+}
+
+// How a [[Prism.Renderer]] lights a scene with ray-traced global illumination.
+//
+// Diffuse indirect light comes from volumes of irradiance probes around the camera, after Dynamic
+// Diffuse Global Illumination (Majercik et al., 2019 and 2021). Each cascade is a grid of
+// `probeCounts` probes spaced `probeSpacing` apart, the next cascade twice as far apart, centered
+// on the camera and scrolled by whole probes as it moves. A frame traces `raysPerProbe` rays from
+// as many probes as `rayBudget` allows, in turn, against the ray tracing scene, shades their hits
+// with the direct light and the probes themselves, which gives every further bounce, and blends
+// the result into each probe's irradiance and distance maps, keeping `hysteresis` of the previous
+// value. Points outside every cascade keep the environment's diffuse light.
+//
+// The volumes need ray queries ([[Prism.DeviceFeatures.rayQuery]]); without them `enabled` is
+// ignored and the environment alone gives the diffuse indirect light.
+struct GlobalIlluminationSettings
+{
+    public
+    {
+        enabled:      bool                             // Whether probes give the diffuse indirect light, where the device traces rays.
+        probeSpacing: f32            = 1               // Distance between neighbor probes of the finest cascade, in meters.
+        probeCounts:  [3] u32        = [16, 8, 16]     // Probes of each cascade along X, Y and Z, from two to 64 each.
+        cascades:     u32            = 3               // Cascades, from one to four, each twice as coarse as the previous one.
+        raysPerProbe: u32            = 128             // Rays a probe traces when it updates, from 64 to 256, a multiple of 32.
+        rayBudget:    u32            = 131072          // Rays traced per frame, across the cascades; probes update in turn when it does not cover them all.
+        hysteresis:   f32            = 0.97            // Fraction of the previous irradiance kept by an update, from zero to below one.
+        bias:         f32            = 0.3             // Distance a shaded point moves off its surface toward the viewer before it reads the probes, as a fraction of the spacing.
+        intensity:    f32            = 1               // Scale of the indirect light, one for physically consistent light.
+        debugView:    ProbeDebugView                   // What a debug view shows.
+    }
+}
+
+// The layout of the probe volume of a frame: cascades of probes around a point, the probes each
+// frame updates, and how their maps are laid out in the atlases.
+//
+// A probe is named by its index: the probes of cascade zero first, each cascade X fastest, then Y,
+// then Z, in storage order. Storage order wraps around the world grid: the probe at world grid
+// coordinate `g` of a cascade is stored at `g` modulo the counts, so a probe keeps its slot and its
+// maps while the cascade scrolls, and only the probes entering the volume start again.
+//
+// Each probe stores two octahedral maps with a one-texel border: its irradiance, 8 by 8 texels,
+// and the mean and mean square of the distance to the nearest surface, 16 by 16 texels. Probe `i`
+// has the tile at column `i % (countX * countY)` and row `i / (countX * countY)` of each atlas:
+// one row of tiles per plane of constant Z, cascade after cascade.
+internal struct ProbeVolume
+{
+    counts:         [3] u32                    // Probes of each cascade along X, Y and Z.
+    cascadeCount:   u32
+    raysPerProbe:   u32
+    probesPerFrame: u32                        // Probes the ray budget updates each frame.
+    spacing:        [4] f32                    // Distance between neighbor probes of each cascade.
+    origins:        [4] [3] s32                // World grid coordinate of the first probe of each cascade.
+    cursor:         u32                        // First probe the next frame updates.
+    frame:          u32                        // Frames scheduled since the layout was set.
+}
+
+internal impl ProbeVolume
+{
+    // Cascades a volume holds at most.
+    const MaxCascades = 4_u32
+
+    // Texels across the irradiance map of one probe, without its border.
+    const IrradianceTexels = 8_u32
+
+    // Texels across the distance map of one probe, without its border.
+    const VisibilityTexels = 16_u32
+
+    // Rays of each update that keep the same directions, frame after frame: relocation and
+    // classification read them, so their decisions do not flicker with the random rotation of the
+    // other rays, which alone feed the maps.
+    const FixedRays = 32_u32
+
+    // Rays a probe traces at most, the size of the workgroup memory the updates gather them in.
+    const MaxRays = 256_u32
+
+    // Returns whether the volume was set to another layout than `settings` asks for; a volume
+    // never set always is.
+    mtd const needsLayout(settings: GlobalIlluminationSettings)->bool
+    {
+        let wanted = sanitized(settings)
+        return .cascadeCount != wanted.cascades or
+               .raysPerProbe != wanted.raysPerProbe or
+               .counts[0] != wanted.probeCounts[0] or
+               .counts[1] != wanted.probeCounts[1] or
+               .counts[2] != wanted.probeCounts[2] or
+               .spacing[0] != wanted.probeSpacing or
+               .probesPerFrame != Math.max(wanted.rayBudget / wanted.raysPerProbe, 1)
+    }
+
+    // Sets the layout of `settings`, clamped to its limits, and forgets the placement of every
+    // cascade, so the next [[Prism.ProbeVolume.follow]] places them from scratch.
+    mtd setLayout(settings: GlobalIlluminationSettings)
+    {
+        let wanted = sanitized(settings)
+        .counts         = wanted.probeCounts
+        .cascadeCount   = wanted.cascades
+        .raysPerProbe   = wanted.raysPerProbe
+        .probesPerFrame = Math.min(Math.max(wanted.rayBudget / wanted.raysPerProbe, 1), .probeCount())
+        .cursor         = 0
+        .frame          = 0
+        for cascade in MaxCascades
+        {
+            .spacing[cascade] = wanted.probeSpacing * cast(f32, 1 << cascade)
+            .origins[cascade] = [0, 0, 0]
+        }
+    }
+
+    // Centers every cascade on `eye`, by whole probes of the cascade, and returns how many probes
+    // of all cascades it moved by along the axis that moved most.
+    #[Swag.Discardable]
+    mtd follow(eye: Vector3)->u32
+    {
+        var result = 0_u32
+        for cascade in .cascadeCount
+        {
+            let spacing = .spacing[cascade]
+            let point: [3] f32 = [eye.x, eye.y, eye.z]
+            for axis in 3
+            {
+                let origin = Math.floorS32(point[axis] / spacing) - cast(s32, .counts[axis] / 2)
+                result = Math.max(result, cast(u32, Math.abs(origin - .origins[cascade][axis])))
+                .origins[cascade][axis] = origin
+            }
+        }
+
+        return result
+    }
+
+    // Returns the probes of one cascade.
+    mtd const probesPerCascade()->u32 => .counts[0] * .counts[1] * .counts[2]
+
+    // Returns the probes of every cascade.
+    mtd const probeCount()->u32 => .probesPerCascade() * .cascadeCount
+
+    // Returns the cascade of probe `index`.
+    mtd const cascadeOf(index: u32)->u32 => index / .probesPerCascade()
+
+    // Returns the storage coordinate of probe `index` in its cascade.
+    mtd const storageOf(index: u32)->[3] u32
+    {
+        let local = index % .probesPerCascade()
+        return [local % .counts[0], (local / .counts[0]) % .counts[1], local / (.counts[0] * .counts[1])]
+    }
+
+    // Returns the index of the probe of `cascade` at storage coordinate `storage`.
+    mtd const indexOf(cascade: u32, storage: [3] u32)->u32
+    {
+        return cascade * .probesPerCascade() + storage[0] + .counts[0] * (storage[1] + .counts[1] * storage[2])
+    }
+
+    // Returns the world grid coordinate of probe `index`: its position over the spacing of its cascade.
+    mtd const gridOf(index: u32)->[3] s32
+    {
+        let cascade = .cascadeOf(index)
+        let storage = .storageOf(index)
+        var result: [3] s32
+        for axis in 3
+        {
+            let count  = cast(s32, .counts[axis])
+            let origin = .origins[cascade][axis]
+            result[axis] = origin + wrap(cast(s32, storage[axis]) - origin, count)
+        }
+
+        return result
+    }
+
+    // Returns the index of the probe of `cascade` at world grid coordinate `grid`, or
+    // `Swag.U32.Max` when the cascade does not hold that probe now.
+    mtd const indexAt(cascade: u32, grid: [3] s32)->u32
+    {
+        var storage: [3] u32
+        for axis in 3
+        {
+            let offset = grid[axis] - .origins[cascade][axis]
+            if offset < 0 or offset >= cast(s32, .counts[axis])
+            {
+                return Swag.U32.Max
+            }
+
+            storage[axis] = cast(u32, wrap(grid[axis], cast(s32, .counts[axis])))
+        }
+
+        return .indexOf(cascade, storage)
+    }
+
+    // Returns the world position of probe `index`, before relocation.
+    mtd const position(index: u32)->Vector3
+    {
+        let grid    = .gridOf(index)
+        let spacing = .spacing[.cascadeOf(index)]
+        return {cast(f32, grid[0]) * spacing, cast(f32, grid[1]) * spacing, cast(f32, grid[2]) * spacing}
+    }
+
+    // Returns the tiles across and down each atlas.
+    mtd const atlasTiles()->{ columns: u32, rows: u32 }
+    {
+        return {.counts[0] * .counts[1], .counts[2] * .cascadeCount}
+    }
+
+    // Returns the size in texels of an atlas of tiles of `texels` texels plus their border.
+    mtd const atlasSize(texels: u32)->{ width: u32, height: u32 }
+    {
+        let tiles = .atlasTiles()
+        return {tiles.columns * (texels + 2), tiles.rows * (texels + 2)}
+    }
+
+    // Returns the first texel of the interior of the tile of probe `index`, in an atlas of tiles
+    // of `texels` texels plus their border.
+    mtd const tileOrigin(index: u32, texels: u32)->{ x: u32, y: u32 }
+    {
+        let columns = .counts[0] * .counts[1]
+        return {(index % columns) * (texels + 2) + 1, (index / columns) * (texels + 2) + 1}
+    }
+
+    // Returns the probes the next frame updates, as a first probe and a count that may wrap past
+    // the last probe to the first one, then moves on to the following ones.
+    mtd schedule()->{ first: u32, count: u32 }
+    {
+        let first = .cursor
+        .cursor = (.cursor + .probesPerFrame) % .probeCount()
+        .frame += 1
+        return {first, .probesPerFrame}
+    }
+
+    // Fills the layout part of `result`: counts, the rays of the update of `first` probes on, the
+    // atlas scales, the parameters of `settings` and the rotation of the rays of `frame`.
+    mtd const fillConstants(result: *GpuProbeVolume, settings: GlobalIlluminationSettings, first: u32, frame: u32)
+    {
+        let irradiance = .atlasSize(IrradianceTexels)
+        let visibility = .atlasSize(VisibilityTexels)
+        result.counts     = [.counts[0], .counts[1], .counts[2], .cascadeCount]
+        result.rays       = [.raysPerProbe, FixedRays, first, .probesPerFrame]
+        result.atlasScale = [1.0 / irradiance.width, 1.0 / irradiance.height, 1.0 / visibility.width, 1.0 / visibility.height]
+        result.params     = [Math.clamp(settings.hysteresis, 0, 0.999), settings.bias, settings.intensity, cast(f32, frame)]
+
+        let rotation = rayRotation(frame).toMatrix4x4()
+        for row in 3
+        {
+            for column in 3
+            {
+                // The matrix maps row vectors; the shader dots each of its rows with a column vector.
+                result.rotation[row * 4 + column] = rotation.m[column, row]
+            }
+        }
+
+        for cascade in MaxCascades
+        {
+            let base = cascade * 8
+            for axis in 3
+            {
+                result.cascades[base + axis] = cast #bit (u32, .origins[cascade][axis])
+            }
+
+            result.cascades[base + 4] = cast #bit (u32, .spacing[cascade])
+            result.cascades[base + 5] = cast #bit (u32, 1 / Math.max(.spacing[cascade], 1e-6))
+        }
+    }
+
+    // Returns the direction of ray `ray` of an update of `raysPerProbe` rays, turned by `rotation`
+    // unless the ray is one of the [[Prism.ProbeVolume.FixedRays]].
+    func rayDirection(ray, raysPerProbe: u32, rotation: Quaternion)->Vector3
+    {
+        if ray < FixedRays
+        {
+            return sphericalFibonacci(ray, FixedRays)
+        }
+
+        return rotation.rotate(sphericalFibonacci(ray - FixedRays, raysPerProbe - FixedRays))
+    }
+
+    // Returns the rotation of the rays of update `frame`: a rotation drawn uniformly from a
+    // sequence that depends only on `frame`, so that successive updates sample other directions.
+    func rayRotation(frame: u32)->Quaternion
+    {
+        // Three numbers of a hash of the frame, then Shoemake's uniform random rotation.
+        let u1 = hashUnit(frame * 3)
+        let u2 = hashUnit(frame * 3 + 1) * Math.ConstF32.TwoPi
+        let u3 = hashUnit(frame * 3 + 2) * Math.ConstF32.TwoPi
+        let a  = Math.sqrt(1 - u1)
+        let b  = Math.sqrt(u1)
+        return {a * Math.sin(u2), a * Math.cos(u2), b * Math.sin(u3), b * Math.cos(u3)}
+    }
+}
+
+// The constants the probe shaders read, as texels of four 32-bit words: the layout stated at the
+// top of `shaders/probes.glsl`.
+internal struct GpuProbeVolume
+{
+    counts:              [4] u32      // Probes along X, Y, Z, then cascades.
+    rays:                [4] u32      // Rays per probe, fixed rays, first probe updated, probes updated.
+    atlases:             [4] u32      // Irradiance atlas, distance atlas, sampler, probe data: descriptors.
+    atlasScale:          [4] f32      // One over the size of the irradiance atlas, then of the distance atlas.
+    params:              [4] f32      // Hysteresis, bias over spacing, intensity, frame.
+    rotation:            [12] f32     // Rows of the rotation of the rays, three words and one unused each.
+    cascades:            [32] u32     // Per cascade: grid coordinate of its first probe, then spacing and its inverse.
+}
+
+#assert(#sizeof(GpuProbeVolume) == 16 * 16)
+
+// The state of one probe, as the relocation pass decides it.
+internal enum ProbeState
+{
+    Fresh        // Never updated at its grid coordinate: it gives no light.
+    Active       // Traced and read.
+    Inactive     // In open space, with no surface near enough to read it, or stuck inside a wall: traced with its fixed rays only, never read.
+}
+
+// What the fixed rays of a probe found, as relocation and classification read it.
+internal struct ProbeSurroundings
+{
+    backfaces:         u32              // Rays that hit the back of a one-sided surface.
+    rays:              u32              // Rays traced.
+    nearestFront:      f32 = Swag.F32.Max     // Distance to the nearest front face.
+    nearestFrontRay:   Vector3          // Direction of that hit.
+    nearestBack:       f32 = Swag.F32.Max     // Distance to the nearest back face.
+    nearestBackRay:    Vector3          // Direction of that hit.
+    farthestFront:     f32              // Distance to the farthest front face, for leaving a corner.
+    farthestFrontRay:  Vector3
+    nearCell:          bool             // Whether a hit falls in the cell of the probe: within the spacing along every axis.
+}
+
+internal impl ProbeSurroundings
+{
+    // Fraction of backface hits beyond which a probe is inside geometry.
+    const BackfaceFraction = 0.25
+
+    // Distance to a front face below which a probe moves away from it, as a fraction of the spacing.
+    const MinFrontDistance = 0.3
+
+    // Returns the relocation offset that follows `offset` for a probe spaced `spacing` from its
+    // neighbors, after the rule of Majercik et al. 2021: a probe inside geometry crosses its
+    // nearest back face; one too near a front face moves away from it, toward the farthest one;
+    // the offset never leaves the probe's half cell.
+    mtd const relocated(offset: Vector3, spacing: f32)->Vector3
+    {
+        var result = offset
+        if .rays and cast(f32, .backfaces) > BackfaceFraction * cast(f32, .rays) and .nearestBack < Swag.F32.Max
+        {
+            result += .nearestBackRay * (.nearestBack + 0.1 * spacing)
+        }
+        else if .nearestFront < MinFrontDistance * spacing and .farthestFront > .nearestFront
+        {
+            // Move toward the farthest front face, away from the nearest, by what keeps the
+            // nearest at the minimum distance.
+            let step = Math.min(MinFrontDistance * spacing - .nearestFront, MinFrontDistance * spacing)
+            result += (.farthestFrontRay - .nearestFrontRay).normalizedOrZero() * step
+        }
+
+        // Half a cell, so a probe never passes its neighbors.
+        let limit = 0.45 * spacing
+        return {Math.clamp(result.x, -limit, limit), Math.clamp(result.y, -limit, limit), Math.clamp(result.z, -limit, limit)}
+    }
+
+    // Returns the state of a probe with these surroundings: inactive when stuck inside geometry
+    // or when no surface lies in its cell, active otherwise.
+    mtd const classified()->ProbeState
+    {
+        if .rays and cast(f32, .backfaces) > BackfaceFraction * cast(f32, .rays)
+        {
+            return .Inactive
+        }
+
+        return .nearCell ? .Active : .Inactive
+    }
+}
+
+// Returns `value` modulo `count`, from zero to `count - 1` whatever the sign of `value`.
+internal func wrap(value, count: s32)->s32
+{
+    let result = value % count
+    return result < 0 ? result + count : result
+}
+
+// Returns point `index` of `count` points spread evenly over the unit sphere, along a spherical
+// Fibonacci spiral.
+internal func sphericalFibonacci(index, count: u32)->Vector3
+{
+    const GoldenFraction = 0.6180339887498949
+    let phi      = Math.ConstF32.TwoPi * Math.fract((cast(f32, index) + 0.5) * cast(f32, GoldenFraction))
+    let cosTheta = 1 - (2 * cast(f32, index) + 1) / cast(f32, count)
+    let sinTheta = Math.sqrt(Math.clamp(1 - cosTheta * cosTheta, 0, 1))
+    return {Math.cos(phi) * sinTheta, Math.sin(phi) * sinTheta, cosTheta}
+}
+
+// Returns the octahedral coordinates of the unit direction `direction`, each from -1 to 1.
+//
+// The upper hemisphere fills the inner diamond, the lower one folds over its edges into the
+// corners, as the probe maps of Cigolle et al. 2014 lay out the sphere.
+internal func octahedralEncode(direction: Vector3)->Vector2
+{
+    let sum = Math.abs(direction.x) + Math.abs(direction.y) + Math.abs(direction.z)
+    var p   = Vector2{direction.x / sum, direction.y / sum}
+    if direction.z < 0
+    {
+        p = {(1 - Math.abs(p.y)) * signOf(p.x), (1 - Math.abs(p.x)) * signOf(p.y)}
+    }
+
+    return p
+}
+
+// Returns the unit direction of octahedral coordinates `p`, each from -1 to 1.
+internal func octahedralDecode(p: Vector2)->Vector3
+{
+    var result = Vector3{p.x, p.y, 1 - Math.abs(p.x) - Math.abs(p.y)}
+    if result.z < 0
+    {
+        let x = result.x
+        result.x = (1 - Math.abs(result.y)) * signOf(x)
+        result.y = (1 - Math.abs(x)) * signOf(result.y)
+    }
+
+    return result.normalized()
+}
+
+// Returns the octahedral coordinates of the center of texel `x`, `y` of a map of `texels` texels
+// across, without its border.
+internal func octahedralTexelCenter(x, y, texels: u32)->Vector2
+{
+    return {(cast(f32, x) + 0.5) / texels * 2 - 1, (cast(f32, y) + 0.5) / texels * 2 - 1}
+}
+
+// Returns the interior texel that the border texel `x`, `y` of a map of `texels` texels across
+// repeats, both counted from the first interior texel, so the border is the range -1 and `texels`.
+//
+// Bilinear filtering across the edge of an octahedral map then reads the texels the sphere puts
+// there: an edge of the square folds onto itself, mirrored, and a corner onto the opposite one.
+internal func octahedralBorderSource(x, y: s32, texels: u32)->{ x: s32, y: s32 }
+{
+    let last = cast(s32, texels) - 1
+    let outX = x < 0 or x > last
+    let outY = y < 0 or y > last
+    if outX and outY
+    {
+        return {x < 0 ? last : 0, y < 0 ? last : 0}
+    }
+
+    if outX
+    {
+        return {x < 0 ? 0 : last, last - y}
+    }
+
+    if outY
+    {
+        return {last - x, y < 0 ? 0 : last}
+    }
+
+    return {x, y}
+}
+
+// Returns one or minus one, the sign of `value`, one for zero.
+private func signOf(value: f32)->f32 => value >= 0 ? 1 : -1
+
+// Returns a number from zero to below one, hashed from `value`.
+private func hashUnit(value: u32)->f32
+{
+    // The integer hash of Chris Wellons' `lowbias32`.
+    var x = value
+    x ^= x >> 16
+    x *= 0x7feb352d
+    x ^= x >> 15
+    x *= 0x846ca68b
+    x ^= x >> 16
+    return cast(f32, x >> 8) / cast(f32, 1 << 24)
+}
+
+// Returns `settings` with every value within its limits.
+private func sanitized(settings: GlobalIlluminationSettings)->GlobalIlluminationSettings
+{
+    var result = settings
+    result.cascades     = Math.clamp(settings.cascades, 1, ProbeVolume.MaxCascades)
+    result.raysPerProbe = Math.clamp((settings.raysPerProbe / 32) * 32, 64, ProbeVolume.MaxRays)
+    result.rayBudget    = Math.max(settings.rayBudget, result.raysPerProbe)
+    result.probeSpacing = Math.max(settings.probeSpacing, 0.01)
+    for axis in 3
+    {
+        result.probeCounts[axis] = Math.clamp(settings.probeCounts[axis], 2, 64)
+    }
+
+    return result
+}

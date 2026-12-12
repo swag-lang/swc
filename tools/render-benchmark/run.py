@@ -1072,6 +1072,7 @@ def gi_run(args, manifest):
                 print(f"response {fixture['name']}/{first}->{second}/{camera['name']} indirect change error {value}")
     report = {"platform": platform.platform(), "width": args.width, "height": args.height, "frames": args.frames,
               "driver": str(args.driver), "manifest_sha256": file_sha256(MANIFEST), "gi": manifest["gi"],
+              "prism": {"arguments": args.prism_option or []},
               "spp": gi_spp(manifest, args), "results": results, "responses": responses}
     with (args.output / "results.json").open("w", encoding="utf-8") as stream:
         json.dump(report, stream, indent=2)
@@ -1270,7 +1271,7 @@ def main():
     gi_parser.add_argument("--output", type=Path, required=True, help="directory for images and reports")
     gi_parser.add_argument("--frames", type=int, default=5, help="steady frames measured after the first")
     gi_parser.add_argument("--prism-option", action="append",
-                           help="extra prismbench argument after the rig options, such as -screen-space true; repeatable")
+                           help="extra prismbench argument after the rig options, such as -gi true or -screen-space true; repeatable")
     compare_parser = commands.add_parser("compare", help="print the scenes that regressed between two results.json")
     compare_parser.add_argument("old", type=Path)
     compare_parser.add_argument("new", type=Path)

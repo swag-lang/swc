@@ -1,0 +1,321 @@
+#global internal
+
+using Core, Core.Math
+
+// The GPU side of the probe volume of a renderer: the atlases of the probes' maps, their data,
+// the constants the shaders read, the results of the rays of each update, and the compute
+// pipelines that trace and blend them.
+//
+// [[GlobalIllumination.prepare]] creates them for the layout of the settings, again when it
+// changes, every probe fresh. [[GlobalIllumination.beginFrame]] then centers the cascades on the
+// eye and chooses the probes the frame updates, and [[GlobalIllumination.writeConstants]] sends
+// the constants. With a traced scene, [[GlobalIllumination.declare]] adds four compute passes to
+// the frame graph: the trace of the rays through the [[RayScene]] of the renderer, the relocation
+// and classification of the probes, and the blends into the irradiance and distance maps. Shading passes read the volume through [[GlobalIllumination.probeVolumeIndex]]
+// and [[GlobalIllumination.probeDataIndex]], which `shaders/probesforward.glsl` reaches from the
+// push constants of the light grid.
+#[Swag.NoCopy]
+struct GlobalIllumination
+{
+    volume:          ProbeVolume
+    constants:       GpuProbeVolume
+    irradiance:      TextureHandle     // Irradiance maps of every probe, Rgba16Float.
+    visibility:      TextureHandle     // Mean and mean square distance maps of every probe, Rg16Float.
+    irradianceEntry: Descriptor
+    visibilityEntry: Descriptor
+    sampler:         SamplerHandle     // Bilinear, clamped, without mips.
+    samplerEntry:    Descriptor
+    data:            BufferHandle      // Two texels per probe: offset and state, grid coordinate and updates.
+    dataEntry:       Descriptor
+    constantBuffer:  BufferHandle      // The GpuProbeVolume of the frame.
+    constantEntry:   Descriptor
+    rays:            BufferHandle      // One texel per ray of an update.
+    raysEntry:       Descriptor
+    irradianceStore: Descriptor        // The irradiance atlas as a storage image.
+    visibilityStore: Descriptor        // The distance atlas as a storage image.
+    trace:           TraceConstants    // Tables of the traced scene of the frame, for the trace.
+    pipelines:       [4] PipelineHandle     // By ProbeStage.
+    passes:          [4] ProbePass
+    debug:           ProbeDebug        // The debug view of the settings.
+    active:          bool              // Whether the shading of the frame reads the probes.
+    first:           u32               // First probe the frame updates.
+}
+
+// The compute passes of an update of the probes, in order.
+enum ProbeStage
+{
+    Trace          // Traces the rays of the probes of the update.
+    Relocate       // Moves the probes out of walls, and sleeps those far from any surface.
+    Irradiance     // Blends the radiance of the rays into the irradiance maps.
+    Visibility     // Blends the distances of the rays into the distance maps.
+}
+
+// Push constants of the probe passes: see `shaders/probecommon.glsl`.
+struct ProbePushConstants
+{
+    volume: u32
+    rays:   u32
+    data:   u32
+    target: u32
+}
+
+// Records one stage of the update of the probes.
+struct ProbePass
+{
+    probes: maybe *GlobalIllumination     // Set by GlobalIllumination.prepare.
+    stage:  ProbeStage
+}
+
+impl IRenderPass for ProbePass
+{
+    mtd impl record(_: *const RenderGraph, commands: *CommandList)
+    {
+        let probes = unwrap .probes
+        let volume = ref probes.volume
+        var push   = ProbePushConstants{probes.constantEntry.index, probes.raysEntry.index, probes.dataEntry.index, 0}
+        commands.setPipeline(probes.pipelines[cast(u32, .stage)])
+        switch .stage
+        {
+        case .Trace:
+            // The trace shares the push constants of the traced scene; the probe's are its pass tables.
+            var constants = probes.trace
+            constants.passTables = [push.volume, push.rays, push.data, push.target]
+            commands.setPushConstants(constants)
+            commands.dispatch((volume.raysPerProbe + 31) / 32, volume.probesPerFrame)
+        case .Relocate:
+            commands.setPushConstants(push)
+            commands.dispatch((volume.probesPerFrame + 31) / 32)
+        case .Irradiance:
+            push.target = probes.irradianceStore.index
+            commands.setPushConstants(push)
+            commands.dispatch(volume.probesPerFrame)
+        case .Visibility:
+            push.target = probes.visibilityStore.index
+            commands.setPushConstants(push)
+            commands.dispatch(volume.probesPerFrame)
+        }
+    }
+}
+
+// The resources of the probe volume in a frame graph, for the passes that shade with it.
+struct ProbeResources
+{
+    irradiance: GraphResource
+    visibility: GraphResource
+    data:       GraphResource
+}
+
+impl GlobalIllumination
+{
+    private const ProbeCommonSource = #include("shaders/probecommon.glsl")
+    private const ProbesSource      = #include("shaders/probes.glsl")
+    private const TraceSource       = #include("shaders/probetrace.comp")
+    private const RelocateSource    = #include("shaders/proberelocate.comp")
+    private const UpdateSource      = #include("shaders/probeupdate.comp")
+
+    mtd opDrop()
+    {
+        Swag.assert(not .data.isValid(), "release the global illumination before dropping it")
+    }
+
+    // Destroys every GPU resource; the volume starts again at the next preparation.
+    mtd release(device: IDevice)
+    {
+        func destroy(device: IDevice, entry: Descriptor)
+        {
+            if entry.isValid()
+            {
+                device.destroyDescriptor(entry)
+            }
+        }
+
+        destroy(device, .irradianceEntry)
+        destroy(device, .visibilityEntry)
+        destroy(device, .samplerEntry)
+        destroy(device, .dataEntry)
+        destroy(device, .constantEntry)
+        destroy(device, .raysEntry)
+        destroy(device, .irradianceStore)
+        destroy(device, .visibilityStore)
+        .debug.release(device)
+        for pipeline in .pipelines
+        {
+            if pipeline.isValid()
+            {
+                device.destroyPipeline(pipeline)
+            }
+        }
+
+        device.destroyTexture(.irradiance)
+        device.destroyTexture(.visibility)
+        device.destroySampler(.sampler)
+        device.destroyBuffer(.data)
+        device.destroyBuffer(.constantBuffer)
+        device.destroyBuffer(.rays)
+        .irradiance      = {}
+        .visibility      = {}
+        .sampler         = {}
+        .data            = {}
+        .constantBuffer  = {}
+        .rays            = {}
+        .irradianceEntry = {}
+        .visibilityEntry = {}
+        .samplerEntry    = {}
+        .dataEntry       = {}
+        .constantEntry   = {}
+        .raysEntry       = {}
+        .irradianceStore = {}
+        .visibilityStore = {}
+        .pipelines       = [{}, {}, {}, {}]
+        .active          = false
+        .volume          = {}
+    }
+
+    // Reports whether `device` can trace and update probes: compute, storage textures and ray
+    // queries.
+    func isSupported(device: IDevice)->bool
+    {
+        let features = device.features()
+        return features.compute and features.storageTextures and features.rayQuery
+    }
+
+    // Creates the resources of the layout of `settings` on `device`, unless they exist for it.
+    //
+    // Every probe starts fresh: zero maps and zero data, so it gives no light until it updates.
+    mtd prepare(device: IDevice, settings: GlobalIlluminationSettings) fail
+    {
+        if .data.isValid() and not .volume.needsLayout(settings)
+        {
+            return
+        }
+
+        .release(device)
+        defer #fail .release(device)
+        .volume.setLayout(settings)
+
+        let irradiance = .volume.atlasSize(ProbeVolume.IrradianceTexels)
+        let visibility = .volume.atlasSize(ProbeVolume.VisibilityTexels)
+        var zeros: Array!{u8}
+        zeros.resize(cast(u64, Math.max(irradiance.width * irradiance.height * 8, visibility.width * visibility.height * 4)))
+        .irradiance = try device.createTexture({width: irradiance.width, height: irradiance.height, format: .Rgba16Float, mipmaps: false, storage: true},
+                                               zeros[0 until irradiance.width * irradiance.height * 8])
+        .visibility = try device.createTexture({width: visibility.width, height: visibility.height, format: .Rg16Float, mipmaps: false, storage: true},
+                                               zeros[0 until visibility.width * visibility.height * 4])
+        .sampler    = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, mipFilter: .None})
+
+        let probes = cast(u64, .volume.probeCount())
+        .data           = try device.createBuffer(BufferDesc{size: probes * 32, usage: .Storage}, [])
+        .constantBuffer = try device.createBuffer(BufferDesc{size: #sizeof(GpuProbeVolume), usage: .Storage}, [])
+        .rays           = try device.createBuffer(BufferDesc{size: cast(u64, .volume.probesPerFrame) * .volume.raysPerProbe * 16, usage: .Storage}, [])
+
+        .irradianceEntry = try device.createTextureDescriptor(.irradiance)
+        .visibilityEntry = try device.createTextureDescriptor(.visibility)
+        .samplerEntry    = try device.createSamplerDescriptor(.sampler)
+        .dataEntry       = try device.createBufferDescriptor(.data, 0, 0)
+        .constantEntry   = try device.createBufferDescriptor(.constantBuffer, 0, 0)
+        .raysEntry       = try device.createBufferDescriptor(.rays, 0, 0)
+        .irradianceStore = try device.createStorageTextureDescriptor(.irradiance, 0)
+        .visibilityStore = try device.createStorageTextureDescriptor(.visibility, 0)
+
+        // Each stage is the shared probe code then its own; the trace starts with the traced scene.
+        func compile(device: IDevice, define: string, stage: string, traces: bool)->PipelineHandle fail
+        {
+            var source = String.from("#version 450\n")
+            source += define
+            if traces
+            {
+                source += cast(string, PathTracer.RayTraceSource)
+            }
+
+            source += cast(string, ProbeCommonSource)
+            source += cast(string, ProbesSource)
+            source += stage
+            let constants = traces ? #sizeof(TraceConstants) : #sizeof(ProbePushConstants)
+            return try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, constants)})
+        }
+
+        .pipelines[cast(u32, ProbeStage.Trace)]      = try compile(device, "#define PROBE_TRACES\n", cast(string, TraceSource), true)
+        .pipelines[cast(u32, ProbeStage.Relocate)]   = try compile(device, "", cast(string, RelocateSource), false)
+        .pipelines[cast(u32, ProbeStage.Irradiance)] = try compile(device, "#define PROBE_IRRADIANCE\n", cast(string, UpdateSource), false)
+        .pipelines[cast(u32, ProbeStage.Visibility)] = try compile(device, "", cast(string, UpdateSource), false)
+        .passes = [{me, .Trace}, {me, .Relocate}, {me, .Irradiance}, {me, .Visibility}]
+    }
+
+    // Centers the cascades on `eye` and chooses the probes this frame updates.
+    mtd beginFrame(settings: GlobalIlluminationSettings, eye: Vector3)
+    {
+        .volume.follow(eye)
+        let batch = .volume.schedule()
+        .first = batch.first
+        .volume.fillConstants(ref .constants, settings, batch.first, .volume.frame)
+        .constants.atlases = [.irradianceEntry.index, .visibilityEntry.index, .samplerEntry.index, .dataEntry.index]
+        .active = true
+    }
+
+    // Sends the constants of the frame to the device.
+    mtd writeConstants(device: IDevice) fail
+    {
+        try device.writeBuffer(.constantBuffer, 0, Swag.makeSlice(cast([*] const u8, ref .constants), #sizeof(GpuProbeVolume)))
+    }
+
+    // Adds the passes of the update of the frame to `graph` and their recorders to `recorders`.
+    // The trace walks the traced scene of the tables `trace`, after the pass that builds `top`, its
+    // top level, when the frame builds one. Returns the resources the shading passes read.
+    mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass}, trace: TraceConstants, top: GraphResource)->ProbeResources
+    {
+        var result: #returntype
+        result.irradiance = graph.importTexture("probe irradiance", .irradiance, .ShaderRead)
+        result.visibility = graph.importTexture("probe distances", .visibility, .ShaderRead)
+        result.data       = graph.importBuffer("probe data", .data)
+        let rays          = graph.importBuffer("probe rays", .rays)
+
+        .trace = trace
+        let traced = graph.addPass("probe trace", .Compute)
+        if top.isValid()
+        {
+            graph.read(traced, top)
+        }
+
+        graph.read(traced, result.irradiance)
+        graph.read(traced, result.visibility)
+        graph.read(traced, result.data)
+        graph.write(traced, rays)
+        recorders.add(ref .passes[cast(u32, ProbeStage.Trace)])
+
+        let relocate = graph.addPass("probe relocation", .Compute)
+        graph.read(relocate, rays)
+        graph.write(relocate, result.data)
+        recorders.add(ref .passes[cast(u32, ProbeStage.Relocate)])
+
+        let irradiance = graph.addPass("probe irradiance", .Compute)
+        graph.read(irradiance, rays)
+        graph.read(irradiance, result.data)
+        graph.write(irradiance, result.irradiance)
+        recorders.add(ref .passes[cast(u32, ProbeStage.Irradiance)])
+
+        let visibility = graph.addPass("probe distances", .Compute)
+        graph.read(visibility, rays)
+        graph.read(visibility, result.data)
+        graph.write(visibility, result.visibility)
+        recorders.add(ref .passes[cast(u32, ProbeStage.Visibility)])
+        return result
+    }
+
+    // Returns the resources of the volume in `graph` for a frame that does not update it.
+    mtd declareRead(graph: *RenderGraph)->ProbeResources
+    {
+        var result: #returntype
+        result.irradiance = graph.importTexture("probe irradiance", .irradiance, .ShaderRead)
+        result.visibility = graph.importTexture("probe distances", .visibility, .ShaderRead)
+        result.data       = graph.importBuffer("probe data", .data)
+        return result
+    }
+
+    // Returns the index of the volume constants in the buffer table, zero when shading does not
+    // read the probes.
+    mtd const probeVolumeIndex()->u32 => .active ? .constantEntry.index : 0
+
+    // Returns the index of the probe data in the buffer table, zero when shading does not read
+    // the probes.
+    mtd const probeDataIndex()->u32 => .active ? .dataEntry.index : 0
+}

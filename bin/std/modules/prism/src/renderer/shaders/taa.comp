@@ -9,7 +9,19 @@
 // current color is blended in with weights that divide by luminance, so that a bright sample does
 // not flicker. The scene color holds pre-exposed linear radiance premultiplied by its coverage;
 // the history follows a change of exposure by its ratio. Background texels, which the G-buffer
-// gives no motion, move with the camera at the far plane.
+// gives no motion, move with the camera at the far plane. A camera cut, which `cut.comp` tells
+// from the depth history, drops the history, which the clipping alone keeps where it happens to
+// fall within the new neighborhood.
+//
+// Transparent surfaces have no motion of their own and no depth in the G-buffer: their pixels
+// follow the opaque surface behind them, so that a moving transparent surface would leave a trail
+// where the clipping box is wide. A frame with transparent draws compares the scene color with a
+// copy taken before the transparent pass (`opaquecopy.comp`): the largest change of the three by
+// three neighborhood, in tone-mapped color, times `response`, is the reactive mask of the pixel
+// (the automatic reactive mask of FidelityFX Super Resolution 2), which the pass keeps for the
+// next frame. The larger of the mask now and the mask the previous frame left at the reprojected
+// place raises the weight of the current frame toward one, where the transparent surface is and
+// where it was.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -21,12 +33,22 @@ PRISM_PUSH_CONSTANTS
     uint  motion;          // Motion of the G-buffer: current minus previous texture coordinates.
     uint  history;         // Previous image of the history, sampled.
     uint  destination;     // Storage view of the current image of the history.
-    uint  historyValid;    // Whether the previous image holds the last frame's result.
     float blend;           // Weight of the current frame in a steady state.
     float clipGamma;       // Deviations of the neighborhood the history may stay from its mean.
     uint  previousDepth;   // Linear depth of the previous frame.
-    float depthTolerance;
+    float depthTolerance;  // Relative depth difference past which a moving pixel's history is dropped.
+    uint  cut;             // Camera cut flag of the frame, sampled, when CutTested.
+    uint  opaque;          // Copy of the scene color before the transparent pass, when Reactive.
+    uint  reactive;        // Previous reactive mask, sampled, when PreviousReactive.
+    uint  reactiveOut;     // Storage view of this frame's reactive mask, when Reactive.
+    uint  flags;           // HistoryValid, CutTested, Reactive and PreviousReactive.
+    float response;        // Gain from the change transparent surfaces make to the weight of the current frame.
 } pc;
+
+const uint HistoryValid     = 1u;     // The previous image holds the last frame's result.
+const uint CutTested        = 2u;     // `cut` holds whether the frame is a camera cut, which drops the history.
+const uint Reactive         = 4u;     // The frame has transparent draws: `opaque` and `reactiveOut` are bound.
+const uint PreviousReactive = 8u;     // `reactive` holds the previous frame's mask.
 
 vec4 toYCoCg(vec4 c)
 {
@@ -85,12 +107,22 @@ void main()
     vec4  high    = vec4(-1e30);
     ivec2 closest = p;
     float nearest = 2.0;
+    bool  masked  = (pc.flags & Reactive) != 0u;
+    float change  = 0.0;
     for (int y = -1; y <= 1; ++y)
     {
         for (int x = -1; x <= 1; ++x)
         {
             ivec2 q     = clamp(p + ivec2(x, y), ivec2(0), last);
-            vec4  value = toYCoCg(fetchTexel(pc.color, q, 0));
+            vec4  color = fetchTexel(pc.color, q, 0);
+            vec4  value = toYCoCg(color);
+            if (masked)
+            {
+                vec3 opaque = fetchTexel(pc.opaque, q, 0).rgb;
+                vec3 delta  = abs(color.rgb / (1.0 + color.rgb) - opaque / (1.0 + opaque));
+                change = max(change, max(delta.r, max(delta.g, delta.b)));
+            }
+
             m1  += value;
             m2  += value * value;
             low  = min(low, value);
@@ -122,6 +154,12 @@ void main()
         motion = uv - view.jitter.xy * 0.5 - previousCoordinates(view, world);
     }
 
+    // The reactive mask: how much the transparent draws change the neighborhood, so that the
+    // pixels of a transparent surface that leaves their color unchanged follow it as well.
+    float reactive = clamp(change * pc.response, 0.0, 1.0);
+    if (masked)
+        imageStore(IMAGE_R32F(pc.reactiveOut), p, vec4(reactive));
+
     // The resolved color history stays on the unjittered grid. Depth, written by the
     // G-buffer, still lives on the previous frame's jittered raster grid.
     vec2 previous = uv - motion;
@@ -130,7 +168,8 @@ void main()
     // At a stationary silhouette, jitter intentionally samples both surfaces. A full
     // depth rejection there would replace the accumulated edge with a new raw sample.
     bool reprojected = any(greaterThan(abs(motion * size), vec2(0.25)));
-    if (pc.historyValid != 0u &&
+    bool cut         = (pc.flags & CutTested) != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.5;
+    if ((pc.flags & HistoryValid) != 0u && !cut &&
         all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))) &&
         (!reprojected || historyDepthMatches(view, pc.previousDepth, previousDepthUV,
                                              worldPosition(view, surfaceUV, nearest), pc.depthTolerance)))
@@ -151,9 +190,15 @@ void main()
         vec4  clipped  = worst > 1.0 ? center + offset / worst : center + offset;
         history = max(fromYCoCg(clipped), vec4(0.0));
 
-        // Blend with weights that divide by luminance, so that bright samples do not flicker.
-        float currentWeight = pc.blend / (1.0 + dot(current.rgb, vec3(0.2126, 0.7152, 0.0722)));
-        float historyWeight = (1.0 - pc.blend) / (1.0 + dot(history.rgb, vec3(0.2126, 0.7152, 0.0722)));
+        // Blend with weights that divide by luminance, so that bright samples do not flicker;
+        // where a transparent surface is or was, the current frame weighs more.
+        float shown = reactive;
+        if ((pc.flags & PreviousReactive) != 0u)
+            shown = max(shown, sampleTexture(pc.reactive, view.samplers.y, previous, 0.0).x);
+
+        float blend         = mix(pc.blend, 1.0, shown);
+        float currentWeight = blend / (1.0 + dot(current.rgb, vec3(0.2126, 0.7152, 0.0722)));
+        float historyWeight = (1.0 - blend) / (1.0 + dot(history.rgb, vec3(0.2126, 0.7152, 0.0722)));
         result = (current * currentWeight + history * historyWeight) / (currentWeight + historyWeight);
     }
 

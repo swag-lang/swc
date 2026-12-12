@@ -101,15 +101,19 @@ struct TemporalSettings
 //
 // It reprojects its history with the motion of the G-buffer, clips it to the neighborhood of the
 // current frame in YCoCg so that moving objects do not leave trails, and reads it with a
-// Catmull-Rom filter, which keeps the image sharp. It runs with the screen-space passes, which
-// draw the G-buffer, and works on the resolved scene color, whatever its samples.
+// Catmull-Rom filter, which keeps the image sharp. Transparent surfaces, which the G-buffer does
+// not hold, weigh the current frame more where they change the image and where they did in the
+// previous frame (a reactive mask), and a camera cut, told from the depth history, drops the
+// history. It runs with the screen-space passes, which draw the G-buffer, and works on the
+// resolved scene color, whatever its samples.
 struct AntiAliasingSettings
 {
     public
     {
-        enabled:   bool                 // Whether frames are jittered and resolved over time; off by default.
-        blend:     f32 = 0.1            // Weight of the current frame in a steady state, from 0 to 1.
-        clipGamma: f32 = 1              // Deviations of the current neighborhood the history may stay from its mean: lower ghosts less and flickers more.
+        enabled:              bool                 // Whether frames are jittered and resolved over time; off by default.
+        blend:                f32 = 0.1            // Weight of the current frame in a steady state, from 0 to 1.
+        clipGamma:            f32 = 1              // Deviations of the current neighborhood the history may stay from its mean: lower ghosts less and flickers more.
+        transparencyResponse: f32 = 4              // Gain from the change transparent surfaces make to a pixel's tone-mapped color to the weight of the current frame there; zero turns the reactive mask off.
     }
 }
 

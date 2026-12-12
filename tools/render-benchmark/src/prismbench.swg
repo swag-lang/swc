@@ -43,6 +43,8 @@ struct Options
     shadows:              bool = true                        // Whether punctual lights cast shadows.
     screenSpace:          bool                               // Whether the screen-space lighting runs: occlusion, reflections and diffuse light.
     tracedReflections:    bool                               // Whether reflections are traced through the scene too, with `-screen-space`, where the device traces rays.
+    samples:              u32 = 4                            // Samples per pixel of the scene color.
+    antiAliasing:         bool                               // Whether temporal anti-aliasing resolves a jittered frame, with `-screen-space`.
     animation:            Pose = .Rest                       // Pose the scene is drawn in.
     matte:                String                             // Where to save one more frame, cleared to opaque white, after the measured ones.
     sky:                  Array!{f32}                        // Radiance r g b of a constant sky, in candela per square meter.
@@ -150,6 +152,8 @@ func renderSettings(options: Options)->Prism.RenderSettings
     result.screenSpace.enabled  = options.screenSpace
     result.screenSpace.diffuse.enabled = options.screenSpace
     result.tracedReflections.enabled   = options.tracedReflections
+    result.samples                     = Math.max(options.samples, 1)
+    result.screenSpace.antiAliasing.enabled = options.antiAliasing
     result.globalIllumination = probeSettings(options)
     applyQuality(ref result, options.quality)
     return result
@@ -646,6 +650,8 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     settings.screenSpace.enabled         = options.screenSpace
     settings.screenSpace.diffuse.enabled = options.screenSpace
     settings.tracedReflections.enabled   = options.tracedReflections
+    settings.samples                     = Math.max(options.samples, 1)
+    settings.screenSpace.antiAliasing.enabled = options.antiAliasing
     applyQuality(ref settings, options.quality)
     renderer.settings                   = settings
 

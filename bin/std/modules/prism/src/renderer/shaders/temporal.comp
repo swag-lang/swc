@@ -8,7 +8,8 @@
 // another surface; with FILTER it is a Gaussian of one signal texel, the edge-aware blur of the
 // signal fused into its accumulation. The texel's previous coordinates come from the motion of the
 // G-buffer; the history there is kept when the linear depth the previous frame stored at that
-// place matches the depth the point had then, and rectified: clamped to the box of the current
+// place matches the depth the point had then, and when the frame is not a camera cut
+// (`cut.comp`), and rectified: clamped to the box of the current
 // neighborhood (per channel), or clipped toward its mean within a few deviations (in YCoCg for
 // colors), so that it cannot keep what the scene no longer shows. The blend then keeps most of the
 // history. Kinds of signal: occlusion (bent normal and visibility) and colors (radiance and
@@ -27,9 +28,9 @@ PRISM_PUSH_CONSTANTS
     uint  history;           // Previous image of the history, sampled.
     uint  previousDepth;     // Linear depth of the previous frame, sampled.
     uint  destination;       // Storage view of the current image of the history.
-    uint  scale;             // Full-resolution texels per signal texel along each axis: 1 or 2.
+    uint  cut;               // Camera cut flag of the frame, sampled, when CutTested.
     uvec2 signalSize;        // Texels of the signal.
-    uint  flags;             // HistoryValid, Colors and Filter bits.
+    uint  flags;             // HistoryValid, Colors, Filter, HalfScale and CutTested bits.
     float blend;             // Weight of the current signal in a steady state.
     float depthTolerance;    // Relative depth difference past which the history is dropped.
     float clipGamma;         // Deviations of the neighborhood the history may stay from its mean.
@@ -38,6 +39,8 @@ PRISM_PUSH_CONSTANTS
 const uint HistoryValid = 1u;     // The previous image holds the last frame's result.
 const uint Colors       = 2u;     // Colors, clipped in YCoCg; occlusion otherwise, clamped per channel.
 const uint Filter       = 4u;     // The upsample also blurs the signal.
+const uint HalfScale    = 8u;     // The signal has half the resolution of the frame; full otherwise.
+const uint CutTested    = 16u;    // `cut` holds whether the frame is a camera cut, which drops the history.
 
 vec3 toYCoCg(vec3 c)
 {
@@ -77,14 +80,15 @@ void main()
 {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     ScreenView view = SCREEN_VIEW(pc.view);
-    vec2 size = view.viewport.xy;
+    vec2 size  = view.viewport.xy;
+    uint scale = (pc.flags & HalfScale) != 0u ? 2u : 1u;
 
     // Load the tile of the workgroup, whose first texel is one before the nearest signal texel of
     // its first full-resolution texel.
-    ivec2 offset     = signalOffset(view, pc.scale);
+    ivec2 offset     = signalOffset(view, scale);
     ivec2 signalLast = ivec2(pc.signalSize) - 1;
     ivec2 groupFirst = ivec2(gl_WorkGroupID.xy) * 8;
-    ivec2 tileFirst  = nearestCell(vec2(groupFirst - offset) / float(pc.scale)) - 1;
+    ivec2 tileFirst  = nearestCell(vec2(groupFirst - offset) / float(scale)) - 1;
     for (uint i = gl_LocalInvocationIndex; i < uint(Tile * Tile); i += 64u)
     {
         ivec2 cell = clamp(tileFirst + ivec2(int(i) % Tile, int(i) / Tile), ivec2(0), signalLast);
@@ -112,7 +116,7 @@ void main()
 
     // Upsample from the three by three signal texels around the texel, and measure the moments
     // of the same neighborhood.
-    vec2  position = vec2(p - offset) / float(pc.scale);
+    vec2  position = vec2(p - offset) / float(scale);
     ivec2 nearest  = nearestCell(position);
     vec4  current  = vec4(0.0);
     vec4  plain    = vec4(0.0);
@@ -160,7 +164,8 @@ void main()
     vec2  previous = previousRasterUV(view, uv, motion);
     float alpha    = 1.0;
     vec4  result   = current;
-    if ((pc.flags & HistoryValid) != 0u && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
+    bool  cut      = (pc.flags & CutTested) != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.5;
+    if ((pc.flags & HistoryValid) != 0u && !cut && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
     {
         vec3  world    = worldPosition(view, uv, d);
         float expected = previousDepth(view, world);

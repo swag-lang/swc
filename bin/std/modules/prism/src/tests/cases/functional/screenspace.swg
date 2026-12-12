@@ -277,9 +277,9 @@ func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, wi
 
 // The first frame with screen-space lighting draws the G-buffer, the first level of the
 // hierarchical depth with the linear depth, the guide of the half-resolution signals, the ambient
-// occlusion and its history, whose upsample blurs it, and copies the lit scene; reflections and
-// every level of the hierarchical depth start on the second frame, which finds that copy, and
-// diffuse light when asked. Only the histories work at full resolution.
+// occlusion and its history, whose upsample blurs it, and copies the lit scene; reflections,
+// every level of the hierarchical depth and the test of a camera cut start on the second frame,
+// which finds that copy, and diffuse light when asked. Only the histories work at full resolution.
 // The recording device checks the state of every resource each pass reads or writes.
 #test
 {
@@ -295,6 +295,7 @@ func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, wi
     Swag.require(livePasses(ref renderer, "half-resolution signal guide") == 1)
     Swag.require(livePasses(ref renderer, "ambient occlusion blur") == 0)
     Swag.require(livePasses(ref renderer, "ambient occlusion history") == 1)
+    Swag.require(livePasses(ref renderer, "camera cut") == 0)
     Swag.require(livePasses(ref renderer, "lit scene copy") == 1)
     Swag.require(livePasses(ref renderer, "reflection trace") == 0)
     Swag.require(renderer.graph.historyCount() == 3)
@@ -320,16 +321,18 @@ func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, wi
     Swag.require(livePasses(ref renderer, "diffuse trace") == 1)
     Swag.require(livePasses(ref renderer, "diffuse blur") == 1)
     Swag.require(livePasses(ref renderer, "indirect diffuse") == 1)
+    Swag.require(livePasses(ref renderer, "camera cut") == 1)
     Swag.require(livePasses(ref renderer, "half-resolution signal guide") == 1)
     Swag.require(renderer.graph.historyCount() == 5)
 
-    // Every pass before the histories works at the resolution of its signal.
+    // Every pass before the histories works at the resolution of its signal, apart from the
+    // hierarchical depth and the one-texel cut flag.
     for pass in renderer.graph.passes where pass.live and pass.kind == .Compute
     {
         for access in renderer.graph.accesses[pass.firstAccess until pass.firstAccess + pass.accessCount] where access.usage == .StorageWrite
         {
             let entry = renderer.graph.resources[access.resource]
-            if entry.kind == .Texture and entry.history == 0 and entry.name != "hierarchical depth" and entry.name != "linear depth"
+            if entry.kind == .Texture and entry.history == 0 and entry.name != "hierarchical depth" and entry.name != "linear depth" and entry.name != "camera cut"
             {
                 Swag.require(entry.textureDesc.width == 16 and entry.textureDesc.height == 12, entry.name)
             }
@@ -388,6 +391,62 @@ func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, wi
         renderScreenSpace(ref device, ref renderer, 1, 32, 24)
         Swag.require(livePasses(ref renderer, "anti-aliasing") == 0)
         Swag.require(renderer.temporal.jitter.x == 0 and renderer.temporal.jitter.y == 0)
+    }
+}
+
+// With transparent draws, the anti-aliasing copies the opaque scene before the transparent pass
+// and keeps a reactive mask, which the next frame reads; from the second frame it also reads the
+// camera cut flag. Without transparent draws, or with a zero response, it does neither.
+#test
+{
+    for variant in 3
+    {
+        var device: RecordingDevice
+        let gpu: IDevice = ref device
+        var renderer = expect Renderer.create(gpu)
+        renderer.settings.screenSpace.enabled              = true
+        renderer.settings.screenSpace.antiAliasing.enabled = true
+        if variant == 2
+        {
+            renderer.settings.screenSpace.antiAliasing.transparencyResponse = 0
+        }
+
+        var scene = screenCube()
+        if variant != 1
+        {
+            scene.materials[0].alphaMode = .Blend
+            scene.meshes[0].primitives[0].material = 0
+        }
+
+        expect renderer.upload(ref scene)
+        var world: RenderWorld
+        world.extract(ref scene)
+        var camera: OrbitCamera
+        camera.fit(scene.bounds())
+        let target = expect gpu.createTarget({width: 32, height: 24})
+        defer gpu.destroyTarget(target)
+        for 2
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        let reactive = variant == 0
+        Swag.require(livePasses(ref renderer, "opaque scene copy") == (reactive ? 1 : 0))
+        Swag.require(livePasses(ref renderer, "camera cut") == 1)
+
+        var reads: [3] bool
+        for pass in renderer.graph.passes where pass.live and pass.name == "anti-aliasing"
+        {
+            for access in renderer.graph.accesses[pass.firstAccess until pass.firstAccess + pass.accessCount]
+            {
+                let name = renderer.graph.resources[access.resource].name
+                reads[0] = reads[0] or name == "opaque scene"
+                reads[1] = reads[1] or name == "anti-aliasing reactive mask"
+                reads[2] = reads[2] or name == "camera cut"
+            }
+        }
+
+        Swag.require(reads[0] == reactive and reads[1] == reactive and reads[2])
     }
 }
 

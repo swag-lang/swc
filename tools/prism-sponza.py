@@ -22,6 +22,9 @@ The source is `sponza.zip` from McGuire's Computer Graphics Archive
   space normal map, stored as PNG, from central differences of the heights (wrapping at the edges,
   since the textures tile) times `--bump-strength`, with +X along u and +Y up the image, as glTF
   expects. A material without `map_Kd` keeps its `Kd` as base color factor.
+- With `--pbr-source`, Pestana's dedicated color, tangent normal, roughness and metalness maps
+  supply all 24 textured surfaces. `--floor-tiles` supplies the four-meter Poly Haven paving
+  set used in the checked-in benchmark. The fixture README names the source versions.
 - Images. Base color images are scaled down to `--texture-size` texels on their longest side, and
   normal maps to `--normal-size`, with Lanczos filtering; smaller images keep their size. Every
   texture reads one sampler: trilinear filtering, repeat.
@@ -41,6 +44,7 @@ import io
 import json
 import math
 import os
+from pathlib import Path
 import struct
 import sys
 
@@ -163,6 +167,7 @@ def normal_map(height_path, size, strength):
 class Writer:
     def __init__(self):
         self.binary = bytearray()
+        self.texture_indices = {}
         self.document = {
             "asset": {"version": "2.0", "generator": "swag tools/prism-sponza.py"},
             "scene": 0, "scenes": [{"name": "sponza", "nodes": []}], "nodes": [], "meshes": [],
@@ -192,11 +197,16 @@ class Writer:
         self.document["accessors"].append(accessor)
         return len(self.document["accessors"]) - 1
 
-    def texture(self, data, mime):
+    def texture(self, data, mime, share=False):
+        if share and data in self.texture_indices:
+            return self.texture_indices[data]
         images = self.document["images"]
         images.append({"bufferView": self.view(data), "mimeType": mime})
         self.document["textures"].append({"sampler": 0, "source": len(images) - 1})
-        return len(self.document["textures"]) - 1
+        index = len(self.document["textures"]) - 1
+        if share:
+            self.texture_indices[data] = index
+        return index
 
     def glb(self):
         while len(self.binary) % 4:
@@ -255,15 +265,94 @@ def add_lighting_and_cameras(document, scale):
                "rotation": orientation(yaw, pitch)})
 
 
+def pbr_material(out, original, authored, maps, options):
+    """Pack Pestana's material channels and retain the original coverage masks and UVs."""
+    name = original["name"]
+    maps_lower = {key.lower(): value for key, value in authored.items()}
+
+    def read_map(slot, mode, size):
+        filename = Path(maps_lower[slot]).name.lower()
+        return fit(Image.open(maps[filename]).convert(mode), size)
+
+    def texture(image, mime="image/png"):
+        return {"index": out.texture(encode(image, mime, options.jpeg_quality), mime, share=True)}
+
+    entry = {"name": name}
+    pbr = entry["pbrMetallicRoughness"] = {}
+    if name == "floor" and options.floor_tiles:
+        # The four-meter material repeat matches the floor's existing UVs.
+        def tiles(channel, size):
+            file = Path(options.floor_tiles) / f"floor_tiles_02_{channel}_1k.png"
+            return fit(Image.open(file).convert("RGB"), size)
+
+        color = tiles("diff", options.texture_size)
+        normal = tiles("nor_gl", options.normal_size)
+        packed = tiles("arm", options.normal_size)
+        pbr["metallicFactor"] = 0.0
+        entry["occlusionTexture"] = pbr["metallicRoughnessTexture"] = texture(packed)
+    else:
+        color = read_map("map_kd", "RGB", options.texture_size)
+        normal = read_map("map_bump", "RGB", options.normal_size)
+        # Pestana authored DirectX tangent normals. glTF uses +Y, as does the paving map.
+        red, green, blue = normal.split()
+        normal = Image.merge("RGB", (red, green.point(lambda value: 255 - value), blue))
+        rough = read_map("map_ns", "L", options.normal_size)
+        metal = read_map("map_ka", "L", options.normal_size)
+        if name == "details":
+            # The pack contains the metal inlay mask, although its MTL names the black swatch.
+            metal = fit(Image.open(maps["sponza_details_metallic.tga"]).convert("L"), options.normal_size)
+        if metal.size != rough.size:
+            metal = metal.resize(rough.size, Image.Resampling.BILINEAR)
+        # The MTL repeats one gray factor on every mapped surface. The color map already
+        # supplies the reflectance; multiplying all of the stone by gray absorbs its bounce.
+        if name.startswith("fabric_"):
+            pbr["baseColorFactor"] = [0.76, 0.76, 0.76, 1.0]
+        elif name == "Material__57":
+            pbr["baseColorFactor"] = [0.55, 0.46, 0.55, 1.0]
+        if metal.getextrema() == (0, 0):
+            pbr["metallicFactor"] = 0.0
+            pbr["metallicRoughnessTexture"] = texture(rough)
+        else:
+            pbr["metallicRoughnessTexture"] = texture(Image.merge("RGB", (Image.new("L", rough.size, 255), rough, metal)))
+
+    entry["normalTexture"] = texture(normal)
+    if "map_d" in original:
+        mask = Image.open(Path(options.source) / original["map_d"]).convert("L")
+        color.putalpha(mask.resize(color.size, Image.Resampling.LANCZOS))
+        pbr["baseColorTexture"] = texture(color)
+        entry.update(alphaMode="MASK", alphaCutoff=0.5, doubleSided=True)
+    else:
+        pbr["baseColorTexture"] = texture(color, "image/jpeg")
+    if name.startswith("fabric_"):
+        entry["extensions"] = {"KHR_materials_sheen": {
+            "sheenColorFactor": [0.065, 0.055, 0.045], "sheenRoughnessFactor": 0.74}}
+    return entry
+
+
 def convert(options):
     source = options.source
     materials = parse_mtl(os.path.join(source, "sponza.mtl"))
     positions, texcoords, normals, groups = parse_obj(os.path.join(source, "sponza.obj"))
     out = Writer()
 
+    authored = {}
+    if options.pbr_source:
+        directory = Path(options.pbr_source)
+        credits = "Crytek Sponza by Frank Meinl (Crytek), adapted by Morgan McGuire. PBR materials by Alexandre Pestana."
+        if options.floor_tiles:
+            credits += " Floor Tiles 02 by Rob Tuytel (Poly Haven, CC0)."
+        out.document["asset"]["copyright"] = credits
+        authored = {m["name"]: m for m in parse_mtl(directory / "sponzaPBR.mtl")}
+        maps = {file.name.lower(): file for file in (directory / "textures_pbr").iterdir()}
+        out.document["extensionsUsed"] = ["KHR_materials_sheen"]
+
     material_index = {}
     for material in materials:
         name = material["name"]
+        if name in authored:
+            material_index[name] = len(out.document["materials"])
+            out.document["materials"].append(pbr_material(out, material, authored[name], maps, options))
+            continue
         roughness = {"chain": 0.57, "flagpole": 0.54, "leaf": 0.64, "Material__57": 0.61,
                      "vase": 0.67, "vase_hanging": 0.48}.get(name, 0.84)
         entry = {"name": name, "pbrMetallicRoughness": {
@@ -356,13 +445,18 @@ def convert(options):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--source", required=True, help="the unzipped sponza.zip")
+    parser.add_argument("--pbr-source", help="Pestana's directory containing sponzaPBR.mtl and textures_pbr")
+    parser.add_argument("--floor-tiles", help="directory with the three Poly Haven Floor Tiles 02 1k PNG maps")
     parser.add_argument("--output", required=True, help="the GLB file to write")
     parser.add_argument("--scale", type=float, default=0.01, help="meters per OBJ unit")
     parser.add_argument("--texture-size", type=int, default=1024)
     parser.add_argument("--normal-size", type=int, default=512)
     parser.add_argument("--jpeg-quality", type=int, default=90)
     parser.add_argument("--bump-strength", type=float, default=4.0)
-    convert(parser.parse_args())
+    options = parser.parse_args()
+    if options.floor_tiles and not options.pbr_source:
+        parser.error("--floor-tiles requires --pbr-source")
+    convert(options)
 
 
 if __name__ == "__main__":

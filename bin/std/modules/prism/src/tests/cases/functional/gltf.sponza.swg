@@ -4,17 +4,17 @@
 using Core, Core.Math
 
 // Imports Morgan McGuire's Crytek Sponza, `fixtures/glb/mcguire/crytek-sponza.glb`: a real scene
-// of 262,267 triangles in 381 meshes, 25 materials and 42 embedded JPEG and PNG images, converted
+// of 262,267 triangles in 381 meshes, 25 materials and 64 embedded JPEG and PNG images, converted
 // from the archive's OBJ by `tools/prism-sponza.py`. The expected values are read from the file's
 // own JSON: one mesh per OBJ group, triangle counts summed over the index
 // accessors, and the box joining the declared bounds of every POSITION accessor, in meters.
 #test
 {
     let scene = expect Scene.load(testFixturePath("mcguire/crytek-sponza.glb"))
-    requireCounts(scene, 386, 381, 25, 42, 262267)
+    requireCounts(scene, 386, 381, 25, 64, 262267)
     requireBounds(scene, {-19.209459, -1.264425, -11.828071}, {17.999081, 14.294332, 11.054260})
     Swag.require(scene.roots.count == 386)
-    Swag.require(scene.textures.count == 42)
+    Swag.require(scene.textures.count == 64)
     Swag.require(scene.ignoredExtensions.isEmpty())
 
     Swag.require(scene.lights.count == 3 and scene.cameras.count == 2)
@@ -52,10 +52,14 @@ using Core, Core.Math
     }
 
     Swag.require(baseColors == 24)
-    Swag.require(normals == 11 and roughnessMaps == 7 and woven == 6)
+    Swag.require(normals == 24 and roughnessMaps == 24 and woven == 6)
     let floor = ref scene.materials[materialNamed(scene, "floor")]
     Swag.require(floor.metallic == 0 and scene.images[scene.imageOf(floor.texture(.BaseColor))].width == 1024)
-    Swag.require(scene.imageOf(floor.texture(.MetallicRoughness)) != NoImage)
+    let paving = scene.imageOf(floor.texture(.MetallicRoughness))
+    Swag.require(paving != NoImage and paving == scene.imageOf(floor.texture(.Occlusion)))
+    Swag.require(scene.imageOf(floor.texture(.Normal)) != NoImage)
+    let brocade = ref scene.materials[materialNamed(scene, "fabric_c")]
+    Swag.require(brocade.metallic == 1 and scene.imageOf(brocade.texture(.MetallicRoughness)) != NoImage)
     Swag.require(scene.materials[materialNamed(scene, "chain")].metallic == 1)
     Swag.require(scene.imageOf(scene.materials[materialNamed(scene, "Material__47")].texture(.BaseColor)) == NoImage)
 

@@ -3209,6 +3209,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   clipping and its response to motion. In the 960x540 High Vulkan regression, the fraction of
   floor pixels changing by over 12/255 between adjacent frames fell from 17.87% to 0.19%
   across eight jitter phases. The mirror reflection and camera-cut checks also pass.
+- On the Khronos emissive strength fixture, the temporal resolve repeatedly clipped valid
+  samples of the grouted panels and emissive silhouettes while the camera stood still.
+  At 640x360 High after 160 frames, consecutive-frame luminance RMS over 32 frames fell from
+  5.84 to 0.87 display codes out of 255. The stronger emitter still lights the receiving
+  panel four times as brightly as the weaker one at the measured patches.
+- On the PBR Sponza banners, losing a screen reflection removed even the low-frequency
+  incident light from polished metal in a black environment. Local probe radiance now
+  supplies that fallback. After a translation and turn at 960x540 High, smooth pixels
+  changing by over 10% between the moving frame and the settled view fell from 1.24% to
+  0.019%. The same regression after a slow orbit measured 0.078%.
 - Next: investigate a variance-guided spatial pass against the shared denoiser's baseline on both
   arcade and gallery views before adding persistent confidence and mean-preserving anti-firefly
   handling. Add traced shadows and traced ambient occlusion after validating Sponza scores and total

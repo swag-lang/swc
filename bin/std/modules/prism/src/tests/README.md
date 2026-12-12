@@ -161,10 +161,10 @@ which are not included.
 
 ## McGuire's Crytek Sponza
 
-`glb/mcguire/crytek-sponza.glb` (20,173,060 bytes) is the Crytek Sponza of Morgan McGuire's
-Computer Graphics Archive, converted from its OBJ, MTL and PNG textures to one GLB by
+`glb/mcguire/crytek-sponza.glb` (55,370,924 bytes) combines the Crytek Sponza geometry from
+Morgan McGuire's Computer Graphics Archive with the PBR materials below in one GLB built by
 `tools/prism-sponza.py`. It has 381 mesh nodes, three light nodes and two perspective cameras.
-The 393 primitives use 25 materials and 42 embedded images (21 JPEG, 21 PNG), with 262,267
+The 393 primitives use 25 materials and 64 embedded images (21 JPEG, 43 PNG), with 262,267
 triangles and 184,406 vertices spanning (-19.21, -1.26, -11.83) to (18.00, 14.29, 11.05)
 meters, +Y up.
 
@@ -176,11 +176,12 @@ The lights are authored for unit exposure and a black lighting environment.
 `cases/integration/sponza.swg` uses the embedded lights and cameras on Vulkan at 192×108.
 It renders the direct light and then accumulates 240 frames of probe updates for each camera. It checks
 average display luminance in patches of the sunlit floor, the lamp-lit arch, the shaded arcade
-and the gallery floor. The lighting environment is black in both runs and screen-space diffuse
-light is off to isolate the probe contribution.
+and the gallery floor. Both gallery readings use two extra stops of fixed exposure so the
+indirect signal spans several display codes. Both runs use a black environment and disable
+screen-space diffuse light to isolate the probe contribution.
 
-The motion case uses the High preset and an atrium camera that shifts by 16 cm and turns by
-2.2 degrees. It compares frames at the same pose at rest and after movement, with the shadow
+The motion case uses the High preset and a 960×540 target. The atrium camera orbits in six
+small steps and then travels 1.83 m while turning. It compares frames at the same pose at rest and after movement, with the shadow
 cascades, probes and temporal anti-aliasing enabled. It measures smooth surface interiors
 to distinguish lighting flashes from subpixel coverage changes at high-contrast edges.
 
@@ -200,23 +201,38 @@ tools/std.bat test prism -bc release --test-file src/tests/cases/integration/spo
   zip's `copyright.txt` adds that the model "is donated to the public for radiosity".
 - Attribution: Crytek Sponza by Frank Meinl, Crytek, from Morgan McGuire's Computer Graphics
   Archive, <https://casual-effects.com/data>. Modified: converted to glTF, rescaled to meters,
-  textures scaled down and re-encoded, height maps turned into normal maps, lights and cameras authored.
-- SHA-256: `7db6f9e182ce6d1a071b2afc53e38d49e1424ff75894f1d9a4a66e271b4f4cbc`.
+  surface maps replaced, textures packed and re-encoded, lights and cameras authored.
+- Alexandre Pestana's PBR texture pack supplies albedo, normal, roughness and metalness maps
+  for the architecture, fixtures, foliage and banners. The author permits reuse of his texture
+  work and credits the underlying Crytek and McGuire assets. The download on the author's page
+  is `SponzaPBR_textures.zip` (SHA-256 `ceeec5405bc8d9cb798833d102d3b32ed08ea07694397ba13814c610b6b3b241`).
+  [Material source and attribution](https://www.alexandre-pestana.com/pbr-textures-sponza/)
+- Rob Tuytel's Floor Tiles 02 supplies the 1k diffuse, OpenGL normal and combined
+  occlusion/roughness/metalness PNGs for the paving, released under CC0.
+  Its four-meter repeat matches the floor UVs. [Poly Haven material](https://polyhaven.com/a/floor_tiles_02)
+- GLB SHA-256: `993168051526ab792082dde821ce1d38efdb4a1adb01ebc83526cc75e09d3b7f`.
 
 The conversion keeps every triangle and texture coordinate of the OBJ. Positions are scaled by
-0.01 (centimeters to meters), with the OBJ's +Y up kept. Seven source masks modulate roughness
-across the paving, bricks, arches, columns and round vases. The iron chain is metallic and six
-woven fabrics use `KHR_materials_sheen`. The masked foliage and fabrics have authored albedo factors.
-`map_Kd` is the base color, as JPEG at most 1024 texels on a side. The three materials with `map_d`
-(`leaf`, `Material__57` and `chain`) are `MASK` with a cutoff of 0.5 and double-sided, their
-base color an RGBA PNG whose alpha is the mask. The ten `map_bump` height maps and the archive's
-arch height map become tangent-space normals at up to 512 texels. `Material__47` keeps its `Kd`.
+0.01 (centimeters to meters), with the OBJ's +Y up kept. Each of the 24 textured materials
+has tangent-space normals and spatially varying roughness. The metalness maps distinguish
+the metal thread, chains and decorative fittings from their dielectric surroundings. Six
+woven fabrics also use `KHR_materials_sheen`. Three cutouts (`leaf`, `Material__57` and
+`chain`) retain the archive's alpha masks with a cutoff of 0.5 and render on both faces.
+`Material__47` keeps its untextured `Kd`. Identical encoded maps share a glTF texture.
 The checked-in file was generated with Python 3.10.11, numpy 2.2.6 and Pillow 12.3.0.
 
-```
+```sh
 curl -LO https://casual-effects.com/g3d/data10/common/model/crytek_sponza/sponza.zip
 unzip sponza.zip -d sponza
-python3 tools/prism-sponza.py --source sponza --output crytek-sponza.glb
+# Download SponzaPBR_textures.zip from the author's page linked above.
+unzip SponzaPBR_textures.zip
+mkdir -p tiles
+for channel in diff nor_gl arm; do
+    curl -fL "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/floor_tiles_02/floor_tiles_02_${channel}_1k.png" \
+        -o "tiles/floor_tiles_02_${channel}_1k.png"
+done
+python3 tools/prism-sponza.py --source sponza --pbr-source SponzaPBR_textures \
+    --floor-tiles tiles --normal-size 1024 --output crytek-sponza.glb
 ```
 
 ## FlightHelmet BasisLZ texture

@@ -55,6 +55,9 @@ func meanLuminance(image: *const Pixel.Image, x, y, width, height: s32)->f32
     for cameraIndex in 2
     {
         camera.fitScene(ref scene, cast(u32, cameraIndex))
+        // The enclosed gallery receives only bounce on this patch. Expose both readings
+        // two stops higher there so its signal spans several 8-bit display codes.
+        renderer.settings.exposure = Exposure{}.compensated(cameraIndex == 1 ? 2 : 0)
         renderer.settings.globalIllumination.enabled = false
         expect renderer.render(ref world, camera, target, black)
         let direct = expect gpu.readTarget(target)
@@ -86,6 +89,7 @@ func meanLuminance(image: *const Pixel.Image, x, y, width, height: s32)->f32
         if cameraIndex == 0
         {
             let arcade = meanLuminance(ref bounced, 137, 50, 15, 16)
+            Console.printf("Sponza arcade with probes %\n", arcade)
             Swag.require(arcade > 0.022 and arcade < 0.16, "the sun's bounce in the arcade is outside the reference range")
         }
         else
@@ -93,7 +97,7 @@ func meanLuminance(image: *const Pixel.Image, x, y, width, height: s32)->f32
             let floor = meanLuminance(ref bounced, 14, 86, 28, 16)
             let directFloor = meanLuminance(ref direct, 14, 86, 28, 16)
             Console.printf("Sponza gallery floor % with probes, % direct only\n", floor, directFloor)
-            Swag.require(floor > directFloor + 0.008 and floor < 0.10, "indirect light in the upper gallery is outside the reference range")
+            Swag.require(floor > directFloor + 0.012 and floor < 0.10, "indirect light in the upper gallery is outside the reference range")
         }
     }
 }

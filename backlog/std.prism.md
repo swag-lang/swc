@@ -168,7 +168,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   many thousands of objects, which a 3D viewer meets with scans and CAD exports.
 - Next: keep scene data in GPU buffers, cull with a compute pass (frustum, then occlusion
   against a hierarchical depth pyramid), and issue indirect draws. Split meshes into meshlets
-  grouped in a level-of-detail hierarchy.
+  grouped in a level-of-detail hierarchy. The screen-space lighting already builds a min-max depth
+  pyramid each frame (std.prism.023) that the occlusion test can read, and McGuire's Sponza in the
+  test fixtures (381 meshes, 262 267 triangles) is the first scene to measure the CPU frame cost
+  against.
 - Done when: a scene of at least 50 million triangles stays interactive in Scope on a mid-range
   GPU, and the CPU frame cost does not grow with object count.
 - Related: std.prism.009, std.prism.010
@@ -886,7 +889,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   blend cascades, cache static shadow views, and put the bias in the shader key. Import IES
   profiles as a 1D angular texture per light; skip the cube faces behind a one-sided light;
   replace the isotropic lobe of anisotropic surfaces under area lights with an anisotropic LTC;
-  add textured rect lights (prefiltered emission image) for screens and windows.
+  add textured rect lights (prefiltered emission image) for screens and windows. Where the device
+  has ray queries, trace the sun's shadow through the shared traced scene (std.prism.023), with
+  the penumbra of its 0.53 degree disk and no cascade seams, and add screen-space contact shadows
+  for the detail the shadow maps miss.
 - Done when: every lighting-tier scene and Sponza under a sun render their shadows on Vulkan
   without acne or swimming as the camera moves, and a scene with ten thousand point lights stays
   within frame budget with the clusters built on the GPU.
@@ -2535,3 +2541,59 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   FLIP score of the path traced image, and a scene with thousands of emissive triangles lights
   at interactive frame times on a mid-range GPU.
 - Related: std.prism.019, std.prism.020, std.prism.022, std.prism.023, std.prism.029
+
+### std.prism.032 — Light outdoor scenes with a physical sky, aerial perspective and fog
+
+- Evidence: the sky is a constant radiance or an environment image, with no sun disk, no
+  atmosphere between the eye and distant surfaces, and no participating media, so sunlit scenes
+  such as Sponza's court show no light shafts and no depth haze.
+- Next: add a physical atmosphere after Hillaire 2020: transmittance, multiple scattering and
+  sky-view lookup tables in compute passes, recomputed when the sun moves. Draw the sky and sun
+  disk from them, and light the scene's environment, the probes and the traced hits with the same
+  sky. Then add a froxel volume of fog lit by the sun through its shadow map and by the probes,
+  integrated front to back and applied to opaque and transparent surfaces alike.
+- Done when: Sponza under the noon and afternoon rigs shows the sky, the sun disk, haze over
+  distance and light shafts through the arcades, and the path-traced mode renders the same
+  atmosphere as the reference the raster frame is judged against.
+- Related: std.prism.022, std.prism.023, std.prism.031
+
+### std.prism.033 — Expose and tone map high-contrast frames like a camera
+
+- Evidence: a 1280x720 render of Sponza's noon atrium with the metered exposure (2026-12-12)
+  clipped the sky and the sunlit floor nearly white and flattened the contrast between sun and
+  shade: one global exposure over a histogram average cannot hold a sunlit court and shaded
+  arcades at once.
+- Next: meter exposure with center and highlight weighting, then add local tone mapping
+  (exposure fusion of a few exposures through a Laplacian pyramid, or a bilateral grid) before the
+  AgX curve, and a color grading lookup table after it. Judge it on the noon and afternoon Sponza
+  views with exposure compensation fixed.
+- Done when: the noon atrium keeps detail in the sky, the sunlit floor and the arcades in one
+  frame without manual compensation, and the local operator does not halo along the arches.
+- Related: std.prism.023, std.prism.031
+
+### std.prism.034 — Upscale frames temporally
+
+- Evidence: the screen-space lighting, the probes and traced reflections are paid per pixel, and
+  the temporal anti-aliasing (std.prism.023) already reprojects a jittered history.
+- Next: once the anti-aliasing is settled, render below the output resolution and upscale in the
+  temporal pass (in the manner of FSR 2 or TSR): jitter scaled to the render resolution, history
+  at output resolution, reactive and transparency masks, mip bias for textures, and a
+  dynamic-resolution hook that follows the GPU frame time.
+- Done when: Sponza rendered at 67 % of 1280x720 and upscaled stays within an agreed FLIP of the
+  native frame, and the frame cost of the lighting passes falls with the render resolution.
+- Related: std.prism.023, std.prism.026
+
+### std.prism.035 — Catch lighting regressions on McGuire's Sponza
+
+- Evidence: McGuire's Sponza is an in-repository fixture that the tests only load; the lighting
+  is judged on the Khronos Sponza through the external benchmark (std.prism.018), whose corpus
+  and path-traced references live outside the repository, so a change to the lighting can
+  regress without any test failing.
+- Next: add a Vulkan integration test that renders two or three views of McGuire's Sponza at a
+  small size under a sun rig, with probes and screen-space lighting on, and checks block-averaged
+  luminance of selected regions (lit floor, arcade, gallery) against values stored beside the
+  test, with tolerances chosen from run-to-run variation on lavapipe, plus the bounce's response
+  to a sun move. Tag it `stress` if it costs more than a few seconds.
+- Done when: a change that darkens or brightens the bounced light in Sponza beyond the tolerance
+  fails a repository test without the external benchmark.
+- Related: std.prism.008, std.prism.018, std.prism.023

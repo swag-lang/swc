@@ -166,7 +166,8 @@ void main()
 
     const bool filtered = TEMPORAL_FILTER;
     float depth      = linearDepth(view, d);
-    vec3  normal     = readGBuffer(pc.normals, p).normal;
+    GBufferSample surface = readGBuffer(pc.normals, p);
+    vec3  normal     = surface.normal;
     float depthSigma = filtered ? 0.05 : 0.02;
 
     // Upsample from the three by three signal texels around the texel, and measure the moments
@@ -257,7 +258,15 @@ void main()
         {
             historyLength = min(uint(max(round(previousCount), 0.0)) + 1u, MaxHistoryLength);
             history = toSpace(history);
-            if (colors && momentTotal > 0.05 && history.a > 1e-4)
+            float clipWeight = 1.0;
+#ifdef REFLECTIONS
+            // A mirror's neighboring rays see the same image. On rough surfaces they
+            // sample different parts of a broad lobe. Clipping the accumulated light
+            // to those few hits makes a shaded receiver flash with each bright hit.
+            float lobePixels = surface.roughness * surface.roughness * abs(view.projection.y) * size.y * 0.5;
+            clipWeight = 1.0 - smoothstep(float(scale), 3.0 * float(scale), lobePixels);
+#endif
+            if (colors && clipWeight > 0.0 && momentTotal > 0.05 && history.a > 1e-4)
             {
                 // Rectify the light without resetting the coverage estimate. An empty
                 // neighborhood is a set of misses, so its contribution decays by blending.
@@ -266,7 +275,7 @@ void main()
                 vec3 units = abs(offsetToHistory / extent);
                 float worst = max(units.x, max(units.y, units.z));
                 if (worst > 1.0)
-                    history.rgb = (mean.rgb + offsetToHistory / worst) * history.a;
+                    history.rgb = mix(history.rgb, (mean.rgb + offsetToHistory / worst) * history.a, clipWeight);
             }
             else if (!colors)
             {
@@ -277,6 +286,11 @@ void main()
             // during motion and accumulate longer once the view settles.
             float speed = length(motion.xy * size);
             float motionBlend = speed * (colors ? 0.08 : 0.02);
+#ifdef REFLECTIONS
+            // A change of viewing direction smaller than the specular lobe leaves much
+            // of the same reflected light on this surface. Keep those accepted samples.
+            motionBlend = speed / (12.5 + lobePixels);
+#endif
 #ifdef INDIRECT_DIFFUSE
             // Diffuse radiance follows the surface even during a fast pan. Only shorten
             // its accepted history when the current rays also see a change in coverage.

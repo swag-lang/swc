@@ -224,3 +224,69 @@ func requireStable(early, settled: *const Pixel.Image)
     Swag.require(movingExposure[1] == stoppedExposure[1], "metered exposure changed during inspection")
     requireStable(ref travelled, ref stopped)
 }
+
+// At a grazing angle the shaded tiles reflect bright arcades. Check the entire floor patch
+// through all eight jitter phases, including bright speckles and their neighbors.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu) or not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    let scene = expect Scene.load(testFixturePath("mcguire/crytek-sponza.glb"))
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fitScene(ref scene)
+    camera.yaw = Angle.fromDegrees(-88)
+    camera.pitch = Angle.fromDegrees(-11)
+    camera.target += Vector3{-13.2, 0.64, -0.05} - camera.position()
+
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.setQuality(.High)
+    renderer.settings.environmentIntensity = 0
+    renderer.settings.toneMapper = .Agx
+    renderer.settings.autoExposure.lowPercentile = 0.30
+    renderer.settings.autoExposure.highPercentile = 0.98
+    renderer.settings.autoExposure.lockAfterFrames = 16
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: 960, height: 540})
+    defer gpu.destroyTarget(target)
+    let black = Vector4{0.04, 0.04, 0.04, 1}
+    for 64
+    {
+        expect renderer.render(ref world, camera, target, black)
+    }
+
+    var previous = expect gpu.readTarget(target)
+    var spikes = 0
+    var luminance = 0.0_f64
+    var total = 0
+    for 8
+    {
+        expect renderer.render(ref world, camera, target, black)
+        let current = expect gpu.readTarget(target)
+        for y in 440 until 528
+        {
+            for x in 220 until 760
+            {
+                let a = displayLuminance(previous.pixelColor(x, y))
+                let b = displayLuminance(current.pixelColor(x, y))
+                spikes += Math.abs(b - a) > 12.0 / 255.0 ? 1 : 0
+                luminance += b
+                total += 1
+            }
+        }
+
+        previous = current
+    }
+
+    let percent = 100.0 * spikes / total
+    Console.printf("Sponza grazing floor: % percent flicker, mean luminance %\n", percent, luminance / total)
+    Swag.require(percent < 1, "the shaded floor flashes between consecutive frames")
+}

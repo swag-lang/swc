@@ -18,6 +18,9 @@ impl Owner
     }
 
     mtd opPostCopy() { deref (unwrap .copyCount) += 1 }
+
+    #[Swag.Inline]
+    mtd const viewValue()->[..] const s64 => Swag.makeSlice(ref .value, 1)
 }
 
 #[Swag.NoInline]
@@ -109,5 +112,56 @@ func readManagedArguments(dropCount, copyCount: *u32, ready: bool)->s64 fail
     var copies: u32
     let aborted = catch readManagedArguments(ref drops, ref copies, false) orelse -1
     Swag.require(aborted == -1)
+    Swag.require(drops == 1 and copies == 0)
+}
+
+#[Swag.NoInline]
+func readView(view: [..] const s64, drops: *u32)->s64
+{
+    Swag.require(deref drops == 0)
+    return view[0]
+}
+
+#test
+{
+    var drops:  u32
+    var copies: u32
+    let value = readView((expect buildOwner(ref drops, ref copies, true)).viewValue(), ref drops)
+    Swag.require(value == 42)
+    Swag.require(drops == 1 and copies == 0)
+}
+
+#[Swag.NoInline]
+func buildOwnerRecord(dropCount, copyCount: *u32, ready: bool)->{owner: Owner, advance: f32} fail
+{
+    if not ready
+    {
+        fail 17_s32
+    }
+
+    return {owner: {dropCount, copyCount, value: 42}, advance: 7}
+}
+
+#test
+{
+    var drops:  u32
+    var copies: u32
+    scope
+    {
+        var result: {owner: Owner, advance: f32}
+        var outcome: Swag.Error
+        catch { result = try buildOwnerRecord(ref drops, ref copies, true) } into outcome
+        Swag.require(outcome.isEmpty())
+        Swag.require(result.owner.value == 42 and result.advance == 7)
+        Swag.require(drops == 0 and copies == 0)
+
+        catch { result = try buildOwnerRecord(ref drops, ref copies, false) } into outcome
+        Swag.require(not outcome.isEmpty())
+        Swag.require(result.owner.value == 42 and result.advance == 7)
+        Swag.require(drops == 0 and copies == 0)
+
+        var owner = #move result.owner
+        Swag.require(owner.value == 42)
+    }
     Swag.require(drops == 1 and copies == 0)
 }

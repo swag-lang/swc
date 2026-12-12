@@ -624,8 +624,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   of an aggregate returned by the same expression.
   Under `catch` an operand temporary is still dropped with the call before a borrowing result
   is read.
-- Next: replay the owning-struct fixture from `c7344a2a45` and trace storage ownership when a
-  fallible call result initializes a local or a borrowed view outlives the expression that
-  produced its owner. Verify the four native consumer test files before restoring cleanup.
+- Evidence: when a fallible call returned a record that needed a contextual conversion, the
+  conversion consumed the record without cancelling its pending drop. The drop retained the
+  original storage while the cast and the assignment saw the destination storage. This
+  corrupted the owned glyph outlines in `pdf.fontprogram.swg`. The wrapper now carries the
+  live storage through the cast, and `managedoperand.swg` checks the transfer and its failure
+  path. Borrowed operands cross `try` when it returns a view consumed in the expression.
+  A stored or returned pointer, string, or slice keeps its existing lifetime until semantic
+  analysis can track the borrow. This preserves the JPEG encoder aliases and TagBin codec.
+- Next: replay the remaining owning-struct fixture from `c7344a2a45` and trace ownership of
+  stored views and operands evaluated under `catch`.
 - Done when: both reduced calls destroy the temporary exactly once on success and failure,
   and native consumers preserve the ownership of stored results and borrowed views.

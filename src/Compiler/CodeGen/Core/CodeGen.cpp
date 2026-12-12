@@ -160,6 +160,29 @@ namespace
         }
     }
 
+    bool isTemporaryBorrowView(CodeGen& codeGen, TypeRef typeRef)
+    {
+        if (typeRef.isInvalid())
+            return false;
+
+        const TypeInfo& type = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), typeRef);
+        return type.isPointerOrReference() || type.isString() || type.isSlice();
+    }
+
+    AstNodeRef temporaryDropStoredValue(const AstNode& node)
+    {
+        if (const auto* decl = node.safeCast<AstSingleVarDecl>())
+            return decl->nodeInitRef;
+        if (const auto* decl = node.safeCast<AstMultiVarDecl>())
+            return decl->nodeInitRef;
+        if (const auto* assign = node.safeCast<AstAssignStmt>())
+            return assign->nodeRightRef;
+        if (const auto* result = node.safeCast<AstReturnStmt>())
+            return result->nodeExprRef;
+
+        return AstNodeRef::invalid();
+    }
+
     bool isStackAddressPayload(const CodeGen& codeGen, const SymbolVariable& sym, const CodeGenNodePayload& payload)
     {
         if (!payload.isAddress())
@@ -1287,8 +1310,9 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
         }
     }
 
-    AstNodeRef flushRootRef      = valueRef;
-    AstNodeRef forwardedValueRef = resolvedNodeRef(valueRef);
+    AstNodeRef flushRootRef          = valueRef;
+    AstNodeRef forwardedValueRef     = resolvedNodeRef(valueRef);
+    bool       crossesManagedWrapper = false;
     for (size_t up = 0;; ++up)
     {
         const AstNodeRef parentRef = visit_.parentNodeRef(up);
@@ -1321,8 +1345,12 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
             if (kind == TokenId::KwdTry || kind == TokenId::KwdExpect)
             {
                 const bool forwardsResult = forwardedValueRef == resolvedNodeRef(wrapper->nodeExprRef);
-                if (forwardsResult || (kind == TokenId::KwdTry && CodeGenFunctionHelpers::isOwnedCallResult(*this, valueRef)))
+                const bool borrowsOperand = kind == TokenId::KwdTry &&
+                                            isTemporaryBorrowView(*this, viewType(wrapper->nodeExprRef).typeRef()) &&
+                                            CodeGenFunctionHelpers::isOwnedCallResult(*this, valueRef);
+                if (forwardsResult || borrowsOperand)
                 {
+                    crossesManagedWrapper = true;
                     // A value may borrow an earlier call's owned result after 'try' succeeds.
                     // On failure the enclosing expression is abandoned and unwinds its drops.
                     if (forwardsResult)
@@ -1374,6 +1402,18 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
 
         flushRootRef = parentRef;
     }
+
+    if (crossesManagedWrapper)
+    {
+        // A stored or returned view can still name the managed result after the expression
+        // ends. Keep the existing lifetime until semantic analysis can account for that borrow.
+        const AstNodeRef storedRef = temporaryDropStoredValue(node(flushRootRef));
+        if (storedRef.isValid() && isTemporaryBorrowView(*this, viewType(storedRef).typeRef()))
+            return;
+    }
+
+    if (flushRootRef == resolvedNodeRef(function().declNodeRef()) && isTemporaryBorrowView(*this, function().returnTypeRef()))
+        return;
 
     temporaryDrops_.push_back({flushRootRef, typeRef, &storage});
 }

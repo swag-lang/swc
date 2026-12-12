@@ -1648,10 +1648,14 @@ namespace
             const CodeGen::LifecycleKind postKind     = copiesSource ? CodeGen::LifecycleKind::PostCopy : CodeGen::LifecycleKind::PostMove;
             if (codeGen.hasLifecycle(dstTypeRef, postKind))
                 SWC_RESULT(codeGen.emitLifecycle(dstTypeRef, postKind, destination));
-            const SymbolVariable* sourceStorage = codeGen.runtimeStorageSymbol(srcNodeRef);
+            // A transparent wrapper may have reserved this cast's destination while
+            // its payload still points to the original owner.
+            const SymbolVariable* sourceStorage = srcPayload.runtimeStorageSym ? srcPayload.runtimeStorageSym : codeGen.runtimeStorageSymbol(srcNodeRef);
             if (!copiesSource && sourceStorage && codeGen.hasTemporaryDrop(*sourceStorage))
                 codeGen.cancelTemporaryDrop(*sourceStorage);
-            codeGen.setPayloadAddressReg(codeGen.curNodeRef(), destination, dstTypeRef).ownsValue = true;
+            CodeGenNodePayload& result = codeGen.setPayloadAddressReg(codeGen.curNodeRef(), destination, dstTypeRef);
+            result.setRuntimeStorageSymbol(castPayload->runtimeStorageSym);
+            result.ownsValue = true;
             if (codeGen.hasLifecycle(dstTypeRef, CodeGen::LifecycleKind::Drop))
                 codeGen.registerTemporaryDrop(codeGen.curNodeRef(), dstTypeRef, *castPayload->runtimeStorageSym);
             return Result::Continue;

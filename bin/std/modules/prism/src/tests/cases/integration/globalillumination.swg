@@ -484,7 +484,7 @@ struct GiTimedLayout
     let scene  = cornellRoom(0.5)
     let camera = giCamera({0, 0, 0}, 1.5)
 
-    const Names: [6] string = ["ray scene top", "probe trace", "probe relocation", "probe irradiance", "probe distances", "forward"]
+    const Names: [5] string = ["probe trace", "probe relocation", "probe irradiance", "probe distances", "forward"]
     const Layouts: [2] GiTimedLayout = [{[5, 6, 5], 0.5, 64}, {[10, 12, 10], 0.25, 128}]
     for layout in Layouts
     {

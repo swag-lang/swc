@@ -40,6 +40,9 @@ struct GlobalIllumination
     debug:           ProbeDebug        // The debug view of the settings.
     active:          bool              // Whether the shading of the frame reads the probes.
     first:           u32               // First probe the frame updates.
+    lightingHash:    u64
+    lightingKnown:   bool
+    relightFrames:   u32
 }
 
 // The compute passes of an update of the probes, in order.
@@ -180,6 +183,8 @@ impl GlobalIllumination
         .pipelines       = [{}, {}, {}, {}, {}]
         .active          = false
         .volume          = {}
+        .lightingKnown   = false
+        .relightFrames   = 0
     }
 
     // Reports whether `device` can trace the scene's BVH and update the irradiance maps on the GPU.
@@ -219,7 +224,9 @@ impl GlobalIllumination
         .sampler    = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, mipFilter: .None})
 
         let probes = cast(u64, .volume.probeCount())
-        .data           = try device.createBuffer(BufferDesc{size: probes * 32, usage: .Storage}, [])
+        // The state words name the cell and say whether to blend previous atlas values.
+        // Device memory is uninitialized and can still contain a valid-looking old probe.
+        .data           = try device.createBuffer(BufferDesc{size: probes * 32, usage: .Storage}, zeros[0 until probes * 32])
         .constantBuffer = try device.createBuffer(BufferDesc{size: #sizeof(GpuProbeVolume), usage: .Storage}, [])
         .rays           = try device.createBuffer(BufferDesc{size: cast(u64, .volume.probesPerFrame) * .volume.raysPerProbe * 16, usage: .Storage}, [])
         if settings.useRadianceCache
@@ -281,6 +288,29 @@ impl GlobalIllumination
     mtd writeConstants(device: IDevice) fail
     {
         try device.writeBuffer(.constantBuffer, 0, Swag.makeSlice(cast([*] const u8, ref .constants), #sizeof(GpuProbeVolume)))
+    }
+
+    // Let each batch respond quickly to an actual edit of the incident light, then return to
+    // averaging. Camera movement and the noise in one batch of rays cannot trigger this.
+    mtd setLighting(scene: *const RayScene)
+    {
+        let lights = Swag.makeSlice(cast([*] const u8, cast(*const void, scene.punctual.toSlice().buffer)), scene.punctual.count * #sizeof(TracedLight))
+        let worldToEnvironment = Swag.makeSlice(cast([*] const u8, ref scene.frame.environmentRotation), #sizeof(Matrix4x4))
+        let environment = Swag.makeSlice(cast([*] const u8, ref scene.frame.environment), #sizeof(Vector4))
+        let hash = Hash.xxHash64(environment, Hash.xxHash64(worldToEnvironment, Hash.xxHash64(lights)))
+        if .lightingKnown and hash != .lightingHash
+        {
+            let batch = .volume.probesPerFrame
+            .relightFrames = 2 * ((.volume.probeCount() + batch - 1) / batch)
+        }
+
+        .lightingHash = hash
+        .lightingKnown = true
+        if .relightFrames > 0
+        {
+            .constants.params[3] = 1
+            .relightFrames -= 1
+        }
     }
 
     // Adds the passes of the update of the frame to `graph` and their recorders to `recorders`.

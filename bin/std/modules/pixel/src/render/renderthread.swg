@@ -358,9 +358,14 @@ impl IRenderer for RenderThread
         return result
     }
 
-    mtd impl acquireExternalImage(texture: Texture) fail
+    mtd impl acquireExternalImage(texture: Texture, hold: bool = false) fail
     {
-        try .executeFallible(func|me, ref texture|() fail { try me.backend.acquireExternalImage(texture) })
+        try .executeFallible(func|me, ref texture, hold|() fail { try me.backend.acquireExternalImage(texture, hold) })
+    }
+
+    mtd impl releaseExternalImage(texture: Texture) fail
+    {
+        try .executeFallible(func|me, ref texture|() fail { try me.backend.releaseExternalImage(texture) })
     }
 
     mtd impl addImage(view: *const YuvPlanarView)->Texture

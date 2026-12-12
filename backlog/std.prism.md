@@ -36,22 +36,19 @@ follows these rules even while the engine is small:
 - Every phase is measured: a frame reports the time of its jobs and passes, and a change to a hot
   path is kept only if it wins in a measurement.
 
-The first goal is narrow: Swag Scope opens a simple glTF scene and shows it, rendered by
-`prism` through its Vulkan backend. The proof of concept reads each frame back and hands it to
-`std/gui` as an image; std.prism.004 removes that copy. The viewer side is
-tracked in [app.scope.model.md](app.scope.model.md). Entries after std.prism.008 describe the
-modern engine that the first slice must not prevent; they are not part of that slice.
+Swag Scope opens a glTF scene rendered by Prism through Vulkan. Compatible OpenGL drivers
+present its targets through shared GPU memory. The CPU image path serves other drivers and
+headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.model.md).
+Entries after std.prism.008 describe the modern engine that the first slice must not prevent.
 
-### std.prism.004 — Hand rendered frames to `std/gui` without a CPU copy
+### std.prism.004 — Validate GPU presentation on Linux
 
-- Evidence: `Prism.View` renders on its own thread with its own Vulkan device, then reads each
-  frame back into a `Pixel.Image` that the GUI uploads again. `std/gui` draws with OpenGL and has
-  no control that shows an externally rendered GPU texture.
-- Next: specify the smallest generic surface contract in `std/gui` (acquire the latest ready
-  frame, release it, resize) so that `gui` never depends on `prism`, then publish the view's color
-  image through it with the external memory and semaphore sharing of std.prism.010.
-- Done when: Swag Scope shows a `prism` scene on Windows and Linux with no readback in the frame
-  path, and the interface stays responsive while it renders.
+- Evidence: Scope alternates two `Prism.View` targets imported by OpenGL. The Windows main
+  window swaps its own OpenGL back buffer, so the model and the composed frame stay on the GPU.
+  The Linux path uses opaque file descriptors and the existing OpenGL window back buffer.
+- Next: run the sharing integration test with `SWAG_TEST_REQUIRE_GPU_SHARING=1` on a Linux driver
+  that exposes external memory and semaphore file descriptors, then open a glTF in Scope.
+- Done when: Scope presents on Linux with no readback on a compatible driver.
 - Related: std.prism.010, app.scope.model.001
 
 ### std.prism.006 — Complete glTF 2.0 import
@@ -153,13 +150,12 @@ modern engine that the first slice must not prevent; they are not part of that s
   manual barrier or lifetime code, and CPU recording time falls as workers are added.
 - Related: std.prism.014, std.prism.015, std.prism.022, std.prism.027, std.core.064
 
-### std.prism.010 — Share the Vulkan frames of Prism with the OpenGL GUI
+### std.prism.010 — Share the Vulkan frames of Prism with the OpenGL GUI (done)
 
-- Evidence: `Prism.VulkanDevice` is the one backend of Prism (std.prism.030), while `std/gui`
-  draws with OpenGL. The bindings already hold the external memory and semaphore extensions.
-- Next: export the color image of a target and a semaphore from the Vulkan device, import them in
-  the GUI renderer through `GL_EXT_memory_object` and `GL_EXT_semaphore`, and show the image.
-- Done when: Scope shows the Vulkan result without a CPU copy.
+- Outcome: Prism exports dedicated color allocations and two binary semaphores per slot. Pixel
+  imports them on a matching OpenGL driver and GPU and releases each image after its last draw.
+  Scope uses shared images whenever both APIs support the exchange and retains CPU frames for
+  incompatible drivers. The native integration test checks repeat draws and resize.
 - Related: std.prism.004
 
 ### std.prism.011 — Add a Direct3D 12 device backend

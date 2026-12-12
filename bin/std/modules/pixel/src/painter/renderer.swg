@@ -28,12 +28,12 @@ struct RenderContext
 enum ExternalImageHandleType
 {
     Win32Opaque
-    OpaqueFileDescriptor
+    OpaqueFileDescriptor     // File descriptor plus one, with zero reserved for an absent handle.
 }
 
 // A Vulkan color image and its binary semaphores exported for import by a same-device OpenGL
-// renderer. Win32 handles stay owned by the exporter and are closed by the importer after import;
-// importing POSIX file descriptors transfers their ownership to OpenGL.
+// renderer. The owner either transfers all handles to [[Pixel.IRenderer.importExternalImage]]
+// or releases them with [[Pixel.ExternalImage.close]].
 struct ExternalImage
 {
     public
@@ -43,8 +43,26 @@ struct ExternalImage
         memorySize:        u64             // Size of the dedicated Vulkan allocation.
         readyHandle:       maybe *void     // Signaled by Vulkan when the image is ready to sample.
         reusableHandle:    maybe *void     // Signaled by OpenGL after the frame has sampled it.
+        deviceUuid:        [16] u8         // UUID of the Vulkan physical device.
+        driverUuid:        [16] u8         // UUID of the Vulkan driver.
         width:             s32             // Image width, in texels.
         height:            s32             // Image height, in texels.
+    }
+}
+
+impl ExternalImage
+{
+    // Closes the unimported handles and clears the descriptor.
+    mtd close()
+    {
+        #static if #os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux
+        {
+            closeExternalHandle(.handleType, .memoryHandle)
+            closeExternalHandle(.handleType, .readyHandle)
+            closeExternalHandle(.handleType, .reusableHandle)
+        }
+
+        deref me = {}
     }
 }
 
@@ -144,13 +162,22 @@ interface IRenderer
 
     // Imports a same-device Vulkan image and its binary semaphores as an OpenGL texture.
     //
-    // A renderer without external-memory support fails with [[Pixel.RenderResourceError]]. The
-    // caller keeps the Vulkan image and semaphore payloads alive until the texture is removed.
+    // Consumes the exported handles, including on failure. A renderer without compatible
+    // external memory support fails with [[Pixel.RenderResourceError]].
     mtd importExternalImage(image: ExternalImage)->Texture fail
 
-    // Queues a GPU wait for the external producer and schedules a release signal after the next
-    // frame that uses this renderer; this call never waits for GPU completion on the CPU.
-    mtd acquireExternalImage(texture: Texture) fail
+    // Queues a GPU wait for the external producer.
+    //
+    // By default, the renderer returns the image to the producer at the end of the next frame.
+    // With `hold`, the texture can be drawn in multiple frames until
+    // [[Pixel.IRenderer.releaseExternalImage]] returns it.
+    mtd acquireExternalImage(texture: Texture, hold: bool = false) fail
+
+    // Returns a held texture to its external producer after all previously queued draws.
+    //
+    // The texture must no longer be sampled until it is acquired again. Fails if this renderer
+    // no longer owns the texture or it was not acquired with `hold`.
+    mtd releaseExternalImage(texture: Texture) fail
 
     // Copies a planar 4:2:0, 4:2:2, or 4:4:4 picture into a texture owned by this renderer.
     //

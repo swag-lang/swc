@@ -28,7 +28,7 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
         }
 
         Threading.Thread.sleep(10_ms)
-        host.tickTimer(view.poll)
+        host.runFrames(1)
     }
 
     Swag.require(view.texture.isValid())

@@ -83,17 +83,24 @@ impl IRenderer for RenderCpu
 
     mtd impl addImage(view: *const YuvPlanarView)->Texture => .addImageImpl(view)
 
+    mtd impl releaseExternalImage(texture: Texture) fail
+    {
+        discard texture
+        fail RenderResourceError{"the CPU renderer cannot synchronize external GPU images"}
+    }
+
     mtd impl updateTexture(texture: Texture, view: *const YuvPlanarView)->bool => .updatePlanarImpl(texture, view)
 
     mtd impl addImage(image: Image)->Texture => .addImageImpl(ref image)
 
     mtd impl importExternalImage(image: ExternalImage)->Texture fail
     {
-        discard image
+        var owned = image
+        owned.close()
         fail RenderResourceError{"the CPU renderer cannot import external GPU images"}
     }
 
-    mtd impl acquireExternalImage(texture: Texture) fail
+    mtd impl acquireExternalImage(texture: Texture, _: bool = false) fail
     {
         discard texture
         fail RenderResourceError{"the CPU renderer cannot synchronize external GPU images"}

@@ -560,6 +560,60 @@ modern engine that the first slice must not prevent; they are not part of that s
   ChronographWatch's glass is brighter and crisper than in the reference, 0.0115 (0.086); the
   bottles behind CommercialRefrigerator's door are blurred and offset differently, 0.0209 (0.124);
   the roughest column of TransmissionRoughnessTest is darker, 0.0118.
+- Evidence: what transmission owes in those scenes, measured on copies of the scenes with the
+  glass removed or changed, rendered by both renderers (1280x720, against one build). Most of the
+  error is not in the glass: CommercialRefrigerator scores FLIP 0.0213 with its door glass and
+  0.0197 without it, ChronographWatch 0.0149 with its cover glass and 0.0139 without it; the rest
+  is the opaque interior, its lighting and the aliasing of thin bottles and dial marks. The glass
+  part comes from how the Sample Viewer builds its transmission source: a 1024 by 1024 RGBA8
+  texture of linear radiance, so values above one are clipped (the watch hands' highlights read
+  darker through its glass), magnified without filtering at level 0 (its smooth glass shows the
+  dial resampled, Prism's shows it sharp), mipmapped by a box filter and read at level
+  `10 r`, a lobe that covers `2^(10 r) / 1024` of the width and of the height: wider than high on
+  a wide view, where a refrigerator door of uniform roughness 0.4 shows horizontal streaks in the
+  reference and round blur in Prism. Prism keeps the HDR copy at the view's resolution and a
+  round lobe; these differences stay.
+- Progress: rough transmission blurs over the same share of the view at every resolution. Prism
+  read its copy at level `log2(max(width, height)) r`, a lobe of `max(width, height)^(r - 1)` of
+  the view, which shrinks as the resolution grows (at r = 0.5, 1/36 of a 1280-pixel view and 1/62
+  of a 3840-pixel one). The lobe now covers `(2^(10 r) - 1) / 2^10` of the view's mean extent
+  `sqrt(width height)` beyond one texel (`transmissionFootprint` in `material.glsl`): the area of
+  the Sample Viewer's lobe, round, and no blur for a smooth surface at any size. Vulkan tests
+  (`tests/cases/integration/transmission.swg`) show it: behind a slab of roughness 0.7 a step
+  rises over 0.102 of a 128-pixel view and 0.100 of a 512-pixel one (0.188 and 0.150 before);
+  smooth surfaces and an index of 1 do not blur it; a volume turned 35 degrees shifts it to where
+  the refracted ray leaves the thickness, given in node units (7.8 pixels predicted, 8.1
+  measured, the same with half the thickness under a node scaled twice). Benchmark against the
+  same build without the change: TransmissionRoughnessTest FLIP 0.0120 to 0.0116,
+  CommercialRefrigerator 0.0213 and ChronographWatch 0.0149 unchanged, DragonAttenuation 0.0090
+  to 0.0088, GlassHurricaneCandleHolder 0.0131 to 0.0137, CompareTransmission, CompareVolume,
+  TransmissionTest, AttenuationTest, MosquitoInAmber, GlassVaseFlowers and USDShaderBallForGltf
+  within 0.0001.
+- Progress: the levels of the transmission copy keep the mean of the scene. The copy has the
+  size of the view, whose levels are rarely halves of each other (720 rows give 45, 22, 11, 5, 2),
+  and the linear blits of `generateMipmaps` read a fixed two by two neighborhood: five texels down
+  to two read four of them and skip the middle one, and coarser levels compound it. On
+  TransmissionRoughnessTest's frame the 1x1 level read 0.032 where the scene's mean is 0.040, the
+  middle of the view, where the object is, lost; on a 200x120 view a white square in the middle
+  read 0.36 instead of 0.017. A compute dispatch per level (`shaders/downsample.comp`, through
+  storage images) now averages the exact area each texel covers, the box filter the Sample
+  Viewer's power-of-two source gets from `generateMipmap`; a device without storage textures
+  keeps the blits. A Vulkan test puts the roughest glass in front of a white square on black and
+  in front of a white wall, at 200x120 and 160x90: it transmits the square's share of the view
+  (0.045), where the blits gave 0.49. Benchmark against the build of the previous step:
+  TransmissionRoughnessTest 0.0116 to 0.0112 (its two roughest columns from 47 and 40 codes to 53
+  and 46 against the reference's 59 and 50, middle row), CommercialRefrigerator 0.0213 to 0.0211,
+  the other transmission scenes within 0.0001. The Vulkan device bound a storage texture given
+  to a texture unit with the read-only layout although it keeps storage images in `GENERAL`;
+  the unit now takes the image's layout.
+- Remaining for transmission, by scene, against the build before these two steps:
+  TransmissionRoughnessTest 0.0120 to 0.0112, CommercialRefrigerator 0.0213 to 0.0211,
+  ChronographWatch 0.0149 and IridescenceLamp 0.0155 unchanged (their error is outside the
+  glass: the lamp's shade and the watch's metal), GlassHurricaneCandleHolder 0.0131 to 0.0137
+  (its thick glass rim, attenuated to near black, reads slightly less blurred). The gaps that stay
+  are the differences of the Sample Viewer's source listed above, chiefly its lobe stretched with
+  the aspect of the view. A physically based blur would grow with the distance from the surface
+  to what it refracts, read from the scene depth, as the volume thickness of the next step would.
 - Evidence: generated tangents are not the cause of CompareAnisotropy's cap. The importer now
   generates missing tangents with MikkTSpace (`Primitive.generateTangents`, `src/scene/mikktspace.swg`)
   instead of the renderer's per-vertex average. In devmode its corners match the Sample Viewer's
@@ -1302,7 +1356,13 @@ modern engine that the first slice must not prevent; they are not part of that s
   exists. Stochastic transparency is kept for later, behind temporal anti-aliasing.
 - Decision for transmission and volume: they do not blend. A graph pass copies the opaque scene
   color into a mip chain, and transmissive surfaces sample it with roughness-based level of
-  detail in the transparent pass, as the glTF Sample Viewer does.
+  detail in the transparent pass, as the glTF Sample Viewer does. The copy keeps the view's
+  resolution and HDR range, where the Sample Viewer's is a 1024-texel square of clipped 8-bit
+  values; its levels are exact box means of the level above, built by compute, so that views of
+  any size keep their mean; and a lobe covers a share of the view that does not depend on the
+  resolution, round, with the area of the Sample Viewer's (std.prism.020). The copy holds the
+  opaque scene alone: blended surfaces behind glass do not show through it, where the Sample
+  Viewer draws them into its source; a layered transparency technique would lift that.
 - Evidence: benchmark of 2026-12-11 (std.prism.018). Prism's coverage now comes, like the
   reference's, from a frame over black and one over white, so the background seen through
   transmissive surfaces counts as uncovered in both: GlassHurricaneCandleHolder went from FLIP

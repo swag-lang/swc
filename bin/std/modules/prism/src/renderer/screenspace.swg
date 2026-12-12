@@ -154,6 +154,9 @@ struct ScreenTraceConstants
     maxRoughness: f32
     thickness:    f32
     distance:     f32
+    probeVolume:  u32
+    probeData:    u32
+    hitLight:     u32
 }
 
 // Push constants of `shaders/resolve.comp`.
@@ -171,8 +174,7 @@ struct ScreenResolveConstants
     spread:      f32
     previousDepth: u32
     depthTolerance: f32
-    probeVolume: u32
-    probeData:   u32
+    hitLight:    u32
     hitDistance: u32
 }
 
@@ -340,7 +342,7 @@ struct ScreenSpaceLighting
     previousDepthValid:   bool
     history:              {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
     guides:               [2] GraphResource          // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
-    probes:               ScreenProbes               // Probe volume that lights the hits of the diffuse resolve, set each frame; none by default.
+    probes:               ScreenProbes               // Probe volume that lights diffuse ray hits, set each frame; none by default.
 }
 
 impl ScreenSpaceLighting
@@ -421,12 +423,12 @@ impl ScreenSpaceLighting
         .guidePipeline       = try compute(device, cast(string, GuideSource))
         .antiAliasingPipeline = try compute(device, cast(string, TaaSource))
         .tracePipelines[0]   = try compute(device, cast(string, TraceSource))
-        .tracePipelines[1]   = try compute(device, cast(string, TraceSource), "#define INDIRECT_DIFFUSE\n")
+        var diffuseTrace = String.from(cast(string, ProbeGlueSource))
+        diffuseTrace += cast(string, ProbesSource)
+        diffuseTrace += cast(string, TraceSource)
+        .tracePipelines[1]   = try compute(device, cast(string, diffuseTrace), "#define INDIRECT_DIFFUSE\n#define SCREEN_PROBES\n")
         .resolvePipelines[0] = try compute(device, cast(string, ResolveSource))
-        var diffuseResolve = String.from(cast(string, ProbeGlueSource))
-        diffuseResolve += cast(string, ProbesSource)
-        diffuseResolve += cast(string, ResolveSource)
-        .resolvePipelines[1] = try compute(device, cast(string, diffuseResolve), "#define INDIRECT_DIFFUSE\n#define SCREEN_PROBES\n")
+        .resolvePipelines[1] = try compute(device, cast(string, ResolveSource), "#define INDIRECT_DIFFUSE\n")
 
         let debugText = source(cast(string, DebugSource))
         .debugPipeline = try device.createPipeline({shaders: {fullScreenVertex, debugText},
@@ -930,6 +932,18 @@ private impl ScreenSpaceLighting
         traced.bind(#offsetof(ScreenTraceConstants.hzb), hzb, .Texture)
         traced.bind(#offsetof(ScreenTraceConstants.destination), rays, .Storage)
         let tracing = graph.addPass(diffuse ? "diffuse trace" : "reflection trace", .Compute)
+        var hitLight: GraphResource
+        if diffuse and .probes.volume != 0
+        {
+            hitLight = graph.createTexture("diffuse ray lighting", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
+            traced.constants[#offsetof(ScreenTraceConstants.probeVolume) / 4] = .probes.volume
+            traced.constants[#offsetof(ScreenTraceConstants.probeData) / 4] = .probes.data
+            traced.bind(#offsetof(ScreenTraceConstants.hitLight), hitLight, .Storage)
+            graph.read(tracing, .probes.resources.irradiance)
+            graph.read(tracing, .probes.resources.visibility)
+            graph.read(tracing, .probes.resources.data)
+            graph.write(tracing, hitLight)
+        }
         .readGBuffer(graph, tracing)
         graph.read(tracing, hzb)
         graph.write(tracing, rays)
@@ -953,13 +967,10 @@ private impl ScreenSpaceLighting
         resolve.bind(#offsetof(ScreenResolveConstants.destination), resolved, .Storage)
         resolve.bind(#offsetof(ScreenResolveConstants.hitDistance), hitDistance, .Storage)
         let resolving = graph.addPass(diffuse ? "diffuse resolve" : "reflection resolve", .Compute)
-        if diffuse and .probes.volume != 0
+        if hitLight.isValid()
         {
-            resolve.constants[#offsetof(ScreenResolveConstants.probeVolume) / 4] = .probes.volume
-            resolve.constants[#offsetof(ScreenResolveConstants.probeData) / 4]   = .probes.data
-            graph.read(resolving, .probes.resources.irradiance)
-            graph.read(resolving, .probes.resources.visibility)
-            graph.read(resolving, .probes.resources.data)
+            resolve.bind(#offsetof(ScreenResolveConstants.hitLight), hitLight, .Texture)
+            graph.read(resolving, hitLight)
         }
 
         graph.read(resolving, .gbuffer)

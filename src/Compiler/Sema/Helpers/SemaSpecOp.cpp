@@ -409,6 +409,7 @@ namespace
             case SpecOpKind::OpAssign:
             case SpecOpKind::OpSet:
             case SpecOpKind::OpSetLiteral:
+            case SpecOpKind::OpSlice:
             case SpecOpKind::OpIndex:
             case SpecOpKind::OpIndexAssign:
             case SpecOpKind::OpIndexSet:

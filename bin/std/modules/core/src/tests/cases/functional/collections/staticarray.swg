@@ -84,6 +84,16 @@ func assertConstStaticArrayEnds(values: *const StaticArray!{s32, 4_u64})->s32
     Swag.require(values.count == 4)
     Swag.require(Slice.equals(values.toSlice(), seed))
     Swag.require(assertConstStaticArrayEnds(ref values) == 5)
+
+    let readOnly: *const StaticArray!{s32, 4_u64} = ref values
+    let middle = readOnly[1 until 3]
+    #assert(#typeof(middle) == [..] const s32)
+    Swag.require(Slice.equals(middle, [2, 3]))
+
+    let tail = values[2 to]
+    #assert(#typeof(tail) == [..] s32)
+    tail[0] = 9
+    Swag.require(values[2] == 9 and middle[1] == 9)
 }
 
 // A rejected replacement leaves the existing array intact.

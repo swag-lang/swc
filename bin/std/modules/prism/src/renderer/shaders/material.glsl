@@ -668,11 +668,37 @@ ScreenLighting screenLighting()
 
 #ifdef PRISM_LIGHTS
 // Applies the contact mask only to the directional light whose rays were traced.
-float contactShadowVisibility(SceneLight light)
+float contactShadowVisibility(SceneLight light, float receiverDepth)
 {
 #ifdef PASS_OPAQUE
     if (contactShadows.x != 0u && light.kind == LightDirectional && light.directionalSlot == contactShadows.y)
-        return textureLod(prismTexture2D(none, contactShadows.x, screenTextures.w), gl_FragCoord.xy / viewport.xy, 0.0).r;
+    {
+        uint map = contactShadows.x;
+        ivec2 size = textureSize(prismTextures2D[nonuniformEXT(map)], 0);
+        vec2 scale = ceil(viewport.xy / vec2(size));
+        vec2 position = (gl_FragCoord.xy - 0.5) / scale;
+        ivec2 first = ivec2(floor(position));
+        vec2 fraction = fract(position);
+        float tolerance = max(0.02, receiverDepth * 0.02);
+        float visibility = 0.0;
+        float total = 0.0;
+        for (int y = 0; y <= 1; ++y)
+        {
+            for (int x = 0; x <= 1; ++x)
+            {
+                ivec2 sampleTexel = clamp(first + ivec2(x, y), ivec2(0), size - 1);
+                vec2 value = texelFetch(prismTextures2D[nonuniformEXT(map)], sampleTexel, 0).rg;
+                vec2 tent = mix(1.0 - fraction, fraction, vec2(x, y));
+                float depthWeight = max(1.0 - abs(value.y - receiverDepth) / tolerance, 0.0);
+                float weight = tent.x * tent.y * depthWeight;
+                visibility += value.x * weight;
+                total += weight;
+            }
+        }
+
+        // A silhouette can have no matching depth in the low-resolution mask.
+        return total > 1e-4 ? visibility / total : 1.0;
+    }
 #endif
     return 1.0;
 }
@@ -1129,7 +1155,7 @@ vec4 shadeSurface(Surface s)
         SceneLight     light    = lightListLight(lights, i);
         LightIncidence incident = lightIncidence(m, v, s.position, light);
         if (incident.reaches)
-            color += shadeLight(m, v, incident) * lightShadow(light, s.position, m.ng, lights.viewDepth, gl_FragCoord.xy) * contactShadowVisibility(light);
+            color += shadeLight(m, v, incident) * lightShadow(light, s.position, m.ng, lights.viewDepth, gl_FragCoord.xy) * contactShadowVisibility(light, lights.viewDepth);
     }
 #endif
     color += shadeEmission(m, v);

@@ -9,10 +9,16 @@ PRISM_PUSH_CONSTANTS
 {
     mat4  viewProjection;   // World to clip space.
     uint  volume;           // Volume constants (buffer).
-    uint  view;             // Prism.ProbeDebugView: 1 probes, 2 irradiance atlas, 3 visibility atlas.
+    uint  view;             // Prism.ProbeDebugView.
     float exposure;         // Scale the scene color is stored with.
     float radius;           // Radius of a probe's sphere, as a fraction of its cascade's spacing.
+    uint  bounds;           // Buffer of world-space BVH nodes.
 } push;
+
+const uint ProbeDebugIrradiance = 1u;
+const uint ProbeDebugIrradianceAtlas = 2u;
+const uint ProbeDebugState = 4u;
+const uint ProbeDebugInstanceBvh = 5u;
 
 PRISM_BUFFER(ProbeDebugTexels) { uvec4 texels[]; } PRISM_BUFFER_INSTANCE(probeDebugBuffers);
 

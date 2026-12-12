@@ -14,70 +14,88 @@ struct EnvironmentCacheStats
     writes: u32     // Files written.
 }
 
-// Results of an [[Prism.EnvironmentBaker]] kept in the files of a directory, one per bake, so that
-// a later process reads them back instead of computing them again (std.prism.019).
+// Results of an [[Prism.EnvironmentBaker]] kept in the cook cache of the renderer
+// ([[Core.Cook.Cache]], std.core.067), so that a later process reads them back instead of
+// computing them again (std.prism.019).
 //
-// A file is a cooked pack ([[Core.Streaming.PackWriter]]) of one resource, in the environment or
-// BRDF table section, whose payload the baker lays out. Its name is its kind and its key; the
-// key hashes everything the result depends on, the device and the filter shaders included, so a
-// result computed by another driver or shader is never read. A file that is not such a pack (one
-// of the earlier `PRISMIBL` format among them), or was written by another producer, under another
-// key, or is damaged, is ignored and replaced by the next write. Writes go to a temporary file
-// renamed over the final one, so a reader never sees a file being written.
+// A result is a pack of one resource, in the environment or BRDF table section, whose payload the
+// baker lays out, published by the cooker `prism-environment` or `prism-brdf`. Its key hashes
+// everything the result depends on, the device and the filter shaders included, so a result
+// computed by another driver or shader is never read. A pack the cache finds but that does not
+// hold the resource is removed and computed again.
 struct EnvironmentCache
 {
-    directory: String     // Empty for a cache that keeps nothing.
-    stats:     EnvironmentCacheStats
+    cook:  maybe *Cook.Cache     // Null for a cache that keeps nothing. Borrowed from the renderer.
+    stats: EnvironmentCacheStats
 }
 
 impl EnvironmentCache
 {
     // Returns whether the cache keeps anything.
-    mtd const enabled()->bool => .directory.count != 0
+    mtd const enabled()->bool => .cook != null
 
-    // Returns the path of the file of `kind` and `key`.
-    mtd const path(kind: BakeKind, key: u64)->String
+    // Returns the cooker of the results of `kind`.
+    func cookerFor(kind: BakeKind)->Cook.Cooker => cookerOf(kind == .Environment ? "prism-environment" : "prism-brdf")
+
+    // Returns the file the result of `kind` and `key` has in the local tier, whether it is there or
+    // not; empty for a cache that keeps nothing.
+    mtd const path(kind: BakeKind, key: Cook.Key)->String
     {
-        let name = Format.toString("%-%{X016}.prismibl", kind == .Environment ? "environment" : "brdf", key)
-        return Path.combine(.directory, name)
+        if let cook = .cook
+        {
+            return cook.localPath(cookerFor(kind), key)
+        }
+
+        return {}
     }
 
-    // Returns the payload of the file of `kind` and `key`, empty when there is no such file or when
-    // it was written by another producer or format, under another key, or damaged.
-    mtd read(kind: BakeKind, key: u64)->Array!{u8}
+    // Returns the payload of the result of `kind` and `key`, empty when the cache holds none or
+    // holds one without the resource.
+    mtd read(kind: BakeKind, key: Cook.Key)->Array!{u8}
     {
-        if not .enabled()
+        let cook = .cook
+        if not cook
         {
             return {}
         }
 
-        var result = readCookedResource(.path(kind, key), key, sectionOf(kind), resourceOf(kind))
+        let cooker = cookerFor(kind)
+        let found  = cook.lookup(cooker, key)
+        if not found.isHit()
+        {
+            return {}
+        }
+
+        var result = readCookedResource(found.path, cooker, key, sectionOf(kind), resourceOf(kind))
         if result.count
         {
             .stats.reads += 1
+        }
+        else
+        {
+            cook.remove(cooker, key)
         }
 
         return result
     }
 
-    // Writes `payload` as the file of `kind` and `key`, replacing any file of that name.
+    // Publishes `payload` as the result of `kind` and `key`.
     //
     // Failures are ignored: the cache only saves time, and the next run computes the result again.
-    mtd write(kind: BakeKind, key: u64, payload: [..] const u8)
+    mtd write(kind: BakeKind, key: Cook.Key, payload: [..] const u8)
     {
-        if not .enabled()
+        let cook = .cook
+        if not cook
         {
             return
         }
 
-        var writer = Streaming.PackWriter.create(cookedProducer(), key)
+        let cooker = cookerFor(kind)
+        var writer = Streaming.PackWriter.create(cooker.producer(), key.value64())
         let parts: [1] [..] const u8 = [payload]
         writer.add(cast(u32, sectionOf(kind)), resourceOf(kind), parts)
-        catch writer.save(.path(kind, key))
-        {
-            return
-        }
-
+        let bytes = writer.finish()
+        cook.publish(cooker, key, bytes.toSlice())
         .stats.writes += 1
     }
 

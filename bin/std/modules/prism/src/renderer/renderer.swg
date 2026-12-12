@@ -14,7 +14,17 @@ private struct GpuPrimitive
     key:         u64               // Shader key bits of the material and the vertex streams.
     center:      Vector3           // Center of the local box, for sorting transparent draws.
     pipelines:   [20] u32          // Pipeline cache index by pass, mirroring and deformation, once resolved.
+
+    // A cooked primitive draws levels of detail instead of the buffers above: entries
+    // `levelFirst` to `levelFirst + levelCount` of `Renderer.meshLevels`, finest first, of which
+    // those from `levelResident` on are on the GPU. `indexCount` is that of its finest resident one.
+    levelFirst:    u32
+    levelCount:    u32
+    levelResident: u32
 }
+
+// Entry of `Renderer.meshLevels` of a draw that uses the buffers of its primitive.
+internal const NoLevel = Swag.U32.Max
 
 // What the passes read for one material.
 private struct GpuMaterial
@@ -26,12 +36,13 @@ private struct GpuMaterial
     transparent: bool                                 // Whether it is drawn by the transparent pass.
 }
 
-// Pipelines of one kept draw, as pipeline cache indices.
+// Pipelines of one kept draw, as pipeline cache indices, and the level of detail it draws.
 private struct DrawPipelines
 {
     depth:   u32      // In the depth prepass for opaque and masked draws, in a shadow view for casters.
     shading: u32      // In the pass that shades it.
     gbuffer: u32      // In the G-buffer pass for opaque and masked draws, when the frame has one.
+    level:   u32      // Entry of `Renderer.meshLevels` it draws, `NoLevel` for the buffers of its primitive.
 }
 
 // An environment the renderer baked, kept for when it is asked for again.
@@ -42,14 +53,49 @@ private struct CachedEnvironment
     sampling:    Array!{AliasEntry}     // Alias table that the traced passes choose its directions with.
 }
 
+// What a [[Prism.Renderer]] cooks, and where it keeps what it cooked (std.prism.024).
+//
+// The renderer cooks the images without levels into textures of levels, the streamed primitives
+// into levels of detail, and the environments and the BRDF table it bakes. Each result lives in
+// the tiers of a [[Core.Cook.Cache]] under a key that hashes the content of its sources: a local
+// directory first, then, when `shared` is given, a directory that several machines share, such as
+// a network share, where a result one machine published is found by the others. A shared tier
+// that does not answer within `sharedTimeout` milliseconds is left alone for a while: the
+// renderer cooks instead of waiting.
+struct CookOptions
+{
+    public
+    {
+        enabled:       bool = true                    // Whether anything is cooked, or read cooked, at all.
+        directory:     string = ""                    // Local tier; empty for `swag-prism/cache` under the temporary directory, which a test run does not use.
+        shared:        string = ""                    // Shared tier, searched after the local one; empty for none.
+        sharedAccess:  Cook.TierAccess = .ReadWrite   // Whether the shared tier is read, written, or both.
+        copyShared:    bool = true                    // Whether a result found in the shared tier is copied to the local one, or read where it lies.
+        localBudget:   u64 = 4 * 1024 * 1024 * 1024   // Bytes the local tier keeps; the results used least recently are deleted beyond. Zero for no bound.
+        sharedTimeout: u32 = 2000                     // Milliseconds a lookup waits for the shared tier.
+        racyWindow:    u32 = 2000                     // Milliseconds after its last change during which a file is hashed again at each run: file systems, network ones above all, keep coarse modification times.
+        onDemand:      bool = true                    // Whether a result found in no tier is cooked; otherwise the source is used as it is.
+        textures:      bool = true                    // Whether images without levels are cooked into textures of levels.
+        meshes:        bool = true                    // Whether streamed primitives are cooked into levels of detail.
+        environments:  bool = true                    // Whether baked environments and the BRDF table are kept.
+    }
+}
+
 // Settings of a [[Prism.Renderer]], fixed when it is created.
 struct RendererOptions
 {
     public
     {
-        cacheDirectory: string = ""       // Directory where baked environments, the BRDF table and cooked textures are kept between runs; empty for `swag-prism/cache` under the temporary directory, which a test run does not use.
-        diskCache:      bool = true       // Whether baked environments and cooked textures are kept on disk at all.
+        cook: CookOptions     // What the renderer cooks, and where it keeps it.
     }
+}
+
+// What the renderer keeps of [[Prism.CookOptions]] once its cache is open.
+private struct CookChoices
+{
+    textures: bool
+    meshes:   bool
+    onDemand: bool
 }
 
 // Draws a [[Prism.RenderWorld]] through an [[Prism.IDevice]], with physically based shading.
@@ -66,8 +112,9 @@ struct RendererOptions
 // the three alpha modes, and double-sided lighting. Surfaces are lit by an environment
 // prefiltered for image-based lighting: [[Prism.Renderer.setEnvironment]] bakes one from an HDR
 // image, and the first frame that has none bakes a neutral studio ([[Prism.Environment.studioImage]]).
-// Baked environments are kept on disk ([[Prism.RendererOptions]]), so that a later run reads them
-// back instead of baking them again.
+// Baked environments, cooked textures and the levels of detail of streamed primitives are kept in
+// a cook cache ([[Prism.CookOptions]]), so that a later run, or another machine sharing the
+// cache, reads them back instead of computing them again.
 // On a device with storage buffers, the world's punctual lights are assigned to clusters of the
 // view by a [[Prism.LightGrid]] and shaded with their shadows ([[Prism.ShadowSettings]]); a world
 // with lights is lit by them instead of the headlight.
@@ -81,10 +128,10 @@ struct RendererOptions
 // transparent ones back to front, then runs a graph of passes: one per shadow view, drawing the
 // opaque and masked casters culled against it into the shadow atlas, a depth prepass of the opaque
 // and masked draws, the forward pass that shades them (and draws the environment behind them when
-// asked), caller overlays, a copy of the opaque scene for transmission, the transparent pass,
+// asked), scene overlays, a copy of the opaque scene for transmission, the transparent pass,
 // bloom and metered exposure when [[Prism.RenderSettings]] asks for them, and the output pass
-// that tone maps the linear, pre-exposed scene color with
-// [[Prism.RenderSettings.toneMapper]], encodes it as sRGB and composites it over the background.
+// that tone maps the linear, pre-exposed scene color with [[Prism.RenderSettings.toneMapper]],
+// encodes it as sRGB and composites it over the background. Screen overlays draw over the result.
 //
 // Every frame is measured by the renderer's [[Prism.FrameProfiler]]: each job above, the
 // recording of each pass and the submission on the CPU, each pass on the GPU, and
@@ -128,6 +175,7 @@ struct Renderer
     graph:              RenderGraph
     frames:             FrameRing                // Frames the GPU may still run, whose slot the overlays index.
     overlayRecorders:   Array!{OverlayRecorder}  // Recorders of the passes the overlays declared.
+    overlayScreen:      OverlayScreenPasses
     lighting:           bool                     // Whether the device reads the light grid: frames shade punctual lights.
     lightGrid:          LightGrid                // Lights of the current frame, by cluster.
     shadows:            ShadowMaps               // Shadow views of the current frame and their atlas.
@@ -143,11 +191,19 @@ struct Renderer
     screenSpace:        ScreenSpaceLighting      // Screen-space lighting, where the device runs it.
     screenSpaceFrame:   bool                     // Whether the current frame runs the screen-space passes.
     tracedReflections:  TracedReflections        // Reflections traced through `rayStructures`, beside the screen-space ones.
+    cookCache:          maybe *Cook.Cache        // Where cooked results are kept; null when nothing is.
+    cooking:            CookChoices              // What is cooked into `cookCache`.
     imageStreaming:     maybe *ImageStreaming    // Images streamed from their files, created by the first upload that has one.
     imageUploadBudget:  u64 = 64 * 1024 * 1024   // Bytes of streamed image levels a frame writes, beyond its first change.
     meshStreaming:      maybe *MeshStreaming     // Primitives streamed from their files, created by the first upload that has one.
     meshUploadBudget:   u64 = 64 * 1024 * 1024   // Bytes of streamed geometry a frame writes, beyond its first primitive.
     imageMemoryBudget:  u64 = 1024 * 1024 * 1024 // Bytes of GPU memory the streamed images hold.
+    meshLevels:         Array!{GpuMeshLevel}     // Levels of detail of the cooked primitives, a run per primitive.
+    meshLevelBytes:     u64                      // Bytes of the buffers of `meshLevels`.
+    meshLevelError:     f32 = 1                  // Screen pixels the error of a drawn level of detail may cover.
+    lodEye:             Vector3                  // Eye of the current frame, for the screen measures of its draws.
+    lodPixels:          f32                      // Pixels a unit of length covers at a distance of one in the current frame.
+    drawnTriangles:     u64                      // Triangles of the camera's draws of the last frame.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
     drawItems:       Array!{DrawItem}            // Draws the camera sees, then the casters of each shadow view.
@@ -185,6 +241,8 @@ impl Renderer
     // calling thread, where distributing would cost more than it saves.
     internal const CullBatch = 16384_u64
 
+    private const ParallelSortDraws = 8192_u64
+
     // Pipelines of a primitive before any is resolved.
     private const Unresolved: [20] u32 = [PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
                                           PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
@@ -203,8 +261,25 @@ impl Renderer
     // bakes the studio.
     func create(device: IDevice, options: RendererOptions = {})->Renderer fail
     {
-        let cacheDirectory = environmentCacheDirectory(options)
-        var result         = Renderer{device: device, baker: try EnvironmentBaker.create(device, {cacheDirectory: cacheDirectory}), frames: FrameRing.create(2), frameProfiler: FrameProfiler.create()}
+        // The renderer owns the cache once it exists; until then, a failure deletes it.
+        let cookCache = openCookCache(options.cook)
+        var owned     = false
+        defer
+        {
+            if not owned and cookCache
+            {
+                Memory.delete(cookCache)
+            }
+        }
+
+        let cooking = CookChoices{options.cook.textures, options.cook.meshes, options.cook.onDemand}
+        var result  = Renderer{device: device,
+                               baker: try EnvironmentBaker.create(device, {cache: options.cook.environments ? cookCache : null}),
+                               cookCache: cookCache,
+                               cooking: cooking,
+                               frames: FrameRing.create(2),
+                               frameProfiler: FrameProfiler.create()}
+        owned = true
         result.lighting = device.features().storageBuffers
 
         let output = PipelineDesc{shaders: {cast(string, FullScreenShader), cast(string, ToneMapShader)},
@@ -253,18 +328,18 @@ impl Renderer
         return result
     }
 
-    // Returns the directory where a renderer created with `options` keeps baked environments and
-    // cooked textures, empty for none.
-    internal func environmentCacheDirectory(options: RendererOptions)->String
+    // Returns the local directory of the cook cache of a renderer created with `options`, empty
+    // for none.
+    internal func cookDirectory(options: CookOptions)->String
     {
-        if not options.diskCache
+        if not options.enabled
         {
             return ""
         }
 
-        if options.cacheDirectory.count
+        if options.directory.count
         {
-            return String.from(options.cacheDirectory)
+            return String.from(options.directory)
         }
 
         // A test computes what it checks, whatever an earlier run left behind.
@@ -274,6 +349,31 @@ impl Renderer
         }
 
         return Path.combine(Env.getSpecialDirectory(.Temp), "swag-prism", "cache")
+    }
+
+    // Opens the cook cache `options` describe; null when it has no tier.
+    internal func openCookCache(options: CookOptions)->maybe *Cook.Cache
+    {
+        let local = cookDirectory(options)
+        var tiers: Array!{Cook.Tier}
+        if local.count
+        {
+            tiers.add({path: local})
+        }
+
+        if options.enabled and options.shared.count
+        {
+            tiers.add({path: options.shared, access: options.sharedAccess, shared: true})
+        }
+
+        if tiers.isEmpty()
+        {
+            return null
+        }
+
+        let result = Memory.new!{Cook.Cache}()
+        result.open({tiers: tiers.toSlice(), localBudget: options.localBudget, sharedTimeout: options.sharedTimeout, copyShared: options.copyShared, racyWindow: options.racyWindow})
+        return result
     }
 
     mtd opDrop()
@@ -323,6 +423,24 @@ impl Renderer
         {
             Memory.delete(.meshStreaming)
         }
+
+        // The streaming states waited for the decodes that publish to the cache.
+        if .cookCache
+        {
+            Memory.delete(.cookCache)
+        }
+    }
+
+    // Returns the counters of the cook cache of the renderer: the results found in each tier, the
+    // misses, the source files hashed; zero when it keeps nothing ([[Prism.CookOptions]]).
+    mtd cookStats()->Cook.CacheStats
+    {
+        if let cache = .cookCache
+        {
+            return cache.stats()
+        }
+
+        return {}
     }
 
     // Lights following frames with the environment of an equirectangular radiance image.
@@ -377,6 +495,14 @@ impl Renderer
             .device.destroyBuffer(primitive.extras)
             .device.destroyBuffer(primitive.indices)
         }
+
+        for ref level in .meshLevels
+        {
+            .releaseLevel(level)
+        }
+
+        .meshLevels.clear()
+        .meshLevelBytes = 0
 
         for entry in .colorEntries
         {
@@ -456,6 +582,7 @@ impl Renderer
     {
         .release()
         defer #fail .release()
+        try .globalIllumination.cache.clear(.device)
 
         for sampler in scene.samplers
         {
@@ -583,14 +710,15 @@ impl Renderer
         // Primitives the importer left in their files stream in over the following frames.
         .startMeshStreaming(scene)
 
-        // The traced passes need the scene in their own form, built only when they are on; with
-        // ray queries, they trace its acceleration structures.
+        // Probe tracing walks the scene's GPU BVH. Path tracing and the other traced passes
+        // can also use hardware acceleration structures.
         let probes   = .settings.globalIllumination.enabled and GlobalIllumination.isSupported(.device)
         let reflects = .settings.tracedReflections.enabled and TracedReflections.supports(.device.features())
-        if RayScene.isSupported(.device) and (.settings.mode == .PathTraced or .settings.emissiveLights or probes or reflects)
+        let hardware = .settings.mode == .PathTraced or .settings.emissiveLights or reflects
+        if RayScene.isSupported(.device) and (hardware or probes)
         {
             try .rayScene.upload(.device, scene, me)
-            if RayTracingScene.isSupported(.device)
+            if hardware and RayTracingScene.isSupported(.device)
             {
                 try .rayStructures.build(.device, ref .rayScene)
             }
@@ -623,11 +751,44 @@ impl Renderer
     // shader key from the streams it has. The primitive is drawn from then on.
     internal mtd writeGeometry(index: u32, geometry: GeometryView) fail
     {
-        let gpu = ref .primitives[index]
-        gpu.vertices = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, geometry.vertices.buffer), geometry.vertices.count * #sizeof(Vertex)))
-        gpu.indices  = try .device.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, geometry.indices.buffer), geometry.indices.count * #sizeof(u32)))
+        let gpu     = ref .primitives[index]
+        let buffers = try .createGeometry(geometry)
+        gpu.vertices = buffers.vertices
+        gpu.extras   = buffers.extras
+        gpu.indices  = buffers.indices
+        .setStreams(gpu, geometry)
+        gpu.indexCount = cast(u32, geometry.indices.count)
+    }
 
-        // Further coordinate sets and colors go to a second stream, only when present.
+    // Creates the buffers of the vertex streams and the indices of `geometry`; further coordinate
+    // sets and colors go to a second stream, only when present.
+    internal mtd createGeometry(geometry: GeometryView)->{vertices: BufferHandle, extras: BufferHandle, indices: BufferHandle, bytes: u64} fail
+    {
+        var result: #returntype
+        defer #fail
+        {
+            .device.destroyBuffer(result.vertices)
+            .device.destroyBuffer(result.indices)
+        }
+
+        let vertexBytes = geometry.vertices.count * #sizeof(Vertex)
+        let indexBytes  = geometry.indices.count * #sizeof(u32)
+        let extraBytes  = geometry.extras.count * #sizeof(f32)
+        result.vertices = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, geometry.vertices.buffer), vertexBytes))
+        result.indices  = try .device.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, geometry.indices.buffer), indexBytes))
+        if extraBytes
+        {
+            result.extras = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, geometry.extras.buffer), extraBytes))
+        }
+
+        result.bytes = vertexBytes + indexBytes + extraBytes
+        return result
+    }
+
+    // Derives the shader key and the second stream's stride of primitive `gpu` from the streams
+    // of `geometry`, and resolves its pipelines again.
+    internal mtd setStreams(gpu: *GpuPrimitive, geometry: GeometryView)
+    {
         gpu.key = .materials[gpu.material].key | (cast(u64, geometry.extraSets) << ShaderKey.TexCoordShift)
         if geometry.hasColors
         {
@@ -642,11 +803,9 @@ impl Renderer
         if geometry.extras.count
         {
             gpu.extraStride = cast(u32, (geometry.extraSets * 2 + (geometry.hasColors ? 4 : 0)) * #sizeof(f32))
-            gpu.extras      = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, geometry.extras.buffer), geometry.extras.count * #sizeof(f32)))
         }
 
-        gpu.pipelines  = Unresolved
-        gpu.indexCount = cast(u32, geometry.indices.count)
+        gpu.pipelines = Unresolved
     }
 
     // Draws `world` seen from `camera` into `target`, over `background`, then `overlays`.
@@ -654,10 +813,11 @@ impl Renderer
     // `world` must come from the scene last uploaded; instances placing a mesh the renderer does
     // not hold are skipped. `background` is a display color, shown as is where nothing is drawn
     // unless the settings show the environment there. The image fills the whole target, whose
-    // aspect ratio the projection follows. Each overlay declares its passes after the opaque
-    // scene, in order; see [[Prism.IRenderOverlay]]. In [[Prism.RenderMode.PathTraced]], the
-    // frame adds paths to the average of the path tracer instead, and overlays are not drawn. The
-    // first frame without an environment bakes the studio ([[Prism.Environment.studioImage]]).
+    // aspect ratio the projection follows. Scene overlays draw after the opaque scene and screen
+    // overlays draw into the final display. See [[Prism.IRenderOverlay]]. In
+    // [[Prism.RenderMode.PathTraced]], the frame adds paths to the average of the path tracer
+    // instead, and overlays are not drawn. The first frame without an environment bakes the
+    // studio ([[Prism.Environment.studioImage]]).
     // Fails when an overlay fails, when a pipeline the frame needs does not compile, or when the
     // device fails.
     //
@@ -705,12 +865,17 @@ impl Renderer
             .rotation  = Quaternion.fromAxisAngle({0, 1, 0}, me.settings.environmentRotation.radians)
         }
 
-        // Screen-space lighting (std.prism.023) needs the previous frame, and a jitter when asked.
+        // The probe diagnostics show measured data in the current view. A temporal image history
+        // would reproject the atlas and spheres with motion vectors that belong to scene geometry.
+        try .prepareGlobalIllumination(eye)
+        let probeDebug = .globalIllumination.active ? .settings.globalIllumination.debugView : ProbeDebugView.None
         let screenSpace = .settings.screenSpace.enabled and ScreenSpaceLighting.supports(.device.features())
+        let antiAliasing = screenSpace and probeDebug == .None and .settings.screenSpace.antiAliasing.enabled
         .screenSpaceFrame = screenSpace
         if screenSpace
         {
-            frame.viewProjection        = .temporal.begin(frame.viewProjection, targetDesc.width, targetDesc.height, .settings.exposure.scale, .settings.screenSpace.temporal.jitter or .settings.screenSpace.antiAliasing.enabled)
+            let jitter = probeDebug == .None and (.settings.screenSpace.temporal.jitter or antiAliasing)
+            frame.viewProjection        = .temporal.begin(frame.viewProjection, targetDesc.width, targetDesc.height, .settings.exposure.scale, jitter)
             frame.inverseViewProjection = frame.viewProjection.inverted()
             try .screenSpace.prepare(.device, cast(string, FullScreenShader))
             try .screenSpace.writeView(.device, ref .temporal, frame.viewProjection, camera.viewMatrix(), camera.projectionMatrix(aspect), eye)
@@ -720,25 +885,27 @@ impl Renderer
             .temporal.reset()
         }
 
-        // Global illumination: the probe volume around the eye, read by the shading passes.
-        try .prepareGlobalIllumination(eye)
-
         // Keep what the camera may see, then order the draws of each pass.
         let culling = profiler.beginJob("cull")
         .cull(world, CullPlanes.from(frame.viewProjection), culling)
         profiler.endJob(culling)
 
-        let sorting = profiler.beginJob("sort")
-        try .sortDraws(world, eye, forward)
-        profiler.endJob(sorting)
-
-        // What the streamed images need, for the next frame's plan.
-        if .imageStreaming
+        // What the streamed images and primitives the camera may see need, for the next frame's
+        // plan, before the draws of primitives not resident yet are dropped.
+        .lodEye    = eye
+        .lodPixels = cast(f32, targetDesc.height) * 0.5 / Math.tan(camera.verticalFov.radians * 0.5)
+        if .imageStreaming or .meshStreaming
         {
-            let measuring = profiler.beginJob("image demand")
-            .measureImageDemand(world, camera, targetDesc.width, targetDesc.height)
+            let measuring  = profiler.beginJob("streaming demand")
+            let screenArea = cast(f32, targetDesc.width) * targetDesc.height
+            .measureImageDemand(world, screenArea)
+            .measureMeshDemand(world, .lodPixels, screenArea)
             profiler.endJob(measuring)
         }
+
+        let draws = profiler.beginJob("prepare draws")
+        try .prepareDraws(world, eye, forward)
+        profiler.endJob(draws)
 
         let deforming = profiler.beginJob("deformation upload")
         try .deformation.uploadFrame(.device, world)
@@ -761,6 +928,10 @@ impl Renderer
                 frame.lightColor = {}
             }
         }
+
+        let sorting = profiler.beginJob("sort")
+        .sortPassDraws(shadowViews)
+        profiler.endJob(sorting)
 
         // The traced scene of the frame, for the emissive lighting and the probes.
         let tracing  = profiler.beginJob("traced scene")
@@ -848,11 +1019,11 @@ impl Renderer
         var shadowRecorders: Array!{IRenderPass}
         var recorders: Array!{IRenderPass}
         .overlayRecorders.clear()
+        .overlayScreen.clear()
         with let graph = ref .graph
         {
             .begin()
             .itemsPerList = me.settings.drawsPerList
-            let antiAliasing = screenSpace and me.settings.screenSpace.antiAliasing.enabled
             let sceneColor   = .createTarget("scene color", sceneColorDesc, antiAliasing)
             let display    = .importTarget("display", target)
 
@@ -874,7 +1045,7 @@ impl Renderer
             // The traced scene: its acceleration structures, when the frame builds them, for the
             // passes that trace it.
             var top: GraphResource
-            if emissive or traces or reflects
+            if emissive or reflects
             {
                 top = me.rayStructures.declare(graph, ref recorders)
             }
@@ -886,7 +1057,7 @@ impl Renderer
             {
                 if traces
                 {
-                    probes = me.globalIllumination.declare(graph, ref recorders, me.rayScene.constants(), top)
+                    probes = me.globalIllumination.declare(graph, ref recorders, me.rayScene.constants())
                 }
                 else
                 {
@@ -1017,15 +1188,9 @@ impl Renderer
             .splitPass(shaded, forwardPass.itemCount())
             recorders.add(ref forwardPass)
 
-            // The debug view of the probe volume the settings ask for (std.prism.023).
-            if probes.irradiance.isValid()
-            {
-                let debugView = me.settings.globalIllumination.debugView
-                try me.globalIllumination.debug.declare(me.device, graph, ref recorders, ref me.globalIllumination, probes, debugView, sceneColor, frame.viewProjection, me.settings.exposure.scale)
-            }
-
             // Overlays declare their passes over the opaque scene, before anything is recorded.
-            var overlayGraph = OverlayGraph{graph: ref me.graph, color: sceneColor, recorders: ref me.overlayRecorders}
+            var overlayGraph = OverlayGraph{graph: graph, color: sceneColor,
+                                            recorders: ref me.overlayRecorders, screen: ref me.overlayScreen}
             for overlay in overlays
             {
                 try overlay.declare(me.device, ref overlayContext, ref overlayGraph)
@@ -1080,11 +1245,17 @@ impl Renderer
                 recorders.add(litCopy)
             }
 
+            // Keep the inspection geometry out of the lit history sampled by diffuse and reflection rays.
+            if probeDebug != .None and probes.irradiance.isValid()
+            {
+                try me.globalIllumination.debug.declare(me.device, graph, ref recorders, ref me.globalIllumination, probes, probeDebug, sceneColor, frame.viewProjection, me.settings.exposure.scale, ref me.rayScene)
+            }
+
             // Temporal anti-aliasing resolves the jitter of the lit scene, before post-processing.
             var lit = sceneColor
             if antiAliasing
             {
-                lit = me.screenSpace.declareAntiAliasing(graph, me.settings.screenSpace.antiAliasing, sceneColor, targetDesc.width, targetDesc.height, me.temporal.valid)
+                lit = me.screenSpace.declareAntiAliasing(graph, me.settings.screenSpace, sceneColor, targetDesc.width, targetDesc.height, me.temporal.valid)
                 recorders.add(ref me.screenSpace.antiAliasing)
             }
 
@@ -1119,6 +1290,8 @@ impl Renderer
                     recorders.add(debug)
                 }
             }
+
+            me.overlayScreen.declare(graph, display, ref recorders)
         }
 
         shadowRecorders.add(recorders.toSlice())
@@ -1475,12 +1648,39 @@ private impl Renderer
             let deformed = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
             let pipeline = try .pipelineFor(gpu, .Shadow, false, deformed)
             let index    = cast(u64, .drawItems.count)
+            let level    = .drawLevel(world, item.instance, item.primitive)
             .drawItems.add(deref item)
-            .drawPipelines.add(DrawPipelines{pipeline, PipelineCache.Missing, PipelineCache.Missing})
+            .drawPipelines.add(DrawPipelines{pipeline, PipelineCache.Missing, PipelineCache.Missing, level})
             view.keys.add(((cast(u64, pipeline) & PipelineMask) << PipelineShift) | ((gpu.material & MaterialMask) << MaterialShift) | index)
         }
+    }
 
-        Slice.sort(view.keys.toSlice())
+    // The device thread resolves pipelines and assigns draw indices. Each pass then sorts its
+    // own keys, without touching the draw table or another pass's keys.
+    mtd sortPassDraws(shadowViews: u64)
+    {
+        if .drawItems.count < ParallelSortDraws or (not shadowViews and .transparentKeys.isEmpty())
+        {
+            .drawKeys.sort()
+            .transparentKeys.sort()
+            for index in shadowViews
+            {
+                .shadows.views[index].keys.sort()
+            }
+
+            return
+        }
+
+        let renderer = me
+        parallel for |renderer| index in shadowViews + 2
+        {
+            switch index
+            {
+            case 0:  renderer.drawKeys.sort()
+            case 1:  renderer.transparentKeys.sort()
+            default: renderer.shadows.views[index - 2].keys.sort()
+            }
+        }
     }
 
     // Prepares the probe volume of the frame around `eye` when the settings ask for it, or releases
@@ -1536,9 +1736,9 @@ private impl Renderer
             return false
         }
 
-        try .globalIllumination.writeConstants(.device)
         if not .rayScene.uploaded
         {
+            try .globalIllumination.writeConstants(.device)
             return false
         }
 
@@ -1552,6 +1752,8 @@ private impl Renderer
             try .prepareTracedFrame(world, traced, toLight)
         }
 
+        .globalIllumination.setLighting(ref .rayScene)
+        try .globalIllumination.writeConstants(.device)
         return true
     }
 
@@ -1724,10 +1926,8 @@ private impl Renderer
         }
     }
 
-    // Drops the draws of primitives the renderer does not hold or whose geometry is not resident
-    // yet, resolves the pipelines of the others, then orders them: opaque draws by pipeline and material, transparent ones from the
-    // farthest to the nearest along `forward` from `eye`.
-    mtd sortDraws(world: *const RenderWorld, eye, forward: Vector3) fail
+    // Compacts resident draws, resolves their pipelines, and builds the sort keys for each pass.
+    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3) fail
     {
         // Pipelines resolved for another sample count select another alpha-to-coverage state.
         let multisample = .settings.samples > 1
@@ -1743,6 +1943,7 @@ private impl Renderer
         .drawKeys.clear()
         .transparentKeys.clear()
         .drawPipelines.clear()
+        .drawnTriangles = 0
         var kept = 0_u64
         for item in .drawItems where item.primitive < .primitives.count and .primitives[item.primitive].indexCount
         {
@@ -1750,13 +1951,15 @@ private impl Renderer
             let material = gpu.material
             let mirrored = world.mirrored[item.instance]
             let deformed = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
+            let level    = .drawLevel(world, item.instance, item.primitive)
+            .drawnTriangles += (level == NoLevel ? gpu.indexCount : .meshLevels[level].indexCount) / 3
             .drawItems[kept] = deref item
             if .materials[material].transparent
             {
                 let shading  = try .pipelineFor(gpu, .Transparent, mirrored, deformed)
                 let center   = world.transforms[item.instance].transformPoint(gpu.center)
                 let distance = (center - eye).dot(forward)
-                .drawPipelines.add(DrawPipelines{PipelineCache.Missing, shading, PipelineCache.Missing})
+                .drawPipelines.add(DrawPipelines{PipelineCache.Missing, shading, PipelineCache.Missing, level})
                 .transparentKeys.add((cast(u64, ~orderedBits(distance)) << 32) | kept)
             }
             else
@@ -1764,7 +1967,7 @@ private impl Renderer
                 let depth   = try .pipelineFor(gpu, .Depth, mirrored, deformed)
                 let shading = try .pipelineFor(gpu, .Opaque, mirrored, deformed)
                 let gbuffer = .screenSpaceFrame ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed) : PipelineCache.Missing
-                .drawPipelines.add(DrawPipelines{depth, shading, gbuffer})
+                .drawPipelines.add(DrawPipelines{depth, shading, gbuffer, level})
                 .drawKeys.add(((cast(u64, shading) & PipelineMask) << PipelineShift) |
                               ((material & MaterialMask) << MaterialShift) |
                               kept)
@@ -1774,8 +1977,6 @@ private impl Renderer
         }
 
         .drawItems.resize(kept)
-        Slice.sort(.drawKeys.toSlice())
-        Slice.sort(.transparentKeys.toSlice())
     }
 }
 

@@ -28,6 +28,7 @@
 #define probePushRays   passTables.y
 #define probePushData   passTables.z
 #define probePushTarget passTables.w
+#define probePushCache  passParams.x
 #else
 PRISM_PUSH_CONSTANTS
 {
@@ -35,11 +36,13 @@ PRISM_PUSH_CONSTANTS
     uint rays;         // Ray results (buffer).
     uint data;         // Probe data (buffer), written by the relocation pass.
     uint target;       // Storage image the pass writes, Rgba16Float or Rg16Float.
+    uint cache;        // Persistent world-space radiance cache.
 } push;
 #define probePushVolume push.volume
 #define probePushRays   push.rays
 #define probePushData   push.data
 #define probePushTarget push.target
+#define probePushCache  push.cache
 #endif
 
 PRISM_BUFFER(ProbeTexels) { uvec4 texels[]; } PRISM_BUFFER_INSTANCE(probeBuffers);

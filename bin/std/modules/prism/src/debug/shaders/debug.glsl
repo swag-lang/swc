@@ -179,8 +179,7 @@ float distanceFade(float alpha, vec3 world, float fadeDistance)
     return alpha;
 }
 
-// Returns the color stored for a display color with its coverage: premultiplied by alpha, before
-// the exposure the scene color is kept with.
+// Returns the premultiplied color with its coverage, scaled for the target.
 vec4 storedColor(vec4 color, float coverage)
 {
     float alpha = color.a * coverage * pc.viewport.z;

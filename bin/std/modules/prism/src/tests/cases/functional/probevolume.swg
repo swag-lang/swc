@@ -3,6 +3,26 @@
 
 using Core, Core.Math
 
+// Probe updates use the software BVH when ray queries are unavailable, but still need compute
+// shaders, storage buffers and storage textures.
+#test
+{
+    var features: DeviceFeatures
+    features.compute = true
+    features.storageBuffers = true
+    features.storageTextures = true
+    Swag.require(GlobalIllumination.supports(features))
+
+    features.compute = false
+    Swag.require(not GlobalIllumination.supports(features))
+    features.compute = true
+    features.storageBuffers = false
+    Swag.require(not GlobalIllumination.supports(features))
+    features.storageBuffers = true
+    features.storageTextures = false
+    Swag.require(not GlobalIllumination.supports(features))
+}
+
 // A volume of two cascades of 4 by 3 by 5 probes, one meter apart in the first.
 func smallVolume()->ProbeVolume
 {
@@ -51,6 +71,8 @@ func smallVolume()->ProbeVolume
     Swag.require(volume.origins[0][0] == -2 and volume.origins[0][1] == 0 and volume.origins[0][2] == -6)
     Swag.require(volume.origins[1][0] == -2 and volume.origins[1][1] == -1 and volume.origins[1][2] == -4)
     Swag.require(volume.position(volume.indexAt(1, [-2, -1, -4])) == Vector3{-4, -2, -8})
+    Swag.require(volume.follow({1.05, 1.2, -3.7}) == 0)
+    Swag.require(volume.follow({0.95, 1.2, -3.7}) == 0)
 
     var before: Array!{[3] s32}
     for index in volume.probeCount()
@@ -73,6 +95,9 @@ func smallVolume()->ProbeVolume
 
     Swag.require(moved == 3 * 5)
 
+    // A small reversal after scrolling keeps the new plane until the eye leaves the margin.
+    Swag.require(volume.follow({0.95, 1.2, -3.7}) == 0)
+
     // Back where it was, every probe returns to its first coordinate.
     volume.follow({0.5, 1.2, -3.7})
     for index in volume.probeCount()
@@ -94,7 +119,7 @@ func smallVolume()->ProbeVolume
     var probes: Array!{ProbeStatus}
     for volume.probeCount()
     {
-        probes.add(ProbeStatus{current: true, state: .Active, blends: 4})
+        probes.add(ProbeStatus{current: true, state: .Active, updates: 4})
     }
 
     var counts: Array!{u32}
@@ -132,7 +157,7 @@ func smallVolume()->ProbeVolume
     var probes: Array!{ProbeStatus}
     for volume.probeCount()
     {
-        probes.add(ProbeStatus{current: true, state: .Active, blends: 4})
+        probes.add(ProbeStatus{current: true, state: .Active, updates: 4})
     }
 
     // Three probes that entered the volume, one woken up and never blended, two changed.
@@ -141,7 +166,7 @@ func smallVolume()->ProbeVolume
     probes[40].current = false
     probes[3].current  = false
     probes[100]        = {}
-    probes[77].blends  = 0
+    probes[77].updates = 0
     probes[90].excess  = ProbeVolume.ChangePriority
     probes[10].excess  = 5
     probes[11].excess  = ProbeVolume.ChangePriority * 0.9
@@ -195,7 +220,7 @@ func smallVolume()->ProbeVolume
     var probes: Array!{ProbeStatus}
     for index in volume.probeCount()
     {
-        probes.add(ProbeStatus{current: true, state: index % 4 == 0 ? .Active : .Inactive, blends: 4})
+        probes.add(ProbeStatus{current: true, state: index % 4 == 0 ? .Active : .Inactive, updates: 4})
     }
 
     let batch = volume.scheduled(probes.toSlice(), [0, 0, 0])

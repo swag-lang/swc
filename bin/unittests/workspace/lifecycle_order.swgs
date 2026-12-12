@@ -1,11 +1,19 @@
 #import("core", location: "swag@std")
 
+#run
+{
+    let cfg = unwrap Swag.compiler().getBuildCfg()
+    cfg.moduleRevision = 1
+}
+
+const First = #run firstValue()
+
 var sequence: u32
 
 #init
 {
     Swag.require(sequence == 0)
-    sequence = 1
+    sequence = First
 }
 
 #init
@@ -30,3 +38,5 @@ var sequence: u32
     Swag.require(sequence == 3)
     sequence = 4
 }
+
+func firstValue()->u32 => 1

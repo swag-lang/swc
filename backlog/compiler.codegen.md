@@ -596,19 +596,3 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: the hot back edge of the DFA scan has no frame loads, and the regexp kernel's time
   drops without regressing the codec consumers of compiler.codegen.007.
 - Related: compiler.codegen.007.
-
-### compiler.codegen.036 — Return tuple literals that mix constants and values intact
-
-- Evidence: a function that returns a tuple literal with both a constant and a non-constant
-  field returns one value in both fields. With `func f(y: u32)->(u32, u32) => (1, y)`, `f(2)`
-  returns `(1, 1)`; with `(y, 1)` it returns `(2, 2)`. A block body with `return (1, y)` and a
-  field such as `y + z` fail the same way. Tuples whose fields are all constants or all
-  parameters come back right, and so does a local `let r = (1_u32, x)`. Seen in JIT devmode
-  and in the Release test build of `std/prism`, where MikkTSpace's edge lookup returned its
-  edge number and the other vertex as such a tuple and every neighbor came back unset; the
-  lookup now returns the edge number alone.
-- Next: call `f` from a script run by `swc.dm.exe` and find where the constant field and
-  the value field of the return slot get the same offset (literal lowering into the caller's
-  return storage).
-- Done when: a native and a JIT test in `bin/unittests` return mixed tuple literals from
-  expression and block bodies with every field intact.

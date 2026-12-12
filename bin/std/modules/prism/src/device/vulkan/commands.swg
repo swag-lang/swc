@@ -1066,7 +1066,7 @@ impl VulkanEncoder
         {
             .imageView   = target.depth.view
             .imageLayout = .VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL
-            .loadOp      = load
+            .loadOp      = command.clearKeptDepth ? .VK_ATTACHMENT_LOAD_OP_CLEAR : load
             .storeOp     = .VK_ATTACHMENT_STORE_OP_STORE
         }
 

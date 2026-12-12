@@ -4,9 +4,9 @@
 using Core, Ogl, Win32
 
 // GL_EXT_external_objects_win32 leaves exported handle ownership with the application.
-internal func closeExternalHandle(handle: maybe *void)
+internal func closeExternalHandle(kind: ExternalImageHandleType, handle: maybe *void)
 {
-    if handle
+    if handle and kind == .Win32Opaque
     {
         discard Win32.CloseHandle(cast(HANDLE, handle))
     }

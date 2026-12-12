@@ -253,11 +253,15 @@ impl CompressedTextureSource
     // Encodes `image` as GPU blocks of `format`, the first row of blocks at the top of the image,
     // as GPU APIs read them.
     //
-    // Only BC7 is written: every block in mode 6, one line of RGBA colors fitted along the
-    // principal axis of its texels and refined by least squares, which keeps smooth color and
-    // alpha within a few codes. The image is read as RGBA8, converted first when it has another
-    // format; texels past an edge that is not a multiple of four repeat the last column or row.
-    // Block rows are encoded in parallel on the runtime pool. Another format fails with
+    // Only BC7 is written. Each block is fitted in mode 6, one line of RGBA colors along the
+    // principal axis of its texels refined by least squares, which keeps smooth color and alpha
+    // within a few codes; a block that line does not fit tries two lines of colors over a
+    // partition of its texels (modes 1 and 3) when it is opaque, a separate line of alpha
+    // (mode 5) and two lines of RGBA colors (mode 7) otherwise, and keeps the mode of least
+    // error. An opaque block decodes to alpha 255 and a transparent one to alpha 0 exactly. The
+    // image is read as RGBA8, converted first when it has another format; texels past an edge
+    // that is not a multiple of four repeat the last column or row. Runs of blocks are encoded
+    // in parallel on the runtime pool. Another format fails with
     // [[Core.Errors.UnsupportedFormatError]], an empty image with
     // [[Core.Errors.InvalidFormatError]].
     func encode(image: Image, format: CompressedTextureFormat)->CompressedTextureSource fail

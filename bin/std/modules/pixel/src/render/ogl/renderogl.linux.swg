@@ -4,11 +4,11 @@
 using Core, Linux, Ogl
 
 // Closes an exported Vulkan file descriptor that OpenGL did not take ownership of.
-internal func closeExternalHandle(handle: maybe *void)
+internal func closeExternalHandle(kind: ExternalImageHandleType, handle: maybe *void)
 {
-    if handle
+    if handle and kind == .OpaqueFileDescriptor
     {
-        discard Linux.close(cast(s32, cast(u64, handle)))
+        discard Linux.close(cast(s32, cast(u64, handle) - 1))
     }
 }
 

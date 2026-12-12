@@ -513,103 +513,7 @@ impl IDevice for VulkanDevice
         .samplers[sampler.id - 1] = cast(VkSampler, 0)
     }
 
-    mtd impl createTarget(desc: TargetDesc)->TargetHandle fail
-    {
-        if not desc.width or not desc.height
-        {
-            fail Errors.BadParameterError{"target dimensions must be positive"}
-        }
-
-        if desc.width > .limits.maxFramebufferWidth or desc.height > .limits.maxFramebufferHeight
-        {
-            fail Errors.BadParameterError{Errors.mkString(Format.toString("target dimensions exceed the % by % pixels the device allows", .limits.maxFramebufferWidth, .limits.maxFramebufferHeight))}
-        }
-
-        if not desc.colorCount or desc.colorCount > .caps.maxColorImages
-        {
-            fail Errors.BadParameterError{"a target has one color image, or several up to the most the device draws into at once"}
-        }
-
-        var target: VulkanTarget
-        target.desc         = desc
-        target.desc.samples = .supportedSamples(Math.max(desc.samples, 1))
-        if desc.sampledDepth and target.desc.samples > 1
-        {
-            fail Errors.BadParameterError{"only a single-sample target has a sampled depth image"}
-        }
-
-        defer #fail
-        {
-            for index in MaxColorImages
-            {
-                .destroyImage(ref target.colors[index])
-                .destroyImage(ref target.msaa[index])
-            }
-
-            .destroyImage(ref target.depth)
-        }
-
-        let samples = cast(VkSampleCountFlagBits, target.desc.samples)
-        for index in desc.colorCount
-        {
-            let format = vulkanFormat(desc.colorFormat(index))
-            var properties: VkFormatProperties
-            .vki.vkGetPhysicalDeviceFormatProperties(.physical, format, ref properties)
-            if not (properties.optimalTilingFeatures & .VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) or desc.colorFormat(index) == .Depth32Float
-            {
-                fail Swag.SystemError{"the Vulkan device does not draw into color images of this format"}
-            }
-
-            with var info: VkImageCreateInfo
-            {
-                .imageType   = .VK_IMAGE_TYPE_2D
-                .format      = format
-                .extent      = {desc.width, desc.height, 1}
-                .mipLevels   = 1
-                .arrayLayers = 1
-                .samples     = .VK_SAMPLE_COUNT_1_BIT
-                .tiling      = .VK_IMAGE_TILING_OPTIMAL
-                .usage       = .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                               .VK_IMAGE_USAGE_SAMPLED_BIT |
-                               .VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-                               .VK_IMAGE_USAGE_TRANSFER_DST_BIT
-                .sharingMode   = .VK_SHARING_MODE_EXCLUSIVE
-                .initialLayout = .VK_IMAGE_LAYOUT_UNDEFINED
-            }
-
-            target.colors[index] = try .createImage(info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT)
-            try .settleImage(ref target.colors[index], .ColorTarget)
-            if target.desc.samples > 1
-            {
-                info.samples       = samples
-                info.usage         = .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
-                target.msaa[index] = try .createImage(info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT)
-                try .settleImage(ref target.msaa[index], .ColorTarget)
-            }
-        }
-
-        with var depthInfo: VkImageCreateInfo
-        {
-            .imageType     = .VK_IMAGE_TYPE_2D
-            .format        = .VK_FORMAT_D32_SFLOAT
-            .extent        = {desc.width, desc.height, 1}
-            .mipLevels     = 1
-            .arrayLayers   = 1
-            .samples       = samples
-            .tiling        = .VK_IMAGE_TILING_OPTIMAL
-            .usage         = .VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | .VK_IMAGE_USAGE_SAMPLED_BIT
-            .sharingMode   = .VK_SHARING_MODE_EXCLUSIVE
-            .initialLayout = .VK_IMAGE_LAYOUT_UNDEFINED
-        }
-
-        target.depth = try .createImage(depthInfo, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_DEPTH_BIT)
-        try .settleImage(ref target.depth, .DepthWrite)
-
-        target.live = true
-        let id = allocate(ref .targets, func(t: *const VulkanTarget)->bool => not t.live)
-        .targets[id - 1] = #move target
-        return {id}
-    }
+    mtd impl createTarget(desc: TargetDesc)->TargetHandle fail => try .createTargetImpl(desc, false)
 
     mtd impl destroyTarget(target: TargetHandle)
     {
@@ -1211,4 +1115,106 @@ internal impl VulkanDevice
 
         .vkd.vkDestroyDescriptorSetLayout(.device, pipeline.legacyLayout, null)
     }
+}
+
+internal impl VulkanDevice
+{
+    mtd createTargetImpl(desc: TargetDesc, sharedColor: bool)->TargetHandle fail
+    {
+        if not desc.width or not desc.height
+        {
+            fail Errors.BadParameterError{"target dimensions must be positive"}
+        }
+
+        if desc.width > .limits.maxFramebufferWidth or desc.height > .limits.maxFramebufferHeight
+        {
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("target dimensions exceed the % by % pixels the device allows", .limits.maxFramebufferWidth, .limits.maxFramebufferHeight))}
+        }
+
+        if not desc.colorCount or desc.colorCount > .caps.maxColorImages
+        {
+            fail Errors.BadParameterError{"a target has one color image, or several up to the most the device draws into at once"}
+        }
+
+        var target: VulkanTarget
+        target.desc         = desc
+        target.desc.samples = .supportedSamples(Math.max(desc.samples, 1))
+        if desc.sampledDepth and target.desc.samples > 1
+        {
+            fail Errors.BadParameterError{"only a single-sample target has a sampled depth image"}
+        }
+
+        defer #fail
+        {
+            for index in MaxColorImages
+            {
+                .destroyImage(ref target.colors[index])
+                .destroyImage(ref target.msaa[index])
+            }
+
+            .destroyImage(ref target.depth)
+        }
+
+        let samples = cast(VkSampleCountFlagBits, target.desc.samples)
+        for index in desc.colorCount
+        {
+            let format = vulkanFormat(desc.colorFormat(index))
+            var properties: VkFormatProperties
+            .vki.vkGetPhysicalDeviceFormatProperties(.physical, format, ref properties)
+            if not (properties.optimalTilingFeatures & .VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) or desc.colorFormat(index) == .Depth32Float
+            {
+                fail Swag.SystemError{"the Vulkan device does not draw into color images of this format"}
+            }
+
+            with var info: VkImageCreateInfo
+            {
+                .imageType   = .VK_IMAGE_TYPE_2D
+                .format      = format
+                .extent      = {desc.width, desc.height, 1}
+                .mipLevels   = 1
+                .arrayLayers = 1
+                .samples     = .VK_SAMPLE_COUNT_1_BIT
+                .tiling      = .VK_IMAGE_TILING_OPTIMAL
+                .usage       = .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                               .VK_IMAGE_USAGE_SAMPLED_BIT |
+                               .VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                               .VK_IMAGE_USAGE_TRANSFER_DST_BIT
+                .sharingMode   = .VK_SHARING_MODE_EXCLUSIVE
+                .initialLayout = .VK_IMAGE_LAYOUT_UNDEFINED
+            }
+
+            target.colors[index] = try .createImage(info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT, sharedColor)
+            try .settleImage(ref target.colors[index], .ColorTarget)
+            if target.desc.samples > 1
+            {
+                info.samples       = samples
+                info.usage         = .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+                target.msaa[index] = try .createImage(info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT)
+                try .settleImage(ref target.msaa[index], .ColorTarget)
+            }
+        }
+
+        with var depthInfo: VkImageCreateInfo
+        {
+            .imageType     = .VK_IMAGE_TYPE_2D
+            .format        = .VK_FORMAT_D32_SFLOAT
+            .extent        = {desc.width, desc.height, 1}
+            .mipLevels     = 1
+            .arrayLayers   = 1
+            .samples       = samples
+            .tiling        = .VK_IMAGE_TILING_OPTIMAL
+            .usage         = .VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | .VK_IMAGE_USAGE_SAMPLED_BIT
+            .sharingMode   = .VK_SHARING_MODE_EXCLUSIVE
+            .initialLayout = .VK_IMAGE_LAYOUT_UNDEFINED
+        }
+
+        target.depth = try .createImage(depthInfo, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_DEPTH_BIT)
+        try .settleImage(ref target.depth, .DepthWrite)
+
+        target.live = true
+        let id = allocate(ref .targets, func(t: *const VulkanTarget)->bool => not t.live)
+        .targets[id - 1] = #move target
+        return {id}
+    }
+
 }

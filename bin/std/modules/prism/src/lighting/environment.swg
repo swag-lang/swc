@@ -20,7 +20,7 @@ struct EnvironmentBakerOptions
     {
         brdfTableSize:    u32 = 256     // Side of the split-sum BRDF table, in texels.
         brdfTableSamples: u32 = 512     // GGX samples integrated per texel of the table.
-        cacheDirectory:   string = ""   // Directory where the baker keeps what it computes, to read it back instead of computing it again; empty keeps nothing on disk.
+        cache:            maybe *Cook.Cache = null     // Cook cache where the baker keeps what it computes, to read it back instead of computing it again; null keeps nothing. It must outlive the baker.
     }
 }
 
@@ -219,8 +219,8 @@ private struct FilterUniforms
 // prefilters it with the same passes, inside its frame. Every pass draws through the device
 // contract, without compute shaders.
 //
-// With [[Prism.EnvironmentBakerOptions.cacheDirectory]], the baker writes the BRDF table and each
-// environment it bakes to a file of that directory, and reads them back instead of computing them
+// With [[Prism.EnvironmentBakerOptions.cache]], the baker publishes the BRDF table and each
+// environment it bakes to that cook cache, and reads them back instead of computing them
 // again, in this process or a later one: a known environment then costs a file read and an
 // upload. A file is used only when it was written for the same image, options, device and driver,
 // and filter shaders, by the same version of the format; any other file, damaged or not, is
@@ -282,7 +282,7 @@ impl EnvironmentBaker
         let tableSources: [4] string = [cast(string, VertexShader), cast(string, BrdfSource), cast(string, FilterSource), cast(string, BrdfShader)]
 
         var result = EnvironmentBaker{device: device}
-        result.cache.directory = String.from(options.cacheDirectory)
+        result.cache.cook      = options.cache
         result.environmentSeed = sourcesHash(identity, filterSources)
 
         result.equirectPipeline   = try result.createPass(cast(string, EquirectShader), withIbl: false)
@@ -294,8 +294,13 @@ impl EnvironmentBaker
         result.cubeSampler     = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, addressW: .ClampToEdge})
         result.tableSampler    = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, addressW: .ClampToEdge, mipFilter: .None})
 
-        let shape: [2] u32 = [options.brdfTableSize, options.brdfTableSamples]
-        try result.createBrdfTable(options.brdfTableSize, options.brdfTableSamples, Hash.xxHash64(bytesOf(shape), sourcesHash(identity, tableSources)))
+        var table = Cook.KeyBuilder.create(EnvironmentCache.cookerFor(.BrdfTable))
+        table.addNumber("size", options.brdfTableSize)
+        table.addNumber("samples", options.brdfTableSamples)
+        table.addNumber("sources", sourcesHash(identity, tableSources))
+        let build = buildIdentity()
+        table.add("build", build.toSlice())
+        try result.createBrdfTable(options.brdfTableSize, options.brdfTableSamples, table.finish())
         return result
     }
 
@@ -342,7 +347,7 @@ impl EnvironmentBaker
             }
         }
 
-        var key = 0_u64
+        var key: Cook.Key
         if .cache.enabled()
         {
             key = .environmentKey(image, options)
@@ -577,12 +582,17 @@ internal impl EnvironmentBaker
     }
 
     // Returns the key of the environment baked from `image` with `options` in the cache.
-    mtd const environmentKey(image: Pixel.Image, options: EnvironmentOptions)->u64
+    mtd const environmentKey(image: Pixel.Image, options: EnvironmentOptions)->Cook.Key
     {
         let shape: [3] u32 = [cast(u32, image.width), cast(u32, image.height), cast(u32, image.pixelFormat)]
-        var result = Hash.xxHash64(image.pixels.toSlice(), .environmentSeed)
-        result = Hash.xxHash64(bytesOf(shape), result)
-        return Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref options), #sizeof(EnvironmentOptions)), result)
+        var result = Cook.KeyBuilder.create(EnvironmentCache.cookerFor(.Environment))
+        result.add("pixels", image.pixels.toSlice())
+        result.add("shape", bytesOf(shape))
+        result.add("options", Swag.makeSlice(cast([*] const u8, ref options), #sizeof(EnvironmentOptions)))
+        result.addNumber("device", .environmentSeed)
+        let build = buildIdentity()
+        result.add("build", build.toSlice())
+        return result.finish()
     }
 
     // Returns the layout of the payload of the file of `environment`.
@@ -608,7 +618,7 @@ internal impl EnvironmentBaker
     }
 
     // Creates the BRDF table, read from the cache under `key` or integrated with `samples` per texel.
-    mtd createBrdfTable(size, samples: u32, key: u64) fail
+    mtd createBrdfTable(size, samples: u32, key: Cook.Key) fail
     {
         let desc   = TextureDesc{width: size, height: size, format: .Rgba16Float, mipmaps: false, renderable: true}
         let cached = .cache.read(.BrdfTable, key)
@@ -647,7 +657,7 @@ internal impl EnvironmentBaker
 
     // Fills `result` with the environment of `key` read from the cache, and returns whether the
     // cache held one with the cubes `options` give for `cubeSize`.
-    mtd readEnvironment(key: u64, options: EnvironmentOptions, cubeSize: u32, result: *Environment)->bool fail
+    mtd readEnvironment(key: Cook.Key, options: EnvironmentOptions, cubeSize: u32, result: *Environment)->bool fail
     {
         let payload = .cache.read(.Environment, key)
         if payload.isEmpty()
@@ -696,7 +706,7 @@ internal impl EnvironmentBaker
 
     // Reads `environment`, whose cubes are in `format`, back from the device and writes it to the
     // cache under `key`; does nothing when the device cannot read it back.
-    mtd writeEnvironment(key: u64, environment: *const Environment, format: TextureFormat)
+    mtd writeEnvironment(key: Cook.Key, environment: *const Environment, format: TextureFormat)
     {
         let cubes: [3] CubeMap = [environment.radiance, environment.specular, environment.sheen]
         var payload: Array!{u8}

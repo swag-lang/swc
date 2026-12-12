@@ -35,7 +35,7 @@ uint probeSweep(uint probe, out bool fixedOnly)
         return 2u;
     }
 
-    if (probeBlends(probe) == 0u)
+    if (probeUpdates(probe) == 0u)
         return 0u;
     return probeExcess(probe) >= ProbeChangePriority ? 1u : 2u;
 }

@@ -82,8 +82,10 @@ func createSelfReferencingFile(root: string, name: string)->Guid128 fail
     let payloadChunkId = reader.references()[0].chunkId
     reader.close()
 
-    var tornSlotByte: [1] u8 = [0xff]
-    expect Scc.patchMutableChunk(sourcePath.toString(), referenceChunkId, 36, tornSlotByte)
+    let tornSlotByte: [1] u8 = [secondTarget.bytes[0] ^ 0xff]
+    const NewSlotTargetOffset = 20 + 64 + 16
+    expect Scc.patchMutableChunk(sourcePath.toString(), referenceChunkId, NewSlotTargetOffset,
+                                 tornSlotByte)
     expect catalog.refreshItem(source)
     expect reader.initialize(sourcePath.toString())
     Swag.require(reader.references()[0].targetId == secondTarget)
@@ -117,7 +119,9 @@ func createSelfReferencingFile(root: string, name: string)->Guid128 fail
     let end = expect catalog.createFile("end", Guid128{})
     let middle = expect createFileStoreReference(root, "middle", end)
     let start = expect createFileStoreReference(root, "start", middle)
+    let other = expect createFileStoreReference(root, "other", end)
     let selfReference = expect createSelfReferencingFile(root, "self")
+    expect catalog.refreshItem(other)
     expect catalog.refreshItem(middle)
     expect catalog.refreshItem(start)
     expect catalog.refreshItem(selfReference)
@@ -126,8 +130,50 @@ func createSelfReferencingFile(root: string, name: string)->Guid128 fail
     Swag.require(dependencies.count == 2)
     Swag.require(dependencies.contains(middle) and dependencies.contains(end))
     let dependents = expect catalog.dependents(end)
-    Swag.require(dependents.count == 2)
-    Swag.require(dependents.contains(middle) and dependents.contains(start))
+    Swag.require(dependents.count == 3)
+    Swag.require(dependents.contains(middle) and dependents.contains(start) and dependents.contains(other))
+    expect catalog.delete(other)
+    let remaining = catalog.incomingReferences(end)
+    Swag.require(remaining.count == 1 and remaining[0] == middle)
     Swag.require(expect catalog.dependencies(selfReference).isEmpty())
     Swag.require(expect catalog.dependents(selfReference).isEmpty())
+}
+
+// An interrupted first write to an unused slot leaves it available for retry.
+#test
+{
+    const ReferenceHeaderSize = 20_u64
+    const ReferenceSlotPairSize = 128_u64
+    let root = CoreTests.makeFilesystemTestPath("core_file_store_reference_first_write")
+    defer discard catch Directory.delete(root, recurse: true)
+
+    let first = Guid128.random()
+    let second = Guid128.random()
+    var payload: Array!{u8}
+    payload.add(cast([..] const u8, first.bytes))
+    payload.add(cast([..] const u8, second.bytes))
+    var writer: FileStore.Writer
+    writer.initialize(FileStore.UserInfo{name: "Two references"})
+    let payloadId = expect writer.addChunk(payload.toSlice(), {flags: .Mutable})
+    expect writer.addReference({targetId: first, chunkId: payloadId}, payload.toSlice())
+    let id = expect writer.save(root)
+    let path = expect FileStore.itemPath(root, id)
+
+    var reader: FileStore.Reader
+    expect reader.initialize(path)
+    var slotChunk: Guid128
+    for chunk in reader.chunks() where chunk.flags.has(.Mutable) and chunk.id != payloadId
+    {
+        slotChunk = chunk.id
+    }
+    reader.close()
+
+    expect Scc.patchMutableChunk(path, slotChunk, ReferenceHeaderSize + ReferenceSlotPairSize, [1_u8])
+    expect reader.initialize(path)
+    Swag.require(reader.references().count == 1 and reader.references()[0].targetId == first)
+    reader.close()
+
+    expect FileStore.addReference(path, {targetId: second, chunkId: payloadId, byteOffset: 16})
+    expect reader.initialize(path)
+    Swag.require(reader.references().count == 2 and reader.references()[1].targetId == second)
 }

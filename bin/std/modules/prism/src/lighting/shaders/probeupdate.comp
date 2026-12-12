@@ -6,9 +6,9 @@
 //
 // The new value keeps the hysteresis per frame raised to the frames since the probe's previous
 // blend, so that the history lasts as long whatever the period of the probe's updates; less for a
-// probe blended few times at its place, so a probe that just entered the volume converges in a
-// few updates, and less when its irradiance changes by more than its noise, so that light changes
-// show within a few updates.
+// probe updated few times at its place, so a probe that just became active converges in a few
+// updates, and less when its irradiance changes by more than its noise or the lighting of the
+// scene was edited, so that light changes show within a few updates.
 
 #ifdef PROBE_IRRADIANCE
 #define TEXELS 8u
@@ -55,6 +55,9 @@ void main()
         return;
 
     uint  probe   = probeOfSlot(slot);
+    if (probeState(probe) != ProbeStateActive)
+        return;
+
     uint  local   = gl_LocalInvocationIndex;
     uint  blended = rays.x - rays.y;
     float spacing = probeCascadeSpacing(probe / probesPerCascade()).x;
@@ -82,10 +85,6 @@ void main()
     }
 
     barrier();
-
-    // The relocation pass of this frame stamped the probe; an inactive one keeps its maps.
-    if (probeState(probe) == ProbeStateInactive)
-        return;
 
     uvec2 texel     = gl_LocalInvocationID.xy;
     vec3  direction = probeOctDecode((vec2(texel) + 0.5) / float(TEXELS) * 2.0 - 1.0);
@@ -119,22 +118,25 @@ void main()
     }
 
     uvec2 origin     = probeTileOrigin(probe, TEXELS);
-    uint  blends     = max(probeBlends(probe), 1u);
+    uint  updates    = max(probeUpdates(probe), 1u);
     float hysteresis = pow(probeParams().x, float(max(probePeriod(probe), 1u)));
 #ifdef PROBE_IRRADIANCE
     // A new probe weighs its updates by the cube of their rank rather than equally: the early
     // updates read probes that do not hold the further bounces yet, and their weight fades as
     // the bounces arrive.
-    hysteresis = min(hysteresis, 1.0 - float(ProbeRampPower + 1u) / float(blends + ProbeRampPower));
+    hysteresis = min(hysteresis, 1.0 - float(ProbeRampPower + 1u) / float(updates + ProbeRampPower));
 #else
-    hysteresis = min(hysteresis, 1.0 - 1.0 / float(blends));
+    hysteresis = min(hysteresis, 1.0 - 1.0 / float(updates));
 #endif
-    vec4  previous   = LOAD(origin + texel);
+    // The tile may still hold data from a different world cell or origin.
+    vec4  previous   = updates > 1u ? LOAD(origin + texel) : vec4(0.0);
 
     // A texel no ray reached keeps its value.
 #ifdef PROBE_IRRADIANCE
     // The cosine-weighted mean of the radiance, times pi, is the irradiance.
     vec4 value = weight > 1e-6 ? vec4(sum.rgb * (ProbePi / weight), 1.0) : previous;
+    if (probeParams().w > 0.0)
+        hysteresis = min(hysteresis, 0.3);
 #else
     vec4 value = weight > 1e-6 ? vec4(sum.rg / weight, 0.0, 1.0) : previous;
 #endif
@@ -161,24 +163,24 @@ void main()
     }
 
     // The update that finds a change does not decide its own weight, the next one does: each
-    // update keeps how far beyond its noise it lies in the alpha channel of every texel, and the
-    // probe forgets faster by what the previous update found. A weight chosen from the sample it
-    // weighs biases the mean of a skewed signal: an update whose rays all missed a small bright
-    // source (a sun patch) agrees with itself, lies far below the history, and would pull the
-    // probe dark; one that caught the patch would pull it bright. A weight chosen before the
-    // sample is drawn leaves the mean of the probe unbiased, at the cost of one update of delay.
+    // update keeps how far beyond its noise it lies in the probe data, and the probe forgets
+    // faster by what the previous update found. A weight chosen from the sample it weighs biases
+    // the mean of a skewed signal: an update whose rays all missed a small bright source (a sun
+    // patch) agrees with itself, lies far below the history, and would pull the probe dark; one
+    // that caught the patch would pull it bright. A weight chosen before the sample is drawn
+    // leaves the mean of the probe unbiased, at the cost of one update of delay.
     //
-    // The schedule reads the same excess, from the probe data: it updates a probe whose last
-    // update lay far beyond its noise before the others.
+    // The schedule reads the same excess: it updates a probe whose last update lay far beyond its
+    // noise before the others.
     vec4  total  = sharedChange[0];
     float noise  = max(total.y, ProbeNoiseFloor * max(total.z, total.w));
     float excess = total.x / max(noise, 1e-9);
-    float before = blends <= 1u ? 0.0 : clamp((lastExcess - ProbeChangeStart) / (ProbeChangeFull - ProbeChangeStart), 0.0, 1.0);
+    float before = updates <= 1u ? 0.0 : clamp((lastExcess - ProbeChangeStart) / (ProbeChangeFull - ProbeChangeStart), 0.0, 1.0);
     hysteresis   = mix(hysteresis, min(hysteresis, ProbeChangeHysteresis), before);
     value.a      = 1.0;
     previous.a   = 1.0;
     if (local == 0u)
-        prismBuffer(probeBuffers, probePushData).texels[probe * ProbeDataTexels + 2u].z = floatBitsToUint(blends <= 1u ? 0.0 : excess);
+        prismBuffer(probeBuffers, probePushData).texels[probe * ProbeDataTexels + 2u].z = floatBitsToUint(updates <= 1u ? 0.0 : excess);
 #endif
 
     value = mix(value, previous, hysteresis);

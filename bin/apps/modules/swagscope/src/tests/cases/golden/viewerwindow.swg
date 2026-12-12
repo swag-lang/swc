@@ -145,6 +145,25 @@ func assertViewerPanelCorner(image: *const Image, panel: *Wnd)
 
     var image = host.render(window)
     Pixel.Testing.assertImageGolden(ref image, "error")
+
+    // A longer diagnostic wraps at the label width, even in a wide viewport.
+    view.resize(1050, 340)
+    view.setReason("Cannot render the scene: the bindless table DescriptorKind.Texture is full (16 entries, 0 free). The textures could not be uploaded to the graphics device.")
+    let reason = view.reasonLabel
+    Swag.require(reason.position.height >= reason.itf.measureContent({reason.position.width, 0}).y)
+    Swag.require(reason.position.bottom() < view.actions.position.y)
+
+    // A small pane keeps the full text and all the actions reachable by scrolling.
+    view.resize(300, 120)
+    Swag.require(reason.position.width < 300)
+    Swag.require(reason.position.height >= reason.itf.measureContent({reason.position.width, 0}).y)
+    Swag.require(view.scroll.scrollSize.y > view.scroll.clientRect().height)
+    view.scroll.setScrollPos(0, view.scroll.scrollSize.y)
+    Swag.require(view.actions.position.bottom() <= view.scroll.scrollPosition().y + view.scroll.view.clientRect().height)
+    for child in view.actions.children
+    {
+        Swag.require(child.position.right() <= view.actions.position.width)
+    }
 }
 
 // Progressive content keeps streaming without covering useful output. A viewer asks for the

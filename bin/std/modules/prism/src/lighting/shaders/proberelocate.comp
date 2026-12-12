@@ -5,10 +5,11 @@
 // Prism.ProbeSurroundings is the CPU statement of the same rule.
 //
 // It also stamps each probe with its current grid coordinate: a probe stamped at another one
-// entered the volume since its last update, and starts again from zero offset, zero updates and
-// zero blends, so that the blending passes replace its maps rather than blend them. A probe that
-// traces every ray and stays active is blended this frame: it counts the blend, and keeps the
-// frames since its previous blend, by which the blends scale the hysteresis.
+// entered the volume since its last update, and starts again from zero offset and zero updates,
+// so that the blending passes replace its maps rather than blend them. A probe that moved, or
+// woke up from its fixed rays, is pending until a complete ray set at its origin. A probe that
+// stays active is blended this frame: it counts the update, and keeps the frames since its
+// previous blend, by which the blends scale the hysteresis.
 
 layout(local_size_x = 32) in;
 
@@ -26,10 +27,11 @@ void main()
     uint  probe   = probeOfSlot(slot);
     ivec3 grid    = probeGridOf(probe);
     float spacing = probeCascadeSpacing(probe / probesPerCascade()).x;
-    bool  current = all(equal(probeStoredGrid(probe), grid));
-    vec3  offset  = current ? probeOffset(probe) : vec3(0.0);
-    uint  updates = current ? probeUpdates(probe) : 0u;
-    uvec4 blend   = current ? probeDataTexel(probe * ProbeDataTexels + 2u) : uvec4(0u, 0u, floatBitsToUint(0.0), 0u);
+    bool  current       = probeIsCurrent(probe, grid);
+    uint  previousState = current ? probeState(probe) : ProbeStateFresh;
+    vec3  oldOffset     = current ? probeOffset(probe) : vec3(0.0);
+    vec3  offset        = oldOffset;
+    uvec4 blend         = current ? probeDataTexel(probe * ProbeDataTexels + 2u) : uvec4(0u, 0u, floatBitsToUint(0.0), 0u);
 
     uint  backfaces    = 0u;
     float nearestFront = 1e30;
@@ -79,7 +81,7 @@ void main()
     {
         offset += nearestBackRay * (nearestBack + 0.1 * spacing);
     }
-    else if (nearestFront < MinFrontDistance * spacing && farthestFront > nearestFront)
+    else if ((previousState == ProbeStateFresh || previousState == ProbeStateInactive) && nearestFront < MinFrontDistance * spacing && farthestFront > nearestFront)
     {
         float step = min(MinFrontDistance * spacing - nearestFront, MinFrontDistance * spacing);
         vec3  away = farthestFrontRay - nearestFrontRay;
@@ -88,19 +90,34 @@ void main()
     }
 
     offset = clamp(offset, vec3(-0.45 * spacing), vec3(0.45 * spacing));
-    uint state = !inside && nearCell ? ProbeStateActive : ProbeStateInactive;
+    bool moved = length(offset - oldOffset) > 0.01 * spacing;
+    if (!moved)
+        offset = oldOffset;
 
-    // The frame of the last blend, the frames since the one before, and the blends.
-    if (slot < listed.x && state == ProbeStateActive)
+    // Rays traced before a move belong to the old origin. An inactive probe traced only
+    // fixed rays. In both cases wait for a complete ray set before publishing a new atlas tile.
+    uint state = ProbeStateInactive;
+    if (moved || (!inside && nearCell && previousState == ProbeStateInactive))
+        state = ProbeStatePending;
+    else if (!inside && nearCell)
+        state = ProbeStateActive;
+
+    // An active probe traced every ray: it counts the update, and keeps the frame of this blend
+    // and the frames since its previous one.
+    uint updates = state == ProbeStateActive ? (previousState == ProbeStateActive ? probeUpdates(probe) + 1u : 1u) : 0u;
+    if (state == ProbeStateActive)
     {
         uint frame = rays.w;
-        blend.y = blend.w > 0u ? frame - blend.x : 0u;
+        blend.y = updates > 1u ? frame - blend.x : 0u;
         blend.x = frame;
-        blend.w += 1u;
+    }
+    else
+    {
+        blend = uvec4(0u, 0u, floatBitsToUint(0.0), 0u);
     }
 
     uint base = probe * ProbeDataTexels;
     prismBuffer(probeBuffers, probePushData).texels[base]      = uvec4(floatBitsToUint(offset), state);
-    prismBuffer(probeBuffers, probePushData).texels[base + 1u] = uvec4(uvec3(grid), updates + 1u);
+    prismBuffer(probeBuffers, probePushData).texels[base + 1u] = uvec4(uvec3(grid), updates);
     prismBuffer(probeBuffers, probePushData).texels[base + 2u] = blend;
 }

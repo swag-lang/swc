@@ -117,9 +117,9 @@ func giLinear(image: Pixel.Image, x, y: s32, channel: u32 = 0)->f32
     return code <= 0.04045 ? code / 12.92 : Math.pow((code + 0.055) / 1.055, 2.4)
 }
 
-// Fills every probe of the volume of `renderer` by hand: in state `state`, traced and blended once
-// at its current place, with the uniform irradiance 1.5 and distances far beyond the cell.
-func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
+// Fills each tile with uniform irradiance 1.5 and distances far beyond its cell: every probe in
+// state `state`, at its current place, with `updates` updates there.
+func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u32 = 2)
 {
     let gi     = ref renderer.globalIllumination
     let volume = ref gi.volume
@@ -128,8 +128,8 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
     {
         let grid = volume.gridOf(index)
         data.add([0, 0, 0, cast(u32, state)])
-        data.add([cast #bit (u32, grid[0]), cast #bit (u32, grid[1]), cast #bit (u32, grid[2]), 1])
-        data.add([0, 0, 0, 1])
+        data.add([cast #bit (u32, grid[0]), cast #bit (u32, grid[1]), cast #bit (u32, grid[2]), updates])
+        data.add([0, 0, 0, 0])
     }
 
     assume gpu.writeBuffer(gi.data, 0, Swag.makeSlice(cast([*] const u8, data.toSlice().buffer), data.count * 4))
@@ -185,6 +185,16 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
     Swag.require(renderer.globalIllumination.active)
     Swag.require(giLinear(expect gpu.readTarget(target), center, center) < 0.01)
+
+    // A relocated probe has no valid atlas data. One complete update gives half coverage.
+    fillProbes(gpu, ref renderer, .Pending, 0)
+    expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
+    Swag.require(giLinear(expect gpu.readTarget(target), center, center) < 0.01)
+
+    fillProbes(gpu, ref renderer, .Active, 1)
+    expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
+    let warming = giLinear(expect gpu.readTarget(target), center, center)
+    Swag.require(Math.abs(warming - 0.75 / Math.ConstF32.Pi) < 0.02)
 
     fillProbes(gpu, ref renderer, .Active)
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
@@ -333,7 +343,18 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
 
         let center = cast(s32, GiSize / 2)
         let image  = try gpu.readTarget(target)
-        return giLinear(image, center, center, 0) - giLinear(image, center, center, 1)
+        // Average a patch of ground so one pixel's probe interpolation does not dominate
+        // the measured response.
+        var red = 0.0_f32
+        for y in center - 2 to center + 2
+        {
+            for x in center - 2 to center + 2
+            {
+                red += giLinear(image, x, y, 0) - giLinear(image, x, y, 1)
+            }
+        }
+
+        return red / 25
     }
 
     let overhead = expect bounced(gpu, ref renderer, ref world, camera, target, 6)
@@ -467,7 +488,7 @@ func scheduleStatus(words: Array!{u32}, volume: ProbeVolume)->Array!{ProbeStatus
         }
 
         let state: ProbeState = words[base + 3] == 1 ? .Active : (words[base + 3] == 2 ? .Inactive : .Fresh)
-        result.add(ProbeStatus{current: current, state: state, blends: words[base + 11], excess: cast #bit (f32, words[base + 10])})
+        result.add(ProbeStatus{current: current, state: state, updates: words[base + 7], excess: cast #bit (f32, words[base + 10])})
     }
 
     return result
@@ -668,7 +689,7 @@ struct GiTimedLayout
     let scene  = cornellRoom(0.5)
     let camera = giCamera({0, 0, 0}, 1.5)
 
-    const Names: [6] string = ["ray scene top", "probe trace", "probe relocation", "probe irradiance", "probe distances", "forward"]
+    const Names: [5] string = ["probe trace", "probe relocation", "probe irradiance", "probe distances", "forward"]
     const Layouts: [2] GiTimedLayout = [{[5, 6, 5], 0.5, 64}, {[10, 12, 10], 0.25, 128}]
     for layout in Layouts
     {

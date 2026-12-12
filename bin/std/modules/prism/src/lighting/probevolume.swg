@@ -9,6 +9,8 @@ enum ProbeDebugView
     Probes              // A sphere at each probe, shaded with the irradiance it stores.
     IrradianceAtlas     // The irradiance atlas of every cascade, over the frame.
     VisibilityAtlas     // The mean distance of the visibility atlas of every cascade, over the frame.
+    ProbeState          // Spheres colored by the availability of their irradiance.
+    InstanceBvh         // The world-space bounds of the software instance hierarchy.
 }
 
 // How a [[Prism.Renderer]] lights a scene with ray-traced global illumination.
@@ -25,8 +27,10 @@ enum ProbeDebugView
 // `hysteresis` of the previous value per frame since the probe's last update. Points outside every
 // cascade keep the environment's diffuse light.
 //
-// The volumes need ray queries ([[Prism.DeviceFeatures.rayQuery]]); without them `enabled` is
-// ignored and the environment alone gives the diffuse indirect light.
+// The volumes trace Prism's BVH in compute shaders. They need storage buffers and storage
+// textures ([[Prism.DeviceFeatures.storageBuffers]] and [[Prism.DeviceFeatures.storageTextures]]).
+// Hardware ray queries accelerate the trace when available; the software BVH is much slower, so
+// lower [[Prism.GlobalIlluminationSettings.rayBudget]] on devices without them.
 struct GlobalIlluminationSettings
 {
     public
@@ -37,10 +41,11 @@ struct GlobalIlluminationSettings
         cascades:     u32            = 3               // Cascades, from one to four, each twice as coarse as the previous one.
         raysPerProbe: u32            = 128             // Rays a probe traces when it updates, from 64 to 256, a multiple of 32.
         rayBudget:    u32            = 131072          // Rays traced per frame, across the cascades: new probes first, then those whose light changed, then the others in turn; an inactive probe costs its 32 fixed rays.
-        hysteresis:   f32            = 0.995           // Fraction of the previous irradiance kept per frame since a probe's last update, within the noise of its rays, from zero to below one; the update after one far beyond it keeps down to 0.3.
-        bias:         f32            = 0.3             // Distance a shaded point moves off its surface toward the viewer before it reads the probes, as a fraction of the spacing.
+        hysteresis:   f32            = 0.995           // Fraction of the previous irradiance kept per frame since a probe's last update, within the noise of its rays, from zero to below one; the update after one far beyond it, or a lighting edit, keeps down to 0.3.
+        bias:         f32            = 0.3             // Normal offset for probe visibility, as a fraction of the finest spacing.
         intensity:    f32            = 1               // Scale of the indirect light, one for physically consistent light.
         debugView:    ProbeDebugView                   // What a debug view shows.
+        useRadianceCache: bool                          // Enables the experimental world-space bounce cache.
     }
 }
 
@@ -65,6 +70,7 @@ internal struct ProbeVolume
     spacing:        [4] f32                    // Distance between neighbor probes of each cascade.
     origins:        [4] [3] s32                // World grid coordinate of the first probe of each cascade.
     frame:          u32                        // Frames since the layout was set.
+    placed:         bool                       // Whether the cascade origins are already set.
 }
 
 internal impl ProbeVolume
@@ -115,6 +121,7 @@ internal impl ProbeVolume
         .raysPerProbe   = wanted.raysPerProbe
         .rayBudget      = wanted.rayBudget
         .frame          = 0
+        .placed         = false
         for cascade in MaxCascades
         {
             .spacing[cascade] = wanted.probeSpacing * cast(f32, 1 << cascade)
@@ -122,8 +129,8 @@ internal impl ProbeVolume
         }
     }
 
-    // Centers every cascade on `eye`, by whole probes of the cascade, and returns how many probes
-    // of all cascades it moved by along the axis that moved most.
+    // Follows `eye` in whole cells. A margin either side of a cell border keeps a small
+    // back-and-forth motion from repeatedly evicting the two planes of probes at the ends.
     #[Swag.Discardable]
     mtd follow(eye: Vector3)->u32
     {
@@ -134,12 +141,21 @@ internal impl ProbeVolume
             let point: [3] f32 = [eye.x, eye.y, eye.z]
             for axis in 3
             {
-                let origin = Math.floorS32(point[axis] / spacing) - cast(s32, .counts[axis] / 2)
-                result = Math.max(result, cast(u32, Math.abs(origin - .origins[cascade][axis])))
+                let center = point[axis] / spacing
+                let half = cast(s32, .counts[axis] / 2)
+                let previous = .origins[cascade][axis]
+                var origin = Math.floorS32(center) - half
+                if .placed
+                {
+                    origin = Math.clamp(previous, Math.floorS32(center - 0.25) - half, Math.floorS32(center + 0.25) - half)
+                }
+
+                result = Math.max(result, cast(u32, Math.abs(origin - previous)))
                 .origins[cascade][axis] = origin
             }
         }
 
+        .placed = true
         return result
     }
 
@@ -351,7 +367,7 @@ internal struct GpuProbeVolume
     rays:                [4] u32      // Rays per probe, fixed rays, ray budget, frame.
     atlases:             [4] u32      // Irradiance atlas, distance atlas, sampler, probe data: descriptors.
     atlasScale:          [4] f32      // One over the size of the irradiance atlas, then of the distance atlas.
-    params:              [4] f32      // Hysteresis per frame, bias over spacing, intensity, unused.
+    params:              [4] f32      // Hysteresis per frame, bias over spacing, intensity, relighting.
     rotation:            [12] f32     // Rows of the rotation of the rays, three words and one unused each.
     cascades:            [32] u32     // Per cascade: grid coordinate of its first probe, then spacing and its inverse.
     schedule:            [4] u32      // Schedule buffer: descriptor, then unused.
@@ -364,7 +380,8 @@ internal enum ProbeState
 {
     Fresh        // Never updated at its grid coordinate: it gives no light.
     Active       // Traced and read.
-    Inactive     // In open space, with no surface near enough to read it, or stuck inside a wall: traced with its fixed rays only, never read.
+    Inactive     // Traces fixed rays only, for classification.
+    Pending      // Needs a full ray set at its current origin before shading may read it.
 }
 
 // What the schedule reads of a probe: see [[Prism.ProbeVolume.scheduled]].
@@ -372,7 +389,7 @@ internal struct ProbeStatus
 {
     current: bool           // Traced at its current grid coordinate.
     state:   ProbeState
-    blends:  u32            // Blends at its current grid coordinate.
+    updates: u32            // Updates since it became active at its current grid coordinate; zero unless active.
     excess:  f32            // How far its last irradiance update lay beyond its noise, in multiples of it.
 }
 
@@ -392,7 +409,7 @@ internal impl ProbeStatus
             return {2, true}
         }
 
-        if .blends == 0
+        if .updates == 0
         {
             return {0, false}
         }

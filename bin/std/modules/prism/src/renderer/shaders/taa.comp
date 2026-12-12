@@ -1,8 +1,8 @@
 // Temporal anti-aliasing (Karis 2014, with the variance clipping of Salvi 2016): resolves the
 // sub-pixel jitter of the projection over frames, after lighting and before post-processing.
 //
-// Each texel takes the motion of the nearest surface of its three by three neighborhood, so that
-// the edges of a moving object carry its motion, and reads the history there with a Catmull-Rom
+// Each texel uses its own surface motion, or the nearest surface of its neighborhood at an
+// uncovered silhouette, and reads the history there with a Catmull-Rom
 // filter of five bilinear taps, which keeps it sharp under resampling. The history is clipped
 // toward the mean of the current neighborhood, in YCoCg and coverage, within `clipGamma`
 // deviations and its bounding box, so that what the scene no longer shows cannot ghost; then the
@@ -24,6 +24,8 @@ PRISM_PUSH_CONSTANTS
     uint  historyValid;    // Whether the previous image holds the last frame's result.
     float blend;           // Weight of the current frame in a steady state.
     float clipGamma;       // Deviations of the neighborhood the history may stay from its mean.
+    uint  previousDepth;   // Linear depth of the previous frame.
+    float depthTolerance;
 } pc;
 
 vec4 toYCoCg(vec4 c)
@@ -73,7 +75,10 @@ void main()
     // The current neighborhood: its moments in YCoCg and coverage, its bounds, and its nearest
     // surface.
     ivec2 last    = ivec2(size) - 1;
-    vec4  current = fetchTexel(pc.color, p, 0);
+    vec2  uv      = texelCenter(p, size);
+    // Gather the current color at the unjittered output position. Without this shift,
+    // a texture edge moves with the jitter even while geometry and history are still.
+    vec4  current = sampleTexture(pc.color, view.samplers.y, uv + view.jitter.xy * 0.5, 0.0);
     vec4  m1      = vec4(0.0);
     vec4  m2      = vec4(0.0);
     vec4  low     = vec4(1e30);
@@ -101,7 +106,13 @@ void main()
     }
 
     vec4 result = current;
-    vec2 uv     = texelCenter(p, size);
+    float centerDepth = fetchTexel(pc.depth, p, 0).x;
+    if (centerDepth < 1.0)
+    {
+        nearest = centerDepth;
+        closest = p;
+    }
+
     vec2 motion = fetchTexel(pc.motion, closest, 0).xy;
     if (nearest >= 1.0)
     {
@@ -111,8 +122,18 @@ void main()
         motion = uv - view.jitter.xy * 0.5 - previousCoordinates(view, world);
     }
 
+    // The resolved color history stays on the unjittered grid. Depth, written by the
+    // G-buffer, still lives on the previous frame's jittered raster grid.
     vec2 previous = uv - motion;
-    if (pc.historyValid != 0u && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
+    vec2 surfaceUV = texelCenter(closest, size);
+    vec2 previousDepthUV = previousRasterUV(view, surfaceUV, motion);
+    // At a stationary silhouette, jitter intentionally samples both surfaces. A full
+    // depth rejection there would replace the accumulated edge with a new raw sample.
+    bool reprojected = any(greaterThan(abs(motion * size), vec2(0.25)));
+    if (pc.historyValid != 0u &&
+        all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))) &&
+        (!reprojected || historyDepthMatches(view, pc.previousDepth, previousDepthUV,
+                                             worldPosition(view, surfaceUV, nearest), pc.depthTolerance)))
     {
         vec4 mean      = m1 / 9.0;
         vec4 deviation = sqrt(max(m2 / 9.0 - mean * mean, vec4(0.0)));

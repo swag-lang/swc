@@ -12,10 +12,13 @@ its owner uses, such as the GPU blocks of one texture level. A request of zero b
 nothing: its decode composes the data of the requests it depends on, such as a mesh built from the
 byte ranges of its vertex arrays. The loader reads the most urgent
 requests first, a bounded number at a time and within a staging memory budget, gives the reads to
-their source in batches, decompresses what the source did not, decodes on the runtime pool at
-`Background` priority, and delivers the results through [[Core.Streaming.Loader.pump]], on the
-thread that calls it, typically once per frame. Nothing waits: between two pumps, each stage
-starts on the thread that finished the previous one.
+their source in batches, then, on the runtime pool at `Background` priority, checks and
+decompresses what the source did not and decodes, and delivers the results through
+[[Core.Streaming.Loader.pump]], on the thread that calls it, typically once per frame. Nothing
+waits: between two pumps, each stage starts on the thread that finished the previous one. Reads
+land in page-aligned staging memory that the loader keeps from one read to the next, within its
+budget, so a read does not pay the page faults of fresh memory; a range with nothing to check,
+decode or inflate is ready as it lands and is delivered from that memory.
 
 Each call to [[Core.Streaming.Loader.request]] returns a handle that its holder releases with
 [[Core.Streaming.Loader.release]]. Requests with the same nonzero `key` share one load: each
@@ -50,6 +53,7 @@ struct Loader
     readQueue:    Array!{*LoadEntry}       // Heap of the queued entries, most urgent first.
     decodeQueue:  Array!{*LoadEntry}       // Heap of the entries ready to decode, most urgent first.
     delivery:     Array!{Request}          // Handles to deliver at the next pump.
+    staging:      StagingArena             // Memory the reads land in, reused from one read to the next.
     sequence:     u64                      // Order of creation, which breaks priority ties.
     readsInFlight:   u32
     decodesInFlight: u32
@@ -64,7 +68,7 @@ struct LoaderOptions
     {
         maxReadsInFlight:   u32  = 16                     // Reads given to sources and not yet harvested.
         maxDecodesInFlight: u32                           // Decodes running at once; zero for one per processor.
-        stagingBudget:      u64  = 256 * 1024 * 1024      // Bytes of read and decoded data the loader holds before it stops starting reads.
+        stagingBudget:      u64  = 256 * 1024 * 1024      // Bytes of read and decoded data the loader holds before it stops starting reads; it also bounds the free staging memory kept beside them.
         manual:             bool                          // Whether requests advance only inside `pump`, decodes included, for deterministic tests.
     }
 }
@@ -119,6 +123,7 @@ struct RequestDesc
         key:        u64                         // Identity shared by identical requests, which then load once; zero for none.
         after:      [..] const Request = []     // Requests whose data the decode reads; they must be ready first.
         decode:     maybe func||(*DecodeContext) fail     // Turns the bytes read into the data delivered; null delivers them as read.
+        parameters: [..] const u8 = []              // Bytes the loader keeps for the decode ([[Core.Streaming.DecodeContext.parameters]]), for what does not fit in the captures of its closure.
     }
 }
 
@@ -131,8 +136,9 @@ struct DecodeContext
 {
     public
     {
-        input:  [..] const u8 = ""   // The bytes read, decompressed.
-        output: Array!{u8}           // The data delivered; empty until the function fills it.
+        input:      [..] const u8 = ""   // The bytes read, decompressed.
+        parameters: [..] const u8 = ""   // The parameters of the request, as [[Core.Streaming.RequestDesc.parameters]] gave them.
+        output:     Array!{u8}           // The data delivered; empty until the function fills it.
     }
 
     dependencies: Array!{[..] const u8}
@@ -163,6 +169,7 @@ struct LoaderStats
         ready:            u32     // Loads ready or failed, held by their requests.
         stagingBytes:     u64     // Bytes of read and decoded data held now.
         peakStagingBytes: u64     // Most bytes held at once.
+        stagingCapacity:  u64     // Bytes of staging memory allocated, in use or kept for the next reads.
         bytesRead:        u64     // Stored bytes read since creation.
         completed:        u64     // Loads that became ready.
         failed:           u64     // Loads that failed.
@@ -190,8 +197,10 @@ struct LoadEntry
     cancelled:    AtomicFlag              // Raised once no holder remains.
     live:         bool
     failOnRead:   bool                    // A dependency failed while the read was with the source.
-    buffer:       Array!{u8}              // Bytes read.
-    output:       Array!{u8}              // Data delivered.
+    staged:       StagingBlock            // Staging memory the read lands in.
+    resultStaged: bool                    // The data delivered is the first `read.outputSize` bytes of `staged`.
+    output:       Array!{u8}              // Data delivered by a decode.
+    parameters:   Array!{u8}              // Parameters of the decode, kept until the entry is freed.
     charged:      u64                     // Staging bytes charged to the budget.
     error:        String
     tickets:      Array!{u32}             // Tickets that hold this entry.
@@ -256,6 +265,7 @@ impl Loader
         for entry in .entries
         {
             entry.work.wait()
+            .staging.give(entry.staged)
             Memory.delete(entry)
         }
     }
@@ -348,7 +358,7 @@ impl Loader
             return ""
         }
 
-        return entry.output.toSlice()
+        return resultOf(entry)
     }
 
     // Returns why a load failed, empty otherwise. It stays valid until the handle is released.
@@ -365,7 +375,9 @@ impl Loader
     {
         .mutex.lock()
         defer .mutex.unlock()
-        return .statistics
+        var result = .statistics
+        result.stagingCapacity = .staging.heldBytes
+        return result
     }
 
     // Returns whether no load is queued, read or decoded: every request is ready, failed or
@@ -507,6 +519,7 @@ private impl Loader
         entry.read.size       = desc.size
         entry.read.codec      = desc.codec
         entry.read.outputSize = desc.codec == .None ? desc.size : desc.outputSize
+        entry.parameters.add(desc.parameters)
         .sequence += 1
         if desc.key
         {
@@ -736,13 +749,16 @@ private impl Loader
     mtd freeEntry(entry: *LoadEntry)
     {
         .chargeStaging(entry, 0)
-        entry.buffer.free()
+        .releaseStaged(entry)
         entry.output.free()
+        entry.parameters.free()
         entry.read.resource.clear()
-        entry.read.destination = entry.buffer.toSlice()
+        entry.read.destination = []
         entry.read.decompressed = false
         entry.read.failed = false
         entry.read.error.clear()
+        entry.read.stored.free()
+        entry.read.chunks.free()
         entry.error.clear()
         entry.failOnRead = false
         entry.decode = null
@@ -775,7 +791,28 @@ private impl Loader
         .statistics.stagingBytes = .statistics.stagingBytes - entry.charged + bytes
         entry.charged = bytes
         .statistics.peakStagingBytes = Math.max(.statistics.peakStagingBytes, .statistics.stagingBytes)
+        .trimStaging()
     }
+
+    // Returns the staging memory of an entry to the arena.
+    mtd releaseStaged(entry: *LoadEntry)
+    {
+        .staging.give(entry.staged)
+        entry.staged       = {}
+        entry.resultStaged = false
+        .trimStaging()
+    }
+
+    // Releases the free staging blocks that do not fit in the budget beside the bytes held, so
+    // that the loader never keeps more than its budget for reads to come.
+    mtd trimStaging()
+    {
+        let budget = .options.stagingBudget
+        .staging.trim(budget - Math.min(budget, .statistics.stagingBytes))
+    }
+
+    // Returns the data a ready entry delivers.
+    func resultOf(entry: *LoadEntry)->[..] const u8 => entry.resultStaged ? entry.staged.bytes(entry.read.outputSize) : entry.output.toSlice()
 
     // Recomputes the priority of an entry from its tickets, and passes it to its dependencies.
     mtd updatePriority(entry: *LoadEntry)
@@ -851,7 +888,7 @@ private impl Loader
         }
 
         entry.state = .Failed
-        entry.buffer.free()
+        .releaseStaged(entry)
         entry.output.free()
         .chargeStaging(entry, 0)
         .statistics.failed += 1
@@ -907,9 +944,10 @@ private impl Loader
             .startRead(entry, batch)
         }
 
-        // Data that only dependent requests hold cannot be released by any owner: when nothing is
-        // in flight to free memory, a request linked by a dependency starts beyond the budget, so
-        // that the chain completes and releases what it holds.
+        // Data held for requests that depend on it is not released before they complete: when
+        // nothing is in flight to free memory, a request linked by a dependency starts beyond the
+        // budget if it fits beside the other data, so that the chain completes. Data its owners
+        // hold still stops it, as it stops every read, until they release some.
         if .readQueue.count and .readsInFlight == 0 and .decodesInFlight == 0 and .statistics.stagingBytes
         {
             var chosen: maybe *LoadEntry
@@ -923,7 +961,17 @@ private impl Loader
 
             if chosen
             {
-                .startRead(chosen, batch)
+                var forDependents = 0_u64
+                for entry in .entries where entry.live and entry.dependents.count
+                {
+                    forDependents += entry.charged
+                }
+
+                let others = .statistics.stagingBytes - forDependents
+                if not others or others + chosen.read.size <= .options.stagingBudget
+                {
+                    .startRead(chosen, batch)
+                }
             }
         }
     }
@@ -934,8 +982,8 @@ private impl Loader
         .removeHeap(ref .readQueue, entry)
         let source   = unwrap entry.source
         let received = entry.read.codec != .None and source.decompresses(entry.read.codec) ? entry.read.outputSize : entry.read.size
-        entry.buffer.resize(received)
-        entry.read.destination = entry.buffer.toSlice()
+        entry.staged = .staging.take(Math.max(received, 1))
+        entry.read.destination = entry.staged.bytes(entry.staged.capacity)
         .chargeStaging(entry, received)
         entry.state = .Reading
         .statistics.queued  -= 1
@@ -1013,10 +1061,28 @@ private impl Loader
                     continue
                 }
 
+                // Chunks the source left to check and decompress hold their stored bytes until the decode.
+                if read.chunks.count
+                {
+                    .chargeStaging(entry, entry.charged + read.stored.count)
+                }
+
                 entry.state      = .Waiting
                 entry.heapIndex  = Swag.U64.Max
                 .statistics.waiting += 1
-                if .dependenciesReady(entry)
+                if not .dependenciesReady(entry)
+                {
+                    continue
+                }
+
+                // Bytes with nothing to check, decode or inflate are the data as they land: no task runs.
+                if not entry.decode and not entry.read.chunks.count and (entry.read.codec == .None or entry.read.decompressed)
+                {
+                    .statistics.waiting -= 1
+                    entry.resultStaged = true
+                    .finishReady(entry)
+                }
+                else
                 {
                     .pushHeap(ref .decodeQueue, entry)
                 }
@@ -1082,35 +1148,47 @@ private impl Loader
     // Decompresses and decodes an entry, then records its outcome.
     mtd decodeEntry(entry: *LoadEntry)
     {
-        var inflated: Array!{u8}
+        var inflated: StagingBlock
         var context:  DecodeContext
-        context.entry = entry
+        context.entry      = entry
+        context.parameters = entry.parameters.toSlice()
         var failure: String
         if not entry.cancelled.isRaised()
         {
+            let inflates = entry.read.codec == .Zstd and not entry.read.decompressed
             scope
             {
                 .mutex.lock()
                 defer .mutex.unlock()
                 for index in entry.dependencies
                 {
-                    context.dependencies.add((unwrap .tickets[index - 1].entry).output.toSlice())
+                    context.dependencies.add(resultOf(unwrap .tickets[index - 1].entry))
+                }
+
+                if inflates
+                {
+                    inflated = .staging.take(Math.max(entry.read.outputSize, 1))
                 }
             }
 
-            var input = entry.buffer.toSlice()
+            let received = entry.read.decompressed ? entry.read.outputSize : entry.read.size
+            var input: [..] const u8 = entry.read.destination[0 until received]
             var error: Swag.Error
             catch
             {
-                if entry.read.codec == .Zstd and not entry.read.decompressed
+                if entry.read.chunks.count
                 {
-                    inflated = try Compress.Zstd.decompress(input, entry.read.outputSize)
-                    if inflated.count != entry.read.outputSize
+                    try entry.read.unpackChunks()
+                }
+                else if inflates
+                {
+                    let written = try Compress.Zstd.decompressInto(inflated.bytes(entry.read.outputSize), input)
+                    if written != entry.read.outputSize
                     {
                         fail Errors.InvalidFormatError{"the decompressed range does not have its declared size"}
                     }
 
-                    input = inflated.toSlice()
+                    input = inflated.bytes(written)
                 }
                 else if entry.read.codec != .None and not entry.read.decompressed
                 {
@@ -1121,14 +1199,6 @@ private impl Loader
                 if let decode = entry.decode
                 {
                     try decode(ref context)
-                }
-                else if inflated.count
-                {
-                    context.output = #move inflated
-                }
-                else
-                {
-                    context.output = #move entry.buffer
                 }
             } into error
             if not error.isEmpty()
@@ -1146,44 +1216,39 @@ private impl Loader
             .statistics.decoding -= 1
             if entry.cancelled.isRaised()
             {
+                .staging.give(inflated)
                 .statistics.cancelled += 1
                 .freeEntry(entry)
             }
             else if not failure.isEmpty()
             {
+                .staging.give(inflated)
                 .finishFailed(entry, failure)
             }
             else
             {
-                entry.buffer.free()
-                entry.output = #move context.output
-                .chargeStaging(entry, entry.output.count)
-                entry.state = .Ready
-                .statistics.ready     += 1
-                .statistics.completed += 1
-                .deliver(entry)
-                for dependent in entry.dependents where dependent.state == .Waiting and dependent.heapIndex == Swag.U64.Max and .dependenciesReady(dependent)
+                // Without a decode, the bytes read, or inflated, are the data: they stay in staging.
+                if entry.decode
                 {
-                    .pushHeap(ref .decodeQueue, dependent)
+                    .staging.give(inflated)
+                    .releaseStaged(entry)
+                    entry.output = #move context.output
+                    .chargeStaging(entry, entry.output.count)
+                }
+                else if inflated.memory
+                {
+                    .releaseStaged(entry)
+                    entry.staged       = inflated
+                    entry.resultStaged = true
+                    .chargeStaging(entry, entry.read.outputSize)
+                }
+                else
+                {
+                    entry.resultStaged = entry.staged.memory != null
+                    .chargeStaging(entry, entry.read.outputSize)
                 }
 
-                // The data of the dependencies is no longer needed by this entry.
-                let dependencies = #move entry.dependencies
-                for index in dependencies
-                {
-                    let ticket = ref .tickets[index - 1]
-                    if ticket.entry
-                    {
-                        let target = ticket.entry
-                        for dependent, position in target.dependents where dependent == entry
-                        {
-                            target.dependents.removeAt(position)
-                            break
-                        }
-
-                        .dropTicket({index, ticket.generation})
-                    }
-                }
+                .finishReady(entry)
             }
 
             .startDecodes()
@@ -1191,6 +1256,37 @@ private impl Loader
         }
 
         .submit(batch)
+    }
+
+    // Records that an entry is ready, queues the decodes it unblocks and drops its claims on its
+    // dependencies, whose data it no longer needs.
+    mtd finishReady(entry: *LoadEntry)
+    {
+        entry.state = .Ready
+        .statistics.ready     += 1
+        .statistics.completed += 1
+        .deliver(entry)
+        for dependent in entry.dependents where dependent.state == .Waiting and dependent.heapIndex == Swag.U64.Max and .dependenciesReady(dependent)
+        {
+            .pushHeap(ref .decodeQueue, dependent)
+        }
+
+        let dependencies = #move entry.dependencies
+        for index in dependencies
+        {
+            let ticket = ref .tickets[index - 1]
+            if ticket.entry
+            {
+                let target = ticket.entry
+                for dependent, position in target.dependents where dependent == entry
+                {
+                    target.dependents.removeAt(position)
+                    break
+                }
+
+                .dropTicket({index, ticket.generation})
+            }
+        }
     }
 
     // Returns whether `a` is more urgent than `b`.

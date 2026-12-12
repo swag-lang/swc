@@ -349,8 +349,15 @@ struct ViewerErrorView
     {
         summaryLabel: *Label
         reasonLabel:  *Label
-        actions:      *StackLayoutCtrl
+        actions:      *Wnd
+        scroll:       *ScrollWnd
     }
+}
+
+struct ViewerErrorContent
+{
+    using wnd: Wnd
+    owner: maybe *ViewerErrorView
 }
 
 // Application-owned wait surface shared by every progressive viewer.
@@ -595,44 +602,29 @@ impl ViewerErrorView
     {
         let result  = Wnd.create!{ViewerErrorView}(parent, "scope.error")
         let metrics = result.themeMetrics()
-        let bounds  = parent.clientRect()
-        let padding = Math.min(48.0, Math.max(12.0, bounds.height * 0.08))
-        let width   = Math.min(TextWidth, Math.max(1.0, bounds.width - padding * 2))
         result.backgroundStyle = .View
         result.source = source
 
-        with let stack = StackLayoutCtrl.create(result, .VerticalCenter)
+        result.scroll = Wnd.create!{ScrollWnd}(result)
+        result.scroll.dockStyle = .Center
+        let content = result.scroll.createView!{ViewerErrorContent}()
+        with result.summaryLabel = Label.create(content, result.summaryText(), {}, null, .WordWrap)
         {
-            .dockStyle = .Center
-            .padding   = {padding, padding, padding, padding}
-            .spacing   = 8
-        }
-
-        with result.summaryLabel = Label.create(stack, result.summaryText(), {0, 0, width, 0}, null, .WordWrap | .AutoHeight)
-        {
-            .layoutSpec.alignX = .Center
             .style.setFont(result.theme().createDefaultFont(metrics.defaultFontSize + 2, .SemiBold), .Regular)
             .setTextAlignment(.Center, .Center)
         }
 
-        with result.reasonLabel = Label.create(stack, reason, {0, 0, width, 0}, null, .WordWrap | .AutoHeight | .SecondaryText)
+        with result.reasonLabel = Label.create(content, reason, {}, null, .WordWrap | .SecondaryText)
         {
-            .layoutSpec.alignX = .Center
             .style.setFont(result.theme().createDefaultFontFs(metrics.defaultFontSize - 1), .Regular)
             .style.addStyleSheetColors("label_TextLight $label_TextFaint")
             .setTextAlignment(.Center, .Center)
         }
 
-        with result.actions = StackLayoutCtrl.create(stack, .HorizontalCenter, {0, 0, width, metrics.btnPush_Height})
-        {
-            .layoutSpec.alignX = .Center
-            .margin.y          = 16
-            .spacing           = 8
-            .backgroundStyle   = .Transparent
-            .hide()
-        }
-
-        result.applyLayout()
+        result.actions = Wnd.create!{Wnd}(content)
+        result.actions.hide()
+        content.owner = result
+        result.layoutContent()
         return result
     }
 
@@ -679,6 +671,7 @@ impl ViewerErrorView
         .summaryLabel.setText(.summaryText())
         if not window or not .actions.isLocallyVisible()
         {
+            .layoutContent()
             return
         }
 
@@ -694,22 +687,69 @@ impl ViewerErrorView
         external.setText(appStrings().ui_MenuOpenDefault)
         external.fitWidthToLabel()
 
-        // The row is as wide as its buttons, which a language with longer words widens.
-        var width = 0.0
-        for child, i in .actions.children
-        {
-            width += child.position.width + (i ? .actions.spacing : 0)
-        }
-
-        .actions.position.width  = Math.max(width, .summaryLabel.position.width)
-        .actions.preferredSize.x = .actions.position.width
-        .applyLayout()
-        .invalidate()
+        .layoutContent()
     }
 
     mtd setReason(reason: string)
     {
         .reasonLabel.setText(reason)
+        .layoutContent()
+    }
+
+    mtd layoutContent()
+    {
+        let bounds = .scroll.view.clientRect()
+        let inset  = Math.min(24.0, bounds.width * 0.1)
+        let width  = Math.max(1.0, Math.floor(bounds.width - inset * 2))
+        let textWidth = Math.min(TextWidth, width)
+        let summaryWidth = Math.min(TextWidth, Math.max(1.0, Math.floor(bounds.width - 2 * (DotSize + DotGap))))
+        let summaryHeight = Math.ceil(.summaryLabel.itf.measureContent({summaryWidth, 0}).y)
+        let reasonHeight  = Math.ceil(.reasonLabel.itf.measureContent({textWidth, 0}).y)
+        let rowHeight = .themeMetrics().btnPush_Height
+        const Gap = 8.0
+        var actionsWidth  = 0.0
+        var actionsHeight = 0.0
+        var separateRows  = false
+        if .actions.isLocallyVisible()
+        {
+            for child, index in .actions.children
+            {
+                actionsWidth += child.preferredSize.x + (index ? Gap : 0)
+            }
+
+            separateRows  = actionsWidth > width
+            actionsWidth  = Math.min(actionsWidth, width)
+            actionsHeight = rowHeight
+            if separateRows
+            {
+                actionsHeight += cast(f32, .actions.children.count - 1) * (rowHeight + Gap)
+            }
+        }
+
+        let actionsGap = actionsHeight > 0 ? 24.0 : 0.0
+        let height = summaryHeight + Gap + reasonHeight + actionsGap + actionsHeight
+        let top = Math.max(12.0, (bounds.height - height) * 0.5)
+        .summaryLabel.setPosition((bounds.width - summaryWidth) * 0.5, top, summaryWidth, summaryHeight, false)
+        .reasonLabel.setPosition((bounds.width - textWidth) * 0.5, top + summaryHeight + Gap, textWidth, reasonHeight, false)
+        .actions.setPosition((bounds.width - actionsWidth) * 0.5, top + summaryHeight + Gap + reasonHeight + actionsGap, actionsWidth, actionsHeight, false)
+        var x = 0.0
+        for child, index in .actions.children
+        {
+            let buttonWidth = Math.min(child.preferredSize.x, actionsWidth)
+            if separateRows
+            {
+                child.setPosition((actionsWidth - buttonWidth) * 0.5, cast(f32, index) * (rowHeight + Gap), buttonWidth, rowHeight, false)
+            }
+            else
+            {
+                child.setPosition(x, 0, buttonWidth, rowHeight, false)
+                x += buttonWidth + Gap
+            }
+        }
+
+        // A short viewport scrolls the complete diagnosis and its actions together.
+        .scroll.setScrollSize(0, height + 24)
+        .invalidate()
     }
 
     private mtd summaryText()->string
@@ -719,23 +759,26 @@ impl ViewerErrorView
 
     mtd refreshTheme()
     {
-        .invalidate()
+        .layoutContent()
     }
 }
 
-impl IWnd for ViewerErrorView
+impl IWnd for ViewerErrorContent
 {
+    mtd impl onResizeEvent(_: *ResizeEvent) => .owner?.layoutContent()
+
     // The critical dot stands before the first word of what happened.
     mtd impl onPaint(evt: *PaintEvent)
     {
         let painter = evt.paintContext.painter
-        let label   = .summaryLabel
+        let owner = unwrap .owner
+        let label = owner.summaryLabel
         let font    = .theme().createDefaultFont(.themeMetrics().defaultFontSize + 2, .SemiBold)
         let width   = Math.min(Painter.measureString(label.text(), font).width, label.position.width)
         let rect    = label.surfaceRect()
         let origin  = .surfaceToLocal(Math.Point{rect.horzCenter() - width * 0.5, rect.y})
         let lineY   = origin.y + Math.min(font.height, rect.height) * 0.5
         painter.setAntialiased(true)
-        painter.fillCircle(origin.x - DotGap - DotSize * 0.5, lineY, DotSize * 0.5, .themeColors().critical)
+        painter.fillCircle(origin.x - ViewerErrorView.DotGap - ViewerErrorView.DotSize * 0.5, lineY, ViewerErrorView.DotSize * 0.5, .themeColors().critical)
     }
 }

@@ -177,12 +177,13 @@ internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
     host.setup(880, 560)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
 
-    Model.g_ViewerSettings = {exposureStops: 1.5, gridVisible: true, wireframeVisible: true, statisticsVisible: true}
+    Model.g_ViewerSettings = {exposureStops: 1.5, gridVisible: false, frameRateVisible: false,
+                              wireframeVisible: true, quality: .Medium}
     let saved = saveViewerState(window)
     Model.g_ViewerSettings = {}
     loadViewerState(window, saved.toSlice())
-    Swag.require(Model.g_ViewerSettings.exposureStops == 1.5 and Model.g_ViewerSettings.gridVisible)
-    Swag.require(Model.g_ViewerSettings.wireframeVisible and Model.g_ViewerSettings.statisticsVisible)
+    Swag.require(Model.g_ViewerSettings.exposureStops == 1.5 and Model.g_ViewerSettings.quality == .Medium)
+    Swag.require(Model.g_ViewerSettings.wireframeVisible and not Model.g_ViewerSettings.gridVisible and not Model.g_ViewerSettings.frameRateVisible)
     Swag.require(not Model.g_ViewerSettings.boundsVisible and not Model.g_ViewerSettings.normalsVisible)
 
     Model.g_ViewerSettings.exposureStops  = 40

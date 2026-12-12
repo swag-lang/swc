@@ -1,0 +1,36 @@
+// Adds the radiance and hit position of the probe rays this frame to the persistent cache.
+
+layout(local_size_x = 64, local_size_y = 1) in;
+
+void main()
+{
+    // The probes of the schedule that trace every ray come first, then those that trace their
+    // fixed rays only (`probecommon.glsl`).
+    uvec4 rays     = probeVolumeTexel(1u);
+    uvec2 listed   = probeListed();
+    uint  ray      = gl_GlobalInvocationID.x;
+    uint  slot     = ray / rays.x;
+    uint  rayIndex = ray % rays.x;
+    if (ray >= listed.x * rays.x)
+    {
+        uint partial = ray - listed.x * rays.x;
+        slot     = listed.x + partial / rays.y;
+        rayIndex = partial % rays.y;
+    }
+
+    if (slot >= listed.x + listed.y)
+        return;
+
+    uint  probe = probeOfSlot(slot);
+    ivec3 grid  = probeGridOf(probe);
+    if (probeIsCurrent(probe, grid) && probeState(probe) == ProbeStateInactive && rayIndex >= rays.y)
+        return;
+
+    vec4 result = probeRayResult(slot, rayIndex);
+    if (result.w <= 0.0 || result.w >= ProbeMissDistance || dot(result.rgb, result.rgb) <= 1e-8)
+        return;
+
+    vec3 origin = probePosition(probe, grid);
+    vec3 point  = origin + probeRayDirection(rayIndex) * result.w;
+    radianceCacheUpdate(probePushCache, radianceCacheCell(point), result.rgb);
+}

@@ -1,8 +1,8 @@
 # Swag Scope 3D Model Viewer Backlog
 
-Swag Scope shows glTF scenes in a model viewer under
-`bin/apps/modules/swagscope/src/viewers/model/`; OBJ, STL, and PLY files still open only as text
-or binary. Import, the scene model, and rendering belong to the `std/prism` module in
+Swag Scope shows glTF and Wavefront OBJ scenes in a model viewer under
+`bin/apps/modules/swagscope/src/viewers/model/`; STL and PLY files still open only as text or
+binary. Import, the scene model, and rendering belong to the `std/prism` module in
 [std.prism.md](std.prism.md); the viewer owns navigation, inspection, and presentation. Like every
 Scope surface it follows the Silence charter: nothing on screen but the model, every command in
 the lens.
@@ -75,11 +75,11 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 ### app.scope.model.005 — Open OBJ, STL, and PLY models
 
-- Evidence: these formats are common for scans, 3D printing, and exchange, and they appear in
-  folders next to glTF files.
-- Next: register `prism` importers (`Prism.Scene.registerImporter`) for OBJ with MTL, ASCII and
-  binary STL, and ASCII and binary PLY including point clouds, then add their extensions to the model viewer's
-  selectors.
+- Evidence: OBJ imports polygon geometry and MTL color and scalar properties. Texture maps,
+  STL, and PLY are still unsupported; these formats are common for scans, 3D printing, and
+  exchange, and appear in folders next to glTF files.
+- Next: read MTL texture maps, then register `prism` importers for ASCII and binary STL and PLY,
+  including point clouds. The model viewer derives its selectors from the registered formats.
 - Done when: published fixtures of each format open with correct geometry, materials where the
   format has them, and counts in the inspector.
 - Related: app.scope.model.001, app.scope.model.003, std.prism.006

@@ -1102,9 +1102,9 @@ impl Renderer
         // sharpened into the output color, which is also where output overlays draw.
         let resolved     = antiAliasing or upscaling
         let sharpness    = resolved ? .settings.resolution.sharpness : 0
-        if resolved or sharpness > 0 or overlays.count
+        if upscaling
         {
-            try .upscaler.prepare(.device, cast(string, FullScreenShader))
+            try .upscaler.prepareUpscale(.device, temporalUpscaling)
         }
 
         // Temporal upscaling samples the material textures at the levels of the output size.
@@ -1499,6 +1499,7 @@ impl Renderer
             // draws the frame into the output color, where output overlays draw over it.
             if sharpness > 0 or me.overlayOutput.draws.count
             {
+                try me.upscaler.prepareSharpen(me.device, cast(string, FullScreenShader))
                 lit = me.upscaler.declareSharpen(graph, lit, outputWidth, outputHeight, sharpness)
                 recorders.add(ref me.upscaler.sharpen)
                 me.overlayOutput.declare(graph, lit, ref recorders)

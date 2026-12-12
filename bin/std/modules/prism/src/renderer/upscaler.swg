@@ -73,7 +73,6 @@ impl IRenderPass for SharpenPass
 #[Swag.NoCopy]
 struct Upscaler
 {
-    prepared:         bool
     temporalPipeline: PipelineHandle
     spatialPipeline:  PipelineHandle
     sharpenPipeline:  PipelineHandle
@@ -99,19 +98,25 @@ impl Upscaler
     // Returns the description of the output color of a frame of `width` by `height` pixels.
     func outputDesc(width, height: u32)->TargetDesc => {width: width, height: height, samples: 1, format: OutputFormat, sampled: true}
 
-    // Compiles the pipelines, once. The upscale pipelines need a device the upscalers support.
-    mtd prepare(device: IDevice, fullScreenVertex: string) fail
+    // A native resolve and an output overlay need neither compute variant.
+    mtd prepareUpscale(device: IDevice, temporal: bool) fail
     {
-        if .prepared
+        let bytes = ScreenDispatch.PushConstantBytes
+        if temporal and not .temporalPipeline.id
+        {
+            .temporalPipeline = try device.createComputePipeline({shaders: {glslCompute: ScreenSpaceLighting.source(cast(string, UpscaleSource))}, pushConstantBytes: bytes})
+        }
+        else if not temporal and not .spatialPipeline.id
+        {
+            .spatialPipeline = try device.createComputePipeline({shaders: {glslCompute: ScreenSpaceLighting.source(cast(string, UpscaleSource), "#define SPATIAL\n")}, pushConstantBytes: bytes})
+        }
+    }
+
+    mtd prepareSharpen(device: IDevice, fullScreenVertex: string) fail
+    {
+        if .sharpenPipeline.id
         {
             return
-        }
-
-        if supports(device.features())
-        {
-            let bytes = ScreenDispatch.PushConstantBytes
-            .temporalPipeline = try device.createComputePipeline({shaders: {glslCompute: ScreenSpaceLighting.source(cast(string, UpscaleSource))}, pushConstantBytes: bytes})
-            .spatialPipeline  = try device.createComputePipeline({shaders: {glslCompute: ScreenSpaceLighting.source(cast(string, UpscaleSource), "#define SPATIAL\n")}, pushConstantBytes: bytes})
         }
 
         let blocks:   [1] string = ["Sharpen"]
@@ -122,25 +127,27 @@ impl Upscaler
                                                       cullMode: .None,
                                                       depthTest: false,
                                                       attachments: {color: OutputFormat, samples: 1}})
-        .prepared = true
     }
 
-    // Releases what `prepare` created.
     mtd release(device: IDevice)
     {
-        if not .prepared
-        {
-            return
-        }
-
         if .temporalPipeline.id
         {
             device.destroyPipeline(.temporalPipeline)
-            device.destroyPipeline(.spatialPipeline)
+            .temporalPipeline = {}
         }
 
-        device.destroyPipeline(.sharpenPipeline)
-        .prepared = false
+        if .spatialPipeline.id
+        {
+            device.destroyPipeline(.spatialPipeline)
+            .spatialPipeline = {}
+        }
+
+        if .sharpenPipeline.id
+        {
+            device.destroyPipeline(.sharpenPipeline)
+            .sharpenPipeline = {}
+        }
     }
 
     // Declares the temporal upscale of `sceneColor`, a target of the render size declared with

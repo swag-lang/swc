@@ -79,7 +79,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     var lit = scene
     if settings.resolution.sharpness > 0
     {
-        expect renderer.upscaler.prepare(gpu, cast(string, PostProcess.FullScreenShader))
+        expect renderer.upscaler.prepareSharpen(gpu, cast(string, PostProcess.FullScreenShader))
         lit = renderer.upscaler.declareSharpen(graph, scene, size, size, settings.resolution.sharpness)
         recorders.add(ref renderer.upscaler.sharpen)
     }

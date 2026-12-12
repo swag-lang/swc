@@ -235,6 +235,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     renderScreenSpace(ref device, ref renderer, 1, 64, 48)
 
     Swag.require(livePasses(ref renderer, "temporal upscale") == 1 and livePasses(ref renderer, "anti-aliasing") == 0)
+    Swag.require(renderer.upscaler.temporalPipeline.id != 0 and renderer.upscaler.spatialPipeline.id == 0)
     Swag.require(renderer.temporal.width == 32 and renderer.temporal.height == 24)
     Swag.require(renderer.temporal.outputWidth == 64 and renderer.temporal.outputHeight == 48)
     Swag.require(renderer.temporal.jitterPhases == 32 and (renderer.temporal.jitter.x != 0 or renderer.temporal.jitter.y != 0))
@@ -298,6 +299,8 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
         renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25, upscaling: .Spatial}
         renderScreenSpace(ref device, ref renderer, 1, 64, 48)
         Swag.require(livePasses(ref renderer, "spatial upscale") == 1 and livePasses(ref renderer, "temporal upscale") == 0)
+        Swag.require(renderer.upscaler.spatialPipeline.id != 0 and renderer.upscaler.temporalPipeline.id == 0)
+        Swag.require(renderer.upscaler.sharpenPipeline.id == 0)
         Swag.require(livePasses(ref renderer, "anti-aliasing") == variant)
         Swag.require(livePasses(ref renderer, "sharpen") == 0, "a sharpness of zero leaves the upscaled image as it is")
         let upscaled = accessOf(ref renderer, "output", "upscaled scene", .Sampled)

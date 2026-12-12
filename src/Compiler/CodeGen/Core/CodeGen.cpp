@@ -1312,13 +1312,18 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
         if (const auto* wrapper = parent.safeCast<AstErrorManagementExpr>())
         {
             const TokenId kind = token(wrapper->codeRef()).id;
-            if ((kind == TokenId::KwdTry || kind == TokenId::KwdExpect) &&
-                forwardedValueRef == resolvedNodeRef(wrapper->nodeExprRef))
+            if (kind == TokenId::KwdTry || kind == TokenId::KwdExpect)
             {
-                // A direct result of 'try' or 'expect' reaches its consumer only on success.
-                forwardedValueRef = resolvedNodeRef(parentRef);
-                flushRootRef      = parentRef;
-                continue;
+                const bool forwardsResult = forwardedValueRef == resolvedNodeRef(wrapper->nodeExprRef);
+                if (forwardsResult || (kind == TokenId::KwdTry && CodeGenFunctionHelpers::isOwnedCallResult(*this, valueRef)))
+                {
+                    // A value may borrow an earlier call's owned result after 'try' succeeds.
+                    // On failure the enclosing expression is abandoned and unwinds its drops.
+                    if (forwardsResult)
+                        forwardedValueRef = resolvedNodeRef(parentRef);
+                    flushRootRef = parentRef;
+                    continue;
+                }
             }
         }
 

@@ -45,6 +45,7 @@ struct ShaderBase
     clipMaskMode:           ShaderParamHandle = InvalidShaderParamHandle
     clipMaskSize:           ShaderParamHandle = InvalidShaderParamHandle
     texturePixelBounds:     ShaderParamHandle = InvalidShaderParamHandle
+    textureFlipY:           ShaderParamHandle = InvalidShaderParamHandle
     internal radialFocus:   ShaderParamHandle = InvalidShaderParamHandle
 }
 

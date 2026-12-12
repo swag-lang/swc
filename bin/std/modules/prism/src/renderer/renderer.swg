@@ -865,12 +865,17 @@ impl Renderer
             .rotation  = Quaternion.fromAxisAngle({0, 1, 0}, me.settings.environmentRotation.radians)
         }
 
-        // Screen-space lighting (std.prism.023) needs the previous frame, and a jitter when asked.
+        // The probe diagnostics show measured data in the current view. A temporal image history
+        // would reproject the atlas and spheres with motion vectors that belong to scene geometry.
+        try .prepareGlobalIllumination(eye)
+        let probeDebug = .globalIllumination.active ? .settings.globalIllumination.debugView : ProbeDebugView.None
         let screenSpace = .settings.screenSpace.enabled and ScreenSpaceLighting.supports(.device.features())
+        let antiAliasing = screenSpace and probeDebug == .None and .settings.screenSpace.antiAliasing.enabled
         .screenSpaceFrame = screenSpace
         if screenSpace
         {
-            frame.viewProjection        = .temporal.begin(frame.viewProjection, targetDesc.width, targetDesc.height, .settings.exposure.scale, .settings.screenSpace.temporal.jitter or .settings.screenSpace.antiAliasing.enabled)
+            let jitter = probeDebug == .None and (.settings.screenSpace.temporal.jitter or antiAliasing)
+            frame.viewProjection        = .temporal.begin(frame.viewProjection, targetDesc.width, targetDesc.height, .settings.exposure.scale, jitter)
             frame.inverseViewProjection = frame.viewProjection.inverted()
             try .screenSpace.prepare(.device, cast(string, FullScreenShader))
             try .screenSpace.writeView(.device, ref .temporal, frame.viewProjection, camera.viewMatrix(), camera.projectionMatrix(aspect), eye)
@@ -879,9 +884,6 @@ impl Renderer
         {
             .temporal.reset()
         }
-
-        // Global illumination: the probe volume around the eye, read by the shading passes.
-        try .prepareGlobalIllumination(eye)
 
         // Keep what the camera may see, then order the draws of each pass.
         let culling = profiler.beginJob("cull")
@@ -1022,7 +1024,6 @@ impl Renderer
         {
             .begin()
             .itemsPerList = me.settings.drawsPerList
-            let antiAliasing = screenSpace and me.settings.screenSpace.antiAliasing.enabled
             let sceneColor   = .createTarget("scene color", sceneColorDesc, antiAliasing)
             let display    = .importTarget("display", target)
 
@@ -1252,10 +1253,9 @@ impl Renderer
             }
 
             // Keep the inspection geometry out of the lit history sampled by diffuse and reflection rays.
-            if probes.irradiance.isValid()
+            if probeDebug != .None and probes.irradiance.isValid()
             {
-                let debugView = me.settings.globalIllumination.debugView
-                try me.globalIllumination.debug.declare(me.device, graph, ref recorders, ref me.globalIllumination, probes, debugView, sceneColor, frame.viewProjection, me.settings.exposure.scale, ref me.rayScene)
+                try me.globalIllumination.debug.declare(me.device, graph, ref recorders, ref me.globalIllumination, probes, probeDebug, sceneColor, frame.viewProjection, me.settings.exposure.scale, ref me.rayScene)
             }
 
             // Temporal anti-aliasing resolves the jitter of the lit scene, before post-processing.
@@ -1743,9 +1743,9 @@ private impl Renderer
             return false
         }
 
-        try .globalIllumination.writeConstants(.device)
         if not .rayScene.uploaded
         {
+            try .globalIllumination.writeConstants(.device)
             return false
         }
 
@@ -1759,6 +1759,8 @@ private impl Renderer
             try .prepareTracedFrame(world, traced, toLight)
         }
 
+        .globalIllumination.setLighting(ref .rayScene)
+        try .globalIllumination.writeConstants(.device)
         return true
     }
 

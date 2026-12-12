@@ -1,8 +1,8 @@
 // Temporal anti-aliasing (Karis 2014, with the variance clipping of Salvi 2016): resolves the
 // sub-pixel jitter of the projection over frames, after lighting and before post-processing.
 //
-// Each texel takes the motion of the nearest surface of its three by three neighborhood, so that
-// the edges of a moving object carry its motion, and reads the history there with a Catmull-Rom
+// Each texel uses its own surface motion, or the nearest surface of its neighborhood at an
+// uncovered silhouette, and reads the history there with a Catmull-Rom
 // filter of five bilinear taps, which keeps it sharp under resampling. The history is clipped
 // toward the mean of the current neighborhood, in YCoCg and coverage, within `clipGamma`
 // deviations and its bounding box, so that what the scene no longer shows cannot ghost; then the
@@ -138,6 +138,13 @@ void main()
     }
 
     vec4 result = current;
+    float centerDepth = fetchTexel(pc.depth, p, 0).x;
+    if (centerDepth < 1.0)
+    {
+        nearest = centerDepth;
+        closest = p;
+    }
+
     vec2 motion = fetchTexel(pc.motion, closest, 0).xy;
     if (nearest >= 1.0)
     {
@@ -156,7 +163,8 @@ void main()
     // The resolved color history stays on the unjittered grid. Depth, written by the
     // G-buffer, still lives on the previous frame's jittered raster grid.
     vec2 previous = uv - motion;
-    vec2 previousDepthUV = previousRasterUV(view, uv, motion);
+    vec2 surfaceUV = texelCenter(closest, size);
+    vec2 previousDepthUV = previousRasterUV(view, surfaceUV, motion);
     // At a stationary silhouette, jitter intentionally samples both surfaces. A full
     // depth rejection there would replace the accumulated edge with a new raw sample.
     bool reprojected = any(greaterThan(abs(motion * size), vec2(0.25)));
@@ -164,7 +172,7 @@ void main()
     if ((pc.flags & HistoryValid) != 0u && !cut &&
         all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))) &&
         (!reprojected || historyDepthMatches(view, pc.previousDepth, previousDepthUV,
-                                             worldPosition(view, uv, fetchTexel(pc.depth, p, 0).x), pc.depthTolerance)))
+                                             worldPosition(view, surfaceUV, nearest), pc.depthTolerance)))
     {
         vec4 mean      = m1 / 9.0;
         vec4 deviation = sqrt(max(m2 / 9.0 - mean * mean, vec4(0.0)));

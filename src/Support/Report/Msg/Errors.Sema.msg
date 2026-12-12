@@ -134,6 +134,8 @@ SWC_DIAG_DEF(sema_err_foreach_too_many_names, Error, "too many bindings in 'for'
 SWC_DIAG_DEF(sema_err_type_not_visitable, Error, "type '{type}' cannot be iterated with 'for'; [help] use an iterable type, or define 'opVisit' for this type")
 SWC_DIAG_DEF(sema_err_unknown_symbol, Error, "{what} '{type}' has no member '{sym}'; [help] use '{value}' instead")
 SWC_DIAG_DEF(sema_err_unknown_symbol, Error, "{what} '{type}' has no member '{sym}'")
+SWC_DIAG_DEF(sema_err_unknown_symbol, Error, "unknown name '{sym}'; [note] a top-level '{setup-directive}' runs during setup, before ordinary declarations and imports are available; [help] use '{value}' or move the reference to '#main' or a '#run' expression in ordinary source")
+SWC_DIAG_DEF(sema_err_unknown_symbol, Error, "unknown name '{sym}'; [note] a top-level '{setup-directive}' runs during setup, before ordinary declarations and imports are available; [help] move the reference to '#main' or a '#run' expression in ordinary source")
 SWC_DIAG_DEF(sema_err_unknown_symbol, Error, "unknown name '{sym}'; [help] use '{value}' instead")
 SWC_DIAG_DEF(sema_err_unknown_symbol, Error, "unknown name '{sym}'")
 SWC_DIAG_DEF(sema_err_unknown_public_member, Error, "{what} '{type}' comes from another module and has no public member '{sym}'; [help] use '{value}' instead")

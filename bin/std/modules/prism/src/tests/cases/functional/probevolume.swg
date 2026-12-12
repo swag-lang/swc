@@ -71,6 +71,8 @@ func smallVolume()->ProbeVolume
     Swag.require(volume.origins[0][0] == -2 and volume.origins[0][1] == 0 and volume.origins[0][2] == -6)
     Swag.require(volume.origins[1][0] == -2 and volume.origins[1][1] == -1 and volume.origins[1][2] == -4)
     Swag.require(volume.position(volume.indexAt(1, [-2, -1, -4])) == Vector3{-4, -2, -8})
+    Swag.require(volume.follow({1.05, 1.2, -3.7}) == 0)
+    Swag.require(volume.follow({0.95, 1.2, -3.7}) == 0)
 
     var before: Array!{[3] s32}
     for index in volume.probeCount()
@@ -92,6 +94,9 @@ func smallVolume()->ProbeVolume
     }
 
     Swag.require(moved == 3 * 5)
+
+    // A small reversal after scrolling keeps the new plane until the eye leaves the margin.
+    Swag.require(volume.follow({0.95, 1.2, -3.7}) == 0)
 
     // Back where it was, every probe returns to its first coordinate.
     volume.follow({0.5, 1.2, -3.7})

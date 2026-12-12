@@ -8,8 +8,8 @@ append each '#ast' section to their own generated-source dump and intern constan
 order they reach them, so the scheduling differs from one build to the next. Each round
 rebuilds both modules from scratch and snapshots the output; every round must write the same
 bytes. Per-worker '.swgsrc' dumps follow scheduling by design, and the artifact manifest records
-read times, so neither is compared. The generated code holds no runtime safety check: the location
-of such a check still names the dump that received its section (compiler.build.124).
+read times, so neither is compared. A division in each generated function exercises the source
+location embedded in runtime safety checks.
 """
 
 import argparse
@@ -46,7 +46,7 @@ def generate(workspace):
     for part in range(PARTS):
         kind = types[part % len(types)]
         write(provider / 'src' / f'part{part}.swg',
-              f'#ast "func generated{part}(x: s64)->s64 => (x << {part % 5}) ^ {part}"\n'
+              f'#ast "func generated{part}(x: s64)->s64 => ({part} + 64) / (x + 1)"\n'
               f'#ast "const Label{part} = \\"label-{part}\\""\n\n'
               f'const Table{part} = [{", ".join(str(part * 7 + index) for index in range(8))}]\n\n'
               f'public func value{part}(x: s64)->s64\n{{\n'

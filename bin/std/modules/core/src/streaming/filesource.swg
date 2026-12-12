@@ -15,6 +15,13 @@ enum FileSourceBackend
 //
 // `queueDepth` bounds the reads the ring keeps in flight; the system may round it up, and a depth
 // it refuses (above 32768 entries on Linux) makes the ring unavailable.
+//
+// `direct` makes the ring read a range that starts on a 4 KiB boundary of its file, into a
+// destination aligned the same way with room for the range rounded up to whole 4 KiB blocks,
+// straight from the device into the destination (`O_DIRECT` on Linux): the page cache keeps no
+// copy and the bytes are not copied from it, which suits data read once, such as the chunks of a
+// [[Core.Streaming.PackSource]], whose staging memory has that alignment. Other ranges, and files
+// whose file system refuses direct reads, are read through the page cache.
 struct FileSourceOptions
 {
     public
@@ -22,6 +29,7 @@ struct FileSourceOptions
         backend:    FileSourceBackend = .Automatic     // How the reads are performed.
         threads:    u32               = 2              // I/O threads of the `Threads` backend, at least one.
         queueDepth: u32               = 256            // Entries of the ring, one of which waits for new work.
+        direct:     bool                               // Whether the ring reads aligned ranges past the page cache.
     }
 
     maxReadBytes: u64 = 1024 * 1024 * 1024     // Largest range of one ring operation; larger ones take several.

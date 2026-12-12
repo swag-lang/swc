@@ -976,7 +976,7 @@ private impl Loader
         let source   = unwrap entry.source
         let received = entry.read.codec != .None and source.decompresses(entry.read.codec) ? entry.read.outputSize : entry.read.size
         entry.staged = .staging.take(Math.max(received, 1))
-        entry.read.destination = entry.staged.bytes(received)
+        entry.read.destination = entry.staged.bytes(entry.staged.capacity)
         .chargeStaging(entry, received)
         entry.state = .Reading
         .statistics.queued  -= 1
@@ -1157,7 +1157,8 @@ private impl Loader
                 }
             }
 
-            var input: [..] const u8 = entry.read.destination
+            let received = entry.read.decompressed ? entry.read.outputSize : entry.read.size
+            var input: [..] const u8 = entry.read.destination[0 until received]
             var error: Swag.Error
             catch
             {

@@ -24,15 +24,26 @@ struct VulkanQueue
     completed:     u64     // Last timeline value known to be reached.
     graphics:      bool
     timestampMask: u64     // Bits of the timestamps the queue writes; zero when it writes none.
-    idle:          Array!{VkCommandBuffer}        // Command buffers ready for recording.
+    idle:          Array!{VkCommandBuffer}        // Command buffers of `pool` ready for recording.
     busy:          Array!{VulkanBusyCommands}     // Command buffers of submissions not known complete.
+    lanes:         Array!{VulkanLane}             // Pools of the lists after the first of a parallel submission.
 }
 
-// A command buffer and the timeline value of the submission that runs it.
+// A command pool that one encoding job uses at a time, and its command buffers ready for
+// recording. Lane zero is the pool of the queue itself.
+struct VulkanLane
+{
+    pool: VkCommandPool
+    idle: Array!{VkCommandBuffer}
+}
+
+// A command buffer, the lane whose pool allocated it, and the timeline value of the submission
+// that runs it.
 struct VulkanBusyCommands
 {
     commands: VkCommandBuffer
     value:    u64
+    lane:     u32
 }
 
 // The values every queue had reached when something stopped being used; it may be reused or
@@ -629,7 +640,7 @@ impl VulkanDevice
                     continue
                 }
 
-                queue.idle.add(queue.busy[busy].commands)
+                .recycle(queue, queue.busy[busy].commands, queue.busy[busy].lane)
                 queue.busy.removeAt(busy)
             }
         }
@@ -744,24 +755,48 @@ impl VulkanDevice
         return .uploads
     }
 
-    // Returns a command buffer of `queue`, begun for one submission.
-    mtd beginCommands(queue: *VulkanQueue)->VkCommandBuffer fail
+    // Returns a command buffer of `queue` from the pool of `lane`, begun for one submission. The
+    // pool of a lane is created on first use.
+    mtd beginCommands(queue: *VulkanQueue, lane: u32 = 0)->VkCommandBuffer fail
     {
-        var result: VkCommandBuffer
-        if queue.idle.count
+        while lane > queue.lanes.count
         {
-            result = queue.idle.popBack()
+            var poolInfo = VkCommandPoolCreateInfo{flags: .VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, queueFamilyIndex: queue.family}
+            var pool: VkCommandPool
+            try check(.vkd.vkCreateCommandPool(.device, ref poolInfo, null, ref pool), "vkCreateCommandPool")
+            queue.lanes.add(VulkanLane{pool: pool})
+        }
+
+        let idle = lane ? ref queue.lanes[lane - 1].idle : ref queue.idle
+        let pool = lane ? queue.lanes[lane - 1].pool : queue.pool
+        var result: VkCommandBuffer
+        if idle.count
+        {
+            result = idle.popBack()
             try check(.vkd.vkResetCommandBuffer(result, cast(VkCommandBufferResetFlags, 0)), "vkResetCommandBuffer")
         }
         else
         {
-            var info = VkCommandBufferAllocateInfo{commandPool: queue.pool, level: .VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount: 1}
+            var info = VkCommandBufferAllocateInfo{commandPool: pool, level: .VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount: 1}
             try check(.vkd.vkAllocateCommandBuffers(.device, ref info, ref result), "vkAllocateCommandBuffers")
         }
 
         var begin = VkCommandBufferBeginInfo{flags: .VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT}
         try check(.vkd.vkBeginCommandBuffer(result, ref begin), "vkBeginCommandBuffer")
         return result
+    }
+
+    // Returns a command buffer of `queue` to the buffers of `lane` ready for recording.
+    mtd recycle(queue: *VulkanQueue, commands: VkCommandBuffer, lane: u32)
+    {
+        if lane
+        {
+            queue.lanes[lane - 1].idle.add(commands)
+        }
+        else
+        {
+            queue.idle.add(commands)
+        }
     }
 
     // Submits the work recorded outside lists, if any.
@@ -778,7 +813,7 @@ impl VulkanDevice
     }
 
     // Submits command buffers to a queue after its waits, and signals its next timeline value.
-    mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket)->u64 fail
+    mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket, lanes: [..] const u32 = [])->u64 fail
     {
         let queue = ref .queues[queueIndex]
         var buffers: Array!{VkCommandBufferSubmitInfo}
@@ -822,9 +857,9 @@ impl VulkanDevice
         }
 
         try check(.vkd.vkQueueSubmit2(queue.queue, 1, ref info, cast(VkFence, 0)), "vkQueueSubmit2")
-        for buffer in commands
+        for buffer, index in commands
         {
-            queue.busy.add(VulkanBusyCommands{buffer, queue.submitted})
+            queue.busy.add(VulkanBusyCommands{buffer, queue.submitted, index < lanes.count ? lanes[index] : 0})
         }
 
         // What this submission used is retired with it.

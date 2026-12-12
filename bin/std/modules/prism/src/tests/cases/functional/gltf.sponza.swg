@@ -48,7 +48,12 @@ using Core, Core.Math
         baseColors += scene.imageOf(material.texture(.BaseColor)) != NoImage ? 1 : 0
         normals    += scene.imageOf(material.texture(.Normal)) != NoImage ? 1 : 0
         roughnessMaps += scene.imageOf(material.texture(.MetallicRoughness)) != NoImage ? 1 : 0
-        woven += material.sheen.color.x > 0 ? 1 : 0
+        if material.sheen.color.x > 0
+        {
+            woven += 1
+            Swag.require(material.diffuseTransmission.factor == 0.5)
+            Swag.require(scene.imageOf(material.texture(.DiffuseTransmissionColor)) == scene.imageOf(material.texture(.BaseColor)))
+        }
     }
 
     Swag.require(baseColors == 24)

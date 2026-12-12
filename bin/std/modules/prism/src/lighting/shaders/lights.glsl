@@ -557,43 +557,22 @@ float lightShadowUnitPcf(vec3 receiver, vec2 slope, vec2 atlas)
     return sum / 9.0;
 }
 
-// Returns the fraction of shadow view `view` lit at `worldPosition`, or -1 when the point falls
-// outside the view. A punctual light filters over three by three bilinear comparisons. A light
-// of shadow radius `lightRadius` casts a contact-hardening shadow: the casters found around the
-// point give the width of the penumbra, which the comparisons then cover.
-float lightShadowView(uint view, vec3 worldPosition, vec3 normal, mat2x3 footprint, float distanceToLight, float lightRadius,
-                      float directionalTexel, out float coverage)
+#ifdef PRISM_FILTERED_SHADOWS
+// A single filtered sample interpolates coverage, textile color and the depth of the sheet.
+vec3 lightFilter(uvec2 entries, vec3 point, vec4 rect)
 {
-    coverage = 0.0;
-    uint base   = lightSections().y + view * 7u;
-    mat4 toView = mat4(uintBitsToFloat(lightTexel(base)),
-                       uintBitsToFloat(lightTexel(base + 1u)),
-                       uintBitsToFloat(lightTexel(base + 2u)),
-                       uintBitsToFloat(lightTexel(base + 3u)));
-    vec4 rect    = uintBitsToFloat(lightTexel(base + 4u));
-    vec4 params  = uintBitsToFloat(lightTexel(base + 5u));
-    vec4 toDepth = uintBitsToFloat(lightTexel(base + 6u));
+    vec2 uv = (point.xy - rect.xy) / (rect.zw - rect.xy);
+    vec4 filterValue = textureLod(prismTexture2D(none, entries.x, entries.y), uv, 0.0);
+    float absorption = dot(filterValue.rgb, vec3(1.0 / 3.0));
+    // Allow one half-float ulp in the depth comparison on the sheet itself.
+    return filterValue.a > (1.0 - point.z) * absorption * 1.002 ? 1.0 - filterValue.rgb : vec3(1.0);
+}
+#endif
 
-    // A receiver keeps the same world-space offset across a directional light's cascades.
-    // A local shadow scales the offset by the texel footprint at the receiver.
-    bool  perspective = params.y > 0.5;
-    float texelSize   = perspective ? params.x * distanceToLight : directionalTexel;
-    vec4  clip        = toView * vec4(worldPosition + normal * texelSize * params.z, 1.0);
-    vec3  p           = clip.xyz / clip.w;
-    if (p.x < rect.x || p.y < rect.y || p.x > rect.z || p.y > rect.w || p.z > 1.0)
-        return -1.0;
-
-    coverage = 1.0;
-    if (params.w > 0.0)
-    {
-        vec2 edge = min(p.xy - rect.xy, rect.zw - p.xy);
-        float margin = min(edge.x, edge.y);
-        float blend = (rect.z - rect.x) * 0.075;
-        coverage = smoothstep(params.w, params.w + blend, margin);
-        if (coverage <= 0.0)
-            return -1.0;
-    }
-
+// Filter the opaque depth atlas for a receiver inside a shadow view.
+float lightOpaqueVisibility(vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 toView, vec3 normal,
+                            mat2x3 footprint, float lightRadius, bool perspective)
+{
     vec4 shadow = lightShadowParams();
     // The overlap only blends visibility. In each map, the taps depend on the receiver's
     // footprint, so sliding a cascade over it does not sweep through intermediate tap radii.
@@ -679,29 +658,75 @@ float lightShadowView(uint view, vec3 worldPosition, vec3 normal, mat2x3 footpri
     return result / 9.0;
 }
 
+// Returns RGB light visibility in shadow view `view` at `worldPosition`, or -1 when the point falls
+// outside the view. A punctual light filters over three by three bilinear comparisons. A light
+// of shadow radius `lightRadius` casts a contact-hardening shadow: the casters found around the
+// point give the width of the penumbra, which the comparisons then cover.
+vec3 lightShadowView(uint view, vec3 worldPosition, vec3 normal, mat2x3 footprint, float distanceToLight, float lightRadius,
+                      float directionalTexel, out float coverage)
+{
+    coverage = 0.0;
+    uint base   = lightSections().y + view * 7u;
+    mat4 toView = mat4(uintBitsToFloat(lightTexel(base)),
+                       uintBitsToFloat(lightTexel(base + 1u)),
+                       uintBitsToFloat(lightTexel(base + 2u)),
+                       uintBitsToFloat(lightTexel(base + 3u)));
+    vec4 rect    = uintBitsToFloat(lightTexel(base + 4u));
+    vec4 params  = uintBitsToFloat(lightTexel(base + 5u));
+    uvec4 depthRecord = lightTexel(base + 6u);
+    vec4 toDepth = uintBitsToFloat(depthRecord);
+
+    // A receiver keeps the same world-space offset across a directional light's cascades.
+    // A local shadow scales the offset by the texel footprint at the receiver.
+    bool  perspective = params.y > 0.5;
+    float texelSize   = perspective ? params.x * distanceToLight : directionalTexel;
+    vec4  clip        = toView * vec4(worldPosition + normal * texelSize * params.z, 1.0);
+    vec3  p           = clip.xyz / clip.w;
+    if (p.x < rect.x || p.y < rect.y || p.x > rect.z || p.y > rect.w || p.z > 1.0)
+        return vec3(-1.0);
+
+    coverage = 1.0;
+    if (params.w > 0.0)
+    {
+        vec2 edge = min(p.xy - rect.xy, rect.zw - p.xy);
+        float margin = min(edge.x, edge.y);
+        float blend = (rect.z - rect.x) * 0.075;
+        coverage = smoothstep(params.w, params.w + blend, margin);
+        if (coverage <= 0.0)
+            return vec3(-1.0);
+    }
+
+    float lit = lightOpaqueVisibility(p, rect, params, toDepth, toView, normal, footprint, lightRadius, perspective);
+#ifdef PRISM_FILTERED_SHADOWS
+    if (lit > 0.0 && depthRecord.z != 0u)
+        return lit * lightFilter(depthRecord.zw, p, rect);
+#endif
+    return vec3(lit);
+}
+
 // Returns the fraction of `light` that reaches `worldPosition` past the shadow casters, one
 // without a shadow. Directional shadows select the finest usable window in light space.
-float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)
+vec3 lightVisibility(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)
 {
     if (light.shadowView == LightNoShadow)
-        return 1.0;
+        return vec3(1.0);
 
     float radius = lightShadowRadius(light);
     if (light.kind == LightDirectional)
     {
         vec4 splits = uintBitsToFloat(lightTexel(8u + light.directionalSlot));
         if (viewDepth > splits[light.shadowViewCount - 1u])
-            return 1.0;
+            return vec3(1.0);
         uint first = lightSections().y + light.shadowView * 7u;
         float directionalTexel = uintBitsToFloat(lightTexel(first + 5u).x);
-        float visibility = 0.0;
+        vec3 visibility = vec3(0.0);
         float remaining = 1.0;
         for (uint cascade = 0u; cascade < light.shadowViewCount && remaining > 0.0; cascade++)
         {
             uint view = light.shadowView + cascade;
             float coverage;
-            float lit = lightShadowView(view, worldPosition, normal, footprint, 1.0, radius, directionalTexel, coverage);
-            if (lit < 0.0)
+            vec3 lit = lightShadowView(view, worldPosition, normal, footprint, 1.0, radius, directionalTexel, coverage);
+            if (lit.x < 0.0)
                 continue;
 
             visibility += remaining * coverage * lit;
@@ -727,8 +752,13 @@ float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 foot
     }
 
     float coverage;
-    float lit = lightShadowView(view, worldPosition, normal, footprint, distance, radius, 0.0, coverage);
-    return lit < 0.0 ? 1.0 : lit;
+    vec3 lit = lightShadowView(view, worldPosition, normal, footprint, distance, radius, 0.0, coverage);
+    return lit.x < 0.0 ? vec3(1.0) : lit;
+}
+
+float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)
+{
+    return lightVisibility(light, worldPosition, normal, footprint, viewDepth).r;
 }
 
 float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, float viewDepth, vec2 pixel)

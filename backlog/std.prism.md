@@ -815,6 +815,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.022 — Cast shadows from every light
 
+- The six woven Sponza materials share their base color texture with
+  `KHR_materials_diffuse_transmission` at a factor of 0.5. In the realtime renderer,
+  each affected light view keeps the nearest thin surface in a separate color map up
+  to 512 texels across. The forward pass samples it once after opaque shadow testing.
+  Both maps reuse unchanged light views. Overlapping sheets currently filter light once.
+  The Vulkan light test measures half the unoccluded red irradiance through a red sheet
+  with factor 0.5, verifies its backlit face, and checks that a second opaque caster
+  blocks all channels.
+
 - Evidence: the world's punctual lights (`src/lighting/lights.swg`) are clustered by
   `Prism.LightGrid` (16 by 9 tiles, 24 logarithmic slices, built on the CPU, as TaskGraph jobs
   from 2048 local lights) and shaded by `src/lighting/shaders/lights.glsl` with the Sample

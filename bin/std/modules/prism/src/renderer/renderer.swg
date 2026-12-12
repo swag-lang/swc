@@ -13,7 +13,7 @@ private struct GpuPrimitive
     material:    u32               // Index in `Renderer.materials`, never `NoMaterial`.
     key:         u64               // Shader key bits of the material and the vertex streams.
     center:      Vector3           // Center of the local box, for sorting transparent draws.
-    pipelines:   [20] u32          // Pipeline cache index by pass, mirroring and deformation, once resolved.
+    pipelines:   [24] u32          // Pipeline cache index by pass, mirroring and deformation, once resolved.
 
     // A cooked primitive draws levels of detail instead of the buffers above: entries
     // `levelFirst` to `levelFirst + levelCount` of `Renderer.meshLevels`, finest first, of which
@@ -34,6 +34,7 @@ private struct GpuMaterial
     maps:        [TextureSlotCount] MaterialMap       // Table entries of each slot's texture and sampler.
     key:         u64                                  // Shader key bits of the material.
     transparent: bool                                 // Whether it is drawn by the transparent pass.
+    filtersLight: bool                                // A nonmetallic diffuse component can transmit direct light.
 }
 
 // Pipelines of one kept draw, as pipeline cache indices, and the level of detail it draws.
@@ -192,6 +193,7 @@ struct Renderer
     samplerEntries:     Array!{Descriptor}       // Sampler table entry of each of `samplers`.
     colorEntries:       Array!{Descriptor}       // Texture table entry of each of `colorTextures`.
     dataEntries:        Array!{Descriptor}       // Texture table entry of each of `dataTextures`.
+    filterSamplerEntry: Descriptor               // Linear clamped reads of thin shadow maps.
     defaultEntry:       Descriptor               // Sampler table entry of `defaultSampler`.
     materialBuffer:     ElementArray             // `materialTable` on the GPU, read by the forward shaders.
     materialsDirty:     DirtyRecords             // Records of `materialTable` that `materialBuffer` does not hold yet.
@@ -211,6 +213,7 @@ struct Renderer
     lighting:           bool                     // Whether the device reads the light grid: frames shade punctual lights.
     lightGrid:          LightGrid                // Lights of the current frame, by cluster.
     retainShadowAtlas:  bool                     // A View owns the world and invalidates the atlas whenever it poses it.
+    thinShadows:        bool                    // The uploaded scene includes diffuse transmission.
     shadows:            ShadowMaps               // Shadow views of the current frame and their atlas.
     globalIllumination: GlobalIllumination       // Probe volume of the diffuse indirect light (std.prism.023).
     rayStructures:      RayTracingScene          // Acceleration structures of `rayScene`, on devices with ray queries.
@@ -284,7 +287,8 @@ impl Renderer
     private const ParallelSortDraws = 8192_u64
 
     // Pipelines of a primitive before any is resolved.
-    private const Unresolved: [20] u32 = [PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+    private const Unresolved: [24] u32 = [PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
                                           PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
                                           PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
                                           PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
@@ -440,6 +444,7 @@ impl Renderer
         .device.destroySampler(.defaultSampler)
         .materialBuffer.release(.device)
         .drawTable.release(.device)
+        .device.destroyDescriptor(.filterSamplerEntry)
         .device.destroySampler(.clampSampler)
         .destroyTransmissionCopy()
         .deformation.destroy(.device)
@@ -521,6 +526,12 @@ impl Renderer
     // Releases the GPU copy of the uploaded scene.
     mtd release()
     {
+        .thinShadows = false
+        for ref view in .shadows.views where view.filterTarget.isValid()
+        {
+            view.releaseFilter(.device)
+        }
+
         .shadows.resetCascadeEye()
         if .imageStreaming
         {
@@ -1154,6 +1165,13 @@ impl Renderer
             shadowPasses.add(ShadowPass{renderer: me, world: world, view: ref .shadows.views[index], frame: shadowFrame})
         }
 
+        var filterPasses: Array!{ShadowFilterPass}
+        if .thinShadows
+        {
+            filterPasses.reserve(shadowPasses.count)
+        }
+
+        var filterTargets: Array!{GraphResource}
         var shadowRecorders: Array!{IRenderPass}
         var recorders: Array!{IRenderPass}
         .overlayRecorders.clear()
@@ -1178,6 +1196,23 @@ impl Renderer
                 else
                 {
                     atlas = .importTexture("shadow atlas", me.shadows.atlas)
+                }
+
+                for index in shadowViews where me.shadows.views[index].filtered
+                {
+                    let view = ref me.shadows.views[index]
+                    let filter = .importTarget("shadow transmission", view.filterTarget, .ShaderRead)
+                    filterTargets.add(filter)
+                    if not view.retained
+                    {
+                        var lightFrame = frame
+                        lightFrame.viewProjection = view.viewProjection
+                        let pass = .addPass("shadow transmission")
+                        .write(pass, filter)
+                        .splitPass(pass, cast(u32, view.filterKeys.count))
+                        filterPasses.add(ShadowFilterPass{me, world, view, lightFrame, filter})
+                        shadowRecorders.add(filterPasses.backPtr())
+                    }
                 }
 
                 for ref pass in shadowPasses
@@ -1315,6 +1350,11 @@ impl Renderer
                 .read(shaded, atlas)
             }
 
+            for filter in filterTargets
+            {
+                .read(shaded, filter)
+            }
+
             if probes.irradiance.isValid()
             {
                 .read(shaded, probes.irradiance)
@@ -1403,6 +1443,11 @@ impl Renderer
                 if atlas.isValid()
                 {
                     .read(blended, atlas)
+                }
+
+                for filter in filterTargets
+                {
+                    .read(blended, filter)
                 }
 
                 .write(blended, sceneColor)
@@ -1539,7 +1584,7 @@ impl Renderer
     mtd bakeFallbacks() fail
     {
         var passes: Array!{ShadingPass}
-        passes.add([ShadingPass.Depth, ShadingPass.Opaque, ShadingPass.Transparent, ShadingPass.Shadow])
+        passes.add([ShadingPass.Depth, ShadingPass.Opaque, ShadingPass.Transparent, ShadingPass.Shadow, ShadingPass.ShadowFilter])
         if ScreenSpaceLighting.supports(.device.features())
         {
             passes.add(ShadingPass.GBuffer)
@@ -1685,6 +1730,7 @@ private impl Renderer
     mtd addMaterial(scene: *const Scene, material: Material)
     {
         let gpu    = .gpuMaterial(scene, material)
+        .thinShadows = .thinShadows or gpu.filtersLight
         var record = MaterialRecord.from(material)
         record.maps = gpu.maps
         .materials.add(gpu)
@@ -1775,6 +1821,9 @@ private impl Renderer
 
         result.key         = ShaderKey.ofMaterial(material, mask)
         result.transparent = material.alphaMode == .Blend or (not material.unlit and material.transmission > 0)
+        result.filtersLight = not result.transparent and not material.unlit and material.diffuseTransmission.factor > 0 and
+                              material.diffuseTransmission.color != Vector3{} and
+                              (material.metallic < 1 or material.texture(.MetallicRoughness).isPresent())
         return result
     }
 
@@ -1805,6 +1854,11 @@ private impl Renderer
             key.bits |= ShaderKey.ProbesBit
         }
 
+        if .thinShadows and (pass == .Opaque or pass == .Transparent)
+        {
+            key.bits |= ShaderKey.FilteredLightBit
+        }
+
         var index = .pipelines.find(key)
         if index == PipelineCache.Missing
         {
@@ -1827,6 +1881,11 @@ private impl Renderer
         if lights
         {
             defines += "#define PRISM_LIGHTS\n"
+        }
+
+        if lights and (key.has(ShaderKey.FilteredLightBit) or key.bits == key.fallback().bits)
+        {
+            defines += "#define PRISM_FILTERED_SHADOWS\n"
         }
 
         defines += shaderDefines(key)
@@ -1922,8 +1981,14 @@ private impl Renderer
             desc.slopeBias   = .settings.shadows.slopeBias
         }
 
-        // The G-buffer is single-sampled, with its normals and its motion as two color images;
-        // its own blocks come after the deformation block, which keeps the binding of the others.
+        if pass == .ShadowFilter
+        {
+            desc.attachments = {color: .Rgba16Float, samples: 1}
+            desc.cullMode = .None
+            desc.depthWrite = true
+        }
+
+        // The G-buffer stores normals and motion in two single-sampled color images.
         if gbuffer
         {
             desc.attachments = {color: ScreenSpaceLighting.NormalFormat, samples: 1, colorCount: 2}
@@ -1978,7 +2043,23 @@ private impl Renderer
             views = .shadows.viewCount
             for index in views
             {
-                try .addShadowDraws(world, ref .shadows.views[index])
+                let shadow = ref .shadows.views[index]
+                try .addShadowDraws(world, shadow)
+                if shadow.filtered
+                {
+                    if not shadow.retained
+                    {
+                        if not .filterSamplerEntry.isValid()
+                        {
+                            .filterSamplerEntry = try .device.createSamplerDescriptor(.clampSampler)
+                        }
+
+                        try shadow.prepareFilter(.device)
+                    }
+
+                    .lightGrid.shadowViews[index].words[26] = shadow.filterEntry.index
+                    .lightGrid.shadowViews[index].words[27] = .filterSamplerEntry.index
+                }
             }
         }
 
@@ -1992,11 +2073,13 @@ private impl Renderer
     mtd addShadowDraws(world: *const RenderWorld, view: *ShadowView) fail
     {
         view.keys.clear()
+        view.filterKeys.clear()
         if view.retained
         {
             return
         }
 
+        view.filtered = false
         for item in view.items where item.primitive < .primitives.count and .primitives[item.primitive].indexCount
         {
             let gpu = ref .primitives[item.primitive]
@@ -2006,13 +2089,23 @@ private impl Renderer
             }
 
             let deformed = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
-            let pipeline = try .pipelineFor(gpu, .Shadow, false, deformed)
+            let filters = .materials[gpu.material].filtersLight
+            let pipeline = try .pipelineFor(gpu, filters ? .ShadowFilter : .Shadow, false, deformed)
             let index    = cast(u64, .drawItems.count)
             let level    = .shadowLevel(world, view, item.instance, item.primitive)
             .drawItems.add(deref item)
             .drawPipelines.add(DrawPipelines{pipeline, PipelineCache.Missing, PipelineCache.Missing, level.level, 0, level.offset})
             .shadowTriangles += (level.level == NoLevel ? gpu.indexCount : .meshLevels[level.level].indexCount) / 3
-            view.keys.add(((cast(u64, pipeline) & PipelineMask) << PipelineShift) | ((gpu.material & MaterialMask) << MaterialShift) | index)
+            let key = ((cast(u64, pipeline) & PipelineMask) << PipelineShift) | ((gpu.material & MaterialMask) << MaterialShift) | index
+            if filters
+            {
+                view.filterKeys.add(key)
+                view.filtered = true
+            }
+            else
+            {
+                view.keys.add(key)
+            }
         }
     }
 
@@ -2026,7 +2119,7 @@ private impl Renderer
             .transparentKeys.sort()
             for index in shadowViews
             {
-                .shadows.views[index].keys.sort()
+                .shadows.views[index].sortDraws()
             }
 
             return
@@ -2039,7 +2132,7 @@ private impl Renderer
             {
             case 0:  renderer.drawKeys.sort()
             case 1:  renderer.transparentKeys.sort()
-            default: renderer.shadows.views[index - 2].keys.sort()
+            default: renderer.shadows.views[index - 2].sortDraws()
             }
         }
     }
@@ -2450,13 +2543,18 @@ private func shaderDefines(key: ShaderKey)->String
                                                   "ANISOTROPY", "DIFFUSE_TRANSMISSION", "DIFFUSE_TRANSMISSION_COLOR", "OPACITY"]
     const FeatureNames: [12] string = ["UNLIT", "IOR", "SPECULAR", "CLEARCOAT", "SHEEN", "TRANSMISSION", "VOLUME",
                                        "IRIDESCENCE", "ANISOTROPY", "DISPERSION", "DIFFUSE_TRANSMISSION", "TEXTURE_TRANSFORM"]
-    const PassNames: [5] string = ["PASS_DEPTH", "PASS_OPAQUE", "PASS_TRANSPARENT", "PASS_DEPTH\n#define PASS_SHADOW", "PASS_GBUFFER"]
+    const PassNames: [6] string = ["PASS_DEPTH", "PASS_OPAQUE", "PASS_TRANSPARENT", "PASS_DEPTH\n#define PASS_SHADOW", "PASS_GBUFFER", "PASS_SHADOW_FILTER"]
     const AlphaNames: [3] string = ["ALPHA_OPAQUE", "ALPHA_MASK", "ALPHA_BLEND"]
 
     var result: String
     if key.bits == key.fallback().bits
     {
         result += "#define FALLBACK_MATERIAL\n"
+    }
+
+    if key.has(ShaderKey.SharedTransmissionColorBit)
+    {
+        result += "#define SHARED_TRANSMISSION_COLOR\n"
     }
 
     let mask = key.textureMask()

@@ -149,7 +149,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         let item      = renderer.drawItems[index]
         let gpu       = ref renderer.primitives[item.primitive]
         let state     = renderer.drawPipelines[index]
-        let depthOnly = pass == .Depth or pass == .Shadow
+        let depthOnly = pass == .Depth or pass == .Shadow or pass == .ShadowFilter
         var drawn     = depthOnly ? state.depth : state.shading
         if pass == .GBuffer
         {

@@ -10,6 +10,7 @@ enum ShadingPass: u64
     Transparent     // Shading of blended and transmissive draws, blended over the scene color.
     Shadow          // Depth of shadow casters into a view of the shadow atlas: no color, alpha-tested.
     GBuffer         // Depth, normals, roughness and motion of opaque and masked draws, for the screen-space passes.
+    ShadowFilter    // Nearest thin caster and the light it transmits.
 }
 
 // Selects one permutation of the forward shaders and the pipeline state it is drawn with.
@@ -40,6 +41,8 @@ impl ShaderKey
     const FlatNormalBit   = 1_u64 << 44     // The primitive has no normals: it is shaded with the normal of each triangle.
     const ProbesBit       = 1_u64 << 45     // The shading reads the probe volume of global illumination.
     const LevelFadeBit    = 1_u64 << 46     // The primitive draws levels of detail, crossfaded by a dither its draws push.
+    const FilteredLightBit = 1_u64 << 47     // The scene casts thin, colored shadows.
+    const SharedTransmissionColorBit = 1_u64 << 48     // The transmitted and reflected colors read the same texel.
 
     // Bits that come from the primitive's vertex streams.
     const PrimitiveMask = VertexColorBit | (3_u64 << TexCoordShift)
@@ -65,6 +68,12 @@ impl ShaderKey
         if material.doubleSided
         {
             result |= DoubleSidedBit
+        }
+
+        let base = material.texture(.BaseColor)
+        if features & .DiffuseTransmission and base.isPresent() and base == material.texture(.DiffuseTransmissionColor)
+        {
+            result |= SharedTransmissionColorBit
         }
 
         return result
@@ -102,6 +111,12 @@ impl ShaderKey
             }
         }
 
+        if pass == .ShadowFilter
+        {
+            // The filter reads only transmission and mask maps directly from the material table.
+            bits &= (3_u64 << AlphaShift) | PrimitiveMask
+        }
+
         bits |= cast(u64, pass) << PassShift
         if mirrored
         {
@@ -118,6 +133,7 @@ impl ShaderKey
         case cast(u64, ShadingPass.Depth):   return .Depth
         case cast(u64, ShadingPass.Opaque):  return .Opaque
         case cast(u64, ShadingPass.Shadow):  return .Shadow
+        case cast(u64, ShadingPass.ShadowFilter): return .ShadowFilter
         case cast(u64, ShadingPass.GBuffer): return .GBuffer
         default:                             return .Transparent
         }

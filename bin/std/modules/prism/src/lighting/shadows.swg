@@ -155,7 +155,56 @@ internal struct ShadowView
     tile:           AtlasTile
     retained:       bool              // The last frame already drew this projection into this tile.
     items:          Array!{DrawItem}  // Casters kept by culling, kept between frames.
+    filterTarget:   TargetHandle      // RGB absorption and its depth at the nearest thin caster.
+    filterEntry:    Descriptor
+    filterSize:     u32
+    filtered:       bool             // Kept with the cached projection across frames.
+    filterKeys:     Array!{u64}
     keys:           Array!{u64}       // Draw keys of the casters the renderer draws, sorted by pipeline and material.
+}
+
+internal impl ShadowView
+{
+    const FilterLimit = 512_u32
+
+    mtd sortDraws()
+    {
+        .keys.sort()
+        .filterKeys.sort()
+    }
+
+    mtd releaseFilter(device: IDevice)
+    {
+        device.destroyDescriptor(.filterEntry)
+        device.destroyTarget(.filterTarget)
+        .filterEntry  = {}
+        .filterTarget = {}
+        .filterSize   = 0
+        .filtered     = false
+    }
+
+    mtd prepareFilter(device: IDevice) fail
+    {
+        // The tint varies at textile scale. Keep the opaque depth atlas at full resolution.
+        let size = Math.min(.tile.size, FilterLimit)
+        if .filterEntry.isValid() and .filterSize == size
+        {
+            return
+        }
+
+        .releaseFilter(device)
+        defer #fail .releaseFilter(device)
+        .filterTarget = try device.createTarget({width: size, height: size, samples: 1, format: .Rgba16Float, sampled: true})
+        .filterEntry  = try device.createTargetDescriptor(.filterTarget)
+        // The graph returns cached maps to shader-read after a redraw and leaves them there
+        // throughout frames that reuse the same light projection.
+        var commands: CommandList
+        commands.declareExplicit()
+        commands.barrier(Barrier.ofTarget(.filterTarget, .Color, .ColorTarget, .ShaderRead))
+        try device.submit(ref commands)
+        .filterSize   = size
+        .filtered     = true
+    }
 }
 
 // One point or spot light asking for shadow views.
@@ -204,6 +253,11 @@ internal impl ShadowMaps
     // Destroys the atlas.
     mtd release(device: IDevice)
     {
+        for ref view in .views
+        {
+            view.releaseFilter(device)
+        }
+
         device.destroyTexture(.atlas)
         .atlas     = {}
         .atlasSize = 0

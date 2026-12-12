@@ -304,6 +304,32 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     let unshadowed = expect renderLinear(gpu, ref scene, camera, shadows: false)
     Swag.require(Math.abs(linearRed(unshadowed, shadedX, shadedY) - linearRed(unshadowed, litX, litY)) < 0.03)
     Swag.require(Math.abs(linearRed(unshadowed, litX, litY) - inLight) < 0.03)
+
+    // The same square transmits half the red light, and blocks green and blue.
+    scene.materials.add(Material{metallic: 0, diffuseTransmission: {factor: 0.5, color: {1, 0, 0}}})
+    scene.meshes[0].primitives[1].material = 1
+    let filtered = expect renderLinear(gpu, ref scene, camera)
+    let transmitted = linearRed(filtered, shadedX, shadedY) - inShadow
+    let color = filtered.pixelColor(shadedX, shadedY)
+    let blocked = shadowed.pixelColor(shadedX, shadedY)
+    Console.printf("filtered shadow, red % of %, green % vs %, blue % vs %\n", transmitted, sunShare, color.g, blocked.g, color.b, blocked.b)
+    Swag.require(Math.abs(transmitted - 0.5 * sunShare) < 0.014)
+    Swag.require(color.g == blocked.g and color.b == blocked.b)
+    Swag.require(filtered.pixelColor(litX, litY) == shadowed.pixelColor(litX, litY))
+
+    // An opaque square between the sheet and the receiver still blocks every channel.
+    var blocker = square(0.6, 0.5, {0.5, 0, 0})
+    scene.meshes[0].primitives.add(#move blocker)
+    let layered = expect renderLinear(gpu, ref scene, camera)
+    Swag.require(layered.pixelColor(shadedX, shadedY) == blocked)
+
+    // See the illuminated back of a horizontal red sheet from above, with the sun below.
+    let below: [1] Matrix4x4 = [Matrix4x4.createLookAt({}, {0, 1, 0}, {0, 0, 1}).inverted()]
+    let cloth = litGround(sun, below)
+    cloth.materials[0] = scene.materials[1]
+    let backlit = expect renderLinear(gpu, ref cloth, camera)
+    let back = backlit.pixelColor(cast(s32, LitSize / 2), cast(s32, LitSize / 2))
+    Swag.require(back.r > 60 and back.g < 5 and back.b < 5)
 }
 
 // Moving the camera shifts the sun's near cascades, while the point light keeps its six
@@ -318,6 +344,8 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     let places: [2] Matrix4x4 = [Matrix4x4.createLookAt({}, {1, -1, 0}, {0, 1, 0}).inverted(),
                                  Matrix4x4.createTranslation({-2, 3, 0})]
     let scene = litGround(lights, places, occluder: true)
+    scene.materials.add(Material{metallic: 0, diffuseTransmission: {factor: 0.3, color: {0.1, 0.3, 1}}})
+    scene.meshes[0].primitives[1].material = 1
     var world: RenderWorld
     world.extract(ref scene)
 

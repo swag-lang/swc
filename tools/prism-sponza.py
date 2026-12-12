@@ -15,7 +15,8 @@ The source is `sponza.zip` from McGuire's Computer Graphics Archive
   the origin of an image at its top left.
 - Materials. Stone, ceramics, cloth, foliage and iron use distinct roughness values. Authored
   gloss and specular masks modulate roughness within the range of their material. Woven cloth
-  uses KHR_materials_sheen. The chains are iron. `map_Kd` becomes the base
+  uses KHR_materials_sheen and tints KHR_materials_diffuse_transmission with its base color map.
+  The chains are iron. `map_Kd` becomes the base
   color texture, stored as JPEG. A material with `map_d` is `MASK` with a cutoff of 0.5 and
   double-sided (leaves and chains are single planes); its base color texture is an RGBA PNG whose
   alpha is the luminance of the `map_d` image. `map_bump` is a height map: it becomes a tangent
@@ -265,6 +266,18 @@ def add_lighting_and_cameras(document, scale):
                "rotation": orientation(yaw, pitch)})
 
 
+def woven_material(entry):
+    transmission = {"diffuseTransmissionFactor": 0.5}
+    color = entry["pbrMetallicRoughness"].get("baseColorTexture")
+    if color:
+        transmission["diffuseTransmissionColorTexture"] = color
+    # The curtains have modeled front and back faces.
+    entry.setdefault("extensions", {}).update({
+        "KHR_materials_sheen": {"sheenColorFactor": [0.065, 0.055, 0.045],
+                                "sheenRoughnessFactor": 0.74},
+        "KHR_materials_diffuse_transmission": transmission})
+
+
 def pbr_material(out, original, authored, maps, options):
     """Pack Pestana's material channels and retain the original coverage masks and UVs."""
     name = original["name"]
@@ -323,9 +336,6 @@ def pbr_material(out, original, authored, maps, options):
         entry.update(alphaMode="MASK", alphaCutoff=0.5, doubleSided=True)
     else:
         pbr["baseColorTexture"] = texture(color, "image/jpeg")
-    if name.startswith("fabric_"):
-        entry["extensions"] = {"KHR_materials_sheen": {
-            "sheenColorFactor": [0.065, 0.055, 0.045], "sheenRoughnessFactor": 0.74}}
     return entry
 
 
@@ -344,7 +354,6 @@ def convert(options):
         out.document["asset"]["copyright"] = credits
         authored = {m["name"]: m for m in parse_mtl(directory / "sponzaPBR.mtl")}
         maps = {file.name.lower(): file for file in (directory / "textures_pbr").iterdir()}
-        out.document["extensionsUsed"] = ["KHR_materials_sheen"]
 
     material_index = {}
     for material in materials:
@@ -367,11 +376,7 @@ def convert(options):
             pbr["metallicRoughnessTexture"] = {"index": out.texture(encode(rough, "image/png", 0), "image/png")}
             pbr["roughnessFactor"] = 1.0
         if name.startswith("fabric_"):
-            entry["extensions"] = {"KHR_materials_sheen": {
-                "sheenColorFactor": [0.065, 0.055, 0.045], "sheenRoughnessFactor": 0.74}}
             pbr["baseColorFactor"] = [0.76, 0.76, 0.76, 1.0]
-            if "KHR_materials_sheen" not in out.document.setdefault("extensionsUsed", []):
-                out.document["extensionsUsed"].append("KHR_materials_sheen")
         if name == "Material__57":
             # The potted foliage texture was authored for the legacy scene's unscaled diffuse light.
             pbr["baseColorFactor"] = [0.55, 0.46, 0.55, 1.0]
@@ -404,6 +409,14 @@ def convert(options):
                                                            "image/png")}
         material_index[material["name"]] = len(out.document["materials"])
         out.document["materials"].append(entry)
+
+    for entry in out.document["materials"]:
+        if entry["name"].startswith("fabric_"):
+            woven_material(entry)
+            used = out.document.setdefault("extensionsUsed", [])
+            for extension in entry["extensions"]:
+                if extension not in used:
+                    used.append(extension)
 
     for group, by_material in groups.items():
         primitives = []

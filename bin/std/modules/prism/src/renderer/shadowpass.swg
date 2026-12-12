@@ -37,3 +37,25 @@ impl IRenderPass for ShadowPass
         commands.endPass()
     }
 }
+
+// Thin casters have their own depth test. An opaque blocker at any distance still shadows
+// the receiver through the regular depth atlas.
+struct ShadowFilterPass
+{
+    renderer: *const Renderer
+    world:    *const RenderWorld
+    view:     *const ShadowView
+    frame:    FrameUniforms
+    target:   GraphResource
+}
+
+impl IRenderPass for ShadowFilterPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
+    {
+        commands.beginPass(graph.target(.target), {})
+        commands.setUniforms(ForwardPass.FrameBinding, .frame)
+        recordDraws(.renderer, .world, .view.filterKeys.toSlice()[items.first until items.first + items.count], .ShadowFilter, commands)
+        commands.endPass()
+    }
+}

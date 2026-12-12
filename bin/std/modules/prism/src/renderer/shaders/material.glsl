@@ -104,7 +104,11 @@ const int SlotIridescence              = 14;
 const int SlotIridescenceThickness     = 15;
 const int SlotAnisotropy               = 16;
 const int SlotDiffuseTransmission      = 17;
+#ifdef SHARED_TRANSMISSION_COLOR
+const int SlotDiffuseTransmissionColor = SlotBaseColor;
+#else
 const int SlotDiffuseTransmissionColor = 18;
+#endif
 const int SlotOpacity                  = 19;
 
 // The attributes of a surface point, interpolated by the rasterizer or rebuilt from a visibility buffer.
@@ -1170,8 +1174,13 @@ vec4 shadeSurface(Surface s)
         if (!incident.reaches)
             continue;
 
-        float shadow = lightShadow(light, s.position, m.ng, footprint, lights.viewDepth);
-        if (shadow > 0.0)
+        vec3 shadowNormal = m.ng;
+#ifdef MATERIAL_DIFFUSE_TRANSMISSION
+        if (dot(shadowNormal, incident.l) < 0.0)
+            shadowNormal = -shadowNormal;
+#endif
+        vec3 shadow = lightVisibility(light, s.position, shadowNormal, footprint, lights.viewDepth);
+        if (any(greaterThan(shadow, vec3(0.0))))
             color += shadeLight(m, v, incident) * shadow * contactShadowVisibility(light, lights.viewDepth);
     }
 #endif

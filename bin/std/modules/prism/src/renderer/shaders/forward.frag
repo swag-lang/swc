@@ -140,6 +140,26 @@ void main()
     bool wasVisible = previousClip.w > 0.0;
     vec2 velocity = wasVisible ? (currentClip.xy / currentClip.w - previousClip.xy / previousClip.w) * 0.5 : vec2(0.0);
     motion = vec4(velocity, wasVisible ? log2(previousClip.w) : -65504.0, 0.0);
+#elif defined(PASS_SHADOW_FILTER)
+#ifdef ALPHA_MASK
+    if (evaluateBaseColor(s).a < materialAlphaCutoff())
+        discard;
+#endif
+    // Also used by the neutral shadow permutation while the material shader cooks.
+    vec4 transmission = matDiffuseTransmission;
+    float metallic = matSurface.x;
+    if (MATERIAL_RECORD.maps[SlotDiffuseTransmission].x != 0u)
+        transmission.a *= materialTexture(diffuseTransmissionMap, materialTexCoord(s, SlotDiffuseTransmission)).a;
+    if (MATERIAL_RECORD.maps[SlotDiffuseTransmissionColor].x != 0u)
+        transmission.rgb *= materialTexture(diffuseTransmissionColorMap, materialTexCoord(s, SlotDiffuseTransmissionColor)).rgb;
+    if (MATERIAL_RECORD.maps[SlotMetallicRoughness].x != 0u)
+        metallic *= materialTexture(metallicRoughnessMap, materialTexCoord(s, SlotMetallicRoughness)).b;
+    vec3 throughput = transmission.rgb * transmission.a * (1.0 - clamp(metallic, 0.0, 1.0));
+    // Store absorption and its weighted reverse depth. A clear texel contributes zero to
+    // both, so bilinear filtering preserves the depth of a sheet at its silhouette.
+    vec3 absorption = 1.0 - clamp(throughput, 0.0, 1.0);
+    float reverseDepth = max(1.0 - gl_FragCoord.z - fwidth(gl_FragCoord.z) - 2e-6, 0.0);
+    fragment = vec4(absorption, dot(absorption, vec3(1.0 / 3.0)) * reverseDepth);
 #elif defined(PASS_DEPTH)
 #ifndef PASS_SHADOW
     fragment = vec4(0.0);

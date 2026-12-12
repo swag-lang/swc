@@ -72,7 +72,7 @@ void main()
 #endif
     DrawRecord draw = drawRecord();
     vec4 world    = draw.model * vec4(position, 1.0);
-#ifdef PASS_SHADOW
+#if defined(PASS_SHADOW) || defined(PASS_SHADOW_FILTER)
     // A caster drawn at a coarser level of detail than the camera's may lie in front of the
     // surface it stands for by the error of its level: it moves that far away from the light, the
     // way depth grows in the view (the direction of growing w in a perspective view, of growing z

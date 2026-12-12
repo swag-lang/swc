@@ -54,7 +54,14 @@ void main()
         return;
 
     SignalGuide surface = readGuide(pc.guide, cell);
-    if (surface.depth <= 0.0)
+    bool eligible = surface.depth > 0.0;
+#ifndef INDIRECT_DIFFUSE
+    // The trace marks ineligible materials separately from rays that left the screen.
+    // A rough panel next to polished trim must not acquire the trim's reflection
+    // whenever a rotating reuse tap happens to land on it.
+    eligible = eligible && fetchTexel(pc.rays, cell, 0).w >= 0.0;
+#endif
+    if (!eligible)
     {
         imageStore(IMAGE_RGBA16F(pc.destination), cell, vec4(0.0));
         imageStore(IMAGE_R32F(pc.hitDistance), cell, vec4(0.0));
@@ -152,7 +159,10 @@ void main()
         if (support < 1.0 && historyDepthMatches(view, pc.previousDepth, previous, exp2(hitMotion.z), pc.depthTolerance))
         {
             float historyShare = (1.0 - support) * borderFade(previous, 0.05);
-            float footprint = length((ray.xy - uv) * size) * coneTan;
+            // Project the cone at the hit. Even a ray along the view axis has a
+            // finite footprint there, though its endpoints coincide on the screen.
+            float focalPixels = abs(view.projection.y) * size.y * 0.5;
+            float footprint = length(hitPosition - position) * coneTan * focalPixels / max(exp2(hitMotion.z), 1e-4);
             float lod = log2(max(footprint, 1.0));
             light += sampleTexture(pc.lit, view.samplers.y, previous, lod).rgb * (historyShare / max(view.exposure.y, 1e-8));
             support += historyShare;

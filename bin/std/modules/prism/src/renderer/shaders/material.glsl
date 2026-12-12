@@ -206,21 +206,26 @@ float materialAlphaCutoff()
 }
 
 // Returns the normal a tangent-space map tilts the frame `t`, `b`, `ng` to.
-vec3 tiltNormal(vec3 mapped, float scale, vec3 t, vec3 b, vec3 ng)
+vec3 tiltNormal(vec3 mapped, float scale, vec3 t, vec3 b, vec3 ng, out float slopeVariance)
 {
     vec3 tilted = mapped * 2.0 - 1.0;
+    // Filtering unit normals shortens their mean. Its missing length measures
+    // the unresolved spread of slopes (Toksvig). Allow for RGB8 quantization so
+    // a constant tilted normal keeps the authored lobe at every mip level.
+    float meanLength = min(length(tilted) + 0.0068, 1.0);
+    slopeVariance = scale * scale * (1.0 - meanLength) / max(meanLength, 1e-4);
     return normalize(mat3(t, b, ng) * vec3(tilted.xy * scale, tilted.z));
 }
 
 // Widens a perceptual `roughness` by the variation of the unit normal `n` across the pixel, so
 // that a lobe narrower than the normals it covers does not alias: Tokuyoshi and Kaplanyan,
 // "Improved Geometric Specular Antialiasing" (2019), with their kernel variance and clamp.
-float filteredRoughness(vec3 n, float roughness)
+float filteredRoughness(vec3 n, float roughness, float slopeVariance)
 {
     vec3  dx       = dFdx(n);
     vec3  dy       = dFdy(n);
     float variance = 0.15915494 * (dot(dx, dx) + dot(dy, dy));
-    float kernel   = min(2.0 * variance, 0.18);
+    float kernel   = min(2.0 * variance + slopeVariance, 0.18);
     float alpha2   = roughness * roughness * roughness * roughness;
     return sqrt(sqrt(clamp(alpha2 + kernel, 0.0, 1.0)));
 }
@@ -257,9 +262,10 @@ MaterialInfo evaluateMaterial(Surface s)
     }
 
     m.n = m.ng;
+    float normalVariance = 0.0;
 #ifdef HAS_NORMAL_MAP
     if (hasFrame)
-        m.n = tiltNormal(materialTexture(normalMap, materialTexCoord(s, SlotNormal)).rgb, matSurface.z, m.t, m.b, m.ng);
+        m.n = tiltNormal(materialTexture(normalMap, materialTexCoord(s, SlotNormal)).rgb, matSurface.z, m.t, m.b, m.ng, normalVariance);
 #endif
 
     // Metallic-roughness core and the dielectric layer.
@@ -272,7 +278,7 @@ MaterialInfo evaluateMaterial(Surface s)
 #endif
     m.metallic            = clamp(m.metallic, 0.0, 1.0);
     m.perceptualRoughness = clamp(m.perceptualRoughness, 0.0, 1.0);
-    m.perceptualRoughness = filteredRoughness(m.n, m.perceptualRoughness);
+    m.perceptualRoughness = filteredRoughness(m.n, m.perceptualRoughness, normalVariance);
     m.alphaRoughness      = m.perceptualRoughness * m.perceptualRoughness;
 
     m.ior            = matDielectric.x;
@@ -312,6 +318,7 @@ MaterialInfo evaluateMaterial(Surface s)
     m.clearcoatNormal    = m.ng;
     m.clearcoatF0        = f0 * f0;
 #ifdef MATERIAL_CLEARCOAT
+    float coatVariance = 0.0;
     m.clearcoatFactor    = matClearcoat.x;
     m.clearcoatRoughness = matClearcoat.y;
 #ifdef HAS_CLEARCOAT_MAP
@@ -322,10 +329,10 @@ MaterialInfo evaluateMaterial(Surface s)
 #endif
 #ifdef HAS_CLEARCOAT_NORMAL_MAP
     if (hasFrame)
-        m.clearcoatNormal = tiltNormal(materialTexture(clearcoatNormalMap, materialTexCoord(s, SlotClearcoatNormal)).rgb, matClearcoat.z, m.t, m.b, m.ng);
+        m.clearcoatNormal = tiltNormal(materialTexture(clearcoatNormalMap, materialTexCoord(s, SlotClearcoatNormal)).rgb, matClearcoat.z, m.t, m.b, m.ng, coatVariance);
 #endif
     m.clearcoatRoughness = clamp(m.clearcoatRoughness, 0.0, 1.0);
-    m.clearcoatRoughness = filteredRoughness(m.clearcoatNormal, m.clearcoatRoughness);
+    m.clearcoatRoughness = filteredRoughness(m.clearcoatNormal, m.clearcoatRoughness, coatVariance);
 #endif
 
     m.sheenColor     = vec3(0.0);
@@ -597,9 +604,16 @@ vec3 probeSpecularLight(vec3 n, vec3 v, float roughness, vec3 reflectedIrradianc
         return environment;
 
     vec3 radiance = reflectedIrradiance / Pi;
-    float sky = dot(iblDiffuseLight(reflect(-v, n)), vec3(0.2126, 0.7152, 0.0722));
+    if (environmentParams.x == 0.0)
+        return radiance * coverage;
+    vec3 skyRadiance = iblDiffuseLight(reflect(-v, n));
+    float sky = dot(skyRadiance, vec3(0.2126, 0.7152, 0.0722));
     float visible = sky > 0.0 ? clamp(dot(radiance, vec3(0.2126, 0.7152, 0.0722)) / sky, 0.0, 1.0) : 1.0;
-    vec3 occluded = mix(environment * visible, radiance, smoothstep(0.5, 1.0, roughness));
+    // Keep the environment's directional detail and replace its low-frequency
+    // contribution with the locally transported light. A polished conductor in
+    // an interior still reflects local light when its screen ray misses.
+    vec3 local = max(radiance - skyRadiance * visible, vec3(0.0));
+    vec3 occluded = mix(environment * visible + local, radiance, smoothstep(0.5, 1.0, roughness));
     return mix(environment, occluded, coverage);
 }
 
@@ -772,7 +786,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 #endif
     vec4 probes = vec4(0.0);
     vec3 reflected = vec3(0.0);
-    bool needsSpecular = m.perceptualRoughness > 0.5 || environmentParams.x != 0.0;
+    bool needsSpecular = screen.reflection.a < 1.0;
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u)
         probes = sampleProbeLobes(position, m.ng, m.bentNormal, reflect(-v, specularNormal), needsSpecular, reflected);
@@ -824,7 +838,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     float coatFresnel = fresnelSchlick(m.clearcoatF0, 1.0, clamp(dot(m.clearcoatNormal, v), 0.0, 1.0));
     vec4 coatProbes = vec4(0.0);
 #ifdef PRISM_PROBES
-    if (prismPush.probeVolumeIndex != 0u && (m.clearcoatRoughness > 0.5 || environmentParams.x != 0.0))
+    if (prismPush.probeVolumeIndex != 0u && m.clearcoatFactor > 0.0)
         coatProbes = sampleProbeIrradiance(position, m.ng, reflect(-v, m.clearcoatNormal));
 #endif
     vec3 coat = probeSpecularLight(m.clearcoatNormal, v, m.clearcoatRoughness, coatProbes.rgb, coatProbes.a) * m.specularOcclusion;

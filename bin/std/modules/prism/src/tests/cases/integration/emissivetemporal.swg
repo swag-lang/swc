@@ -115,3 +115,57 @@ func emissiveReceiver(image: *const Pixel.Image, left: s32)->f32
     Console.printf("Emissive wall after travel: RMS %\n", residual)
     Swag.require(residual < 12, "emissive surfaces leave a trail after camera travel")
 }
+
+// A glossy conductor has no diffuse response. When the screen ray cannot supply its
+// incident light, the visible emitter must still illuminate the metal through the probes.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    var scene = expect Scene.load(testFixturePath("khronos/emissive-strength-test.glb"))
+    let wall = ref scene.materials[materialNamed(scene, "FlatBackdrop")]
+    wall.metallic = 1
+    wall.roughness = 0.18
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fitScene(ref scene)
+    camera.distance = 16
+    camera.target = {}
+
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.setQuality(.High)
+    renderer.settings.autoExposure.enabled = false
+    renderer.settings.environmentIntensity = 0
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.bloom.intensity = 0
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: 320, height: 180})
+    defer gpu.destroyTarget(target)
+    let black = Vector4{0, 0, 0, 1}
+    for 160
+    {
+        expect renderer.render(ref world, camera, target, black)
+    }
+    let lit = expect gpu.readTarget(target)
+    renderer.settings.globalIllumination.enabled = false
+    expect renderer.render(ref world, camera, target, black)
+    let direct = expect gpu.readTarget(target)
+    var bounce = 0.0_f32
+    for y in 101 until 111
+    {
+        for x in 228 until 238
+        {
+            bounce += emissiveLuma(lit.pixelColor(x, y)) - emissiveLuma(direct.pixelColor(x, y))
+        }
+    }
+    Console.printf("Emissive wall: light reflected by polished metal %\n", bounce / 100)
+    Swag.require(bounce / 100 > 10, "a polished metal lost the incident light from local emissive surfaces")
+}

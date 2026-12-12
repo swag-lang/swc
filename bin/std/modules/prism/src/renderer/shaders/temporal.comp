@@ -72,6 +72,9 @@ const int Tile = 10;
 shared vec4 tileValues[Tile * Tile];
 shared vec4 tileGuides[Tile * Tile];
 shared float tileHitDistances[Tile * Tile];
+#ifdef REFLECTIONS
+shared float tileRoughness[Tile * Tile];
+#endif
 
 float hitDistanceSupport(float center, float other)
 {
@@ -147,6 +150,9 @@ void main()
         SignalGuide guide = readGuide(pc.guide, cell);
         tileValues[i] = fetchTexel(pc.current, cell, 0);
         tileGuides[i] = vec4(guide.depth, guide.normal);
+#ifdef REFLECTIONS
+        tileRoughness[i] = guide.roughness;
+#endif
         if (TEMPORAL_COLORS)
             tileHitDistances[i] = fetchTexel(pc.hitDistance, cell, 0).x;
     }
@@ -169,6 +175,14 @@ void main()
     GBufferSample surface = readGBuffer(pc.normals, p);
     vec3  normal     = surface.normal;
     float depthSigma = filtered ? 0.05 : 0.02;
+    float clipWeight = 1.0;
+#ifdef REFLECTIONS
+    // Rays across a mirror pixel see nearly the same point. Once the GGX lobe
+    // spans the kernel, its neighbors are samples of a distribution of hit points.
+    float lobePixels = surface.roughness * surface.roughness * abs(view.projection.y) * size.y * 0.5;
+    float broadLobe = smoothstep(float(scale), 3.0 * float(scale), lobePixels);
+    clipWeight = 1.0 - broadLobe;
+#endif
 
     // Upsample from the three by three signal texels around the texel, and measure the moments
     // of the same neighborhood.
@@ -201,6 +215,16 @@ void main()
             vec2  delta   = vec2(clamp(cell, ivec2(0), signalLast)) - position;
             vec2  tent    = max(1.0 - abs(delta), vec2(0.0));
             float spatial = filtered ? exp(-0.5 * dot(delta, delta)) : tent.x * tent.y + 0.01;
+#ifdef REFLECTIONS
+            // Reconstruct the lobe on a newly visible surface before it has history.
+            // A rough reflection can legitimately include both nearby and distant hits.
+            spatial = mix(spatial, exp(-0.5 * dot(delta, delta)), broadLobe);
+            distanceWeight = mix(distanceWeight, 1.0, broadLobe);
+            // Coplanar parts of a patterned surface can reflect very different lobes.
+            float roughnessRatio = (min(surface.roughness, tileRoughness[index]) + 0.02) /
+                                   (max(surface.roughness, tileRoughness[index]) + 0.02);
+            spatial *= roughnessRatio * roughnessRatio;
+#endif
             vec4  other   = tileGuides[index];
             float weight  = other.x > 0.0 ? spatial * geometricSimilarity(depth, normal, other.x, other.yzw, depthSigma) : 0.0;
             float support = colors ? value.a * distanceWeight : 1.0;
@@ -244,6 +268,12 @@ void main()
     // Reproject and test the history.
     vec2  uv       = texelCenter(p, size);
     vec3  motion   = fetchTexel(pc.motion, p, 0).xyz;
+    float speed = length(motion.xy * size);
+#ifdef REFLECTIONS
+    // When the view moves, a reflected surface can leave the screen although its
+    // receiver reprojects perfectly. Reject stale radiance against the new hits.
+    clipWeight = max(clipWeight, smoothstep(0.5, 3.0, speed));
+#endif
     vec2  previous = previousRasterUV(view, uv, motion.xy);
     float alpha    = 1.0;
     uint historyLength = 1u;
@@ -258,13 +288,15 @@ void main()
         {
             historyLength = min(uint(max(round(previousCount), 0.0)) + 1u, MaxHistoryLength);
             history = toSpace(history);
-            float clipWeight = 1.0;
 #ifdef REFLECTIONS
-            // A mirror's neighboring rays see the same image. On rough surfaces they
-            // sample different parts of a broad lobe. Clipping the accumulated light
-            // to those few hits makes a shaded receiver flash with each bright hit.
-            float lobePixels = surface.roughness * surface.roughness * abs(view.projection.y) * size.y * 0.5;
-            clipWeight = 1.0 - smoothstep(float(scale), 3.0 * float(scale), lobePixels);
+            // Coverage can vanish entirely near the edge of a moving view. Clipping
+            // the conditional color alone would keep reflecting a hit that has left.
+            if (speed > 0.5 && history.a > 1e-4)
+            {
+                float coverage = clamp(history.a, low.a, high.a);
+                coverage = mix(history.a, coverage, smoothstep(0.5, 3.0, speed));
+                history *= coverage / history.a;
+            }
 #endif
             if (colors && clipWeight > 0.0 && momentTotal > 0.05 && history.a > 1e-4)
             {
@@ -284,12 +316,13 @@ void main()
 
             // Screen radiance can change as a hit enters or leaves the view. Follow it
             // during motion and accumulate longer once the view settles.
-            float speed = length(motion.xy * size);
             float motionBlend = speed * (colors ? 0.08 : 0.02);
 #ifdef REFLECTIONS
             // A change of viewing direction smaller than the specular lobe leaves much
             // of the same reflected light on this surface. Keep those accepted samples.
             motionBlend = speed / (12.5 + lobePixels);
+            // Follow a change in the fraction of the lobe the screen can supply.
+            motionBlend = max(motionBlend, smoothstep(0.5, 5.0, speed) * abs(current.a - history.a));
 #endif
 #ifdef INDIRECT_DIFFUSE
             // Diffuse radiance follows the surface even during a fast pan. Only shorten

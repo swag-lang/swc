@@ -94,12 +94,28 @@ modern engine that the first slice must not prevent; they are not part of that s
   after, in two interleaved runs on a loaded four-core machine: NodePerformanceTest 395 908 and
   441 638 against 238 975 and 252 619; ABeautifulGame (954 296 and 978 587 against 1 004 334 and
   911 289) and Sponza (569 339 and 591 903 against 603 767 and 592 516) do not change beyond
-  noise, image decoding dominating them.
+  noise, image decoding dominating them. The importer now finds where every image is, then
+  reads and decodes each one as a job of a `Threading.TaskGraph` (`ImageDecodes`,
+  `src/import/gltf/imagedecodes.swg`), largest first, while materials, meshes, nodes and
+  animations import on the calling thread. A job reads its external file itself and frees the
+  encoded bytes once decoded; the file size counts against `maxInputBytes` before any job
+  starts, and the failure of the lowest image index is reported whatever order the jobs ran in
+  (`gltf.images.swg`). Registered image decoders are therefore called concurrently. The 132
+  images of the four scenes below hash the same as a lone `Pixel.Image.decode` of each file.
+  Best and median of five alternating `import_us` with `prismbench <scene> o.png 16 16 1`
+  (Release, lavapipe, four cores, load average under 2), before and after: Sponza 576 521 /
+  645 674 against 207 755 / 215 010; ABeautifulGame 937 980 / 1 091 006 against 381 457 /
+  741 446; FlightHelmet 534 568 / 605 250 against 200 138 / 226 586; FlightHelmet KTX2
+  311 986 / 352 608 against 160 030 / 329 830. Under a load average of 8 the gain shrinks
+  (best of seven: 524 180 against 319 266, 847 291 against 643 727, 516 209 against 213 091,
+  338 049 against 230 342). Decoding the images one after another takes 498, 1 040, 524 and
+  333 ms of one core; the decoders themselves and the page faults that parallel decoding
+  doubles are std.pixel.image.082.
 - Next: accept a cancellation flag in `ImportOptions`, checked between buffers, images and meshes;
   read `KHR_animation_pointer` with std.prism.025.
 - Done when: a cancelled import fails promptly, and every scene of the benchmark ladder whose
   extensions have decoders imports.
-- Related: std.prism.013, std.prism.024, std.prism.025, app.scope.model.001, app.scope.model.005
+- Related: std.prism.013, std.prism.024, std.prism.025, std.pixel.image.082, app.scope.model.001, app.scope.model.005
 
 ### std.prism.008 — Render deterministically without a GPU for tests
 

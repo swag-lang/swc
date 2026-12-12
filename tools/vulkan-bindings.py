@@ -53,6 +53,12 @@ EXTENSIONS = [
     'VK_KHR_ray_query',
     'VK_KHR_external_memory_fd',
     'VK_KHR_external_semaphore_fd',
+    'VK_KHR_external_memory_capabilities',
+    'VK_KHR_external_semaphore_capabilities',
+    'VK_KHR_external_memory',
+    'VK_KHR_external_semaphore',
+    'VK_KHR_external_memory_win32',
+    'VK_KHR_external_semaphore_win32',
     'VK_EXT_debug_utils',
     'VK_EXT_depth_clip_control',
 ]
@@ -67,7 +73,7 @@ SCALARS = {
 # a pointer become `void`; handle-valued Win32 types are pointers themselves; X11 and XCB ids are
 # integers of the native width.
 PLATFORM_OBJECTS = {'Display', 'xcb_connection_t', 'wl_display', 'wl_surface', 'SECURITY_ATTRIBUTES'}
-PLATFORM_POINTERS = {'HINSTANCE', 'HWND', 'HMONITOR', 'HANDLE'}
+PLATFORM_POINTERS = {'HINSTANCE', 'HWND', 'HMONITOR', 'HANDLE', 'LPCWSTR'}
 PLATFORM_SCALARS = {'Window': 'u64', 'VisualID': 'u64', 'xcb_window_t': 'u32', 'xcb_visualid_t': 'u32',
                     'DWORD': 'u32'}
 

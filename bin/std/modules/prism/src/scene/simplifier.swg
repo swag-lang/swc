@@ -13,13 +13,16 @@ using Core, Core.Math
 // collapses the cheapest edges first, in passes of collapses that touch no common triangle, until
 // the mesh holds the indices asked for or the next collapse would pass the error asked for.
 //
-// Only vertices strictly inside the surface move. A vertex is locked when another vertex shares its
-// position (an attribute seam: texture coordinates, normals or colors differ across it), when it
-// lies on a border (an edge of one triangle) or on an edge of more than two triangles: borders and
-// seams keep their exact shape, so the levels of a primitive keep their outline and their texture
-// charts. A collapse is refused when it would turn a triangle over or join two parts of the surface
-// that only meet at the collapsed edge, so a closed, consistently oriented surface stays closed and
-// oriented, and its topology does not change.
+// Borders keep their exact shape: a vertex on a border (an edge of one triangle) or on an edge of
+// more than two triangles never moves, so the levels of a primitive keep their outline. Attribute
+// seams, where two vertices share a position because texture coordinates, normals or colors differ
+// across it, keep their place on the surface: a seam vertex moves only along its seam, onto the
+// next vertex of the same seam, both of its vertices at once, each onto the vertex of its own side,
+// so every triangle keeps the attributes of its side and texture charts keep their outline. A
+// position held by more than two vertices, where seams meet, never moves. A collapse is refused when
+// it would turn a triangle over or join two parts of the surface that only meet at the collapsed
+// edge, so a closed, consistently oriented surface stays closed and oriented, and its topology does
+// not change.
 //
 // Collapses only move a vertex onto one of its neighbours: the result keeps the vertices of the
 // source, and its indices name them. The work is deterministic: the same mesh gives the same
@@ -31,6 +34,7 @@ struct MeshSimplifier
     positions: [..] const Vector3
     indices:   Array!{u32}               // Current triangles over the vertices of the source.
     canonical: Array!{u32}               // First vertex of each vertex's position, in position order.
+    wedges:    Array!{u32}               // The other vertex of a position two vertices hold, `NoWedge` otherwise.
     locked:    Array!{bool}              // Whether each canonical vertex may not move.
     quadrics:  Array!{SimplifyQuadric}   // Quadric of each canonical vertex.
     largest:   f64                       // Largest error of a collapse made, squared.
@@ -43,6 +47,9 @@ struct MeshSimplifier
     keys:       Array!{u64}       // Candidates by error, as `error bits << 32 | candidate`.
     touched:    Array!{bool}      // Vertices a collapse of the pass already involves.
     collapse:   Array!{u32}       // Vertex each vertex moves onto in the pass, itself when it stays.
+    edges:      Array!{u64}       // Edges between vertices, as `low << 32 | high`, then the edges of one triangle both ways.
+    seamFirsts: Array!{u32}       // First entry of each vertex in `seamEnds`, then the count of entries.
+    seamEnds:   Array!{u32}       // Vertices each vertex shares an edge of one triangle with: its seam or border neighbours.
     ringA:      Array!{u32}
     ringB:      Array!{u32}
 }
@@ -211,6 +218,9 @@ impl MeshSimplifier
 
 private impl MeshSimplifier
 {
+    // Marks a vertex whose position no other vertex holds.
+    const NoWedge = Swag.U32.Max
+
     // Gives each vertex the first vertex of its position, and locks the positions that several
     // vertices share.
     mtd groupPositions()
@@ -237,6 +247,7 @@ private impl MeshSimplifier
 
         order.sort(compare)
         .canonical.resize(count)
+        .wedges.resize(count)
         .locked.resize(count)
         var start = 0_u64
         while start < count
@@ -254,7 +265,17 @@ private impl MeshSimplifier
                 .canonical[order[position]] = first
             }
 
-            if end - start > 1
+            for position in start until end
+            {
+                .wedges[order[position]] = NoWedge
+            }
+
+            if end - start == 2
+            {
+                .wedges[order[start]]     = order[start + 1]
+                .wedges[order[start + 1]] = order[start]
+            }
+            else if end - start > 2
             {
                 .locked[first] = true
             }
@@ -331,6 +352,114 @@ private impl MeshSimplifier
                 .cursors[vertex] += 1
             }
         }
+    }
+
+    // Lists, for each vertex, the vertices it shares an edge of one triangle with, as vertices
+    // rather than positions: along an attribute seam, each side's vertices are linked to those of
+    // their own side.
+    mtd buildSeams()
+    {
+        let count = .positions.count
+        .edges.clear()
+        for triangle in .indices.count / 3
+        {
+            for corner in 3
+            {
+                let a = .indices[triangle * 3 + corner]
+                let b = .indices[triangle * 3 + (corner + 1) % 3]
+                .edges.add((cast(u64, Math.min(a, b)) << 32) | Math.max(a, b))
+            }
+        }
+
+        Slice.sort(.edges.toSlice())
+        var single = 0_u64
+        var start  = 0_u64
+        while start < .edges.count
+        {
+            var end = start + 1
+            while end < .edges.count and .edges[end] == .edges[start]
+            {
+                end += 1
+            }
+
+            if end - start == 1
+            {
+                .edges[single] = .edges[start]
+                single += 1
+            }
+
+            start = end
+        }
+
+        .seamFirsts.clear()
+        .seamFirsts.resize(count + 1)
+        for edge in single
+        {
+            let low  = cast(u32, .edges[edge] >> 32)
+            let high = cast(u32, .edges[edge] & 0xFFFF_FFFF)
+            .seamFirsts[low + 1] += 1
+            .seamFirsts[high + 1] += 1
+        }
+
+        for vertex in count
+        {
+            .seamFirsts[vertex + 1] += .seamFirsts[vertex]
+        }
+
+        .seamEnds.resize(single * 2)
+        .cursors.resize(count)
+        for vertex in count
+        {
+            .cursors[vertex] = .seamFirsts[vertex]
+        }
+
+        for edge in single
+        {
+            let low  = cast(u32, .edges[edge] >> 32)
+            let high = cast(u32, .edges[edge] & 0xFFFF_FFFF)
+            .seamEnds[.cursors[low]] = high
+            .cursors[low] += 1
+            .seamEnds[.cursors[high]] = low
+            .cursors[high] += 1
+        }
+    }
+
+    // Returns the vertex that vertex `vertex` of a seam moves onto when its position collapses onto
+    // canonical vertex `onto`: its neighbour along the seam at that position. `NoWedge` when the
+    // vertex is not inside a seam, or `onto` is not next to it along the seam.
+    mtd const seamTarget(vertex, onto: u32)->u32
+    {
+        let ends = .seamEnds.toSlice()[.seamFirsts[vertex] until .seamFirsts[vertex + 1]]
+        if ends.count != 2
+        {
+            return NoWedge
+        }
+
+        for end in ends where .canonical[end] == onto
+        {
+            return end
+        }
+
+        return NoWedge
+    }
+
+    // Reports whether canonical vertex `from` may move onto the position of vertex `vertex`: it is
+    // inside the surface, or both of its vertices lie along a seam that leads to that position.
+    mtd const canMove(from, vertex: u32)->bool
+    {
+        if .locked[from]
+        {
+            return false
+        }
+
+        let other = .wedges[from]
+        if other == NoWedge
+        {
+            return true
+        }
+
+        let onto = .canonical[vertex]
+        return .seamTarget(from, onto) != NoWedge and .seamTarget(other, onto) != NoWedge
     }
 
     // Returns the triangles around canonical vertex `vertex`.
@@ -420,23 +549,27 @@ private impl MeshSimplifier
     mtd pass(target: u64, limit: f64)->bool
     {
         .buildAdjacency()
+        .buildSeams()
 
-        // Each edge from a free vertex, toward the vertex of that triangle it would move onto.
+        // Each edge from a vertex that may move, toward the vertex of that triangle it would move
+        // onto, by the canonical vertex of the one that moves.
         .candidates.clear()
         for triangle in .indices.count / 3
         {
             for corner in 3
             {
-                let a = .indices[triangle * 3 + corner]
-                let b = .indices[triangle * 3 + (corner + 1) % 3]
-                if not .locked[.canonical[a]]
+                let a  = .indices[triangle * 3 + corner]
+                let b  = .indices[triangle * 3 + (corner + 1) % 3]
+                let ca = .canonical[a]
+                let cb = .canonical[b]
+                if .canMove(ca, b)
                 {
-                    .candidates.add((cast(u64, a) << 32) | b)
+                    .candidates.add((cast(u64, ca) << 32) | b)
                 }
 
-                if not .locked[.canonical[b]]
+                if .canMove(cb, a)
                 {
-                    .candidates.add((cast(u64, b) << 32) | a)
+                    .candidates.add((cast(u64, cb) << 32) | a)
                 }
             }
         }
@@ -485,10 +618,21 @@ private impl MeshSimplifier
                 continue
             }
 
-            // The triangles around the vertex stay as they are for the rest of the pass, so that
-            // each check above sees the triangles the collapses produce.
-            .collapse[from] = vertex
-            .touched[from]  = true
+            // A seam moves both of its vertices, each along its own side. The triangles around
+            // the position stay as they are for the rest of the pass, so that each check above
+            // sees the triangles the collapses produce.
+            let other = .wedges[from]
+            if other == NoWedge
+            {
+                .collapse[from] = vertex
+            }
+            else
+            {
+                .collapse[from]  = .seamTarget(from, onto)
+                .collapse[other] = .seamTarget(other, onto)
+            }
+
+            .touched[from] = true
             for neighbour in .ringA
             {
                 .touched[neighbour] = true

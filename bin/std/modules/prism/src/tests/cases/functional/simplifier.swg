@@ -111,8 +111,9 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     requireClosedSphere(sphere.positions.toSlice(), simplifier.triangles())
 }
 
-// A flat grid collapses toward its outline with no error, while its border and an attribute seam
-// across it, a column of positions held by two vertices each, keep every vertex and edge.
+// A flat grid collapses toward its outline with no error. Its border keeps every vertex, and an
+// attribute seam across it, a column of positions held by two vertices each, collapses only along
+// itself: each triangle keeps the vertices of its own side.
 #test
 {
     const Side = 16_u32
@@ -155,7 +156,8 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     Swag.require(simplifier.error() <= 1e-4)
     Swag.require(triangles.count * 3 < indices.count, "the flat grid kept too many triangles")
 
-    // Every vertex of the border and of the seam is still used, from both sides of the seam.
+    // Every vertex of the border is still used. Each triangle lies on one side of the seam and uses
+    // the seam vertices of that side.
     var used: HashTable!{u32, bool}
     var area = 0_f32
     for triangle in triangles.count / 3
@@ -166,9 +168,15 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
         let normal = (b - a).cross(c - a)
         Swag.require(normal.z > 0, "a triangle turned over")
         area += normal.z * 0.5
+        let left  = a.x < 8 or b.x < 8 or c.x < 8
+        let right = a.x > 8 or b.x > 8 or c.x > 8
+        Swag.require(not (left and right), "a triangle crosses the seam")
         for corner in 3
         {
-            used.add(triangles[triangle * 3 + corner], true)
+            let vertex = triangles[triangle * 3 + corner]
+            Swag.require(not left or vertex < seam, "a triangle left of the seam uses a vertex of its right side")
+            Swag.require(not right or positions[vertex].x != 8 or vertex >= seam, "a triangle right of the seam uses a vertex of its left side")
+            used.add(vertex, true)
         }
     }
 
@@ -176,8 +184,18 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     for y in 0 to Side
     {
         Swag.require(used.contains(vertexAt(0, y, false)) and used.contains(vertexAt(Side, y, true)))
-        Swag.require(used.contains(vertexAt(8, y, false)) and used.contains(vertexAt(8, y, true)))
     }
+
+    // The seam itself got coarser, both of its sides alike.
+    var seamLeft, seamRight = 0
+    for y in 0 to Side
+    {
+        seamLeft += used.contains(vertexAt(8, y, false)) ? 1 : 0
+        seamRight += used.contains(vertexAt(8, y, true)) ? 1 : 0
+    }
+
+    Swag.require(seamLeft < Side + 1, "the seam kept every vertex")
+    Swag.require(seamLeft == seamRight, "the two sides of the seam differ")
 
     for x in 0 to Side
     {

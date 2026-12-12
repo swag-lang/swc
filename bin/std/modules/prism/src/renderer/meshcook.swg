@@ -55,7 +55,7 @@ impl MeshCook
     const MinTriangles = 16_u64
 
     // Largest error of a collapse, as a share of the radius of the primitive's box.
-    const MaxRelativeError = 0.05_f32
+    const MaxRelativeError = 0.5_f32
 
     // Returns how the primitive stored as `file` is cooked into a pack when `enabled`. `stamps`
     // caches the size and modification time of the files it reads, by path.

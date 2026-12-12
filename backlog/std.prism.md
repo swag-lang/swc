@@ -1855,6 +1855,60 @@ modern engine that the first slice must not prevent; they are not part of that s
   - Large cached reads are copied on the ring thread alone (see Measured); a second ring per
     source, or `IOSQE_ASYNC` above a size measured on a real NVMe device, spreads them.
   - Platform sources (DirectStorage, Velocity, PS5) when those targets exist.
+- Stage 7 (done): generated levels of detail and mesh priorities from the frame.
+  `Scene.MeshSimplifier` (`src/scene/simplifier.swg`) reduces an indexed mesh by quadric edge
+  collapse, meshopt-style: area-weighted plane quadrics per position, candidates sorted by error,
+  passes of independent collapses (no shared triangle) cheapest first, a collapse refused when it
+  turns a triangle over or breaks the link condition, so a closed oriented surface stays closed
+  and oriented. Borders and edges of more than two triangles are locked; a position held by two
+  vertices (an attribute seam) moves only along its seam, both vertices at once, each onto the
+  vertex of its own side, and a position held by more is locked. It reports the largest error
+  it accepted, and stops at a target index count or an error bound. `MeshCook`
+  (`src/renderer/meshcook.swg`) cooks each deferred primitive into its own `Core.Streaming` pack
+  (`mesh-<key>.swagpack` in the cache directory, keyed by the primitive's recipe, ranges and the
+  size and time of its files, section `MeshBuffers`): level 0 as imported, then up to seven
+  coarser levels that halve the triangles under an error of at most half the box radius, each
+  kept only below 85% of the previous one and above 16 triangles; a descriptor gives each level's
+  bytes, index count and error, and the parts are stored coarsest first. `MeshStreaming` reads
+  the descriptor, then the levels coarsest first, a finer level waiting until the next coarser
+  one is resident; a pack that fails to read is deleted and cooked again, and a primitive that
+  cannot be cooked streams whole as before. Each level is its own vertex, extra and index
+  buffers. The streaming-demand job, now before the draw sort, measures every draw of a streamed
+  primitive in the camera's kept list (screen scale of a unit of object space at its box's
+  nearest point, coverage of its box) and the sort draws the coarsest resident level whose error
+  times that scale stays within `setMeshLevelError` pixels (one by default), so the finest level
+  the screen asks for when it is resident and the best resident one otherwise; shadows draw the
+  same level. Coverage sets each primitive's priority, and each level's priority follows how
+  much the screen wants it; unseen primitives fall behind and paused ones last. `MSFT_lod` is not
+  mapped: no corpus scene uses it. Headless tests check the simplifier (a closed icosphere
+  halved five times keeps Euler characteristic 2, orientation and its deviation within twice
+  the reported error, deterministically; a flat grid with a seam collapses with no error, its
+  border kept and its seam coarsened on both sides alike) and the cook and stream (levels
+  coarsest first, cooked once and read warm, the far view holding fewer levels, priorities of
+  seen against unseen primitives); a Vulkan test on lavapipe streams cold and warm, holds fewer
+  levels from afar, and at a level error of zero draws the synchronous upload pixel for pixel,
+  with no validation message.
+- Measured (stage 7, prismbench `-load Streamed -defer-meshes true`, 640x360 on lavapipe, 4
+  shared cores at a load of about 5, one run each, so within roughly 30%; textures cooked;
+  `-far-factor` moves the camera that many times farther; GPU memory is the resident level
+  buffers): Sponza (103 primitives, 395 levels): first frame 0.11 to 0.14 s warm (0.81 s before
+  levels), meshes resident 0.79 to 0.92 s (0.86 s), full detail 1.43 to 1.70 s (1.55 s); mesh
+  cook 1.1 s extra in the cold run. Triangles drawn per frame 222,097 at level error zero (every
+  level 0), 70,753 to 76,671 at the default view, 42,249 at four times the distance and 39,927
+  at sixteen; resident geometry 21.7 MB at level error zero (24.8 MB every level), 7.4 to 8.0 MB
+  at the default view, 3.5 MB and 3.1 MB from afar; read 8.5 MB warm (10.2 MB before levels).
+  Before seams could move, Sponza's coarsest levels stayed at 93,311 triangles from afar.
+  ABeautifulGame GLB (15 primitives, 89 levels): first frame 2.26 to 2.44 s warm (2.35 s
+  before), meshes 2.74 to 2.93 s (2.61 s), full 3.13 to 3.31 s (3.31 s); cold 2.53 s first, 6.29
+  s meshes, so about 3.4 s of cook. Triangles drawn 1,499,072 at level error zero, 145,166 at
+  the default view, 114,466 at four times and 87,774 at sixteen; resident geometry 62.5 MB at
+  level error zero and every level, 14.1 MB at the default view, 11.0 MB and 7.4 MB from afar;
+  read 14.1 MB warm (24.0 MB before).
+- Stage 7 remaining: the levels are discrete, so a level change pops; resident levels finer
+  than the screen asks for are never released (mesh levels do not count against the GPU memory
+  budget of stage 2 yet, and need the same eviction); the cook runs at first sight on the
+  loader workers, one primitive at a time; the cook keeps every attribute of a vertex, so seams
+  of normals on hard edges keep their vertices doubled at every level.
 - Next, in stages that can proceed in parallel:
   2b. GPU feedback: the demand measured from boxes assumes the texture spans its primitive's
      coordinates evenly and that every visible draw shows its nearest point; a feedback buffer
@@ -1870,13 +1924,9 @@ modern engine that the first slice must not prevent; they are not part of that s
      the measure a part of the culling jobs once scenes reach thousands of streamed draws (it is
      one pass over the camera's kept draws now), and keep the candidates for eviction in a heap
      instead of a scan per dropped level.
-  3. Generated levels of detail, coarsest first (decision under stage 3), streamed with the
-     cooked container; mesh priorities from the frame: the image demand job of stage 2 already
-     walks the camera's kept draws with their world boxes, so it can also give each streamed
-     primitive its screen coverage, set on its range and compose requests (today every mesh has
-     the caller's priority and arrives in upload order); GLB bytes given in memory through a
-     `MemorySource`, and `Scene.load` reading only the JSON chunk of a GLB when deferring instead
-     of the whole file.
+  3. Levels of detail and mesh priorities landed as stage 7 (see its remaining items). Still
+     open: GLB bytes given in memory through a `MemorySource`, and `Scene.load` reading only the
+     JSON chunk of a GLB when deferring instead of the whole file.
   6. Batched OS I/O: the Windows I/O ring, the staging arena and direct I/O listed under
      "Stage 6 remaining"; platform sources (DirectStorage, Velocity, PS5) when those targets exist.
   Import: `ImportOptions.maxInputBytes` (256 MiB) counts the size of image files even when

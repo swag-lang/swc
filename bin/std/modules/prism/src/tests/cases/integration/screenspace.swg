@@ -286,9 +286,10 @@ func renderFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const P
     Swag.require(Math.abs(cast(s32, still.r) - 128) <= 3 and Math.abs(cast(s32, still.g) - 128) <= 3, "the floor does not move")
 }
 
-// Every screen-space pass of a frame is timed on the GPU, and the frame prints what each costs,
+// Every screen-space pass of a frame is timed on the GPU, and the test prints what each costs,
 // with ambient occlusion, reflections and diffuse light at half resolution, against the same
-// frame without them.
+// frames without them. Each pass keeps its shortest time over the frames after a warm-up, and
+// the frame its shortest GPU time, which other work on a shared machine only lengthens.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -314,10 +315,13 @@ func renderFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const P
     camera.pitch       = Angle.fromDegrees(25)
     camera.sceneRadius = 5
 
-    const Names: [14] string = ["g-buffer", "hierarchical depth", "ambient occlusion", "ambient occlusion blur", "ambient occlusion history",
+    const Names: [14] string = ["g-buffer", "hierarchical depth", "half-resolution signal guide", "ambient occlusion", "ambient occlusion history",
                                 "reflection trace", "reflection resolve", "reflections", "diffuse trace", "diffuse resolve", "diffuse blur",
                                 "indirect diffuse", "lit scene copy", "forward"]
+    const WarmUp = 8
+    const Frames = 32
     var gpuMs: [2] f64
+    var best:  [14] f64
     for enabled in 2
     {
         var renderer = expect Prism.Renderer.create(gpu)
@@ -326,21 +330,40 @@ func renderFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const P
         expect renderer.upload(ref scene)
         var world: Prism.RenderWorld
         world.extract(ref scene)
-        discard renderFrames(gpu, ref renderer, ref world, camera, 320, 180, 12)
 
-        let stats = renderer.frameStats()
-        Swag.require(stats.gpuTimed and stats.passesMs <= stats.gpuMs)
-        gpuMs[enabled] = stats.recentGpu.median
-        if enabled
+        let target = expect gpu.createTarget({width: 320, height: 180})
+        defer gpu.destroyTarget(target)
+        gpuMs[enabled] = Swag.F64.Max
+        for i in Frames
         {
-            for name in Names
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+            let stats = renderer.frameStats()
+            if i < WarmUp or not stats.gpuTimed
             {
-                let ms = stats.passMs(name)
-                Swag.require(ms > 0, "a screen-space pass is timed")
-                Console.printf("screen-space cost at 320x180: % % ms\n", name, ms)
+                continue
+            }
+
+            Swag.require(stats.passesMs <= stats.gpuMs)
+            gpuMs[enabled] = Math.min(gpuMs[enabled], stats.gpuMs)
+            if enabled
+            {
+                for name, j in Names
+                {
+                    let ms = stats.passMs(name)
+                    if ms > 0
+                    {
+                        best[j] = best[j] == 0 ? ms : Math.min(best[j], ms)
+                    }
+                }
             }
         }
     }
 
-    Console.printf("screen-space cost at 320x180: frame GPU median % ms without, % ms with\n", gpuMs[0], gpuMs[1])
+    for name, j in Names
+    {
+        Swag.require(best[j] > 0, "a screen-space pass is timed")
+        Console.printf("screen-space cost at 320x180: % % ms\n", name, best[j])
+    }
+
+    Console.printf("screen-space cost at 320x180: frame GPU best % ms without, % ms with\n", gpuMs[0], gpuMs[1])
 }

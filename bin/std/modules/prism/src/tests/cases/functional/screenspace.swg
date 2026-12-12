@@ -276,9 +276,10 @@ func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, wi
 }
 
 // The first frame with screen-space lighting draws the G-buffer, the first level of the
-// hierarchical depth with the linear depth, the ambient occlusion with its blur and history, and copies the lit scene;
-// reflections and every level of the hierarchical depth start on the second frame, which finds
-// that copy, and diffuse light when asked.
+// hierarchical depth with the linear depth, the guide of the half-resolution signals, the ambient
+// occlusion and its history, whose upsample blurs it, and copies the lit scene; reflections and
+// every level of the hierarchical depth start on the second frame, which finds that copy, and
+// diffuse light when asked. Only the histories work at full resolution.
 // The recording device checks the state of every resource each pass reads or writes.
 #test
 {
@@ -291,7 +292,8 @@ func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, wi
     Swag.require(livePasses(ref renderer, "g-buffer") == 1)
     Swag.require(livePasses(ref renderer, "hierarchical depth") == 1)
     Swag.require(livePasses(ref renderer, "ambient occlusion") == 1)
-    Swag.require(livePasses(ref renderer, "ambient occlusion blur") == 1)
+    Swag.require(livePasses(ref renderer, "half-resolution signal guide") == 1)
+    Swag.require(livePasses(ref renderer, "ambient occlusion blur") == 0)
     Swag.require(livePasses(ref renderer, "ambient occlusion history") == 1)
     Swag.require(livePasses(ref renderer, "lit scene copy") == 1)
     Swag.require(livePasses(ref renderer, "reflection trace") == 0)
@@ -318,7 +320,21 @@ func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, wi
     Swag.require(livePasses(ref renderer, "diffuse trace") == 1)
     Swag.require(livePasses(ref renderer, "diffuse blur") == 1)
     Swag.require(livePasses(ref renderer, "indirect diffuse") == 1)
+    Swag.require(livePasses(ref renderer, "half-resolution signal guide") == 1)
     Swag.require(renderer.graph.historyCount() == 5)
+
+    // Every pass before the histories works at the resolution of its signal.
+    for pass in renderer.graph.passes where pass.live and pass.kind == .Compute
+    {
+        for access in renderer.graph.accesses[pass.firstAccess until pass.firstAccess + pass.accessCount] where access.usage == .StorageWrite
+        {
+            let entry = renderer.graph.resources[access.resource]
+            if entry.kind == .Texture and entry.history == 0 and entry.name != "hierarchical depth" and entry.name != "linear depth"
+            {
+                Swag.require(entry.textureDesc.width == 16 and entry.textureDesc.height == 12, entry.name)
+            }
+        }
+    }
 }
 
 // Without the settings asking for it, or on a device without storage textures, a frame has no

@@ -709,18 +709,6 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
     Swag.require((expect File.readAllText(output)) == "keep existing file")
 }
 
-func openArchiveMember(host: *Testing.HeadlessHost, explorer: *Explorer, index: u64)
-{
-    explorer.grid.select(index)
-    explorer.activate(index)
-    for preview in explorer.previews where preview.started and preview.opening
-    {
-        preview.task.wait()
-    }
-
-    host.pump()
-}
-
 // Following nested archives in Explorer stops before writing one too many previews. Returning
 // to the parent restores its allowance, so a different member can still be opened.
 #test

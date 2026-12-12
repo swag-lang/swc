@@ -10,14 +10,7 @@ func openTarPreview(host: *Testing.HeadlessHost, window: *ViewerWindow, archive,
     completeExplorer(host, explorer)
     for ref entry, index in explorer.entries where entry.name == name
     {
-        explorer.grid.select(index)
-        explorer.activate(index)
-        for preview in explorer.previews where preview.started and preview.opening
-        {
-            preview.task.wait()
-        }
-
-        host.pump()
+        openArchiveMember(host, explorer, index)
         completeQueuedViewerFile(host, window)
         return
     }

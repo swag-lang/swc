@@ -1856,11 +1856,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   CPU.
 - Next (codecs): speed up the meshopt attribute codec with the byte-shuffle group
   decode of the reference SIMD path through `Math.Simd`.
-- Decision: streaming is two layers. The generic part is `Core.Streaming` in `std/core`: it
-  depends on nothing but core (threads, files, Zstandard, hashing), every consumer that loads
-  (Prism, audio, video, GUI thumbnails) already imports core, and `Core.Threading` and
-  `Core.Resources` are its neighbours; a separate module would hold one concept with core as its
-  only dependency, which design-swag-bin-modules does not justify. It knows nothing of Prism:
+- Decision: streaming is two layers. The generic part is `Assets.Streaming` in `std/assets`, the
+  module that also holds the pack format (`Assets.Streaming.Pack`) and cooking (`Assets.Cook`,
+  std.assets.001) and depends on nothing but core (threads, files, Zstandard, hashing). It began
+  in core; the owner moved it out: streaming and cooking are engine capabilities shared by audio,
+  physics, gameplay data, tools and servers without a GPU, so they cannot live in Prism, and they
+  are too large and too specialised for core. It knows nothing of Prism:
   a `Streaming.Loader` takes requests for byte ranges of named resources, each with a priority,
   dependencies, a coalescing key and an optional decode function, and hands back bytes ready to
   use. Prism plugs resource kinds in as decode functions and keeps GPU residency to itself. A
@@ -1929,7 +1930,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   same key, which already hashes the device and the filter shaders; `EnvironmentCache` keeps its
   read and write contract and reads its payload through the container's reader (an `ISource`),
   and a file of the old format is treated as a miss and rewritten once.
-- Stage 1 (done): `Core.Streaming` (loader, batched `ISource`, `FileSource`, `MemorySource`) with
+- Stage 1 (done): `Assets.Streaming` (loader, batched `ISource`, `FileSource`, `MemorySource`) with
   headless tests of priority, reprioritization, cancellation in each stage, coalescing,
   dependencies, failure propagation, budget back-pressure and a stress run; `Pixel.Ktx2Levels`
   reads one KTX2 level from its own byte range; `ImportOptions.deferImageFiles` leaves external
@@ -2018,7 +2019,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   lazily when deferring. `Renderer.upload` streams such primitives
   (`src/renderer/meshstreaming.swg`): one loader request per range, keyed by an xxHash64 of its
   place and encoding so shared ranges read once, meshopt views decoded by the range's decode
-  function, then a request of zero bytes (new in `Core.Streaming`: it reads nothing and decodes
+  function, then a request of zero bytes (new in `Assets.Streaming`: it reads nothing and decodes
   once its dependencies are ready) that decodes the primitive and builds its vertex streams on
   the worker; each frame writes the ready primitives within `setMeshUploadBudget` (64 MiB by
   default, at least one a frame), and a primitive not resident is not drawn or shadowed.
@@ -2050,10 +2051,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   (edge collapse under a quadric error, attribute seams and borders locked, an error bound per
   level) at cook time, store the levels coarsest first, stream the coarsest with the box and draw
   the finest resident level the screen error asks for; `MSFT_lod` then maps onto the same levels.
-- Stage 4 (done): the cooked container is `Core.Streaming`'s pack (`std/core`
-  `src/streaming/pack.swg`), not a Prism type: it depends only on core (files, Zstandard,
-  xxHash64), it is the storage counterpart of `ISource`, and any consumer that derives data
-  from sources (audio, GUI thumbnails) can cook into it; section kinds are `u32` tags the
+- Stage 4 (done): the cooked container is `Assets.Streaming.Pack` (`std/assets` `src/pack/`), not
+  a Prism type: it depends only on core (files, Zstandard, xxHash64), it is the storage
+  counterpart of `ISource`, and any consumer that derives data from sources (audio, GUI
+  thumbnails) can cook into it; section kinds are `u32` tags the
   producer defines, and Prism names its own (`CookedSection`: texture, mesh buffers,
   environment, BRDF table, in `src/renderer/cooked.swg`). Format 1: a 64-byte header (magic
   `SWAGPACK`, version, index size, producer, key, table counts, xxHash64 of the index), then the
@@ -2064,9 +2065,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   does not fit the open chunk starts a new one, so a level is never split across more chunks
   than its size needs. `Streaming.Codec` gains `GDeflate`, `Kraken` and `BcPack` as reserved
   values; the loader fails a read in a codec neither it nor its source decompresses.
-  `PackWriter` builds a pack in memory and saves it through a temporary file and a rename;
-  `PackIndex` checks the version (a newer one is `UnsupportedFormatError`), every table bound
-  and the index hash; `PackSource` is an `ISource` over another source (normally a
+  `Pack.Writer` builds a pack in memory and saves it through a temporary file and a rename;
+  `Pack.Index` checks the version (a newer one is `UnsupportedFormatError`), every table bound
+  and the index hash; `Streaming.Pack.Source` is an `ISource` over another source (normally a
   `FileSource`): each read becomes one inner read of the chunks it spans, and its completion
   checks each chunk's hash and decompresses chunk by chunk into the destination, partial chunks
   through a scratch buffer; `readResource` reads a whole resource synchronously for caches.
@@ -2095,7 +2096,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the next allocation; the thread backend of `FileSource` kept one completion queue per lane,
   so two owners posting before a drain sent the first's reads to the second's queue; and the
   runtime's `helpUntil` before the pool started computed an underflowed home list (a devmode
-  panic). Tests: `core` `functional/streaming/pack.swg` (round trip through the loader, chunk
+  panic). Tests: `assets` `functional/pack/pack.swg` (round trip through the loader, chunk
   layout and reads across chunk boundaries, damaged chunk, cut pack, damaged index, newer
   version, short prefix, not a pack, file save and replace, reserved codec) and the two-queue
   `FileSource` test on both backends; `pixel` `image.blocks.bc7encode.swg`; `prism`
@@ -2130,14 +2131,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   to 10.0 s for all 15 (one 2048x2048 image 0.14 to 0.89 s, the noisy leather normal map the
   slowest). Earlier stage timing showed the encode is not where a cold cook spends its seconds
   (about 0.17 s of encode per 2048x2048 image before): the frames on lavapipe are.
-  `Streaming.PackSource` no longer checks or decompresses on the I/O completion thread: its
+  `Streaming.Pack.Source` no longer checks or decompresses on the I/O completion thread: its
   completion copies the stored chunks out of its staging block into the read (`Read.stored`,
   `Read.chunks`, public `ReadChunk`; a block handed over instead would have to outlive the source,
   which a renderer drops while its loader may still hold the read) and the loader runs
   `Read.unpackChunks` (hash, then None copy or Zstandard into the destination, partial chunks
   through scratch) on its decode worker before the decode; staging charges the stored bytes until
-  then, and `readResource` unpacks after its wait. Tests: `core` `functional/streaming/pack.swg` (a
-  read submitted to a `PackSource` holds its chunks unwritten until `unpackChunks`, which matches
+  then, and `readResource` unpacks after its wait. Tests: `assets` `functional/pack/pack.swg` (a
+  read submitted to a `Pack.Source` holds its chunks unwritten until `unpackChunks`, which matches
   the levels and fails a damaged chunk); `pixel` `image.blocks.bc7encode.swg` (two-gradient opaque
   blocks choose mode 1 or 3, crossed colour and alpha ramps choose 5 or 7, each above 40 dB).
 - Stage 4 remaining: devices without BC7 (ASTC, ETC2) cook RGBA8, four times larger, until Pixel has
@@ -2145,9 +2146,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   better precision, but needs the material role at cook time and Z reconstruction in the shaders,
   and glTF packs occlusion, roughness and metal into one image, so BC4 has no FlightHelmet image to
   take.
-- Stage 4b (done): the three cookers run on the core cook cache (std.core.067). Textures
+- Stage 4b (done): the three cookers run on the assets cook cache (std.assets.001). Textures
   (`prism-texture`), mesh levels (`prism-mesh`) and environments and the BRDF table
-  (`prism-environment`, `prism-brdf`) are results of `Core.Cook.Cache`, keyed by the MD5 of the
+  (`prism-environment`, `prism-brdf`) are results of `Assets.Cook.Cache`, keyed by the MD5 of the
   content of their sources (the image file, the byte ranges of a primitive, the panorama's
   pixels), their parameters and the compiler build, never by path or time; packs of the earlier
   names and producers are not found. An image or primitive starts with a lookup through its
@@ -2173,7 +2174,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   174 results (87 MB), 248 source ranges hashed (53.4 MB); warm first frame 0.10 s, meshes ready
   1.09 s, full detail 1.33 s; shared only first frame 0.08 s, meshes ready 1.05 s, full detail
   1.61 s, 170 shared hits.
-- Stage 4b shaders (done): shader compilation is a cooker of the core cook cache (std.core.067
+- Stage 4b shaders (done): shader compilation is a cooker of the assets cook cache (std.assets.001
   states the key and the toolchain lists). `Shader.Cache` cooks each stage as a `shader` asset
   with its `#include` files as discovered `shader-include` assets, through a `Cook.Graph` that
   runs on the calling thread (`GraphOptions.concurrent` off). `VulkanDeviceOptions` replaces
@@ -2232,7 +2233,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Stage 4b remaining: a scene cooked ahead of time by a tool through `Cook.Graph`; a cold start
   could stream the source while hashing it instead of hashing before the lookup; load shaderc
   only at the first compile, which would take its 75 ms out of a warm start; the pipeline cook
-  layer (`VkPipelineCache` by device identity, design in std.core.067); compute pipelines and
+  layer (`VkPipelineCache` by device identity, design in std.assets.001); compute pipelines and
   the renderer's fixed passes have no fallback, so a cold start without the baked set still
   compiles them where they are created.
 - Stage 6 (Linux done): `Streaming.FileSource` takes `FileSourceOptions` (`backend`
@@ -2248,7 +2249,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   one batch per queue. `Automatic` falls back to the threads where the kernel or a seccomp policy
   refuses the ring (and at compile time); `Ring` then fails every read with the reason.
   `CompletionQueue.take` is public, for owners other than the loader. The `ISource` contract is
-  unchanged. Tests (`core` `functional/streaming/filesource.swg`, and the loader's file test)
+  unchanged. Tests (`assets` `functional/streaming/filesource.swg`, and the loader's file test)
   run on both backends where the ring exists: ranges ending at and past the end of the file, a
   range read in 7-byte operations, 3 000 reads of 4 to 64 KiB in one batch through a 32-entry
   ring, 100 files read twice through an 8-entry ring, destroying the source with 500 reads in
@@ -2273,13 +2274,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   (one run 8.1 s) against 2.2 to 7.0 s; the scene reads 31.6 MB in about 45 reads, and decode
   and lavapipe frames dominate.
 - Stage 6 staging (done): the loader's reads land in a `StagingArena`
-  (`std/core` `src/streaming/staging.swg`): page-aligned blocks in size classes (whole pages up to
+  (`std/assets` `src/streaming/staging.swg`): page-aligned blocks in size classes (whole pages up to
   16 KiB, then four classes per doubling, so at most a quarter is wasted), kept on a free list per
   class once used, and trimmed largest first so that free blocks never exceed the budget left
   beside the bytes held; `LoaderStats.stagingCapacity` reports them. Sources receive the whole
   block (a `Read.destination` may now be larger than its bytes). A range with nothing to decode or
   inflate is ready as it lands and is delivered from its block, without a task on the pool; a
-  Zstandard range inflates into a block. `PackSource` reads its chunk spans into an arena of its
+  Zstandard range inflates into a block. `Pack.Source` reads its chunk spans into an arena of its
   own, kept up to the most bytes it had in flight. `FileSourceOptions.direct` makes the Linux ring
   read a range that starts on a 4 KiB boundary into memory aligned the same way (pack chunks and
   loader blocks qualify) through a second descriptor switched to `O_DIRECT`, rounded up to whole
@@ -2313,47 +2314,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   385 MB read with at most 268.4 MB of staging (256 MiB budget); under 64 MiB, at most 67.02 MB
   resident (budget 67.11 MB), 11 levels evicted, 126 MB read, full detail at frame 5; under
   24 MiB, at most 25.08 MB, 42 MB read, full detail at frame 4.
-- Stage 6 remaining:
-  - Windows: the Windows 11 I/O ring (`ioringapi.h`) behind the same `FileRing` contract in
-    `filesource.win32.swg`, which today only reports that it has none (so `Automatic` uses the
-    threads). Bindings in `std/win32` (a new `ioringapi.swg`, `KernelBase.dll`):
-    `QueryIoRingCapabilities`, `CreateIoRing` (version `IORING_VERSION_3`, flags
-    `{IORING_CREATE_REQUIRED_FLAGS_NONE, IORING_CREATE_ADVISORY_FLAGS_NONE}`, submission queue of
-    `queueDepth`, completion queue twice that), `BuildIoRingReadFile` (an `IORING_HANDLE_REF` of
-    kind `IORING_REF_RAW` holding the file `HANDLE`, an `IORING_BUFFER_REF` of kind `IORING_REF_RAW`
-    holding the destination pointer, the byte count capped at `maxReadBytes`, the 64-bit offset,
-    the slot index plus one as `userData`, `IOSQE_FLAGS_NONE`), `SubmitIoRing`,
-    `PopIoRingCompletion` (an `IORING_CQE`: `UserData`, `ResultCode` as an `HRESULT`,
-    `Information` the bytes read), `SetIoRingCompletionEvent`, `CloseIoRing`; both reference
-    structs are 16 bytes passed by value, so the Win64 call passes them by hidden pointer, which
-    the Swag foreign call must be checked to do before anything runs. The thread owns two
-    auto-reset events, the ring's completion event and a wake event that `post` sets, and waits
-    on both with `WaitForMultipleObjects`; each pass takes the posted reads, opens files
-    (`CreateFileW` with `FILE_FLAG_OVERLAPPED`, shared read, kept like the Linux ones), builds
-    one entry per read up to the free slots, calls `SubmitIoRing(ring, 0, 0, null)`, pops every
-    completion, continues short reads, fails `HRESULT_FROM_WIN32(ERROR_HANDLE_EOF)` and zero-byte
-    results as outside the file, and pushes one batch per queue. `QueryIoRingCapabilities`
-    failing (Windows 10) or `IORING_OP_READ` missing from `IsIoRingOpSupported` makes
-    `FileRing.create` fail, so `Automatic` keeps the threads. It could only be type-checked here
-    (`swc sema --os windows` reaches the core sources but stops at two pre-existing JIT errors of
-    Windows math imports), so it waits for a Windows host to run the same tests on both backends.
-  - Fixed buffers: the staging arenas are not registered with the ring (`IORING_REGISTER_BUFFERS`,
-    `IORING_OP_READ_FIXED`). A read through the page cache pins nothing, so registration only
-    saves the per-read page pinning of direct reads, which already cost 4 to 5 times less CPU than
-    cached ones (Measured, stage 6 staging). Registering needs a contract between the memory owner
-    and the source (a sparse table updated with `IORING_REGISTER_BUFFERS_UPDATE` as blocks are
-    allocated and before they are freed, since a registration keeps the old pages); measure it on
-    a real NVMe device with direct reads on before adding it.
-  - Direct reads by default: `FileSourceOptions.direct` is off everywhere, Prism included, because
-    on this VM's virtio disk direct reads of 64 KiB and more take 1.4 to 2.1 times the wall time
-    of cold cached reads and every warm read goes to the device. Measure the cooked pack streamed
-    with it on a real NVMe device, cold, before turning it on for packs.
-  - Decodes: each decode is a task of its own on the runtime pool, about 5 us of CPU and up to a
-    context switch per small read (4 KiB reads with a trivial decode: 7 us per read against 2 us
-    without one); batching the decodes of small ranges into one task would remove most of it.
-  - Large cached reads are copied on the ring thread alone (see Measured); a second ring per
-    source, or `IOSQE_ASYNC` above a size measured on a real NVMe device, spreads them.
-  - Platform sources (DirectStorage, Velocity, PS5) when those targets exist.
+- Stage 6 remaining: batched OS reads on every platform, in `Assets.Streaming`, are
+  std.assets.002.
 - Stage 7 (done): generated levels of detail and mesh priorities from the frame.
   `Scene.MeshSimplifier` (`src/scene/simplifier.swg`) reduces an indexed mesh by quadric edge
   collapse, meshopt-style: area-weighted plane quadrics per position, candidates sorted by error,
@@ -2363,7 +2325,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   vertices (an attribute seam) moves only along its seam, both vertices at once, each onto the
   vertex of its own side, and a position held by more is locked. It reports the largest error
   it accepted, and stops at a target index count or an error bound. `MeshCook`
-  (`src/renderer/meshcook.swg`) cooks each deferred primitive into its own `Core.Streaming` pack
+  (`src/renderer/meshcook.swg`) cooks each deferred primitive into its own `Assets.Streaming` pack
   (`mesh-<key>.swagpack` in the cache directory, keyed by the primitive's recipe, ranges and the
   size and time of its files, section `MeshBuffers`): level 0 as imported, then up to seven
   coarser levels that halve the triangles under an error of at most half the box radius, each
@@ -2521,8 +2483,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   3. Levels of detail and mesh priorities landed as stage 7 (see its remaining items). Still
      open: GLB bytes given in memory through a `MemorySource`, and `Scene.load` reading only the
      JSON chunk of a GLB when deferring instead of the whole file.
-  6. Batched OS I/O: the Windows I/O ring, fixed buffers and direct reads by default listed under
-     "Stage 6 remaining"; platform sources (DirectStorage, Velocity, PS5) when those targets exist.
+  6. Batched OS I/O: the Windows I/O ring, fixed buffers, direct reads by default and platform
+     sources (DirectStorage, Velocity, PS5), in std.assets.002.
   Import: image files that `deferImageFiles` leaves to the renderer no longer count against
   `ImportOptions.maxInputBytes`; the renderer's streaming budgets bound what they hold.
 - Draco: deferred primitives decode on loader workers (stage 3); the synchronous import still
@@ -2979,7 +2941,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   bindings and locations, each stage compiles on its own with names kept, and the device remaps
   them by name. glslang's relaxed rules for OpenGL GLSL are not used: they turn the combination
   of a table texture and a table sampler into a new combined sampler, which breaks the tables.
-- Decision: a shader is an asset of the core cook cache (std.core.067, std.prism.024 Stage 4b),
+- Decision: a shader is an asset of the assets cook cache (std.assets.001, std.prism.024 Stage 4b),
   keyed by its text with line endings normalized, its includes, stage, dialect, defines, target
   environment, compiler identity and device features. This replaced the earlier SHA-256 key
   (`swag.shader.key.1`) and its precompiled directory, whose key left the compiler out.

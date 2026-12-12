@@ -1,0 +1,1030 @@
+#global public
+#global namespace Cook
+
+using Swag, Core
+
+// What a [[Assets.Cook.Cache]] may do with a tier.
+enum TierAccess
+{
+    Read          // Results are looked up, never written.
+    Write         // Results are written, never looked up.
+    ReadWrite     // Results are looked up and written.
+}
+
+// One directory a [[Assets.Cook.Cache]] keeps results in.
+struct Tier
+{
+    public
+    {
+        path:   string = ""                       // Directory of the results.
+        access: TierAccess = .ReadWrite           // What the cache does with it.
+        shared: bool                              // Whether other machines use it too, as a directory on a network volume.
+    }
+}
+
+// Settings of a [[Assets.Cook.Cache]].
+struct CacheOptions
+{
+    public
+    {
+        tiers:         [..] const Tier = []           // Where results are kept, looked up in order; none keeps nothing.
+        localBudget:   u64 = 4 * 1024 * 1024 * 1024   // Bytes each writable local tier keeps, the least recently used evicted beyond; zero for no bound.
+        sharedTimeout: u32 = 2000                     // Milliseconds a lookup waits for a shared tier before it counts as a miss.
+        sharedRetry:   u32 = 30_000                   // Milliseconds a shared tier is skipped after it timed out.
+        copyShared:    bool = true                    // Whether a result found in a shared tier is copied to the first writable local one, rather than read where it is.
+        verifySources: bool                           // Whether every input is hashed each time, rather than trusted to the source index while its file is unchanged.
+        racyWindow:    u32 = 2000                     // Milliseconds a source must be older than for its digest to be remembered (the precision of write times).
+    }
+}
+
+// Counters of a [[Assets.Cook.Cache]].
+struct CacheStats
+{
+    public
+    {
+        localHits:       u64                  // Lookups found in a local tier.
+        sharedHits:      u64                  // Lookups found in a shared tier.
+        misses:          u64                  // Lookups found nowhere.
+        damaged:         u64                  // Files found damaged, cut or of another producer, and treated as misses.
+        published:       u64                  // Results written to a local tier.
+        sharedPublished: u64                  // Results written to a shared tier.
+        sharedTimeouts:  u64                  // Shared lookups that did not answer in time.
+        evicted:         u64                  // Files evicted from local tiers.
+        evictedBytes:    u64                  // Bytes of them.
+        sources:         SourceIndexStats     // Counters of the source index.
+    }
+}
+
+// Where a lookup found a result.
+struct Lookup
+{
+    public
+    {
+        key:  Key                 // Key the lookup searched for.
+        path: String              // File of the result; empty for a miss.
+        tier: u32 = NoTier        // Tier of the file.
+    }
+}
+
+impl Lookup
+{
+    // The tier of a miss.
+    const NoTier = Swag.U32.Max
+
+    // Returns whether the result was found.
+    mtd const isHit()->bool => .path.count != 0
+
+    // Returns the bytes [[Assets.Cook.Cache.requestLookup]] delivers for this lookup.
+    mtd const encode()->Array!{u8}
+    {
+        var result: #returntype
+        appendValue(ref result, .key)
+        appendValue(ref result, .tier)
+        result.add(.path.toSlice())
+        return result
+    }
+
+    // Parses the data of a request of [[Assets.Cook.Cache.requestLookup]].
+    func decode(data: [..] const u8)->Lookup fail
+    {
+        var reader = ByteReader{bytes: data}
+        var result: #returntype
+        result.key  = try reader.value!{Key}()
+        result.tier = try reader.value!{u32}()
+        result.path = String.from(cast(string, data[reader.offset to]))
+        return result
+    }
+}
+
+// One result kept in a tier, as [[Assets.Cook.Cache.entries]] lists it.
+struct CacheEntry
+{
+    public
+    {
+        path:    String              // File of the result.
+        cooker:  String              // Name of its cooker.
+        key:     Key                 // Key of its content.
+        size:    u64                 // Bytes of the file.
+        lastUse: Time.DateTime       // Last time it was written or found, in a local tier.
+    }
+}
+
+/*
+Keeps cooked results in tiers of directories, finds them by key, and remembers the content of the
+source files.
+
+Each result is a pack ([[Assets.Streaming.Pack.Writer]]) named `<cooker>-<key>.swagpack`, written by
+a [[Assets.Cook.Cooker]] whose identity is the pack's producer and whose key gives the pack's key.
+A lookup tries the tiers in order: a local tier answers from its directory; a shared tier, on a
+network volume that other machines fill, answers within [[Assets.Cook.CacheOptions.sharedTimeout]]
+or counts as a miss, and is then skipped for a while, so that a slow or unreachable volume never
+blocks its caller for long. A result found in a shared tier is checked whole, then copied to the
+first writable local tier, or read where it is. A file is found only when its header, version,
+index, producer, key and size are right, and a copy also checks every chunk: a damaged, cut or
+foreign file is a miss and is never copied.
+
+[[Assets.Cook.Cache.publish]] writes a result to every writable local tier, then, in the background,
+to every writable shared tier. Each write goes to a temporary file of the same directory renamed
+over the final name, so no reader sees a file partly written, and two machines or threads that
+publish the same key write the same bytes: whichever rename comes last wins, harmlessly. Local
+tiers are bounded by [[Assets.Cook.CacheOptions.localBudget]], evicting the least recently used
+results; shared tiers are never evicted, which is a decision for whoever administers them.
+
+Cooking is asynchronous through a [[Assets.Streaming.Loader]]: [[Assets.Cook.Cache.requestLookup]]
+computes the key of a recipe and finds its result on loader workers, hashing on those workers the
+inputs the source index does not know, read through the loader's source in batches. The owner
+then reads the result, or cooks it in the decode of a loader request keyed by the result's key,
+so that identical cooks in flight run once, by priority, cancelled when their last holder
+releases them, and publishes it from there unless it was cancelled. [[Assets.Cook.Graph]] cooks a
+hierarchy of assets through the same cache.
+
+A cache is opened in place, must not move once open, and must outlive the requests and graphs
+that use it. It is safe to use from several threads.
+
+```swag
+let tiers: [1] Cook.Tier = [{path: "cooked"}]
+var cache: Cook.Cache
+cache.open({tiers: tiers})
+let cooker = Cook.Cooker{name: "upper", version: 1}
+
+var recipe = Cook.Recipe.create(cooker)
+recipe.addInput("notes.txt")
+let key = try cache.keyOf(recipe)
+if not cache.lookup(cooker, key).isHit()
+{
+    var writer = Streaming.Pack.Writer.create(cooker.producer(), key.value64())
+    let parts: [1] [..] const u8 = [Utf8.toUpper(try File.readAllText("notes.txt")).toSlice()]
+    writer.add(kind: 1, name: "text", parts: parts)
+    cache.publish(cooker, key, writer.finish().toSlice())
+}
+```
+*/
+#[Swag.NoCopy]
+struct Cache
+{
+    options: CacheOptions
+    tiers:   Array!{*CacheTier}
+    sources: SourceIndex
+    mutex:   Mutex
+    counters: CacheStats
+    cookers:  HashTable!{String, u32}      // Version of each registered cooker.
+}
+
+#[Swag.NoDoc]
+#[Swag.NoCopy]
+struct CacheTier
+{
+    path:     String
+    access:   TierAccess
+    shared:   bool
+    used:     u64                      // Bytes of the results of a local tier, as last counted.
+
+    // A shared tier runs its I/O on a thread of its own, so that a slow volume holds no worker.
+    executor:     Executor
+    work:         Work
+    mutex:        Mutex
+    jobs:         Array!{*TierJob}
+    running:      bool
+    offlineUntil: u64                  // Ticks of the monotonic clock until which the tier is skipped.
+}
+
+#[Swag.NoDoc]
+enum TierJobKind
+{
+    Find
+    Write
+}
+
+// One operation on a shared tier, owned by its waiter until it gives up, then by the tier.
+#[Swag.NoDoc]
+#[Swag.NoCopy]
+struct TierJob
+{
+    kind:      TierJobKind
+    path:      String
+    producer:  u64
+    key:       u64
+    whole:     bool                    // Whether a find reads and checks the whole file, to copy it.
+    bytes:     Array!{u8}              // What a write writes; the file a find read whole.
+    found:     bool
+    mutex:     Mutex
+    done:      Condition
+    finished:  bool
+    abandoned: bool
+}
+
+impl Cache
+{
+    // Extension of the file of a result.
+    const PackExtension = ".swagpack"
+
+    // Extension of the file of a manifest.
+    const ManifestExtension = ".cookmanifest"
+
+    // Name of the file of the source index in the first writable local tier.
+    const SourceIndexName = "sources.cookindex"
+
+    // Opens the cache on the tiers of `options`.
+    //
+    // It loads the source index of the first writable local tier and evicts what the budget does
+    // not hold.
+    mtd open(options: CacheOptions)
+    {
+        .options       = options
+        .options.tiers = []
+        var indexPath: String
+        for tier in options.tiers
+        {
+            let entry = Memory.new!{CacheTier}()
+            entry.path   = tier.path
+            entry.access = tier.access
+            entry.shared = tier.shared
+            if tier.shared
+            {
+                entry.executor.start(.Background)
+            }
+            else if tier.access != .Read and indexPath.isEmpty()
+            {
+                indexPath = Path.combine(tier.path, SourceIndexName)
+            }
+
+            .tiers.add(entry)
+        }
+
+        .sources.open(indexPath, options.racyWindow)
+        .evict()
+    }
+
+    // Saves the source index, waits for the writes to shared tiers, and stops their threads.
+    mtd opDrop()
+    {
+        catch .flush()
+        for tier in .tiers
+        {
+            tier.work.wait()
+            tier.executor.close()
+            for job in tier.jobs
+            {
+                Memory.delete(job)
+            }
+
+            Memory.delete(tier)
+        }
+    }
+
+    // Returns whether the cache has a tier to keep results in.
+    mtd const isEnabled()->bool => .tiers.count != 0
+
+    // Returns the source index of the cache.
+    mtd sourceIndex()->*SourceIndex => ref .sources
+
+    // Registers `cooker` as the only version of its name in this process.
+    //
+    // Registering it again does nothing.
+    mtd register(cooker: Cooker)
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        if let found = .cookers.tryFind(cooker.name)
+        {
+            Swag.assert(found.value == cooker.version, "a cooker of this name is registered with another version")
+            return
+        }
+
+        .cookers.add(cooker.name, cooker.version)
+    }
+
+    // Returns the name of the file of the result of `cooker` under `key`.
+    func fileName(cooker: Cooker, key: Key)->String => resultName(cooker.name, key, PackExtension)
+
+    // Returns the path of a result in the first writable local tier.
+    //
+    // The path is that of the result of `cooker` under `key`, whether the tier holds it or not;
+    // it is empty when no local tier is writable.
+    mtd const localPath(cooker: Cooker, key: Key)->String
+    {
+        for tier in .tiers where not tier.shared and tier.access != .Read
+        {
+            return Path.combine(tier.path, fileName(cooker, key))
+        }
+
+        return {}
+    }
+
+    // Returns the key of `recipe`, which must have no dependencies.
+    //
+    // Inputs the source index does not know are read and hashed before it returns.
+    mtd keyOf(recipe: Recipe)->Key fail
+    {
+        Swag.assert(recipe.dependencies.isEmpty(), "a recipe with dependencies is keyed by a graph")
+        var digests: Array!{Hash.Md5.Digest}
+        for input in recipe.inputs
+        {
+            digests.add(try .sources.digestOf(deref input, .options.verifySources))
+        }
+
+        return recipe.sourceKey(digests.toSlice(), [])
+    }
+
+    // Finds the result of `cooker` under `key` in the tiers, in order.
+    //
+    // A shared tier is waited for at most [[Assets.Cook.CacheOptions.sharedTimeout]].
+    mtd lookup(cooker: Cooker, key: Key)->Lookup
+    {
+        var result = Lookup{key: key}
+        let name   = fileName(cooker, key)
+        let found  = .find(name, cooker.producer(), key.value64())
+        if found.tier != Lookup.NoTier
+        {
+            result.path = #move found.path
+            result.tier = found.tier
+        }
+
+        .count(found.tier)
+        return result
+    }
+
+    // Writes `pack`, the result of `cooker` under `key`, to every writable tier.
+    //
+    // The local tiers are written at once and the shared ones in the background. Failures are
+    // ignored: the cache only saves time.
+    mtd publish(cooker: Cooker, key: Key, pack: [..] const u8)
+    {
+        .put(fileName(cooker, key), pack)
+    }
+
+    // Removes the result of `cooker` under `key` from the writable local tiers.
+    //
+    // A reader calls it when it finds a result damaged after the lookup.
+    mtd remove(cooker: Cooker, key: Key)
+    {
+        let name = fileName(cooker, key)
+        for tier in .tiers where not tier.shared and tier.access != .Read
+        {
+            catch File.delete(Path.combine(tier.path, name))
+        }
+
+        .mutex.lock()
+        defer .mutex.unlock()
+        .counters.damaged += 1
+    }
+
+    // Returns the manifest of the result of `cooker` whose source key is `sourceKey`.
+    //
+    // `found` is false when no tier holds a valid one.
+    mtd readManifest(cooker: Cooker, sourceKey: Key)->{found: bool, manifest: Manifest}
+    {
+        var result: #returntype
+        let name  = resultName(cooker.name, sourceKey, ManifestExtension)
+        let found = .find(name, 0, 0)
+        if found.tier == Lookup.NoTier
+        {
+            return result
+        }
+
+        let bytes = catch File.readAllBytes(found.path) orelse Array!{u8}{}
+        result.manifest = catch Manifest.decode(bytes.toSlice()) orelse Manifest{}
+        result.found    = result.manifest.sourceKey == sourceKey and result.manifest.cooker == cooker.name
+        return result
+    }
+
+    // Writes `manifest` beside its result, under its source key.
+    mtd writeManifest(manifest: Manifest)
+    {
+        let name  = resultName(manifest.cooker, manifest.sourceKey, ManifestExtension)
+        let bytes = manifest.encode()
+        .put(name, bytes.toSlice())
+    }
+
+    // Returns the manifests of the readable local tiers, for a [[Assets.Cook.ReverseIndex]].
+    mtd manifests()->Array!{Manifest}
+    {
+        var result: #returntype
+        for tier in .tiers where not tier.shared and tier.access != .Write
+        {
+            let files = catch Directory.enumerateFiles(tier.path, ManifestExtension) orelse Array!{File.FileInfo}{}
+            for file in files
+            {
+                let bytes = catch File.readAllBytes(file.fullName) orelse Array!{u8}{}
+                let manifest = catch Manifest.decode(bytes.toSlice()) orelse Manifest{}
+                if manifest.cooker.count
+                {
+                    result.add(manifest)
+                }
+            }
+        }
+
+        return result
+    }
+
+    // Lists the results of tier `tier`.
+    mtd entries(tier: u32)->Array!{CacheEntry} fail
+    {
+        var result: #returntype
+        let files = try Directory.enumerateFiles(.tiers[tier].path, PackExtension)
+        for file in files
+        {
+            let name = Path.fileNameWithoutExtension(file.fullName) orelse ""
+            if name.count < 34 or name[name.count - 33] != '-'
+            {
+                continue
+            }
+
+            let key = catch Key.parse(name[name.count - 32 to]) orelse Key{}
+            if key.isEmpty()
+            {
+                continue
+            }
+
+            result.add(CacheEntry{file.fullName, String.from(name[0 until name.count - 33]), key, file.size, file.lastWriteTime})
+        }
+
+        return result
+    }
+
+    // Evicts what the budget of the writable local tiers does not hold.
+    //
+    // The least recently used results go first, down to 90% of the budget, with the temporary
+    // files that writes interrupted an hour ago or more.
+    mtd evict()
+    {
+        for tier in .tiers where not tier.shared and tier.access != .Read
+        {
+            .evictTier(tier)
+        }
+    }
+
+    // Saves the source index.
+    mtd flush() fail
+    {
+        try .sources.save()
+    }
+
+    // Returns the counters of the cache.
+    mtd stats()->CacheStats
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        var result = .counters
+        result.sources = .sources.stats()
+        return result
+    }
+
+    // Requests the lookup of `recipe` through `loader`, at `priority`; its data, once ready, is a
+    // [[Assets.Cook.Lookup]] ([[Assets.Cook.Lookup.decode]]).
+    //
+    // The inputs are stamped on the calling thread. Those the source index does not know are read
+    // through `source` and hashed on the loader's workers; then a worker computes the key and
+    // looks it up, a shared tier within its timeout. The recipe must have no named dependencies.
+    // `source` and the cache must outlive the request.
+    mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32)->Streaming.Request
+    {
+        Swag.assert(recipe.dependencies.isEmpty(), "a recipe with dependencies is keyed by a graph")
+        let cache = me
+
+        // The parameters of the lookup: the cooker, the parameters, then each input's digest or
+        // the index of the request that hashes it.
+        var parameters: Array!{u8}
+        appendValue(ref parameters, recipe.cooker.version)
+        appendValue(ref parameters, cast(u32, recipe.cooker.name.count))
+        parameters.add(recipe.cooker.name)
+        appendValue(ref parameters, cast(u64, recipe.parameters.count))
+        parameters.add(recipe.parameters.toSlice())
+        appendValue(ref parameters, cast(u32, recipe.inputs.count))
+
+        var hashes: Array!{Streaming.Request}
+        let hashedAt = cast(u64, Time.Timestamp.utcNow().ticks)
+        for input in recipe.inputs
+        {
+            let stamp = catch SourceIndex.stampOf(input.path) orelse SourceStamp{}
+            if not .options.verifySources
+            {
+                let known = .sources.find(deref input, stamp)
+                if known.found
+                {
+                    appendValue(ref parameters, cast(u8, 1))
+                    appendValue(ref parameters, known.digest)
+                    continue
+                }
+            }
+
+            // A range outside its file, or a file that cannot be read, fails the read and the
+            // lookup with it.
+            let size = input.size != Swag.U64.Max ? input.size : (stamp.size > input.offset ? stamp.size - input.offset : 0)
+            var job: Array!{u8}
+            appendValue(ref job, stamp)
+            appendValue(ref job, hashedAt)
+            appendValue(ref job, input.offset)
+            appendValue(ref job, input.size)
+            job.add(input.path.toSlice())
+            let hash = func|cache|(context: *Streaming.DecodeContext) fail
+            {
+                var reader = ByteReader{bytes: context.parameters}
+                let stamp  = try reader.value!{SourceStamp}()
+                let when   = try reader.value!{u64}()
+                var input: Input
+                input.offset = try reader.value!{u64}()
+                input.size   = try reader.value!{u64}()
+                input.path   = String.from(cast(string, context.parameters[reader.offset to]))
+                let digest   = cache.sources.digestRead(input, stamp, context.input, when)
+                context.output.add(digest)
+            }
+
+            appendValue(ref parameters, cast(u8, 0))
+            appendValue(ref parameters, cast(u32, hashes.count))
+            hashes.add(loader.request({source: source,
+                                       resource: input.path,
+                                       offset: input.offset,
+                                       size: Math.max(size, 1),
+                                       priority: priority,
+                                       key: Hash.xxHash64(job.toSlice()),
+                                       decode: hash,
+                                       parameters: job.toSlice()}))
+        }
+
+        let find = func|cache|(context: *Streaming.DecodeContext) fail
+        {
+            try cache.decodeLookup(context)
+        }
+
+        let result = loader.request({priority: priority, after: hashes.toSlice(), decode: find, parameters: parameters.toSlice()})
+        for request in hashes
+        {
+            loader.release(request)
+        }
+
+        return result
+    }
+}
+
+internal impl Cache
+{
+    // Returns the name of a file of a cooker, under a key, with an extension.
+    func resultName(cooker: string, key: Key, extension: string)->String
+    {
+        var result = Format.toString("%-%", cooker, key.toString())
+        result += extension
+        return result
+    }
+
+    // Counts a lookup answered by tier `tier`, or missed.
+    mtd count(tier: u32)
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        if tier == Lookup.NoTier
+        {
+            .counters.misses += 1
+        }
+        else if .tiers[tier].shared
+        {
+            .counters.sharedHits += 1
+        }
+        else
+        {
+            .counters.localHits += 1
+        }
+    }
+
+    // Computes the key a lookup request describes and looks it up.
+    mtd decodeLookup(context: *Streaming.DecodeContext) fail
+    {
+        var reader  = ByteReader{bytes: context.parameters}
+        let version = try reader.value!{u32}()
+        let name    = cast(string, try reader.take(try reader.value!{u32}()))
+        var recipe  = Recipe.create({name: name, version: version})
+        recipe.parameters.add(try reader.take(try reader.value!{u64}()))
+
+        var digests: Array!{Hash.Md5.Digest}
+        for try reader.value!{u32}()
+        {
+            if try reader.value!{u8}()
+            {
+                digests.add(try reader.value!{Hash.Md5.Digest}())
+                continue
+            }
+
+            let hashed = context.dependency(try reader.value!{u32}())
+            if hashed.count != #sizeof(Hash.Md5.Digest)
+            {
+                fail Errors.InvalidFormatError{"an input of the recipe was not hashed"}
+            }
+
+            var digest: Hash.Md5.Digest
+            Memory.copy(digest.buffer, hashed.buffer, #sizeof(Hash.Md5.Digest))
+            digests.add(digest)
+        }
+
+        // The recipe carries no inputs: only their digests enter the key.
+        for digests.count
+        {
+            recipe.inputs.add(Input{})
+        }
+
+        let found = .lookup(recipe.cooker, recipe.sourceKey(digests.toSlice(), []))
+        context.output = found.encode()
+    }
+
+    // Finds the file `name` in the readable tiers, in order; a pack is checked against `producer`
+    // and `key` (zero for another kind of file). Copies a file found in a shared tier to the first
+    // writable local one when the options ask for it.
+    mtd find(name: string, producer, key: u64)->{tier: u32, path: String}
+    {
+        var result: #returntype
+        result.tier = Lookup.NoTier
+        let copyTo  = .copyTarget()
+        for tier, index in .tiers where tier.access != .Write
+        {
+            let path = Path.combine(tier.path, name)
+            if not tier.shared
+            {
+                if not File.exists(path)
+                {
+                    continue
+                }
+
+                if producer and not .acceptsLocal(path, producer, key)
+                {
+                    .mutex.lock()
+                    .counters.damaged += 1
+                    .mutex.unlock()
+                    continue
+                }
+
+                // The write time orders eviction: a result found is recently used.
+                catch File.touch(path)
+                result.tier = cast(u32, index)
+                result.path = path
+                return result
+            }
+
+            let copying = copyTo != null
+            let job     = .askShared(tier, path, producer, key, copying)
+            if not job
+            {
+                continue
+            }
+
+            defer Memory.delete(job)
+            if not job.found
+            {
+                continue
+            }
+
+            if let target = copyTo
+            {
+                let local = Path.combine(target.path, name)
+                catch writeReplacing(local, job.bytes.toSlice())
+                {
+                    continue
+                }
+
+                .addUsed(target, job.bytes.count)
+                result.path = local
+            }
+            else
+            {
+                result.path = path
+            }
+
+            result.tier = cast(u32, index)
+            return result
+        }
+
+        return result
+    }
+
+    // Returns the first writable local tier, where results of shared tiers are copied; null when
+    // the options read them where they are.
+    mtd copyTarget()->maybe *CacheTier
+    {
+        if not .options.copyShared
+        {
+            return null
+        }
+
+        for tier in .tiers where not tier.shared and tier.access != .Read
+        {
+            return tier
+        }
+
+        return null
+    }
+
+    // Returns whether the local pack `path` has a valid index of `producer` and `key`, and the
+    // size its index gives.
+    func acceptsLocal(path: string, producer, key: u64)->bool
+    {
+        let index = catch Streaming.Pack.Index.load(path) orelse Streaming.Pack.Index{}
+        if index.producer != producer or index.key != key
+        {
+            return false
+        }
+
+        let info = catch File.info(path) orelse File.FileInfo{}
+        return info.size == index.fileSize()
+    }
+
+    // Writes the file `name` to every writable tier.
+    mtd put(name: string, bytes: [..] const u8)
+    {
+        for tier in .tiers where tier.access != .Read
+        {
+            let path = Path.combine(tier.path, name)
+            if tier.shared
+            {
+                .postShared(tier, path, bytes)
+                continue
+            }
+
+            catch writeReplacing(path, bytes)
+            {
+                continue
+            }
+
+            scope
+            {
+                .mutex.lock()
+                defer .mutex.unlock()
+                .counters.published += 1
+            }
+
+            .addUsed(tier, bytes.count)
+        }
+    }
+
+    // Adds `bytes` to what a local tier holds, and evicts when it exceeds the budget.
+    mtd addUsed(tier: *CacheTier, bytes: u64)
+    {
+        var over = false
+        scope
+        {
+            .mutex.lock()
+            defer .mutex.unlock()
+            tier.used += bytes
+            over = .options.localBudget and tier.used > .options.localBudget
+        }
+
+        if over
+        {
+            .evictTier(tier)
+        }
+    }
+
+    // Evicts the least recently used results of a local tier beyond the budget, down to nine
+    // tenths of it, and the temporary files of interrupted writes.
+    mtd evictTier(tier: *CacheTier)
+    {
+        var files = catch Directory.enumerateFiles(tier.path) orelse Array!{File.FileInfo}{}
+        let now   = Time.Timestamp.utcNow()
+        var kept: Array!{File.FileInfo}
+        var used = 0_u64
+        for file in files
+        {
+            let extension = Path.extension(file.fullName) orelse ""
+            if extension == ".tmp"
+            {
+                if file.lastWriteTime.isValid() and
+                   cast(u64, now.ticks) > cast(u64, Time.Timestamp.fromDateTime(file.lastWriteTime).ticks) + 36_000_000_000
+                {
+                    catch File.delete(file.fullName)
+                }
+
+                continue
+            }
+
+            if extension == PackExtension or extension == ManifestExtension
+            {
+                used += file.size
+                kept.add(deref file)
+            }
+        }
+
+        if .options.localBudget and used > .options.localBudget
+        {
+            kept.sort(func(a, b: File.FileInfo)->s32 => a.lastWriteTime <=> b.lastWriteTime)
+            let target = .options.localBudget / 10 * 9
+            for file in kept
+            {
+                if used <= target
+                {
+                    break
+                }
+
+                catch File.delete(file.fullName)
+                {
+                    continue
+                }
+
+                used -= file.size
+                .mutex.lock()
+                .counters.evicted += 1
+                .counters.evictedBytes += file.size
+                .mutex.unlock()
+            }
+        }
+
+        .mutex.lock()
+        tier.used = used
+        .mutex.unlock()
+    }
+
+    // Asks a shared tier for the file `path` and waits at most the shared timeout; returns the
+    // finished job, which the caller deletes, or null when the tier is skipped or did not answer.
+    mtd askShared(tier: *CacheTier, path: string, producer, key: u64, whole: bool)->maybe *TierJob
+    {
+        if tier.isOffline()
+        {
+            return null
+        }
+
+        let job = Memory.new!{TierJob}()
+        job.kind     = .Find
+        job.path     = path
+        job.producer = producer
+        job.key      = key
+        job.whole    = whole
+        tier.post(job)
+
+        var watch: Time.Stopwatch
+        watch.start()
+        job.mutex.lock()
+        while not job.finished
+        {
+            let spent = watch.elapsedMilliseconds()
+            if spent >= .options.sharedTimeout
+            {
+                break
+            }
+
+            discard job.done.waitFor(ref job.mutex, cast(u32, .options.sharedTimeout - spent))
+        }
+
+        if job.finished
+        {
+            job.mutex.unlock()
+            return job
+        }
+
+        // The tier keeps the job and frees it once it answers.
+        job.abandoned = true
+        job.mutex.unlock()
+        tier.setOffline(.options.sharedRetry)
+        .mutex.lock()
+        .counters.sharedTimeouts += 1
+        .mutex.unlock()
+        return null
+    }
+
+    // Writes `bytes` to the file `path` of a shared tier, in the background.
+    mtd postShared(tier: *CacheTier, path: string, bytes: [..] const u8)
+    {
+        if tier.isOffline()
+        {
+            return
+        }
+
+        let job = Memory.new!{TierJob}()
+        job.kind      = .Write
+        job.path      = path
+        job.abandoned = true
+        job.bytes.add(bytes)
+        tier.post(job)
+        .mutex.lock()
+        .counters.sharedPublished += 1
+        .mutex.unlock()
+    }
+}
+
+#[Swag.NoDoc]
+impl CacheTier
+{
+    // Returns whether the tier is skipped after a timeout.
+    mtd isOffline()->bool
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        return .offlineUntil > monotonicMilliseconds()
+    }
+
+    // Skips the tier for `milliseconds`.
+    mtd setOffline(milliseconds: u32)
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        .offlineUntil = monotonicMilliseconds() + milliseconds
+    }
+
+    // Queues a job and wakes the thread of the tier when it sleeps.
+    mtd post(job: *TierJob)
+    {
+        scope
+        {
+            .mutex.lock()
+            defer .mutex.unlock()
+            .jobs.add(job)
+            if .running
+            {
+                return
+            }
+
+            .running = true
+        }
+
+        // The previous pass ends just after it cleared `running`.
+        .work.wait()
+        let tier = me
+        .work.submit(func|tier|() { tier.drain() }, .Background, ref .executor)
+    }
+
+    // Runs the queued jobs until there is none.
+    mtd drain()
+    {
+        for
+        {
+            var job: maybe *TierJob
+            scope
+            {
+                .mutex.lock()
+                defer .mutex.unlock()
+                if .jobs.isEmpty()
+                {
+                    .running = false
+                    return
+                }
+
+                job = .jobs.front()
+                .jobs.removeAt(0)
+            }
+
+            let current = unwrap job
+            current.run()
+            current.mutex.lock()
+            current.finished = true
+            if current.abandoned
+            {
+                current.mutex.unlock()
+                Memory.delete(current)
+                continue
+            }
+
+            current.done.wakeAll()
+            current.mutex.unlock()
+        }
+    }
+}
+
+#[Swag.NoDoc]
+impl TierJob
+{
+    // Performs the job on the thread of its tier.
+    mtd run()
+    {
+        if .kind == .Write
+        {
+            // Results are named by their content: a file already there holds the same bytes.
+            if not File.exists(.path)
+            {
+                catch writeReplacing(.path, .bytes.toSlice())
+            }
+
+            return
+        }
+
+        if not File.exists(.path)
+        {
+            return
+        }
+
+        if .producer == 0
+        {
+            .bytes = catch File.readAllBytes(.path) orelse Array!{u8}{}
+            .found = .bytes.count != 0
+            return
+        }
+
+        if not .whole
+        {
+            .found = Cache.acceptsLocal(.path, .producer, .key)
+            return
+        }
+
+        .bytes = catch File.readAllBytes(.path) orelse Array!{u8}{}
+        let index = catch Streaming.Pack.Index.parse(.bytes.toSlice()) orelse Streaming.Pack.Index{}
+        if index.producer != .producer or index.key != .key
+        {
+            return
+        }
+
+        catch index.verify(.bytes.toSlice())
+        {
+            return
+        }
+
+        .found = true
+    }
+}
+
+// Returns the milliseconds of the monotonic clock.
+#[Swag.NoDoc]
+func monotonicMilliseconds()->u64 => Time.monotonicMilliseconds()

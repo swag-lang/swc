@@ -68,6 +68,7 @@ exporter, so its coordinates are preserved as authored. Colors in materials are 
 backends report malformed input and driver failures through `fail`.
 */
 
+#import("assets")
 #import("core")
 #import("pixel")
 #import("shader")

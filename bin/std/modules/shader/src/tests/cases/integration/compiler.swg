@@ -1,7 +1,7 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Core
+using Core, Assets
 
 // shaderc compiles a variant at run time; its reflection matches the source, the cache cooks it
 // once under the compiler's identity and finds it after, and diagnostics come back as a compile

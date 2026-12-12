@@ -1,7 +1,7 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Assets
 
 // Cubes small enough to bake and read back quickly, with every kind of level.
 const SmallEnvironment = EnvironmentOptions{cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 32, sheenSize: 16, sheenSamples: 16, irradianceSize: 8}
@@ -194,7 +194,7 @@ func rewriteFile(path: string, change: func||(*Array!{u8}))
     let path      = first.cache.path(.Environment, first.environmentKey(image, SmallEnvironment))
 
     // A byte in the middle of the first chunk of the payload.
-    let index = expect Streaming.PackIndex.load(path)
+    let index = expect Streaming.Pack.Index.load(path)
     let chunk = index.chunk(0)
     let flip  = chunk.fileOffset + chunk.storedSize / 2
     rewriteFile(path, func|flip|(bytes: *Array!{u8}) { (unwrap bytes.buffer)[flip] ^= 0x10 })

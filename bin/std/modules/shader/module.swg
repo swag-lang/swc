@@ -1,6 +1,6 @@
 /*
 Shader is the shader toolchain of the Swag renderers: it turns GLSL into SPIR-V, cooks the result
-into the tiers of a [[Core.Cook.Cache]], and reflects the descriptor bindings and push constants a
+into the tiers of a [[Assets.Cook.Cache]], and reflects the descriptor bindings and push constants a
 SPIR-V module declares, so that a backend builds pipeline layouts without hand-written tables.
 
 The module talks to no graphics API. A Vulkan backend consumes its SPIR-V directly; an OpenGL
@@ -30,6 +30,7 @@ Compilation and parsing report malformed input and missing libraries through `fa
 [[Shader.Compiler]] is used from one thread at a time; a [[Shader.Cache]] can be shared.
 */
 
+#import("assets")
 #import("core")
 
 #run

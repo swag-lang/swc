@@ -16,6 +16,11 @@ struct ProbeDebugConstants
 // sphere of each probe the volume reads, shaded with what it stores, tested against the scene's
 // depth; or one of its atlases stretched over the frame. Its colors go through the exposure and
 // tone mapping of the frame.
+//
+// One pipeline draws every view, tested against depth and writing it: the atlases lie at the near
+// plane, so their depth also keeps the transparent pass, which runs after this one, from drawing
+// over them. A pipeline without the depth test writes no depth, and the transparent surfaces
+// then cover the atlases.
 #[Swag.NoCopy]
 struct ProbeDebug
 {

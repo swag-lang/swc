@@ -319,7 +319,7 @@ func renderFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const P
                                 "reflection trace", "reflection resolve", "reflections", "diffuse trace", "diffuse resolve", "diffuse blur",
                                 "indirect diffuse", "lit scene copy", "forward"]
     const WarmUp = 8
-    const Frames = 32
+    const Frames = 48
     var gpuMs: [2] f64
     var best:  [14] f64
     for enabled in 2
@@ -366,4 +366,209 @@ func renderFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const P
     }
 
     Console.printf("screen-space cost at 320x180: frame GPU best % ms without, % ms with\n", gpuMs[0], gpuMs[1])
+}
+
+// Returns a renderer for the anti-aliasing tests: single-sampled, the screen-space lighting on
+// with its lighting passes off, and temporal anti-aliasing as `antiAliasing` says.
+func antiAliasingRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, antiAliasing: bool, samples: u32 = 1)->Prism.Renderer
+{
+    var result = expect Prism.Renderer.create(gpu)
+    with ref result.settings
+    {
+        .samples                              = samples
+        .screenSpace.enabled                  = true
+        .screenSpace.occlusion.enabled        = false
+        .screenSpace.reflections.enabled      = false
+        .screenSpace.antiAliasing.enabled     = antiAliasing
+    }
+
+    expect result.upload(scene)
+    return result
+}
+
+// Returns how many pixels of `image` have a red between 10 and 90 percent of `full`, the red of a
+// covered pixel, and the mean absolute difference of their red with `other`.
+func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, difference: f32}
+{
+    var result: #returntype
+    var sum = 0_f32
+    for y in image.height
+    {
+        for x in image.width
+        {
+            let red = cast(f32, image.pixelColor(cast(s32, x), cast(s32, y)).r)
+            if red > full * 0.1 and red < full * 0.9
+            {
+                result.count += 1
+                sum += Math.abs(red - cast(f32, other.pixelColor(cast(s32, x), cast(s32, y)).r))
+            }
+        }
+    }
+
+    result.difference = result.count ? sum / result.count : 0
+    return result
+}
+
+// Temporal anti-aliasing resolves the jitter: a glowing box seen against a black background has
+// only covered and empty pixels in a single-sampled frame, and partly covered pixels along its
+// edges once the jittered frames accumulate, close to those of four samples per pixel.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {0, 0, 0, 1}, emissive: {1, 1, 1}, emissiveStrength: 1})
+    let box: [1] ScreenTestBox = [{{-0.6, -0.6, -0.6}, {0.6, 0.6, 0.6}}]
+    addBoxes(ref scene, box, 0)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+
+    var camera: Prism.OrbitCamera
+    camera.target      = {0, 0, 0}
+    camera.distance    = 4
+    camera.yaw         = Angle.fromDegrees(27)
+    camera.pitch       = Angle.fromDegrees(19)
+    camera.sceneRadius = 3
+
+    var images: [3] Pixel.Image
+    for variant in 3
+    {
+        var renderer = antiAliasingRenderer(gpu, ref scene, variant == 1, variant == 2 ? 4 : 1)
+        images[variant] = renderFrames(gpu, ref renderer, ref world, camera, 96, 64, variant == 1 ? 16 : 1)
+    }
+
+    let center   = pixelOf(camera, {0, 0, 0}, 96, 64)
+    let full     = cast(f32, images[0].pixelColor(center.x, center.y).r)
+    let aliased  = partialPixels(images[0], images[2], full)
+    let resolved = partialPixels(images[1], images[2], full)
+    let msaa     = partialPixels(images[2], images[1], full)
+    Console.printf("anti-aliasing: covered red %, partial pixels % aliased, % resolved (%), % with 4 samples (%)\n", full, aliased.count, resolved.count, resolved.difference, msaa.count, msaa.difference)
+    Swag.require(full > 100, "the box glows")
+    Swag.require(aliased.count <= 4, "a single-sampled frame has no partly covered pixel")
+    Swag.require(resolved.count * 2 >= msaa.count, "the resolved edges are partly covered, as with four samples")
+    Swag.require(resolved.difference < full * 0.25, "the coverage of the resolved edges is close to four samples'")
+    Swag.require(Math.abs(cast(f32, images[1].pixelColor(center.x, center.y).r) - full) <= 2, "the inside keeps its color")
+}
+
+// A glowing cube that moves over a dark floor leaves no trail with temporal anti-aliasing: where
+// it stood two frames ago the floor shows as without anti-aliasing, and the cube shows at once
+// where it is.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {0, 0, 0, 1}, emissive: {0.1, 0.1, 0.1}, emissiveStrength: 1})
+    scene.materials.add(Prism.Material{baseColor: {0, 0, 0, 1}, emissive: {1, 0.9, 0.8}, emissiveStrength: 2})
+    let floor: [1] ScreenTestBox = [{{-4, -0.2, -4}, {4, 0, 4}}]
+    let cube:  [1] ScreenTestBox = [{{-0.3, 0, -0.3}, {0.3, 0.6, 0.3}}]
+    addBoxes(ref scene, floor, 0)
+    addBoxes(ref scene, cube, 1)
+
+    var camera: Prism.OrbitCamera
+    camera.target      = {0, 0.3, 0}
+    camera.distance    = 4
+    camera.pitch       = Angle.fromDegrees(30)
+    camera.sceneRadius = 5
+
+    // The cube rests at -1.2 for twelve frames, then moves 0.35 per frame to +0.2.
+    var images: [2] Pixel.Image
+    for variant in 2
+    {
+        var renderer = antiAliasingRenderer(gpu, ref scene, variant == 1)
+        var world: Prism.RenderWorld
+        world.extract(ref scene)
+        let moving = world.instanceOf(1)
+        let target = expect gpu.createTarget({width: 96, height: 64})
+        defer gpu.destroyTarget(target)
+        for frame in 16
+        {
+            let x = frame < 12 ? -1.2 : -1.2 + cast(f32, frame - 11) * 0.35
+            world.setTransform(moving, Matrix4x4.createTranslation({x, 0, 0}))
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        images[variant] = expect gpu.readTarget(target)
+    }
+
+    let rested  = pixelOf(camera, {-1.2, 0.3, 0.3}, 96, 64)
+    let passed  = pixelOf(camera, {-0.5, 0.3, 0.3}, 96, 64)
+    let arrived = pixelOf(camera, {0.2, 0.3, 0.3}, 96, 64)
+    let trail   = [meanRed(images[0], rested), meanRed(images[1], rested), meanRed(images[0], passed), meanRed(images[1], passed)]
+    let cubes   = [meanRed(images[0], arrived), meanRed(images[1], arrived)]
+    Console.printf("anti-aliasing: rest % then %, passed % then %, cube % then %\n", trail[0], trail[1], trail[2], trail[3], cubes[0], cubes[1])
+    Swag.require(Math.abs(trail[1] - trail[0]) <= 6, "no trail where the cube rested")
+    Swag.require(Math.abs(trail[3] - trail[2]) <= 6, "no trail where the cube passed")
+    Swag.require(Math.abs(cubes[1] - cubes[0]) <= cubes[0] * 0.05, "the cube shows where it is")
+}
+
+// A single-sampled frame takes the depth of its G-buffer instead of a depth prepass: with the
+// lighting passes off, it shows exactly the frame without screen-space passes, every visible
+// fragment kept by the forward pass's test for equality.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {0.8, 0.5, 0.3, 1}, roughness: 0.4})
+    scene.materials.add(Prism.Material{baseColor: {0.2, 0.6, 0.9, 1}, metallic: 1, roughness: 0.2})
+    let floor: [2] ScreenTestBox = [{{-4, -0.2, -4}, {4, 0, 4}}, {{-1, 0, -1.2}, {1, 1, -1}}]
+    let cube:  [1] ScreenTestBox = [{{-0.4, 0, -0.4}, {0.4, 0.8, 0.4}}]
+    addBoxes(ref scene, floor, 0)
+    addBoxes(ref scene, cube, 1)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+
+    var camera: Prism.OrbitCamera
+    camera.target      = {0, 0.4, 0}
+    camera.distance    = 4
+    camera.yaw         = Angle.fromDegrees(31)
+    camera.pitch       = Angle.fromDegrees(22)
+    camera.sceneRadius = 5
+
+    var images: [2] Pixel.Image
+    for variant in 2
+    {
+        var renderer = antiAliasingRenderer(gpu, ref scene, false)
+        renderer.settings.screenSpace.enabled = variant == 1
+        images[variant] = renderFrames(gpu, ref renderer, ref world, camera, 96, 64, 1)
+    }
+
+    var different = 0
+    for y in 64
+    {
+        for x in 96
+        {
+            let a = images[0].pixelColor(cast(s32, x), cast(s32, y))
+            let b = images[1].pixelColor(cast(s32, x), cast(s32, y))
+            if a.r != b.r or a.g != b.g or a.b != b.b
+            {
+                different += 1
+            }
+        }
+    }
+
+    Console.printf("depth copy: % pixels differ from the depth prepass\n", different)
+    Swag.require(different == 0, "the copied depth keeps every fragment the prepass keeps")
 }

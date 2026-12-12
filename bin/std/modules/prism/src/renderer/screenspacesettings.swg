@@ -89,10 +89,27 @@ struct TemporalSettings
 {
     public
     {
-        jitter:         bool                       // Whether the projection moves by a sub-pixel Halton offset each frame, for an anti-aliasing pass to resolve; none does yet.
+        jitter:         bool                       // Whether the projection moves by a sub-pixel Halton offset each frame; it does whenever the anti-aliasing pass runs.
         blend:          f32 = 0.1                  // Weight of the current frame in a steady state, from 0 to 1.
         depthTolerance: f32 = 0.05                 // Relative change of depth past which a pixel's history is dropped.
         clipGamma:      f32 = 1.25                 // Deviations of the current neighborhood a reflection's history may stay from its mean.
+    }
+}
+
+// Temporal anti-aliasing: the projection moves by a sub-pixel Halton offset each frame, and a
+// pass after the lighting, before post-processing, resolves the offsets over frames.
+//
+// It reprojects its history with the motion of the G-buffer, clips it to the neighborhood of the
+// current frame in YCoCg so that moving objects do not leave trails, and reads it with a
+// Catmull-Rom filter, which keeps the image sharp. It runs with the screen-space passes, which
+// draw the G-buffer, and works on the resolved scene color, whatever its samples.
+struct AntiAliasingSettings
+{
+    public
+    {
+        enabled:   bool                 // Whether frames are jittered and resolved over time; off by default.
+        blend:     f32 = 0.1            // Weight of the current frame in a steady state, from 0 to 1.
+        clipGamma: f32 = 1              // Deviations of the current neighborhood the history may stay from its mean: lower ghosts less and flickers more.
     }
 }
 
@@ -115,6 +132,7 @@ struct ScreenSpaceSettings
         reflections:  ReflectionSettings
         diffuse:      IndirectDiffuseSettings
         temporal:     TemporalSettings
+        antiAliasing: AntiAliasingSettings            // Temporal anti-aliasing of the lit frame.
         debugView:    ScreenSpaceDebugView = .None    // What the frame shows instead of its lit image.
         motionRange:  f32 = 0.05                      // Motion, in texture units, that the motion debug view shows at full intensity.
     }

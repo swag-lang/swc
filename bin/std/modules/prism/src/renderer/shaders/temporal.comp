@@ -60,11 +60,40 @@ vec4 fromSpace(vec4 value)
     return (pc.flags & Colors) != 0u ? vec4(fromYCoCg(value.rgb), value.a) : value;
 }
 
+// The signal texels and guides a workgroup of eight by eight texels reads, loaded once into
+// shared memory: at most ten by ten signal texels, those of full resolution around eight by
+// eight texels, with the guide as the linear depth and the decoded normal.
+const int Tile = 10;
+shared vec4 tileValues[Tile * Tile];
+shared vec4 tileGuides[Tile * Tile];
+
+// Returns the nearest signal texel of a texel at `position`, in signal texels.
+ivec2 nearestCell(vec2 position)
+{
+    return ivec2(floor(position + 0.5));
+}
+
 void main()
 {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     ScreenView view = SCREEN_VIEW(pc.view);
     vec2 size = view.viewport.xy;
+
+    // Load the tile of the workgroup, whose first texel is one before the nearest signal texel of
+    // its first full-resolution texel.
+    ivec2 offset     = signalOffset(view, pc.scale);
+    ivec2 signalLast = ivec2(pc.signalSize) - 1;
+    ivec2 groupFirst = ivec2(gl_WorkGroupID.xy) * 8;
+    ivec2 tileFirst  = nearestCell(vec2(groupFirst - offset) / float(pc.scale)) - 1;
+    for (uint i = gl_LocalInvocationIndex; i < uint(Tile * Tile); i += 64u)
+    {
+        ivec2 cell = clamp(tileFirst + ivec2(int(i) % Tile, int(i) / Tile), ivec2(0), signalLast);
+        SignalGuide guide = readGuide(pc.guide, cell);
+        tileValues[i] = fetchTexel(pc.current, cell, 0);
+        tileGuides[i] = vec4(guide.depth, guide.normal);
+    }
+
+    barrier();
     if (any(greaterThanEqual(p, ivec2(size))))
         return;
 
@@ -77,8 +106,6 @@ void main()
     }
 
     bool  filtered   = (pc.flags & Filter) != 0u;
-    ivec2 offset     = signalOffset(view, pc.scale);
-    ivec2 signalLast = ivec2(pc.signalSize) - 1;
     float depth      = linearDepth(view, d);
     vec3  normal     = readGBuffer(pc.normals, p).normal;
     float depthSigma = filtered ? 0.05 : 0.02;
@@ -86,7 +113,7 @@ void main()
     // Upsample from the three by three signal texels around the texel, and measure the moments
     // of the same neighborhood.
     vec2  position = vec2(p - offset) / float(pc.scale);
-    ivec2 nearest  = clamp(ivec2(round(position)), ivec2(0), signalLast);
+    ivec2 nearest  = nearestCell(position);
     vec4  current  = vec4(0.0);
     vec4  plain    = vec4(0.0);
     float total    = 0.0;
@@ -99,19 +126,21 @@ void main()
     {
         for (int x = -1; x <= 1; ++x)
         {
-            ivec2 cell  = clamp(nearest + ivec2(x, y), ivec2(0), signalLast);
-            vec4  value = fetchTexel(pc.current, cell, 0);
+            ivec2 cell  = nearest + ivec2(x, y);
+            ivec2 local = cell - tileFirst;
+            int   index = local.y * Tile + local.x;
+            vec4  value = tileValues[index];
             vec4  moved = toSpace(value);
             m1  += moved;
             m2  += moved * moved;
             low  = min(low, moved);
             high = max(high, moved);
 
-            vec2  delta   = vec2(cell) - position;
+            vec2  delta   = vec2(clamp(cell, ivec2(0), signalLast)) - position;
             vec2  tent    = max(1.0 - abs(delta), vec2(0.0));
             float spatial = filtered ? exp(-0.5 * dot(delta, delta)) : tent.x * tent.y + 0.01;
-            SignalGuide other = readGuide(pc.guide, cell);
-            float weight = other.depth > 0.0 ? spatial * geometricSimilarity(depth, normal, other.depth, other.normal, depthSigma, 8.0) : 0.0;
+            vec4  other   = tileGuides[index];
+            float weight  = other.x > 0.0 ? spatial * geometricSimilarity(depth, normal, other.x, other.yzw, depthSigma, 8.0) : 0.0;
             current      += value * weight;
             total        += weight;
             plain        += value * spatial;

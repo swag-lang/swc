@@ -2,7 +2,8 @@
 // neighbor counts by a binomial kernel, times its closeness in view depth and in normal to the
 // center. A step above one spreads the taps apart, as one level of an a-trous wavelet. The
 // signal may have half the resolution of the G-buffer; the guide of its resolution holds the
-// depth and the normal of the pixel each texel was computed at.
+// depth and the normal of the pixel each texel was computed at. A workgroup reads the texels and
+// guides of its taps once, into shared memory.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -17,15 +18,44 @@ PRISM_PUSH_CONSTANTS
     float normalPower;   // Exponent of the cosine between normals.
 } pc;
 
+// The signal texels and guides a workgroup of eight by eight texels reads, loaded once into
+// shared memory: sixteen by sixteen at most, for a step of two; texels outside the signal have a
+// depth of zero, as the sky.
+const int MaxTile = 16;
+shared vec4 tileValues[MaxTile * MaxTile];
+shared vec4 tileGuides[MaxTile * MaxTile];
+
 void main()
 {
-    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 cell   = ivec2(gl_GlobalInvocationID.xy);
+    int   stride = int(pc.stride);
+    int   tile   = 8 + 4 * stride;
+    ivec2 first  = ivec2(gl_WorkGroupID.xy) * 8 - 2 * stride;
+    for (uint i = gl_LocalInvocationIndex; i < uint(tile * tile); i += 64u)
+    {
+        ivec2 texel = first + ivec2(int(i) % tile, int(i) / tile);
+        vec4  value = vec4(0.0);
+        vec4  guide = vec4(0.0);
+        if (all(greaterThanEqual(texel, ivec2(0))) && all(lessThan(uvec2(texel), pc.size)))
+        {
+            SignalGuide read = readGuide(pc.guide, texel);
+            value = fetchTexel(pc.source, texel, 0);
+            guide = vec4(read.depth, read.normal);
+        }
+
+        tileValues[i] = value;
+        tileGuides[i] = guide;
+    }
+
+    barrier();
     if (any(greaterThanEqual(uvec2(cell), pc.size)))
         return;
 
-    vec4        center  = fetchTexel(pc.source, cell, 0);
-    SignalGuide surface = readGuide(pc.guide, cell);
-    if (surface.depth <= 0.0)
+    ivec2 local  = cell - first;
+    int   middle = local.y * tile + local.x;
+    vec4  center = tileValues[middle];
+    vec4  surface = tileGuides[middle];
+    if (surface.x <= 0.0)
     {
         imageStore(IMAGE_RGBA16F(pc.destination), cell, center);
         return;
@@ -38,16 +68,14 @@ void main()
     {
         for (int x = -2; x <= 2; ++x)
         {
-            ivec2 tap = cell + ivec2(x, y) * int(pc.stride);
-            if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(uvec2(tap), pc.size)))
+            ivec2 tap   = local + ivec2(x, y) * stride;
+            int   index = tap.y * tile + tap.x;
+            vec4  other = tileGuides[index];
+            if (other.x <= 0.0)
                 continue;
 
-            SignalGuide other = readGuide(pc.guide, tap);
-            if (other.depth <= 0.0)
-                continue;
-
-            float weight = kernel[x + 2] * kernel[y + 2] * geometricSimilarity(surface.depth, surface.normal, other.depth, other.normal, pc.depthSigma, pc.normalPower);
-            sum += fetchTexel(pc.source, tap, 0) * weight;
+            float weight = kernel[x + 2] * kernel[y + 2] * geometricSimilarity(surface.x, surface.yzw, other.x, other.yzw, pc.depthSigma, pc.normalPower);
+            sum += tileValues[index] * weight;
             total += weight;
         }
     }

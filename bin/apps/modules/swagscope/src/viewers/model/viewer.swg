@@ -17,7 +17,10 @@ func viewerPlugin()->Viewer.Plugin
         .create       = ref createViewer
         .options      = ref addViewerOptions
         .smokeFixture = "glb/scene.glb"
-        .addSelectors(".gltf;.glb")
+        for format in Prism.Scene.importableFormats()
+        {
+            result.addSelectors(format.extensions)
+        }
     }
 
     return result

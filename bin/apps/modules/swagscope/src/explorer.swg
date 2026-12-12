@@ -3063,6 +3063,18 @@ impl Explorer
             return
         }
 
+        if .pendingOpen != Swag.U64.Max
+        {
+            // A cancelled archive preview can still occupy a slot in the shared pool.
+            // Its completion will release the slot and request this opening again.
+            for preview in .previews where preview.started and
+                                         preview.generation != .generation and
+                                         not preview.archivePath.isEmpty()
+            {
+                return
+            }
+        }
+
         .refreshPreviewSettings()
 
         for preview in .previews where not preview.started

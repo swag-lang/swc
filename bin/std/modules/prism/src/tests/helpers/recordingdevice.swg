@@ -74,7 +74,7 @@ struct RecordingDevice
                                             maxBindlessSamplers: 64, maxBindlessBuffers: 1024,
                                             storageTextures: true, rayQuery: true, volumeTextures: true, arrayTextures: true,
                                             sampledDepth: true, maxColorImages: 4, maxBindlessStorageTextures: 1024,
-                                            maxBindlessAccelerationStructures: 16, bc7Textures: true,
+                                            maxBindlessAccelerationStructures: 16, bcTextures: true,
                                             astcTextures: true, etc2Textures: true}
     cullModes:      Array!{Prism.CullMode}        // Cull mode of each created pipeline, in creation order.
     pipelines:      Array!{RecordedPipeline}      // Every created pipeline, in creation order.

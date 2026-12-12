@@ -115,7 +115,7 @@ enum IndexFormat
 // Block-compressed formats store four-by-four texel blocks, a row of blocks per four rows of
 // texels, the last row and column of blocks covering whatever texels remain. Shaders only sample
 // them: they are never storage images or render targets, and the device builds no mip levels
-// from them. Each needs its device feature: [[Prism.DeviceFeatures.bc7Textures]],
+// from them. Each needs its device feature: [[Prism.DeviceFeatures.bcTextures]],
 // [[Prism.DeviceFeatures.astcTextures]] or [[Prism.DeviceFeatures.etc2Textures]].
 enum TextureFormat
 {
@@ -132,6 +132,14 @@ enum TextureFormat
     R32Uint          // Red as a 32-bit unsigned integer, read without filtering; storage `r32ui`.
     Rg11B10Float     // Packed HDR color: 11-bit red and green, 10-bit blue floats, no sign; storage `r11f_g11f_b10f`.
     Rgb10A2          // Packed 10-bit red, green, blue and 2-bit alpha, such as encoded normals; storage `rgb10_a2`.
+    Bc1              // Linear BC1 blocks of 8 bytes, with one-bit alpha.
+    Bc1Srgb          // sRGB-encoded BC1 blocks with one-bit alpha.
+    Bc2              // Linear BC2 blocks of 16 bytes: explicit four-bit alpha, then BC1 color.
+    Bc2Srgb          // sRGB-encoded BC2 blocks with linear alpha.
+    Bc3              // Linear BC3 blocks of 16 bytes: interpolated alpha, then BC1 color.
+    Bc3Srgb          // sRGB-encoded BC3 blocks with linear alpha.
+    Bc4              // Unsigned BC4 blocks of 8 bytes, read as red.
+    Bc5              // Unsigned BC5 blocks of 16 bytes, read as red and green.
     Bc7              // Linear BC7 blocks of 16 bytes.
     Bc7Srgb          // sRGB-encoded BC7 blocks with linear alpha.
     Astc4x4          // Linear ASTC 4x4 LDR blocks of 16 bytes.
@@ -159,7 +167,8 @@ impl TextureFormat
         case .Rgba16Float, .Rg32Float: return 8
         case .Rgba32Float: return 16
 
-        case .Bc7, .Bc7Srgb, .Astc4x4, .Astc4x4Srgb, .Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb:
+        case .Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc7, .Bc7Srgb,
+             .Astc4x4, .Astc4x4Srgb, .Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb:
             return 0
         }
     }
@@ -170,9 +179,9 @@ impl TextureFormat
     {
         switch me
         {
-        case .Etc2Rgb, .Etc2RgbSrgb:
+        case .Bc1, .Bc1Srgb, .Bc4, .Etc2Rgb, .Etc2RgbSrgb:
             return 8
-        case .Bc7, .Bc7Srgb, .Astc4x4, .Astc4x4Srgb, .Etc2Rgba, .Etc2RgbaSrgb:
+        case .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc5, .Bc7, .Bc7Srgb, .Astc4x4, .Astc4x4Srgb, .Etc2Rgba, .Etc2RgbaSrgb:
             return 16
         default:
             return 0
@@ -201,6 +210,9 @@ impl TextureFormat
         switch me
         {
         case .Rgba8:    return .Rgba8Srgb
+        case .Bc1:      return .Bc1Srgb
+        case .Bc2:      return .Bc2Srgb
+        case .Bc3:      return .Bc3Srgb
         case .Bc7:      return .Bc7Srgb
         case .Astc4x4:  return .Astc4x4Srgb
         case .Etc2Rgb:  return .Etc2RgbSrgb

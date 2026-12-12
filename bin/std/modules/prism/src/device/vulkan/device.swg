@@ -100,7 +100,7 @@ struct VulkanDevice
     deviceAddress:    bool
     storageImages:    bool       // Storage images in the tables: `storageTextures`.
     rayQuery:         bool       // Acceleration structures and ray queries: `rayQuery`.
-    blockFormats:     [3] bool   // Sampled BC7, ASTC 4x4 and ETC2 textures: `bc7Textures`, `astcTextures`, `etc2Textures`.
+    blockFormats:     [3] bool   // Sampled BC, ASTC 4x4 and ETC2 textures: `bcTextures`, `astcTextures`, `etc2Textures`.
     scratchAlignment: u64        // Alignment of the scratch memory of acceleration structure builds.
     prelude:          String     // Version line and prelude inserted in every stage, for the features of the device.
 
@@ -511,9 +511,12 @@ internal impl VulkanDevice
         features.features.textureCompressionASTC_LDR        = supported.textureCompressionASTC_LDR
         features.features.textureCompressionETC2            = supported.textureCompressionETC2
 
-        // A block format counts when its feature is on and both encodings sample with filtering.
+        // A block family counts when its feature is on and each of its formats samples with
+        // filtering; the shorter families repeat their last format.
         let blockFeatures: [3] VkBool32 = [supported.textureCompressionBC, supported.textureCompressionASTC_LDR, supported.textureCompressionETC2]
-        let blockFormats: [3, 2] TextureFormat = [[.Bc7, .Bc7Srgb], [.Astc4x4, .Astc4x4Srgb], [.Etc2Rgba, .Etc2RgbaSrgb]]
+        let blockFormats: [3, 10] TextureFormat = [[.Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc7, .Bc7Srgb],
+                                                   [.Astc4x4, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb],
+                                                   [.Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb]]
         for family in 3
         {
             var usable = blockFeatures[family] != 0
@@ -678,7 +681,7 @@ internal impl VulkanDevice
             .rayQuery                          = me.rayQuery
             .maxBindlessStorageTextures        = me.storageImages ? me.tableSize : 0
             .maxBindlessAccelerationStructures = me.rayQuery ? me.tableSize : 0
-            .bc7Textures                       = me.blockFormats[0]
+            .bcTextures                        = me.blockFormats[0]
             .astcTextures                      = me.blockFormats[1]
             .etc2Textures                      = me.blockFormats[2]
         }

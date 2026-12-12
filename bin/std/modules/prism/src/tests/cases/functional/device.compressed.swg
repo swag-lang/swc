@@ -31,7 +31,7 @@ using Core
     Swag.require(features.preferredTextureCompression() == .Etc2)
     features.astcTextures = true
     Swag.require(features.preferredTextureCompression() == .Astc4x4)
-    features.bc7Textures = true
+    features.bcTextures = true
     Swag.require(features.samplesFormat(.Bc7Srgb) and features.preferredTextureCompression() == .Bc7)
 }
 
@@ -106,9 +106,109 @@ func basisuDocument()->String
     Swag.require(device.textures[before].desc.format == .Bc7Srgb and device.textures[before].desc.levels == 7)
 
     var plain: RecordingDevice
-    plain.featureSet.bc7Textures = false
+    plain.featureSet.bcTextures = false
     var fallback = expect Renderer.create(ref plain)
     before = plain.textures.count
     expect fallback.upload(scene)
     Swag.require(plain.textures.count == before + 1 and plain.textures[before].desc.format == .Rgba8Srgb)
+}
+
+// Returns a legacy DDS file of `width` by `height` texels with every level down to one texel,
+// under the four-character code `fourCc`, and its blocks in `blocks`.
+func ddsChain(fourCc: u32, width, height: u32, blockSize: u64, blocks: *Array!{u8})->Array!{u8}
+{
+    var levels = 0_u32
+    var size   = 0_u64
+    while (width >> levels) or (height >> levels)
+    {
+        let w = Math.max(width >> levels, 1)
+        let h = Math.max(height >> levels, 1)
+        size += ((w + 3) / 4) * ((h + 3) / 4) * blockSize
+        levels += 1
+    }
+
+    blocks.resize(size)
+    for i in size
+    {
+        blocks[i] = cast #wrap(u8, i * 29 + 3)
+    }
+
+    var header: [32] u32
+    header[0]  = 0x20534444
+    header[1]  = 124
+    header[2]  = 0x000A1007
+    header[3]  = height
+    header[4]  = width
+    header[7]  = levels
+    header[19] = 32
+    header[20] = 4
+    header[21] = fourCc
+    header[27] = 0x401008
+
+    var result: #returntype
+    result.add(Swag.makeSlice(cast([*] const u8, header.buffer), 128))
+    result.add(blocks.toSlice())
+    return result
+}
+
+// Returns a glTF document whose DDS image `dds` is read through the material texture `slot`.
+func ddsDocument(dds: [..] const u8, slot: string)->String
+{
+    var json: String = #raw """{"asset": {"version": "2.0"}, "extensionsUsed": ["MSFT_texture_dds"],
+"buffers": [{"uri": "data:application/octet-stream;base64,BUFFER", "byteLength": SIZE}],
+"bufferViews": [{"buffer": 0, "byteLength": SIZE}],
+"images": [{"bufferView": 0, "mimeType": "image/vnd-ms.dds"}],
+"textures": [{"extensions": {"MSFT_texture_dds": {"source": 0}}}],
+"materials": [{SLOT}]}"""
+    json.replace("BUFFER", Base64.encode(dds))
+    json.replace("SIZE", Format.toString("%", dds.count))
+    json.replace("SLOT", slot)
+    return json
+}
+
+// A texture stored as BC1 to BC5 blocks keeps them, every level in the file's top-down order,
+// whatever block format the options name; `None` keeps only the decoded image.
+#test
+{
+    const Codes:   [5] u32 = [0x31545844, 0x33545844, 0x35545844, 0x31495441, 0x32495441]
+    const Sizes:   [5] u64 = [8, 16, 16, 8, 16]
+    const Formats: [5] TextureFormat = [.Bc1, .Bc2, .Bc3, .Bc4, .Bc5]
+    for index in 5
+    {
+        var blocks: Array!{u8}
+        let dds  = ddsChain(Codes[index], 16, 8, Sizes[index], ref blocks)
+        let json = ddsDocument(dds.toSlice(), #raw """"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}""")
+        let none = expect Scene.decode(json, "")
+        Swag.require(none.images[0].width == 16 and none.compressedImages[0].levels == 0)
+
+        let scene = expect Scene.decode(json, "", options: {textureCompression: .Astc4x4})
+        let kept  = ref scene.compressedImages[0]
+        Swag.require(kept.format == Formats[index] and kept.width == 16 and kept.height == 8 and kept.levels == 5)
+        Swag.require(Slice.equals(kept.blocks.toSlice(), blocks.toSlice()))
+    }
+}
+
+// BC1 to BC3 go up through their sRGB variant for a color; BC4 goes up as blocks only where every
+// material reads its red channel, since it reads as red alone where its decoded image is gray.
+#test
+{
+    var blocks: Array!{u8}
+    let bc3   = ddsChain(0x35545844, 16, 8, 16, ref blocks)
+    let color = expect Scene.decode(ddsDocument(bc3.toSlice(), #raw """"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}"""), "", options: {textureCompression: .Bc7})
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    var before = device.textures.count
+    expect renderer.upload(color)
+    Swag.require(device.textures[before].desc.format == .Bc3Srgb and device.textures[before].desc.levels == 5)
+
+    let bc4  = ddsChain(0x31495441, 16, 8, 8, ref blocks)
+    let gray = expect Scene.decode(ddsDocument(bc4.toSlice(), #raw """"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}"""), "", options: {textureCompression: .Bc7})
+    before = device.textures.count
+    expect renderer.upload(gray)
+    Swag.require(device.textures[before].desc.format == .Rgba8Srgb)
+
+    let red = expect Scene.decode(ddsDocument(bc4.toSlice(), #raw """"occlusionTexture": {"index": 0}"""), "", options: {textureCompression: .Bc7})
+    before = device.textures.count
+    expect renderer.upload(red)
+    Swag.require(device.textures[before].desc.format == .Bc4 and device.textures[before].desc.levels == 5)
 }

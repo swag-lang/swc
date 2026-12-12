@@ -111,6 +111,104 @@ impl CompressedTextureSource
     // rows do.
     mtd const isTopDown()->bool => .sourceTopDown
 
+    // Puts the first row of blocks at the top of the image, as GPU APIs that place texture
+    // coordinate zero at the top expect, and returns `true`; returns `false` and keeps the blocks
+    // when they cannot be turned. BC1 to BC5 blocks turn when the height is a multiple of four;
+    // BC7, ASTC, and ETC2 blocks never turn, and keep the orientation of their container.
+    // [[Pixel.CompressedTextureSource.decode]] reads either orientation.
+    mtd turnTopDown()->bool
+    {
+        if .sourceTopDown
+        {
+            return true
+        }
+
+        if not .canFlipRows()
+        {
+            return false
+        }
+
+        .flipRows()
+        .sourceTopDown = true
+        return true
+    }
+
+    // Reports whether the block rows can be reversed in place.
+    private mtd const canFlipRows()->bool
+    {
+        let flippable = .format != .BC7 and .format != .ASTC4x4 and .format != .ETC2RGB and .format != .ETC2RGBA
+        return flippable and .height % 4 == 0
+    }
+
+    // Reverses the order of the block rows and the texel rows inside each block.
+    private mtd flipRows()
+    {
+        let columns   = (cast(u64, .width) + 3) / 4
+        let rows      = cast(u64, .height) / 4
+        let blockSize = compressedBlockSize(.format)
+        let bytes     = .blocks.storage()
+        for row in 0 until rows / 2
+        {
+            let opposite = rows - row - 1
+            for column in columns
+            {
+                let first  = (row * columns + column) * blockSize
+                let second = (opposite * columns + column) * blockSize
+                for byte in blockSize
+                {
+                    let offset = cast(u64, byte)
+                    let value  = bytes[first + offset]
+                    bytes[first + offset]  = bytes[second + offset]
+                    bytes[second + offset] = value
+                }
+            }
+        }
+
+        for block in 0 until columns * rows
+        {
+            let address = bytes + block * blockSize
+            if .format == .BC1
+            {
+                flipBcColorRows(address)
+                continue
+            }
+
+            if .format == .BC2
+            {
+                // BC2 stores four 16-bit rows of explicit four-bit alpha before the
+                // BC1-style color block. Reverse both row groups within the block.
+                for byte in 0 until 2
+                {
+                    let first = address[byte]
+                    address[byte]     = address[6 + byte]
+                    address[6 + byte] = first
+                    let second = address[2 + byte]
+                    address[2 + byte] = address[4 + byte]
+                    address[4 + byte] = second
+                }
+
+                flipBcColorRows(address + 8)
+                continue
+            }
+
+            if .format == .BC4
+            {
+                flipBcChannelRows(address)
+                continue
+            }
+
+            if .format == .BC5
+            {
+                flipBcChannelRows(address)
+                flipBcChannelRows(address + 8)
+                continue
+            }
+
+            flipBcChannelRows(address)
+            flipBcColorRows(address + 8)
+        }
+    }
+
     internal mtd const retainedCapacity()->u64 => .blocks.capacity
 
     internal mtd initialize(format: CompressedTextureFormat, frame: ImageFrameInfo, isSrgb, hasAlpha: bool, alphaMode: AlphaMode, sourceTopDown: bool, data: [..] const u8) fail
@@ -137,79 +235,11 @@ impl CompressedTextureSource
         // upload has the same orientation; partial final block rows require CPU decoding. BC7,
         // ASTC, and ETC2 blocks cannot reverse their rows in place, so they keep the source
         // orientation for the CPU decoder.
-        let flippable = .format != .BC7 and .format != .ASTC4x4 and .format != .ETC2RGB and .format != .ETC2RGBA
-        if sourceTopDown and .height % 4 == 0 and flippable
+        .sourceTopDown = sourceTopDown
+        if sourceTopDown and .canFlipRows()
         {
-            let columns   = (cast(u64, .width) + 3) / 4
-            let rows      = cast(u64, .height) / 4
-            let blockSize = compressedBlockSize(.format)
-            let bytes     = .blocks.storage()
-            for row in 0 until rows / 2
-            {
-                let opposite = rows - row - 1
-                for column in columns
-                {
-                    let first  = (row * columns + column) * blockSize
-                    let second = (opposite * columns + column) * blockSize
-                    for byte in blockSize
-                    {
-                        let offset = cast(u64, byte)
-                        let value  = bytes[first + offset]
-                        bytes[first + offset]  = bytes[second + offset]
-                        bytes[second + offset] = value
-                    }
-                }
-            }
-
-            for block in 0 until columns * rows
-            {
-                let address = bytes + block * blockSize
-                if .format == .BC1
-                {
-                    flipBcColorRows(address)
-                    continue
-                }
-
-                if .format == .BC2
-                {
-                    // BC2 stores four 16-bit rows of explicit four-bit alpha before the
-                    // BC1-style color block. Reverse both row groups within the block.
-                    for byte in 0 until 2
-                    {
-                        let first = address[byte]
-                        address[byte]     = address[6 + byte]
-                        address[6 + byte] = first
-                        let second = address[2 + byte]
-                        address[2 + byte] = address[4 + byte]
-                        address[4 + byte] = second
-                    }
-
-                    flipBcColorRows(address + 8)
-                    continue
-                }
-
-                if .format == .BC4
-                {
-                    flipBcChannelRows(address)
-                    continue
-                }
-
-                if .format == .BC5
-                {
-                    flipBcChannelRows(address)
-                    flipBcChannelRows(address + 8)
-                    continue
-                }
-
-                flipBcChannelRows(address)
-                flipBcColorRows(address + 8)
-            }
-
+            .flipRows()
             .sourceTopDown = false
-        }
-        else
-        {
-            .sourceTopDown = sourceTopDown
         }
     }
 

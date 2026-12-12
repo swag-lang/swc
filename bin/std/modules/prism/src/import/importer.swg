@@ -70,7 +70,8 @@ public struct ImportOptions
         maxImageBytes:  u64 = 512 * 1024 * 1024     // Bytes in one decoded texture image.
 
         // Block format to transcode universal textures to, such as KTX2 BasisLZ and UASTC, kept in
-        // [[Prism.Scene.compressedImages]] beside their decoded image. Pass
+        // [[Prism.Scene.compressedImages]] beside their decoded image. Textures already stored as
+        // BC, ASTC or ETC2 blocks keep theirs. Pass
         // [[Prism.DeviceFeatures.preferredTextureCompression]] of the device that will draw the
         // scene; `None` keeps only the decoded images.
         textureCompression: TextureCompression = .None

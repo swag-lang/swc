@@ -16,8 +16,9 @@ meshes with positions, normals, tangents, vertex colors and every texture coordi
 material reads; materials with every ratified material extension; textures with their samplers;
 and images, decoded with [[Pixel.Image.decode]]. Primitives that are not triangle lists are
 skipped. Sparse accessors are applied and quantized attributes are decoded to floats.
-With [[Prism.ImportOptions.textureCompression]] set, each KTX2 image also keeps its block chain
-transcoded to that format in [[Prism.Scene.compressedImages]].
+With [[Prism.ImportOptions.textureCompression]] set, each KTX2 or DDS image also keeps its block
+chain in [[Prism.Scene.compressedImages]]: transcoded to that format for a universal texture, as
+stored for BC, ASTC and ETC2 blocks.
 
 The importer reads these extensions itself: `KHR_materials_emissive_strength`, `_ior`,
 `_specular`, `_clearcoat`, `_sheen`, `_transmission`, `_volume`, `_iridescence`, `_anisotropy`,

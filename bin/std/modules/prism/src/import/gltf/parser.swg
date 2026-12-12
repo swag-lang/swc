@@ -754,7 +754,7 @@ impl Parser
                     fail invalidError("glTF image % cannot be decoded: %", index, Errors.message(e))
                 }
 
-                compressed[index] = transcodedImage(bytes, me.options.textureCompression, imageOptions)
+                compressed[index] = blockImage(bytes, me.options.textureCompression, imageOptions)
             }
 
             result.add(#move decoded)
@@ -1651,13 +1651,26 @@ private func vector4(values: Array!{f32}, fallback: Vector4, user, property: str
     }
 }
 
-// Returns the blocks of a KTX2 2D texture in `compression`, every level of the file, or an empty
-// copy when the image is no such texture or cannot give those blocks: its decoded image serves.
-func transcodedImage(bytes: [..] const u8, compression: TextureCompression, options: Pixel.DecodeOptions)->CompressedImage
+// Returns the GPU blocks of the KTX2 or DDS image `bytes`: every level, largest first, first row
+// at the top. Universal KTX2 textures are transcoded to `compression`; textures stored as blocks
+// keep theirs. The result has no levels when `compression` is `None`, or when the image is not one
+// 2D texture of a block format the device contract knows.
+func blockImage(bytes: [..] const u8, compression: TextureCompression, options: Pixel.DecodeOptions)->CompressedImage
 {
     const Ktx2Identifier: [12] u8 = [0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]
+    const DdsIdentifier:  [4] u8  = [0x44, 0x44, 0x53, 0x20]
     var result: #returntype
-    if compression == .None or bytes.count < 12 or Memory.compare(bytes.buffer, Ktx2Identifier.buffer, 12) != 0
+    if compression == .None or bytes.count < 12
+    {
+        return result
+    }
+
+    var name = "image.ktx2"
+    if Memory.compare(bytes.buffer, DdsIdentifier.buffer, 4) == 0
+    {
+        name = "image.dds"
+    }
+    else if Memory.compare(bytes.buffer, Ktx2Identifier.buffer, 12) != 0
     {
         return result
     }
@@ -1670,7 +1683,7 @@ func transcodedImage(bytes: [..] const u8, compression: TextureCompression, opti
     default:       readOptions.transcodeTarget = .ETC2
     }
 
-    let reader = catch Pixel.ImageReader.decode("image.ktx2", bytes, readOptions) { return {}; }
+    let reader = catch Pixel.ImageReader.decode(name, bytes, readOptions) { return {}; }
     var blocks: Array!{u8}
     var format = TextureFormat.Bc7
     for frame, level in reader.info.frames
@@ -1683,19 +1696,22 @@ func transcodedImage(bytes: [..] const u8, compression: TextureCompression, opti
             return {}
         }
 
-        let source = catch reader.readCompressedTexture(cast(u32, level)) { return {}; }
+        var source = catch reader.readCompressedTexture(cast(u32, level)) { return {}; }
         var levelFormat: TextureFormat
-        switch source.format
+        switch #complete source.format
         {
+        case .BC1:      levelFormat = .Bc1
+        case .BC2:      levelFormat = .Bc2
+        case .BC3:      levelFormat = .Bc3
+        case .BC4:      levelFormat = .Bc4
+        case .BC5:      levelFormat = .Bc5
         case .BC7:      levelFormat = .Bc7
         case .ASTC4x4:  levelFormat = .Astc4x4
         case .ETC2RGB:  levelFormat = .Etc2Rgb
         case .ETC2RGBA: levelFormat = .Etc2Rgba
-        default:        return {}
         }
 
-        let wanted = compression == .Bc7 ? levelFormat == .Bc7 : (compression == .Astc4x4 ? levelFormat == .Astc4x4 : levelFormat == .Etc2Rgb or levelFormat == .Etc2Rgba)
-        if not wanted or not source.isTopDown() or (level and levelFormat != format)
+        if not source.turnTopDown() or (level and levelFormat != format)
         {
             return {}
         }

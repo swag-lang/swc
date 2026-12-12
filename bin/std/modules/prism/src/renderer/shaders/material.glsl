@@ -939,6 +939,13 @@ float coatLobe(MaterialInfo m, vec3 v, vec3 l)
 LightIncidence punctualIncidence(MaterialInfo m, vec3 v, vec3 pointToLight, vec3 intensity)
 {
     LightIncidence li;
+    li.reaches = maxComponent(intensity) > 0.0;
+#if !defined(MATERIAL_CLEARCOAT) && !defined(MATERIAL_TRANSMISSION) && !defined(MATERIAL_DIFFUSE_TRANSMISSION)
+    li.reaches = li.reaches && dot(m.n, pointToLight) > 0.0;
+#endif
+    if (!li.reaches)
+        return li;
+
     li.toLight    = pointToLight;
     li.l          = normalize(pointToLight);
     li.intensity  = intensity;
@@ -949,7 +956,6 @@ LightIncidence punctualIncidence(MaterialInfo m, vec3 v, vec3 pointToLight, vec3
 #ifdef MATERIAL_CLEARCOAT
     li.coat = intensity * coatLobe(m, v, li.l);
 #endif
-    li.reaches = maxComponent(intensity) > 0.0;
     return li;
 }
 
@@ -1101,7 +1107,7 @@ vec3 shadeLight(MaterialInfo m, vec3 v, LightIncidence li)
     vec3 metalSpecular = specular;
     // The energy the single-scattering lobe loses comes back by multiple scattering, tinted by
     // F0 (Kulla and Conty; Fdez-Aguera's term for the environment).
-    vec2  albedo = texture(environmentBrdfTable, clamp(vec2(nv, m.perceptualRoughness), 0.0, 1.0)).rg;
+    vec2  albedo = textureLod(environmentBrdfTable, clamp(vec2(nv, m.perceptualRoughness), 0.0, 1.0), 0.0).rg;
     float lost   = 1.0 / max(albedo.x + albedo.y, 1e-4) - 1.0;
     metalSpecular = specular * (vec3(1.0) + baseColor * lost);
     specular      = specular * (vec3(1.0) + dielectricF0 * lost);
@@ -1150,7 +1156,11 @@ vec4 shadeSurface(Surface s)
     applyOcclusion(m, s, v);
     vec3 color = shadeEnvironment(m, s.position, v);
     if (maxComponent(lightColor.rgb) > 0.0)
-        color += shadeLight(m, v, punctualIncidence(m, v, lightDirection.xyz, lightColor.rgb));
+    {
+        LightIncidence headlight = punctualIncidence(m, v, lightDirection.xyz, lightColor.rgb);
+        if (headlight.reaches)
+            color += shadeLight(m, v, headlight);
+    }
 #ifdef PRISM_LIGHTS
     // The scene's lights that reach the point, with their shadows (lights.glsl).
     LightList lights = lightList(s.position, gl_FragCoord.xy);
@@ -1158,8 +1168,12 @@ vec4 shadeSurface(Surface s)
     {
         SceneLight     light    = lightListLight(lights, i);
         LightIncidence incident = lightIncidence(m, v, s.position, light);
-        if (incident.reaches)
-            color += shadeLight(m, v, incident) * lightShadow(light, s.position, m.ng, lights.viewDepth, gl_FragCoord.xy) * contactShadowVisibility(light, lights.viewDepth);
+        if (!incident.reaches)
+            continue;
+
+        float shadow = lightShadow(light, s.position, m.ng, lights.viewDepth, gl_FragCoord.xy);
+        if (shadow > 0.0)
+            color += shadeLight(m, v, incident) * shadow * contactShadowVisibility(light, lights.viewDepth);
     }
 #endif
     color += shadeEmission(m, v);

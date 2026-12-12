@@ -207,6 +207,11 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, out float 
     vec3  cell   = biased / spacing;
     ivec3 base   = ivec3(floor(cell));
     vec3  alpha  = cell - vec3(base);
+    ivec3 counts = ivec3(probeCounts().xyz);
+    ivec3 origin = probeCascadeOrigin(cascade);
+    ivec3 firstTile = probeWrap(base, counts);
+    uint columns = uint(counts.x * counts.y);
+    vec2 irradianceDirection = (probeOctEncode(normal) * 0.5 + 0.5) * float(ProbeIrradianceTexels);
 
     vec3 sum = vec3(0.0);
     float weightSum = 0.0;
@@ -216,7 +221,8 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, out float 
     {
         ivec3 offset = ivec3(corner & 1u, (corner >> 1) & 1u, (corner >> 2) & 1u);
         ivec3 grid   = base + offset;
-        if (!probeInCascade(cascade, grid))
+        ivec3 local = grid - origin;
+        if (any(lessThan(local, ivec3(0))) || any(greaterThanEqual(local, counts)))
             continue;
 
         vec3 trilinear = mix(1.0 - alpha, alpha, vec3(offset));
@@ -224,8 +230,15 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, out float 
         if (influence <= 0.0)
             continue;
 
-        uint index = probeIndexAt(cascade, grid);
-        uint state = probeIsCurrent(index, grid) ? probeState(index) : ProbeStateFresh;
+        // The neighboring probes are consecutive on each toroidal axis. Wrap the first
+        // corner once, then derive atlas and data addresses from the same tile coordinates.
+        ivec3 storage = firstTile + offset;
+        storage = mix(storage, ivec3(0), equal(storage, counts));
+        uvec2 tile = uvec2(storage.x + counts.x * storage.y, storage.z + int(cascade) * counts.z);
+        uint index = tile.y * columns + tile.x;
+        uvec4 update = probeDataTexel(index * ProbeDataTexels + 1u);
+        uvec4 placement = probeDataTexel(index * ProbeDataTexels);
+        uint state = all(equal(ivec3(update.xyz), grid)) ? placement.w : ProbeStateFresh;
         // A cell classified as empty or inside geometry has no missing irradiance to fill.
         // Fresh and pending probes still take their share as their lighting settles.
         if (state == ProbeStateInactive)
@@ -234,7 +247,7 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, out float 
         if (state != ProbeStateActive)
             continue;
 
-        vec3  probe        = probePosition(index, grid);
+        vec3  probe        = vec3(grid) * spacing + uintBitsToFloat(placement.xyz);
         vec3  toProbe      = probe - biased;
         float distance     = length(toProbe);
         toProbe            = distance > 1e-6 ? toProbe / distance : normal;
@@ -246,7 +259,9 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, out float 
 
         // Chebyshev's inequality on the mean and mean square distance the probe sees toward the
         // point: a probe behind a wall from the point sees nearer surfaces than the point.
-        vec2  moments = probeSampleAtlas(atlases.y, atlases.z, probeAtlasUv(index, -toProbe, ProbeVisibilityTexels, scale.zw)).rg;
+        vec2  visibilityOrigin = vec2(tile * (ProbeVisibilityTexels + 2u) + 1u);
+        vec2  visibilityDirection = (probeOctEncode(-toProbe) * 0.5 + 0.5) * float(ProbeVisibilityTexels);
+        vec2  moments = probeSampleAtlas(atlases.y, atlases.z, (visibilityOrigin + visibilityDirection) * scale.zw).rg;
         float mean    = moments.x;
         if (distance > mean)
         {
@@ -263,13 +278,14 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, out float 
 
         // A newly scrolled tile contributes gradually instead of replacing its coarser
         // neighbor as soon as its first sample is available.
-        float warmup = min(float(probeUpdates(index)) / 2.0, 1.0);
+        float warmup = min(float(update.w) / 2.0, 1.0);
         float covered = influence * warmup;
         coverage += covered;
         weight *= covered;
 
         // Interpolated in the square root of irradiance, which hides the grid (Majercik et al. 2019).
-        vec3 irradiance = probeSampleAtlas(atlases.x, atlases.z, probeAtlasUv(index, normal, ProbeIrradianceTexels, scale.xy)).rgb;
+        vec2 irradianceOrigin = vec2(tile * (ProbeIrradianceTexels + 2u) + 1u);
+        vec3 irradiance = probeSampleAtlas(atlases.x, atlases.z, (irradianceOrigin + irradianceDirection) * scale.xy).rgb;
         sum       += sqrt(max(irradiance, vec3(0.0))) * weight;
         weightSum += weight;
     }

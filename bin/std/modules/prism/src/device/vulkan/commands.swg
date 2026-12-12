@@ -110,6 +110,7 @@ struct VulkanUnit
     view:    VkImageView
     sampler: VkSampler
     cube:    bool
+    layout:  VkImageLayout = .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL     // Layout of the image while sampled: `GENERAL` for a storage image ([[imageLayout]]).
 }
 
 // A legacy uniform block: its range in the list's uniform data, or none.
@@ -449,7 +450,7 @@ impl VulkanEncoder
 
             let texture = try device.texture(command.texture)
             let cube    = texture.image.faces == 6
-            .units[command.slot] = {texture.image.view, try device.sampler(command.sampler, cube), cube}
+            .units[command.slot] = {texture.image.view, try device.sampler(command.sampler, cube), cube, texture.image.storage ? .VK_IMAGE_LAYOUT_GENERAL : .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
             .legacyDirty         = true
             if not .inPass
             {
@@ -1071,7 +1072,7 @@ impl VulkanEncoder
                 let cube = binding.dimension == .Cube
                 if unit.view != cast(VkImageView, 0) and unit.cube == cube
                 {
-                    images.add(VkDescriptorImageInfo{unit.sampler, unit.view, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL})
+                    images.add(VkDescriptorImageInfo{unit.sampler, unit.view, unit.layout})
                 }
                 else
                 {

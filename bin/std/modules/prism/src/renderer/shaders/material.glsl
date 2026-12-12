@@ -222,7 +222,9 @@ vec3 tiltNormal(vec3 mapped, float scale, vec3 t, vec3 b, vec3 ng, out float slo
     // a constant tilted normal keeps the authored lobe at every mip level.
     float meanLength = min(length(tilted) + 0.0068, 1.0);
     slopeVariance = scale * scale * (1.0 - meanLength) / max(meanLength, 1e-4);
-    return normalize(mat3(t, b, ng) * vec3(tilted.xy * scale, tilted.z));
+    vec3 n = mat3(t, b, ng) * vec3(tilted.xy * scale, tilted.z);
+    float n2 = dot(n, n);
+    return n2 > 1e-12 ? n * inversesqrt(n2) : ng;
 }
 
 // Widens a perceptual `roughness` by the variation of the unit normal `n` across the pixel, so
@@ -414,11 +416,23 @@ MaterialInfo evaluateMaterial(Surface s)
 #ifdef HAS_ANISOTROPY_MAP
     vec3 anisotropy = materialTexture(anisotropyMap, materialTexCoord(s, SlotAnisotropy)).rgb;
     direction = anisotropy.xy * 2.0 - 1.0;
-    strength  = anisotropy.z;
+    float length2 = dot(direction, direction);
+    // Opposite directions can cancel in a mip. A neutral RG8 texel has
+    // up to 2 / 255^2 residual squared length and no reliable direction.
+    bool oriented = length2 > 3.1e-5;
+    direction = oriented ? direction * inversesqrt(length2) : vec2(1.0, 0.0);
+    strength = oriented ? anisotropy.z : 0.0;
 #endif
     direction            = mat2(matAnisotropy.y, matAnisotropy.z, -matAnisotropy.z, matAnisotropy.y) * direction;
-    m.anisotropicT       = mat3(m.t, m.b, m.n) * normalize(vec3(direction, 0.0));
-    m.anisotropicB       = cross(m.ng, m.anisotropicT);
+    vec3 axis = m.t * direction.x + m.b * direction.y;
+#ifdef HAS_NORMAL_MAP
+    // Rotate the fiber with the shading normal along the shortest arc.
+    // GGX requires orthogonal axes even on a strongly tilted normal map.
+    vec3 from = dot(m.ng, m.n) < 0.0 ? -m.ng : m.ng;
+    axis -= (from + m.n) * (dot(axis, m.n) / (1.0 + dot(from, m.n)));
+#endif
+    m.anisotropicT       = axis;
+    m.anisotropicB       = cross(m.n, axis);
     m.anisotropyStrength = clamp(matAnisotropy.x * strength, 0.0, 1.0);
 #endif
 
@@ -766,7 +780,9 @@ vec3 iblAnisotropicNormal(vec3 n, vec3 v, float roughness, float anisotropy, vec
     vec3  normal     = cross(tangent, direction);
     float bend       = 1.0 - anisotropy * (1.0 - roughness);
     float bend4      = bend * bend * bend * bend;
-    return normalize(mix(normal, n, bend4));
+    vec3 bent = mix(normal, n, bend4);
+    float length2 = dot(bent, bent);
+    return length2 > 1e-12 ? bent * inversesqrt(length2) : n;
 }
 
 // Light the environment, or the probes that replace it, sends toward `v` from the surface, occlusion

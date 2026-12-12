@@ -342,3 +342,43 @@ func fold(flat: bool)->Prism.Scene
 
     Swag.require(colors[0].r > colors[1].r + 50)
 }
+
+// A brushed metal lit along its specular lobe must look the same with a
+// constant normal map as with the equivalent tilted vertex frame.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.headlight = 0.2
+    renderer.settings.environmentIntensity = 0
+    renderer.settings.toneMapper = .Clamp
+
+    let material = Prism.Material{metallic: 1, roughness: 0.35, anisotropy: {strength: 0.7}}
+    let texel: [4] u8 = [99, 177, 242, 255]
+    var mapped = square(material)
+    mapped.images.add(Pixel.Image.create(1, 1, .RGBA8, texel))
+    mapped.textures.add(Prism.Texture{image: 0})
+    mapped.materials[0].setTexture(.Normal, {texture: 0})
+
+    var tilted = square(material)
+    let n = Vector3{-57, 99, 229}.normalized()
+    let t = Vector3{1, 0, 0} - Vector3{n.x, n.y, 1 + n.z} * (n.x / (1 + n.z))
+    for i in 4
+    {
+        mapped.meshes[0].primitives[0].tangents.add({1, 0, 0, 1})
+        tilted.meshes[0].primitives[0].normals[i] = n
+        tilted.meshes[0].primitives[0].tangents.add({t.x, t.y, t.z, 1})
+    }
+
+    let reference = expect drawn(gpu, ref renderer, ref tilted)
+    let image = expect drawn(gpu, ref renderer, ref mapped)
+    Swag.require(reference.pixelColor(32, 32).r > 60)
+    for x in 16 until 48
+    {
+        Swag.require(channelDistance(image.pixelColor(x, 32), reference.pixelColor(x, 32)) <= 3)
+    }
+}

@@ -277,6 +277,13 @@ void main()
             // during motion and accumulate longer once the view settles.
             float speed = length(motion.xy * size);
             float motionBlend = speed * (colors ? 0.08 : 0.02);
+#ifdef INDIRECT_DIFFUSE
+            // Diffuse radiance follows the surface even during a fast pan. Only shorten
+            // its accepted history when the current rays also see a change in coverage.
+            // Newly visible surfaces already start with a single sample in the depth test.
+            float coverageChange = max(low.a - history.a, history.a - high.a);
+            motionBlend = min(motionBlend, max(coverageChange, 0.0));
+#endif
             alpha  = clamp(max(max(pc.blend, 1.0 / (float(historyLength) * confidence)), motionBlend), 0.0, 1.0);
             result = fromSpace(mix(history, toSpace(current), alpha));
         }

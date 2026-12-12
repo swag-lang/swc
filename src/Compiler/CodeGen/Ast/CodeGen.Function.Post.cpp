@@ -478,16 +478,25 @@ namespace
         return exprPayload.runtimeStorageSym == nullptr && codeGen.viewConstant(exprRef).hasConstant() && CodeGenFunctionHelpers::isFreshAggregateLiteral(codeGen, exprRef);
     }
 
+    const AstUnaryExpr* returnedMoveExpr(CodeGen& codeGen, AstNodeRef exprRef)
+    {
+        while (const auto* paren = codeGen.node(exprRef).safeCast<AstParenExpr>())
+            exprRef = paren->nodeExprRef;
+
+        const auto* unary = codeGen.node(exprRef).safeCast<AstUnaryExpr>();
+        if (unary && isMoveTransferToken(codeGen.token(unary->codeRef()).id))
+            return unary;
+
+        return nullptr;
+    }
+
     // Returning an eligible local transfers ownership and suppresses its deferred
     // drop. Look through #move, which requests the same transfer as a bare local.
     const SymbolVariable* returnMoveOutSource(CodeGen& codeGen, AstNodeRef exprRef)
     {
         AstNodeRef sourceRef = exprRef;
-        if (const auto* unary = codeGen.node(exprRef).safeCast<AstUnaryExpr>())
-        {
-            if (isMoveTransferToken(codeGen.token(unary->codeRef()).id))
-                sourceRef = unary->nodeExprRef;
-        }
+        if (const auto* unary = returnedMoveExpr(codeGen, exprRef))
+            sourceRef = unary->nodeExprRef;
 
         const SymbolVariable* symVar = CodeGenMoveElision::directStructVariable(codeGen, sourceRef);
         if (!symVar || !CodeGenMoveElision::canMoveOutAtReturn(codeGen, *symVar))
@@ -504,8 +513,8 @@ namespace
     AstNodeRef returnMovedPlace(CodeGen& codeGen, AstNodeRef exprRef)
     {
         AstNodeRef  placeRef     = exprRef;
-        const auto* unary        = codeGen.node(exprRef).safeCast<AstUnaryExpr>();
-        const bool  explicitMove = unary && isMoveTransferToken(codeGen.token(unary->codeRef()).id);
+        const auto* unary        = returnedMoveExpr(codeGen, exprRef);
+        const bool  explicitMove = unary != nullptr;
         if (explicitMove)
             placeRef = unary->nodeExprRef;
 
@@ -513,8 +522,8 @@ namespace
         // place is the caller's object under that argument.
         while (explicitMove)
         {
-            const auto* inner = codeGen.node(placeRef).safeCast<AstUnaryExpr>();
-            if (!inner || !isMoveTransferToken(codeGen.token(inner->codeRef()).id))
+            const auto* inner = returnedMoveExpr(codeGen, placeRef);
+            if (!inner)
                 break;
             placeRef = inner->nodeExprRef;
         }

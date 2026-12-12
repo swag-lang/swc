@@ -34,6 +34,7 @@ struct TestAssets
     cookers:  [3] TestCooker
     mutex:    Mutex
     cooks:    HashTable!{String, u32}
+    absent:   bool     // Whether the material cooker is unavailable, as a compiler a shipped program lacks.
 }
 
 impl TestAssets
@@ -105,6 +106,8 @@ impl Cook.ICooker for TestCooker
         }
     }
 
+    mtd impl isAvailable()->bool => .kind != .Material or not (.assets?.absent orelse false)
+
     mtd impl cook(context: *Cook.CookContext) fail
     {
         let content = try context.read(0)
@@ -159,9 +162,9 @@ func testHierarchy(assets: *TestAssets, directory: *const CookDirectory)
 }
 
 // Cooks `name` in a new graph and returns the graph's counters.
-func cookAsset(cache: *Cook.Cache, assets: *TestAssets, name: string)->{stats: Cook.GraphStats, result: Cook.AssetResult}
+func cookAsset(cache: *Cook.Cache, assets: *TestAssets, name: string, options: Cook.GraphOptions = {})->{stats: Cook.GraphStats, result: Cook.AssetResult}
 {
-    var graph = Cook.Graph.create(cache, assets)
+    var graph = Cook.Graph.create(cache, assets, options)
     graph.add(name)
     graph.run()
     var result: #returntype
@@ -261,4 +264,45 @@ func cookAsset(cache: *Cook.Cache, assets: *TestAssets, name: string)->{stats: C
 
     let unknown = cookAsset(ref cache, ref assets, "nothing")
     Swag.require(unknown.result.state == .Failed and unknown.result.error == "nothing: no such asset")
+}
+
+// Availability is not failure: with the material cooker absent, what no tier holds is missing up
+// the chain and nothing is cooked above it, while every result some tier holds is still found.
+// A graph that only looks up finds or misses without cooking; one that runs on its caller's
+// thread settles like one on the workers.
+#test
+{
+    let directory = CookDirectory.create("cookgraphmissing")
+    let cachePath = directory.file("cache")
+    let tiers: [1] Cook.Tier = [{path: cachePath}]
+    var cache: Cook.Cache
+    cache.open({tiers: tiers, racyWindow: 0})
+    var assets: TestAssets
+    testHierarchy(ref assets, directory)
+
+    let lookup = cookAsset(ref cache, ref assets, "scene", {cook: false, concurrent: false})
+    Swag.require(lookup.result.state == .Missing and lookup.stats.cooked == 0 and assets.cooked("scene") == 0)
+    Swag.require(lookup.result.error == "scene -> matA: no tier holds it" or lookup.result.error == "scene -> matB: no tier holds it")
+
+    assets.absent = true
+    let absent = cookAsset(ref cache, ref assets, "scene")
+    Swag.require(absent.result.state == .Missing and absent.stats.failed == 0)
+    Swag.require(Utf8.contains(absent.result.error, "no tier holds it and its cooker is unavailable"))
+    Swag.require(assets.cooked("scene") == 0 and assets.cooked("matA") == 0)
+
+    // Cooked where the cooker exists, found where it does not.
+    assets.absent = false
+    let cold = cookAsset(ref cache, ref assets, "scene", {concurrent: false})
+    Swag.require(cold.result.state == .Done and cold.stats.cooked == 6)
+    assets.absent = true
+    let found = cookAsset(ref cache, ref assets, "scene")
+    Swag.require(found.result.state == .Done and found.stats.found == 6 and found.result.key == cold.result.key)
+    let only = cookAsset(ref cache, ref assets, "scene", {cook: false, concurrent: false})
+    Swag.require(only.result.state == .Done and only.stats.found == 6 and only.stats.cooked == 0)
+
+    // A changed leaf below an absent cooker: the leaf cooks, the material above it is missing.
+    writeCookText(directory.file("texA.txt"), "alpha, changed")
+    let changed = cookAsset(ref cache, ref assets, "scene")
+    Swag.require(changed.result.state == .Missing and assets.cooked("texA") == 2 and assets.cooked("matA") == 1)
+    Swag.require(changed.stats.missing == 2 and changed.stats.failed == 0)
 }

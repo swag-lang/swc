@@ -30,6 +30,25 @@ func outOfView()->Scene
     return result
 }
 
+// A red unlit triangle at Y = 1, between the camera and the grid plane at Y = 0.
+func gridOcclusionScene()->Scene
+{
+    var result: #returntype
+    var primitive: Primitive
+    let positions: [3] Vector3 = [{-2, 1, -2}, {0, 1, 2}, {2, 1, -2}]
+    let indices: [3] u32 = [0, 1, 2]
+    primitive.positions.add(positions)
+    primitive.indices.add(indices)
+    primitive.material = 0
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+    result.meshes.add(#move mesh)
+    result.materials.add(Material{baseColor: {1, 0, 0, 1}, unlit: true})
+    result.nodes.add(Node{mesh: 0})
+    result.roots.add(0)
+    return result
+}
+
 // The grid's analytic plane intersection reaches the visible ground at both sides of the view,
 // beyond the old finite line radius, and writes depth in the same clip range as scene geometry.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -39,7 +58,7 @@ func outOfView()->Scene
     defer VulkanDevice.close(device)
     let gpu: IDevice = device
 
-    var scene    = outOfView()
+    var scene    = gridOcclusionScene()
     var renderer = expect Renderer.create(gpu)
     renderer.settings.toneMapper = .Clamp
     expect renderer.upload(ref scene)
@@ -64,10 +83,22 @@ func outOfView()->Scene
     var settings: DebugDraw.GridSettings
     settings.visible  = true
     settings.cellSize = 0.25
+    settings.axisXColor = {0, 1, 0, 1}
+    settings.axisZColor = {0, 0, 1, 1}
     grid.set(settings)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let beforeGrid = expect gpu.readTarget(target)
     let overlays: [1] IRenderOverlay = [drawn]
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
     let image = expect gpu.readTarget(target)
+
+    let (centerX, centerY) = pixelOf(camera, {0, 0, 0})
+    let before = beforeGrid.pixelColor(centerX, centerY)
+    let after  = image.pixelColor(centerX, centerY)
+    Swag.require(Math.abs(cast(s32, before.r) - after.r) <= 1 and
+                 Math.abs(cast(s32, before.g) - after.g) <= 1 and
+                 Math.abs(cast(s32, before.b) - after.b) <= 1,
+                 "the grid draws through the nearer triangle")
 
     for x in [-4.0_f32, 4.0_f32]
     {

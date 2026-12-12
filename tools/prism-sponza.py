@@ -3,7 +3,7 @@
 
 The source is `sponza.zip` from McGuire's Computer Graphics Archive
 (https://casual-effects.com/data), unzipped into one directory: `sponza.obj`, `sponza.mtl` and
-`textures/`. The output is one self-contained GLB that `Prism.Scene.load` reads without extension:
+`textures/`. The output is one self-contained GLB that `Prism.Scene.load` reads:
 
 - Geometry. Each OBJ group becomes a node and a mesh, and each material used in the group one
   primitive of it, in the order of the file. Quads are split along their first diagonal. Each
@@ -24,6 +24,9 @@ The source is `sponza.zip` from McGuire's Computer Graphics Archive
 - Images. Base color images are scaled down to `--texture-size` texels on their longest side, and
   normal maps to `--normal-size`, with Lanczos filtering; smaller images keep their size. Every
   texture reads one sampler: trilinear filtering, repeat.
+- Lighting and cameras. A directional sun through the roof opening and two warm point lights in
+  the arcades use KHR_lights_punctual. Perspective cameras frame the atrium and upper gallery.
+  Light intensities are authored for unit exposure with no environment illumination.
 
 The output depends only on the source, the options and the numpy and Pillow versions (the JPEG
 and PNG encoders).
@@ -35,6 +38,7 @@ and PNG encoders).
 import argparse
 import io
 import json
+import math
 import os
 import struct
 import sys
@@ -192,6 +196,51 @@ class Writer:
                 struct.pack("<II", len(self.binary), 0x004E4942) + bytes(self.binary))
 
 
+def add_lighting_and_cameras(document, scale):
+    def orientation(yaw, pitch):
+        # Apply the pitch, then the yaw, to the glTF camera and light forward axis (-Z).
+        y = math.radians(yaw) / 2
+        x = math.radians(pitch) / 2
+        return [round(value, 9) for value in (math.cos(y) * math.sin(x),
+                                               math.sin(y) * math.cos(x),
+                                               -math.sin(y) * math.sin(x),
+                                               math.cos(y) * math.cos(x))]
+
+    def place(node):
+        document["scenes"][0]["nodes"].append(len(document["nodes"]))
+        document["nodes"].append(node)
+
+    meters = scale / 0.01
+    extension = "KHR_lights_punctual"
+    lights = [
+        {"name": "Courtyard sun", "type": "directional", "color": [1.0, 0.92, 0.78], "intensity": 4.5},
+        {"name": "West arcade lamp", "type": "point", "color": [1.0, 0.66, 0.40],
+         "intensity": 18 * meters ** 2, "range": 8 * meters},
+        {"name": "East arcade lamp", "type": "point", "color": [1.0, 0.79, 0.57],
+         "intensity": 12 * meters ** 2, "range": 7 * meters},
+    ]
+    document["extensionsUsed"] = [extension]
+    document["extensions"] = {extension: {"lights": lights}}
+    place({"name": lights[0]["name"], "rotation": orientation(-44, -80),
+           "extensions": {extension: {"light": 0}}})
+    for index, position in enumerate(((-7.3, 2.8, 2.9), (5.5, 2.9, -3.1)), start=1):
+        place({"name": lights[index]["name"], "translation": [value * meters for value in position],
+               "extensions": {extension: {"light": index}}})
+
+    document["cameras"] = []
+    for name, position, yaw, pitch, fov in (
+        ("Atrium", (-11.6, 2.05, 0.25), -92, 6, 54),
+        ("Upper gallery", (7.4, 6.6, 3.15), 61, -13, 51),
+    ):
+        index = len(document["cameras"])
+        document["cameras"].append({"name": name, "type": "perspective",
+                                    "perspective": {"yfov": math.radians(fov),
+                                                    "znear": 0.05 * meters}})
+        place({"name": name, "camera": index,
+               "translation": [value * meters for value in position],
+               "rotation": orientation(yaw, pitch)})
+
+
 def convert(options):
     source = options.source
     materials = parse_mtl(os.path.join(source, "sponza.mtl"))
@@ -262,6 +311,8 @@ def convert(options):
         out.document["meshes"].append({"name": group, "primitives": primitives})
         out.document["nodes"].append({"name": group, "mesh": len(out.document["meshes"]) - 1})
         out.document["scenes"][0]["nodes"].append(len(out.document["nodes"]) - 1)
+
+    add_lighting_and_cameras(out.document, options.scale)
 
     with open(options.output, "wb") as target:
         target.write(out.glb())

@@ -92,12 +92,13 @@ func overhead(target: Vector3)->OrbitCamera
 
 // Renders `scene` from `camera` with linear output and no environment light, and returns the
 // image, `size` pixels square.
-func renderLinear(gpu: IDevice, scene: *const Scene, camera: OrbitCamera, shadows: bool = true, size: u32 = LitSize)->Pixel.Image fail
+func renderLinear(gpu: IDevice, scene: *const Scene, camera: OrbitCamera, shadows: bool = true, size: u32 = LitSize, maps = ShadowSettings{})->Pixel.Image fail
 {
     var renderer = try Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = false
     renderer.settings.toneMapper           = .Clamp
     renderer.settings.environmentIntensity = 0
+    renderer.settings.shadows              = maps
     renderer.settings.shadows.enabled      = shadows
     try renderer.upload(scene)
     var world: RenderWorld
@@ -493,6 +494,36 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     let (outX, outY) = pixelOf(viewProjection, {-1, 0, 0}, Size)
     Swag.require(Math.abs(linearRed(shaded, inX, inY) - linearRed(flat, inX, inY)) < 0.02)
     Swag.require(Math.abs(linearRed(shaded, outX, outY) - linearRed(flat, outX, outY)) < 0.03)
+}
+
+// A wide directional shadow filter must keep a sloped receiver lit. The ground is the only
+// geometry and cannot shadow itself, even when the coarse cascade changes texel alignment.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    const Size = 65_u32
+
+    let sun: [1] Light = [Light{kind: .Directional, intensity: 1}]
+    let place: [1] Matrix4x4 = [Matrix4x4.createLookAt({0, 0, 0}, {1, -0.3, 0}, {0, 1, 0}).inverted()]
+    let ground = litGround(sun, place)
+    let maps = ShadowSettings{atlasSize: 512, cascadeSize: 128, cascadeDistance: 24, filterRadius: 3, normalOffset: 0.75}
+    var camera = overhead({})
+    for angle in [0.0_f32, 24.0, 48.0]
+    {
+        camera.yaw = Angle.fromDegrees(angle)
+        let open = expect renderLinear(gpu, ref ground, camera, shadows: false, size: Size)
+        let filtered = expect renderLinear(gpu, ref ground, camera, size: Size, maps: maps)
+        let center = cast(s32, Size / 2)
+        for x in center - 6 until center + 7
+        {
+            let expected = linearRed(open, x, center)
+            let actual   = linearRed(filtered, x, center)
+            Swag.require(actual >= expected * 0.98, "a directional cascade shadows its own planar receiver")
+        }
+    }
 }
 
 // A sphere light softens the shadow of the square through the six views of its cube: three

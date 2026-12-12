@@ -534,6 +534,18 @@ float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distance
     vec2 texel  = vec2(shadow.x);
     vec2 low    = rect.xy + texel * 0.5;
     vec2 high   = rect.zw - texel * 0.5;
+    vec2 depthSlope = vec2(0.0);
+    if (!perspective)
+    {
+        // A sloped receiver has a different depth under each tap. A single depth for
+        // the whole filter can turn the receiver into its own blocker on a coarser cascade.
+        // The orthographic rows are orthogonal; undo their scale to express the normal
+        // in light space. Limit the inverse at grazing incidence where the plane is edge-on.
+        vec3 plane = (mat3(toView) * normal) * vec3(vec2(params.x * shadow.y), toDepth.x);
+        float inverse = plane.z / max(plane.z * plane.z, 0.01);
+        depthSlope = -plane.xy * (params.x / toDepth.x) * inverse;
+    }
+
     if (lightRadius > 0.0 && shadow.w > 0.0)
     {
         float receiver = perspective ? 1.0 / (toDepth.x * p.z + toDepth.y) : toDepth.x * p.z + toDepth.y;
@@ -552,7 +564,9 @@ float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distance
             // Compare each depth before weighting it. Interpolating the actual depths would
             // create an imaginary blocker between a caster edge and the clear value.
             vec4 weights = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
-            weights *= 1.0 - step(vec4(p.z), depth);
+            float firstDepth = p.z + dot(depthSlope, (uv - p.xy) * shadow.y - f);
+            vec4 receiverDepth = firstDepth + vec4(depthSlope.y, depthSlope.x + depthSlope.y, depthSlope.x, 0.0);
+            weights *= 1.0 - step(receiverDepth, depth);
             vec4 distances = toDepth.x * depth + toDepth.y;
             if (perspective)
                 distances = 1.0 / max(distances, vec4(1e-6));
@@ -569,7 +583,8 @@ float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distance
         for (int i = 0; i < LightShadowDisk.length(); i++)
         {
             vec2 uv = clamp(p.xy + LightShadowDisk[i] * texel * radius, low, high);
-            lit += texture(lightShadowAtlas, vec3(uv, p.z));
+            float compareDepth = p.z + dot(depthSlope, (uv - p.xy) * shadow.y);
+            lit += texture(lightShadowAtlas, vec3(uv, compareDepth));
         }
 
         return lit / float(LightShadowDisk.length());
@@ -581,7 +596,8 @@ float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distance
         for (int x = -1; x <= 1; x++)
         {
             vec2 uv = clamp(p.xy + vec2(x, y) * texel * tapRadius, low, high);
-            result += texture(lightShadowAtlas, vec3(uv, p.z));
+            float compareDepth = p.z + dot(depthSlope, (uv - p.xy) * shadow.y);
+            result += texture(lightShadowAtlas, vec3(uv, compareDepth));
         }
     }
 

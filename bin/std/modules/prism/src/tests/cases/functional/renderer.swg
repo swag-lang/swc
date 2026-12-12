@@ -242,6 +242,32 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(materialRecord(device, draws[1]).surface.z == 0.7)
 }
 
+// Packed ORM channels share a lookup only when both maps are resident and address the
+// same texel. The same image may also be used with an independent UV set or transform.
+#test
+{
+    var material = Material{metallic: 0}
+    let roughness = TextureRef{texture: 1}
+    material.setTexture(.MetallicRoughness, roughness)
+    material.setTexture(.Occlusion, roughness)
+    let roughnessMask = 1_u32 << cast(u32, TextureSlot.MetallicRoughness)
+    let both = roughnessMask | (1_u32 << cast(u32, TextureSlot.Occlusion))
+    let shared = ShaderKey{ShaderKey.ofMaterial(material, both)}
+    Swag.require(shared.has(ShaderKey.SharedOcclusionRoughnessBit) and shared.has(ShaderKey.DielectricBit))
+    Swag.require((ShaderKey.ofMaterial(material, roughnessMask) & ShaderKey.SharedOcclusionRoughnessBit) == 0)
+
+    var ao = roughness
+    ao.texCoord = 1
+    material.setTexture(.Occlusion, ao)
+    Swag.require((ShaderKey.ofMaterial(material, both) & ShaderKey.SharedOcclusionRoughnessBit) == 0)
+    ao.texCoord = 0
+    ao.transform.offset.x = 0.25
+    material.setTexture(.Occlusion, ao)
+    material.metallic = 0.25
+    let separate = ShaderKey{ShaderKey.ofMaterial(material, both)}
+    Swag.require(not separate.has(ShaderKey.SharedOcclusionRoughnessBit) and not separate.has(ShaderKey.DielectricBit))
+}
+
 // A primitive without a material draws single-sided with the default white surface.
 #test
 {

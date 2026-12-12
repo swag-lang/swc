@@ -172,9 +172,13 @@ float maxComponent(vec3 value)
 // Returns the coordinates texture slot `slot` reads at `s`: its set, then its transform.
 vec2 materialTexCoord(Surface s, int slot)
 {
-    vec4 row0 = matTextures[slot * 2];
-    vec2 uv   = s.texCoords[clamp(int(row0.w), 0, 3)];
+#if TEXCOORD_SETS == 1
+    vec2 uv = s.texCoords[0];
+#else
+    vec2 uv = s.texCoords[clamp(int(matTextures[slot * 2].w), 0, 3)];
+#endif
 #if defined(MATERIAL_TEXTURE_TRANSFORM) || defined(FALLBACK_MATERIAL)
+    vec4 row0 = matTextures[slot * 2];
     vec4 row1 = matTextures[slot * 2 + 1];
     uv = vec2(dot(row0.xy, uv) + row0.z, dot(row1.xy, uv) + row1.z);
 #endif
@@ -273,7 +277,11 @@ MaterialInfo evaluateMaterial(Surface s)
 #endif
 
     // Metallic-roughness core and the dielectric layer.
+#ifdef MATERIAL_DIELECTRIC
+    m.metallic            = 0.0;
+#else
     m.metallic            = matSurface.x;
+#endif
     m.perceptualRoughness = matSurface.y;
 #ifdef HAS_METALLIC_ROUGHNESS_MAP
     vec4 metallicRoughness = materialTexture(metallicRoughnessMap, materialTexCoord(s, SlotMetallicRoughness));
@@ -304,7 +312,11 @@ MaterialInfo evaluateMaterial(Surface s)
 
     m.occlusion = 1.0;
 #ifdef HAS_OCCLUSION_MAP
-    float ao    = materialTexture(occlusionMap, materialTexCoord(s, SlotOcclusion)).r;
+#ifdef SHARED_OCCLUSION_ROUGHNESS
+    float ao = metallicRoughness.r;
+#else
+    float ao = materialTexture(occlusionMap, materialTexCoord(s, SlotOcclusion)).r;
+#endif
     m.occlusion = 1.0 + matSurface.w * (ao - 1.0);
 #endif
     m.specularOcclusion = m.occlusion;
@@ -608,7 +620,7 @@ vec3 probeSpecularLight(vec3 n, vec3 v, float roughness, vec3 reflectedIrradianc
         return environment;
 
     vec3 radiance = reflectedIrradiance / Pi;
-    if (environmentParams.x == 0.0)
+    if (iblIntensity == 0.0)
         return radiance * coverage;
     vec3 skyRadiance = iblDiffuseLight(reflect(-v, n));
     float sky = dot(skyRadiance, vec3(0.2126, 0.7152, 0.0722));
@@ -1009,6 +1021,9 @@ vec2 ggxAlbedo(float nv, float roughness)
 LightIncidence lightIncidence(MaterialInfo m, vec3 v, vec3 position, SceneLight light)
 {
     vec3 toLight = lightPointToLight(light, position);
+#ifdef PRISM_PUNCTUAL_ONLY
+    return punctualIncidence(m, v, toLight, lightIntensity(light, toLight));
+#else
     if (light.kind == LightDirectional)
         return sunIncidence(m, v, toLight, light.intensity, light.extentX, light.extentY);
     if (!lightIsSized(light))
@@ -1053,6 +1068,7 @@ LightIncidence lightIncidence(MaterialInfo m, vec3 v, vec3 position, SceneLight 
     li.coat = radiance * lightShapeFormFactor(light, position, coatFrame) * (coatAlbedo.x + coatAlbedo.y);
 #endif
     return li;
+#endif
 }
 #endif
 

@@ -14,6 +14,13 @@ uniform sampler2D   environmentIrradianceMap;     // Nine spherical-harmonic coe
 uniform sampler2D   environmentBrdfTable;         // Split-sum scale and bias of F0 in red and green, sheen albedo in alpha.
 uniform samplerCube environmentSheenMap;          // Charlie-prefiltered radiance, sheen roughness growing with the level.
 
+// Only scene lights contribute when the environment has zero intensity.
+#ifdef PRISM_PUNCTUAL_ONLY
+#define iblIntensity 0.0
+#else
+#define iblIntensity environmentParams.x
+#endif
+
 // Returns real spherical harmonic `index`, in band order, at unit direction `d`.
 float iblShBasis(int index, vec3 d)
 {
@@ -45,24 +52,24 @@ vec3 iblEnvironmentDirection(vec3 direction)
 // Viewer's `getDiffuseLight`.
 vec3 iblDiffuseLight(vec3 n)
 {
-    if (environmentParams.x == 0.0)
+    if (iblIntensity == 0.0)
         return vec3(0.0);
     vec3 d      = iblEnvironmentDirection(n);
     vec3 result = vec3(0.0);
     for (int i = 0; i < 9; ++i)
         result += texelFetch(environmentIrradianceMap, ivec2(i, 0), 0).rgb * iblShBasis(i, d);
-    return max(result, vec3(0.0)) * environmentParams.x;
+    return max(result, vec3(0.0)) * iblIntensity;
 }
 
 // Returns the prefiltered radiance reflected around normal `n` toward `v`, for a perceptual
 // roughness: the glTF Sample Viewer's `getIBLRadianceGGX`.
 vec3 iblSpecularLight(vec3 n, vec3 v, float perceptualRoughness)
 {
-    if (environmentParams.x == 0.0)
+    if (iblIntensity == 0.0)
         return vec3(0.0);
     float lod        = perceptualRoughness * (environmentParams.y - 1.0);
     vec3  reflection = normalize(reflect(-v, n));
-    return textureLod(environmentSpecularMap, iblEnvironmentDirection(reflection), lod).rgb * environmentParams.x;
+    return textureLod(environmentSpecularMap, iblEnvironmentDirection(reflection), lod).rgb * iblIntensity;
 }
 
 // Returns the directional albedo of a white sheen lobe seen at cosine `nv`: the share of light
@@ -82,12 +89,12 @@ float iblSheenAlbedo(float nv, float sheenRoughness)
 // which differs from the share it removes by a quarter of the light at grazing angles.
 vec3 iblSheenLight(vec3 n, vec3 v, float sheenRoughness)
 {
-    if (environmentParams.x == 0.0)
+    if (iblIntensity == 0.0)
         return vec3(0.0);
     float nv         = clamp(dot(n, v), 0.0, 1.0);
     float lod        = sheenRoughness * (environmentParams.z - 1.0);
     vec3  reflection = normalize(reflect(-v, n));
-    return textureLod(environmentSheenMap, iblEnvironmentDirection(reflection), lod).rgb * environmentParams.x * iblSheenAlbedo(nv, sheenRoughness);
+    return textureLod(environmentSheenMap, iblEnvironmentDirection(reflection), lod).rgb * iblIntensity * iblSheenAlbedo(nv, sheenRoughness);
 }
 
 // Returns the split-sum reflectance of the GGX lobe with multiple-scattering energy compensation

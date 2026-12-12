@@ -44,6 +44,11 @@ impl ShaderKey
     const FilteredLightBit = 1_u64 << 47     // The scene casts thin, colored shadows.
     const SharedTransmissionColorBit = 1_u64 << 48     // The transmitted and reflected colors read the same texel.
 
+    const DielectricBit = 1_u64 << 49     // A zero metallic factor removes the metal lobe for every texel.
+    const SharedOcclusionRoughnessBit = 1_u64 << 50     // The three ORM channels share a texture lookup.
+
+    const PunctualOnlyBit = 1_u64 << 51     // Only punctual lights, with zero environment intensity.
+
     // Bits that come from the primitive's vertex streams.
     const PrimitiveMask = VertexColorBit | (3_u64 << TexCoordShift)
 
@@ -74,6 +79,18 @@ impl ShaderKey
         if features & .DiffuseTransmission and base.isPresent() and base == material.texture(.DiffuseTransmissionColor)
         {
             result |= SharedTransmissionColorBit
+        }
+
+        if material.metallic == 0 and not material.unlit
+        {
+            result |= DielectricBit
+        }
+
+        let roughness = material.texture(.MetallicRoughness)
+        let orm = (1_u32 << cast(u32, TextureSlot.MetallicRoughness)) | (1_u32 << cast(u32, TextureSlot.Occlusion))
+        if (textureMask & orm) == orm and roughness.isPresent() and roughness == material.texture(.Occlusion)
+        {
+            result |= SharedOcclusionRoughnessBit
         }
 
         return result

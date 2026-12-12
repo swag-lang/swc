@@ -3360,6 +3360,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   compute passes still shade at full rate; precision and subgroup work are not selected by quality.
   At 640x360 High on lavapipe, sharing the GGX table lookup across lights, specializing the single
   UV set and a punctual-light shader did not consistently reduce frame time on both Sponza cameras.
+- On Intel Arc, four alternating Release runs of the Swag Scope Sponza camera path at 1920x1340
+  output, High and 4x MSAA, sampled 96 baseline and 97 optimized frames in motion. Median forward
+  GPU time fell from 27.24 to 23.38 ms and its 95th percentile from 47.27 to 32.62 ms. The GPU
+  frame fell from 69.56 to 64.07 ms at the median and from 100.32 to 78.41 ms at the 95th
+  percentile. Individual runs varied. The forward shaders specialize punctual lighting with a
+  black environment, share packed material reads, and simplify the probe weights and the unit
+  point-shadow kernel. The ray budget, atlas sizes, render scale and sample counts are unchanged.
+  The native Sponza test measured temporal luminance error of 0.0032 at rest, 0.0084 after
+  rotation and 0.0072 after travel. The forward pass alone still exceeds the 16.67 ms frame budget.
 - Next: benchmark Sponza at each preset and identify the remaining pixel cost per tier. Then test
   one device-gated shading-rate, 16-bit or subgroup optimization at the quality levels where its
   visual tradeoff fits; retain a full-rate comparison for each affected preset and track shader

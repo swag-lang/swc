@@ -213,6 +213,7 @@ struct Renderer
     lighting:           bool                     // Whether the device reads the light grid: frames shade punctual lights.
     lightGrid:          LightGrid                // Lights of the current frame, by cluster.
     retainShadowAtlas:  bool                     // A View owns the world and invalidates the atlas whenever it poses it.
+    punctualOnly:       bool                    // The frame has only punctual lights and a black environment.
     thinShadows:        bool                    // The uploaded scene includes diffuse transmission.
     shadows:            ShadowMaps               // Shadow views of the current frame and their atlas.
     globalIllumination: GlobalIllumination       // Probe volume of the diffuse indirect light (std.prism.023).
@@ -1854,6 +1855,11 @@ private impl Renderer
             key.bits |= ShaderKey.ProbesBit
         }
 
+        if .punctualOnly and (pass == .Opaque or pass == .Transparent)
+        {
+            key.bits |= ShaderKey.PunctualOnlyBit
+        }
+
         if .thinShadows and (pass == .Opaque or pass == .Transparent)
         {
             key.bits |= ShaderKey.FilteredLightBit
@@ -1881,6 +1887,11 @@ private impl Renderer
         if lights
         {
             defines += "#define PRISM_LIGHTS\n"
+        }
+
+        if lights and key.has(ShaderKey.PunctualOnlyBit)
+        {
+            defines += "#define PRISM_PUNCTUAL_ONLY\n"
         }
 
         if lights and (key.has(ShaderKey.FilteredLightBit) or key.bits == key.fallback().bits)
@@ -2383,11 +2394,22 @@ private impl Renderer
     // Compacts resident draws, resolves their pipelines, and builds the sort keys for each pass.
     mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3) fail
     {
-        // Pipelines resolved for another sample count select another alpha-to-coverage state.
+        // Coverage and the set of light integrals select the forward pipelines.
         let multisample = .settings.samples > 1
-        if multisample != .multisample
+        var punctualOnly = .settings.environmentIntensity == 0
+        for light in world.lights.records where light.live
+        {
+            if light.extentX > 0 or light.kind == .Tube or light.kind == .Rect or light.kind == .Disk
+            {
+                punctualOnly = false
+                break
+            }
+        }
+
+        if multisample != .multisample or punctualOnly != .punctualOnly
         {
             .multisample = multisample
+            .punctualOnly = punctualOnly
             for ref primitive in .primitives
             {
                 primitive.pipelines = Unresolved
@@ -2550,6 +2572,16 @@ private func shaderDefines(key: ShaderKey)->String
     if key.bits == key.fallback().bits
     {
         result += "#define FALLBACK_MATERIAL\n"
+    }
+
+    if key.has(ShaderKey.DielectricBit)
+    {
+        result += "#define MATERIAL_DIELECTRIC\n"
+    }
+
+    if key.has(ShaderKey.SharedOcclusionRoughnessBit)
+    {
+        result += "#define SHARED_OCCLUSION_ROUGHNESS\n"
     }
 
     if key.has(ShaderKey.SharedTransmissionColorBit)

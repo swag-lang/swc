@@ -557,6 +557,24 @@ float lightShadowUnitPcf(vec3 receiver, vec2 slope, vec2 atlas)
     return sum / 9.0;
 }
 
+// A point or spot shadow compares a single receiver depth. The comparison sampler
+// can sum each 2x2 group of the unit PCF kernel by bilinear interpolation.
+float lightLocalUnitPcf(vec3 receiver, vec2 atlas)
+{
+    vec2 position = receiver.xy * atlas.y - 0.5;
+    vec2 f = fract(position);
+    vec2 lowWeight = 2.0 - f;
+    vec2 highWeight = 1.0 + f;
+    vec2 center = floor(position) + 0.5;
+    vec2 low = (center - 1.0 + 1.0 / lowWeight) * atlas.x;
+    vec2 high = (center + 1.0 + f / highWeight) * atlas.x;
+    float lower = lowWeight.x * texture(lightShadowAtlas, vec3(low, receiver.z))
+                + highWeight.x * texture(lightShadowAtlas, vec3(high.x, low.y, receiver.z));
+    float upper = lowWeight.x * texture(lightShadowAtlas, vec3(low.x, high.y, receiver.z))
+                + highWeight.x * texture(lightShadowAtlas, vec3(high, receiver.z));
+    return (lower * lowWeight.y + upper * highWeight.y) / 9.0;
+}
+
 #ifdef PRISM_FILTERED_SHADOWS
 // A single filtered sample interpolates coverage, textile color and the depth of the sheet.
 vec3 lightFilter(uvec2 entries, vec3 point, vec4 rect)
@@ -601,6 +619,7 @@ float lightOpaqueVisibility(vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 t
         taps = clamp(halfPixel, vec2(shadow.z), vec2(max(shadow.z, 8.0)));
     }
 
+#ifndef PRISM_PUNCTUAL_ONLY
     if (lightRadius > 0.0 && shadow.w > 0.0)
     {
         float receiver = perspective ? 1.0 / (toDepth.x * p.z + toDepth.y) : toDepth.x * p.z + toDepth.y;
@@ -642,8 +661,10 @@ float lightOpaqueVisibility(vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 t
         return lit / float(LightShadowDisk.length());
     }
 
-    if (!perspective && all(equal(taps, vec2(1.0))) && all(greaterThanEqual(p.xy - texel, low)) && all(lessThanEqual(p.xy + texel, high)))
-        return lightShadowUnitPcf(p, depthSlope, shadow.xy);
+#endif
+
+    if (all(equal(taps, vec2(1.0))) && all(greaterThanEqual(p.xy - texel, low)) && all(lessThanEqual(p.xy + texel, high)))
+        return perspective ? lightLocalUnitPcf(p, shadow.xy) : lightShadowUnitPcf(p, depthSlope, shadow.xy);
 
     float result = 0.0;
     for (int y = -1; y <= 1; y++)

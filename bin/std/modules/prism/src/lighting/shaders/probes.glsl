@@ -257,34 +257,27 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
         if (state != ProbeStateActive)
             continue;
 
-        vec3  probe        = vec3(grid) * spacing + uintBitsToFloat(placement.xyz);
-        vec3  toProbe      = probe - biased;
-        float distance     = length(toProbe);
-        toProbe            = distance > 1e-6 ? toProbe / distance : normal;
+        // Octahedral coordinates are homogeneous:
+        // visibility needs the direction ratios, not a second unit-length vector.
+        vec3 toProbe = vec3(grid) * spacing + uintBitsToFloat(placement.xyz) - biased;
+        float distance = length(toProbe);
+        vec3 visibilityRay = distance > 1e-6 ? -toProbe : -normal;
+        vec2 visibilityOrigin = vec2(tile * (ProbeVisibilityTexels + 2u) + 1u);
+        vec2 visibilityDirection = (probeOctEncode(visibilityRay) * 0.5 + 0.5) * float(ProbeVisibilityTexels);
+        vec2 moments = probeSampleAtlas(atlases.y, atlases.z, (visibilityOrigin + visibilityDirection) * scale.zw).rg;
 
-        // Probes behind the surface count less: a smooth backface term.
-        vec3 toCenter = probe - position;
-        float wrap   = (dot(toCenter / max(length(toCenter), 1e-6), normal) + 1.0) * 0.5;
+        vec3 toCenter = vec3(grid) * spacing + uintBitsToFloat(placement.xyz) - position;
+        float wrap = 0.5 * (dot(toCenter, normal) * inversesqrt(max(dot(toCenter, toCenter), 1e-12)) + 1.0);
         float weight = wrap * wrap + 0.2;
 
-        // Chebyshev's inequality on the mean and mean square distance the probe sees toward the
-        // point: a probe behind a wall from the point sees nearer surfaces than the point.
-        vec2  visibilityOrigin = vec2(tile * (ProbeVisibilityTexels + 2u) + 1u);
-        vec2  visibilityDirection = (probeOctEncode(-toProbe) * 0.5 + 0.5) * float(ProbeVisibilityTexels);
-        vec2  moments = probeSampleAtlas(atlases.y, atlases.z, (visibilityOrigin + visibilityDirection) * scale.zw).rg;
-        float mean    = moments.x;
-        if (distance > mean)
-        {
-            float variance  = max(moments.y - moments.x * moments.x, 0.0);
-            float excess    = distance - mean;
-            float chebyshev = variance / (variance + excess * excess);
-            weight *= max(chebyshev * chebyshev * chebyshev, 0.0);
-        }
-
-        // Weights below a threshold fall off faster: light leaking through a thin wall is crushed.
-        const float crush = 0.2;
-        if (weight < crush)
-            weight *= weight * weight / (crush * crush);
+        // Only a receiver beyond the mean depth needs Chebyshev attenuation. Guard
+        // zero variance and zero excess, which occur together at an unoccluded probe.
+        float excess = max(distance - moments.x, 0.0);
+        float variance = max(moments.y - moments.x * moments.x, 0.0);
+        float bound = excess > 0.0 ? variance / (variance + excess * excess) : 1.0;
+        weight *= bound * bound * bound;
+        float crush = min(weight * 5.0, 1.0);
+        weight *= crush * crush;
 
         // A newly scrolled tile contributes gradually instead of replacing its coarser
         // neighbor as soon as its first sample is available.

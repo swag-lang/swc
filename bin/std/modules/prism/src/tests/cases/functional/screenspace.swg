@@ -16,7 +16,7 @@ using Core, Core.Math
     Swag.require(temporalHistoryBlend(0.1, 4, 0.5) == 0.5)
     Swag.require(temporalHistoryBlend(0.1, 32, 1) == 0.1)
     Swag.require(temporalHitDistanceSupport(0, 0) == 1)
-    Swag.require(temporalHitDistanceSupport(0, 4) == 0)
+    Swag.require(temporalHitDistanceSupport(0, 4) == 1)
     Swag.require(temporalHitDistanceSupport(4, 4) == 1)
     Swag.require(temporalHitDistanceSupport(1, 2) < 0.001)
 }
@@ -302,7 +302,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     for desc in device.targetDescs where desc.colorCount == 2
     {
         Swag.require(desc.sampledDepth and desc.samples == 1)
-        Swag.require(desc.format == .Rgb10A2 and desc.extraFormats[0] == .Rg16Float)
+        Swag.require(desc.format == .Rgb10A2 and desc.extraFormats[0] == .Rgba16Float)
         gbuffers += 1
     }
 

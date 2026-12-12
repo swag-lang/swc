@@ -45,6 +45,8 @@ vec3 iblEnvironmentDirection(vec3 direction)
 // Viewer's `getDiffuseLight`.
 vec3 iblDiffuseLight(vec3 n)
 {
+    if (environmentParams.x == 0.0)
+        return vec3(0.0);
     vec3 d      = iblEnvironmentDirection(n);
     vec3 result = vec3(0.0);
     for (int i = 0; i < 9; ++i)
@@ -56,6 +58,8 @@ vec3 iblDiffuseLight(vec3 n)
 // roughness: the glTF Sample Viewer's `getIBLRadianceGGX`.
 vec3 iblSpecularLight(vec3 n, vec3 v, float perceptualRoughness)
 {
+    if (environmentParams.x == 0.0)
+        return vec3(0.0);
     float lod        = perceptualRoughness * (environmentParams.y - 1.0);
     vec3  reflection = normalize(reflect(-v, n));
     return textureLod(environmentSpecularMap, iblEnvironmentDirection(reflection), lod).rgb * environmentParams.x;
@@ -78,6 +82,8 @@ float iblSheenAlbedo(float nv, float sheenRoughness)
 // which differs from the share it removes by a quarter of the light at grazing angles.
 vec3 iblSheenLight(vec3 n, vec3 v, float sheenRoughness)
 {
+    if (environmentParams.x == 0.0)
+        return vec3(0.0);
     float nv         = clamp(dot(n, v), 0.0, 1.0);
     float lod        = sheenRoughness * (environmentParams.z - 1.0);
     vec3  reflection = normalize(reflect(-v, n));

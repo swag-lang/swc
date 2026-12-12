@@ -81,7 +81,7 @@ void main()
                      h * c.x * c.y - c.z, e + h * c.y * c.y, h * c.y * c.z + c.x,
                      h * c.x * c.z + c.y, h * c.y * c.z - c.x, e + h * c.z * c.z);
 
-    vec2  noise      = vec2(interleavedGradientNoise(vec2(p), frame), sampleNoise(p, frame, 0u).x);
+    vec2  noise      = vec2(interleavedGradientNoise(vec2(cell), frame), sampleNoise(cell, frame, 0u).x);
     float visibility = 0.0;
     vec3  bent       = vec3(0.0);
     for (uint slice = 0u; slice < pc.slices; ++slice)

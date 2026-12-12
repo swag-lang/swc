@@ -284,6 +284,8 @@ struct ViewerWorkspace
     restoreScan:         ViewerPrivacyScan
     saveAfterRestore:    bool
     startupFiles:        Array!{String}
+    orbitPreview:        bool
+    startupWindow:       Math.Rectangle
     startupLayout:       SceneLayout
     switchOrder:         Array!{u64}
     switchCursor:        u64
@@ -1564,7 +1566,7 @@ impl IWnd for ViewerWorkspace
 
         .primary.sendStateEvent(.Init)
         let files = #move .startupFiles
-        if not .primary.smokeRunning and .scenes.isEmpty()
+        if not .orbitPreview and not .primary.smokeRunning and .scenes.isEmpty()
         {
             .scanSavedScenes()
             if not .restoreScan.started

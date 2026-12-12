@@ -163,6 +163,9 @@ enum SurfaceFlags
     // supplies the corners and shadow. Select it at creation for a standard window, without a
     // floating sheet or tool window. Other platforms keep their usual presentation.
     DirectPresentation
+
+    // On Windows, shows and places the surface without taking the foreground.
+    NoActivate
     StandardWindow = LargeCaption | MinimizeButton | MaximizeButton | CloseButton | Border | Resizable     // Standard resizable application window.
 }
 

@@ -495,6 +495,14 @@ namespace
             const AstNode& node = codeGen.node(nodeRef);
             if (const auto* paren = node.safeCast<AstParenExpr>())
                 nodeRef = paren->nodeExprRef;
+            else if (const auto* wrapper = node.safeCast<AstErrorManagementExpr>())
+            {
+                const TokenId kind = codeGen.token(wrapper->codeRef()).id;
+                if (kind != TokenId::KwdTry && kind != TokenId::KwdExpect)
+                    return {nodeRef};
+
+                nodeRef = wrapper->nodeExprRef;
+            }
             else if (const auto* cast = node.safeCast<AstCastExpr>())
             {
                 // A user conversion can borrow its input and build a separate result.

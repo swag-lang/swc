@@ -52,6 +52,7 @@ struct Options
     gi:                   bool                               // Whether Prism's GPU probe volume computes diffuse indirect light.
     giHysteresis:         f32 = -1                           // Hysteresis of the probe volume; negative for Prism's default.
     giBudget:             u32                                // Rays the probe volume traces per frame; zero for Prism's default.
+    probeRayQueries:      bool                               // Build ray-query structures for GI probes without rendering traced reflections.
     beforeSun:            Array!{f32}                        // Direction toward the sun x y z of the frames before the change, with `-before-frames`.
     beforeFrames:         u32                                // Frames rendered with the sun along `-before-sun` before the measured ones.
     load:                 Loading = .Measure                 // How the scene's images reach the GPU in a loading measure.
@@ -645,7 +646,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     settings.globalIllumination          = probeSettings(options)
     settings.screenSpace.enabled         = options.screenSpace
     settings.screenSpace.diffuse.enabled = options.screenSpace
-    settings.tracedReflections.enabled   = options.tracedReflections
+    settings.tracedReflections.enabled   = options.tracedReflections or options.probeRayQueries
     applyQuality(ref settings, options.quality)
     renderer.settings                   = settings
 
@@ -653,6 +654,12 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     world.extract(scene)
     let sun = try addRigLights(ref world, options)
     try renderer.upload(scene)
+    if options.probeRayQueries and not options.tracedReflections
+    {
+        // Keep the structures built for GI traversal while excluding a traced reflection pass
+        // from the software-versus-hardware probe comparison.
+        renderer.settings.tracedReflections.enabled = false
+    }
     let opened = watch.elapsedMicroseconds()
     let background = Vector4{0, 0, 0, 0}
 

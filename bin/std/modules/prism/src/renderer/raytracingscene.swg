@@ -228,7 +228,7 @@ impl RayTracingScene
         var bottoms: Array!{GraphResource}
         if .pending
         {
-            let pass      = graph.addPass("ray scene bottoms", .Compute)
+            let pass      = graph.addPass("ray scene bottoms", .Compute, .Compute)
             let positions = graph.importBuffer("ray positions", .positions)
             let indices   = graph.importBuffer("ray indices", .indices)
             graph.use(pass, positions, .AccelerationInput)
@@ -251,7 +251,7 @@ impl RayTracingScene
 
         let top       = graph.importAccelerationStructure("top level", .top)
         let instances = graph.importBuffer("ray instances", .instanceBuffer)
-        let pass      = graph.addPass("ray scene top", .Compute)
+        let pass      = graph.addPass("ray scene top", .Compute, .Compute)
         for bottom in bottoms
         {
             graph.read(pass, bottom)

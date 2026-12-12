@@ -2730,24 +2730,27 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.044 — Overlap compute with graphics and alias transient memory
 
-- Evidence: every pass runs on one queue in graph order, and the render graph pools transient
-  resources without sharing memory between those whose lifetimes do not overlap; the screen-space,
-  probe and traced passes add many large transient textures.
-- Next: schedule compute passes without a graphics dependency (probe updates, histograms, light
-  clusters, the next frame's acceleration structure build) on an asynchronous compute queue with
-  cross-queue synchronization derived by the graph, and alias the memory of transient resources
-  by lifetime within the frame.
+- Evidence: the render graph derives cross-queue waits, and the Vulkan device uses a dedicated
+  compute queue when available. Ray scene bottom and top level builds now use that queue; other
+  compute passes still run on graphics. The graph reuses transient handles only for matching
+  descriptions, while Vulkan allocations remain separate even when resource lifetimes do not
+  overlap.
+- Next: compare Sponza frame and pass timings on a GPU with `asyncCompute`, then route only other
+  passes with an independent graphics window. Measure peak transient memory and implement aliasing
+  by lifetime without extending resource usage across frames.
 - Done when: on a GPU with an asynchronous compute queue the frame time falls measurably on
   Sponza with all lighting on, and the peak transient memory of a frame is reported and lower.
 - Related: std.prism.009, std.prism.026, std.prism.029
 
 ### std.prism.045 — Cut the cost of shading each pixel
 
-- Evidence: lighting passes run every shading operation in 32-bit floating point at full rate on
-  every pixel, whatever its content.
-- Next: variable rate shading where the device supports it, with a rate image from luminance
-  contrast and motion; 16-bit arithmetic and subgroup operations in the hot compute passes
-  (blurs, resolves, probe blends); and a measured occupancy budget per shader.
+- Evidence: `RenderQuality` now varies multisampling, shadow budgets, screen-space steps and
+  resolution, and diffuse probe ray budgets. The forward shader and the remaining screen-space
+  compute passes still shade at full rate; precision and subgroup work are not selected by quality.
+- Next: benchmark Sponza at each preset and identify the remaining pixel cost per tier. Then test
+  one device-gated shading-rate, 16-bit or subgroup optimization at the quality levels where its
+  visual tradeoff fits; retain a full-rate comparison for each affected preset and track shader
+  occupancy.
 - Done when: the forward pass and the lighting passes cost measurably less on a GPU at no visible
   loss on Sponza (FLIP against the full-rate frame below an agreed threshold).
 - Related: std.prism.026, std.prism.034

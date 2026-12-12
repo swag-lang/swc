@@ -31,8 +31,8 @@ shared vec4 sharedChange[TEXELS * TEXELS];
 
 const vec3  ProbeLuminance        = vec3(0.2126, 0.7152, 0.0722);
 const float ProbeNoiseFloor       = 0.02;     // Smallest noise an update is judged against, relative to the luminance of the probe.
-const float ProbeChangeStart      = 1.25;     // Ratio of the change to the noise where the probe starts to forget faster.
-const float ProbeChangeFull       = 2.0;      // Ratio where it keeps at most ProbeChangeHysteresis.
+const float ProbeChangeStart      = 1.0;      // Ratio of the change to the noise where the probe starts to forget faster.
+const float ProbeChangeFull       = 1.5;      // Ratio where it keeps at most ProbeChangeHysteresis.
 const float ProbeChangeHysteresis = 0.3;      // Hysteresis of a probe whose light changed.
 #endif
 

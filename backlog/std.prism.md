@@ -3291,7 +3291,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 - Evidence: the render graph derives cross-queue waits, and the Vulkan device uses a dedicated
   compute queue when available. Independent graphics passes can submit ahead of the first pass
-  that waits on compute. Ray scene bottom and top level builds use the compute queue. The probe
+  that waits on compute. A consumer waits for its latest required producer on each queue,
+  allowing later independent producer work to overlap. Ray scene bottom and top level builds
+  use the compute queue. The probe
   update and G-buffer still use graphics. On Sponza's atrium at 640x360 High, lavapipe spends
   about 60 ms tracing probes and 51 ms drawing the G-buffer. It exposes one queue.
   Reuse of transient handles requires matching descriptions and the same queue at handover.

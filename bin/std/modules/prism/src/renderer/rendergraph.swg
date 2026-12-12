@@ -143,6 +143,7 @@ struct GraphPassEntry
     firstBarrier: u32      // First barrier recorded before the pass, in `barriers`.
     barrierCount: u32
     query:        u32     // One more than the first of the two queries timing the pass, zero when untimed.
+    signal:       bool    // End the submission here to release work on another queue.
     split:        bool    // Whether the pass may be recorded in parts, by ranges of its items.
     items:        u32     // Items of the pass.
     firstList:    u32     // First command list of the pass, in `lists`.
@@ -1241,12 +1242,40 @@ private impl RenderGraph
         }
     }
 
-    // Batches consecutive lists on one queue until a pass needs a new cross-queue wait.
+    // A consumer needs only the latest of its producers on each queue. Signal there so
+    // unrelated work later on that queue can overlap the consumer.
+    mtd planSignals()
+    {
+        var ordered: [3, 3] u32     // One past the latest producer required by each consumer queue.
+        var index = 0_u64
+        while index < .waits.count
+        {
+            let pass = .waits[index].pass
+            let consumer = cast(u32, .passes[pass].queue)
+            var latest: [3] u32
+            while index < .waits.count and .waits[index].pass == pass
+            {
+                let producer = .waits[index].producer
+                let queue = cast(u32, .passes[producer].queue)
+                latest[queue] = Math.max(latest[queue], producer + 1)
+                index += 1
+            }
+
+            for producer, queue in latest where producer > ordered[consumer, queue]
+            {
+                .passes[producer - 1].signal = true
+                ordered[consumer, queue] = producer
+            }
+        }
+    }
+
+    // Batch consecutive lists between cross-queue waits and signals.
     mtd submit(device: IDevice) fail
     {
         .tickets.clear()
         .passTickets.clear()
         .passTickets.resize(.passes.count)
+        .planSignals()
         var ordered: [3, 3] u64     // Producer timeline values each consuming queue already waits on.
         var nextWait = 0_u64
         var index = 0_u64
@@ -1305,6 +1334,10 @@ private impl RenderGraph
                     }
 
                     last = scan
+                    if passEntry.signal
+                    {
+                        break
+                    }
                 }
 
                 scan += 1

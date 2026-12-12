@@ -209,6 +209,47 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
     }
 }
 
+// Release graphics after the last compute result it needs, while independent compute continues.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let desc = BufferDesc{size: 256, usage: .Storage}
+    let saved = expect gpu.createBuffer(desc, [])
+    defer gpu.destroyBuffer(saved)
+    let shown = expect gpu.createBuffer(desc, [])
+    defer gpu.destroyBuffer(shown)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    graph.begin()
+    let a = graph.createBuffer("first result", desc)
+    let b = graph.createBuffer("second result", desc)
+    let other = graph.importBuffer("independent result", saved)
+    let output = graph.importBuffer("output", shown)
+    let first = graph.addPass("first", .Compute, .Compute)
+    graph.write(first, a)
+    let second = graph.addPass("second", .Compute, .Compute)
+    graph.write(second, b)
+    let tail = graph.addPass("independent", .Compute, .Compute)
+    graph.write(tail, other)
+    let draw = graph.addPass("draw")
+    graph.read(draw, b)
+    graph.read(draw, a)
+    graph.write(draw, output)
+
+    var empty: BarrierPass
+    let recorders: [4] IRenderPass = [ref empty, ref empty, ref empty, ref empty]
+    expect graph.execute(gpu, recorders)
+    Swag.require(device.batches.count == 3)
+    let ready = device.batches[0]
+    let independent = device.batches[1]
+    let graphics = device.batches[2]
+    Swag.require(ready.queue == .Compute and ready.count == 2 and ready.waits.isEmpty())
+    Swag.require(independent.queue == .Compute and independent.count == 1 and independent.waits.isEmpty())
+    Swag.require(graphics.queue == .Graphics and graphics.count == 1 and graphics.waits.count == 1)
+    Swag.require(graphics.waits[0].queue == .Compute and graphics.waits[0].value == ready.ticket.value)
+}
+
 // Compute passes on a device with only a graphics queue share one submission with draws.
 #test
 {

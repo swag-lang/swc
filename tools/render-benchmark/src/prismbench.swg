@@ -36,6 +36,8 @@ struct Options
     gi:                   bool                               // Whether a rig lights with Prism's probe volume, where the device traces rays.
     load:                 Loading = .Measure                 // How the scene's images reach the GPU in a loading measure.
     uploadBudget:         u32                                // MiB of streamed levels a frame writes in a loading measure; zero for the renderer's default.
+    memoryBudget:         u32                                // MiB of GPU memory streamed images hold in a loading measure; zero for the renderer's default.
+    orbitFrames:          u32                                // Frames of a turn around the scene after full detail in a loading measure, the budget checked on each.
 }
 
 // What `-load` measures: the time from the start of the import to the first frame and to the
@@ -283,8 +285,12 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
 // Measures how long `path` takes to load as `options.load` says: from the start of the import to
 // the end of the first frame, read back, and to the end of the first frame drawn with every image
 // at full detail. Decoded and block images are at full detail in the first frame; streamed ones
-// reach it over the following frames, drawn back to back, and `data_ready_us` tells when the
-// loader had read and decoded every level. The last frame is saved to `output`.
+// reach it over the following frames, drawn back to back: full detail is then every image holding
+// the levels the memory budget (`-memoryBudget`) gives it, `visible_detail_us` tells when the
+// images the frame draws first did, and `data_ready_us` when the loader had read and decoded
+// every level. `-orbitFrames` then turns the camera around the scene in that many frames, and
+// `peak_resident` is the most GPU memory the streamed images held over every frame. The full
+// detail frame is saved to `output`.
 func measureLoading(path, output: string, width, height: u32, options: Options, stage: *string) fail
 {
     var watch: Time.Stopwatch
@@ -300,6 +306,11 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     if options.uploadBudget
     {
         renderer.setImageUploadBudget(cast(u64, options.uploadBudget) * 1024 * 1024)
+    }
+
+    if options.memoryBudget
+    {
+        renderer.setImageMemoryBudget(cast(u64, options.memoryBudget) * 1024 * 1024)
     }
 
     let opened = watch.elapsedMicroseconds()
@@ -328,20 +339,32 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     var image = try renderFrame(device, ref renderer, world, camera, target, background)
     let first = watch.elapsedMicroseconds()
 
+    // Full detail: every image holds the levels the memory budget gives it, and nothing loads.
     deref stage = "full detail"
-    var frames = 1_u64
-    var ready  = first
-    var loaded = false
+    var frames  = 1_u64
+    var ready   = first
+    var visible = first
+    var loaded  = false
+    var shown   = false
+    var peak    = renderer.imageStreamingStats().resident
     for
     {
         let stats = renderer.imageStreamingStats()
-        if not loaded and stats.loader.queued + stats.loader.reading + stats.loader.waiting + stats.loader.decoding == 0
+        peak = Math.max(peak, stats.resident)
+        let idle = stats.loader.queued + stats.loader.reading + stats.loader.waiting + stats.loader.decoding == 0
+        if not loaded and idle
         {
             ready  = watch.elapsedMicroseconds()
             loaded = true
         }
 
-        if stats.complete + stats.failed == stats.images
+        if not shown and stats.visible != 0 and stats.visibleSettled == stats.visible
+        {
+            visible = frames > 1 ? watch.elapsedMicroseconds() : first
+            shown   = true
+        }
+
+        if stats.settled == stats.images and idle
         {
             break
         }
@@ -351,14 +374,28 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     }
 
     image = try device.readTarget(target)
-    let full  = frames > 1 ? watch.elapsedMicroseconds() : first
-    let stats = renderer.imageStreamingStats()
+    let full = frames > 1 ? watch.elapsedMicroseconds() : first
+
+    // A turn around the scene: the images the camera faces change, within the same budget.
+    deref stage = "orbit"
+    var orbit = camera
+    watch.restart()
+    for options.orbitFrames
+    {
+        orbit.orbit(Angle.fromDegrees(360.0 / options.orbitFrames), Angle.fromDegrees(0))
+        try renderer.render(world, orbit, target, background)
+        peak = Math.max(peak, renderer.imageStreamingStats().resident)
+    }
+
+    let orbited = watch.elapsedMicroseconds()
+    let stats   = renderer.imageStreamingStats()
 
     deref stage = "save"
     try image.save(output)
     Console.println("ok load=", options.load, " device_us=", opened, " import_us=", imported, " upload_us=", uploaded,
                     " first_frame_us=", first, " data_ready_us=", frames > 1 ? ready : first, " full_detail_us=", full, " frames_to_full=", frames,
-                    " streamed=", stats.images, " failed=", stats.failed, " changes=", stats.changes,
+                    " visible_detail_us=", visible, " streamed=", stats.images, " failed=", stats.failed, " changes=", stats.changes,
+                    " evicted=", stats.evicted, " resident=", stats.resident, " peak_resident=", peak, " orbit_us=", orbited,
                     " bytes_read=", stats.loader.bytesRead, " peak_staging=", stats.loader.peakStagingBytes)
 }
 

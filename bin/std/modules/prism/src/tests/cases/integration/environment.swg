@@ -497,6 +497,102 @@ func referenceSpecular(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
     }
 }
 
+// Returns the radiance the "Charlie" sheen lobe of `roughness` around `n` reflects toward `n`,
+// integrated over every texel of `source`: the integral the sheen filter estimates, the radiance
+// weighted by the distribution of the half vector and the cosine of the light.
+func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
+{
+    let inverse = 1 / Math.max(roughness * roughness, 1e-6)
+    var sum: Vector3
+    var weight: f32
+    for index in source.directions.count
+    {
+        let l  = source.directions[index]
+        let nl = n.dot(l)
+        if nl <= 0
+        {
+            continue
+        }
+
+        let nh   = (n + l).normalized().dot(n)
+        let sinH = Math.sqrt(Math.max(1 - nh * nh, 0))
+        let w    = (2 + inverse) * Math.pow(sinH, inverse) * nl * source.solidAngle[index]
+        sum += source.radiance[index] * w
+        weight += w
+    }
+
+    return sum * (1 / weight)
+}
+
+// The prefiltered sheen cube matches the integral it estimates, computed over every texel of the
+// radiance cube, for an environment with a small bright sun: with 256 samples, each rough level
+// within 12% in root mean square of the reference, and every texel within 45% of its luminance,
+// the error of the samples on the sun. Sampling the whole lobe, whose half vectors reflect the
+// normal below the horizon all but a few percent of the time, errs by 35% to 60% with 64 samples
+// and still 26% on the sharpest level with 8192; the truncated lobe errs by 0.5% with 8192.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    // A sky brighter overhead, a sun of radiance 40 about 7 degrees wide, a darker green ground.
+    let sun   = Vector3{0.5, 0.6, -0.62}.normalized()
+    let paint = func|sun|(u, v: f32)->Vector3
+    {
+        let theta = v * Math.ConstF32.Pi
+        let phi   = (u - 0.5) * Math.ConstF32.TwoPi
+        let d     = Vector3{Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi)}
+        if d.dot(sun) > 0.9925
+        {
+            return {40, 38, 34}
+        }
+
+        return d.y > 0 ? Vector3{0.3, 0.45, 0.9} * (0.5 + d.y) : Vector3{0.15, 0.2, 0.05}
+    }
+
+    var baker       = expect EnvironmentBaker.create(gpu, {brdfTableSize: 4, brdfTableSamples: 4})
+    let environment = expect baker.bake(equirectImage(128, 64, paint), {cubeSize: 32, specularSize: 32, sheenSize: 32, specularLowestSize: 4, sheenSamples: 256})
+    Swag.require(environment.sheen.levels == 4)
+
+    let source = readCubeTexels(gpu, environment.radiance)
+    for level in 1 until environment.sheen.levels
+    {
+        let size      = cast(s32, environment.sheen.size >> level)
+        let roughness = cast(f32, level) / cast(f32, environment.sheen.levels - 1)
+        var error, energy, worst: f64
+        for face in 6
+        {
+            let image = expect gpu.readTexture({environment.sheen.texture, level, face})
+            for row in size
+            {
+                for column in size
+                {
+                    let u        = (cast(f32, column) + 0.5) / cast(f32, size) * 2 - 1
+                    let v        = (cast(f32, row) + 0.5) / cast(f32, size) * 2 - 1
+                    let expected = referenceSheen(source, cubeDirection(face, u, v), roughness)
+                    let texel    = texelAt(image, column, row)
+                    let actual   = Vector3{texel.x, texel.y, texel.z}
+                    let delta    = actual - expected
+                    error  += delta.dot(delta)
+                    energy += expected.dot(expected)
+
+                    let luminance = Vector3{0.2126, 0.7152, 0.0722}
+                    worst = Math.max(worst, Math.abs(delta.dot(luminance)) / expected.dot(luminance))
+                }
+            }
+        }
+
+        let relative = Math.sqrt(error / energy)
+        if relative > 0.12 or worst > 0.45
+        {
+            Console.printf("sheen level %: % in root mean square, % at worst\n", level, relative, worst)
+            Swag.require(false, "the sheen cube differs from the integral it estimates")
+        }
+    }
+}
+
 // The sheen albedo of the BRDF table matches an independent integration of the lobe the punctual
 // lights evaluate, and never exceeds one where the visibility fit overshoots.
 #[Swag.TestTag("integration.renderer.vulkan")]

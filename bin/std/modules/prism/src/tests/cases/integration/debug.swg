@@ -30,6 +30,56 @@ func outOfView()->Scene
     return result
 }
 
+// The grid's analytic plane intersection reaches the visible ground at both sides of the view,
+// beyond the old finite line radius, and writes depth in the same clip range as scene geometry.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = expect VulkanDevice.open({validation: false})
+    defer VulkanDevice.close(device)
+    let gpu: IDevice = device
+
+    var scene    = outOfView()
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.toneMapper = .Clamp
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: DebugSize, height: DebugSize})
+    defer gpu.destroyTarget(target)
+
+    var camera: OrbitCamera
+    camera.pitch       = Angle.fromDegrees(30)
+    camera.distance    = 8
+    camera.sceneRadius = 10
+
+    let grid = Memory.new!{DebugDraw.Grid}()
+    let drawn: IRenderOverlay = grid
+    defer
+    {
+        drawn.release(gpu)
+        Memory.delete(grid)
+    }
+
+    var settings: DebugDraw.GridSettings
+    settings.visible  = true
+    settings.cellSize = 0.25
+    grid.set(settings)
+    let overlays: [1] IRenderOverlay = [drawn]
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    let image = expect gpu.readTarget(target)
+
+    for x in [-4.0_f32, 4.0_f32]
+    {
+        let (pixelX, pixelY) = pixelOf(camera, {x, 0, 0})
+        Swag.require(pixelX >= 0 and pixelX < cast(s32, DebugSize) and pixelY >= 0 and pixelY < cast(s32, DebugSize),
+                     "the test axis point must be inside the camera frustum")
+        let axis = image.pixelColor(pixelX, pixelY)
+        Swag.require(axis.r > 20 and axis.g < 15 and axis.b < 15,
+                     "the infinite grid axis is clipped before reaching the visible ground")
+    }
+}
+
 // The debug overlay draws a solid shape from the shape buffer and a line from its records over
 // the scene, through the buffer table and push constants of the device, on black elsewhere.
 #[Swag.TestTag("integration.renderer.vulkan")]

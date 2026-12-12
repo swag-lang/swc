@@ -137,17 +137,19 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let after = device.stats()
     var result: #returntype
-    result.draws             = after.draws - before.draws
-    result.pipelineBinds     = after.pipelineBinds - before.pipelineBinds
-    result.vertexBufferBinds = after.vertexBufferBinds - before.vertexBufferBinds
-    result.indexBufferBinds  = after.indexBufferBinds - before.indexBufferBinds
-    result.setBinds          = after.setBinds - before.setBinds
-    result.setWrites         = after.setWrites - before.setWrites
+    result.draws              = after.draws - before.draws
+    result.pipelineBinds      = after.pipelineBinds - before.pipelineBinds
+    result.vertexBufferBinds  = after.vertexBufferBinds - before.vertexBufferBinds
+    result.indexBufferBinds   = after.indexBufferBinds - before.indexBufferBinds
+    result.setBinds           = after.setBinds - before.setBinds
+    result.setWrites          = after.setWrites - before.setWrites
+    result.pushConstantWrites = after.pushConstantWrites - before.pushConstantWrites
     return result
 }
 
-// A frame of four times as many draws of one material and one mesh adds draws and set binds,
-// but no descriptor set, pipeline or buffer bind: their number does not grow with the draws.
+// A frame of four times as many draws of one material and one mesh adds draws and their push
+// constants, and nothing else: no descriptor set written or bound, no pipeline or buffer bind.
+// A forward draw reaches its transforms and its material through the bindless tables.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -163,5 +165,6 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     Swag.require(large.pipelineBinds == small.pipelineBinds)
     Swag.require(large.vertexBufferBinds == small.vertexBufferBinds)
     Swag.require(large.indexBufferBinds == small.indexBufferBinds)
-    Swag.require(large.setBinds - small.setBinds <= large.draws - small.draws)
+    Swag.require(large.setBinds == small.setBinds)
+    Swag.require(large.pushConstantWrites - small.pushConstantWrites == large.draws - small.draws)
 }

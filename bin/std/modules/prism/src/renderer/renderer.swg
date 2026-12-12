@@ -16,11 +16,12 @@ private struct GpuPrimitive
     pipelines:   [20] u32          // Pipeline cache index by pass, mirroring and deformation, once resolved.
 }
 
-// What the passes bind for one material.
+// What the passes read for one material.
 private struct GpuMaterial
 {
     textures:    [TextureSlotCount] TextureHandle     // Texture of each slot, invalid for none.
     samplers:    [TextureSlotCount] SamplerHandle     // Sampler of each slot's texture.
+    maps:        [TextureSlotCount] MaterialMap       // Table entries of each slot's texture and sampler.
     key:         u64                                  // Shader key bits of the material.
     transparent: bool                                 // Whether it is drawn by the transparent pass.
 }
@@ -100,6 +101,14 @@ struct Renderer
     samplers:           Array!{SamplerHandle}    // Device sampler of each scene sampler.
     colorTextures:      Array!{TextureHandle}    // sRGB copy of each scene image a material reads as a color.
     dataTextures:       Array!{TextureHandle}    // Linear copy of each scene image a material reads as data.
+    samplerEntries:     Array!{Descriptor}       // Sampler table entry of each of `samplers`.
+    colorEntries:       Array!{Descriptor}       // Texture table entry of each of `colorTextures`.
+    dataEntries:        Array!{Descriptor}       // Texture table entry of each of `dataTextures`.
+    defaultEntry:       Descriptor               // Sampler table entry of `defaultSampler`.
+    materialBuffer:     ElementArray             // `materialTable` on the GPU, read by the forward shaders.
+    materialsChanged:   bool                     // Whether `materialBuffer` must be written again.
+    drawTable:          ElementArray             // Each instance's `DrawRecord` for the frame.
+    drawRecords:        Array!{DrawRecord}       // Staging of `drawTable`, kept between frames.
     multisample:        bool                     // Whether the resolved pipelines of `primitives` assume several samples.
     deformation:        DeformationResources     // Skinning and morphing data of the primitives and of the frame.
     graph:              RenderGraph
@@ -195,6 +204,7 @@ impl Renderer
                                                                depthWrite: false})
 
         result.defaultSampler = try device.createSampler({maxAnisotropy: 16})
+        result.defaultEntry   = try device.createSamplerDescriptor(result.defaultSampler)
         result.clampSampler   = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge})
         if result.lighting
         {
@@ -218,7 +228,10 @@ impl Renderer
         .device.destroyPipeline(.toneMapPipeline)
         .device.destroyPipeline(.backgroundPipeline)
         .device.destroyPipeline(.copyPipeline)
+        .device.destroyDescriptor(.defaultEntry)
         .device.destroySampler(.defaultSampler)
+        .materialBuffer.release(.device)
+        .drawTable.release(.device)
         .device.destroySampler(.clampSampler)
         .device.destroyTexture(.transmissionCopy)
         .deformation.destroy(.device)
@@ -277,6 +290,21 @@ impl Renderer
             .device.destroyBuffer(primitive.indices)
         }
 
+        for entry in .colorEntries
+        {
+            .device.destroyDescriptor(entry)
+        }
+
+        for entry in .dataEntries
+        {
+            .device.destroyDescriptor(entry)
+        }
+
+        for entry in .samplerEntries
+        {
+            .device.destroyDescriptor(entry)
+        }
+
         for texture in .colorTextures
         {
             .device.destroyTexture(texture)
@@ -299,12 +327,16 @@ impl Renderer
         .colorTextures.clear()
         .dataTextures.clear()
         .samplers.clear()
+        .colorEntries.clear()
+        .dataEntries.clear()
+        .samplerEntries.clear()
 
         // Only the default material remains: a world draws nothing it does not know.
         .materials.clear()
         .materialTable.clear()
         .materials.add(.gpuMaterial(null, {}))
         .materialTable.add(MaterialRecord.from({}))
+        .materialsChanged = true
     }
 
     // Copies the geometry, images, samplers and materials of `scene` to the GPU, replacing the
@@ -322,6 +354,7 @@ impl Renderer
         for sampler in scene.samplers
         {
             .samplers.add(try .device.createSampler(samplerDesc(sampler)))
+            .samplerEntries.add(try .device.createSamplerDescriptor(.samplers[.samplers.count - 1]))
         }
 
         // An image holds sRGB values where a material reads it as a color, linear data elsewhere.
@@ -351,6 +384,8 @@ impl Renderer
 
         .colorTextures.resize(scene.images.count)
         .dataTextures.resize(scene.images.count)
+        .colorEntries.resize(scene.images.count)
+        .dataEntries.resize(scene.images.count)
         for image, index in scene.images where (colorUse[index] or dataUse[index]) and image.width > 0
         {
             var pixels = image.convertedTo(.RGBA8)
@@ -359,12 +394,14 @@ impl Renderer
             if colorUse[index]
             {
                 .colorTextures[index] = try .device.createTexture(desc, pixels.pixels.toSlice())
+                .colorEntries[index]  = try .device.createTextureDescriptor(.colorTextures[index])
             }
 
             if dataUse[index]
             {
                 desc.format = .Rgba8
                 .dataTextures[index] = try .device.createTexture(desc, pixels.pixels.toSlice())
+                .dataEntries[index]  = try .device.createTextureDescriptor(.dataTextures[index])
             }
         }
 
@@ -373,12 +410,10 @@ impl Renderer
         .materialTable.clear()
         for material in scene.materials
         {
-            .materials.add(.gpuMaterial(scene, material))
-            .materialTable.add(MaterialRecord.from(material))
+            .addMaterial(scene, material)
         }
 
-        .materials.add(.gpuMaterial(scene, {}))
-        .materialTable.add(MaterialRecord.from({}))
+        .addMaterial(scene, {})
         let defaultMaterial = cast(u32, scene.materials.count)
 
         for mesh in scene.meshes
@@ -518,6 +553,10 @@ impl Renderer
         let deforming = profiler.beginJob("deformation upload")
         try .deformation.uploadFrame(.device, world)
         profiler.endJob(deforming)
+
+        let drawing = profiler.beginJob("draw table upload")
+        try .uploadTables(world)
+        profiler.endJob(drawing)
 
         // A world with punctual lights is lit by them alone; the headlight stands in for them in
         // a world without any.
@@ -823,9 +862,63 @@ impl Renderer
     mtd const frameStats()->*const FrameStats => .frameProfiler.frameStats()
 }
 
+internal impl Renderer
+{
+    // Returns what does not change between the forward draws of a frame.
+    mtd const forwardConstants()->ForwardConstants
+    {
+        var result: #returntype
+        result.drawTable     = .drawTable.descriptor.index
+        result.materialTable = .materialBuffer.descriptor.index
+        if .lighting
+        {
+            result.lightData = .lightGrid.descriptor.index
+        }
+
+        return result
+    }
+}
+
 private impl Renderer
 {
-    // Returns what the passes bind for `material`.
+    // Adds `material` of `scene` to the materials and to the material table.
+    mtd addMaterial(scene: *const Scene, material: Material)
+    {
+        let gpu    = .gpuMaterial(scene, material)
+        var record = MaterialRecord.from(material)
+        record.maps = gpu.maps
+        .materials.add(gpu)
+        .materialTable.add(record)
+        .materialsChanged = true
+    }
+
+    // Writes the material table when it changed, and the draw record of every instance of
+    // `world` into the frame's draw table.
+    mtd uploadTables(world: *const RenderWorld) fail
+    {
+        if .materialsChanged
+        {
+            let records = .materialTable.toSlice()
+            try .materialBuffer.write(.device, Swag.makeSlice(cast([*] const Vector4, cast([*] const u8, records.buffer)), records.count * #sizeof(MaterialRecord) / #sizeof(Vector4)))
+            .materialsChanged = false
+        }
+
+        let count = world.transforms.count
+        if not count
+        {
+            return
+        }
+
+        .drawRecords.resize(count)
+        for index in count
+        {
+            .drawRecords[index] = DrawRecord{world.transforms[index], world.normalMatrices[index]}
+        }
+
+        try .drawTable.write(.device, Swag.makeSlice(cast([*] const Vector4, cast([*] const u8, .drawRecords.buffer)), count * #sizeof(DrawRecord) / #sizeof(Vector4)))
+    }
+
+    // Returns what the passes read for `material`.
     mtd const gpuMaterial(scene: maybe *const Scene, material: Material)->GpuMaterial
     {
         var result: #returntype
@@ -844,12 +937,15 @@ private impl Renderer
 
                 // Only the textures that were uploaded are read: the shader key lists them.
                 mask |= 1 << cast(u32, slot)
-                result.textures[slot] = texture
-                result.samplers[slot] = .defaultSampler
+                result.textures[slot]     = texture
+                result.samplers[slot]     = .defaultSampler
+                result.maps[slot].texture = color ? .colorEntries[image].index : .dataEntries[image].index
+                result.maps[slot].sampler = .defaultEntry.index
                 let sampler = scene.textures[reference.texture].sampler
                 if sampler < .samplers.count
                 {
-                    result.samplers[slot] = .samplers[sampler]
+                    result.samplers[slot]     = .samplers[sampler]
+                    result.maps[slot].sampler = .samplerEntries[sampler].index
                 }
             }
         }
@@ -961,10 +1057,7 @@ private impl Renderer
                                   colorWrite: pass != .Depth and not shadow,
                                   alphaToCoverage: pass == .Depth and key.has(ShaderKey.MultisampleBit),
                                   blend: pass == .Transparent ? .Alpha : .Opaque}
-        if lights
-        {
-            desc.pushConstantBytes = LightGrid.PushConstantBytes
-        }
+        desc.pushConstantBytes = #sizeof(ForwardConstants)
 
         if shadow
         {

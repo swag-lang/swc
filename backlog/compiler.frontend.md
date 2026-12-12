@@ -165,7 +165,12 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   `cache.swg` moved it between 0 and 4 crashes in 12 builds), and one variant failed every build
   with a wrong `sema_err_no_overload_match` on `Slice.sort` inside `Array!{T}` for an unrelated
   struct of `layout.swg`, so the impl the frame names may also be stale, from another job.
-- Next: check `impl->isForStruct()` before `symStruct()` in `inDeclaringType`, then loop the build
+- Progress: `SemaAccess.cpp` now reads an impl's target by its kind (`implTargetRoot`), both for
+  the current impl in `inDeclaringType` and for the owner of a private method, and a private
+  method of an enum's `impl` answers to its enum; `errors/sema/sema_err_method_private.swg`
+  reads a private field from an enum's `impl`. A private method of an `impl` called as
+  `Type.method()` is not checked at all (seen while writing that test), a separate lead.
+- Next: loop the build
   above with the DevMode compiler, whose assertion names the impl and the member, to find why
   the frame holds that impl.
 - Done when: fifty builds of `std/shader` in a row pass, with a semantic test of a read-only

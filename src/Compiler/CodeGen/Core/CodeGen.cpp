@@ -1292,7 +1292,13 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
     {
         const AstNodeRef parentRef = visit_.parentNodeRef(up);
         if (parentRef.isInvalid())
-            return;
+        {
+            // An expression body reaches the function declaration without a statement
+            // boundary. Its implicit return flushes after it captures the result.
+            if (flushRootRef != resolvedNodeRef(function().declNodeRef()))
+                return;
+            break;
+        }
 
         const AstNode& parent    = node(parentRef);
         const auto*    intrinsic = parent.safeCast<AstIntrinsicCallExpr>();

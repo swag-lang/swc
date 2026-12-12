@@ -37,6 +37,7 @@ struct View
     wake:   Sync.Event     // Signaled when the owner leaves work for the worker.
     ready:  Sync.Event     // Signaled when the worker started, or published a frame.
     pathTracingSupported: bool     // Fixed when the worker opens its device.
+    screenSpaceLightingSupported: bool
     mutex:  Swag.Mutex     // Guards every field below.
 
     stopping:     bool
@@ -144,6 +145,9 @@ impl View
 
     // Reports whether this view's device supports [[Prism.RenderMode.PathTraced]].
     mtd const supportsPathTracing()->bool => .pathTracingSupported
+
+    // Reports whether this view's device can compute [[Prism.ScreenSpaceSettings]].
+    mtd const supportsScreenSpaceLighting()->bool => .screenSpaceLightingSupported
 
     // Sets the rendering options for following scenes and frame requests.
     // Set tracing options before handing over the scene so its upload builds the traced geometry.
@@ -340,6 +344,7 @@ private impl View
         }
 
         view.pathTracingSupported = RayScene.isSupported(device)
+        view.screenSpaceLightingSupported = ScreenSpaceLighting.supports(device.features())
         view.ready.signal()
 
         // The scene is kept for later updates; frames draw from the world extracted from it.

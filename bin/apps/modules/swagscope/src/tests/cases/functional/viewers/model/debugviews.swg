@@ -138,7 +138,7 @@ func debugViewScene()->Prism.Scene
     }
 
     // The inspection switches start with the grid, whose steppers follow it in the options.
-    Swag.require(Viewers.Model.InspectionSwitches[0] == .Grid and Viewers.Model.InspectionSwitches.count == 7)
+    Swag.require(Viewers.Model.DisplaySwitches[0] == .FrameRate and Viewers.Model.DisplaySwitches.count == 7)
 }
 
 // The frame rate keeps CPU and GPU times on one line and exposes unavailable measurements.
@@ -190,7 +190,7 @@ func debugViewScene()->Prism.Scene
 // Persisting a disabled debug display keeps the individual drawings selected.
 #test
 {
-    var before = Viewers.Model.ViewerSettings{renderMode: .PathTraced, debugDisplayVisible: false, frameRateVisible: false,
+    var before = Viewers.Model.ViewerSettings{displayView: .AmbientOcclusion, debugDisplayVisible: false, frameRateVisible: false,
                                              modeVisible: true, logVisible: true, quality: .Low,
                                              renderDebugView: .ProbeState}
     var fields: Serialization.Value
@@ -217,7 +217,7 @@ func debugViewScene()->Prism.Scene
 
     Swag.require(not after.debugDisplayVisible and not after.frameRateVisible)
     Swag.require(after.gridVisible and after.modeVisible and after.logVisible and after.quality == .Low)
-    Swag.require(after.renderMode == .PathTraced and after.renderDebugView == .ProbeState)
+    Swag.require(after.displayView == .AmbientOcclusion and after.renderDebugView == .ProbeState)
 }
 
 // Insets and text alignment follow all six anchors as the viewport changes.

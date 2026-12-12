@@ -1,0 +1,241 @@
+#global public
+#global namespace Streaming.Pack
+
+using Swag, Core, Assets.Streaming
+
+// Builds a pack in memory: its resources, grouped by section, then its chunked payload.
+//
+// Each resource is given whole, as its parts. A part that does not fit in the chunk being filled
+// starts a new chunk, so a range made of whole parts reads only its own chunks, while small parts,
+// such as the tail of a texture, share one. Each chunk is stored as Zstandard when that makes it
+// smaller, as it is otherwise.
+struct Writer
+{
+    producer:  u64
+    key:       u64
+    resources: Array!{WriterResource}
+    names:     HashTable!{String, u32}
+}
+
+#[Swag.NoDoc]
+struct WriterResource
+{
+    kind:       u32
+    name:       String
+    descriptor: Array!{u8}
+    parts: Array!{u64}      // Size of each part.
+    bytes: Array!{u8}       // The parts, one after the other.
+}
+
+impl Writer
+{
+    // Creates a writer of a pack made by `producer`, whose content has `key`.
+    //
+    // `producer` identifies what wrote the pack and the layout of its resources, `key` the inputs
+    // its content was computed from; a reader checks both.
+    func create(producer, key: u64)->Writer => {producer: producer, key: key}
+
+    // Adds resource `name` of section `kind`, made of `parts` in order, described by
+    // `descriptor`.
+    //
+    // The descriptor is stored in the index, so that a reader plans its reads of the parts from the
+    // index alone, as the dimensions and format of a texture let it choose its levels. Names are
+    // unique in a pack; adding a name again replaces its resource.
+    mtd add(kind: u32, name: string, parts: [..] [..] const u8, descriptor: [..] const u8 = [])
+    {
+        var resource = WriterResource{kind: kind, name: String.from(name)}
+        resource.descriptor.add(descriptor)
+        for part in parts
+        {
+            resource.parts.add(part.count)
+            resource.bytes.add(part)
+        }
+
+        if let found = .names.tryFind(name)
+        {
+            .resources[found.value] = #move resource
+            return
+        }
+
+        .names.add(String.from(name), cast(u32, .resources.count))
+        .resources.add(#move resource)
+    }
+
+    // Returns the bytes of the pack file.
+    mtd finish()->Array!{u8}
+    {
+        // Sections follow their kinds in increasing order, and resources the order they were
+        // added within a section.
+        var order: Array!{u32}
+        for index in .resources.count
+        {
+            order.add(cast(u32, index))
+        }
+
+        let resources = ref .resources
+        order.sort(func|resources|(x, y: u32)->s32
+        {
+            let a = (deref resources)[x].kind
+            let b = (deref resources)[y].kind
+            return a != b ? (a < b ? -1 : 1) : x <=> y
+        })
+
+        var sections:  Array!{SectionEntry}
+        var entries:   Array!{ResourceEntry}
+        var parts:     Array!{Range}
+        var chunks:    Array!{ChunkEntry}
+        var payloads:  Array!{Array!{u8}}
+        var strings:   Array!{u8}
+        for index in order
+        {
+            let resource = ref .resources[index]
+            if sections.isEmpty() or sections.backPtr().kind != resource.kind
+            {
+                sections.add({kind: resource.kind, firstResource: cast(u32, entries.count)})
+            }
+
+            sections.backPtr().resourceCount += 1
+            var entry = ResourceEntry{nameOffset: cast(u32, strings.count),
+                                          nameSize: cast(u32, resource.name.count),
+                                          descriptorOffset: cast(u32, strings.count + resource.name.count),
+                                          descriptorSize: cast(u32, resource.descriptor.count),
+                                          firstPart: cast(u32, parts.count),
+                                          partCount: cast(u32, resource.parts.count),
+                                          firstChunk: cast(u32, chunks.count),
+                                          size: resource.bytes.count}
+            strings.add(resource.name.toSlice())
+            strings.add(resource.descriptor.toSlice())
+
+            // Cut the resource in chunks; a part that does not fit in the open chunk starts one.
+            var offset     = 0_u64
+            var chunkStart = 0_u64
+            for size in resource.parts
+            {
+                parts.add({offset, size})
+                if offset - chunkStart + size > ChunkSize and offset > chunkStart
+                {
+                    addChunk(ref chunks, ref payloads, resource.bytes.toSlice()[chunkStart until offset])
+                    chunkStart = offset
+                }
+
+                offset += size
+                while offset - chunkStart > ChunkSize
+                {
+                    addChunk(ref chunks, ref payloads, resource.bytes.toSlice()[chunkStart until chunkStart + ChunkSize])
+                    chunkStart += ChunkSize
+                }
+            }
+
+            if offset > chunkStart
+            {
+                addChunk(ref chunks, ref payloads, resource.bytes.toSlice()[chunkStart until offset])
+            }
+
+            entry.chunkCount = cast(u32, chunks.count) - entry.firstChunk
+            entries.add(entry)
+        }
+
+        // The index: header, tables, strings.
+        var index: Array!{u8}
+        for section in sections
+        {
+            appendRaw(ref index, deref section)
+        }
+
+        for entry in entries
+        {
+            appendRaw(ref index, deref entry)
+        }
+
+        for part in parts
+        {
+            appendRaw(ref index, deref part)
+        }
+
+        let chunkTable = index.count
+        for chunk in chunks
+        {
+            appendRaw(ref index, deref chunk)
+        }
+
+        index.add(strings.toSlice())
+
+        // Each chunk starts on a boundary after the index.
+        let indexSize = HeaderSize + index.count
+        var position  = alignUp(indexSize)
+        for ref chunk, i in chunks
+        {
+            chunk.fileOffset = position
+            Memory.copy(unwrap index.buffer + chunkTable + i * #sizeof(ChunkEntry), chunk, #sizeof(ChunkEntry))
+            position = alignUp(position + chunk.storedSize)
+        }
+
+        let header = Header{magic: Magic,
+                                version: Version,
+                                indexSize: cast(u32, indexSize),
+                                producer: .producer,
+                                key: .key,
+                                sectionCount: cast(u32, sections.count),
+                                resourceCount: cast(u32, entries.count),
+                                partCount: cast(u32, parts.count),
+                                chunkCount: cast(u32, chunks.count),
+                                stringsSize: cast(u32, strings.count),
+                                indexHash: Hash.xxHash64(index.toSlice())}
+
+        var result: #returntype
+        result.reserve(chunks.count ? chunks.backPtr().fileOffset + chunks.backPtr().storedSize : indexSize)
+        appendRaw(ref result, header)
+        result.add(index.toSlice())
+        for chunk, i in chunks
+        {
+            result.resize(chunk.fileOffset)
+            result.add(payloads[i].toSlice())
+        }
+
+        return result
+    }
+
+    // Writes the pack to the file `path`, replacing it.
+    //
+    // The pack is written to a temporary file of the same directory, then renamed, so that a
+    // reader never sees it partly written.
+    mtd save(path: string) fail
+    {
+        let bytes     = .finish()
+        let temporary = Format.toString("%.%{X016}.tmp", path, Guid64.random().value)
+        if let directory = Path.directoryName(path) where directory.count
+        {
+            try Directory.create(directory, true)
+        }
+
+        defer #fail catch File.delete(temporary)
+        if try File.writeAllBytes(temporary, bytes.toSlice()) != bytes.count
+        {
+            fail Errors.InvalidFormatError{"the pack was not written whole"}
+        }
+
+        try File.move(path, temporary)
+    }
+}
+
+private impl Writer
+{
+    // Returns `position` rounded up to the next chunk boundary.
+    func alignUp(position: u64)->u64 => (position + Alignment - 1) & ~(Alignment - 1)
+
+    // Stores `bytes` as one chunk, compressed when that makes it smaller.
+    func addChunk(chunks: *Array!{ChunkEntry}, payloads: *Array!{Array!{u8}}, bytes: [..] const u8)
+    {
+        var stored = Compress.Zstd.compress(bytes)
+        var codec  = Codec.Zstd
+        if stored.count >= bytes.count
+        {
+            stored.clear()
+            stored.add(bytes)
+            codec = .None
+        }
+
+        chunks.add({storedSize: cast(u32, stored.count), outputSize: cast(u32, bytes.count), codec: cast(u32, codec), hash: Hash.xxHash64(stored.toSlice())})
+        payloads.add(#move stored)
+    }
+}

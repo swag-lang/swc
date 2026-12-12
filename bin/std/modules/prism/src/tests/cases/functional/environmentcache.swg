@@ -1,7 +1,7 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Core
+using Core, Assets
 
 // Returns a directory of its own under the temporary directory of the test run.
 func freshCacheDirectory()->String
@@ -59,7 +59,7 @@ func payloadBytes(count: u64, seed: u8)->Array!{u8}
     Swag.require(warm.read(.BrdfTable, one).isEmpty() and warm.read(.Environment, testKey(2)).isEmpty())
     Swag.require(warm.stats.reads == 1)
 
-    let index = expect Streaming.PackIndex.load(cache.path(.Environment, one))
+    let index = expect Streaming.Pack.Index.load(cache.path(.Environment, one))
     Swag.require(index.producer == EnvironmentCache.cookerFor(.Environment).producer() and index.key == one.value64())
     Swag.require(index.resourceKind(index.find("environment")) == cast(u32, CookedSection.Environment))
 }
@@ -104,16 +104,16 @@ func payloadBytes(count: u64, seed: u8)->Array!{u8}
     let payload = payloadBytes(150_000, 1)
     let path    = cache.path(.Environment, four)
 
-    func rewrite(path: string, change: func||(*Array!{u8}, Streaming.PackIndex))
+    func rewrite(path: string, change: func||(*Array!{u8}, Streaming.Pack.Index))
     {
-        let index = expect Streaming.PackIndex.load(path)
+        let index = expect Streaming.Pack.Index.load(path)
         var bytes = expect File.readAllBytes(path)
         change(ref bytes, index)
         discard expect File.writeAllBytes(path, bytes.toSlice())
     }
 
     cache.write(.Environment, four, payload.toSlice())
-    rewrite(path, func(bytes: *Array!{u8}, index: Streaming.PackIndex)
+    rewrite(path, func(bytes: *Array!{u8}, index: Streaming.Pack.Index)
     {
         let chunk = index.chunk(1)
         (deref bytes)[chunk.fileOffset + chunk.storedSize / 2] ^= 0x10
@@ -121,14 +121,14 @@ func payloadBytes(count: u64, seed: u8)->Array!{u8}
     Swag.require(cache.read(.Environment, four).isEmpty())
 
     cache.write(.Environment, four, payload.toSlice())
-    rewrite(path, func(bytes: *Array!{u8}, _: Streaming.PackIndex) { bytes.resize(bytes.count - 16) })
+    rewrite(path, func(bytes: *Array!{u8}, _: Streaming.Pack.Index) { bytes.resize(bytes.count - 16) })
     Swag.require(cache.read(.Environment, four).isEmpty())
 
     cache.write(.Environment, four, payload.toSlice())
-    rewrite(path, func(bytes: *Array!{u8}, _: Streaming.PackIndex) { (deref bytes)[8] += 1 })
+    rewrite(path, func(bytes: *Array!{u8}, _: Streaming.Pack.Index) { (deref bytes)[8] += 1 })
     Swag.require(cache.read(.Environment, four).isEmpty())
 
-    var writer = Streaming.PackWriter.create(EnvironmentCache.cookerFor(.Environment).producer() + 1, four.value64())
+    var writer = Streaming.Pack.Writer.create(EnvironmentCache.cookerFor(.Environment).producer() + 1, four.value64())
     let parts: [1] [..] const u8 = [payload.toSlice()]
     writer.add(cast(u32, CookedSection.Environment), "environment", parts)
     expect writer.save(path)

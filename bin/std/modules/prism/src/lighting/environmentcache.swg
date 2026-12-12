@@ -1,4 +1,4 @@
-using Core
+using Core, Assets
 
 // What a file of an [[EnvironmentCache]] holds.
 enum BakeKind: u32
@@ -15,7 +15,7 @@ struct EnvironmentCacheStats
 }
 
 // Results of an [[Prism.EnvironmentBaker]] kept in the cook cache of the renderer
-// ([[Core.Cook.Cache]], std.core.067), so that a later process reads them back instead of
+// ([[Assets.Cook.Cache]], std.core.067), so that a later process reads them back instead of
 // computing them again (std.prism.019).
 //
 // A result is a pack of one resource, in the environment or BRDF table section, whose payload the
@@ -91,7 +91,7 @@ impl EnvironmentCache
         }
 
         let cooker = cookerFor(kind)
-        var writer = Streaming.PackWriter.create(cooker.producer(), key.value64())
+        var writer = Streaming.Pack.Writer.create(cooker.producer(), key.value64())
         let parts: [1] [..] const u8 = [payload]
         writer.add(cast(u32, sectionOf(kind)), resourceOf(kind), parts)
         let bytes = writer.finish()

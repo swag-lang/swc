@@ -1,7 +1,7 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Assets
 
 // Draws the uploaded `scene` once into `target` and reads the result.
 func drawFrame(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Prism.Scene, target: Prism.TargetHandle)->Pixel.Image
@@ -323,7 +323,7 @@ func streamedSquare(path: string)->Prism.Scene
 
     // The levels are those of the cook, smallest first, in BC7 where the device samples it.
     let blocks = gpu.features().samplesFormat(.Bc7) and gpu.features().samplesFormat(.Bc7Srgb)
-    let index  = expect Streaming.PackIndex.load(packPath)
+    let index  = expect Streaming.Pack.Index.load(packPath)
     let texture = index.find("texture")
     Swag.require(index.producer == TextureCook.cooker().producer() and index.partCount(texture) == 9)
     let cook   = TextureCook.create(true, blocks, true, false)

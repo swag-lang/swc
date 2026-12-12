@@ -125,7 +125,7 @@ queue move the data into buffers ([[Prism.CommandList.copyBuffer]]) and texture 
 Graphics and compute pipelines are immutable objects. Explicit backends compile the formats of
 the images a graphics pipeline draws into, from [[Prism.AttachmentLayout]].
 
-Vulkan takes SPIR-V. The device cooks it through `Shader.Cache`, as an asset of `Core.Cook`: it
+Vulkan takes SPIR-V. The device cooks it through `Shader.Cache`, as an asset of `Assets.Cook`: it
 looks a stage up in its local tier, in the baked set that ships with a program, built by
 `tools/bake-shaders.swgs`, and in an optional shared tier, then compiles the source with shaderc.
 shaderc is needed only to develop shaders and for permutations no tier holds: a device runs

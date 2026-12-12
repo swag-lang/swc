@@ -1,6 +1,6 @@
 #global public
 
-using Core, Core.Math
+using Core, Core.Math, Assets
 
 // Counters of the primitives a [[Prism.Renderer]] streams from their files
 // ([[Prism.ImportOptions.deferMeshBuffers]]).
@@ -112,7 +112,7 @@ internal enum StreamedMeshStage
 // One level of detail of a streamed primitive.
 internal struct StreamedMeshLevel
 {
-    part:       Streaming.PackRange     // Where its part lies in the resource of the pack.
+    part:       Streaming.Pack.Range     // Where its part lies in the resource of the pack.
     error:      f32                     // How far its surface may lie from level zero, in local units.
     indexCount: u32
     request:    Streaming.Request       // Its load, while it is requested and not resident.
@@ -132,7 +132,7 @@ internal struct StreamedMesh
     stage:     StreamedMeshStage
     head:      Streaming.Request                  // The first bytes of its pack, while they are read.
     request:   Streaming.Request                  // Its whole geometry, decoded or cooked.
-    pack:      maybe *Streaming.PackSource        // The pack its levels are read from.
+    pack:      maybe *Streaming.Pack.Source        // The pack its levels are read from.
     levels:    Array!{StreamedMeshLevel}          // Levels of detail, finest first, once known.
     resident:  u32                                // Finest level on the GPU, those coarser all are; `levels.count` for none.
     whole:     bool                               // Whether its whole geometry is on the GPU, without levels.
@@ -424,7 +424,7 @@ internal impl MeshStreaming
     {
         let streamed = ref .meshes[index]
         let data     = .loader.data(streamed.head)
-        let needed   = catch Streaming.PackIndex.indexSize(data) orelse 0
+        let needed   = catch Streaming.Pack.Index.indexSize(data) orelse 0
         if needed > data.count
         {
             .requestHead(index, needed)
@@ -432,7 +432,7 @@ internal impl MeshStreaming
         }
 
         var failure: Swag.Error
-        let pack = catch Streaming.PackIndex.parse(data) into failure orelse Streaming.PackIndex{}
+        let pack = catch Streaming.Pack.Index.parse(data) into failure orelse Streaming.Pack.Index{}
         .forget(streamed.head)
         streamed.head = {}
         if not failure.isEmpty()
@@ -478,7 +478,7 @@ internal impl MeshStreaming
         }
 
         streamed.levels = #move parsed
-        streamed.pack   = Memory.new!{Streaming.PackSource}()
+        streamed.pack   = Memory.new!{Streaming.Pack.Source}()
         streamed.pack.open(pack, streamed.cookPath, ref .source)
         streamed.stage = .Levels
         .updateLevels(index)

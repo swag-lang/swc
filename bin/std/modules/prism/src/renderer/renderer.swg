@@ -1,6 +1,6 @@
 #global public
 
-using Core, Core.Math
+using Core, Core.Math, Assets
 
 // GPU copy of one scene primitive.
 private struct GpuPrimitive
@@ -57,7 +57,7 @@ private struct CachedEnvironment
 //
 // The renderer cooks the images without levels into textures of levels, the streamed primitives
 // into levels of detail, and the environments and the BRDF table it bakes. Each result lives in
-// the tiers of a [[Core.Cook.Cache]] under a key that hashes the content of its sources: a local
+// the tiers of a [[Assets.Cook.Cache]] under a key that hashes the content of its sources: a local
 // directory first, then, when `shared` is given, a directory that several machines share, such as
 // a network share, where a result one machine published is found by the others. A shared tier
 // that does not answer within `sharedTimeout` milliseconds is left alone for a while: the

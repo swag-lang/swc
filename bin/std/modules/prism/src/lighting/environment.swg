@@ -1,6 +1,6 @@
 #global public
 
-using Core, Core.Math
+using Core, Core.Math, Assets
 
 // A cube texture with the face size and the number of levels it was created with.
 struct CubeMap

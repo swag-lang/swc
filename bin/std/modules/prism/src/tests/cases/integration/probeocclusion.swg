@@ -1,0 +1,165 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// Side of the rendered images: odd, so that the center pixel looks along the camera axis.
+const CorridorSize = 65_u32
+
+// Half the width of the corridor, in meters: the walls stand at x = -0.45 and x = 0.45.
+const CorridorHalfWidth = 0.45_f32
+
+// Returns a rectangle of material `material` centered on `center`, spanning `u` and `v` from it
+// both ways, facing along `v` cross `u`.
+func corridorQuad(center, u, v: Vector3, material: u32)->Primitive
+{
+    var result: #returntype
+    result.material = material
+    let normal = v.cross(u).normalized()
+    let corners: [4] Vector3 = [center - u - v, center + u - v, center + u + v, center - u + v]
+    for corner in corners
+    {
+        result.positions.add(corner)
+        result.normals.add(normal)
+    }
+
+    let indices: [6] u32 = [0, 2, 1, 0, 3, 2]
+    result.indices.add(indices)
+    return result
+}
+
+// A closed gray corridor 0.9 meters wide, 2 meters high and 6 meters long along Z, its floor at
+// height zero, lit only by its ceiling, which glows white with 2 nits and reflects nothing.
+// Every face looks inward.
+func glowingCorridor()->Scene
+{
+    var result: #returntype
+    var mesh:   Mesh
+    let w = CorridorHalfWidth
+    mesh.primitives.add(corridorQuad({0, 0, 0}, {w, 0, 0}, {0, 0, 3}, 0))
+    mesh.primitives.add(corridorQuad({0, 2, 0}, {0, 0, 3}, {w, 0, 0}, 1))
+    mesh.primitives.add(corridorQuad({-w, 1, 0}, {0, 0, 3}, {0, 1, 0}, 0))
+    mesh.primitives.add(corridorQuad({w, 1, 0}, {0, 1, 0}, {0, 0, 3}, 0))
+    mesh.primitives.add(corridorQuad({0, 1, -3}, {0, 1, 0}, {w, 0, 0}, 0))
+    mesh.primitives.add(corridorQuad({0, 1, 3}, {w, 0, 0}, {0, 1, 0}, 0))
+    result.meshes.add(#move mesh)
+    result.materials.add(Material{baseColor: {0.3, 0.3, 0.3, 1}, metallic: 0, roughness: 1})
+    result.materials.add(Material{baseColor: {0, 0, 0, 1}, metallic: 0, roughness: 1, emissive: {1, 1, 1}, emissiveStrength: 2})
+    result.nodes.add(Node{mesh: 0})
+    result.roots.add(0)
+    return result
+}
+
+// Returns the pixel of a square image `size` texels across where `camera` sees `point`.
+func corridorPixel(camera: OrbitCamera, point: Vector3, size: u32)->{x: s32, y: s32}
+{
+    let m = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    let p = [point.x, point.y, point.z, 1_f32]
+    var clip: [4] f32
+    for j in 4
+    {
+        for i in 4
+        {
+            clip[j] += p[i] * m.m[i, j]
+        }
+    }
+
+    return {cast(s32, (clip[0] / clip[3] * 0.5 + 0.5) * size), cast(s32, (0.5 - clip[1] / clip[3] * 0.5) * size)}
+}
+
+// Returns the mean linear red of the three by three pixels around `at`, decoded from sRGB.
+func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
+{
+    var total = 0_f32
+    for dy in 3
+    {
+        for dx in 3
+        {
+            let code = cast(f32, image.pixelColor(at.x + cast(s32, dx) - 1, at.y + cast(s32, dy) - 1).r) / 255
+            total += code <= 0.04045 ? code / 12.92 : Math.pow((code + 0.055) / 1.055, 2.4)
+        }
+    }
+
+    return total / 9
+}
+
+// The screen-space occlusion of probe light (std.prism.023). Probes half a meter apart light a
+// closed corridor narrower than the default occlusion radius; they already hold how its walls and
+// ceiling hide one another beyond their spacing. With the screen-space occlusion, alone or with
+// the screen-space diffuse light, the middle of the floor keeps the light the probes give it alone,
+// within a twentieth, while the inner corner of the floor and a wall, closer than the spacing,
+// still darkens against the middle.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu) or not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: CorridorSize, height: CorridorSize})
+    defer gpu.destroyTarget(target)
+
+    // From 1.7 meters above the middle of the floor, looking down: the walls run along the left
+    // and right edges of the image.
+    var camera: OrbitCamera
+    camera.target      = {0, 0, 0}
+    camera.distance    = 1.7
+    camera.pitch       = Angle.fromDegrees(89)
+    camera.sceneRadius = 4
+    let middle = corridorPixel(camera, {0, 0, 0}, CorridorSize)
+    let corner = corridorPixel(camera, {CorridorHalfWidth - 0.04, 0, 0}, CorridorSize)
+
+    // Renders twelve frames of the corridor, with the screen-space occlusion when `occlusion` and
+    // the screen-space diffuse light when `diffuse`, and returns the light of the middle of the
+    // floor and of its corner with a wall.
+    func renderCorridor(gpu: IDevice, target: TargetHandle, camera: OrbitCamera, middle, corner: {x: s32, y: s32}, occlusion, diffuse: bool)->{middle: f32, corner: f32} fail
+    {
+        let scene    = glowingCorridor()
+        var renderer = try Renderer.create(gpu)
+        renderer.settings.toneMapper = .Clamp
+        renderer.settings.environmentIntensity = 0
+        with ref renderer.settings.globalIllumination
+        {
+            .enabled      = true
+            .probeCounts  = [4, 6, 14]
+            .probeSpacing = 0.5
+            .cascades     = 1
+            .raysPerProbe = 64
+            .rayBudget    = 4 * 6 * 14 * 64
+        }
+
+        with ref renderer.settings.screenSpace
+        {
+            .enabled              = occlusion or diffuse
+            .occlusion.enabled    = occlusion
+            .occlusion.resolution = .Full
+            .reflections.enabled  = false
+            .diffuse.enabled      = diffuse
+        }
+
+        try renderer.upload(scene)
+        var world: RenderWorld
+        world.extract(scene)
+        for 12
+        {
+            try renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        let image = try gpu.readTarget(target)
+        return {corridorLinear(image, middle), corridorLinear(image, corner)}
+    }
+
+    let probes   = expect renderCorridor(gpu, target, camera, middle, corner, false, false)
+    let occluded = expect renderCorridor(gpu, target, camera, middle, corner, true, false)
+    let screen   = expect renderCorridor(gpu, target, camera, middle, corner, true, true)
+    Console.printf("probe occlusion: middle %, % with occlusion, % with diffuse light; corner %, %, %\n", probes.middle, occluded.middle, screen.middle, probes.corner, occluded.corner, screen.corner)
+    Swag.require(probes.middle > 0.05, "the probes do not light the corridor")
+    Swag.require(Math.abs(occluded.middle - probes.middle) <= probes.middle * 0.05, "the screen-space occlusion darkens light the probes already occlude")
+    Swag.require(Math.abs(screen.middle - probes.middle) <= probes.middle * 0.05, "the screen-space diffuse light darkens light the probes already occlude")
+    Swag.require(occluded.corner / occluded.middle < probes.corner / probes.middle * 0.9, "the screen-space occlusion leaves the inner corner unoccluded")
+    Swag.require(device.stats().stateMismatches == 0)
+}

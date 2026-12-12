@@ -1178,13 +1178,67 @@ modern engine that the first slice must not prevent; they are not part of that s
   0.46; the frame median rises by about 130 ms. The screen darkens the enclosed views (the arcades
   most): its occlusion applies to probe light that already holds the arcade's occlusion beyond the
   probe spacing, and its diffuse hits read the previous frame's dark arcade.
+- Decision: over probes, the screen measures the near field only. With the volume active, the
+  occlusion radius and the reach of the diffuse rays are limited to half the spacing of the finest
+  cascade (`nearFieldSettings`, `renderer/nearfield.swg`; 0.5 m and 0.5 m instead of 1 m and 3 m
+  by default), since the probes' rays and Chebyshev visibility already hold how farther geometry
+  hides the light; the diffuse composition rule is unchanged. The screen's specular occlusion (the
+  bent-normal cone) gives way to the material's own where the probes cover the point
+  (`materialSpecularOcclusion`, mixed by the coverage `indirectDiffuseCoverage` returns): the
+  probe fallback already occludes the reflection by the probes' light toward it. Without probes
+  nothing changes, by construction. Measured on noon arcade (indirect energy; probes alone 0.87,
+  probes and screen 0.58): screen reflections off 0.59, the diffuse occlusion ignored over probes
+  0.59, the screen's diffuse light ignored over probes 0.65, the occlusion without the screen's
+  diffuse light 0.66, the radius limited to 0.5 m and the reach to 1 m 0.65, plus the specular
+  occlusion given way 0.73, the reach at 0.5 m as well 0.76 (this decision), the radius at 0.25 m
+  0.77, reading the probes along the normal rather than the bent normal 0.77, and every screen
+  occlusion and diffuse hit ignored over probes 0.82. The near field the screen still measures,
+  the bent normal and the reflections keep the enclosed views below the probes alone.
+- Progress: `integration/probeocclusion.swg` pins the rule on lavapipe under the validation layer:
+  probes half a meter apart light a closed gray corridor 0.9 m wide by its glowing ceiling; the
+  middle of the floor keeps the probes' light within 5 % with the screen-space occlusion (0.178 to
+  0.178; 0.168 before) and with the screen-space diffuse light (0.175; 0.129 before), and the inner
+  corner still darkens (0.212 to 0.171 with the occlusion). The whole fixture, same settings as
+  above, 2026-12-12, probes alone, probes and screen before, and after:
+
+  | Rig | Camera | Indirect rel. | Indirect energy |
+  | --- | --- | --- | --- |
+  | noon | arcade | 0.565, 0.561, 0.545 | 0.869, 0.583, 0.759 |
+  | noon | gallery | 0.411, 0.423, 0.404 | 0.836, 0.683, 0.783 |
+  | noon | atrium | 0.223, 0.153, 0.170 | 1.121, 0.953, 1.041 |
+  | noon | floor | 0.449, 0.364, 0.391 | 1.134, 0.994, 1.072 |
+  | noon | court | 0.282, 0.219, 0.232 | 1.136, 0.989, 1.072 |
+  | afternoon | arcade | 0.669, 0.627, 0.642 | 0.767, 0.487, 0.661 |
+  | afternoon | gallery | 0.381, 0.304, 0.347 | 1.064, 0.900, 1.019 |
+  | afternoon | atrium | 0.124, 0.102, 0.105 | 1.047, 0.931, 1.007 |
+  | afternoon | floor | 0.237, 0.291, 0.239 | 0.942, 0.790, 0.877 |
+  | afternoon | court | 0.209, 0.217, 0.197 | 0.947, 0.868, 0.933 |
+  | lamp | arcade | 0.451, 0.437, 0.443 | 0.912, 0.695, 0.852 |
+  | lamp | gallery | 0.416, 0.454, 0.423 | 0.714, 0.598, 0.677 |
+  | lamp | atrium | 0.497, 0.445, 0.441 | 0.851, 0.870, 0.898 |
+  | lamp | floor | 0.391, 0.335, 0.338 | 0.812, 0.889, 0.866 |
+  | lamp | court | 0.471, 0.395, 0.416 | 0.686, 0.710, 0.677 |
+
+  Indirect rel. is now below the probes alone in thirteen views of fifteen (lamp gallery 0.416 to
+  0.423 and afternoon floor 0.237 to 0.239 are the two left), against eleven before; the energy
+  is closer to one than with the probes alone in seven views (noon atrium, floor and court,
+  afternoon gallery and atrium, lamp atrium and floor) and closer than before the change in eleven
+  (not noon floor and court, lamp floor and court, where the double occlusion had brought it near
+  one). The arcades and galleries stay darker than with the probes alone (noon arcade 0.76
+  against 0.87, afternoon 0.66 against 0.77), and part of the screen's gain in the open views is
+  given back (noon atrium 0.15 to 0.17, floor 0.36 to 0.39): it came in part from the same
+  double occlusion, which also pulled the probes' excess there toward one.
 - Observation: a second graphics pipeline that the probe debug pass created right after the first,
   from the same or a slightly different source, drew nothing in the scene's resumed pass on
   lavapipe, without a validation message, whether it disabled the depth test or kept it with
   `Always`; the first pipeline drew. The pass now draws everything with one pipeline (the atlases
   at the near plane). Not explained.
-- Next: judge the screen-space occlusion of probe light (apply it only within the probe spacing, or
-  weaken it where the probes cover the point) against the enclosed views; trace glossy reflections
+- Next: let the screen-space diffuse rays that miss read the probes along their own direction in
+  the resolve, rather than the probes' average over the hemisphere, which counts the dark walls the
+  hits already brought and darkens enclosed spaces; with it, the diffuse reach over probes could
+  grow back toward the spacing. Take the near field from the spacing of the cascade that covers
+  each pixel rather than the finest (coarser cascades, farther away, are now under-occluded), and
+  judge the bent-normal lookup over probes. Trace glossy reflections
   for the rough and missed lobes; amortize the irradiance blend (a probe per workgroup with its rays
   in shared memory); measure convergence against frames and the ray budget, and lower the default
   hysteresis or prioritize fresh probes; explain the second pipeline that draws nothing.

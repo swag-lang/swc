@@ -116,6 +116,7 @@ struct GraphResourceEntry
     discardFirst: bool              // Whether its first barrier of the frame may discard its content.
     written:      bool              // Whether a pass declared so far writes it.
     needed:       bool              // Whether a live pass, or the caller, uses its content.
+    lastAccess:   u32               // One past the latest declared access, for linking uses within a pass.
     lastUse:      u32               // Last live pass that uses it, in execution order.
     importState:  ResourceState     // State an imported resource enters and leaves the frame in.
     state:        GraphState        // State while the frame's barriers are computed.
@@ -155,6 +156,7 @@ struct GraphAccess
 {
     resource: u32     // Index in `resources`.
     usage:    GraphUsage
+    next:     u32     // Next access to this resource in this pass, or zero.
 }
 
 // A barrier recorded after a pass: the release of a queue transfer, or the return of an imported
@@ -622,8 +624,18 @@ impl RenderGraph
             .badRead = resource.id
         }
 
-        .accesses.add(GraphAccess{resource.id - 1, usage})
-        .passes.backPtr().accessCount += 1
+        // Preserve declaration order for diagnostics and combine only related accesses
+        // when computing barriers. A pass with N distinct inputs now visits N uses.
+        let current = .passes.backPtr()
+        let index   = cast(u32, .accesses.count)
+        if entry.lastAccess > current.firstAccess
+        {
+            .accesses[entry.lastAccess - 1].next = index
+        }
+
+        entry.lastAccess = index + 1
+        .accesses.add(GraphAccess{resource.id - 1, usage, 0})
+        current.accessCount += 1
     }
 
     // Returns the physical target of `resource` during [[RenderGraph.execute]].
@@ -796,7 +808,11 @@ private impl RenderGraph
             for i in pass.firstAccess until pass.firstAccess + pass.accessCount
             {
                 let access = .accesses[i]
-                pass.live = pass.live or (access.usage.isWrite() and .resources[access.resource].needed)
+                if access.usage.isWrite() and .resources[access.resource].needed
+                {
+                    pass.live = true
+                    break
+                }
             }
 
             if not pass.live
@@ -941,7 +957,7 @@ private impl RenderGraph
                 continue     // Every usage of the pass was combined at its first access.
             }
 
-            let need = .neededStates(passEntry, resourceIndex)
+            let need = .neededStates(i)
             if need.usesMain
             {
                 let shaderState = need.main == .ShaderRead or
@@ -962,13 +978,14 @@ private impl RenderGraph
         }
     }
 
-    // Combines every usage `pass` makes of resource `resourceIndex` into the states it needs.
-    mtd const neededStates(pass: GraphPassEntry, resourceIndex: u32)->{usesMain: bool, main: ResourceState, usesDepth: bool, depth: ResourceState}
+    // Combines the uses of one resource in declaration order, starting at its first access.
+    mtd const neededStates(first: u32)->{usesMain: bool, main: ResourceState, usesDepth: bool, depth: ResourceState}
     {
         var colorTarget, depthRead, write: bool
         var reads: u32     // One bit per read state asked for.
         var main = ResourceState.Undefined
-        for j in pass.firstAccess until pass.firstAccess + pass.accessCount where .accesses[j].resource == resourceIndex
+        var j    = first
+        while true
         {
             var read = ResourceState.Undefined
             switch .accesses[j].usage
@@ -1021,6 +1038,12 @@ private impl RenderGraph
             {
                 reads |= 1_u32 << cast(u32, read)
                 main  = Math.countOnes(reads) > 1 ? .AnyRead : read
+            }
+
+            j = .accesses[j].next
+            if not j
+            {
+                break
             }
         }
 

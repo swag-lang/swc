@@ -388,3 +388,35 @@ impl IRenderPass for TextureDrawPass
         Swag.require(device.stateOf(copy.id) == .ShaderRead)
     }
 }
+
+// Non-adjacent reads of the same buffer widen its state once. Neither the
+// intervening buffer nor the next pass inherits that combined state.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let vertices        = expect gpu.createBuffer(BufferDesc{size: 256, usage: .Storage | .Vertex}, [])
+    defer gpu.destroyBuffer(vertices)
+    let other = expect gpu.createBuffer(BufferDesc{size: 256, usage: .Storage}, [])
+    defer gpu.destroyBuffer(other)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    graph.begin()
+    let data   = graph.importBuffer("vertices", vertices)
+    let output = graph.importBuffer("output", other)
+    let draw   = graph.addPass("draw")
+    graph.use(draw, data, .VertexInput)
+    graph.write(draw, output)
+    graph.use(draw, data, .StorageRead)
+    let next = graph.addPass("consume")
+    graph.read(next, data)
+    graph.write(next, output)
+
+    var recorder:  BarrierPass
+    let recorders: [2] IRenderPass = [ref recorder, ref recorder]
+    expect graph.execute(gpu, recorders)
+    let first = graph.barriersBefore(draw)
+    Swag.require(first.count == 1 and first[0].buffer.id == other.id)
+    let second = graph.barriersBefore(next)
+    Swag.require(second.count == 2 and second[0].before == .AnyRead and second[0].after == .ShaderRead)
+}

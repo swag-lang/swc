@@ -10,8 +10,9 @@ impl Serializer
         defer #fail .namedFailed = true
         if .isWrite
         {
+            var key   = try Value.fromText(name)
             var value = try TagBin.encodeNamedValue(cast([*] const u8, data), type, 0, .namedEncode)
-            try fields.addEntryMove(try Value.fromText(name), #move value)
+            try fields.addEntryMove(#move key, #move value)
         }
         else if let value = try TagBin.findNamedValue(fields, name)
         {

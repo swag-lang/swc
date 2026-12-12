@@ -211,6 +211,13 @@ private struct DecodedInterfaceAllocation
     type: typeinfo
 }
 
+// One recently used struct plan. Plans never move once built.
+private struct DecoderPlanSlot
+{
+    structType: maybe *const TypeInfoStruct
+    plan:       maybe *const Plan
+}
+
 /*
 Decodes reflected Swag values through a format backend such as [[Core.Serialization.Read.TagBin]] or [[Core.Serialization.Read.Json]].
 
@@ -235,6 +242,7 @@ struct Decoder!{T}
     {
         readAllAllocations:      Array!{DecodedInterfaceAllocation}
         trackReadAllAllocations: bool
+        planSlots:               [16] DecoderPlanSlot     // Recent plans, by struct type address.
     }
 }
 
@@ -281,6 +289,22 @@ impl Decoder
         }
 
         try .serializer.endElement(typedVal)
+    }
+
+    // Returns the plan of `structType`, without the shared table and its lock for a recent type.
+    private mtd cachedPlanFor(structType: *const TypeInfoStruct)->*const Plan fail
+    {
+        let address = cast(u64, structType)
+        let slot    = ref .planSlots[((address >> 4) ^ (address >> 10)) % (.planSlots).count]
+        if slot.structType == structType
+        {
+            return unwrap slot.plan
+        }
+
+        let plan = try planFor(structType)
+        slot.structType = structType
+        slot.plan       = plan
+        return plan
     }
 
     // Reads the fields of a struct without recovery. A field error propagates unchanged, so the
@@ -640,7 +664,7 @@ impl Decoder
             }
             else
             {
-                let plan = try planFor(structType)
+                let plan = try .cachedPlanFor(structType)
                 if not (.flags & .IgnoreStructFieldError)
                 {
                     try .readStructFields(plan, cast([*] u8, data), itf)

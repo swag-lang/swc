@@ -509,8 +509,9 @@ const vec2 LightShadowDisk[16] = vec2[16](
 // of shadow radius `lightRadius` casts a contact-hardening shadow: the casters found around the
 // point give the width of the penumbra, which the comparisons then cover.
 float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distanceToLight, float lightRadius,
-                      float directionalTexel, float filterTexel)
+                      float directionalTexel, float nextTexel, out float coverage)
 {
+    coverage = 0.0;
     uint base   = lightSections().y + view * 7u;
     mat4 toView = mat4(uintBitsToFloat(lightTexel(base)),
                        uintBitsToFloat(lightTexel(base + 1u)),
@@ -529,8 +530,19 @@ float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distance
     if (p.x < rect.x || p.y < rect.y || p.x > rect.z || p.y > rect.w || p.z > 1.0)
         return -1.0;
 
+    coverage = 1.0;
+    if (params.w > 0.0)
+    {
+        vec2 edge = min(p.xy - rect.xy, rect.zw - p.xy);
+        float margin = min(edge.x, edge.y);
+        float blend = (rect.z - rect.x) * 0.075;
+        coverage = smoothstep(params.w, params.w + blend, margin);
+        if (coverage <= 0.0)
+            return -1.0;
+    }
+
     vec4 shadow = lightShadowParams();
-    float tapRadius = shadow.z * clamp(filterTexel / params.x, 1.0, 2.0);
+    float tapRadius = shadow.z * mix(clamp(nextTexel / params.x, 1.0, 2.0), 1.0, coverage);
     vec2 texel  = vec2(shadow.x);
     vec2 low    = rect.xy + texel * 0.5;
     vec2 high   = rect.zw - texel * 0.5;
@@ -605,8 +617,7 @@ float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distance
 }
 
 // Returns the fraction of `light` that reaches `worldPosition` past the shadow casters, one
-// without a shadow. `normal` is the geometric normal of the surface, `viewDepth` the depth of
-// the point in front of the camera, which selects the cascades of a directional light.
+// without a shadow. Directional shadows select the finest usable window in light space.
 float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, float viewDepth, vec2 pixel)
 {
     if (light.shadowView == LightNoShadow)
@@ -616,34 +627,27 @@ float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, float viewD
     if (light.kind == LightDirectional)
     {
         vec4 splits = uintBitsToFloat(lightTexel(8u + light.directionalSlot));
+        if (viewDepth > splits[light.shadowViewCount - 1u])
+            return 1.0;
         uint first = lightSections().y + light.shadowView * 7u;
         float directionalTexel = uintBitsToFloat(lightTexel(first + 5u).x);
-        for (uint cascade = 0u; cascade < light.shadowViewCount; cascade++)
+        float visibility = 0.0;
+        float remaining = 1.0;
+        for (uint cascade = 0u; cascade < light.shadowViewCount && remaining > 0.0; cascade++)
         {
-            if (viewDepth > splits[cascade])
-                continue;
-
             uint view = light.shadowView + cascade;
             uint base = first + cascade * 7u;
-            vec4 current = uintBitsToFloat(lightTexel(base + 5u));
-            float blend = cascade + 1u < light.shadowViewCount ? smoothstep(current.w, splits[cascade], viewDepth) : 0.0;
-            float filterTexel = current.x;
-
-            // Bring the fine filter's world footprint toward that of its neighbor in the overlap.
-            if (blend > 0.0)
-                filterTexel = mix(current.x, uintBitsToFloat(lightTexel(base + 12u).x), blend);
-
-            float lit = lightShadowView(view, worldPosition, normal, 1.0, radius, directionalTexel, filterTexel);
+            float nextTexel = cascade + 1u < light.shadowViewCount ? uintBitsToFloat(lightTexel(base + 12u).x) : 0.0;
+            float coverage;
+            float lit = lightShadowView(view, worldPosition, normal, 1.0, radius, directionalTexel, nextTexel, coverage);
             if (lit < 0.0)
                 continue;
-            if (blend == 0.0)
-                return lit;
 
-            float next = lightShadowView(view + 1u, worldPosition, normal, 1.0, radius, directionalTexel, 0.0);
-            return next < 0.0 ? lit : mix(lit, next, blend);
+            visibility += remaining * coverage * lit;
+            remaining *= 1.0 - coverage;
         }
 
-        return 1.0;
+        return visibility + remaining;
     }
 
     vec3  fromLight = worldPosition - light.position;
@@ -661,7 +665,8 @@ float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, float viewD
             view += fromLight.z > 0.0 ? 4u : 5u;
     }
 
-    float lit = lightShadowView(view, worldPosition, normal, distance, radius, 0.0, 0.0);
+    float coverage;
+    float lit = lightShadowView(view, worldPosition, normal, distance, radius, 0.0, 0.0, coverage);
     return lit < 0.0 ? 1.0 : lit;
 }
 

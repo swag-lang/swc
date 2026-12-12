@@ -45,14 +45,7 @@ func cascadesOf(maps: *ShadowMaps, grid: *LightGrid, world: *RenderWorld, view: 
     maps.atlasSize = 4096
     var settings: ShadowSettings
     settings.cascadeDistance = 40
-    maps.plan(grid, settings, Bounds{min: {-30, -1, -30}, max: {30, 8, 30}})
-}
-
-// Returns the half width of shadow view `index`, in world units.
-func halfWidth(maps: *const ShadowMaps, index: u64)->f32
-{
-    let m = maps.views[index].viewProjection.m
-    return 1 / Math.sqrt(m[0, 0] * m[0, 0] + m[1, 0] * m[1, 0] + m[2, 0] * m[2, 0])
+    maps.plan(grid, settings, Bounds{min: {-100, -1, -100}, max: {100, 8, 100}})
 }
 
 // Returns where the world origin falls in the atlas, in texels, through shadow view `index`.
@@ -63,8 +56,8 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     return {at(words, 12) / at(words, 15) * 4096, at(words, 13) / at(words, 15) * 4096}
 }
 
-// Cascades are stable: turning the camera keeps their size, and moving it moves them by whole
-// texels, so the shadow texels stay put on the world.
+// The directional windows and their overlap stay fixed through a turn at the same eye.
+// Translation moves the centers by whole texels.
 #test
 {
     var world: RenderWorld
@@ -84,46 +77,41 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
 
     Swag.require(Math.abs(grid.header.cascadeSplits[3] - 40) < 1e-3)
 
-    // Both cascades enclose the receivers over which the shader blends them.
+    // The local windows are centered on the eye and leave an inner border for blending.
     let toWorld = view.view.inverted()
+    let eye = toWorld.transformPoint({})
     for cascade in 3
     {
-        let split = grid.header.cascadeSplits[cascade]
-        let blendStart = cast #bit (f32, grid.shadowViews[cascade].words[23])
-        Swag.require(blendStart > 0 and blendStart < split)
-        for corner in 4
-        {
-            for depth in [blendStart, split]
-            {
-                let x = corner & 1 ? grid.tanX : -grid.tanX
-                let y = corner & 2 ? grid.tanY : -grid.tanY
-                let point = toWorld.transformPoint({x * depth, y * depth, -depth})
-                for index in cascade until cascade + 2
-                {
-                    let clip = maps.views[index].viewProjection.transformPoint(point)
-                    Swag.require(Math.abs(clip.x) <= 1 and Math.abs(clip.y) <= 1)
-                }
-            }
-        }
+        let guard = cast #bit (f32, grid.shadowViews[cascade].words[23])
+        let center = maps.views[cascade].viewProjection.transformPoint(eye)
+        Swag.require(guard > 0 and guard < 0.0625)
+        Swag.require(Math.abs(center.x) < 0.002 and Math.abs(center.y) < 0.002)
     }
 
-    var sizes: [4] f32
+    // A non-scene-fitting final window still covers the far corners.
+    let far = grid.header.cascadeSplits[3]
+    for corner in 4
+    {
+        let x = corner & 1 ? grid.tanX : -grid.tanX
+        let y = corner & 2 ? grid.tanY : -grid.tanY
+        let clip = maps.views[3].viewProjection.transformPoint(toWorld.transformPoint({x * far, y * far, -far}))
+        Swag.require(Math.abs(clip.x) <= 1 and Math.abs(clip.y) <= 1)
+    }
+
+    var before: [4] Matrix4x4
     var texels: [4] Vector2
-    var depthAtOrigin: [4] f32
     for cascade in 4
     {
-        sizes[cascade]  = halfWidth(maps, cascade)
+        before[cascade] = maps.views[cascade].viewProjection
         texels[cascade] = originTexel(grid, cascade)
-        depthAtOrigin[cascade] = maps.views[cascade].viewProjection.m[3, 2]
     }
 
-    // Turned: every cascade keeps its size.
+    // Turned: every cascade holds the same world coordinates in the same texels.
     view.view = Matrix4x4.createLookAt({0, 2, 10}, {4, 1, 0}, {0, 1, 0})
     cascadesOf(ref maps, ref grid, ref world, view)
     for cascade in 4
     {
-        Swag.require(Math.abs(halfWidth(maps, cascade) - sizes[cascade]) < sizes[cascade] * 1e-5)
-        Swag.require(maps.views[cascade].viewProjection.m[3, 2] == depthAtOrigin[cascade])
+        Swag.require(maps.views[cascade].viewProjection.m == before[cascade].m)
     }
 
     // Moved by a fraction of a texel: the origin stays at the same place within a texel.

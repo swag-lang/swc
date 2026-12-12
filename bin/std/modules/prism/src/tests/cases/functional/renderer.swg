@@ -278,8 +278,8 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(twice.id == plain.id)
 }
 
-// Missing normals come from the faces, given normals are kept, and tangents are computed only
-// where texture coordinates give them a direction.
+// Missing normals come from the faces, given normals are kept, and tangents are uploaded as the
+// scene holds them: generated ones where asked, none otherwise.
 #test
 {
     var scene: Scene
@@ -298,6 +298,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     let texCoords: [3] Vector2 = [{0, 1}, {1, 1}, {0, 0}]
     mapped.texCoordSets.resize(1)
     mapped.texCoordSets[0].add(texCoords)
+    Swag.require(mapped.generateTangents())
     place(ref scene, #move mapped)
 
     // A face without area leaves an arbitrary up normal.

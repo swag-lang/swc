@@ -178,6 +178,14 @@ transcoder, distributed under the Apache License, Version 2.0, whose text is in
 The decoder is a port of the Draco decoder, distributed under the Apache License, Version 2.0,
 whose text is in `std/modules/prism/src/codec/draco/APACHE-LICENSE.txt`.
 
+## MikkTSpace
+
+- Licence: Zlib
+- Copyright: Copyright (C) 2011 by Morten S. Mikkelsen
+- Origin: <https://github.com/mmikk/MikkTSpace>
+- Used by: tangent generation for primitives without tangents in
+  `std/modules/prism/src/scene/mikktspace.swg`.
+
 ## MPEG-4 Part 2 normative tables
 
 - Licence: MIT

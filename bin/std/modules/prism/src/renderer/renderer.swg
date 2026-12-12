@@ -1309,9 +1309,10 @@ private func buildExtras(primitive: *const Primitive)->(Array!{f32}, u32, bool)
     return (result, sets, colors)
 }
 
-// Interleaves the attributes of `primitive`, computing the normals and tangents it lacks. A
-// primitive without normals is shaded flat ([[ShaderKey.FlatNormalBit]]); its computed normals
-// only serve its tangents.
+// Interleaves the attributes of `primitive`, computing the normals it lacks. A primitive without
+// normals is shaded flat ([[ShaderKey.FlatNormalBit]]). Tangents come from the scene, where
+// [[Prism.Primitive.generateTangents]] makes the missing ones; without them the tangent is zero,
+// which the shaders read as no tangent frame.
 internal func buildVertices(primitive: *const Primitive)->Array!{Vertex}
 {
     let count     = primitive.positions.count
@@ -1342,11 +1343,6 @@ internal func buildVertices(primitive: *const Primitive)->Array!{Vertex}
         computeNormals(ref result, primitive.indices)
     }
 
-    if primitive.tangents.count != count and primitive.texCoords().count == count
-    {
-        computeTangents(ref result, primitive.indices)
-    }
-
     return result
 }
 
@@ -1368,63 +1364,5 @@ private func computeNormals(vertices: *Array!{Vertex}, indices: Array!{u32})
     {
         let length = vertex.normal.length()
         vertex.normal = length > 0 ? vertex.normal * (1 / length) : Vector3{0, 1, 0}
-    }
-}
-
-// Gives each vertex a tangent along increasing U, from the faces around it.
-//
-// glTF image rows run downward, so the bitangent follows decreasing V, as MikkTSpace gives for a
-// glTF export. A vertex whose faces have no usable texture mapping keeps a zero tangent, which
-// the shaders read as no tangent frame.
-private func computeTangents(vertices: *Array!{Vertex}, indices: Array!{u32})
-{
-    var tangents:   Array!{Vector3}
-    var bitangents: Array!{Vector3}
-    tangents.resize(vertices.count)
-    bitangents.resize(vertices.count)
-
-    for triangle in indices.count / 3
-    {
-        let a     = indices[triangle * 3]
-        let b     = indices[triangle * 3 + 1]
-        let c     = indices[triangle * 3 + 2]
-        let edge1 = vertices[b].position - vertices[a].position
-        let edge2 = vertices[c].position - vertices[a].position
-        let du1   = vertices[b].texCoord.x - vertices[a].texCoord.x
-        let du2   = vertices[c].texCoord.x - vertices[a].texCoord.x
-        let dv1   = vertices[a].texCoord.y - vertices[b].texCoord.y
-        let dv2   = vertices[a].texCoord.y - vertices[c].texCoord.y
-        let area  = du1 * dv2 - du2 * dv1     // Twice the signed area of the face in texture space.
-        if area == 0
-        {
-            continue
-        }
-
-        // Solve the edges for the position derivatives along U and V.
-        let inverse   = 1 / area
-        let tangent   = (edge1 * dv2 - edge2 * dv1) * inverse
-        let bitangent = (edge2 * du1 - edge1 * du2) * inverse
-        tangents[a]   += tangent
-        tangents[b]   += tangent
-        tangents[c]   += tangent
-        bitangents[a] += bitangent
-        bitangents[b] += bitangent
-        bitangents[c] += bitangent
-    }
-
-    for ref vertex, index in deref vertices
-    {
-        // Keep the part of the tangent across the normal, then orient the bitangent.
-        let normal  = vertex.normal
-        let tangent = tangents[index] - normal * normal.dot(tangents[index])
-        let length  = tangent.length()
-        if length <= 1e-12
-        {
-            continue
-        }
-
-        let unit      = tangent * (1 / length)
-        let sign: f32 = normal.cross(unit).dot(bitangents[index]) < 0 ? -1 : 1
-        vertex.tangent = {unit.x, unit.y, unit.z, sign}
     }
 }

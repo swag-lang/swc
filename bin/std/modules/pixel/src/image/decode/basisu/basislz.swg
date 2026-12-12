@@ -192,7 +192,8 @@ func decodeKtx2(file: [..] const u8,
                 imageIndex: u64,
                 sourceTopDown: bool,
                 compressedTarget: maybe *CompressedTextureSource = null,
-                compressedFrame: maybe *const ImageFrameInfo = null)->Image fail
+                compressedFrame: maybe *const ImageFrameInfo = null,
+                levelData: [..] const u8 = "")->Image fail
 {
     let vkFormat   = readU32(file.buffer + 12)
     let baseWidth  = readU32(file.buffer + 20)
@@ -233,13 +234,18 @@ func decodeKtx2(file: [..] const u8,
     let levelEntry  = 80 + cast(u64, levelIndex) * 24
     let levelOffset = readU64(file.buffer + levelEntry)
     let levelLength = readU64(file.buffer + levelEntry + 8)
-    if levelOffset > file.count or levelLength > file.count - levelOffset
+    if levelData.count and levelData.count != levelLength
+    {
+        fail InvalidFormatError{"KTX2 level bytes disagree with the level index"}
+    }
+
+    if not levelData.count and (levelOffset > file.count or levelLength > file.count - levelOffset)
     {
         fail InvalidFormatError{"KTX2 level points outside the file"}
     }
 
     let basis     = try BasisLz.parse(file, levels * imagesPerLevel, hasAlpha)
-    let level     = file[levelOffset until levelOffset + levelLength]
+    let level     = levelData.count ? levelData : file[levelOffset until levelOffset + levelLength]
     let descIndex = levelIndex * imagesPerLevel + imageIndex
     if compressedTarget
     {

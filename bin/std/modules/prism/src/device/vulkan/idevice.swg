@@ -1002,6 +1002,22 @@ impl IDevice for VulkanDevice
 
     mtd impl submit(desc: SubmitDesc)->SubmitTicket fail
     {
+        // The parts of a split pass run as one pass: a suspended list is followed by the list that
+        // resumes it, within the submission.
+        for list, index in desc.lists
+        {
+            let resumable = index + 1 < desc.lists.count and desc.lists[index + 1].isResumed()
+            if list.isSuspended() != resumable
+            {
+                fail Errors.BadParameterError{"a suspended command list is not followed by a resumed one in its submission"}
+            }
+
+            if list.isResumed() and not index
+            {
+                fail Errors.BadParameterError{"a resumed command list starts its submission"}
+            }
+        }
+
         try .flushUploads()
         let queueIndex = .kindQueue[cast(u32, desc.queue)]
         let queue      = ref .queues[queueIndex]
@@ -1009,7 +1025,7 @@ impl IDevice for VulkanDevice
         var lanes:   Array!{u32}
         defer #fail
         {
-            for buffer, index in buffers
+            for buffer, index in buffers where buffer != cast(VkCommandBuffer, 0)
             {
                 .recycle(queue, buffer, lanes[index])
             }
@@ -1047,12 +1063,16 @@ impl IDevice for VulkanDevice
         }
         else
         {
+            // Each job resets and begins the command buffer of its own lane: on some drivers,
+            // resetting a buffer that held a large list costs as much as a part of its translation.
+            try .createLanes(queue, cast(u32, desc.lists.count))
             for list, index in desc.lists
             {
                 try .recordList(list)
-                buffers.add(try .beginCommands(queue, cast(u32, index)))
                 lanes.add(cast(u32, index))
             }
+
+            buffers.resize(desc.lists.count)
 
             var counts: Array!{VulkanDeviceStats}
             counts.resize(desc.lists.count)
@@ -1060,11 +1080,13 @@ impl IDevice for VulkanDevice
             let device = me
             for list, index in desc.lists
             {
-                let commands = buffers[index]
+                let commands = ref buffers[index]
                 let counted  = ref counts[index]
-                discard .encodeJobs.add(func|device, list, queueIndex, commands, counted|(_) fail
+                let lane     = cast(u32, index)
+                discard .encodeJobs.add(func|device, queue, lane, list, queueIndex, commands, counted|(_) fail
                 {
-                    var encoder = device.encoder(list, queueIndex, commands)
+                    deref commands = try device.beginCommands(queue, lane)
+                    var encoder = device.encoder(list, queueIndex, deref commands)
                     try encoder.run()
                     deref counted = encoder.counts
                 })

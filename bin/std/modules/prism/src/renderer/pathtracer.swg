@@ -130,7 +130,7 @@ struct PathTracePass
 
 impl IRenderPass for PathTracePass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         commands.setPipeline(.pipeline)
         var constants = .constants
@@ -159,7 +159,7 @@ struct PathResolvePass
 
 impl IRenderPass for PathResolvePass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         commands.beginPass(graph.target(.sceneColor), {})
         commands.setPipeline(.pipeline)

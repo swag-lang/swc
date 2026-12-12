@@ -202,6 +202,13 @@ impl View
         return result
     }
 
+    // Returns the reason the last requested frame failed, empty when it rendered.
+    mtd frameFailure()->String
+    {
+        Sync.scopedLock(ref .mutex)
+        return .failure
+    }
+
     // Turns the measuring of the frames requested from now on on or off; it is on when the view
     // opens. See [[Prism.FrameProfiler.setEnabled]].
     mtd setProfiling(enabled: bool)

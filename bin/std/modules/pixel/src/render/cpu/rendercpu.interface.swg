@@ -87,6 +87,18 @@ impl IRenderer for RenderCpu
 
     mtd impl addImage(image: Image)->Texture => .addImageImpl(ref image)
 
+    mtd impl importExternalImage(image: ExternalImage)->Texture fail
+    {
+        discard image
+        fail RenderResourceError{"the CPU renderer cannot import external GPU images"}
+    }
+
+    mtd impl acquireExternalImage(texture: Texture) fail
+    {
+        discard texture
+        fail RenderResourceError{"the CPU renderer cannot synchronize external GPU images"}
+    }
+
     mtd impl updateTexture(texture: Texture, pixels: *const u8)->bool => .updateTextureImpl(texture, pixels)
 
     mtd impl readTexturePixels(texture: Texture, pixelFormat: PixelFormat)->Array!{u8} => .readTexturePixelsImpl(texture, pixelFormat)

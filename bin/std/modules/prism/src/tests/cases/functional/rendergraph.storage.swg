@@ -16,7 +16,7 @@ struct StoragePass
 
 impl IRenderPass for StoragePass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         .sampled = graph.textureDescriptor(.resource)
         .storage = graph.storageDescriptor(.resource, 0)

@@ -44,7 +44,7 @@ struct TransmissionCopyPass
 
 impl IRenderPass for TransmissionCopyPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         let copy = graph.texture(.copy)
         commands.beginTexturePass({copy}, {})
@@ -101,9 +101,15 @@ struct TransparentPass
     transmission: GraphResource      // Copy of the opaque scene, when a draw refracts.
 }
 
+impl TransparentPass
+{
+    // Returns the items of the pass: its draws, which split into parts that keep their order.
+    mtd const itemCount()->u32 => cast(u32, .renderer.transparentKeys.count)
+}
+
 impl IRenderPass for TransparentPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
         let renderer = .renderer
         commands.resumePass(graph.target(.color))
@@ -113,7 +119,7 @@ impl IRenderPass for TransparentPass
             commands.setTexture(ForwardPass.TransmissionUnit, graph.texture(.transmission), renderer.clampSampler)
         }
 
-        recordDraws(renderer, .world, renderer.transparentKeys.toSlice(), .Transparent, commands)
+        recordDraws(renderer, .world, renderer.transparentKeys.toSlice()[items.first until items.first + items.count], .Transparent, commands)
         commands.endPass()
     }
 }

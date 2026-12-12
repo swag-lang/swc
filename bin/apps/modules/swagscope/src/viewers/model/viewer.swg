@@ -296,8 +296,7 @@ impl ModelView
         defer #fail Memory.delete(grid)
         let debug = Memory.new!{Prism.DebugDraw.Overlay}()
         defer #fail Memory.delete(debug)
-        debug.addEmitter(grid)
-        let overlays: [1] Prism.IRenderOverlay = [debug]
+        let overlays: [2] Prism.IRenderOverlay = [debug, grid]
         view.setOverlays(overlays)
 
         with let result = Wnd.create!{ModelView}(host.contentParent(), "scope.model")
@@ -384,6 +383,16 @@ impl ModelView
             .inFlight    = false
             .framesShown += 1
             .invalidate()
+        }
+        else if .inFlight
+        {
+            let reason = .view!.frameFailure()
+            if not reason.isEmpty()
+            {
+                .inFlight = false
+                .services.failed(me, reason)
+                return
+            }
         }
 
         if .inFlight

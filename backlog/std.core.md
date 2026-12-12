@@ -427,3 +427,20 @@ acting on an entry that proposes a boundary change.
 - Done when: a document of the NodePerformanceTest shape decodes at 150 MB/s or more in Release,
   with error messages and positions unchanged.
 - Related: std.core.061, std.prism.006
+
+### std.core.066 — Implement the Swag File Store catalogue and SCC records
+
+- Evidence: `Core.FileStore` now writes stable GUID-sharded `.scc` items with searchable user
+  metadata, typed properties, and crash-recoverable fixed-width references. Virtual folders are
+  GUID items too; each child stores only its parent GUID, so empty folders exist and renaming a
+  folder does not rewrite descendants. `Catalog` persists compact checksummed records, rebuilds
+  from the item tree, and maintains in-memory hash indexes for metadata and dependency queries.
+  `Core.Scc` supports mutable payload chunks and bounded in-place writes. The implementation and
+  current query/update contract are documented in
+  [`08-file-store.md`](../bin/std/modules/core/help/08-file-store.md).
+- Next: add a tagged scale-boundary case for fast open, indexed lookups, incremental refresh, and
+  full rebuild over hundreds of thousands of items. Build `Core.FileStore` as an API documentation
+  check.
+- Done when: focused and stress coverage validates those behaviors and demonstrates catalog open,
+  indexed lookups, incremental refresh, and rebuild at hundreds of thousands of items without an
+  external database dependency.

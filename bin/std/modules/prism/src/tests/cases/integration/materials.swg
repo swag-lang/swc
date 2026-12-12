@@ -99,6 +99,7 @@ func whiteFurnace()->Pixel.Image
     let gpu: Prism.IDevice = device
 
     var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     renderer.settings.toneMapper = .Clamp
     renderer.settings.exposure   = {0.5}
     expect renderer.setEnvironment(whiteFurnace(), {cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 256,
@@ -129,6 +130,7 @@ func whiteFurnace()->Pixel.Image
     let gpu: Prism.IDevice = device
 
     var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     renderer.settings.toneMapper = .Clamp
     var opaque    = square(Prism.Material{unlit: true})
     let reference = (expect drawn(gpu, ref renderer, ref opaque)).pixelColor(32, 32)
@@ -159,6 +161,7 @@ func whiteFurnace()->Pixel.Image
     let gpu: Prism.IDevice = device
 
     var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     renderer.settings.toneMapper = .Clamp
 
     var blended = square(Prism.Material{baseColor: {1, 1, 1, 0.5}, unlit: true, alphaMode: .Blend})
@@ -179,6 +182,7 @@ func whiteFurnace()->Pixel.Image
     let gpu: Prism.IDevice = device
 
     var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     renderer.settings.toneMapper = .Clamp
 
     var scene = square(Prism.Material{unlit: true})
@@ -210,6 +214,7 @@ func whiteFurnace()->Pixel.Image
     let gpu: Prism.IDevice = device
 
     var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     renderer.settings.toneMapper = .Clamp
 
     var scene = square(Prism.Material{baseColor: {1, 1, 0, 1}, unlit: true})
@@ -277,6 +282,7 @@ func fold(flat: bool)->Prism.Scene
     let gpu: Prism.IDevice = device
 
     var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     renderer.settings.headlight = 0.5
 
     var faces    = fold(true)

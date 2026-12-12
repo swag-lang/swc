@@ -1,0 +1,35 @@
+// Writes the guide of the signals of one resolution: for each signal texel, the linear depth, the
+// octahedral normal and the perceptual roughness of the pixel it stands for this frame, or a
+// depth of zero for the sky. The resolves, blurs and temporal passes compare signal texels
+// through it, one texel each, instead of reading the depth and the normals of the G-buffer.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uint  view;          // Record of the view buffer.
+    uint  depth;         // Depth of the G-buffer.
+    uint  normals;       // Normals and roughness of the G-buffer.
+    uint  destination;   // Storage view of the guide.
+    uvec2 size;          // Texels of the guide.
+    uint  scale;         // Full-resolution texels per guide texel along each axis: 1 or 2.
+} pc;
+
+void main()
+{
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(uvec2(cell), pc.size)))
+        return;
+
+    ScreenView view = SCREEN_VIEW(pc.view);
+    ivec2 p = signalPixel(view, cell, pc.scale, signalOffset(view, pc.scale));
+    float d = fetchTexel(pc.depth, p, 0).x;
+    if (d >= 1.0)
+    {
+        imageStore(IMAGE_RGBA32F(pc.destination), cell, vec4(0.0, 0.5, 0.5, 0.0));
+        return;
+    }
+
+    vec4 texel = fetchTexel(pc.normals, p, 0);
+    imageStore(IMAGE_RGBA32F(pc.destination), cell, vec4(linearDepth(view, d), texel.xy, texel.z));
+}

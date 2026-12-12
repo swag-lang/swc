@@ -38,6 +38,7 @@ func profiledCube()->Prism.Scene
 
     let scene    = profiledCube()
     var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
     var world: Prism.RenderWorld
     world.extract(ref scene)

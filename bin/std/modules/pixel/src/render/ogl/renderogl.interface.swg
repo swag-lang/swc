@@ -200,6 +200,10 @@ impl IRenderer for RenderOgl
 
     mtd impl addImage(image: Image)->Texture => .addImageImpl(ref image)
 
+    mtd impl importExternalImage(image: ExternalImage)->Texture fail => try .importExternalImageImpl(image)
+
+    mtd impl acquireExternalImage(texture: Texture) fail => try .acquireExternalImageImpl(texture)
+
     mtd impl addImage(view: *const YuvPlanarView)->Texture => .addImageImpl(view)
 
     mtd impl updateTexture(texture: Texture, view: *const YuvPlanarView)->bool => .updatePlanarImpl(texture, view)

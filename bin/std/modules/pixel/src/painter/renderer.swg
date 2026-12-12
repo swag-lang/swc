@@ -24,6 +24,30 @@ struct RenderContext
     }
 }
 
+// Kind of native handle carrying external image memory and synchronization between graphics APIs.
+enum ExternalImageHandleType
+{
+    Win32Opaque
+    OpaqueFileDescriptor
+}
+
+// A Vulkan color image and its binary semaphores exported for import by a same-device OpenGL
+// renderer. Win32 handles stay owned by the exporter and are closed by the importer after import;
+// importing POSIX file descriptors transfers their ownership to OpenGL.
+struct ExternalImage
+{
+    public
+    {
+        handleType:        ExternalImageHandleType     // Native handle representation used by all three handles.
+        memoryHandle:      maybe *void     // Native handle of one dedicated RGBA8 image allocation.
+        memorySize:        u64             // Size of the dedicated Vulkan allocation.
+        readyHandle:       maybe *void     // Signaled by Vulkan when the image is ready to sample.
+        reusableHandle:    maybe *void     // Signaled by OpenGL after the frame has sampled it.
+        width:             s32             // Image width, in texels.
+        height:            s32             // Image height, in texels.
+    }
+}
+
 // Executes painter command streams and owns every resource created through it.
 //
 // `IRenderer` is a borrowed dynamic interface. [[Pixel.RenderOgl]],
@@ -117,6 +141,16 @@ interface IRenderer
     //
     // Returns an invalid texture if the source is invalid or the backend cannot upload it.
     mtd addImage(image: Image)->Texture
+
+    // Imports a same-device Vulkan image and its binary semaphores as an OpenGL texture.
+    //
+    // A renderer without external-memory support fails with [[Pixel.RenderResourceError]]. The
+    // caller keeps the Vulkan image and semaphore payloads alive until the texture is removed.
+    mtd importExternalImage(image: ExternalImage)->Texture fail
+
+    // Queues a GPU wait for the external producer and schedules a release signal after the next
+    // frame that uses this renderer; this call never waits for GPU completion on the CPU.
+    mtd acquireExternalImage(texture: Texture) fail
 
     // Copies a planar 4:2:0, 4:2:2, or 4:4:4 picture into a texture owned by this renderer.
     //

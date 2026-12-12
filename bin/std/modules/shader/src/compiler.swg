@@ -65,8 +65,8 @@ impl Compiler
         }
     }
 
-    // Loads shaderc from the Vulkan SDK when its environment variable is set, then asks the
-    // platform loader to find the usual library name.
+    // Loads shaderc from the Vulkan SDK environment variable, then from a standard Windows SDK
+    // installation, and finally asks the platform loader to find the usual library name.
     //
     // Fails when the library or one of its entry points is missing.
     func load()->Compiler fail
@@ -81,14 +81,31 @@ impl Compiler
             }
 
             let path = Path.combine(Path.combine(sdk, libraryDirectory), CompilerLibraryName)
-            var candidate: Compiler
-            var error:     Swag.Error
-            candidate = catch loadFrom(path) into error
+            for 1
             {
-                discard error
-                return try loadFrom(CompilerLibraryName)
+                let candidate = catch loadFrom(path) { continue }
+                return candidate
             }
-            return candidate
+        }
+
+        #static if #os == Swag.TargetOs.Windows
+        {
+            let localAppData = Env.variable("LOCALAPPDATA")
+            if not localAppData.isEmpty()
+            {
+                let sdkRoot = Path.combine(localAppData, "VulkanSDK")
+                for 1
+                {
+                    let versions = catch Directory.enumerateDirectories(sdkRoot) { continue }
+                    for version in versions
+                    {
+                        let path = Path.combine(Path.combine(version.fullName, "Bin"), CompilerLibraryName)
+                        var candidate: Compiler
+                        candidate = catch loadFrom(path) { continue }
+                        return candidate
+                    }
+                }
+            }
         }
 
         return try loadFrom(CompilerLibraryName)

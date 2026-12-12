@@ -65,10 +65,25 @@ impl GraphUsage
 // same time as the other passes of the frame, so it reads the frame's shared data and writes only
 // its own state and `commands`. The graph has already recorded the barriers the pass needs before
 // it, and declared the list explicit: a pass records no barrier for the resources it declared.
+//
+// A pass whose work is a sequence of items, such as draws, declares their number with
+// [[RenderGraph.splitPass]], and the graph may then record it as several parts, each into its own
+// list, from parallel jobs; the device runs the lists of one pass as one pass
+// ([[Prism.CommandList.declareSuspended]]). Each part records the begin of the pass, the state its
+// items need, the items of its range in order, and the end of the pass: every part begins the pass
+// with the same command, and records nothing outside it.
 interface IRenderPass
 {
-    // Records the pass into `commands`, after the barriers that precede it.
-    mtd record(graph: *const RenderGraph, commands: *CommandList)
+    // Records the pass into `commands`, after the barriers that precede it: the items of `items`,
+    // all the items of a pass that is not split.
+    mtd record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
+}
+
+// A range of the items of a pass: `count` items from item `first`.
+struct GraphItems
+{
+    first: u32
+    count: u32
 }
 
 // Kind of resource a [[RenderGraph]] frame declares.
@@ -128,6 +143,10 @@ struct GraphPassEntry
     firstBarrier: u32      // First barrier recorded before the pass, in `barriers`.
     barrierCount: u32
     query:        u32     // One more than the first of the two queries timing the pass, zero when untimed.
+    split:        bool    // Whether the pass may be recorded in parts, by ranges of its items.
+    items:        u32     // Items of the pass.
+    firstList:    u32     // First command list of the pass, in `lists`.
+    listCount:    u32     // Command lists of the pass: its parts.
 }
 
 // One resource a pass uses.
@@ -289,6 +308,11 @@ struct RetiredTexture
 // waits for the accesses of the previous frame; a transient resource never reads the content a
 // previous one left, so that barrier discards it.
 //
+// A pass of many items, declared with [[RenderGraph.splitPass]], is recorded as several parts of
+// at least [[RenderGraph.itemsPerList]] items each, from parallel jobs, into consecutive command
+// lists that the device runs as one pass: the GPU sees the same draws in the same order, and both
+// the recording and the device's translation of the pass spread over the workers.
+//
 // With a profiler, the graph marks its compilation, recording and submission as jobs, and times
 // every live pass that does not run on the copy queue with two timestamps: one before the barriers
 // that precede the pass, one after those that follow it.
@@ -317,7 +341,7 @@ struct RenderGraph
     barriers:    Array!{Barrier}                // Barriers before each pass, pass after pass.
     post:        Array!{GraphPostBarrier}       // Barriers after passes, in pass order.
     waits:       Array!{GraphWait}              // Cross-queue dependencies between passes.
-    lists:       Array!{CommandList}            // Command list of each pass, kept between frames.
+    lists:       Array!{CommandList}            // Command lists of the passes, each part of a split pass in its own, kept between frames.
     submitted:   Array!{*const CommandList}     // Lists of one submission.
     waitTickets: Array!{SubmitTicket}           // Waits of one submission.
     passTickets: Array!{SubmitTicket}           // Ticket of the submission of each pass.
@@ -330,6 +354,10 @@ struct RenderGraph
     badRead:     u32     // One more than the first resource read before any write.
     profiler:    maybe *FrameProfiler     // Measures the executions, when set.
     queryPool:   QueryPoolHandle          // Pool of the timestamps of the execution, invalid when untimed.
+
+    // Fewest items a part of a split pass records: a pass splits into `items / itemsPerList`
+    // parts, and one of fewer items stays whole. Zero records every pass whole.
+    itemsPerList: u32
 }
 
 impl RenderGraph
@@ -535,6 +563,16 @@ impl RenderGraph
         return {cast(u32, .passes.count)}
     }
 
+    // Declares that the work of `pass` is `itemCount` items its recorder can record by ranges, so
+    // that the graph may split it into parts recorded and translated in parallel; see
+    // [[IRenderPass]].
+    mtd splitPass(pass: GraphPass, itemCount: u32)
+    {
+        let entry = ref .passes[pass.id - 1]
+        entry.split = true
+        entry.items = itemCount
+    }
+
     // Declares that `pass` reads the content of `resource`: samples a target or a texture, reads a
     // buffer as storage, or traces an acceleration structure.
     //
@@ -671,28 +709,26 @@ impl RenderGraph
         try .reserveTimestamps(device)
         .endJob(compiling)
 
-        // Record every live pass into its own list, from parallel jobs when there are several.
-        if .lists.count < .passes.count
+        // Record every live pass into its own lists, one per part, from parallel jobs when there
+        // are several.
+        let listCount = .layoutLists()
+        if .lists.count < listCount
         {
-            .lists.resize(.passes.count)
+            .lists.resize(listCount)
         }
 
         let recording = .beginJob("record")
-
-        var liveCount = 0_u32
-        for passEntry in .passes where passEntry.live
-        {
-            liveCount += 1
-        }
-
-        if liveCount > 1
+        if listCount > 1
         {
             .jobs.reset()
             let graph = me
             for passEntry, index in .passes where passEntry.live
             {
                 let recorder = recorders[index]
-                discard .jobs.add(func|graph, recorder, index, recording|(_) { graph.recordPass(index, recorder, recording) })
+                for part in passEntry.listCount
+                {
+                    discard .jobs.add(func|graph, recorder, index, part, recording|(_) { graph.recordPart(index, part, recorder, recording) })
+                }
             }
 
             try .jobs.run()
@@ -701,7 +737,7 @@ impl RenderGraph
         {
             for passEntry, index in .passes where passEntry.live
             {
-                .recordPass(index, recorders[index], recording)
+                .recordPart(index, 0, recorders[index], recording)
             }
         }
 
@@ -1047,31 +1083,81 @@ private impl RenderGraph
         return wanted != .All and (cast(u32, seen) & cast(u32, wanted)) == cast(u32, wanted)
     }
 
-    // Records pass `index` into its list: the barriers before it, the pass, the barriers after it,
-    // between the timestamps of the pass. Marks the recording as a job of `parent`.
-    mtd recordPass(index: u64, recorder: IRenderPass, parent: ProfileJob)
+    // Gives each live pass its command lists, consecutive in pass order: one, or one per part of
+    // a split pass. Returns the number of lists.
+    mtd layoutLists()->u64
     {
-        let list  = ref .lists[index]
+        var result = 0_u32
+        for ref passEntry in .passes
+        {
+            passEntry.firstList = result
+            passEntry.listCount = 0
+            if not passEntry.live
+            {
+                continue
+            }
+
+            passEntry.listCount = 1
+            if passEntry.split and .itemsPerList
+            {
+                passEntry.listCount = Math.max(passEntry.items / .itemsPerList, 1)
+            }
+
+            result += passEntry.listCount
+        }
+
+        return result
+    }
+
+    // Records part `part` of pass `index` into its list: the first part starts with the
+    // timestamp and the barriers before the pass, the last part ends with the barriers after it
+    // and the closing timestamp. Marks the recording as a job of `parent`.
+    mtd recordPart(index: u64, part: u32, recorder: IRenderPass, parent: ProfileJob)
+    {
         let entry = .passes[index]
+        let list  = ref .lists[entry.firstList + part]
+        let first = part == 0
+        let last  = part + 1 == entry.listCount
         let job   = .beginJob(entry.name, parent)
         list.clear()
         list.declareExplicit()
-        if entry.query
+        if not first
+        {
+            list.declareResumed()
+        }
+
+        if not last
+        {
+            list.declareSuspended()
+        }
+
+        if entry.query and first
         {
             list.resetQueries(.queryPool, entry.query - 1, 2)
             list.writeTimestamp(.queryPool, entry.query - 1)
         }
 
-        list.barriers(.barriers.toSlice()[entry.firstBarrier until entry.firstBarrier + entry.barrierCount])
-        recorder.record(me, list)
-        for post in .post where post.pass == index
+        if first
         {
-            list.barrier(post.barrier)
+            list.barriers(.barriers.toSlice()[entry.firstBarrier until entry.firstBarrier + entry.barrierCount])
         }
 
-        if entry.query
+        // Item boundaries at `part * items / parts`, in 64 bits: parts differ by one item at most.
+        let begin = cast(u32, cast(u64, part) * entry.items / entry.listCount)
+        let end   = cast(u32, cast(u64, part + 1) * entry.items / entry.listCount)
+        recorder.record(me, list, {begin, end - begin})
+
+        if last
         {
-            list.writeTimestamp(.queryPool, entry.query)
+            for post in .post where post.pass == index
+            {
+                list.barrier(post.barrier)
+            }
+
+            if entry.query
+            {
+                list.writeTimestamp(.queryPool, entry.query)
+            }
         }
 
         .endJob(job)
@@ -1161,7 +1247,12 @@ private impl RenderGraph
             {
                 if .passes[scan].live
                 {
-                    .submitted.add(ref .lists[scan])
+                    let passEntry = .passes[scan]
+                    for part in passEntry.listCount
+                    {
+                        .submitted.add(ref .lists[passEntry.firstList + part])
+                    }
+
                     last = scan
                     for wait in .waits where wait.pass == scan
                     {

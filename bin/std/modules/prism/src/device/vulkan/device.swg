@@ -91,6 +91,7 @@ struct VulkanDevice
     kindQueue:        [3] u32     // Queue index of each queue kind.
     caps:             DeviceFeatures
     name:             String
+    identity:         String
     counters:         VulkanDeviceStats
     options:          VulkanDeviceOptions
     cacheDirectory:   String
@@ -224,6 +225,20 @@ private func onValidationMessage(severity: VkDebugUtilsMessageSeverityFlagBitsEX
                                  data: maybe *const VkDebugUtilsMessengerCallbackDataEXT,
                                  user: maybe *void)->VkBool32
 {
+    // Validation layers up to 1.4.304 at least report the list after a middle part of a split pass
+    // as resuming no suspended pass: in their vkQueueSubmit2 path, a command buffer that resumes
+    // and suspends ends their tracking unsuspended. [[VulkanDevice.submit]] checks that rule
+    // itself, so that report alone is dropped.
+    let id = data ? data.pMessageIdName : null
+    if id
+    {
+        let name = cast(string, cast(const cstring, id))
+        if name == "VUID-VkSubmitInfo2-commandBuffer-06192" or name == "VUID-VkSubmitInfo2KHR-commandBuffer-06192"
+        {
+            return VK_FALSE
+        }
+    }
+
     if severity & (.VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | .VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
     {
         let device = cast(*VulkanDevice, unwrap user)
@@ -386,7 +401,8 @@ internal impl VulkanDevice
         .vki.vkGetPhysicalDeviceProperties(.physical, ref properties)
         .limits = properties.limits
         .timestampPeriod = cast(f64, properties.limits.timestampPeriod)
-        .name   = Format.toString("Vulkan %.% (%)", apiVersionMajor(properties.apiVersion), apiVersionMinor(properties.apiVersion), toString(properties.deviceName))
+        .name     = Format.toString("Vulkan %.% (%)", apiVersionMajor(properties.apiVersion), apiVersionMinor(properties.apiVersion), toString(properties.deviceName))
+        .identity = Format.toString("Vulkan %:%:% %", properties.vendorID, properties.deviceID, properties.driverVersion, toString(properties.deviceName))
 
         var familyCount: u32
         .vki.vkGetPhysicalDeviceQueueFamilyProperties(.physical, ref familyCount, null)
@@ -662,6 +678,7 @@ internal impl VulkanDevice
         with ref .caps
         {
             .name                              = me.name
+            .identity                          = me.identity
             .compute                           = true
             .storageBuffers                    = true
             .indirect                          = true

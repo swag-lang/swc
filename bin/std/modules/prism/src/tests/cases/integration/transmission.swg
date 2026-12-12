@@ -139,6 +139,7 @@ func edgePosition(row: Array!{f32})->f32
 func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25)->Prism.Renderer fail
 {
     var result = try Prism.Renderer.create(gpu)
+    result.settings.screenSpace.enabled = false
     result.settings.toneMapper = .Clamp
     result.settings.exposure   = {exposure}
 

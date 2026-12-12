@@ -72,6 +72,7 @@ func blockMeans(image: Pixel.Image, block: s32)->Array!{f64}
     scope
     {
         var renderer = expect Renderer.create(gpu)
+        renderer.settings.screenSpace.enabled = false
         with ref renderer.settings
         {
             .mode                 = .PathTraced
@@ -91,6 +92,7 @@ func blockMeans(image: Pixel.Image, block: s32)->Array!{f64}
 
     // Raster frames lit by the reservoirs, averaged over frames once the history has filled.
     var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     with ref renderer.settings
     {
         .samples              = 1
@@ -154,6 +156,7 @@ func blockMeans(image: Pixel.Image, block: s32)->Array!{f64}
     var world: RenderWorld
     world.extract(ref scene)
     var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     renderer.settings.samples = 1
     expect renderer.upload(ref scene)
     expect renderer.render(ref world, camera, display, {0, 0, 0, 1})

@@ -38,6 +38,14 @@ impl ElementArray
         try device.writeBuffer(.buffer, 0, bytes)
     }
 
+    // Copies `elements` to the GPU at element `first` of the storage, which already holds them.
+    mtd writeAt(device: IDevice, first: u64, elements: [..] const Vector4) fail
+    {
+        Swag.assert(first + elements.count <= .count, "the elements pass the end of the storage")
+        let bytes = Swag.makeSlice(cast([*] const u8, elements.buffer), elements.count * #sizeof(Vector4))
+        try device.writeBuffer(.buffer, first * #sizeof(Vector4), bytes)
+    }
+
     // Releases the storage.
     mtd release(device: IDevice)
     {

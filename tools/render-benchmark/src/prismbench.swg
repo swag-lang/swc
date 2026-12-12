@@ -35,7 +35,8 @@ struct Options
     stops:                Array!{f32}                        // Exposure offsets, in stops, of the linear frames saved by a rig.
     gi:                   bool                               // Whether a rig lights with Prism's probe volume, where the device traces rays.
     load:                 Loading = .Measure                 // How the scene's images reach the GPU in a loading measure.
-    uploadBudget:         u32                                // MiB of streamed levels a frame writes in a loading measure; zero for the renderer's default.
+    uploadBudget:         u32                                // MiB of streamed levels, and of streamed geometry, a frame writes in a loading measure; zero for the renderer's defaults.
+    deferMeshes:          bool                               // Whether a loading measure also streams the geometry left in its files (`ImportOptions.deferMeshBuffers`).
 }
 
 // What `-load` measures: the time from the start of the import to the first frame and to the
@@ -284,7 +285,9 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
 // the end of the first frame, read back, and to the end of the first frame drawn with every image
 // at full detail. Decoded and block images are at full detail in the first frame; streamed ones
 // reach it over the following frames, drawn back to back, and `data_ready_us` tells when the
-// loader had read and decoded every level. The last frame is saved to `output`.
+// loader had read and decoded every level. With `-defer-meshes`, full detail also waits for every
+// streamed primitive, and `meshes_ready_us` tells when the last one was written. The last frame is
+// saved to `output`.
 func measureLoading(path, output: string, width, height: u32, options: Options, stage: *string) fail
 {
     var watch: Time.Stopwatch
@@ -300,6 +303,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     if options.uploadBudget
     {
         renderer.setImageUploadBudget(cast(u64, options.uploadBudget) * 1024 * 1024)
+        renderer.setMeshUploadBudget(cast(u64, options.uploadBudget) * 1024 * 1024)
     }
 
     let opened = watch.elapsedMicroseconds()
@@ -307,7 +311,8 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     deref stage = "import"
     watch.restart()
     var importOptions: Prism.ImportOptions
-    importOptions.deferImageFiles = options.load == .Streamed
+    importOptions.deferImageFiles  = options.load == .Streamed
+    importOptions.deferMeshBuffers = options.deferMeshes
     if options.load == .Blocks
     {
         importOptions.textureCompression = device.features().preferredTextureCompression()
@@ -332,8 +337,17 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     var frames = 1_u64
     var ready  = first
     var loaded = false
+    var meshes = first
+    var placed = false
     for
     {
+        let meshStats = renderer.meshStreamingStats()
+        if not placed and meshStats.resident + meshStats.failed == meshStats.primitives
+        {
+            meshes = frames > 1 ? watch.elapsedMicroseconds() : first
+            placed = true
+        }
+
         let stats = renderer.imageStreamingStats()
         if not loaded and stats.loader.queued + stats.loader.reading + stats.loader.waiting + stats.loader.decoding == 0
         {
@@ -341,7 +355,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
             loaded = true
         }
 
-        if stats.complete + stats.failed == stats.images
+        if placed and stats.complete + stats.failed == stats.images
         {
             break
         }
@@ -352,14 +366,17 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
 
     image = try device.readTarget(target)
     let full  = frames > 1 ? watch.elapsedMicroseconds() : first
-    let stats = renderer.imageStreamingStats()
+    let stats     = renderer.imageStreamingStats()
+    let meshStats = renderer.meshStreamingStats()
 
     deref stage = "save"
     try image.save(output)
     Console.println("ok load=", options.load, " device_us=", opened, " import_us=", imported, " upload_us=", uploaded,
                     " first_frame_us=", first, " data_ready_us=", frames > 1 ? ready : first, " full_detail_us=", full, " frames_to_full=", frames,
                     " streamed=", stats.images, " failed=", stats.failed, " changes=", stats.changes,
-                    " bytes_read=", stats.loader.bytesRead, " peak_staging=", stats.loader.peakStagingBytes)
+                    " bytes_read=", stats.loader.bytesRead, " peak_staging=", stats.loader.peakStagingBytes,
+                    " meshes_ready_us=", meshes, " streamed_primitives=", meshStats.primitives, " failed_primitives=", meshStats.failed,
+                    " mesh_bytes_read=", meshStats.loader.bytesRead)
 }
 
 // Returns a transform that places a light at `position`, shining along `direction`.

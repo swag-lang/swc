@@ -67,10 +67,10 @@ func structureBarrier(barriers: [..] const Barrier, structure: AccelerationStruc
     let top       = graph.importAccelerationStructure("scene", scene)
     let shadows   = graph.createTexture("ray traced shadows", {width: 4, height: 4, format: .R8, mipmaps: false, storage: true})
 
-    let refit = graph.addPass("bottom level", .Compute)
+    let refit = graph.addPass("bottom level", .Compute, .Compute)
     graph.use(refit, vertices, .AccelerationInput)
     graph.write(refit, bottom)
-    let build = graph.addPass("top level", .Compute)
+    let build = graph.addPass("top level", .Compute, .Compute)
     graph.use(build, instances, .AccelerationInput)
     graph.read(build, bottom)
     graph.write(build, top)
@@ -88,6 +88,27 @@ func structureBarrier(barriers: [..] const Barrier, structure: AccelerationStruc
     let recorders: [4] IRenderPass = [ref meshPass, ref scenePass, ref tracePass, ref outputPass]
     expect graph.execute(gpu, recorders)
     Swag.require(device.builds == 2 and graph.isLive(refit) and graph.isLive(build) and graph.isLive(trace))
+
+    var buildsOnCompute = false
+    var renderingWaitsForCompute = false
+    for batch in device.batches
+    {
+        if batch.queue == .Compute
+        {
+            buildsOnCompute = true
+        }
+
+        if batch.queue == .Graphics
+        {
+            for wait in batch.waits where wait.queue == .Compute
+            {
+                renderingWaitsForCompute = true
+            }
+        }
+    }
+
+    Swag.require(buildsOnCompute)
+    Swag.require(renderingWaitsForCompute)
 
     let first = graph.barriersBefore(refit)
     Swag.require(first.count == 2)

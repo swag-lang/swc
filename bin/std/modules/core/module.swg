@@ -5,7 +5,7 @@ paths, serialization, mathematics, hashing, cryptography, time, concurrency, ref
 diagnostics, input, and access to the host environment.
 
 The APIs are grouped into focused namespaces such as [[Core.Math]], [[Core.File]],
-[[Core.Path]], [[Core.Time]], [[Core.Threading]], [[Core.Sync]],
+[[Core.Path]], [[Core.Time]], [[Core.Threading]], [[Core.Streaming]], [[Core.Sync]],
 [[Core.Serialization]], [[Core.Globalization]], [[Core.Scc]], [[Core.Crypto]], and
 [[Core.Reflection]]. Frequently used value types, including [[Core.Array]], [[Core.HashTable]],
 [[Core.OrderedMap]], [[Core.OrderedSet]],

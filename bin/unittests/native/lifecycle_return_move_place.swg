@@ -190,3 +190,33 @@ func buildInPlaceInline(value: s32)->WidePlace
 
     Swag.require(PlaceDrops == 1)
 }
+
+struct LocalOwner
+{
+    drops: *u32
+}
+
+impl LocalOwner
+{
+    mtd opDrop() { deref .drops += 1 }
+}
+
+#[Swag.NoInline]
+func takeWholeLocal(drops: *u32)->LocalOwner
+{
+    var owner = LocalOwner{drops}
+    return #move owner
+}
+
+#test
+{
+    var drops: u32
+    scope
+    {
+        let owner = takeWholeLocal(ref drops)
+        Swag.require(owner.drops == ref drops)
+        Swag.require(drops == 0)
+    }
+
+    Swag.require(drops == 1)
+}

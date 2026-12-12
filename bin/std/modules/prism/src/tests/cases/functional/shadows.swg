@@ -109,10 +109,12 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
 
     var sizes: [4] f32
     var texels: [4] Vector2
+    var depthAtOrigin: [4] f32
     for cascade in 4
     {
         sizes[cascade]  = halfWidth(maps, cascade)
         texels[cascade] = originTexel(grid, cascade)
+        depthAtOrigin[cascade] = maps.views[cascade].viewProjection.m[3, 2]
     }
 
     // Turned: every cascade keeps its size.
@@ -121,6 +123,7 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     for cascade in 4
     {
         Swag.require(Math.abs(halfWidth(maps, cascade) - sizes[cascade]) < sizes[cascade] * 1e-5)
+        Swag.require(maps.views[cascade].viewProjection.m[3, 2] == depthAtOrigin[cascade])
     }
 
     // Moved by a fraction of a texel: the origin stays at the same place within a texel.
@@ -175,6 +178,17 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     }
 
     Swag.require(shadowed == 4)
+
+    // All six faces of a light use one resolution and cover diagonals with a filter margin.
+    let first = grid.gpuLights[0].words[11]
+    let side = maps.views[first].tile.size
+    for face in first until first + 6
+    {
+        Swag.require(maps.views[face].tile.size == side)
+    }
+
+    let diagonal = maps.views[first].viewProjection.transformPoint({2, 1, 2})
+    Swag.require(Math.abs(diagonal.x) < 1 and Math.abs(diagonal.y) < 1)
 }
 
 // A frame with a sun draws one depth pass per cascade into a tile of the shadow atlas, before the

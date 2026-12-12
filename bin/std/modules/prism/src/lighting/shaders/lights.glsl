@@ -492,13 +492,17 @@ float lightPenumbraTexels(float receiver, float blocker, float radius, float tex
     return gap * radius / texelSize;
 }
 
-// Returns tap `i` of `count` spread over the unit disk, turned by `angle`.
-vec2 lightDiskTap(int i, int count, float angle)
-{
-    float r     = sqrt((float(i) + 0.5) / float(count));
-    float theta = float(i) * 2.39996323 + angle;
-    return r * vec2(cos(theta), sin(theta));
-}
+// A fixed golden-angle disk in the light's texel space. Neighboring receivers use the same
+// footprint orientation, including when a camera move shifts the raster sample on a surface.
+const vec2 LightShadowDisk[16] = vec2[16](
+    vec2( 0.176777,  0.000000), vec2(-0.225772,  0.206826),
+    vec2( 0.034558, -0.393771), vec2( 0.284571,  0.371173),
+    vec2(-0.522223, -0.092374), vec2( 0.494695, -0.314685),
+    vec2(-0.165466,  0.615525), vec2(-0.315561, -0.607594),
+    vec2( 0.684642,  0.250030), vec2(-0.712256,  0.294009),
+    vec2( 0.343355, -0.733729), vec2( 0.253730,  0.808932),
+    vec2(-0.764746, -0.443186), vec2( 0.897134, -0.197232),
+    vec2(-0.547507,  0.778772), vec2(-0.126487, -0.976090));
 
 // Returns the fraction of shadow view `view` lit at `worldPosition`, or -1 when the point falls
 // outside the view. A punctual light filters over three by three bilinear comparisons. A light
@@ -529,9 +533,6 @@ float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distance
     vec2 high   = rect.zw - texel * 0.5;
     if (lightRadius > 0.0 && shadow.w > 0.0)
     {
-        // Anchor the disk orientation to the receiver in world space so it does not crawl
-        // over a static surface while the camera moves.
-        float angle    = 2.0 * LightPi * fract(dot(worldPosition, vec3(5.43, 2.81, 3.17)));
         float receiver = perspective ? 1.0 / (toDepth.x * p.z + toDepth.y) : toDepth.x * p.z + toDepth.y;
         float nearest  = perspective ? 1.0 / toDepth.y : toDepth.y;
 
@@ -540,29 +541,35 @@ float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distance
         float search  = clamp(lightPenumbraTexels(receiver, nearest, lightRadius, params.x, perspective), 1.0, shadow.w);
         float casters = 0.0;
         float found   = 0.0;
-        for (int i = 0; i < 16; i++)
+        for (int i = 0; i < LightShadowDisk.length(); i++)
         {
-            vec2  uv    = clamp(p.xy + lightDiskTap(i, 16, angle) * texel * search, low, high);
-            float depth = textureLod(lightShadowDepth, uv, 0.0).r;
-            if (depth < p.z)
-            {
-                casters += perspective ? 1.0 / (toDepth.x * depth + toDepth.y) : toDepth.x * depth + toDepth.y;
-                found   += 1.0;
-            }
+            vec2 uv = clamp(p.xy + LightShadowDisk[i] * texel * search, low, high);
+            vec4 depth = textureGather(lightShadowDepth, uv);
+            vec2 f = fract(uv * shadow.y - 0.5);
+            // Compare each depth before weighting it. Interpolating the actual depths would
+            // create an imaginary blocker between a caster edge and the clear value.
+            vec4 weights = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
+            weights *= 1.0 - step(vec4(p.z), depth);
+            vec4 distances = toDepth.x * depth + toDepth.y;
+            if (perspective)
+                distances = 1.0 / max(distances, vec4(1e-6));
+            casters += dot(distances, weights);
+            found += dot(weights, vec4(1.0));
         }
 
-        if (found == 0.0)
-            return 1.0;
-
-        float radius = clamp(lightPenumbraTexels(receiver, casters / found, lightRadius, params.x, perspective), shadow.z, shadow.w);
+        // A sparse blocker search can miss a nearby edge. Keep sampling the comparison map at
+        // the minimum radius and grow the footprint continuously as blocker coverage increases.
+        float blocker = casters / max(found, 1e-6);
+        float penumbra = lightPenumbraTexels(receiver, blocker, lightRadius, params.x, perspective);
+        float radius = mix(shadow.z, clamp(penumbra, shadow.z, shadow.w), min(found, 1.0));
         float lit    = 0.0;
-        for (int i = 0; i < 16; i++)
+        for (int i = 0; i < LightShadowDisk.length(); i++)
         {
-            vec2 uv = clamp(p.xy + lightDiskTap(i, 16, angle) * texel * radius, low, high);
+            vec2 uv = clamp(p.xy + LightShadowDisk[i] * texel * radius, low, high);
             lit += texture(lightShadowAtlas, vec3(uv, p.z));
         }
 
-        return lit / 16.0;
+        return lit / float(LightShadowDisk.length());
     }
 
     float result = 0.0;

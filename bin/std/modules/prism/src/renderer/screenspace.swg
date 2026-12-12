@@ -246,6 +246,8 @@ struct ScreenSpaceLighting
     antiAliasing:         ScreenDispatch             // Temporal anti-aliasing of the lit scene color.
     gbuffer:              GraphResource              // G-buffer of the frame.
     lit:                  GraphResource              // Current image of the lit history.
+    previousDepth:        GraphResource              // Previous frame's linear depth, for temporal rejection.
+    previousDepthValid:   bool
     history:              {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
     guides:               [2] GraphResource          // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
 }
@@ -407,6 +409,69 @@ impl ScreenSpaceLighting
         try device.writeBuffer(.views, 0, Swag.makeSlice(cast([*] const u8, ref record), #sizeof(ScreenView)))
     }
 
+    // Returns the guide of the signals of `size`, adding its dispatch to `dispatches` the first
+    // time this frame needs it.
+    mtd guide(graph: *RenderGraph, size: {width: u32, height: u32, scale: u32}, dispatches: *Array!{ScreenDispatch})->GraphResource
+    {
+        let index = size.scale - 1
+        if .guides[index].isValid()
+        {
+            return .guides[index]
+        }
+
+        let name      = size.scale == 1 ? "signal guide" : "half-resolution signal guide"
+        let result    = graph.createTexture(name, {width: size.width, height: size.height, format: .Rgba32Float, mipmaps: false, storage: true})
+        let constants = ScreenGuideConstants{view: .viewDescriptor.index, scale: size.scale, size: [size.width, size.height]}
+        var dispatch  = ScreenDispatch.of(.guidePipeline, constants, size.width, size.height)
+        dispatch.bind(#offsetof(ScreenGuideConstants.depth), .gbuffer, .Depth)
+        dispatch.bind(#offsetof(ScreenGuideConstants.normals), .gbuffer, .Color, 0)
+        dispatch.bind(#offsetof(ScreenGuideConstants.destination), result, .Storage)
+        let pass = graph.addPass(name, .Compute)
+        .readGBuffer(graph, pass)
+        graph.write(pass, result)
+        dispatches.add(dispatch)
+        .guides[index] = result
+        return result
+    }
+
+    // Declares the shared temporal denoiser for `signal`, at full resolution, and returns its
+    // history image. A separate depth history rejects samples from a different surface.
+    mtd declareTemporal(graph: *RenderGraph, settings: ScreenSpaceSettings, name: string, signal: GraphResource, size: {width: u32, height: u32, scale: u32}, width, height: u32, flags: ScreenTemporalFlags, previousDepth: GraphResource, depthValid: bool, dispatches: *Array!{ScreenDispatch})->GraphResource
+    {
+        let guide   = .guide(graph, size, dispatches)
+        let history = graph.createHistory(name, {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let valid   = depthValid and graph.isHistoryValid(history.previous)
+        let constants = ScreenTemporalConstants{view: .viewDescriptor.index,
+                                                scale: size.scale,
+                                                signalSize: [size.width, size.height],
+                                                flags: valid ? flags | .HistoryValid : flags,
+                                                blend: settings.temporal.blend,
+                                                depthTolerance: settings.temporal.depthTolerance,
+                                                clipGamma: settings.temporal.clipGamma}
+        var dispatch = ScreenDispatch.of(.temporalPipeline, constants, width, height)
+        dispatch.bind(#offsetof(ScreenTemporalConstants.depth), .gbuffer, .Depth)
+        dispatch.bind(#offsetof(ScreenTemporalConstants.normals), .gbuffer, .Color, 0)
+        dispatch.bind(#offsetof(ScreenTemporalConstants.motion), .gbuffer, .Color, 1)
+        dispatch.bind(#offsetof(ScreenTemporalConstants.current), signal, .Texture)
+        dispatch.bind(#offsetof(ScreenTemporalConstants.guide), guide, .Texture)
+        dispatch.bind(#offsetof(ScreenTemporalConstants.destination), history.current, .Storage)
+        let pass = graph.addPass(name, .Compute)
+        .readGBuffer(graph, pass)
+        graph.read(pass, signal)
+        graph.read(pass, guide)
+        if valid
+        {
+            dispatch.bind(#offsetof(ScreenTemporalConstants.history), history.previous, .Texture)
+            dispatch.bind(#offsetof(ScreenTemporalConstants.previousDepth), previousDepth, .Texture)
+            graph.read(pass, history.previous)
+            graph.read(pass, previousDepth)
+        }
+
+        graph.write(pass, history.current)
+        dispatches.add(dispatch)
+        return history.current
+    }
+
     // Declares the screen-space passes of a frame into `graph`, after the pass that wrote
     // `gbuffer`, and returns what the shading reads. `historyValid` says whether the previous
     // frame was drawn the same way, so that the histories hold it.
@@ -426,6 +491,8 @@ impl ScreenSpaceLighting
         let litValid    = depthValid and graph.isHistoryValid(lit.previous)
         let tracing     = litValid and (settings.reflections.enabled or settings.diffuse.enabled)
         .lit = lit.current
+        .previousDepth = linearDepth.previous
+        .previousDepthValid = depthValid
 
         // Hierarchical depth, whose first level also writes the linear depth the next frame
         // compares with; the levels above it serve the rays alone.
@@ -605,38 +672,13 @@ private impl ScreenSpaceLighting
         graph.use(pass, .gbuffer, .DepthRead)
     }
 
-    // Returns the guide of the signals of `size`, declaring the pass that writes it the first
-    // time the frame needs it.
-    mtd guide(graph: *RenderGraph, size: {width: u32, height: u32, scale: u32})->GraphResource
-    {
-        let index = size.scale - 1
-        if .guides[index].isValid()
-        {
-            return .guides[index]
-        }
-
-        let name      = size.scale == 1 ? "signal guide" : "half-resolution signal guide"
-        let result    = graph.createTexture(name, {width: size.width, height: size.height, format: .Rgba32Float, mipmaps: false, storage: true})
-        let constants = ScreenGuideConstants{view: .viewDescriptor.index, scale: size.scale, size: [size.width, size.height]}
-        var dispatch  = ScreenDispatch.of(.guidePipeline, constants, size.width, size.height)
-        dispatch.bind(#offsetof(ScreenGuideConstants.depth), .gbuffer, .Depth)
-        dispatch.bind(#offsetof(ScreenGuideConstants.normals), .gbuffer, .Color, 0)
-        dispatch.bind(#offsetof(ScreenGuideConstants.destination), result, .Storage)
-        let pass = graph.addPass(name, .Compute)
-        .readGBuffer(graph, pass)
-        graph.write(pass, result)
-        .dispatches.add(dispatch)
-        .guides[index] = result
-        return result
-    }
-
     // Declares the edge-aware blur of `source` into a new texture of the same size, and returns it.
     // `stride`, the texels between taps, is one or two, which the shared tile of
     // `shaders/bilateral.comp` holds.
     mtd declareBlur(graph: *RenderGraph, name: string, source: GraphResource, size: {width: u32, height: u32, scale: u32}, stride: u32, depthSigma, normalPower: f32)->GraphResource
     {
         Swag.assert(stride >= 1 and stride <= 2)
-        let guide     = .guide(graph, size)
+        let guide     = .guide(graph, size, ref .dispatches)
         let result    = graph.createTexture(name, {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
         let constants = ScreenBilateralConstants{size: [size.width, size.height], stride: stride, depthSigma: depthSigma, normalPower: normalPower}
         var dispatch  = ScreenDispatch.of(.bilateralPipeline, constants, size.width, size.height)
@@ -649,45 +691,6 @@ private impl ScreenSpaceLighting
         graph.write(pass, result)
         .dispatches.add(dispatch)
         return result
-    }
-
-    // Declares the temporal accumulation of `signal` into the history `name`, at full resolution,
-    // and returns its current image. `flags` says what the signal is, and whether the upsample
-    // blurs it; the pass adds whether the history is valid.
-    mtd declareTemporal(graph: *RenderGraph, settings: ScreenSpaceSettings, name: string, signal: GraphResource, size: {width: u32, height: u32, scale: u32}, width, height: u32, flags: ScreenTemporalFlags, previousDepth: GraphResource, depthValid: bool)->GraphResource
-    {
-        let guide     = .guide(graph, size)
-        let history   = graph.createHistory(name, {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        let valid     = depthValid and graph.isHistoryValid(history.previous)
-        let constants = ScreenTemporalConstants{view: .viewDescriptor.index,
-                                                scale: size.scale,
-                                                signalSize: [size.width, size.height],
-                                                flags: valid ? flags | .HistoryValid : flags,
-                                                blend: settings.temporal.blend,
-                                                depthTolerance: settings.temporal.depthTolerance,
-                                                clipGamma: settings.temporal.clipGamma}
-        var dispatch = ScreenDispatch.of(.temporalPipeline, constants, width, height)
-        dispatch.bind(#offsetof(ScreenTemporalConstants.depth), .gbuffer, .Depth)
-        dispatch.bind(#offsetof(ScreenTemporalConstants.normals), .gbuffer, .Color, 0)
-        dispatch.bind(#offsetof(ScreenTemporalConstants.motion), .gbuffer, .Color, 1)
-        dispatch.bind(#offsetof(ScreenTemporalConstants.current), signal, .Texture)
-        dispatch.bind(#offsetof(ScreenTemporalConstants.guide), guide, .Texture)
-        dispatch.bind(#offsetof(ScreenTemporalConstants.destination), history.current, .Storage)
-        let pass = graph.addPass(name, .Compute)
-        .readGBuffer(graph, pass)
-        graph.read(pass, signal)
-        graph.read(pass, guide)
-        if valid
-        {
-            dispatch.bind(#offsetof(ScreenTemporalConstants.history), history.previous, .Texture)
-            dispatch.bind(#offsetof(ScreenTemporalConstants.previousDepth), previousDepth, .Texture)
-            graph.read(pass, history.previous)
-            graph.read(pass, previousDepth)
-        }
-
-        graph.write(pass, history.current)
-        .dispatches.add(dispatch)
-        return history.current
     }
 
     // Declares the ambient occlusion: horizon search, then the accumulation, whose upsample
@@ -714,7 +717,7 @@ private impl ScreenSpaceLighting
         graph.write(pass, raw)
         .dispatches.add(dispatch)
 
-        return .declareTemporal(graph, settings, "ambient occlusion history", raw, size, width, height, .Filter, previousDepth, depthValid)
+        return .declareTemporal(graph, settings, "ambient occlusion history", raw, size, width, height, .Filter, previousDepth, depthValid, ref .dispatches)
     }
 
     // Declares a traced signal: the rays, their resolve at the same resolution, for diffuse light
@@ -739,7 +742,7 @@ private impl ScreenSpaceLighting
         graph.write(tracing, rays)
         .dispatches.add(traced)
 
-        let guide     = .guide(graph, size)
+        let guide     = .guide(graph, size, ref .dispatches)
         let resolved  = graph.createTexture(diffuse ? "diffuse resolve" : "reflection resolve", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
         let constants = ScreenResolveConstants{view: .viewDescriptor.index,
                                                scale: size.scale,
@@ -768,6 +771,6 @@ private impl ScreenSpaceLighting
             signal = .declareBlur(graph, "diffuse blur", resolved, size, 2 / size.scale, 0.05, 8)
         }
 
-        return .declareTemporal(graph, settings, name, signal, size, width, height, .Colors, previousDepth, true)
+        return .declareTemporal(graph, settings, name, signal, size, width, height, .Colors, previousDepth, true, ref .dispatches)
     }
 }

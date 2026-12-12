@@ -1,0 +1,26 @@
+// Adds the radiance and hit position of the probe rays this frame to the persistent cache.
+
+layout(local_size_x = 64, local_size_y = 1) in;
+
+void main()
+{
+    uvec4 rays = probeVolumeTexel(1u);
+    uint  ray  = gl_GlobalInvocationID.x;
+    uint  slot = ray / rays.x;
+    uint  rayIndex = ray % rays.x;
+    if (slot >= rays.w)
+        return;
+
+    uint  probe = probeOfSlot(slot);
+    ivec3 grid  = probeGridOf(probe);
+    if (probeIsCurrent(probe, grid) && probeState(probe) == ProbeStateInactive && rayIndex >= rays.y)
+        return;
+
+    vec4 result = probeRayResult(slot, rayIndex);
+    if (result.w <= 0.0 || result.w >= ProbeMissDistance || dot(result.rgb, result.rgb) <= 1e-8)
+        return;
+
+    vec3 origin = probePosition(probe, grid);
+    vec3 point  = origin + probeRayDirection(rayIndex) * result.w;
+    radianceCacheUpdate(probePushCache, radianceCacheCell(point), result.rgb);
+}

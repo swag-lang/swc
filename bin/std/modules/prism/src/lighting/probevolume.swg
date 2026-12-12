@@ -22,8 +22,9 @@ enum ProbeDebugView
 // the result into each probe's irradiance and distance maps, keeping `hysteresis` of the previous
 // value. Points outside every cascade keep the environment's diffuse light.
 //
-// The volumes need ray queries ([[Prism.DeviceFeatures.rayQuery]]); without them `enabled` is
-// ignored and the environment alone gives the diffuse indirect light.
+// The volumes need compute shaders, storage buffers and storage textures. Probe rays use hardware
+// ray queries when available and the renderer's software BVH otherwise; the software path is much
+// slower, so lower [[Prism.GlobalIlluminationSettings.rayBudget]] on devices without ray queries.
 struct GlobalIlluminationSettings
 {
     public

@@ -484,6 +484,7 @@ impl Renderer
     {
         .release()
         defer #fail .release()
+        try .globalIllumination.cache.clear(.device)
 
         for sampler in scene.samplers
         {

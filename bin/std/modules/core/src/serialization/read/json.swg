@@ -22,6 +22,7 @@ internal struct JsonObject
     firstProperty: u64
     propertyCount: u64
     endPosition:   u64
+    fieldBase:     u64                         // Its plan fields in the reader's field positions.
     index:         HashTable!{string, u64}     // Name to value position, above the linear limit only.
 }
 
@@ -292,6 +293,7 @@ public struct Json
         escapedKeys:       ConcatBuffer = {granularity: 256}  // Decoded names of escaped property keys.
         keyScratch:        String                             // Decodes one escaped property key.
         containerHint:     u64                                // Where the next range lookup starts.
+        fieldPositions:    Array!{u64}                        // Per open struct, where each field's value is.
         objects:           Array!{JsonObject}                 // Active object indexes, outermost first.
         containerKinds:    [64] u8                            // Zero for arrays and one for objects.
         firstValues:       [64] bool                          // Whether an active array has read no value yet.
@@ -1055,6 +1057,7 @@ public impl Json
             }
         }
 
+        object.fieldBase = .fieldPositions.count
         .objects.add(#move object)
         .stream.setPosition(contentStart)
         .containerKinds[.containerDepth] = 1
@@ -1403,7 +1406,9 @@ public impl Json
     // Ends an object section.
     mtd endSection() fail
     {
-        .stream.setPosition(.objects.backPtr().endPosition)
+        let object = .objects.backPtr()
+        .stream.setPosition(object.endPosition)
+        .fieldPositions.count = object.fieldBase
         .objects.removeBack()
         .containerDepth -= 1
     }
@@ -1445,6 +1450,53 @@ public impl Json
 
     // Completes a property.
     mtd endElement(_: TypeValue) fail {}
+
+    // Resolves the fields of `plan` against the properties of the object just begun, so each
+    // field is then found by its index with [[Core.Serialization.Read.Json.beginPlanField]]
+    // instead of by its name.
+    #[Swag.NoDoc]
+    mtd matchPlanFields(plan: *const Plan)
+    {
+        let object = .objects.backPtr()
+        let base   = object.fieldBase
+        .fieldPositions.resize(base + plan.fields.count)
+        let positions = .fieldPositions.storage() + base
+        for property in .objectProperties(object)
+        {
+            let field = plan.keyToIndex.tryFind(property.name)
+            if field
+            {
+                positions[field.value] = property.position
+            }
+        }
+    }
+
+    // Finds the field `index` of the plan given to [[Core.Serialization.Read.Json.matchPlanFields]]
+    // in the current object, as [[Core.Serialization.Read.Json.beginElement]] does by name.
+    #[Swag.NoDoc]
+    mtd beginPlanField(index: u64)->bool fail
+    {
+        if not .containerDepth
+        {
+            fail .getError("JSON property is outside an object")
+        }
+
+        if .containerKinds[.containerDepth - 1] != 1
+        {
+            fail .getError("JSON named property is inside an array")
+        }
+
+        let object   = .objects.backPtr()
+        let position = .fieldPositions[object.fieldBase + index]
+        if not position
+        {
+            .stream.setPosition(object.endPosition)
+            return false
+        }
+
+        .stream.setPosition(position)
+        return true
+    }
 
     // Begins a value, consuming the separator required by an enclosing array.
     mtd beginValue() fail

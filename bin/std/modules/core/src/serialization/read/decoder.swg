@@ -287,8 +287,14 @@ impl Decoder
     // common path needs no error handler around each field.
     private mtd readStructFields(plan: *const Plan, data: [*] u8, itf: maybe ISerialize) fail
     {
+        // JSON resolves the properties of the object once, then finds each field by its index.
+        #static if T == Read.Json
+        {
+            .serializer.matchPlanFields(plan)
+        }
+
         let idecoder: IDecoder = me
-        for ref field in plan.fields
+        for ref field, index in plan.fields
         {
             let fieldType = field.value.pointedType
             let fieldData = data + field.value.offset
@@ -298,19 +304,32 @@ impl Decoder
                 continue
             }
 
-            if not (try .serializer.beginElement(field.value))
+            #static if T == Read.Json
             {
-                try .endStructField(field.value)
+                // A JSON property needs no closing, even after a failure.
+                if try .serializer.beginPlanField(index)
+                {
+                    try .readTypedContent(fieldData, fieldType)
+                }
+
                 continue
             }
-
-            scope
+            else
             {
-                defer #fail catch .endStructField(field.value)
-                try .readTypedContent(fieldData, fieldType)
-            }
+                if not (try .serializer.beginElement(field.value))
+                {
+                    try .endStructField(field.value)
+                    continue
+                }
 
-            try .endStructField(field.value)
+                scope
+                {
+                    defer #fail catch .endStructField(field.value)
+                    try .readTypedContent(fieldData, fieldType)
+                }
+
+                try .endStructField(field.value)
+            }
         }
 
         // Rebuild derived state after all fields have been read.
@@ -329,10 +348,19 @@ impl Decoder
             fail SerializationError{"missing data type"}
         }
 
-        // The success path closes the value itself, so only a failure needs a handler.
         try .serializer.beginValue()
-        defer #fail catch .serializer.endValue()
-        try .readValueContent(data, unwrap dataType)
+        #static if T == Read.Json
+        {
+            // A JSON value needs no closing, even after a failure.
+            try .readValueContent(data, unwrap dataType)
+        }
+        else
+        {
+            // The success path closes the value itself, so only a failure needs a handler.
+            defer #fail catch .serializer.endValue()
+            try .readValueContent(data, unwrap dataType)
+        }
+
         try .serializer.endValue()
     }
 

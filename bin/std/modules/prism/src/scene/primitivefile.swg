@@ -78,3 +78,22 @@ impl PrimitiveFile
     // Fails when the bytes do not hold the geometry the file describes.
     mtd const decode(ranges: [..] [..] const u8)->Primitive fail => try .recipe.decode(ranges)
 }
+
+internal impl PrimitiveFile
+{
+    // Returns a hash of the geometry the file describes, from `seed`: its ranges, as places in
+    // files and encodings, and how they are decoded. The contents of the files are not read.
+    mtd const identity(seed: u64)->u64
+    {
+        var result = .recipe.identity(seed)
+        for range in .ranges
+        {
+            let key: [1] u64 = [range.key()]
+            result = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, key.buffer), #sizeof(key)), result)
+        }
+
+        let counts: [2] u64 = [.vertexCount, .indexCount]
+        result = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, counts.buffer), #sizeof(counts)), result)
+        return Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref .bounds), #sizeof(Bounds)), result)
+    }
+}

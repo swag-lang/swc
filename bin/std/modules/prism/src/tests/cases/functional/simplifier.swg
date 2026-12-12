@@ -1,0 +1,186 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// Requires `indices` to be a closed, consistently oriented surface over `positions` of the
+// topology of a sphere, without a degenerate triangle: each directed edge once, its reverse once,
+// and two for the Euler characteristic.
+func requireClosedSphere(positions: [..] const Vector3, indices: [..] const u32)
+{
+    var directed: HashTable!{u64, u32}
+    var edges:    Array!{u64}
+    var used:     HashTable!{u32, bool}
+    for triangle in indices.count / 3
+    {
+        for corner in 3
+        {
+            let a = indices[triangle * 3 + corner]
+            let b = indices[triangle * 3 + (corner + 1) % 3]
+            Swag.require(a < positions.count and a != b, "a triangle is degenerate")
+            let key = (cast(u64, a) << 32) | b
+            Swag.require(not directed.contains(key), "an edge is held twice in the same direction")
+            directed.add(key, 1)
+            edges.add(key)
+            used.add(a, true)
+        }
+    }
+
+    for key in edges
+    {
+        let reverse = (key << 32) | (key >> 32)
+        Swag.require(directed.contains(reverse), "an edge has one triangle: the surface is open")
+    }
+
+    let vertices  = cast(s64, used.count)
+    let edgeCount = cast(s64, edges.count / 2)
+    let faces     = cast(s64, indices.count / 3)
+    Swag.require(vertices - edgeCount + faces == 2, "the surface changed topology")
+}
+
+// Returns how far the triangles of a simplified unit sphere, whose corners lie on it, come inside
+// it: the largest distance to the sphere over points spread on each triangle.
+func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f32
+{
+    const Steps = 8
+    var result = 0_f32
+    for triangle in indices.count / 3
+    {
+        let a = positions[indices[triangle * 3]]
+        let b = positions[indices[triangle * 3 + 1]]
+        let c = positions[indices[triangle * 3 + 2]]
+        for i in 0 to Steps
+        {
+            for j in 0 to Steps - i
+            {
+                let u     = cast(f32, i) / Steps
+                let v     = cast(f32, j) / Steps
+                let point = a + (b - a) * u + (c - a) * v
+                result = Math.max(result, 1 - point.length())
+            }
+        }
+    }
+
+    return result
+}
+
+// Simplifying a closed sphere in a chain of halvings keeps it closed and oriented, reaches each
+// target within the error asked for, reports an error that grows with each level and bounds how
+// far the surface moved, and gives the same triangles every time.
+#test
+{
+    let sphere = icosphere(4)
+    let source = sphere.positions.toSlice()
+    var simplifier = MeshSimplifier.create(source, sphere.indices.toSlice())
+    Swag.require(simplifier.triangles().count == sphere.indices.count and simplifier.error() == 0)
+
+    var previous = sphere.indices.count
+    var error    = 0_f32
+    for 5
+    {
+        let target = previous / 6 * 3
+        Swag.require(simplifier.reduce(target, 0.2), "the sphere did not reach its target")
+        let triangles = simplifier.triangles()
+        Swag.require(triangles.count <= target and triangles.count * 4 >= target * 3)
+        Swag.require(simplifier.error() >= error and simplifier.error() <= 0.2)
+        requireClosedSphere(source, triangles)
+
+        // The reported error stands for the deviation of the surface, within a factor of two.
+        let deviation = sphereDeviation(source, triangles)
+        Swag.require(deviation <= simplifier.error() * 2 + 1e-4, "the surface moved more than the error says")
+        Swag.require(deviation * 4 >= simplifier.error(), "the error overstates the deviation")
+        error    = simplifier.error()
+        previous = triangles.count
+    }
+
+    var again = MeshSimplifier.create(source, sphere.indices.toSlice())
+    discard again.reduce(sphere.indices.count / 2, 0.2)
+    var first = MeshSimplifier.create(source, sphere.indices.toSlice())
+    discard first.reduce(sphere.indices.count / 2, 0.2)
+    Swag.require(again.triangles() == first.triangles(), "the simplification is not deterministic")
+}
+
+// A collapse never passes the error asked for: a sphere asked to lose everything within a small
+// error stops early, with that error at most.
+#test
+{
+    let sphere = icosphere(3)
+    var simplifier = MeshSimplifier.create(sphere.positions.toSlice(), sphere.indices.toSlice())
+    Swag.require(not simplifier.reduce(0, 0.02))
+    Swag.require(simplifier.error() <= 0.02 and simplifier.triangles().count < sphere.indices.count)
+    requireClosedSphere(sphere.positions.toSlice(), simplifier.triangles())
+}
+
+// A flat grid collapses toward its outline with no error, while its border and an attribute seam
+// across it, a column of positions held by two vertices each, keep every vertex and edge.
+#test
+{
+    const Side = 16_u32
+    var positions: Array!{Vector3}
+    for y in 0 to Side
+    {
+        for x in 0 to Side
+        {
+            positions.add(Vector3{cast(f32, x), cast(f32, y), 0})
+        }
+    }
+
+    // The vertices of column 8 again, which the triangles to its right use.
+    let seam = cast(u32, positions.count)
+    for y in 0 to Side
+    {
+        positions.add(Vector3{8, cast(f32, y), 0})
+    }
+
+    let stride   = Side + 1
+    let vertexAt = func|seam, stride|(x, y: u32, right: bool)->u32 => x == 8 and right ? seam + y : y * stride + x
+    var indices: Array!{u32}
+    for y in Side
+    {
+        for x in Side
+        {
+            let right = x >= 8
+            let a     = vertexAt(x, y, right)
+            let b     = vertexAt(x + 1, y, right)
+            let c     = vertexAt(x, y + 1, right)
+            let d     = vertexAt(x + 1, y + 1, right)
+            let quad: [6] u32 = [a, b, d, a, d, c]
+            indices.add(quad)
+        }
+    }
+
+    var simplifier = MeshSimplifier.create(positions.toSlice(), indices.toSlice())
+    discard simplifier.reduce(0, 1e-4)
+    let triangles = simplifier.triangles()
+    Swag.require(simplifier.error() <= 1e-4)
+    Swag.require(triangles.count * 3 < indices.count, "the flat grid kept too many triangles")
+
+    // Every vertex of the border and of the seam is still used, from both sides of the seam.
+    var used: HashTable!{u32, bool}
+    var area = 0_f32
+    for triangle in triangles.count / 3
+    {
+        let a = positions[triangles[triangle * 3]]
+        let b = positions[triangles[triangle * 3 + 1]]
+        let c = positions[triangles[triangle * 3 + 2]]
+        let normal = (b - a).cross(c - a)
+        Swag.require(normal.z > 0, "a triangle turned over")
+        area += normal.z * 0.5
+        for corner in 3
+        {
+            used.add(triangles[triangle * 3 + corner], true)
+        }
+    }
+
+    Swag.require(Math.abs(area - Side * Side) < 1e-3, "the grid no longer covers its square")
+    for y in 0 to Side
+    {
+        Swag.require(used.contains(vertexAt(0, y, false)) and used.contains(vertexAt(Side, y, true)))
+        Swag.require(used.contains(vertexAt(8, y, false)) and used.contains(vertexAt(8, y, true)))
+    }
+
+    for x in 0 to Side
+    {
+        Swag.require(used.contains(vertexAt(x, 0, x >= 8)) and used.contains(vertexAt(x, Side, x >= 8)))
+    }
+}

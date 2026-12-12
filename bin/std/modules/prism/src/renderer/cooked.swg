@@ -5,7 +5,7 @@ using Core
 enum CookedSection: u32
 {
     Texture     = 1     // Levels of one texture, smallest first, in a format the device samples.
-    MeshBuffers = 2     // Vertex and index ranges of meshes.
+    MeshBuffers = 2     // Levels of detail of one primitive, coarsest first, as vertex streams and indices.
     Environment = 3     // Cubes and harmonics of one baked environment.
     BrdfTable   = 4     // The split-sum BRDF table of an environment baker.
 }

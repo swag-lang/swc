@@ -129,7 +129,11 @@ void main()
     m.perceptualRoughness = 1.0;
 #endif
     fragment = vec4(encodeOctahedral(m.n), m.perceptualRoughness, 1.0);
-    motion   = vec4((currentClip.xy / currentClip.w - previousClip.xy / previousClip.w) * 0.5, 0.0, 0.0);
+    // Clip W is the view depth of the actual previous skinned or morphed point. Keep it
+    // with the motion vector; projecting the current point cannot recover that depth.
+    bool wasVisible = previousClip.w > 0.0;
+    vec2 velocity = wasVisible ? (currentClip.xy / currentClip.w - previousClip.xy / previousClip.w) * 0.5 : vec2(0.0);
+    motion = vec4(velocity, wasVisible ? log2(previousClip.w) : -65504.0, 0.0);
 #elif defined(PASS_DEPTH)
 #ifndef PASS_SHADOW
     fragment = vec4(0.0);

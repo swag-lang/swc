@@ -334,3 +334,12 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 - Done when: readers can copy the recognized text in reading order, return to its source region,
   and cancel an extraction. Missing providers and uncertain or empty results have distinct states.
 - Related: platform.portability.069
+
+### app.capture.049 — Capture a window from the command line
+
+- Evidence: `swagcapture capture --help` lists the PNG and MP4 commands. Windows Graphics
+  Capture records the surface of an explicit window handle, including while it is covered.
+  An explicit rectangle uses the screen source in physical screen coordinates. Both routes use
+  the workspace's video encoder.
+- Verified: Windows Release wrote a PNG and 30 fps MP4 recordings of Swag Scope at 2104×1548,
+  with no capture overlay or pointer input. The recorder reports fresh frames and missed slots.

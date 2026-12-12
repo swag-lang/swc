@@ -25,6 +25,13 @@ const OpenImageMessage = 1_u32
 
 #main
 {
+    let arguments = Env.arguments()
+    if arguments.count > 1 and (arguments[1] == "capture" or arguments[1] == "--help")
+    {
+        let first = arguments[1] == "capture" ? 2 : 1
+        Env.exit(runCaptureCommand(arguments[first to]))
+    }
+
     // The first media file named on the command line opens in the editor, in the running instance
     // when there is one.
     var mediaToOpen: string = ""

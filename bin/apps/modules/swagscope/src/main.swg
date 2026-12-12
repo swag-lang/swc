@@ -8,6 +8,22 @@ const ProductName   = "Swag Scope"
 const ApplicationId = "swagscope"
 const SurfaceId     = "swag.scope"
 
+private const ViewerCommandHelp = """
+Swag Scope
+  swagscope [FILE_OR_FOLDER ...]
+  swagscope --orbit-preview [--window-rect=X,Y,WIDTH,HEIGHT] SCENE
+
+  --grid                     Open the given files side by side in a grid.
+  --window-rect=RECT         Set the outer window rectangle in physical pixels.
+  --orbit-preview            Repeat a camera path through the scene.
+  --background-preview       Keep the foreground window active on Windows.
+  --freeze-model-animation   Pause the model while the preview camera moves.
+  --model-debug=VIEW         Inspect the preview in one of these views
+    probes, probe-state, probe-light, probe-depth, bvh, diffuse, ao,
+    reflections, motion, direct, unshadowed.
+  --help                     Show this help.
+"""
+
 // Selects a path without touching its drive; classification happens after the first frame.
 func viewerStartupFiles(arguments: [..] const string)->Array!{String}
 {
@@ -34,6 +50,41 @@ func viewerStartupFile(arguments: [..] const string)->String
 {
     let files = viewerStartupFiles(arguments)
     return files.isEmpty() ? String{} : files[0]
+}
+
+// Reads an outer window rectangle in physical pixels, including negative monitor coordinates.
+func viewerWindowRectangle(arguments: [..] const string)->Math.Rectangle fail
+{
+    const Flag = "--window-rect="
+    for argument in arguments where Utf8.startsWith(argument, Flag)
+    {
+        let fields = Tokenize.split(argument[Flag.count to], ','_u8, removeEmpty: false)
+        if fields.count != 4
+        {
+            fail Errors.BadParameterError{"--window-rect needs X,Y,WIDTH,HEIGHT in physical pixels"}
+        }
+
+        var values: [4] s32
+        for field, index in fields
+        {
+            let component = try StrConv.parseS32(field)
+            if component.ovf or component.eat != field.count
+            {
+                fail Errors.BadParameterError{"--window-rect needs four whole numbers"}
+            }
+
+            values[index] = component.value
+        }
+
+        if values[2] <= 0 or values[3] <= 0 or values[2] > 65535 or values[3] > 65535
+        {
+            fail Errors.BadParameterError{"--window-rect accepts a width and height from 1 to 65535"}
+        }
+
+        return Math.Rectangle{values[0], values[1], values[2], values[3]}
+    }
+
+    return {}
 }
 
 // Runs the viewer review over the fixture directory it names: `--review-viewers=<directory>`.
@@ -69,6 +120,12 @@ private func registerViewerFileTypes(registry: *const ViewerPluginRegistry)
 
 #main
 {
+    if Env.hasArgument("--help")
+    {
+        Console.println(ViewerCommandHelp)
+        return
+    }
+
     #static if #os == Swag.TargetOs.Linux
     {
         Viewers.Picture.Worker.dispatchLinuxWorkerArgument()
@@ -91,12 +148,28 @@ private func registerViewerFileTypes(registry: *const ViewerPluginRegistry)
     g_App.setStatePath(Path.combine(Env.getSpecialDirectory(.UserAppData), "Swag", "scope", "settings.scc"))
     registerAppStrings(ref g_App.resources)
 
-    let surface = try g_App.createSurface(80, 50, ViewerWindow.MinWidth, 680, SurfaceFlags.StandardWindow | .DirectPresentation, surfaceId: SurfaceId)
+    let bounds = catch viewerWindowRectangle(Env.arguments()) as error
+    {
+        Console.println(Errors.message(error))
+        Env.exit(1)
+        return
+    }
+    let initial = bounds.isEmpty() ? Math.Rectangle{80, 50, ViewerWindow.MinWidth, 680} : bounds
+    var windowFlags = SurfaceFlags.StandardWindow | .DirectPresentation
+    if Env.hasArgument("--background-preview")
+    {
+        windowFlags |= .NoActivate
+    }
+
+    let surface = try g_App.createSurface(cast(s32, initial.x), cast(s32, initial.y), cast(s32, initial.width), cast(s32, initial.height),
+                                          windowFlags, surfaceId: SurfaceId)
     g_App.theme.setDark()
     g_App.notifyThemeChanged()
     surface.setTitle(ProductName)
 
     let workspace = ViewerWorkspace.create(surface.wnd, #move index)
+    workspace.orbitPreview = Env.hasArgument("--orbit-preview")
+    workspace.startupWindow = bounds
     let window    = workspace.primary
     window.home.useSystemPlaces = true
     window.home.refresh()

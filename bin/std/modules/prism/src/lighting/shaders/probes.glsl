@@ -156,15 +156,24 @@ vec3 probeSphericalFibonacci(uint index, uint count)
     return vec3(cos(phi) * sinTheta, sin(phi) * sinTheta, cosTheta);
 }
 
-// Returns the direction of ray `ray` of an update: the fixed rays keep theirs, the others turn
-// with the rotation of the frame.
-vec3 probeRayDirection(uint ray)
+// Fixed rays keep their directions for classification and relocation.
+vec3 probeFixedRayDirection(uint ray)
+{
+    return probeSphericalFibonacci(ray, probeRays().y);
+}
+
+// Rotate a different ray pattern in nearby probes. Otherwise they can all miss the same
+// opening on one frame and see it on the next, making a patch of indirect light pulse.
+vec3 probeRayDirection(uint probe, uint ray)
 {
     uvec4 rays  = probeRays();
     uint  fixedRays = rays.y;
     if (ray < fixedRays)
-        return probeSphericalFibonacci(ray, fixedRays);
+        return probeFixedRayDirection(ray);
     vec3 d = probeSphericalFibonacci(ray - fixedRays, rays.x - fixedRays);
+    uint pattern = ((probe ^ (probe >> 3u)) * 0x9e3779b9u) >> 30u;
+    vec2 flip = vec2(1.0) - 2.0 * vec2(pattern & 1u, pattern >> 1u);
+    d *= vec3(flip, flip.x * flip.y);
     return vec3(dot(uintBitsToFloat(probeVolumeTexel(5u).xyz), d),
                 dot(uintBitsToFloat(probeVolumeTexel(6u).xyz), d),
                 dot(uintBitsToFloat(probeVolumeTexel(7u).xyz), d));

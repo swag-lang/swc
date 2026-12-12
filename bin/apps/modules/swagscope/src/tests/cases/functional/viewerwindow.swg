@@ -360,6 +360,16 @@ func createSidePanelFixture(host: Viewer.Host)
 
 #test
 {
+    let arguments: [3] string = ["swagscope", "--window-rect=-640,40,1920,1340", "scene.glb"]
+    let rect = expect viewerWindowRectangle(arguments)
+    Swag.require(rect.x == -640 and rect.y == 40 and rect.width == 1920 and rect.height == 1340)
+    Swag.require(viewerStartupFile(arguments) == "scene.glb")
+    let missing = expect viewerWindowRectangle(["swagscope", "scene.glb"])
+    Swag.require(missing.isEmpty())
+}
+
+#test
+{
     let fileName = Gui.Testing.tempFilePath("scope-text-stream-", ".txt")
     defer discard catch File.delete(fileName)
 

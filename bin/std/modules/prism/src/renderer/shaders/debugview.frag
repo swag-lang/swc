@@ -29,7 +29,7 @@ void main()
     case 2u: // Reflections and indirect diffuse light: the light, tone mapped, where screen rays cover the lobe.
     case 3u:
     {
-        vec3 light = texel.rgb * pc.exposure;
+        vec3 light = texel.rgb * (pc.exposure / max(texel.a, 1e-5));
         shown = light / (1.0 + light) * texel.a;
         break;
     }

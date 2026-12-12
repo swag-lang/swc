@@ -38,6 +38,7 @@ void main()
         return;
     }
 
-    float share = surface.roughness <= parameters.screenRoughness ? clamp(screen.a, 0.0, 1.0) : 0.0;
-    imageStore(IMAGE_RGBA16F(pc.composed), p, vec4(mix(traced.rgb, screen.rgb, share), 1.0));
+    if (surface.roughness > parameters.screenRoughness)
+        screen = vec4(0.0);
+    imageStore(IMAGE_RGBA16F(pc.composed), p, screen + traced * (1.0 - screen.a));
 }

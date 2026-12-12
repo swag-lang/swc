@@ -262,6 +262,7 @@ impl RenderSettings
         .globalIllumination.raysPerProbe = 64
         .screenSpace.enabled = true
         .screenSpace.diffuse.enabled = true
+        .screenSpace.temporal.blend = 0.05
         .screenSpace.occlusion.enabled = quality != .Low
         .screenSpace.reflections.enabled = quality != .Low
         .screenSpace.diffuse.resolution = .Half

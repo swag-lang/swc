@@ -118,11 +118,10 @@ vec2 previousRasterUV(ScreenView view, vec2 uv, vec2 motion)
 }
 
 // Rejects history from outside the viewport or from a different surface.
-bool historyDepthMatches(ScreenView view, uint depthTexture, vec2 uv, vec3 world, float tolerance)
+bool historyDepthMatches(ScreenView view, uint depthTexture, vec2 uv, float expected, float tolerance)
 {
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))))
         return false;
-    float expected = previousDepth(view, world);
     float stored = sampleTexture(depthTexture, view.samplers.x, uv, 0.0).x;
     return expected > 0.0 && abs(stored - expected) <= tolerance * expected;
 }
@@ -226,10 +225,10 @@ float interleavedGradientNoise(vec2 p, uint frame)
 // stepped along the R2 sequence, so successive samples of one texel stay well spread.
 vec2 sampleNoise(ivec2 p, uint frame, uint index)
 {
-    uvec2 q    = uvec2(p) * uvec2(1597334677u, 3812015801u) ^ uvec2(frame * 2654435769u);
+    uvec2 q    = uvec2(p) * uvec2(1597334677u, 3812015801u);
     uint  hash = (q.x ^ q.y) * 1597334677u;
     vec2  base = vec2(hash >> 16, hash & 0xffffu) / 65536.0;
-    return fract(base + float(index + frame) * vec2(0.7548776662, 0.5698402910));
+    return fract(base + float((index + frame) & 4095u) * vec2(0.7548776662, 0.5698402910));
 }
 
 // Returns a frame of unit vectors whose third axis is `n`.

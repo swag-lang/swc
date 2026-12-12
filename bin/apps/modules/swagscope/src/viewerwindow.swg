@@ -750,7 +750,14 @@ impl IWnd for ViewerWindow
         catch .app().loadState()
         .applyTheme(.themeIndex)
         .applyLanguage()
-        .surface?.constrainPositionToScreen(topLeft: true, margin: 10)
+        if .workspace and not .workspace.startupWindow.isEmpty()
+        {
+            .surface?.showNormalAt(.workspace.startupWindow)
+        }
+        else
+        {
+            .surface?.constrainPositionToScreen(topLeft: true, margin: 10)
+        }
         .refreshHome()
         evt.accepted = true
     }
@@ -762,7 +769,10 @@ impl IWnd for ViewerWindow
             return
         }
 
-        .workspace?.serializeScenes(evt.serializer)
+        if not (.workspace?.orbitPreview orelse false)
+        {
+            .workspace?.serializeScenes(evt.serializer)
+        }
 
         if not evt.serializer.isReading() and .currentSidePanelHost
         {
@@ -1204,7 +1214,7 @@ impl ViewerWindow
     // immediately without changing the presentation the reader currently sees.
     mtd saveState() fail
     {
-        if .thumbnailMode
+        if .thumbnailMode or (.workspace?.orbitPreview orelse false)
         {
             return
         }

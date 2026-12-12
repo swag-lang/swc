@@ -65,11 +65,12 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
   `submit` swaps it in under the same handle, so no frame waits for a compile. Without shaderc
   the fallback stays. `VulkanDeviceOptions.shaderFallbacks` off compiles at once instead, for
   frames that are read back and must be exact: the test devices and views turn it off. The renderer gives each material permutation the neutral permutation of
-  its pass as fallback (`ShaderKey.fallback`).
+  its pass as fallback (`ShaderKey.fallback`). It samples base colors and alpha coverage from the
+  same material and vertex data as the specialized pipeline.
 - The baked set is made by `tools/bake-shaders.swgs`, which opens a device on an empty local
   tier, creates the renderer, its neutral permutations (`Renderer.bakeFallbacks`) and an empty
   frame at one and four samples, then draws every glTF scene of an optional directory at both
-  sample counts. Its output is that local tier. Without scenes it holds about 120 shaders, 3 MB.
+  sample counts. Its output is that local tier.
 
 ## Resources
 

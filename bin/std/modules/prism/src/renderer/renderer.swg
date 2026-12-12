@@ -212,6 +212,7 @@ struct Renderer
     lightGrid:          LightGrid                // Lights of the current frame, by cluster.
     shadows:            ShadowMaps               // Shadow views of the current frame and their atlas.
     globalIllumination: GlobalIllumination       // Probe volume of the diffuse indirect light (std.prism.023).
+    probeBounds:        Bounds                   // Bounds used to keep probes anchored during camera motion.
     rayStructures:      RayTracingScene          // Acceleration structures of `rayScene`, on devices with ray queries.
     postProcessing:     bool                     // Whether the current frame runs `post`.
     post:               PostProcess              // Bloom and metered exposure, created by the first frame that asks for them.
@@ -755,6 +756,7 @@ impl Renderer
         let probes   = .settings.globalIllumination.enabled and GlobalIllumination.isSupported(.device)
         let reflects = .settings.tracedReflections.enabled and TracedReflections.supports(.device.features())
         let hardware = .settings.mode == .PathTraced or .settings.emissiveLights or reflects
+        .probeBounds = probes ? scene.bounds() : Bounds{}
         let traced   = RayScene.isSupported(.device) and (hardware or probes)
 
         // Primitives the importer left in their files stream in over the following frames; a
@@ -1395,7 +1397,7 @@ impl Renderer
             var lit = sceneColor
             if temporalUpscaling
             {
-                lit = me.upscaler.declareTemporal(graph, ref me.screenSpace, sceneColor, outputWidth, outputHeight, me.temporal.outputValid, me.settings.screenSpace.antiAliasing.clipGamma, me.temporal.jitterPhases)
+                lit = me.upscaler.declareTemporal(graph, ref me.screenSpace, sceneColor, outputWidth, outputHeight, me.temporal.outputValid, me.settings.screenSpace, me.temporal.jitterPhases)
                 recorders.add(ref me.upscaler.upscale)
             }
             else
@@ -2002,7 +2004,7 @@ private impl Renderer
         }
     }
 
-    // Prepares the probe volume of the frame around `eye` when the settings ask for it, or releases
+    // Places the probe volume of the frame when the settings ask for it, or releases
     // it. The shading passes read it, so their pipelines are resolved again when that changes.
     mtd prepareGlobalIllumination(eye: Vector3) fail
     {
@@ -2011,7 +2013,7 @@ private impl Renderer
         if wanted
         {
             try .globalIllumination.prepare(.device, .settings.globalIllumination)
-            .globalIllumination.beginFrame(.settings.globalIllumination, eye)
+            .globalIllumination.beginFrame(.settings.globalIllumination, eye, .probeBounds)
         }
         else if before
         {

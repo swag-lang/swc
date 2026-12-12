@@ -20,8 +20,13 @@ struct ScreenFrameSource
 
 impl ScreenFrameSource
 {
-    func create(drawCursor: bool, x, y, width, height: s32)->ScreenFrameSource fail
+    func create(drawCursor: bool, x, y, width, height: s32, window: u64 = 0)->ScreenFrameSource fail
     {
+        if window
+        {
+            fail UnsupportedFormatError{"isolated window capture requires Windows Graphics Capture"}
+        }
+
         if width <= 0 or height <= 0 or width > 0x7FFFFFFF_s32 / 4
         {
             fail BadParameterError{"screen frame source needs positive image dimensions"}

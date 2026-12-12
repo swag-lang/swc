@@ -159,9 +159,11 @@ func requireStable(early, settled: *const Pixel.Image)
     var renderer = expect Renderer.create(gpu)
     renderer.settings.setQuality(.High)
     renderer.settings.environmentIntensity = 0
+    renderer.settings.autoExposure.lockAfterFrames = 16
     expect renderer.upload(ref scene)
 
-    let target = expect gpu.createTarget({width: Width, height: Height})
+    // At thumbnail sizes a five-pixel neighborhood covers several unrelated pieces of masonry.
+    let target = expect gpu.createTarget({width: 960, height: 540})
     defer gpu.destroyTarget(target)
     let black = Vector4{0.04, 0.04, 0.04, 1}
     var start: OrbitCamera
@@ -186,11 +188,6 @@ func requireStable(early, settled: *const Pixel.Image)
     for 6
     {
         camera.orbit(Angle.fromDegrees(-0.4), Angle.fromDegrees(0.4))
-        expect renderer.render(ref world, camera, target, black)
-    }
-
-    for 8
-    {
         expect renderer.render(ref world, camera, target, black)
     }
 

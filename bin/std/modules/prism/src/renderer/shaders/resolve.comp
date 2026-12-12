@@ -137,28 +137,40 @@ void main()
         if (!hit)
             continue;
 
-        // Light the previous frame showed at the hit, at the level of the cone's footprint.
-        ivec2 hitTexel = clamp(ivec2(ray.xy * size), ivec2(0), last);
-        vec2  previous = previousRasterUV(view, ray.xy, fetchTexel(pc.motion, hitTexel, 0).xy);
-        if (!historyDepthMatches(view, pc.previousDepth, previous, hitPosition, pc.depthTolerance))
-            continue;
-        float fade     = borderFade(previous, 0.05) * borderFade(ray.xy, 0.05);
-        if (fade <= 0.0)
+        // The probe portion comes from the current hit. Only the part the probes cannot
+        // supply needs a matching surface and lit color in the previous view.
+        float currentFade = borderFade(ray.xy, 0.05);
+        if (currentFade <= 0.0)
             continue;
 
-        float footprint = length((ray.xy - uv) * size) * coneTan;
-        float lod       = log2(max(footprint, 1.0));
-        vec3  light     = sampleTexture(pc.lit, view.samplers.y, previous, lod).rgb / max(view.exposure.y, 1e-8);
+        vec4 probes = vec4(0.0);
 #ifdef SCREEN_PROBES
         if (pc.probeVolume != 0u)
         {
-            // The lookup moves its point along the normal it is given, here toward the hit: start
-            // far enough before the hit that the point it reads stays in front of it.
-            vec3 front  = hitPosition - l * (1.6 * probeParams().y * probeCascadeSpacing(0u).x);
-            vec4 probes = sampleProbeIrradiance(front, l);
-            light = mix(light, probes.rgb / Pi, probes.a);
+            // The lookup moves its point along the normal it is given, here toward the hit.
+            vec3 front = hitPosition - l * (1.6 * probeParams().y * probeCascadeSpacing(0u).x);
+            probes = sampleProbeIrradiance(front, l);
         }
 #endif
+
+        ivec2 hitTexel = clamp(ivec2(ray.xy * size), ivec2(0), last);
+        vec3  hitMotion = fetchTexel(pc.motion, hitTexel, 0).xyz;
+        vec2  previous = previousRasterUV(view, ray.xy, hitMotion.xy);
+        float support = probes.a;
+        vec3 light = probes.rgb * (support / Pi);
+        if (support < 1.0 && historyDepthMatches(view, pc.previousDepth, previous, exp2(hitMotion.z), pc.depthTolerance))
+        {
+            float historyShare = (1.0 - support) * borderFade(previous, 0.05);
+            float footprint = length((ray.xy - uv) * size) * coneTan;
+            float lod = log2(max(footprint, 1.0));
+            light += sampleTexture(pc.lit, view.samplers.y, previous, lod).rgb * (historyShare / max(view.exposure.y, 1e-8));
+            support += historyShare;
+        }
+
+        if (support <= 0.0)
+            continue;
+        light /= support;
+        float fade = currentFade * support;
 
         // Bright samples weigh less in the mean (Karis), so one firefly does not dominate it.
         float luminance = dot(light, vec3(0.2126, 0.7152, 0.0722)) * view.exposure.x;

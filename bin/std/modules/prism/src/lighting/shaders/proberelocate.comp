@@ -44,7 +44,7 @@ void main()
     for (uint ray = 0u; ray < rays.y; ray++)
     {
         float distance  = probeRayResult(slot, ray).w;
-        vec3  direction = probeRayDirection(ray);
+        vec3  direction = probeFixedRayDirection(ray);
         if (distance < 0.0)
         {
             // Back faces were stored at a fifth of their distance.

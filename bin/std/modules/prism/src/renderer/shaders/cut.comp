@@ -58,8 +58,9 @@ void main()
             // lies on the previous frame's jittered grid.
             vec2 previous = clip.xy / clip.w * 0.5 + 0.5;
             vec2 camera   = uv - view.jitter.xy * 0.5 - previous;
-            vec2 motion   = fetchTexel(pc.motion, p, 0).xy;
-            bool still    = length((motion - camera) * size) < 1.0;
+            vec3 motion   = fetchTexel(pc.motion, p, 0).xyz;
+            bool still    = length((motion.xy - camera) * size) < 1.0 &&
+                            abs(exp2(motion.z) - clip.w) <= pc.depthTolerance * clip.w;
             vec2 raster   = previousRasterUV(view, uv, camera);
             if (still && all(greaterThanEqual(raster, vec2(0.0))) && all(lessThan(raster, vec2(1.0))))
             {

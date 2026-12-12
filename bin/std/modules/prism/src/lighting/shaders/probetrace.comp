@@ -52,12 +52,13 @@ void main()
     ivec3 grid  = probeGridOf(probe);
 
     vec3     origin    = probePosition(probe, grid);
-    vec3     direction = probeRayDirection(ray);
+    vec3     direction = probeRayDirection(probe, ray);
     TraceHit hit       = traceScene(origin, direction, ProbeMissDistance, false);
+    bool     placement = ray < rays.y && probePushCache == 0u;
     vec4     result;
     if (hit.instance == TraceNone)
     {
-        result = vec4(traceEnvironmentRadiance(direction), ProbeMissDistance);
+        result = vec4(placement ? vec3(0.0) : traceEnvironmentRadiance(direction), ProbeMissDistance);
     }
     else
     {
@@ -67,6 +68,11 @@ void main()
         {
             // Shortened, as RTXGI does, so that the distance maps keep the probe off the wall.
             result = vec4(0.0, 0.0, 0.0, -hit.t * 0.2);
+        }
+        else if (placement)
+        {
+            // Relocation and classification use the fixed rays' signed distances only.
+            result = vec4(0.0, 0.0, 0.0, hit.t);
         }
         else if (s.unlit)
         {

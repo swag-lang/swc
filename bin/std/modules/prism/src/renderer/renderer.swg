@@ -369,7 +369,8 @@ impl Renderer
     //
     // Missing normals are computed from the faces, and missing tangents from the faces and the
     // first texture coordinates. Only the images that materials use are copied, each with its
-    // full mip chain. The scene is not retained: draw it with a [[Prism.RenderWorld]] extracted
+    // full mip chain, or with the levels of its [[Prism.Scene.compressedImages]] blocks when the
+    // device samples their format. The scene is not retained: draw it with a [[Prism.RenderWorld]] extracted
     // from the same scene.
     mtd upload(scene: *const Scene) fail
     {
@@ -386,8 +387,10 @@ impl Renderer
         // One read both ways gets two textures.
         var colorUse: Array!{bool}
         var dataUse:  Array!{bool}
+        var greenUse: Array!{bool}
         colorUse.resize(scene.images.count)
         dataUse.resize(scene.images.count)
+        greenUse.resize(scene.images.count)
         for material in scene.materials
         {
             for reference, slot in material.textures
@@ -395,6 +398,7 @@ impl Renderer
                 let image = scene.imageOf(reference)
                 if image < scene.images.count
                 {
+                    greenUse[image] = greenUse[image] or not isRedSlot(slot)
                     if isColorSlot(slot)
                     {
                         colorUse[image] = true
@@ -411,8 +415,38 @@ impl Renderer
         .dataTextures.resize(scene.images.count)
         .colorEntries.resize(scene.images.count)
         .dataEntries.resize(scene.images.count)
+        let features = .device.features()
         for image, index in scene.images where (colorUse[index] or dataUse[index]) and image.width > 0
         {
+            // Blocks the importer kept go up as they are where the device samples them. A color
+            // read needs the sRGB variant the decoded image goes up as, which BC4, BC5 and BC6H
+            // lack. BC4 reads as red alone, where its decoded image is gray: only red reads take
+            // its blocks.
+            if index < scene.compressedImages.count
+            {
+                let compressed = ref scene.compressedImages[index]
+                let srgb       = compressed.format.srgbVariant() != compressed.format
+                if compressed.levels and features.samplesFormat(compressed.format) and (srgb or not colorUse[index]) and (compressed.format != .Bc4 or not greenUse[index])
+                {
+                    var desc = TextureDesc{width: compressed.width, height: compressed.height, format: compressed.format, levels: compressed.levels}
+                    if colorUse[index]
+                    {
+                        desc.format = compressed.format.srgbVariant()
+                        .colorTextures[index] = try .device.createTexture(desc, compressed.blocks.toSlice())
+                        .colorEntries[index]  = try .device.createTextureDescriptor(.colorTextures[index])
+                    }
+
+                    if dataUse[index]
+                    {
+                        desc.format = compressed.format
+                        .dataTextures[index] = try .device.createTexture(desc, compressed.blocks.toSlice())
+                        .dataEntries[index]  = try .device.createTextureDescriptor(.dataTextures[index])
+                    }
+
+                    continue
+                }
+            }
+
             var pixels = image.convertedTo(.RGBA8)
             pixels.flip()
             var desc = TextureDesc{width: cast(u32, pixels.width), height: cast(u32, pixels.height)}
@@ -1583,6 +1617,16 @@ private func isColorSlot(slot: u64)->bool
                        (1_u64 << cast(u64, TextureSlot.SpecularColor)) |
                        (1_u64 << cast(u64, TextureSlot.DiffuseTransmissionColor))
     return (ColorSlots & (1_u64 << slot)) != 0
+}
+
+// Reports whether a material slot reads only the red channel of its texture.
+private func isRedSlot(slot: u64)->bool
+{
+    const RedSlots = (1_u64 << cast(u64, TextureSlot.Occlusion)) |
+                     (1_u64 << cast(u64, TextureSlot.Clearcoat)) |
+                     (1_u64 << cast(u64, TextureSlot.Transmission)) |
+                     (1_u64 << cast(u64, TextureSlot.Iridescence))
+    return (RedSlots & (1_u64 << slot)) != 0
 }
 
 // Returns the device sampler state of a glTF sampler.

@@ -28,7 +28,7 @@ struct Texts
     ui_Overlays:                   string = "Overlays"        // Page of the drawings laid over the scene.
     ui_Performance:                string = "Performance"     // Page of what the drawing costs.
     ui_Off:                        string = "Off"             // Summary of a page whose drawings are all hidden.
-    ui_SwitchesOn:                 string = "% On"            // Summary of a page: how many of its drawings are shown.
+    ui_SwitchesOn:                 string = "% on"            // Summary of a page: how many of its drawings are shown.
     cmd_ShowEnvironmentBackground: string = "Show Environment Background"
     cmd_HideEnvironmentBackground: string = "Hide Environment Background"
     cmd_IncreaseExposure:          string = "Increase Exposure"

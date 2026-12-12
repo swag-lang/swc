@@ -177,26 +177,131 @@ const MaxEncoderSlots = 8_u32
 
 impl VulkanDevice
 {
-    // Encodes `list` into a new command buffer of `queueIndex`.
-    mtd encode(list: *const CommandList, queueIndex: u32)->VkCommandBuffer fail
+    // Returns an encoder of `list` into `commands`, a command buffer of `queueIndex`.
+    mtd encoder(list: *const CommandList, queueIndex: u32, commands: VkCommandBuffer)->VulkanEncoder
     {
-        let queue    = ref .queues[queueIndex]
-        let commands = try .beginCommands(queue)
-        defer #fail
-        {
-            discard .vkd.vkEndCommandBuffer(commands)
-            queue.idle.add(commands)
-        }
+        var result = VulkanEncoder{device: me, list: list, commands: commands, queueIndex: queueIndex, graphics: .queues[queueIndex].graphics, explicit: list.isExplicit()}
+        result.indexType = .VK_INDEX_TYPE_UINT16
+        return result
+    }
 
-        var encoder = VulkanEncoder{device: me, list: list, commands: commands, queueIndex: queueIndex, graphics: queue.graphics, explicit: list.isExplicit()}
-        encoder.indexType = .VK_INDEX_TYPE_UINT16
-        try encoder.run()
-        return commands
+    // Moves the record of resource states through the barriers of explicit `list`, as its
+    // translation will order the GPU, counting the barriers whose `before` state differs from the
+    // record; checks and marks the acceleration structures it builds. Translating an explicit list
+    // then reads and writes no record, so lists can be translated in parallel.
+    mtd recordList(list: *const CommandList) fail
+    {
+        for command in list.commands
+        {
+            switch command.kind
+            {
+            case .Barrier:
+                for barrier in list.barriersOf(command)
+                {
+                    try .recordBarrier(barrier)
+                }
+
+            case .BuildAccelerationStructure:
+                let structure = try .structure(command.structure)
+                if command.keep and (not structure.allowUpdate or not structure.built)
+                {
+                    fail Errors.BadParameterError{"an update names an acceleration structure that was not created with allowUpdate, or never built"}
+                }
+
+                structure.built = true
+
+            default:
+                break
+            }
+        }
+    }
+
+    // Moves the record through one barrier of an explicit list. A queue transfer is not counted
+    // as a mismatch: its acquisition only checks the state the release left.
+    mtd recordBarrier(barrier: Barrier) fail
+    {
+        let fromFamily = .queues[.kindQueue[cast(u32, barrier.fromQueue)]].family
+        let toFamily   = .queues[.kindQueue[cast(u32, barrier.toQueue)]].family
+        let transfer   = fromFamily != toFamily
+        switch barrier.resource
+        {
+        case .Buffer:
+            let buffer = try .buffer(barrier.buffer)
+            if buffer.state != barrier.before and not transfer
+            {
+                .counters.stateMismatches += 1
+            }
+
+            buffer.state = barrier.after
+
+        case .Texture:
+            let texture = try .texture(barrier.texture)
+            let image   = ref texture.image
+            let level   = barrier.level
+            let face    = barrier.face
+            if level >= image.levels or face >= image.faces
+            {
+                fail Errors.BadParameterError{"a barrier names a level or a face the texture does not have"}
+            }
+
+            let levels = barrier.levelCount ? Math.min(barrier.levelCount, image.levels - level) : image.levels - level
+            let faces  = barrier.faceCount ? Math.min(barrier.faceCount, image.faces - face) : image.faces - face
+            for levelIndex in level until level + levels
+            {
+                for faceIndex in face until face + faces
+                {
+                    let slot = levelIndex * image.faces + faceIndex
+                    if image.states[slot] != barrier.before and not transfer
+                    {
+                        .counters.stateMismatches += 1
+                    }
+
+                    image.states[slot] = barrier.after
+                }
+            }
+
+        case .Target:
+            let target = try .target(barrier.target)
+            let count  = barrier.aspect == .Color ? target.desc.colorCount : 1
+            for index in count
+            {
+                let image = barrier.aspect == .Color ? ref target.colors[index] : ref target.depth
+                if image.states[0] != barrier.before and not transfer
+                {
+                    .counters.stateMismatches += 1
+                }
+
+                image.states[0] = barrier.after
+            }
+
+        case .AccelerationStructure:
+            let structure = try .structure(barrier.structure)
+            if structure.state != barrier.before and not transfer
+            {
+                .counters.stateMismatches += 1
+            }
+
+            structure.state = barrier.after
+        }
+    }
+
+    // Adds what an encoder recorded to the counters of the device.
+    mtd addCounts(counts: VulkanDeviceStats)
+    {
+        let counters = ref .counters
+        counters.draws              += counts.draws
+        counters.pipelineBinds      += counts.pipelineBinds
+        counters.vertexBufferBinds  += counts.vertexBufferBinds
+        counters.indexBufferBinds   += counts.indexBufferBinds
+        counters.setBinds           += counts.setBinds
+        counters.setWrites          += counts.setWrites
+        counters.pushConstantWrites += counts.pushConstantWrites
     }
 
     // Appends to `barriers` what moves levels and faces of `image` to `after`, from the states the
-    // device recorded or from `before` when it is given; updates the record.
-    mtd transitionImage(barriers: *Array!{VkImageMemoryBarrier2}, image: *VulkanImage, level, levels, face, faces: u32, after: ResourceState, afterStages: ShaderStages, discardContent: bool, before: ResourceState, useBefore: bool = false)
+    // device recorded or from `before` when it is given; updates the record unless `record` is
+    // false.
+    mtd transitionImage(barriers: *Array!{VkImageMemoryBarrier2}, image: *VulkanImage, level, levels, face, faces: u32, after: ResourceState, afterStages: ShaderStages, discardContent: bool, before: ResourceState, useBefore: bool = false, record: bool = true)
     {
         let next = stateInfo(after, afterStages)
         for levelIndex in level until level + levels
@@ -205,7 +310,11 @@ impl VulkanDevice
             {
                 let slot  = levelIndex * image.faces + faceIndex
                 let state = useBefore ? before : image.states[slot]
-                image.states[slot] = after
+                if record
+                {
+                    image.states[slot] = after
+                }
+
                 if state == after and not after.isWrite() and not discardContent
                 {
                     continue
@@ -247,11 +356,16 @@ impl VulkanDevice
         }
     }
 
-    // Appends to `barriers` what moves `buffer` to `after`, from `before` or from the record.
-    mtd transitionBuffer(barriers: *Array!{VkBufferMemoryBarrier2}, buffer: *VulkanBuffer, after: ResourceState, afterStages: ShaderStages, before: ResourceState, useBefore: bool = false)
+    // Appends to `barriers` what moves `buffer` to `after`, from `before` or from the record;
+    // updates the record unless `record` is false.
+    mtd transitionBuffer(barriers: *Array!{VkBufferMemoryBarrier2}, buffer: *VulkanBuffer, after: ResourceState, afterStages: ShaderStages, before: ResourceState, useBefore: bool = false, record: bool = true)
     {
         let state = useBefore ? before : buffer.state
-        buffer.state = after
+        if record
+        {
+            buffer.state = after
+        }
+
         if state == after and not after.isWrite()
         {
             return
@@ -275,11 +389,16 @@ impl VulkanDevice
     }
 
     // Appends to `barriers` what moves acceleration structure `structure` to `after`, from `before`
-    // or from the record: a barrier on the buffer that holds it.
-    mtd transitionStructure(barriers: *Array!{VkBufferMemoryBarrier2}, structure: *VulkanStructure, after: ResourceState, afterStages: ShaderStages, before: ResourceState, useBefore: bool = false)
+    // or from the record: a barrier on the buffer that holds it. Updates the record unless
+    // `record` is false.
+    mtd transitionStructure(barriers: *Array!{VkBufferMemoryBarrier2}, structure: *VulkanStructure, after: ResourceState, afterStages: ShaderStages, before: ResourceState, useBefore: bool = false, record: bool = true)
     {
         let state = useBefore ? before : structure.state
-        structure.state = after
+        if record
+        {
+            structure.state = after
+        }
+
         if state == after and not after.isWrite()
         {
             return
@@ -367,6 +486,7 @@ impl VulkanEncoder
         // Uniform blocks of legacy draws read the list's data from one staged copy.
         if list.data.count
         {
+            Sync.scopedLock(ref device.encodeLock)
             let staging = try device.transient(list.data.count, 256)
             Memory.copy(staging.mapped, unwrap list.data.buffer, list.data.count)
             .uniformBuffer = staging.buffer
@@ -377,15 +497,6 @@ impl VulkanEncoder
         {
             try .runCommand(command, index)
         }
-
-        let counters = ref device.counters
-        counters.draws              += .counts.draws
-        counters.pipelineBinds      += .counts.pipelineBinds
-        counters.vertexBufferBinds  += .counts.vertexBufferBinds
-        counters.indexBufferBinds   += .counts.indexBufferBinds
-        counters.setBinds           += .counts.setBinds
-        counters.setWrites          += .counts.setWrites
-        counters.pushConstantWrites += .counts.pushConstantWrites
 
         if .inPass
         {
@@ -593,7 +704,7 @@ impl VulkanEncoder
             let source = try device.buffer(command.buffer)
             let view   = TextureView{command.texture, command.level, command.face, command.layer}
             let (texture, width, height) = try device.textureView(view)
-            let bytes  = cast(u64, width) * cast(u64, height) * texture.format.bytesPerTexel()
+            let bytes  = texture.format.byteCount(width, height)
             if command.offset + bytes > source.size
             {
                 fail Errors.BadParameterError{"a copy to a texture reads past its buffer"}
@@ -913,15 +1024,12 @@ impl VulkanEncoder
             }
 
             let viewSlot = view.level * texture.image.faces + layer
-            if texture.passViews[viewSlot] == cast(VkImageView, 0)
-            {
-                texture.passViews[viewSlot] = try device.createView(texture.image, .VK_IMAGE_VIEW_TYPE_2D, view.level, 1, layer, 1)
-            }
+            let passView = try device.passView(texture, viewSlot, view.level, layer)
 
             with let attachment = ref colors[slot]
             {
                 .sType       = .VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
-                .imageView   = texture.passViews[viewSlot]
+                .imageView   = passView
                 .imageLayout = .VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
                 .loadOp      = .VK_ATTACHMENT_LOAD_OP_CLEAR
                 .storeOp     = .VK_ATTACHMENT_STORE_OP_STORE
@@ -973,18 +1081,14 @@ impl VulkanEncoder
             .touch(.Texture, command.texture.id)
         }
 
-        let slot = command.level * texture.image.faces + layer
-        if texture.passViews[slot] == cast(VkImageView, 0)
-        {
-            texture.passViews[slot] = try device.createView(texture.image, .VK_IMAGE_VIEW_TYPE_2D, command.level, 1, layer, 1)
-        }
+        let passView = try device.passView(texture, command.level * texture.image.faces + layer, command.level, layer)
 
         // The render area bounds the clear; the viewport and the scissor bound the draws. Rows of
         // a level go down from the first one, as clip space maps them, so the region maps directly.
         let area = VkRect2D{{cast(s32, region.x), cast(s32, region.y)}, {right - region.x, bottom - region.y}}
         with var depth: VkRenderingAttachmentInfo
         {
-            .imageView   = texture.passViews[slot]
+            .imageView   = passView
             .imageLayout = .VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL
             .loadOp      = .VK_ATTACHMENT_LOAD_OP_CLEAR
             .storeOp     = .VK_ATTACHMENT_STORE_OP_STORE
@@ -1038,7 +1142,7 @@ impl VulkanEncoder
         let pipeline = .pipeline
         if .variantOf != pipeline
         {
-            let variant = try device.variant(pipeline, .passFormats, .passSamples, .passDepth)
+            let variant = try device.lockedVariant(pipeline, .passFormats, .passSamples, .passDepth)
             if variant != .bound
             {
                 device.vkd.vkCmdBindPipeline(.commands, .VK_PIPELINE_BIND_POINT_GRAPHICS, variant)
@@ -1129,7 +1233,7 @@ impl VulkanEncoder
     mtd writeLegacy(pipeline: *VulkanPipeline) fail
     {
         let device = .device
-        let set    = try device.legacySet(pipeline.legacyLayout)
+        let set    = try device.lockedLegacySet(pipeline.legacyLayout)
         var buffers: [VulkanLegacyBlocks] VkDescriptorBufferInfo
         var images: [VulkanLegacyUnits] VkDescriptorImageInfo
         var writes: [VulkanLegacyBlocks + VulkanLegacyUnits] VkWriteDescriptorSet
@@ -1205,7 +1309,8 @@ impl VulkanEncoder
         .counts.setBinds += 1
     }
 
-    // Records the barriers of one `Barrier` command.
+    // Records the barriers of one `Barrier` command. An explicit list leaves the record alone:
+    // [[Prism.VulkanDevice.recordList]] moved it before the translation.
     mtd barriers(barriers: [..] const Barrier) fail
     {
         let device = .device
@@ -1227,12 +1332,7 @@ impl VulkanEncoder
             {
             case .Buffer:
                 let buffer = try device.buffer(barrier.buffer)
-                if .explicit and buffer.state != barrier.before and not transfer
-                {
-                    device.counters.stateMismatches += 1
-                }
-
-                device.transitionBuffer(ref buffers, buffer, barrier.after, barrier.afterStages, barrier.before, useBefore)
+                device.transitionBuffer(ref buffers, buffer, barrier.after, barrier.afterStages, barrier.before, useBefore, not .explicit)
 
             case .Texture:
                 let texture = try device.texture(barrier.texture)
@@ -1246,18 +1346,7 @@ impl VulkanEncoder
 
                 let levels = barrier.levelCount ? Math.min(barrier.levelCount, image.levels - level) : image.levels - level
                 let faces  = barrier.faceCount ? Math.min(barrier.faceCount, image.faces - face) : image.faces - face
-                if .explicit and not transfer
-                {
-                    for levelIndex in level until level + levels
-                    {
-                        for faceIndex in face until face + faces where image.states[levelIndex * image.faces + faceIndex] != barrier.before
-                        {
-                            device.counters.stateMismatches += 1
-                        }
-                    }
-                }
-
-                device.transitionImage(ref images, image, level, levels, face, faces, barrier.after, barrier.afterStages, barrier.discardContent, barrier.before, useBefore)
+                device.transitionImage(ref images, image, level, levels, face, faces, barrier.after, barrier.afterStages, barrier.discardContent, barrier.before, useBefore, not .explicit)
 
             case .Target:
 
@@ -1267,22 +1356,12 @@ impl VulkanEncoder
                 for index in count
                 {
                     let image = barrier.aspect == .Color ? ref target.colors[index] : ref target.depth
-                    if .explicit and image.states[0] != barrier.before and not transfer
-                    {
-                        device.counters.stateMismatches += 1
-                    }
-
-                    device.transitionImage(ref images, image, 0, 1, 0, 1, barrier.after, barrier.afterStages, barrier.discardContent, barrier.before, useBefore)
+                    device.transitionImage(ref images, image, 0, 1, 0, 1, barrier.after, barrier.afterStages, barrier.discardContent, barrier.before, useBefore, not .explicit)
                 }
 
             case .AccelerationStructure:
                 let structure = try device.structure(barrier.structure)
-                if .explicit and structure.state != barrier.before and not transfer
-                {
-                    device.counters.stateMismatches += 1
-                }
-
-                device.transitionStructure(ref buffers, structure, barrier.after, barrier.afterStages, barrier.before, useBefore)
+                device.transitionStructure(ref buffers, structure, barrier.after, barrier.afterStages, barrier.before, useBefore, not .explicit)
             }
 
             // A barrier the record made unnecessary still orders the queues of a transfer.
@@ -1340,7 +1419,7 @@ impl VulkanEncoder
             .touch(.Texture, handle.id)
         }
 
-        device.recordMipmaps(.commands, image, .graphics)
+        device.recordMipmaps(.commands, image, .graphics, not .explicit)
     }
 
     // Brings every resource a tracked list moved back to its resting state.
@@ -1385,13 +1464,14 @@ const MaxPushConstantBytesEncoder = 128_u32
 impl VulkanDevice
 {
     // Records the blits that build every level of `image` from its first; every level is in
-    // `CopyDest` before and after.
-    mtd recordMipmaps(commands: VkCommandBuffer, image: *VulkanImage, graphics: bool = true)
+    // `CopyDest` before and after. Without `record`, the states come from that contract and the
+    // record is left alone.
+    mtd recordMipmaps(commands: VkCommandBuffer, image: *VulkanImage, graphics: bool = true, record: bool = true)
     {
         for level in 1 until image.levels
         {
             var toSource: Array!{VkImageMemoryBarrier2}
-            .transitionImage(ref toSource, image, level - 1, 1, 0, image.faces, .CopySource, .All, false, .Undefined)
+            .transitionImage(ref toSource, image, level - 1, 1, 0, image.faces, .CopySource, .All, false, .CopyDest, not record, record)
             .emitBarriers(commands, toSource.toSlice(), [], graphics)
 
             let width  = cast(s32, Math.max(image.width >> (level - 1), 1))
@@ -1411,9 +1491,37 @@ impl VulkanDevice
         if image.levels > 1
         {
             var toDest: Array!{VkImageMemoryBarrier2}
-            .transitionImage(ref toDest, image, 0, image.levels - 1, 0, image.faces, .CopyDest, .All, false, .Undefined)
+            .transitionImage(ref toDest, image, 0, image.levels - 1, 0, image.faces, .CopyDest, .All, false, .CopySource, not record, record)
             .emitBarriers(commands, toDest.toSlice(), [], graphics)
         }
+    }
+
+    // Returns the variant of `pipeline` for a pass of these formats, for a translation that may run
+    // beside others.
+    mtd lockedVariant(pipeline: *VulkanPipeline, colors: VulkanPassFormats, samples: u32, depth: bool)->VkPipeline fail
+    {
+        Sync.scopedLock(ref .encodeLock)
+        return try .variant(pipeline, colors, samples, depth)
+    }
+
+    // Returns a descriptor set of `layout`, for a translation that may run beside others.
+    mtd lockedLegacySet(layout: VkDescriptorSetLayout)->VkDescriptorSet fail
+    {
+        Sync.scopedLock(ref .encodeLock)
+        return try .legacySet(layout)
+    }
+
+    // Returns the view a pass draws into: level `level` and layer `layer` of `texture`, at `slot`
+    // of its pass views, created on first use.
+    mtd passView(texture: *VulkanTexture, slot, level, layer: u32)->VkImageView fail
+    {
+        Sync.scopedLock(ref .encodeLock)
+        if texture.passViews[slot] == cast(VkImageView, 0)
+        {
+            texture.passViews[slot] = try .createView(texture.image, .VK_IMAGE_VIEW_TYPE_2D, level, 1, layer, 1)
+        }
+
+        return texture.passViews[slot]
     }
 
     // Returns a descriptor set of `layout` for one legacy draw, from the pools of the submission.

@@ -602,3 +602,47 @@ const GL_NUM_WINDOW_RECTANGLES_EXT = 0x8F15
 {
     func glWindowRectanglesEXT(mode: GLenum, count: GLsizei, box: maybe *const GLint)
 }
+
+/* ---------------------- GL_EXT_external_objects ------------------------- */
+
+const GL_EXT_memory_object = 1
+const GL_EXT_semaphore     = 1
+const GL_DEDICATED_MEMORY_OBJECT_EXT = 0x9581
+const GL_LAYOUT_GENERAL_EXT          = 0x958D
+
+#[Extension, Swag.PlaceHolder]
+{
+    func glCreateMemoryObjectsEXT(count: GLsizei, memoryObjects: maybe *GLuint)
+    func glDeleteMemoryObjectsEXT(count: GLsizei, memoryObjects: maybe *const GLuint)
+    func glMemoryObjectParameterivEXT(memoryObject: GLuint, pname: GLenum, params: maybe *const GLint)
+    func glTexStorageMem2DEXT(target: GLenum, levels: GLsizei, internalFormat: GLenum, width, height: GLsizei, memory: GLuint, offset: GLuint64)
+    func glGenSemaphoresEXT(count: GLsizei, semaphores: maybe *GLuint)
+    func glDeleteSemaphoresEXT(count: GLsizei, semaphores: maybe *const GLuint)
+    func glWaitSemaphoreEXT(semaphore, bufferCount: GLuint, buffers: maybe [*] const GLuint, textureCount: GLuint, textures: maybe [*] const GLuint, sourceLayouts: maybe [*] const GLenum)
+    func glSignalSemaphoreEXT(semaphore, bufferCount: GLuint, buffers: maybe [*] const GLuint, textureCount: GLuint, textures: maybe [*] const GLuint, destinationLayouts: maybe [*] const GLenum)
+}
+
+/* ------------------- GL_EXT_external_objects_fd ------------------------- */
+
+const GL_EXT_memory_object_fd = 1
+const GL_HANDLE_TYPE_OPAQUE_FD_EXT = 0x9586
+
+#[Extension, Swag.PlaceHolder]
+{
+    func glImportMemoryFdEXT(memory: GLuint, size: GLuint64, handleType: GLenum, fd: GLint)
+    func glImportSemaphoreFdEXT(semaphore: GLuint, handleType: GLenum, fd: GLint)
+}
+
+/* ------------------ GL_EXT_external_objects_win32 ----------------------- */
+
+const GL_EXT_memory_object_win32 = 1
+const GL_EXT_semaphore_win32     = 1
+const GL_HANDLE_TYPE_OPAQUE_WIN32_EXT = 0x9587
+
+#[Extension, Swag.PlaceHolder]
+{
+    func glImportMemoryWin32HandleEXT(memory: GLuint, size: GLuint64, handleType: GLenum, handle: maybe *void)
+    func glImportMemoryWin32NameEXT(memory: GLuint, size: GLuint64, handleType: GLenum, name: maybe *const void)
+    func glImportSemaphoreWin32HandleEXT(semaphore: GLuint, handleType: GLenum, handle: maybe *void)
+    func glImportSemaphoreWin32NameEXT(semaphore: GLuint, handleType: GLenum, name: maybe *const void)
+}

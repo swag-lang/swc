@@ -3,24 +3,50 @@
 
 using Swag, Core.Errors
 
+// Objects up to this many properties are searched linearly; larger ones through a hash table.
+const JsonLinearPropertyLimit = 16_u64
+
+// Plain strings at least this long, without their quotes, are indexed once validated.
+const JsonMinIndexedStringLength = 256_u64
+
+// One property of a scanned object.
+internal struct JsonProperty
+{
+    name:     string = ""     // Borrows the input, or the reader's storage of escaped names.
+    position: u64             // First byte of the value, never zero.
+}
+
+// An open object. Its properties are contiguous in the reader's property list.
 internal struct JsonObject
 {
-    properties:  HashTable!{string, u64}
-    escapedKeys: ConcatBuffer = {granularity: 256}
-    endPosition: u64
+    firstProperty: u64
+    propertyCount: u64
+    endPosition:   u64
+    fieldBase:     u64                         // Its plan fields in the reader's field positions.
+    index:         HashTable!{string, u64}     // Name to value position, above the linear limit only.
 }
 
 internal struct JsonValueRange
 {
-    start:        u64
-    end:          u64
-    booleanCount: u64     // Nonzero only for arrays of Boolean literals.
+    start:         u64
+    end:           u64
+    booleanCount:  u64     // Nonzero only for arrays of Boolean literals.
+    firstProperty: u64     // Objects only: their properties in the reader's property list.
+    propertyCount: u64
 }
 
 private struct JsonNumberSpan
 {
     count:   u64
     problem: maybe string
+}
+
+// Property names mostly differ in length or first byte, which are cheaper to test than a full
+// comparison.
+#[Swag.Inline]
+private func jsonSameName(name, other: string)->bool
+{
+    return name.count == other.count and (not name.count or name[0] == other[0]) and name == other
 }
 
 #[Swag.Inline]
@@ -172,6 +198,38 @@ private func scanJsonNumber(bytes: [..] const u8)->JsonNumberSpan
 private func scanJsonInteger(start, end: [*] const u8, positiveMax, negativeMax: u64)->DecimalIntegerSpan
     => scanDecimalInteger(start, end, positiveMax, negativeMax, true)
 
+// Returns the width of a valid number, Boolean, null or short string without escapes at `start`,
+// or zero for any other value, which the ordinary readers then handle. A string long enough to
+// be indexed by the reader is left to them as well.
+private func jsonScalarWidth(start, end: [*] const u8)->u64
+{
+    if start == end
+    {
+        return 0
+    }
+
+    let first = deref start
+    if first == '"'
+    {
+        let available = Math.min(cast(u64, end - start) - 1, JsonMinIndexedStringLength)
+        let plain     = jsonPlainByteCount(Swag.makeSlice(start + 1, available))
+        return plain < available and start[plain + 1] == '"' ? plain + 2 : 0
+    }
+
+    if first == 't' or first == 'f' or first == 'n'
+    {
+        return StrConv.booleanLiteralWidth(start, end, includeNull: true)
+    }
+
+    if first == '-' or Latin1.isDigit(first)
+    {
+        let span = scanJsonNumber(Swag.makeSlice(start, cast(u64, end - start)))
+        return span.problem ? 0 : span.count
+    }
+
+    return 0
+}
+
 // Consumes a leading run of valid Boolean values and their commas. A nonzero count means
 // the entire array was Boolean; otherwise the ordinary scanner resumes at the next value.
 private func scanBooleanPrefix(start, end: [*] const u8)->{next: [*] const u8, count: u64}
@@ -225,13 +283,21 @@ public struct Json
 {
     internal
     {
-        stream:          ByteStream                 // Input cursor.
-        containerRanges: Array!{JsonValueRange}     // Validated containers of the outermost indexed object.
-        stringRanges:    Array!{JsonValueRange}     // Validated long strings that contain no escapes.
-        objects:         Array!{JsonObject}         // Active object indexes, outermost first.
-        containerKinds:  [64] u8                    // Zero for arrays and one for objects.
-        firstValues:     [64] bool                  // Whether an active array has read no value yet.
-        containerDepth:  u64                        // Number of active array and object scopes.
+        stream:            ByteStream                         // Input cursor.
+        input:             maybe [..] const u8                // The bytes of the stream, read directly.
+        containerRanges:   Array!{JsonValueRange}             // Validated containers of the outermost object.
+        stringRanges:      Array!{JsonValueRange}             // Validated long strings without escapes.
+        properties:        Array!{JsonProperty}               // Scanned properties, contiguous per object.
+        pendingProperties: Array!{JsonProperty}               // Properties of the objects being scanned.
+        scanIndexes:       Array!{HashTable!{string, u64}}    // Per scan depth, names of a large object.
+        escapedKeys:       ConcatBuffer = {granularity: 256}  // Decoded names of escaped property keys.
+        keyScratch:        String                             // Decodes one escaped property key.
+        containerHint:     u64                                // Where the next range lookup starts.
+        fieldPositions:    Array!{u64}                        // Per open struct, where each field's value is.
+        objects:           Array!{JsonObject}                 // Active object indexes, outermost first.
+        containerKinds:    [64] u8                            // Zero for arrays and one for objects.
+        firstValues:       [64] bool                          // Whether an active array has read no value yet.
+        containerDepth:    u64                                // Number of active array and object scopes.
     }
 }
 
@@ -254,8 +320,7 @@ public impl Json
             return false
         }
 
-        let properties = ref .objects.backPtr().properties
-        for key, _ in deref properties where not Slice.contains(names, key)
+        for property in .objectProperties(.objects.backPtr()) where not Slice.contains(names, property.name)
         {
             return false
         }
@@ -275,17 +340,37 @@ public impl Json
             return null
         }
 
-        let property = .objects.backPtr().properties.tryFind(name)
-        if not property
+        let start = .findProperty(.objects.backPtr(), name)
+        if not start
         {
             return null
         }
 
         let position = .stream.position()
         defer .stream.setPosition(position)
-        .stream.setPosition(property.value)
+        .stream.setPosition(start)
         try .skipValue(cast(u32, .containerDepth))
-        return cast(string, .stream.data()[property.value until .stream.position()])
+        return cast(string, .stream.data()[start until .stream.position()])
+    }
+
+    internal mtd const objectProperties(object: *const JsonObject)->[..] const JsonProperty
+        => Swag.makeSlice(.properties.storage() + object.firstProperty, object.propertyCount)
+
+    // Returns the position of the value of property `name`, or zero when the object has none.
+    internal mtd findProperty(object: *JsonObject, name: string)->u64
+    {
+        if object.propertyCount > JsonLinearPropertyLimit
+        {
+            let entry = object.index.tryFind(name)
+            return entry ? entry.value : 0
+        }
+
+        for property in .objectProperties(object) where jsonSameName(property.name, name)
+        {
+            return property.position
+        }
+
+        return 0
     }
 
     internal mtd getError(message: string)->SyntaxError
@@ -313,18 +398,44 @@ public impl Json
         return result
     }
 
+    #[Swag.Inline]
     internal mtd expectByte(expected: u8, message: string) fail
     {
-        if .stream.readU8() != expected
+        if .readByte() != expected
         {
             fail .getError(message)
         }
     }
 
+    // The cursor helpers below are the stream's own, specialized for reading on hot paths.
+    #[Swag.Inline]
+    internal mtd remainingBytes()->[..] const u8
+    {
+        let start = .input.buffer orelse cast([*] const u8, cast(u64, 1))
+        return Swag.makeSlice(start + .stream.seek, .input.count - .stream.seek)
+    }
+
+    #[Swag.Inline]
+    internal mtd peekByte()->u8
+    {
+        let position = .stream.seek
+        let bytes    = .input.buffer
+        return bytes and position < .input.count ? bytes[position] : 0
+    }
+
+    #[Swag.Inline]
+    internal mtd readByte()->u8
+    {
+        let byte = .peekByte()
+        .stream.advance()
+        return byte
+    }
+
+    #[Swag.Inline]
     internal mtd zapBlanks()
     {
         // RFC 8259 permits only space, tab, line feed and carriage return between values.
-        let bytes = .stream.remainingBytes()
+        let bytes = .remainingBytes()
         let next  = skipAsciiBlanks(bytes.buffer, bytes.buffer + bytes.count)
         if next != bytes.buffer
         {
@@ -335,7 +446,7 @@ public impl Json
     internal mtd readHexQuad()->u32 fail
     {
         const InvalidHex = "JSON Unicode escape needs four hexadecimal digits"
-        let bytes = .stream.remainingBytes()
+        let bytes = .remainingBytes()
         let count = Math.min(bytes.count, 4_u64)
         var value = 0_u32
         for index in count
@@ -381,7 +492,7 @@ public impl Json
         }
 
         // A high surrogate must be followed by a second Unicode escape.
-        if .stream.readU8() != '\\' or .stream.readU8() != 'u'
+        if .readByte() != '\\' or .readByte() != 'u'
         {
             fail .getError("JSON Unicode escape is missing the low surrogate")
         }
@@ -420,8 +531,7 @@ public impl Json
         let plain = try .readStringBody(result)
 
         // Keep only ranges that are large enough to justify indexing instead of rescanning.
-        const MinIndexedLength = 256_u64
-        if plain and not result and not indexed and .stream.position() - start >= MinIndexedLength + 2
+        if plain and not result and not indexed and .stream.position() - start >= JsonMinIndexedStringLength + 2
         {
             .stringRanges.add({start: start, end: .stream.position()})
         }
@@ -429,7 +539,7 @@ public impl Json
 
     private mtd readStringBody(result: maybe *String)->bool fail
     {
-        let bytes = .stream.remainingBytes()
+        let bytes = .remainingBytes()
         let plain = jsonPlainByteCount(bytes)
         if result and plain
         {
@@ -540,7 +650,7 @@ public impl Json
     {
         for c in literal
         {
-            if .stream.readU8() != c
+            if .readByte() != c
             {
                 fail .getError("JSON literal is malformed")
             }
@@ -549,7 +659,7 @@ public impl Json
 
     internal mtd skipNumber() fail
     {
-        let span = scanJsonNumber(.stream.remainingBytes())
+        let span = scanJsonNumber(.remainingBytes())
         .stream.advance(span.count)
         if span.problem
         {
@@ -565,15 +675,53 @@ public impl Json
         }
 
         .zapBlanks()
-        switch .stream.peekU8()
+        switch .peekByte()
         {
         case '"':      try .readString(null)
-        case '{', '[': try .skipContainer(.stream.peekU8(), depth + 1)
+        case '{', '[': try .skipContainer(.peekByte(), depth + 1)
         case 't':      try .readLiteral("true")
         case 'f':      try .readLiteral("false")
         case 'n':      try .readLiteral("null")
         default:       try .skipNumber()
         }
+    }
+
+    // Returns the container that starts at `start`, or an empty range. Reads mostly move forward
+    // through the document, so the few ranges after the last one found are tried first.
+    private mtd cachedContainerRange(start: u64)->JsonValueRange
+    {
+        const ForwardProbes = 4_u64
+        let ranges = .containerRanges.toSlice()
+        let probeEnd = Math.min(.containerHint + ForwardProbes, ranges.count)
+        for index in .containerHint until probeEnd where ranges[index].start == start
+        {
+            .containerHint = index + 1
+            return ranges[index]
+        }
+
+        var lower = 0_u64
+        var upper = ranges.count
+        while lower < upper
+        {
+            let middle = lower + (upper - lower) / 2
+            let range  = ref ranges[middle]
+            if range.start == start
+            {
+                .containerHint = middle + 1
+                return deref range
+            }
+
+            if range.start < start
+            {
+                lower = middle + 1
+            }
+            else
+            {
+                upper = middle
+            }
+        }
+
+        return {}
     }
 
     private func cachedValueRange(ranges: *const Array!{JsonValueRange}, start: u64)->JsonValueRange
@@ -583,10 +731,10 @@ public impl Json
         while lower < upper
         {
             let middle = lower + (upper - lower) / 2
-            let range  = ranges[middle]
+            let range  = ref ranges[middle]
             if range.start == start
             {
-                return range
+                return deref range
             }
 
             if range.start < start
@@ -608,7 +756,7 @@ public impl Json
         let record = .objects.isEmpty()
         if not record
         {
-            let end = cachedValueRange(ref .containerRanges, start).end
+            let end = .cachedContainerRange(start).end
             if end
             {
                 .stream.setPosition(end)
@@ -624,11 +772,11 @@ public impl Json
         }
 
         var booleanCount: u64
+        var properties:   {first: u64, count: u64}
         .stream.advance()
         if opening == '{'
         {
-            var object: JsonObject
-            try .scanObject(ref object, depth)
+            properties = try .scanObject(depth)
         }
         else
         {
@@ -637,15 +785,21 @@ public impl Json
 
         if record
         {
-            .containerRanges[index].end = .stream.position()
-            .containerRanges[index].booleanCount = booleanCount
+            let end = .stream.position()
+            with let range = ref .containerRanges[index]
+            {
+                .end           = end
+                .booleanCount  = booleanCount
+                .firstProperty = properties.first
+                .propertyCount = properties.count
+            }
         }
     }
 
     private mtd scanArray(depth: u32)->u64 fail
     {
         let origin = .stream.position()
-        let bytes  = .stream.remainingBytes()
+        let bytes  = .remainingBytes()
         let end    = bytes.buffer + bytes.count
         var next   = skipAsciiBlanks(bytes.buffer, end)
         if next < end and deref next == ']'
@@ -667,27 +821,7 @@ public impl Json
 
         while true
         {
-            var width = 0_u64
-            if depth < 64 and next < end
-            {
-                let first = deref next
-                if first == 't' or first == 'f' or first == 'n'
-                {
-                    width = StrConv.booleanLiteralWidth(next, end, includeNull: true)
-                }
-                else if first == '-' or Latin1.isDigit(first)
-                {
-                    let span = scanJsonNumber(Swag.makeSlice(next, cast(u64, end - next)))
-                    if span.problem
-                    {
-                        .stream.setPosition(origin + cast(u64, next - bytes.buffer) + span.count)
-                        fail .getError(span.problem)
-                    }
-
-                    width = span.count
-                }
-            }
-
+            let width = depth < 64 ? jsonScalarWidth(next, end) : 0
             if width
             {
                 next += width
@@ -721,11 +855,11 @@ public impl Json
         }
     }
 
-    // Plain keys borrow the input. Escaped keys borrow stable storage owned by the object.
-    private mtd readObjectKey(object: *JsonObject, scratch: *String)->string fail
+    // Plain keys borrow the input. Escaped keys borrow stable storage owned by the reader.
+    private mtd readObjectKey()->string fail
     {
         try .expectByte('"', "JSON string is missing its opening quote")
-        let bytes = .stream.remainingBytes()
+        let bytes = .remainingBytes()
         let plain = jsonPlainByteCount(bytes)
         .stream.advance(plain)
         let prefix = Swag.makeString(bytes.buffer, plain)
@@ -735,54 +869,140 @@ public impl Json
             return prefix
         }
 
+        let scratch = ref .keyScratch
         scratch.clear()
         scratch.append(prefix)
         discard try .readStringBody(scratch)
-        let destination = object.escapedKeys.reserveInPlace(scratch.count)
+        let destination = .escapedKeys.reserveInPlace(scratch.count)
         Memory.copy(destination, unwrap scratch.buffer, scratch.count)
         return Swag.makeString(destination, scratch.count)
     }
 
-    private mtd scanObject(object: *JsonObject, depth: u32) fail
+    // Returns whether `key` already names a property of the object being scanned at `depth`,
+    // whose properties start at `base` in the pending list, and registers it otherwise.
+    private mtd isDuplicateKey(key: string, base: u64, depth: u32)->bool
     {
-        .zapBlanks()
-        if .stream.peekU8() == '}'
+        let count = .pendingProperties.count - base
+        if count < JsonLinearPropertyLimit
         {
-            .stream.advance()
-            return
+            for property in Swag.makeSlice(.pendingProperties.buffer + base, count) where jsonSameName(property.name, key)
+            {
+                return true
+            }
+
+            return false
         }
 
-        var name: String
+        while .scanIndexes.count <= depth
+        {
+            .scanIndexes.add({})
+        }
+
+        let index = ref .scanIndexes[depth]
+        if count == JsonLinearPropertyLimit
+        {
+            index.clear()
+            for property in .pendingProperties[base to]
+            {
+                index.add(property.name, 1)
+            }
+        }
+
+        let entry = index.findOrAdd(key)
+        if entry.value
+        {
+            return true
+        }
+
+        entry.value = 1
+        return false
+    }
+
+    // Validates the object whose opening brace has been read and appends its properties,
+    // contiguous, to the property list. Returns where they are in that list.
+    // Validates the object whose opening brace has been read and appends its properties,
+    // contiguous, to the property list. Returns where they are in that list.
+    private mtd scanObject(depth: u32)->{first: u64, count: u64} fail
+    {
+        // Common tokens are scanned in place. Anything else goes through the ordinary readers
+        // from the same position, which report the same errors.
+        let origin = .stream.position()
+        let bytes  = .remainingBytes()
+        let end    = bytes.buffer + bytes.count
+        var next   = skipAsciiBlanks(bytes.buffer, end)
+        if next < end and deref next == '}'
+        {
+            .stream.setPosition(origin + cast(u64, next - bytes.buffer) + 1)
+            return {.properties.count, 0}
+        }
+
+        // Nested objects push and pop their own properties above this object's.
+        let base = .pendingProperties.count
         while true
         {
-            let key      = try .readObjectKey(object, ref name)
-            let property = object.properties.findOrAdd(key)
-            if property.value
+            var key: string
+            let keyWidth = next < end and deref next == '"' ? jsonScalarWidth(next, end) : 0
+            if keyWidth > 2
             {
+                key  = Swag.makeString(next + 1, keyWidth - 2)
+                next += keyWidth
+            }
+            else
+            {
+                .stream.setPosition(origin + cast(u64, next - bytes.buffer))
+                key  = try .readObjectKey()
+                next = bytes.buffer + (.stream.position() - origin)
+            }
+
+            if .isDuplicateKey(key, base, depth)
+            {
+                .stream.setPosition(origin + cast(u64, next - bytes.buffer))
                 fail .getError("JSON object contains a duplicate property")
             }
 
-            .zapBlanks()
-            try .expectByte(':', "JSON property is missing a colon after its name")
-            .zapBlanks()
-            property.value = .stream.position()
-            try .skipValue(depth)
-
-            .zapBlanks()
-            let separator = .stream.readU8()
-            if separator == '}'
+            next = skipAsciiBlanks(next, end)
+            if next == end or deref next != ':'
             {
-                return
+                .stream.setPosition(origin + cast(u64, next - bytes.buffer))
+                try .expectByte(':', "JSON property is missing a colon after its name")
             }
 
-            if separator != ','
+            next = skipAsciiBlanks(next + 1, end)
+            .pendingProperties.add({name: key, position: origin + cast(u64, next - bytes.buffer)})
+            let width = depth < 64 ? jsonScalarWidth(next, end) : 0
+            if width
             {
+                next += width
+            }
+            else
+            {
+                .stream.setPosition(origin + cast(u64, next - bytes.buffer))
+                try .skipValue(depth)
+                next = bytes.buffer + (.stream.position() - origin)
+            }
+
+            next = skipAsciiBlanks(next, end)
+            if next < end and deref next == '}'
+            {
+                .stream.setPosition(origin + cast(u64, next - bytes.buffer) + 1)
+                let first = .properties.count
+                let count = .pendingProperties.count - base
+                .properties.add(Swag.makeSlice(.pendingProperties.buffer + base, count))
+                .pendingProperties.resize(base)
+                return {first, count}
+            }
+
+            if next == end or deref next != ','
+            {
+                .stream.setPosition(origin + cast(u64, next - bytes.buffer))
+                discard .readByte()
                 fail .getError("JSON object needs a comma between properties")
             }
 
-            .zapBlanks()
-            if .stream.peekU8() == '}'
+            next = skipAsciiBlanks(next + 1, end)
+            if next < end and deref next == '}'
             {
+                .stream.setPosition(origin + cast(u64, next - bytes.buffer))
                 fail .getError("JSON object has a trailing comma")
             }
         }
@@ -796,19 +1016,48 @@ public impl Json
         }
 
         .zapBlanks()
+        let start = .stream.position()
         try .expectByte('{', "JSON object is missing its opening brace")
         let contentStart = .stream.position()
 
-        if .objects.isEmpty()
+        // The outermost object validates and indexes everything it contains once. The objects
+        // inside it reuse the properties that scan recorded.
+        let outermost = .objects.isEmpty()
+        let range     = outermost ? JsonValueRange{} : .cachedContainerRange(start)
+        var object: JsonObject
+        if range.end
         {
-            .containerRanges.clear()
-            .stringRanges.clear()
+            object.firstProperty = range.firstProperty
+            object.propertyCount = range.propertyCount
+            object.endPosition   = range.end
+        }
+        else
+        {
+            if outermost
+            {
+                .containerRanges.clear()
+                .containerHint = 0
+                .stringRanges.clear()
+                .properties.clear()
+                .pendingProperties.clear()
+                .escapedKeys.clear()
+            }
+
+            let properties = try .scanObject(1)
+            object.firstProperty = properties.first
+            object.propertyCount = properties.count
+            object.endPosition   = .stream.position()
         }
 
-        // Validate even unknown properties while indexing values in this object once.
-        var object: JsonObject
-        try .scanObject(ref object, 1)
-        object.endPosition = .stream.position()
+        if object.propertyCount > JsonLinearPropertyLimit
+        {
+            for property in .objectProperties(ref object)
+            {
+                object.index.add(property.name, property.position)
+            }
+        }
+
+        object.fieldBase = .fieldPositions.count
         .objects.add(#move object)
         .stream.setPosition(contentStart)
         .containerKinds[.containerDepth] = 1
@@ -819,9 +1068,14 @@ public impl Json
     mtd startRead(input: [..] const u8) fail
     {
         .stream = ByteStream.openRead(input)
+        .input  = Swag.makeSlice(.stream.data(), .stream.length())
         .objects.clear()
         .containerRanges.clear()
+        .containerHint = 0
         .stringRanges.clear()
+        .properties.clear()
+        .pendingProperties.clear()
+        .escapedKeys.clear()
         .containerDepth = 0
         let valid = Utf8.validPrefixLength(input)
         if valid != input.count
@@ -835,7 +1089,7 @@ public impl Json
     private mtd readCachedBooleanSequence(data: *u8, count: *u64, dynamic: bool)->bool
     {
         let origin = .stream.position()
-        let range  = cachedValueRange(ref .containerRanges, origin - 1)
+        let range  = .cachedContainerRange(origin - 1)
         const MinCachedCount = 32
         if range.booleanCount < MinCachedCount or (not dynamic and range.booleanCount != deref count)
         {
@@ -900,7 +1154,7 @@ public impl Json
         var values:      Array!{NT}
         var destination: maybe *Array!{NT}
         let basePosition = .stream.position()
-        let bytes        = .stream.remainingBytes()
+        let bytes        = .remainingBytes()
         let sizeBound    = bytes.count / (NT == bool ? 5 : 2) + 1
         if dynamic
         {
@@ -1130,7 +1384,7 @@ public impl Json
     mtd toNextSequenceElement(_: *u64)->bool
     {
         .zapBlanks()
-        return .stream.peekU8() != ']'
+        return .peekByte() != ']'
     }
 
     // Begins the JSON document.
@@ -1152,7 +1406,9 @@ public impl Json
     // Ends an object section.
     mtd endSection() fail
     {
-        .stream.setPosition(.objects.backPtr().endPosition)
+        let object = .objects.backPtr()
+        .stream.setPosition(object.endPosition)
+        .fieldPositions.count = object.fieldBase
         .objects.removeBack()
         .containerDepth -= 1
     }
@@ -1181,19 +1437,66 @@ public impl Json
         }
 
         let object   = .objects.backPtr()
-        let property = object.properties.tryFind(wireFieldKey(val))
-        if not property
+        let position = .findProperty(object, wireFieldKey(val))
+        if not position
         {
             .stream.setPosition(object.endPosition)
             return false
         }
 
-        .stream.setPosition(property.value)
+        .stream.setPosition(position)
         return true
     }
 
     // Completes a property.
     mtd endElement(_: TypeValue) fail {}
+
+    // Resolves the fields of `plan` against the properties of the object just begun, so each
+    // field is then found by its index with [[Core.Serialization.Read.Json.beginPlanField]]
+    // instead of by its name.
+    #[Swag.NoDoc]
+    mtd matchPlanFields(plan: *const Plan)
+    {
+        let object = .objects.backPtr()
+        let base   = object.fieldBase
+        .fieldPositions.resize(base + plan.fields.count)
+        let positions = .fieldPositions.storage() + base
+        for property in .objectProperties(object)
+        {
+            let field = plan.keyToIndex.tryFind(property.name)
+            if field
+            {
+                positions[field.value] = property.position
+            }
+        }
+    }
+
+    // Finds the field `index` of the plan given to [[Core.Serialization.Read.Json.matchPlanFields]]
+    // in the current object, as [[Core.Serialization.Read.Json.beginElement]] does by name.
+    #[Swag.NoDoc]
+    mtd beginPlanField(index: u64)->bool fail
+    {
+        if not .containerDepth
+        {
+            fail .getError("JSON property is outside an object")
+        }
+
+        if .containerKinds[.containerDepth - 1] != 1
+        {
+            fail .getError("JSON named property is inside an array")
+        }
+
+        let object   = .objects.backPtr()
+        let position = .fieldPositions[object.fieldBase + index]
+        if not position
+        {
+            .stream.setPosition(object.endPosition)
+            return false
+        }
+
+        .stream.setPosition(position)
+        return true
+    }
 
     // Begins a value, consuming the separator required by an enclosing array.
     mtd beginValue() fail
@@ -1218,7 +1521,7 @@ public impl Json
 
         try .expectByte(',', "JSON array needs a comma between values")
         .zapBlanks()
-        if .stream.peekU8() == ']'
+        if .peekByte() == ']'
         {
             fail .getError("JSON array has a trailing comma")
         }
@@ -1229,7 +1532,7 @@ public impl Json
 
     private mtd readIntegerMagnitude(positiveMax, negativeMax: u64, message: string)->{value: u64, negative: bool} fail
     {
-        let bytes = .stream.remainingBytes()
+        let bytes = .remainingBytes()
         let token = scanJsonInteger(bytes.buffer, bytes.buffer + bytes.count, positiveMax, negativeMax)
         if not token.end
         {
@@ -1298,7 +1601,7 @@ public impl Json
     private mtd readFloatingValue!{NT}()->NT fail
     {
         let start   = .stream.position()
-        let bytes   = .stream.remainingBytes()
+        let bytes   = .remainingBytes()
         let decimal = scanDecimalFloat(bytes.buffer, bytes.buffer + bytes.count)
         if decimal.end
         {
@@ -1338,13 +1641,13 @@ public impl Json
         #static switch NT
         {
         case bool:
-            if .stream.peekU8() == 't'
+            if .peekByte() == 't'
             {
                 try .readLiteral("true")
                 return true
             }
 
-            if .stream.peekU8() == 'f'
+            if .peekByte() == 'f'
             {
                 try .readLiteral("false")
                 return false
@@ -1353,7 +1656,7 @@ public impl Json
             fail .getError("JSON Boolean value must be true or false")
 
         case Core.String:
-            if .stream.peekU8() == 'n'
+            if .peekByte() == 'n'
             {
                 try .readLiteral("null")
                 var result: #returntype

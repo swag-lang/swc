@@ -38,7 +38,7 @@ struct GlobalIlluminationSettings
         cascades:     u32            = 3               // Cascades, from one to four, each twice as coarse as the previous one.
         raysPerProbe: u32            = 128             // Rays a probe traces when it updates, from 64 to 256, a multiple of 32.
         rayBudget:    u32            = 131072          // Rays traced per frame, across the cascades; probes update in turn when it does not cover them all.
-        hysteresis:   f32            = 0.97            // Fraction of the previous irradiance kept by an update within the noise of its rays, from zero to below one; the update after one far beyond it keeps down to 0.3.
+        hysteresis:   f32            = 0.97            // Fraction of the previous irradiance kept by an update, from zero to below one. A lighting edit temporarily limits this to 0.3.
         bias:         f32            = 0.3             // Normal offset for probe visibility, as a fraction of the finest spacing.
         intensity:    f32            = 1               // Scale of the indirect light, one for physically consistent light.
         debugView:    ProbeDebugView                   // What a debug view shows.
@@ -68,6 +68,7 @@ internal struct ProbeVolume
     origins:        [4] [3] s32                // World grid coordinate of the first probe of each cascade.
     cursor:         u32                        // First probe the next frame updates.
     frame:          u32                        // Frames scheduled since the layout was set.
+    placed:         bool                       // Whether the cascade origins are already set.
 }
 
 internal impl ProbeVolume
@@ -114,6 +115,7 @@ internal impl ProbeVolume
         .probesPerFrame = Math.min(Math.max(wanted.rayBudget / wanted.raysPerProbe, 1), .probeCount())
         .cursor         = 0
         .frame          = 0
+        .placed         = false
         for cascade in MaxCascades
         {
             .spacing[cascade] = wanted.probeSpacing * cast(f32, 1 << cascade)
@@ -121,8 +123,8 @@ internal impl ProbeVolume
         }
     }
 
-    // Centers every cascade on `eye`, by whole probes of the cascade, and returns how many probes
-    // of all cascades it moved by along the axis that moved most.
+    // Follows `eye` in whole cells. A margin either side of a cell border keeps a small
+    // back-and-forth motion from repeatedly evicting the two planes of probes at the ends.
     #[Swag.Discardable]
     mtd follow(eye: Vector3)->u32
     {
@@ -133,12 +135,21 @@ internal impl ProbeVolume
             let point: [3] f32 = [eye.x, eye.y, eye.z]
             for axis in 3
             {
-                let origin = Math.floorS32(point[axis] / spacing) - cast(s32, .counts[axis] / 2)
-                result = Math.max(result, cast(u32, Math.abs(origin - .origins[cascade][axis])))
+                let center = point[axis] / spacing
+                let half = cast(s32, .counts[axis] / 2)
+                let previous = .origins[cascade][axis]
+                var origin = Math.floorS32(center) - half
+                if .placed
+                {
+                    origin = Math.clamp(previous, Math.floorS32(center - 0.25) - half, Math.floorS32(center + 0.25) - half)
+                }
+
+                result = Math.max(result, cast(u32, Math.abs(origin - previous)))
                 .origins[cascade][axis] = origin
             }
         }
 
+        .placed = true
         return result
     }
 
@@ -247,7 +258,7 @@ internal impl ProbeVolume
         result.counts     = [.counts[0], .counts[1], .counts[2], .cascadeCount]
         result.rays       = [.raysPerProbe, FixedRays, first, .probesPerFrame]
         result.atlasScale = [1.0 / irradiance.width, 1.0 / irradiance.height, 1.0 / visibility.width, 1.0 / visibility.height]
-        result.params     = [Math.clamp(settings.hysteresis, 0, 0.999), settings.bias, settings.intensity, cast(f32, frame)]
+        result.params     = [Math.clamp(settings.hysteresis, 0, 0.999), settings.bias, settings.intensity, 0]
 
         let rotation = rayRotation(frame).toMatrix4x4()
         for row in 3
@@ -306,7 +317,7 @@ internal struct GpuProbeVolume
     rays:                [4] u32      // Rays per probe, fixed rays, first probe updated, probes updated.
     atlases:             [4] u32      // Irradiance atlas, distance atlas, sampler, probe data: descriptors.
     atlasScale:          [4] f32      // One over the size of the irradiance atlas, then of the distance atlas.
-    params:              [4] f32      // Hysteresis, bias over spacing, intensity, frame.
+    params:              [4] f32      // Hysteresis, bias over spacing, intensity, relighting.
     rotation:            [12] f32     // Rows of the rotation of the rays, three words and one unused each.
     cascades:            [32] u32     // Per cascade: grid coordinate of its first probe, then spacing and its inverse.
 }

@@ -97,8 +97,10 @@ namespace
     {
         const TokenRef tokRef            = sema.curNode().tokRef();
         auto [receiverRef, receiverNode] = sema.ast().makeNode<AstNodeId::Identifier>(tokRef);
+        // The explicit type is already known. Keep the receiver's symbol so
+        // call matching can use the variable's address without a temporary.
+        symVar.setTypeRef(typeRef);
         sema.setSymbol(receiverRef, &symVar);
-        sema.setType(receiverRef, typeRef);
         sema.setIsValue(*receiverNode);
         sema.setIsLValue(*receiverNode);
         return receiverRef;

@@ -428,9 +428,12 @@ backends are the supported architecture. Refresh measurements before using them 
   shared library and static archive differ on its second build. With the new locations, twelve
   DevMode builds with six workers emitted identical artifacts. Per-worker `.swgsrc` dumps and
   the manifest's read times differ by design.
-- Next: build `pixel` twice with `--print-micro` on `msdfCoverage4` and diff the first pass that
-  produces the two forms, then trace its input to the scheduling-dependent state. Recheck the
-  reported debug line-table variation separately with `--debug`.
+- Evidence: Linux DevMode builds of `pixel` with `-bc release --num-cores 4 --rebuild-module`
+  and unchanged dependencies still emit different `pixel.so` files. The GIF decoder's
+  `SetDecoder.IImageSetDecoder.open` changes an inner branch and its alignment padding
+  (1022 or 1086 bytes). The size of `msdfCoverage4` changes independently.
+- Next: compare the GIF and `msdfCoverage4` traces at the first differing pass when they vary.
+  Recheck the reported debug line-table variation with `--debug`.
 - Done when: repeated parallel `gui` rebuilds produce byte-identical artifacts under both
   compiler executables.
 - Related: compiler.build.003, compiler.build.030.

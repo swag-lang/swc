@@ -2665,14 +2665,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.034 — Upscale frames temporally
 
-- Evidence: the screen-space lighting, the probes and traced reflections are paid per pixel, and
-  the temporal anti-aliasing (std.prism.023) already reprojects a jittered history.
-- Next: once the anti-aliasing is settled, render below the output resolution and upscale in the
-  temporal pass (in the manner of FSR 2 or TSR): jitter scaled to the render resolution, history
-  at output resolution, reactive and transparency masks, mip bias for textures, and a
-  dynamic-resolution hook that follows the GPU frame time.
+- Evidence: the scene passes render at a render size bounded by a pixel budget per quality level,
+  moved by dynamic resolution, and the temporal upscaler (`upscale.comp`) brings them to the
+  output size before sharpening, post-processing and the screen overlays. On a fence of bars a few
+  render texels wide at half size it stays within 5 of 255 of the native frame where the spatial
+  upscale is near 18; bars under one render texel still come out dotted.
+- Next: keep sub-texel features through locks (as FSR 2 does) instead of the static widening of
+  the clip box, reject disoccluded history by depth, add reactive and transparency masks for the
+  transparent pass and animated textures, and measure the cost of the lighting passes against the
+  render size on Sponza.
 - Done when: Sponza rendered at 67 % of 1280x720 and upscaled stays within an agreed FLIP of the
-  native frame, and the frame cost of the lighting passes falls with the render resolution.
+  native frame, thin geometry does not shimmer under a moving camera, and the frame cost of the
+  lighting passes falls with the render resolution.
 - Related: std.prism.023, std.prism.026
 
 ### std.prism.035 — Check Sponza's response to a moving sun

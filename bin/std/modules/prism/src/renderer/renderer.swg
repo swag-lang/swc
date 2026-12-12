@@ -140,6 +140,13 @@ private struct ShaderTexts
 // that tone maps the linear, pre-exposed scene color with [[Prism.RenderSettings.toneMapper]],
 // encodes it as sRGB and composites it over the background. Screen overlays draw over the result.
 //
+// The scene passes run at a render size that may be below the target's
+// ([[Prism.ResolutionSettings]]), and may change from frame to frame
+// ([[Prism.Renderer.setRenderScale]], [[Prism.DynamicResolution]]): an upscaler then brings the
+// lit frame to the target's size, and a sharpening pass draws it into the output color. Output
+// overlays draw there, and post-processing, the output pass and the screen overlays work at the
+// target's size.
+//
 // Every frame is measured by the renderer's [[Prism.FrameProfiler]]: each job above, the
 // recording of each pass and the submission on the CPU, each pass on the GPU, and
 // [[Prism.Renderer.frameStats]] reports the last frame whose GPU results came back.
@@ -182,7 +189,12 @@ struct Renderer
     graph:              RenderGraph
     frames:             FrameRing                // Frames the GPU may still run, whose slot the overlays index.
     overlayRecorders:   Array!{OverlayRecorder}  // Recorders of the passes the overlays declared.
-    overlayScreen:      OverlayScreenPasses
+    overlayOutput:      OverlayLatePasses        // Draws of the overlays into the output color, after the upscale.
+    overlayScreen:      OverlayLatePasses        // Draws of the overlays into the display, after the output pass.
+    upscaler:           Upscaler                 // Upscale and sharpening of the frame to the output size (std.prism.034).
+    dynamicResolution:  DynamicResolution        // Render scale of the frames to come.
+    requestedScale:     f32                      // Scale [[Prism.Renderer.setRenderScale]] asked for; zero to follow the settings.
+    measuredFrame:      u64                      // Profiler frame whose time the render scale last took.
     lighting:           bool                     // Whether the device reads the light grid: frames shade punctual lights.
     lightGrid:          LightGrid                // Lights of the current frame, by cluster.
     shadows:            ShadowMaps               // Shadow views of the current frame and their atlas.
@@ -391,6 +403,7 @@ impl Renderer
         .frameProfiler.release(.device)
         .graph.release(.device)
         .screenSpace.release(.device)
+        .upscaler.release(.device)
         .tracedReflections.release(.device)
         .pipelines.release(.device)
         .device.destroyPipeline(.toneMapPipeline)
@@ -853,6 +866,16 @@ impl Renderer
         let aspect     = cast(f32, targetDesc.width) / targetDesc.height
         let eye        = camera.position()
 
+        // The scene passes run at the render size; the upscaler brings their result to the output
+        // size, the target's, where the passes after it work (std.prism.034).
+        let outputWidth  = targetDesc.width
+        let outputHeight = targetDesc.height
+        .updateRenderScale(outputWidth, outputHeight)
+        let renderSize   = .renderSize(outputWidth, outputHeight)
+        let width        = renderSize.width
+        let height       = renderSize.height
+        let upscaling    = width != outputWidth or height != outputHeight
+
         // The headlight comes from above and to the left of the viewer, wherever it stands.
         let forward = (camera.target - eye).normalized()
         let right   = forward.cross({0, 1, 0}).normalized()
@@ -862,6 +885,7 @@ impl Renderer
         var frame: FrameUniforms
         frame.viewProjection        = camera.viewMatrix().multiplied(camera.projectionMatrix(aspect))
         frame.inverseViewProjection = frame.viewProjection.inverted()
+        let outputViewProjection    = frame.viewProjection
         frame.cameraPosition        = {eye.x, eye.y, eye.z, 1}
         frame.lightDirection        = {toLight.x, toLight.y, toLight.z, 0}
         frame.lightColor            = {.settings.headlight, .settings.headlight, .settings.headlight, 1}
@@ -872,12 +896,21 @@ impl Renderer
             .rotation  = Quaternion.fromAxisAngle({0, 1, 0}, me.settings.environmentRotation.radians)
         }
 
+        // The probe diagnostics show measured data in the current view. A temporal image history
+        // would reproject the atlas and spheres with motion vectors that belong to scene geometry.
         // Screen-space lighting (std.prism.023) needs the previous frame, and a jitter when asked.
-        let screenSpace = .settings.screenSpace.enabled and ScreenSpaceLighting.supports(.device.features())
+        // The temporal upscaler reads its G-buffer, and resolves the jitter in place of the
+        // anti-aliasing.
+        try .prepareGlobalIllumination(eye)
+        let probeDebug        = .globalIllumination.active ? .settings.globalIllumination.debugView : ProbeDebugView.None
+        let screenSpace       = .settings.screenSpace.enabled and ScreenSpaceLighting.supports(.device.features())
+        let temporalUpscaling = upscaling and screenSpace and probeDebug == .None and .settings.resolution.upscaling == .Temporal
+        let antiAliasing      = screenSpace and probeDebug == .None and .settings.screenSpace.antiAliasing.enabled and not temporalUpscaling
         .screenSpaceFrame = screenSpace
         if screenSpace
         {
-            frame.viewProjection        = .temporal.begin(frame.viewProjection, targetDesc.width, targetDesc.height, .settings.exposure.scale, .settings.screenSpace.temporal.jitter or .settings.screenSpace.antiAliasing.enabled)
+            let jitter = probeDebug == .None and (.settings.screenSpace.temporal.jitter or antiAliasing or temporalUpscaling)
+            frame.viewProjection        = .temporal.begin(frame.viewProjection, width, height, outputWidth, outputHeight, .settings.exposure.scale, jitter)
             frame.inverseViewProjection = frame.viewProjection.inverted()
             try .screenSpace.prepare(.device, cast(string, FullScreenShader))
             try .screenSpace.writeView(.device, ref .temporal, frame.viewProjection, camera.viewMatrix(), camera.projectionMatrix(aspect), eye)
@@ -887,9 +920,6 @@ impl Renderer
             .temporal.reset()
         }
 
-        // Global illumination: the probe volume around the eye, read by the shading passes.
-        try .prepareGlobalIllumination(eye)
-
         // Keep what the camera may see, then order the draws of each pass.
         let culling = profiler.beginJob("cull")
         .cull(world, CullPlanes.from(frame.viewProjection), culling)
@@ -898,11 +928,11 @@ impl Renderer
         // What the streamed images and primitives the camera may see need, for the next frame's
         // plan, before the draws of primitives not resident yet are dropped.
         .lodEye    = eye
-        .lodPixels = cast(f32, targetDesc.height) * 0.5 / Math.tan(camera.verticalFov.radians * 0.5)
+        .lodPixels = cast(f32, outputHeight) * 0.5 / Math.tan(camera.verticalFov.radians * 0.5)
         if .imageStreaming or .meshStreaming
         {
             let measuring  = profiler.beginJob("streaming demand")
-            let screenArea = cast(f32, targetDesc.width) * targetDesc.height
+            let screenArea = cast(f32, outputWidth) * outputHeight
             .measureImageDemand(world, screenArea)
             .measureMeshDemand(world, .lodPixels, screenArea)
             profiler.endJob(measuring)
@@ -926,7 +956,7 @@ impl Renderer
         if .lighting
         {
             let lights = profiler.beginJob("lights")
-            shadowViews = try .prepareLights(world, camera, aspect, targetDesc.width, targetDesc.height, lights)
+            shadowViews = try .prepareLights(world, camera, aspect, width, height, lights)
             profiler.endJob(lights)
             if world.lightCount()
             {
@@ -940,13 +970,13 @@ impl Renderer
 
         // The traced scene of the frame, for the emissive lighting and the probes.
         let tracing  = profiler.beginJob("traced scene")
-        let emissive = try .prepareEmissiveLighting(world, frame, toLight, targetDesc.width, targetDesc.height)
+        let emissive = try .prepareEmissiveLighting(world, frame, toLight, width, height)
         let traces   = try .prepareProbeTracing(world, frame, toLight, emissive)
-        let reflects = screenSpace and try .prepareReflectionTracing(world, frame, toLight, emissive or traces, targetDesc.width, targetDesc.height)
+        let reflects = screenSpace and try .prepareReflectionTracing(world, frame, toLight, emissive or traces, width, height)
         profiler.endJob(tracing)
         if emissive
         {
-            frame.emissiveLighting = [.emissiveLighting.entries[4].index, targetDesc.width, 0, 0]
+            frame.emissiveLighting = [.emissiveLighting.entries[4].index, width, 0, 0]
         }
 
         .postProcessing = (.settings.bloom.intensity > 0 or .settings.autoExposure.enabled) and PostProcess.isSupported(.device)
@@ -957,16 +987,27 @@ impl Renderer
                 .post = try PostProcess.create(.device)
             }
 
-            try .post.prepare(.device, targetDesc.width, targetDesc.height, .settings.bloom)
+            try .post.prepare(.device, outputWidth, outputHeight, .settings.bloom)
         }
 
         let transmits = .needsTransmission()
         if transmits
         {
-            try .prepareTransmissionCopy(targetDesc.width, targetDesc.height)
+            try .prepareTransmissionCopy(width, height)
         }
 
-        frame.viewport = {cast(f32, targetDesc.width), cast(f32, targetDesc.height), transmits ? Math.sqrt(.transmissionSize.x * .transmissionSize.y) : 0, 0}
+        // The frame is resolved when anti-aliasing or an upscaler reconstructs it; it is then
+        // sharpened into the output color, which is also where output overlays draw.
+        let resolved     = antiAliasing or upscaling
+        let sharpness    = resolved ? .settings.resolution.sharpness : 0
+        if resolved or sharpness > 0 or overlays.count
+        {
+            try .upscaler.prepare(.device, cast(string, FullScreenShader))
+        }
+
+        // Temporal upscaling samples the material textures at the levels of the output size.
+        let mipBias = temporalUpscaling ? Math.log2(cast(f32, width) / outputWidth) : 0
+        frame.viewport = {cast(f32, width), cast(f32, height), transmits ? Math.sqrt(.transmissionSize.x * .transmissionSize.y) : 0, mipBias}
 
         // The frame takes the slot of the oldest frame in flight, once the GPU has finished it.
         let waiting = profiler.beginWait("frame wait")
@@ -992,20 +1033,23 @@ impl Renderer
             {
                 .viewProjection        = frame.viewProjection
                 .inverseViewProjection = frame.inverseViewProjection
+                .outputViewProjection  = outputViewProjection
                 .eye                   = eye
                 .nearPlane             = range.nearPlane
                 .farPlane              = range.farPlane
                 .exposure              = me.settings.exposure.scale
-                .width                 = targetDesc.width
-                .height                = targetDesc.height
+                .width                 = width
+                .height                = height
+                .outputWidth           = outputWidth
+                .outputHeight          = outputHeight
                 .frameSlot             = slot
                 .framesInFlight        = me.frames.count()
                 .frameIndex            = me.frames.frameCount() - 1
             }
         }
 
-        let sceneColorDesc = TargetDesc{width: targetDesc.width,
-                                        height: targetDesc.height,
+        let sceneColorDesc = TargetDesc{width: width,
+                                        height: height,
                                         samples: Math.max(.settings.samples, 1),
                                         format: .Rgba16Float,
                                         sampled: true}
@@ -1024,13 +1068,13 @@ impl Renderer
         var shadowRecorders: Array!{IRenderPass}
         var recorders: Array!{IRenderPass}
         .overlayRecorders.clear()
+        .overlayOutput.clear()
         .overlayScreen.clear()
         with let graph = ref .graph
         {
             .begin()
             .itemsPerList = me.settings.drawsPerList
-            let antiAliasing = screenSpace and me.settings.screenSpace.antiAliasing.enabled
-            let sceneColor   = .createTarget("scene color", sceneColorDesc, antiAliasing)
+            let sceneColor = .createTarget("scene color", sceneColorDesc, antiAliasing or upscaling)
             let display    = .importTarget("display", target)
 
             // Shadows: each view draws its casters into its tile of the atlas.
@@ -1099,7 +1143,7 @@ impl Renderer
             var gbuffer: GraphResource
             if screenSpace
             {
-                gbuffer = .createTarget("g-buffer", ScreenSpaceLighting.gbufferDesc(targetDesc.width, targetDesc.height), true)
+                gbuffer = .createTarget("g-buffer", ScreenSpaceLighting.gbufferDesc(width, height), true)
                 gbufferPass.gbuffer = gbuffer
                 let gbufferWrite = .addPass("g-buffer")
                 .write(gbufferWrite, gbuffer)
@@ -1127,7 +1171,7 @@ impl Renderer
             if screenSpace
             {
                 let screenSettings = me.globalIllumination.active ? nearFieldSettings(me.settings.screenSpace, me.settings.globalIllumination.probeSpacing) : me.settings.screenSpace
-                forwardPass.screenLighting = me.screenSpace.declare(ref me.graph, screenSettings, gbuffer, targetDesc.width, targetDesc.height, me.temporal.valid)
+                forwardPass.screenLighting = me.screenSpace.declare(ref me.graph, screenSettings, gbuffer, width, height, me.temporal.valid)
                 for ref dispatch in me.screenSpace.dispatches
                 {
                     recorders.add(dispatch)
@@ -1142,7 +1186,7 @@ impl Renderer
                 with forwardPass.screenLighting
                 {
                     .reflections = me.tracedReflections.declare(graph, ref me.screenSpace, me.settings.screenSpace, .reflections, me.rayScene.constants(), top, probes,
-                                                                me.globalIllumination.probeVolumeIndex(), targetDesc.width, targetDesc.height, me.temporal.valid)
+                                                                me.globalIllumination.probeVolumeIndex(), width, height, me.temporal.valid)
                 }
 
                 recorders.add(ref me.tracedReflections.trace)
@@ -1196,7 +1240,7 @@ impl Renderer
 
             // Overlays declare their passes over the opaque scene, before anything is recorded.
             var overlayGraph = OverlayGraph{graph: graph, color: sceneColor,
-                                            recorders: ref me.overlayRecorders, screen: ref me.overlayScreen}
+                                            recorders: ref me.overlayRecorders, output: ref me.overlayOutput, screen: ref me.overlayScreen}
             for overlay in overlays
             {
                 try overlay.declare(me.device, ref overlayContext, ref overlayGraph)
@@ -1252,18 +1296,43 @@ impl Renderer
             }
 
             // Keep the inspection geometry out of the lit history sampled by diffuse and reflection rays.
-            if probes.irradiance.isValid()
+            if probeDebug != .None and probes.irradiance.isValid()
             {
-                let debugView = me.settings.globalIllumination.debugView
-                try me.globalIllumination.debug.declare(me.device, graph, ref recorders, ref me.globalIllumination, probes, debugView, sceneColor, frame.viewProjection, me.settings.exposure.scale, ref me.rayScene)
+                try me.globalIllumination.debug.declare(me.device, graph, ref recorders, ref me.globalIllumination, probes, probeDebug, sceneColor, frame.viewProjection, me.settings.exposure.scale, ref me.rayScene)
             }
 
-            // Temporal anti-aliasing resolves the jitter of the lit scene, before post-processing.
+            // The upscale stage, from the render size to the output size (std.prism.034). The
+            // temporal upscaler resolves the jitter of the lit scene as it upscales; otherwise
+            // temporal anti-aliasing resolves it at the render size, and the spatial upscaler
+            // brings the result to the output size.
             var lit = sceneColor
-            if antiAliasing
+            if temporalUpscaling
             {
-                lit = me.screenSpace.declareAntiAliasing(graph, me.settings.screenSpace, sceneColor, targetDesc.width, targetDesc.height, me.temporal.valid)
-                recorders.add(ref me.screenSpace.antiAliasing)
+                lit = me.upscaler.declareTemporal(graph, ref me.screenSpace, sceneColor, outputWidth, outputHeight, me.temporal.outputValid, me.settings.screenSpace.antiAliasing.clipGamma)
+                recorders.add(ref me.upscaler.upscale)
+            }
+            else
+            {
+                if antiAliasing
+                {
+                    lit = me.screenSpace.declareAntiAliasing(graph, me.settings.screenSpace, sceneColor, width, height, me.temporal.valid)
+                    recorders.add(ref me.screenSpace.antiAliasing)
+                }
+
+                if upscaling
+                {
+                    lit = me.upscaler.declareSpatial(graph, lit, outputWidth, outputHeight)
+                    recorders.add(ref me.upscaler.upscale)
+                }
+            }
+
+            // The output stage: the passes after the upscale, at the output size. Sharpening
+            // draws the frame into the output color, where output overlays draw over it.
+            if sharpness > 0 or me.overlayOutput.draws.count
+            {
+                lit = me.upscaler.declareSharpen(graph, lit, outputWidth, outputHeight, sharpness)
+                recorders.add(ref me.upscaler.sharpen)
+                me.overlayOutput.declare(graph, lit, ref recorders)
             }
 
             // Post-processing: bloom and metered exposure over the linear scene color.
@@ -1291,7 +1360,7 @@ impl Renderer
 
             if screenSpace and me.settings.screenSpace.debugView != .None
             {
-                let debug = me.screenSpace.declareDebug(ref me.graph, me.settings.screenSpace, display, targetDesc.width, targetDesc.height, me.settings.exposure.scale)
+                let debug = me.screenSpace.declareDebug(ref me.graph, me.settings.screenSpace, display, outputWidth, outputHeight, me.settings.exposure.scale)
                 if debug
                 {
                     recorders.add(debug)
@@ -1374,10 +1443,85 @@ impl Renderer
             }
         }
     }
+
+    // Returns the render scale of the next frame: the share of the target's width and height its
+    // scene passes render at ([[Prism.ResolutionSettings]]).
+    mtd const renderScale()->f32 => .supportsUpscaling() ? .dynamicResolution.scale : 1
+
+    // Renders the following frames at `scale` times the target's width and height, rounded to the
+    // steps of [[Prism.DynamicResolution.Step]] within the bounds of
+    // [[Prism.RenderSettings.resolution]], from the next frame on.
+    //
+    // With [[Prism.ResolutionSettings.dynamic]], the frame time moves the scale from there; without
+    // it, the scale stays until the next call, or until the settings' bounds exclude it. A scale of
+    // zero follows the settings again: their largest scale, or the dynamic one.
+    mtd setRenderScale(scale: f32)
+    {
+        .requestedScale = Math.max(scale, 0)
+        .dynamicResolution.reset(scale > 0 ? scale : 1, .settings.resolution)
+    }
+
+    // Returns the size the scene passes of a frame into a target of `width` by `height` pixels
+    // render at, with the current render scale within the bounds of the settings for that target
+    // ([[Prism.ResolutionSettings.forTarget]]): at least one pixel each way, and the target's size
+    // where the device does not upscale or the frame is path traced.
+    mtd const renderSize(width, height: u32)->{width: u32, height: u32}
+    {
+        if not .supportsUpscaling() or .settings.mode == .PathTraced
+        {
+            return {width, height}
+        }
+
+        let scale = .settings.resolution.forTarget(width, height).clampScale(.dynamicResolution.scale)
+        if scale >= 1
+        {
+            return {width, height}
+        }
+
+        let scaledWidth  = Math.max(cast(u32, Math.round(width * scale)), 1)
+        let scaledHeight = Math.max(cast(u32, Math.round(height * scale)), 1)
+        return {Math.min(scaledWidth, width), Math.min(scaledHeight, height)}
+    }
 }
 
 internal impl Renderer
 {
+    // Reports whether the device runs the upscalers, so that frames may render below the target's
+    // size.
+    mtd const supportsUpscaling()->bool => Upscaler.supports(.device.features())
+
+    // Moves the render scale for the frame about to begin into a target of `outputWidth` by
+    // `outputHeight` pixels: to the bounds of the resolution settings for that target, then, with
+    // dynamic resolution, after the time of the last frame measured. The GPU time is the measure
+    // when the passes are timed, the critical path of the frame otherwise.
+    mtd updateRenderScale(outputWidth, outputHeight: u32)
+    {
+        let resolution = .settings.resolution.forTarget(outputWidth, outputHeight)
+        if not resolution.dynamic
+        {
+            let scale = .requestedScale > 0 ? .requestedScale : 1
+            if DynamicResolution.snapped(scale, resolution) != .dynamicResolution.scale
+            {
+                .dynamicResolution.reset(scale, resolution)
+            }
+
+            return
+        }
+
+        var frameMs = 0_f32
+        if .frameProfiler.hasFrameStats()
+        {
+            let stats = .frameProfiler.frameStats()
+            if stats.frameIndex != .measuredFrame
+            {
+                .measuredFrame = stats.frameIndex
+                frameMs = cast(f32, stats.gpuTimed ? stats.gpuMs : stats.criticalPathMs)
+            }
+        }
+
+        discard .dynamicResolution.update(frameMs, resolution)
+    }
+
     // Returns what does not change between the forward draws of a frame.
     mtd const forwardConstants()->ForwardConstants
     {
@@ -1807,9 +1951,9 @@ private impl Renderer
             return false
         }
 
-        try .globalIllumination.writeConstants(.device)
         if not .rayScene.uploaded
         {
+            try .globalIllumination.writeConstants(.device)
             return false
         }
 
@@ -1823,6 +1967,8 @@ private impl Renderer
             try .prepareTracedFrame(world, traced, toLight)
         }
 
+        .globalIllumination.setLighting(ref .rayScene)
+        try .globalIllumination.writeConstants(.device)
         return true
     }
 

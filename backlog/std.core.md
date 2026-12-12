@@ -550,3 +550,14 @@ acting on an entry that proposes a boundary change.
   compiling through the cook cache while its fallback draws, and a second machine reading the
   shared tier and cooking nothing, are done.)
 - Related: std.core.064, std.prism.019, std.prism.024
+
+### std.core.068 — Slice a const array
+
+- Evidence: `Array` and `StaticArray` reached through a `*const` cannot be sliced with
+  `a[i until j]` ("not indexable"), so read-only callers go through `toSlice()`. Adding a
+  `mtd const opSlice` beside the mutable one is refused as "already defined", although
+  `opIndexPtr` and `opCast` accept the same const overload.
+- Next: decide whether the compiler should accept a const `opSlice` overload as it does the other
+  operators, or whether the single `opSlice` should serve both; then add the const form to both
+  arrays and make the diagnostic name the receiver's constness.
+- Done when: slicing a `*const Array` compiles and returns a const slice.

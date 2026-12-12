@@ -8,7 +8,7 @@
 //     1       rays per probe, fixed rays, first probe updated, probes updated this frame
 //     2       irradiance atlas, distance atlas, linear clamped sampler, probe data buffer (descriptors)
 //     3       one over the irradiance atlas size, one over the distance atlas size
-//     4       hysteresis, bias over spacing, intensity, frame
+//     4       hysteresis, bias over spacing, intensity, relighting
 //     5..7    rows of the rotation of the random rays of this frame
 //     8 + 2c  cascade c: world grid coordinate of its first probe; then spacing, one over spacing
 //

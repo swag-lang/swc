@@ -138,6 +138,37 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     }
 }
 
+// Once a cascade can cover every caster and receiver, the last tile stays fixed in light space.
+#test
+{
+    var world: RenderWorld
+    let sun = Matrix4x4.createLookAt({}, {1, -1, 0.5}, {0, 1, 0}).inverted()
+    discard world.addLight(Light{kind: .Directional, intensity: 3}, sun)
+
+    let bounds = Bounds{min: {-3, -1, -2}, max: {3, 2, 2}}
+    let settings = ShadowSettings{cascadeDistance: 40}
+    var maps: ShadowMaps
+    maps.atlasSize = settings.atlasSize
+    var grid: LightGrid
+    var view = gridView()
+    grid.build(ref world, view)
+    maps.plan(ref grid, settings, bounds)
+    Swag.require(maps.viewCount > 1 and maps.viewCount < settings.cascadeCount)
+
+    let last = maps.viewCount - 1
+    let projection = maps.views[last].viewProjection
+    Swag.require(grid.header.cascadeSplits[last] == settings.cascadeDistance)
+    let lightBounds = bounds.transformed(projection)
+    Swag.require(lightBounds.min.x > -1 and lightBounds.max.x < 1)
+    Swag.require(lightBounds.min.y > -1 and lightBounds.max.y < 1)
+    Swag.require(lightBounds.min.z > -1 and lightBounds.max.z < 1)
+
+    view.view = Matrix4x4.createLookAt({3, 3, 8}, {-1, 1, 0}, {0, 1, 0})
+    grid.build(ref world, view)
+    maps.plan(ref grid, settings, bounds)
+    Swag.require(maps.viewCount == last + 1 and maps.views[last].viewProjection.m == projection.m)
+}
+
 // Point and spot lights share the view budget by how much of the screen they light: a point light
 // takes six views, and the lights left out are unshadowed.
 #test
@@ -284,8 +315,8 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
         Swag.require(commands[commands.count - 1].kind == .EndPass)
     }
 
-    // Four cascades, each holding at most the two opaque triangles.
-    Swag.require(views == 4 and casters > 0 and casters <= views * 2)
+    // At most four cascades, each holding at most the two opaque triangles.
+    Swag.require(views > 0 and views <= 4 and casters > 0 and casters <= views * 2)
     Swag.require(forwardAt != Swag.U64.Max)
 
     // The shading pass reads the lights and the atlas through its comparison sampler.

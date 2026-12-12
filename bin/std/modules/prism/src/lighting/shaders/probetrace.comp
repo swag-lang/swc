@@ -103,10 +103,17 @@ void main()
             // their light twice. Past the volumes, the environment around the normal stands in for
             // the light of the probes. A cache hit supplies a local bounce gathered by another
             // probe ray; misses keep the existing probe and environment estimate.
-            vec4 probes     = sampleProbeIrradiance(s.position, s.geometric, s.normal);
-            vec3 fallback   = probes.rgb * probes.a + traceEnvironmentRadiance(s.normal) * TracePi * (1.0 - probes.a);
             vec3 cached;
-            vec3 indirect   = probePushCache != 0u && radianceCacheLookup(probePushCache, radianceCacheCell(s.position), cached) ? cached * TracePi : fallback;
+            vec3 indirect;
+            if (probePushCache != 0u && radianceCacheLookup(probePushCache, radianceCacheCell(s.position), cached))
+                indirect = cached * TracePi;
+            else
+            {
+                vec4 probes = sampleProbeIrradiance(s.position, s.geometric, s.normal);
+                indirect = probes.rgb * probes.a;
+                if (probes.a < 1.0)
+                    indirect += traceEnvironmentRadiance(s.normal) * TracePi * (1.0 - probes.a);
+            }
             emission = s.emission;
             vec4 thin = s.diffuseTransmission;
             vec3 reflectance = s.baseColor * mix(1.0 - thin.a, s.roughness, s.metallic);
@@ -115,7 +122,10 @@ void main()
             if (any(greaterThan(transmittance, vec3(0.0))))
             {
                 vec4 back = sampleProbeIrradiance(s.position, -s.geometric, -s.normal);
-                outgoing += transmittance * (back.rgb * back.a / TracePi + traceEnvironmentRadiance(-s.normal) * (1.0 - back.a));
+                vec3 transmitted = back.rgb * back.a / TracePi;
+                if (back.a < 1.0)
+                    transmitted += traceEnvironmentRadiance(-s.normal) * (1.0 - back.a);
+                outgoing += transmittance * transmitted;
             }
             result = vec4(emission + outgoing + probeDirectRadiance(s, hit.instance, reflectance, transmittance), hit.t);
         }

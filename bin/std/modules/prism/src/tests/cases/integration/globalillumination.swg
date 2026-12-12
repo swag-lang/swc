@@ -740,7 +740,7 @@ func readSchedule(gpu: IDevice, renderer: *Renderer)->GiSchedule
     return result
 }
 
-// Reports whether `a` and `b` hold the same probes, in any order.
+// Reports whether `a` and `b` hold the same probes, in the same sweep order.
 func sameProbes(a, b: Array!{u32})->bool
 {
     if a.count != b.count
@@ -748,9 +748,9 @@ func sameProbes(a, b: Array!{u32})->bool
         return false
     }
 
-    for probe in a
+    for probe, index in a
     {
-        if not b.contains(probe)
+        if b[index] != probe
         {
             return false
         }

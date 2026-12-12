@@ -30,17 +30,13 @@ uint radianceCacheHash(ivec3 cell)
     return result;
 }
 
-uint radianceCacheSlot(ivec3 cell, uint offset)
-{
-    return (radianceCacheHash(cell) + offset) & (RadianceCacheCapacity - 1u);
-}
-
 bool radianceCacheLookup(uint table, ivec3 cell, out vec3 radiance)
 {
     radiance = vec3(0.0);
+    uint base = radianceCacheHash(cell) & (RadianceCacheCapacity - 1u);
     for (uint offset = 0u; offset < RadianceCacheProbeLimit; offset++)
     {
-        uint slot = radianceCacheSlot(cell, offset);
+        uint slot = (base + offset) & (RadianceCacheCapacity - 1u);
         uvec4 address = prismBuffer(radianceCacheBuffers, table).texels[slot * 2u];
         if (address.w != RadianceCacheReady)
             return false;

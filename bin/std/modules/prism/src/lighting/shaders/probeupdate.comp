@@ -19,14 +19,12 @@
 
 layout(local_size_x = TEXELS, local_size_y = TEXELS) in;
 
-// The rays that feed the maps, gathered once per workgroup and prepared for the texel loop, which
-// then reads two vectors and does no more than a dot product and a few multiplications per ray:
-// the direction, then what the ray adds, the radiance (zero toward a back face), or the distance
-// clamped to the cell's diagonal and its square.
+// Gather each ray once. Visibility packs the clamped distance beside the direction
+// for a single shared read per ray. Irradiance stores the odd-ray flag there.
 shared vec4 sharedDirections[256];
-shared vec4 sharedResults[256];
 
 #ifdef PROBE_IRRADIANCE
+shared vec4 sharedResults[256];
 shared vec3 sharedEmission[256];
 
 // Per texel, then summed over the probe: the difference of luminance between the update and the
@@ -76,12 +74,11 @@ void main()
         sharedDirections[index] = vec4(probeRayDirection(probe, ray), odd);
         sharedResults[index]    = vec4(radiance, dot(radiance, ProbeLuminance) * odd);
 #else
-        sharedDirections[index] = vec4(probeRayDirection(probe, ray), 0.0);
         // Distances stop at the cell's diagonal, past which no point reads this probe. A front hit
         // on a proxy level of detail counts as far as the drawn surface may lie behind it, so that
         // the points of that surface stay visible from the probe.
         float distance = min(result.w >= 0.0 ? result.w + probeRaySurface(slot, ray).x : -result.w, spacing * 1.75);
-        sharedResults[index] = vec4(distance, distance * distance, 0.0, 0.0);
+        sharedDirections[index] = vec4(probeRayDirection(probe, ray), distance);
 #endif
     }
 
@@ -106,20 +103,15 @@ void main()
         weightOdd += cosine * ray.w;
         emitted   += sharedEmission[index] * cosine;
 #else
-        // A sharp lobe, the cosine to the power 50, keeps the distances of one direction apart
-        // from the others: products of squares rather than pow, which costs a logarithm and an
-        // exponential per ray on a processor. Below a cosine of one half the lobe is under 1e-15,
-        // nothing beside the other weights, and is dropped before its powers fall to denormal
-        // numbers, which processors handle slowly.
+        // A cosine to the power 24 keeps the kernel wide enough to blend several
+        // rotating rays at blocker edges. Truncate weights below 2^-24.
         cosine = cosine < 0.5 ? 0.0 : cosine;
         float c2   = cosine * cosine;
         float c4   = c2 * c2;
         float c8   = c4 * c4;
         float c16  = c8 * c8;
-        // A visibility texel needs several rays from the rotating set. A narrower kernel
-        // makes the distance estimate depend on a single ray near a blocker edge.
         float lobe = c16 * c8;
-        sum    += sharedResults[index] * lobe;
+        sum.rg += vec2(ray.w, ray.w * ray.w) * lobe;
         weight += lobe;
 #endif
     }
@@ -174,12 +166,17 @@ void main()
     float oddLuminance = weightOdd > 1e-6 ? sum.w * ProbePi / weightOdd : newLuminance;
     float evenLuminance = weightEven > 1e-6 ? (dot(sum.rgb, ProbeLuminance) - sum.w) * ProbePi / weightEven : newLuminance;
     sharedChange[local] = vec4(abs(newLuminance - oldLuminance), 0.5 * abs(oddLuminance - evenLuminance), oldLuminance, newLuminance);
-    barrier();
-    for (uint stride = TEXELS * TEXELS / 2u; stride > 0u; stride >>= 1)
+    // Fold two binary levels at a time, keeping the same pairwise sums. Each
+    // lane owns four distinct entries. Only lane zero consumes the final value.
+    for (uint stride = TEXELS * TEXELS / 4u; stride > 0u; stride >>= 2)
     {
-        if (local < stride)
-            sharedChange[local] += sharedChange[local + stride];
         barrier();
+        if (local < stride)
+        {
+            vec4 even = sharedChange[local] + sharedChange[local + 2u * stride];
+            vec4 odd  = sharedChange[local + stride] + sharedChange[local + 3u * stride];
+            sharedChange[local] = even + odd;
+        }
     }
 
     // The excess only orders the schedule, which updates a probe whose last update lay far beyond
@@ -187,16 +184,14 @@ void main()
     // blends from it pulled the mean of a probe toward its noisy updates: 20 to 40 % of the probes
     // of a settled scene lie beyond their noise at any frame, half rays of a few dozen rays being
     // a coarse estimate of it.
-    vec4  total  = sharedChange[0];
-    float noise  = max(total.y, ProbeNoiseFloor * max(total.z, total.w));
-    float excess = total.x / max(noise, 1e-9);
-    value.a      = 1.0;
-    previous.a   = 1.0;
     if (local == 0u)
+    {
+        vec4  total  = sharedChange[0];
+        float noise  = max(total.y, ProbeNoiseFloor * max(total.z, total.w));
+        float excess = total.x / max(noise, 1e-9);
         prismBuffer(probeBuffers, probePushData).texels[probe * ProbeDataTexels + 2u].z = floatBitsToUint(updates <= 1u ? 0.0 : excess);
-#endif
+    }
 
-#ifdef PROBE_IRRADIANCE
     // A hit on an emitter gives its full radiance even on frame one. Average that term
     // independently so that propagating later bounces cannot amplify a rare emissive hit.
     uvec4 counts = probeCounts();

@@ -138,7 +138,7 @@ func debugViewScene()->Prism.Scene
     }
 
     // The inspection switches start with the grid, whose steppers follow it in the options.
-    Swag.require(Viewers.Model.InspectionSwitches[0] == .Grid and Viewers.Model.InspectionSwitches.count == 7)
+    Swag.require(Viewers.Model.DisplaySwitches[0] == .FrameRate and Viewers.Model.DisplaySwitches.count == 7)
 }
 
 // The frame rate keeps CPU and GPU times on one line and exposes unavailable measurements.
@@ -176,21 +176,21 @@ func debugViewScene()->Prism.Scene
     views.display.setLayout({background: {0, 0, 0, 1}}, 12, "Orbit")
     views.display.post(.BottomRight, "A message")
     emitter.emit(ref context, ref writer)
-    Swag.require(frame.recordCount() == 0 and not settings.shows(.Grid) and settings.shows(.EnvironmentBackground))
+    Swag.require(frame.recordCount() == 0 and settings.shows(.Grid) and settings.shows(.FrameRate))
+    Swag.require(not settings.shows(.Mode) and not settings.shows(.Log) and settings.shows(.EnvironmentBackground))
 
     settings.setOn(.DebugDisplay, true)
     views.show(settings)
     views.display.setLayout({background: {0, 0, 0, 1}}, 12, "Orbit")
-    views.display.setTiming({frameMs: 16, cpuMs: 3, jobsMs: 2.5, gpuMs: 6, gpuTimed: true})
     emitter.emit(ref context, ref writer)
-    Swag.require(frame.recordCount() > 20 and settings.shows(.Grid))
-    Swag.require(views.display.frameRate and views.display.modes and views.display.logs)
+    Swag.require(frame.recordCount() > 0 and settings.shows(.Grid))
+    Swag.require(views.display.modes and views.display.logs)
 }
 
 // Persisting a disabled debug display keeps the individual drawings selected.
 #test
 {
-    var before = Viewers.Model.ViewerSettings{debugDisplayVisible: false, frameRateVisible: false,
+    var before = Viewers.Model.ViewerSettings{displayView: .AmbientOcclusion, debugDisplayVisible: false, frameRateVisible: false,
                                              modeVisible: true, logVisible: true, quality: .Low,
                                              renderDebugView: .ProbeState}
     var fields: Serialization.Value
@@ -217,7 +217,7 @@ func debugViewScene()->Prism.Scene
 
     Swag.require(not after.debugDisplayVisible and not after.frameRateVisible)
     Swag.require(after.gridVisible and after.modeVisible and after.logVisible and after.quality == .Low)
-    Swag.require(after.renderDebugView == .ProbeState)
+    Swag.require(after.displayView == .AmbientOcclusion and after.renderDebugView == .ProbeState)
 }
 
 // Insets and text alignment follow all six anchors as the viewport changes.

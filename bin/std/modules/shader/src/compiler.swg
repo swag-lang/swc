@@ -24,7 +24,7 @@ struct CompileError
 
 // Compiles GLSL to SPIR-V at run time through a dynamically loaded shaderc library.
 //
-// Shipped builds load precompiled SPIR-V through a [[Shader.Cache]] and need no compiler. A
+// Shipped builds load SPIR-V cooked in advance through a [[Shader.Cache]] and need no compiler. A
 // compiler can be used from one thread at a time; give each worker its own to compile in
 // parallel.
 #[Swag.NoCopy]

@@ -150,3 +150,29 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: selecting a suggestion repairs the diagnosed source span on the matching version,
   and ambiguous, stale or generated-only ranges do not produce a misleading applicable edit.
 - Related: compiler.query.003, compiler.query.004, compiler.command.002.
+
+### compiler.frontend.019 — Read-only member checks crash on an implementation that is not a struct's
+
+- Evidence: the Linux Release `swc` crashes with SIGSEGV in about half
+  the builds of `std/shader` with its cook-based cache (std.prism.024 Stage 4b), from
+  `swc build --workspace bin/std --workspace-module shader --build-cfg release` after a change to
+  any of its files, and in the tests built over it. The stack is `SymbolStruct::genericRootOrSelf`
+  from `inDeclaringType` (`SemaAccess.cpp`, at `impl->symStruct()->genericRootOrSelf()`), from
+  `SemaAccess::markUnwritableMemberAccess` and `resolveMemberAccess`. `SymbolImpl::symStruct`
+  reads a union that holds an enum when the impl is an enum's and only asserts `isForStruct`,
+  which a Release build does not check, and `inDeclaringType` takes `sema.frame().currentImpl()`
+  for granted as a struct's. The rate changes with unrelated declarations (removing parts of
+  `cache.swg` moved it between 0 and 4 crashes in 12 builds), and one variant failed every build
+  with a wrong `sema_err_no_overload_match` on `Slice.sort` inside `Array!{T}` for an unrelated
+  struct of `layout.swg`, so the impl the frame names may also be stale, from another job.
+- Progress: `SemaAccess.cpp` now reads an impl's target by its kind (`implTargetRoot`), both for
+  the current impl in `inDeclaringType` and for the owner of a private method, and a private
+  method of an enum's `impl` answers to its enum; `errors/sema/sema_err_method_private.swg`
+  reads a private field from an enum's `impl`. A private method of an `impl` called as
+  `Type.method()` is not checked at all (seen while writing that test), a separate lead.
+- Next: loop the build
+  above with the DevMode compiler, whose assertion names the impl and the member, to find why
+  the frame holds that impl.
+- Done when: fifty builds of `std/shader` in a row pass, with a semantic test of a read-only
+  member read from an enum's `impl` and from an interface `impl`.
+- Related: compiler.frontend.001, compiler.frontend.014

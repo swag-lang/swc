@@ -69,7 +69,7 @@ scene, plus the optional debug display.
 
 The first three do not move with the camera, so they are written once when the scene shows, each
 into a retained batch of the overlay, and only shown or hidden after that. The wireframe draws
-one shape a primitive of a placed mesh, registered with the overlay once. The debug display emits the timings, mode label and logs.
+one shape a primitive of a placed mesh, registered with the overlay once. The debug display emits the mode label and logs.
 */
 struct DebugViews
 {

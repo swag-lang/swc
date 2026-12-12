@@ -19,6 +19,7 @@ struct TemporalUpscaleConstants
     outputHeight:      u32
     clipGamma:         f32
     maxWeight:         f32
+    lockDecay:         f32
 }
 
 // Constants of `shaders/sharpen.frag`, in std140 layout.
@@ -54,8 +55,10 @@ impl IRenderPass for SharpenPass
 // (std.prism.034).
 //
 // The temporal upscaler (`shaders/upscale.comp`) reads the G-buffer of the screen-space passes and
-// keeps two histories at the output size, the color and the weight each texel accumulated; it
-// resolves the jitter of the frame as it upscales, in place of the temporal anti-aliasing. The
+// keeps two histories at the output size: the color, and the weight each texel accumulated with
+// its lock, the remaining lifetime and luminance of a thin feature whose history is kept
+// unclipped, as FSR 2 does. It resolves the jitter of the frame as it upscales, in place of the
+// temporal anti-aliasing. The
 // spatial upscaler reads one frame alone. Both run where the screen-space passes can
 // ([[ScreenSpaceLighting.supports]]); the pipelines are compiled the first time a frame needs them.
 //
@@ -139,17 +142,20 @@ impl Upscaler
     // descriptors, to `width` by `height`, after every pass that draws it; returns the upscaled
     // image, whose recorder is `.upscale`. The view and the G-buffer are those `screenSpace`
     // declared for the frame; `historyValid` says whether the previous frame had this output size.
-    mtd declareTemporal(graph: *RenderGraph, screenSpace: *const ScreenSpaceLighting, sceneColor: GraphResource, width, height: u32, historyValid: bool, clipGamma: f32)->GraphResource
+    // A lock lasts `jitterPhases` frames, the length of the jitter sequence, after its feature was
+    // last seen.
+    mtd declareTemporal(graph: *RenderGraph, screenSpace: *const ScreenSpaceLighting, sceneColor: GraphResource, width, height: u32, historyValid: bool, clipGamma: f32, jitterPhases: u32)->GraphResource
     {
         let colors    = graph.createHistory("upscaled scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        let weights   = graph.createHistory("upscale weights", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
+        let weights   = graph.createHistory("upscale weights", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
         let valid     = historyValid and graph.isHistoryValid(colors.previous) and graph.isHistoryValid(weights.previous)
         let constants = TemporalUpscaleConstants{view: screenSpace.viewDescriptor.index,
                                                  historyValid: valid ? 1 : 0,
                                                  outputWidth: width,
                                                  outputHeight: height,
                                                  clipGamma: clipGamma,
-                                                 maxWeight: MaxWeight}
+                                                 maxWeight: MaxWeight,
+                                                 lockDecay: 1.0 / cast(f32, Math.max(jitterPhases, 1))}
         .upscale = ScreenDispatch.of(.temporalPipeline, constants, width, height)
         .upscale.bind(#offsetof(TemporalUpscaleConstants.color), sceneColor, .Color, 0)
         .upscale.bind(#offsetof(TemporalUpscaleConstants.depth), screenSpace.gbuffer, .Depth)

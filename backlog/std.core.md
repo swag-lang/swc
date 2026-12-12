@@ -472,17 +472,40 @@ acting on an entry that proposes a boundary change.
   - Maintenance: a local tier keeps under `localBudget` (4 GiB) by deleting the files used least
     recently (a hit touches its file), down to 90% of the budget, and deletes temporary files an
     hour old; shared tiers are never evicted by a client.
-  - Need now, cook later (decided for shaders, not built): a lookup that misses starts the cook
-    and returns at once, and the caller uses a declared fallback until the result is ready, then
-    swaps it without stalling a frame. Cooker availability is a property of its own, separate
-    from failure: a cooker absent on this machine (no shader compiler in a shipped build) is never
-    started, and the fallback stays. A shader is an asset: its key hashes the source, every file
-    it includes (dependencies discovered at cook time, the hierarchical case above), the defines
-    of the permutation, the target (SPIR-V and Vulkan versions), the compiler name and version,
-    and the device features that change the output. The fallback is the baked set shipped with
-    the build (prebaked SPIR-V for a generic permutation, or a neutral variant) that
-    `Shader.Cache` already reads (`precompiled`). Pipelines (`VkPipelineCache` data) are a later
-    cook layer on top, keyed by device identity.
+  - Availability (built): `ICooker.isAvailable` is a property of its own, separate from
+    failure. An asset that no tier holds and whose cooker is unavailable on this machine (no
+    shader compiler in a shipped build), or that a lookup-only graph (`GraphOptions.cook` off)
+    meets, settles `AssetState.Missing`, never started; a parent of a missing child is missing,
+    not failed, and `GraphStats.missing` counts them. Results any tier holds are still used:
+    the key never depends on whether the cooker could run. `GraphOptions.concurrent` off runs the
+    graph on the caller's thread, for a caller that must not help the pool with unrelated work
+    (a frame thread, a cook thread of its own).
+  - Shaders (built, std.prism.024 Stage 4b): `Shader.Cache` is a `Core.Cook` cache. A stage is an
+    asset of the `shader` cooker: its key hashes the text, the dialect, the stage, the defines of
+    the permutation, the target environment (`vulkan1.3 spirv1.6`), the compiler name and version
+    (shaderc and its library version) and the device features that change the prelude
+    (`Source.features`). Each `#include` is an asset of the `shader-include` cooker (its file,
+    its include directories), discovered at cook time, so includes nest, a changed header recooks
+    exactly the stages under it (the reverse index lists them first), and a warm lookup reads the
+    manifests without parsing the text. A build without a compiler has no compiler identity to
+    key with: each local tier lists in `shader-toolchains.txt` the compilers whose cooks it holds,
+    and lookups try the machine's own compiler, then those. Need now, cook later: the device finds
+    a pipeline's stages without cooking; when a tier holds the stages of the declared fallback it
+    builds the pipeline from them at once, cooks the real stages and builds their pipeline on its
+    cook thread, and swaps it in at a later submission under the same handle. A shader is never
+    compiled on the frame when a fallback exists; without one it is compiled where it is needed,
+    as before. The fallback is the neutral permutation of the pass (`ShaderKey.fallback`), baked
+    with the program (`Renderer.bakeFallbacks`, `tools/bake-shaders.swgs`).
+  - Pipelines next (design, not built): `VkPipelineCache` data is a cook layer above shaders,
+    keyed by the device identity (`pipelineCacheUUID`, vendor, device and driver version) and by
+    the keys of the shaders and the pipeline state it was built from. It belongs in the local
+    tier only: its content is the driver's and valid only on the same driver, so publishing it
+    to a shared tier helps only identical machines, and a baked one only the machine that baked
+    it. The device keeps one cache file per identity today (`vulkan-*.cache` in its cache directory);
+    as an asset it would become one pack per pipeline key, so that eviction and invalidation
+    follow the shaders, and a warm start reads only what it draws. On lavapipe the file brings
+    nothing measurable (the warm first frames below are within noise of the cold ones), so this
+    waits for a driver where pipeline creation dominates.
 - Evidence: `tests/cases/functional/cook/` covers identity (same content under another path,
   one byte, a touched file hashed once), the source index (racy window, reload), tiers (one
   machine publishes to a shared directory and another with an empty local tier finds it, copied
@@ -495,12 +518,23 @@ acting on an entry that proposes a boundary change.
   it (std.prism.024). MD5 runs at about 600 MB/s on one core; hashing FlightHelmet's 17 files
   (48.4 MB) takes 0.23 s and Sponza's 71 (52.7 MB) 0.29 s cold, and the warm check of the same
   files against the index 46 and 132 us (about 2 us a file).
-- Next: build the fallback path and cooker availability and port Prism's shader compilation
-  (`std/shader` through the Vulkan device) as a fourth cooker; a batch command (cook a scene
-  through `Cook.Graph` from a tool) and `Graph` keying through the loader rather than hashing on
-  its workers; the file identity on Windows (zero now: size and time alone); abandon rather than
-  hold a decode worker while a shared tier answers; an index of the shared tier for statistics.
-- Done when: a shader missing from the shipped set compiles through the cook cache while its
-  fallback draws, a second machine reads the shared tier and cooks nothing, and a tool cooks a
-  whole scene ahead of time.
+- Evidence (availability and shaders): `cookgraph.swg` covers a lookup-only graph and an
+  unavailable cooker (missing, not failed, a result found without its cooker, a changed leaf
+  under an absent cooker missing with its parent). The shader module's tests cover a cache with
+  no compiler (missing, `load` fails, toolchain lists read in order), CRLF text keyed as LF,
+  dialect and features in the key, nested includes (a changed inner header recooks two stages and
+  three include assets, exactly what the reverse index lists; a change to a header used by one
+  stage recooks one), a missing include named in the error, and three machines sharing a tier,
+  one without a compiler. Prism's `shaders.swg` covers the device (cold, warm with zero
+  compiles, a compiler-less device on a baked set, a shared tier hit with an empty local tier),
+  the fallback swap (no blocking compile, same handle, compiles unchanged on the swap frame) and
+  the renderer (a baked set drawing a textured material without a compiler, then cooking and
+  swapping it with one, then nothing on a warm start).
+- Next: a batch command (cook a scene through `Cook.Graph` from a tool) and `Graph` keying
+  through the loader rather than hashing on its workers; the pipeline layer above; the file
+  identity on Windows (zero now: size and time alone); abandon rather than hold a decode worker
+  while a shared tier answers; an index of the shared tier for statistics.
+- Done when: a tool cooks a whole scene ahead of time. (A shader missing from the shipped set
+  compiling through the cook cache while its fallback draws, and a second machine reading the
+  shared tier and cooking nothing, are done.)
 - Related: std.core.064, std.prism.019, std.prism.024

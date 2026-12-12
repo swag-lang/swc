@@ -36,6 +36,8 @@ struct View
     thread: Threading.Thread
     wake:   Sync.Event     // Signaled when the owner leaves work for the worker.
     ready:  Sync.Event     // Signaled when the worker started, or published a frame.
+    pathTracingSupported: bool     // Fixed when the worker opens its device.
+    screenSpaceLightingSupported: bool
     mutex:  Swag.Mutex     // Guards every field below.
 
     stopping:     bool
@@ -51,6 +53,7 @@ struct View
     requested:    bool
     serial:       u64
     sharedFrames: bool
+    fallbacks:    bool     // Whether the device draws with fallback shaders while others cook.
     sharedFrame:  SharedViewFrame
     sharedBusy:   [2] bool
     frame:        Pixel.Image
@@ -66,13 +69,17 @@ impl View
     // Starts the view's thread and opens its device there.
     //
     // With `sharedFrames`, requests prefer GPU images for [[Prism.View.takeSharedFrame]] and
-    // fall back to [[Prism.View.takeFrame]] when the device cannot export them.
+    // fall back to [[Prism.View.takeFrame]] when the device cannot export them. With
+    // `shaderFallbacks` off, a material whose shaders are cooked nowhere compiles them before its
+    // first frame instead of drawing with the neutral shaders of its pass while they cook
+    // ([[Prism.DeviceOptions]]): every frame is then exact, as a test that reads frames needs.
     // Fails, without leaving a thread behind, when no device can be opened.
-    func open(sharedFrames: bool = false)->*View fail
+    func open(sharedFrames: bool = false, shaderFallbacks: bool = true)->*View fail
     {
         let result = Memory.new!{View}()
         defer #fail Memory.delete(result)
         result.sharedFrames = sharedFrames
+        result.fallbacks    = shaderFallbacks
         result.wake.init()
         result.ready.init()
         try result.thread.init(ref worker, result)
@@ -141,8 +148,15 @@ impl View
         return .serial
     }
 
+    // Reports whether this view's device supports [[Prism.RenderMode.PathTraced]].
+    mtd const supportsPathTracing()->bool => .pathTracingSupported
+
+    // Reports whether this view's device can compute [[Prism.ScreenSpaceSettings]].
+    mtd const supportsScreenSpaceLighting()->bool => .screenSpaceLightingSupported
+
     // Sets the rendering options for following scenes and frame requests.
     // Set tracing options before handing over the scene so its upload builds the traced geometry.
+    // Switching to [[Prism.RenderMode.PathTraced]] after upload prepares it on the next request.
     mtd setRenderSettings(settings: RenderSettings)
     {
         Sync.scopedLock(ref .mutex)
@@ -317,7 +331,7 @@ private impl View
     func worker(thread: *const Threading.Thread)
     {
         let view   = cast(*View, unwrap thread.userParam)
-        let device = catch openDevice() as error
+        let device = catch openDevice({shaderFallbacks: view.fallbacks}) as error
         {
             view.failure = Format.toString("cannot open a graphics device: %", Errors.message(error))
             view.ready.signal()
@@ -334,6 +348,8 @@ private impl View
             return
         }
 
+        view.pathTracingSupported = RayScene.isSupported(device)
+        view.screenSpaceLightingSupported = ScreenSpaceLighting.supports(device.features())
         view.ready.signal()
 
         // The scene is kept for later updates; frames draw from the world extracted from it.
@@ -507,6 +523,14 @@ private impl View
             if not requested
             {
                 continue
+            }
+
+            if failure.isEmpty() and view.pathTracingSupported and request.settings.mode == .PathTraced and renderer.settings.mode != .PathTraced
+            {
+                catch renderer.preparePathTracing(ref scene) as error
+                {
+                    failure = Format.toString("cannot prepare path tracing: %", Errors.message(error))
+                }
             }
 
             var frame: Pixel.Image

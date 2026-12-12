@@ -6,13 +6,13 @@ using Core
 // The reflection lists the located inputs and outputs of a stage, without its built-ins.
 #test
 {
-    let stage = expect Shader.Reflection.parse(loadFixtureWords(ResourcesKey).toSlice())
+    let stage = expect Shader.Reflection.parse(loadFixtureWords("resources.spv").toSlice())
     Swag.require(stage.inputs.count == 2 and stage.outputs.count == 1)
     Swag.require(stage.inputs[0].name == "uv" and stage.inputs[0].location == 0)
     Swag.require(stage.inputs[1].name == "layer" and stage.inputs[1].location == 1)
     Swag.require(stage.outputs[0].name == "result" and stage.outputs[0].location == 0)
 
-    let compute = expect Shader.Reflection.parse(loadFixtureWords(FillKey).toSlice())
+    let compute = expect Shader.Reflection.parse(loadFixtureWords("fill.spv").toSlice())
     Swag.require(compute.inputs.isEmpty() and compute.outputs.isEmpty())
 }
 
@@ -20,7 +20,7 @@ using Core
 // ignores names the module does not declare.
 #test
 {
-    var words = loadFixtureWords(ResourcesKey)
+    var words = loadFixtureWords("resources.spv")
     let size  = words.count
     let bindings: [4] Shader.BindingAssignment = [{"Frame", 3, 7}, {"baseColor", 0, 5}, {"Lights", 1, 9}, {"absent", 4, 4}]
     let inputs:   [1] Shader.LocationAssignment = [{"layer", 4}]

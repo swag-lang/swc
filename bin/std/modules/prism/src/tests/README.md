@@ -9,6 +9,23 @@ The fixtures at the top of this directory are generated for this repository and 
 The fixtures in `khronos/` are unmodified sample models published by the Khronos Group; their
 sources and licenses follow, with those of the converted model in `mcguire/`.
 
+The `transparency-*.glb` files are standalone, repository-owned test scenes. Each contains the
+geometry and glTF materials for one transparency case; none is assembled by test code.
+
+| Fixture | Case |
+| --- | --- |
+| `transparency-layering.glb` | Three overlapping alpha-blended surfaces at increasing depth |
+| `transparency-intersection.glb` | Two transparent planes that intersect at different angles |
+| `transparency-depth.glb` | A transparent surface behind an opaque depth occluder |
+| `transparency-mask.glb` | An embedded checker-alpha texture used as a masked cutout |
+| `transparency-overdraw.glb` | Sixteen overlapping transparent layers |
+| `transparency-lighting.glb` | A physically based transparent surface lit by two point lights |
+
+`cases/functional/transparency.fixtures.swg` checks the imported materials, textures, and lights.
+`cases/integration/transparency.swg` renders each GLB through Vulkan and saves six diagnostic
+captures named `prism-transparency-<case>.png` in the host's temporary directory. Transmission and
+volume keep their own scene and assertions in `cases/integration/transmission.swg`.
+
 ## Repository-generated fixtures
 
 `cube.gltf`, `cube.glb`, `nodes.gltf` with `nodes.bin`, `badaccessor.gltf`, `shortbuffer.gltf`

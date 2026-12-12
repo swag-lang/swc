@@ -597,22 +597,32 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   drops without regressing the codec consumers of compiler.codegen.007.
 - Related: compiler.codegen.007.
 
-### compiler.codegen.035 — Keep temporaries of error-managed calls alive until their consumer is done
+### compiler.codegen.037 — Release owned temporary arguments after borrowed calls
 
-- Evidence: since c7344a2a, `CodeGen::registerTemporaryDrop` ends some temporaries at an
-  `AstErrorManagementExpr` (`try`, `expect`, `catch`). Native Release Prism tests then read freed
-  or wrong data. `functional/draco.swg:256` fails a data check after `expect
-  decoder.decodePrimitive(...)` through an interface. `integration/meshstreaming.swg:120` takes a
-  null read in `Allocator.allocate`. The same scripts under the JIT pass.
-- Evidence: two sub-blocks of the wrapper rule are each needed for the failure. One forwards a
-  `try`/`expect` value to the consumer outside the wrapper. The other breaks for operand
-  temporaries when the flush root is the managed expression. Removing both makes the Prism tests
-  pass and fails `bin/unittests/native/functions/borrowedtemporary.swg:52`, which c7344a2a added.
-  Removing only the `catch` return or the `ErrorManagementStmt` break changes nothing.
-- Evidence: `functional/boundary.swg` also failed, but on a test bug: it kept a slice of the
-  `String` returned by `testSourceRoot()` past the statement. The test now keeps the `String`.
-- Next: reduce the draco path to a standalone native test, then fix the forwarding so the
-  temporary ends after its consumer, keeping `borrowedtemporary.swg` green. Until then the Prism
-  campaign validates with a compiler built without the wrapper rule.
-- Done when: the draco and meshstreaming tests and `borrowedtemporary.swg` pass with the same
-  native Release compiler.
+- Evidence: In a native Release Core probe with a dedicated allocator, 100 calls to
+  `record.addField(1, Serialization.Value.fromBytes([42_u8, 11]))` retain 100 byte buffers after
+  the records leave scope. Discarding the same factory result directly or transferring it with
+  `addFieldMove` retains none. A direct `reader.initialize(expect FileStore.itemPath(root, id))`
+  also retains one allocation per call. Binding the returned path before passing it releases the
+  allocation. The SCC writer now transfers ownership when the record consumes the value.
+- Evidence: the cleanup in `c7344a2a45` fixed the reduced leaks but broke native Release tests.
+  `filestore.catalog.swg` faulted in `Core.Array.free`, the JPEG encoder-alias test saw invalid
+  bytes, Prism `boundary.swg` passed an invalid directory name, and the second Vulkan
+  `meshstreaming.swg` case faulted in `Allocator.allocate`. All four test files pass when only
+  the temporary-drop changes in `CodeGen.cpp` are reverted.
+- Evidence: three defects of that cleanup were isolated. `moveArgumentOrigin` stopped at the
+  `try`/`expect` wrapper, so a result passed to a `#fwd` parameter kept its pending drop and was
+  dropped once stored (Draco's `result.attributes.add(try convertAttribute(...))`). Operand
+  temporaries of `catch`, `unwrap`, `!` and `assume` ended right after the call, before a result
+  that borrows them was read (`gltf.document.swg:72`). Expression bodies of non-inlined
+  functions never registered their temporaries' drops. Stepping `moveArgumentOrigin` through
+  `AstErrorManagementExpr`, forwarding operand temporaries like results except under `catch`,
+  and flushing at the function's return for expression bodies passed draco, meshstreaming,
+  `borrowedtemporary.swg`, the native and JIT suites, with two new native cases reducing them.
+  Under `catch` an operand temporary is still dropped with the call before a borrowing result
+  is read.
+- Next: replay the owning-struct fixture from `c7344a2a45` and trace storage ownership when a
+  fallible call result initializes a local or a borrowed view outlives the expression that
+  produced its owner. Verify the four native consumer test files before restoring cleanup.
+- Done when: both reduced calls destroy the temporary exactly once on success and failure,
+  and native consumers preserve the ownership of stored results and borrowed views.

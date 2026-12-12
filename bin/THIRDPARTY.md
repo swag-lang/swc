@@ -244,6 +244,14 @@ no source code, graphics, or fonts from that repository are redistributed.
 - Used by: the Vulkan bindings in `std/modules/vulkan`, generated from `vk.xml` by
   `tools/vulkan-bindings.py`.
 
+## Crytek Sponza
+
+- Licence: CC BY 3.0
+- Copyright: Copyright 2010 Frank Meinl, Crytek; after the Sponza model by Marko Dabrovic.
+- Origin: <https://casual-effects.com/data> (Morgan McGuire, Computer Graphics Archive, July 2017)
+- Used by: the Prism load fixture `std/modules/prism/src/tests/fixtures/glb/mcguire/crytek-sponza.glb`,
+  converted to glTF with scaled-down textures; provenance in `std/modules/prism/src/tests/README.md`.
+
 ## Licence texts
 
 ### BSD-3-Clause

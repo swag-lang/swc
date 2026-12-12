@@ -487,6 +487,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   fixtures"; baseline in std.prism.023). The direct light, which Prism computes as the reference
   does, agrees within 0.3 to 7 % under the sun and 4 to 17 % under the point light, which validates
   the conversion, the camera and the shadow maps.
+- Progress: McGuire's Crytek Sponza (Computer Graphics Archive, CC BY 3.0) is now an in-repo load
+  fixture, `fixtures/glb/mcguire/crytek-sponza.glb` (10.9 MB, converted by
+  `tools/prism-sponza.py`), checked by `cases/functional/gltf.sponza.swg`; it is not scored and
+  does not replace the benchmark's Khronos Sponza or its Mitsuba reference.
 - Next: pin a Sample Viewer release without the skinned-normal defect once one is published, and
   drop the flag (the defect lapses by itself when the pinned version changes). Compare frames at several animation times,
   not only time zero, once the reference can be stepped the same way. Run the scenes with

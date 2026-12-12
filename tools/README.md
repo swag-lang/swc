@@ -616,6 +616,7 @@ consumer. Runner option routing, failure propagation, and fixture ordering are c
 | `package-linux.py` | Stage built Capture or Scope ELF, sibling libraries, desktop entry and icon in a tar archive |
 | `edit-build-benchmark/run.py` | Compare compilers on clean, unchanged and one-edit `core` builds: wall time, peak memory, identity and an unchanged-compiler noise floor |
 | `prism-ltc.py fit` / `prism-ltc.py check` | Fit Prism's GGX table of linearly transformed cosines, or check one against brute-force integration (needs numpy and scipy); provenance in `bin/std/modules/prism/src/lighting/tables/README.md` |
+| `prism-sponza.py` | Convert McGuire's Crytek Sponza OBJ to Prism's GLB load fixture (needs numpy and Pillow); provenance in `bin/std/modules/prism/src/tests/README.md` |
 | `shaders.py compile` | Precompile GLSL to SPIR-V with `glslangValidator`, under the keys `std/shader` looks up |
 
 The golden campaign discovers `golden` tags in module case sources under `src/tests/cases/` and skips workspaces

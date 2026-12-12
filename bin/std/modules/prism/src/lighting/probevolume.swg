@@ -34,7 +34,7 @@ struct GlobalIlluminationSettings
         cascades:     u32            = 3               // Cascades, from one to four, each twice as coarse as the previous one.
         raysPerProbe: u32            = 128             // Rays a probe traces when it updates, from 64 to 256, a multiple of 32.
         rayBudget:    u32            = 131072          // Rays traced per frame, across the cascades; probes update in turn when it does not cover them all.
-        hysteresis:   f32            = 0.97            // Fraction of the previous irradiance kept by an update, from zero to below one.
+        hysteresis:   f32            = 0.97            // Fraction of the previous irradiance kept by an update within the noise of its rays, from zero to below one; one far beyond it keeps at most half.
         bias:         f32            = 0.3             // Distance a shaded point moves off its surface toward the viewer before it reads the probes, as a fraction of the spacing.
         intensity:    f32            = 1               // Scale of the indirect light, one for physically consistent light.
         debugView:    ProbeDebugView                   // What a debug view shows.

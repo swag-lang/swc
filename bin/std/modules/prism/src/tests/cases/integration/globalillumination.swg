@@ -344,6 +344,98 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
     Swag.require(Math.abs(soon - settled) < 0.25 * (settled - overhead), "the bounced light does not follow the sun within four frames")
 }
 
+// The sun moves from overhead to low in the west, while the ray budget updates each probe every
+// sixth frame, as the default volume does: the red light the wall bounces onto the ground reaches
+// nine tenths of its new value within 30 frames, and then stays steady from frame to frame.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: GiSize, height: GiSize})
+    defer gpu.destroyTarget(target)
+
+    let scene    = redWallYard()
+    var renderer = expect giRenderer(gpu, [8, 8, 8], 1)
+    renderer.settings.globalIllumination.rayBudget = 8 * 8 * 8 * 64 / 6
+    expect renderer.upload(scene)
+    var world: RenderWorld
+    world.extract(scene)
+    let sun    = world.addLight(Light{kind: .Directional, intensity: 2}, Matrix4x4.createLookAt({}, {0.01, -1, 0}, {0, 0, 1}).inverted())
+    let camera = giCamera({0.5, 0, 0}, 3)
+    let center = cast(s32, GiSize / 2)
+
+    // Returns the red light of the ground that the probes add to the direct light.
+    func bounced(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, camera: OrbitCamera, target: TargetHandle, center: s32)->f32 fail
+    {
+        try renderer.render(world, camera, target, {0, 0, 0, 1})
+        // A block of pixels, so that the mean sees steps finer than one code of the target.
+        let image  = try gpu.readTarget(target)
+        var result: f32 = 0
+        for y in center - 3 to center + 3
+        {
+            for x in center - 3 to center + 3
+            {
+                result += (giLinear(image, x, y, 0) - giLinear(image, x, y, 1)) / 49
+            }
+        }
+
+        return result
+    }
+
+    var overhead: f32
+    for 60
+    {
+        overhead = expect bounced(gpu, ref renderer, ref world, camera, target, center)
+    }
+
+    world.setLightTransform(sun, Matrix4x4.createLookAt({}, {1, -0.4, 0}, {0, 1, 0}).inverted())
+    const Frames  = 120_u32
+    const Settled = 30_u32
+    var values: [Frames] f32
+    for frame in Frames
+    {
+        values[frame] = expect bounced(gpu, ref renderer, ref world, camera, target, center)
+    }
+
+    // The settled light and its spread over the last frames.
+    var settled: f32
+    for frame in Frames - Settled until Frames
+    {
+        settled += values[frame] / Settled
+    }
+
+    var spread: f32
+    for frame in Frames - Settled until Frames
+    {
+        spread = Math.max(spread, Math.abs(values[frame] - settled))
+    }
+
+    // The first frame from which the light stays within a tenth of the change from the settled light.
+    let step = settled - overhead
+    var reached = Frames
+    for frame in Frames
+    {
+        if Math.abs(values[Frames - 1 - frame] - settled) > 0.1 * Math.abs(step)
+        {
+            break
+        }
+
+        reached = Frames - 1 - frame
+    }
+
+    Console.printf("probe convergence after a sun move: red bounce % to %, 90 percent after % frames, spread % of the change\n", overhead, settled, reached + 1, spread / step)
+    Swag.require(step > 0.02, "the light the sunlit wall bounces does not reach the ground")
+    Swag.require(reached + 1 <= 30, "the bounced light does not follow the sun within 30 frames")
+    Swag.require(spread < 0.1 * step, "the bounced light flickers once settled")
+}
+
 // A probe layout of the timed room: probes along each axis, their spacing, rays per probe.
 struct GiTimedLayout
 {

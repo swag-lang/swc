@@ -9,7 +9,9 @@ using Core, Core.Math
 // rotation, the exposure and tone mapper, no headlight, and the pose of the first animation frame.
 //
 // `-sky` selects a lighting rig instead: a constant sky, a sun and point lights, in photometric
-// units, under the exposure `-exposure`. See [[measureRig]].
+// units, under the exposure `-exposure`. See [[measureRig]]. `-before-sun` and `-before-frames`
+// first render the rig with the sun elsewhere, so that the measured frames show how the light
+// follows a change of the sun.
 struct Options
 {
     target:               Array!{f32}                        // Point the camera looks at, x y z.
@@ -34,6 +36,10 @@ struct Options
     points:               Array!{f32}                        // Point lights: position x y z, then intensity r g b in candela, per light.
     stops:                Array!{f32}                        // Exposure offsets, in stops, of the linear frames saved by a rig.
     gi:                   bool                               // Whether a rig lights with Prism's probe volume, where the device traces rays.
+    giHysteresis:         f32 = -1                           // Hysteresis of the probe volume; negative for Prism's default.
+    giBudget:             u32                                // Rays the probe volume traces per frame; zero for Prism's default.
+    beforeSun:            Array!{f32}                        // Direction toward the sun x y z of the frames before the change, with `-before-frames`.
+    beforeFrames:         u32                                // Frames rendered with the sun along `-before-sun` before the measured ones.
 }
 
 // Pose of a measured scene.
@@ -310,9 +316,11 @@ func constantSky(radiance: Vector3)->Pixel.Image
     return result
 }
 
-// Adds the sun and the point lights of `options` to `world`.
-func addRigLights(world: *Prism.RenderWorld, options: Options) fail
+// Adds the sun and the point lights of `options` to `world`, and returns the sun's handle, zero
+// without a sun.
+func addRigLights(world: *Prism.RenderWorld, options: Options)->Prism.LightHandle fail
 {
+    var result: Prism.LightHandle
     if options.sun.count != 0 and options.sun.count != 6
     {
         fail Errors.BadParameterError{"-sun needs a direction x y z and an illuminance r g b"}
@@ -327,7 +335,7 @@ func addRigLights(world: *Prism.RenderWorld, options: Options) fail
     {
         let toward = Vector3{options.sun[0], options.sun[1], options.sun[2]}
         let color  = Vector3{options.sun[3], options.sun[4], options.sun[5]}
-        discard world.addLight({kind: .Directional, color: color, intensity: 1}, lightTransform({}, toward * -1))
+        result = world.addLight({kind: .Directional, color: color, intensity: 1}, lightTransform({}, toward * -1))
     }
 
     for light in options.points.count / 6
@@ -338,6 +346,8 @@ func addRigLights(world: *Prism.RenderWorld, options: Options) fail
         let color    = Vector3{values[first + 3], values[first + 4], values[first + 5]}
         discard world.addLight({kind: .Point, color: color, intensity: 1}, lightTransform(position, {0, -1, 0}))
     }
+
+    return result
 }
 
 // Renders one frame of `world` into `target` and reads it back.
@@ -394,13 +404,23 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     settings.exposure                   = {options.exposure}
     settings.background                 = .Environment
     settings.globalIllumination.enabled = options.gi
+    if options.giHysteresis >= 0
+    {
+        settings.globalIllumination.hysteresis = options.giHysteresis
+    }
+
+    if options.giBudget
+    {
+        settings.globalIllumination.rayBudget = options.giBudget
+    }
+
     settings.screenSpace.enabled         = options.screenSpace
     settings.screenSpace.diffuse.enabled = options.screenSpace
     renderer.settings                   = settings
 
     var world: Prism.RenderWorld
     world.extract(scene)
-    try addRigLights(ref world, options)
+    let sun = try addRigLights(ref world, options)
     try renderer.upload(scene)
     let opened = watch.elapsedMicroseconds()
     let background = Vector4{0, 0, 0, 0}
@@ -410,6 +430,24 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     watch.restart()
     var image = try renderFrame(device, ref renderer, world, camera, target, background)
     let first = watch.elapsedMicroseconds()
+
+    // The sun before the change, then the rig's: the first light of the rig is its sun.
+    if options.beforeFrames
+    {
+        deref stage = "frames before"
+        if options.beforeSun.count != 3 or not sun.isValid()
+        {
+            fail Errors.BadParameterError{"-before-frames needs -before-sun x y z and a rig with a sun"}
+        }
+
+        world.setLightTransform(sun, lightTransform({}, Vector3{options.beforeSun[0], options.beforeSun[1], options.beforeSun[2]} * -1))
+        for options.beforeFrames
+        {
+            image = try renderFrame(device, ref renderer, world, camera, target, background)
+        }
+
+        world.setLightTransform(sun, lightTransform({}, Vector3{options.sun[0], options.sun[1], options.sun[2]} * -1))
+    }
 
     deref stage = "frames"
     var samples: Array!{u64}

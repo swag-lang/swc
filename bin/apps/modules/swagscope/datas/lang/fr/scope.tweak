@@ -16,6 +16,8 @@ ui_PlaySlide    Durée par image
 ui_Recent       Récents
 ui_ConfirmClearHistory Tout l'historique des fichiers sera effacé.
 ui_Folder       Dossier
+explore_FileStore Swag File Store
+explore_FileStoreMode Parcourir un Swag File Store
 ui_FilterFiles  Filtrer les fichiers par nom
 ui_FolderHistory Dossiers récents
 ui_MenuLocate       Afficher ce fichier dans son dossier

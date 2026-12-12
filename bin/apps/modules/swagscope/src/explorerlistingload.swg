@@ -15,6 +15,9 @@ struct ExplorerListingLoad
     watcher:         Directory.Watcher
     restartWatch:    bool
     openWrites:      Array!{String}
+    catalogRoot:     String
+    catalog:         FileStore.Catalog
+    hasCatalog:      bool
 }
 
 impl ExplorerListingLoad
@@ -31,20 +34,40 @@ impl ExplorerListingLoad
         let operation = me
         .submit(func|operation, replaceWatch, pool|()
         {
+            let storeRoot = catch findFileStoreRoot(operation.path) orelse ""
             // Subscribe before enumerating so changes during the scan can trigger another one.
             if replaceWatch
             {
                 operation.watcher.close()
                 operation.openWrites.clear()
-                if Directory.exists(operation.path)
+                let watchPath = storeRoot.count ? storeRoot.toString() : operation.path.toString()
+                if Directory.exists(watchPath)
                 {
-                    operation.watcher = catch Directory.watch(operation.path, {writeTransitions: true}) orelse {}
+                    operation.watcher = catch Directory.watch(watchPath, {
+                        writeTransitions: true,
+                        recurse: storeRoot.count != 0}) orelse {}
                 }
             }
 
             catch
             {
-                operation.result = try ExplorerListing.load(operation.path, pool)
+                if storeRoot.count
+                {
+                    if not operation.hasCatalog or operation.catalogRoot.toString() != storeRoot.toString()
+                    {
+                        operation.catalog = #move try FileStore.Catalog.open(storeRoot.toString())
+                        operation.catalogRoot = storeRoot
+                        operation.hasCatalog = true
+                    }
+
+                    operation.result = try ExplorerListing.load(storeRoot.toString(), pool,
+                                                                 ref operation.catalog, operation.folder.toString())
+                }
+                else
+                {
+                    operation.result = try ExplorerListing.load(operation.path.toString(), pool)
+                }
+
                 if operation.result.isArchive
                 {
                     operation.result.entries = operation.result.children(operation.folder)
@@ -111,6 +134,19 @@ impl ExplorerListingLoad
             }
 
             changed = true
+
+            if .hasCatalog
+            {
+                let database = Path.combine(.catalogRoot.toString(), FileStore.DatabaseFileName)
+                if Path.equals(change.path, database) or Path.equals(change.oldPath, database)
+                {
+                    .hasCatalog = false
+                }
+                else if Path.hasExtension(change.path, FileStore.ItemExtension)
+                {
+                    discard catch .catalog.refreshPath(change.path)
+                }
+            }
         }
 
         #static if WINDOWS

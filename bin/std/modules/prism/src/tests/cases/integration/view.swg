@@ -20,12 +20,22 @@ func triangleScene()->Prism.Scene
     return result
 }
 
+// Returns the settings of the views of these tests, which compare frames: without the
+// screen-space passes, whose histories make each frame depend on the ones before.
+func frameEqualitySettings()->Prism.RenderSettings
+{
+    var result: #returntype
+    result.screenSpace.enabled = false
+    return result
+}
+
 // A view renders on its own thread and returns frames of the requested size.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     let view = expect Prism.View.open()
     defer Prism.View.close(view)
+    view.setRenderSettings(frameEqualitySettings())
 
     var scene = triangleScene()
     var camera: Prism.OrbitCamera
@@ -46,6 +56,7 @@ func triangleScene()->Prism.Scene
 {
     let view = expect Prism.View.open()
     defer Prism.View.close(view)
+    view.setRenderSettings(frameEqualitySettings())
 
     var camera: Prism.OrbitCamera
     let first  = view.request(camera, 16, 16, {1, 0, 0, 1})
@@ -78,6 +89,7 @@ func triangleScene()->Prism.Scene
 {
     let view = expect Prism.View.open()
     defer Prism.View.close(view)
+    view.setRenderSettings(frameEqualitySettings())
 
     var scene = triangleScene()
     var camera: Prism.OrbitCamera
@@ -115,6 +127,7 @@ func differentPixels(a, b: Pixel.Image)->u32
 {
     let view = expect Prism.View.open()
     defer Prism.View.close(view)
+    view.setRenderSettings(frameEqualitySettings())
 
     var scene = expect Prism.Scene.load(testFixturePath("khronos/fox.glb"))
     var camera: Prism.OrbitCamera
@@ -140,8 +153,7 @@ func differentPixels(a, b: Pixel.Image)->u32
 {
     let view = expect Prism.View.open()
     defer Prism.View.close(view)
-
-    var settings: Prism.RenderSettings
+    var settings = frameEqualitySettings()
     settings.background = .Environment
     settings.toneMapper = .Clamp
     view.setRenderSettings(settings)

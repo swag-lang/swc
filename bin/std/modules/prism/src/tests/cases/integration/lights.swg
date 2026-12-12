@@ -95,6 +95,7 @@ func overhead(target: Vector3)->OrbitCamera
 func renderLinear(gpu: IDevice, scene: *const Scene, camera: OrbitCamera, shadows: bool = true, size: u32 = LitSize)->Pixel.Image fail
 {
     var renderer = try Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     renderer.settings.toneMapper           = .Clamp
     renderer.settings.environmentIntensity = 0
     renderer.settings.shadows.enabled      = shadows
@@ -548,6 +549,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     scene.animations.add(#move clip)
 
     var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     renderer.settings.toneMapper           = .Clamp
     renderer.settings.environmentIntensity = 0
     renderer.settings.shadows.enabled      = false

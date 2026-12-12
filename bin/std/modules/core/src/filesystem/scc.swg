@@ -7,7 +7,7 @@ using Core.Errors, Core.Serialization
 const FormatMajor = 2_u16
 
 // Current backward-compatible revision of the Swag Chunk Container envelope.
-const FormatMinor = 0_u16
+const FormatMinor = 1_u16
 
 // Number of bytes before the TagBin-encoded SCC header.
 const PrefixSize = 32_u64
@@ -130,6 +130,7 @@ enum ChunkFlags
     Metadata            // The payload describes other content.
     Streamable          // The payload format permits progressive processing.
     PreserveUnknown     // Editors preserve the stored bytes when they do not understand the chunk.
+    Mutable             // The payload owner protects in-place edits with its own checksums.
 }
 
 // Describes one independently addressable payload.
@@ -720,7 +721,7 @@ private func tagBinDecodeChunk(value: *const Value)->ChunkInfo fail
 {
     discard try tagBinRequireRecord(value, SccChunkTypeId)
     let rawFlags = try tagBinU64(try tagBinField(value, 6))
-    if rawFlags > 0xF
+    if rawFlags > 0x1F
     {
         fail InvalidFormatError{"SCC TagBin chunk flags contain unsupported bits"}
     }
@@ -766,10 +767,16 @@ private func tagBinDecodeHeader(bytes: [..] const u8)->Header fail
 
 internal struct PendingChunk
 {
-    info:       ChunkInfo
-    alignment:  u32
-    bytes:      Array!{u8}
-    sourceFile: String
+    info:           ChunkInfo
+    alignment:      u32
+    bytes:          Array!{u8}
+    sourceFile:     String
+    sourceOffset:   u64
+    sourceFileSize: u64
+    sourceChecksum: u32
+    patchOffset:    u64
+    patchBytes:     Array!{u8}
+    hasPatch:       bool
 }
 
 // Builds a new SCC file from independently encoded chunks.
@@ -1067,7 +1074,19 @@ impl Writer
         pending.info.schemaVersion   = options.schemaVersion
         pending.info.flags           = options.flags
         pending.info.decodedSize     = source.count
-        pending.info.decodedChecksum = Hash.Crc32.compute(source)
+        if options.flags.has(.Mutable)
+        {
+            if not options.codecId.isNull()
+            {
+                fail BadParameterError{"SCC mutable chunks must be stored without a codec"}
+            }
+
+            pending.info.decodedChecksum = 0
+        }
+        else
+        {
+            pending.info.decodedChecksum = Hash.Crc32.compute(source)
+        }
         pending.alignment            = options.alignment ? options.alignment : 1
         pending.bytes                = try encodePayload(.codecs, options.codecId, source)
         pending.info.storedSize      = pending.bytes.count
@@ -1091,7 +1110,8 @@ impl Writer
             }
         }
 
-        pending.info.storedChecksum = options.codecId.isNull() ? pending.info.decodedChecksum : Hash.Crc32.compute(pending.bytes.toSlice())
+        pending.info.storedChecksum = options.flags.has(.Mutable) ? 0 :
+                                      options.codecId.isNull() ? pending.info.decodedChecksum : Hash.Crc32.compute(pending.bytes.toSlice())
         .chunkIndices.add(id, .chunks.count)
         .chunks.add(#move pending)
         return id
@@ -1104,6 +1124,11 @@ impl Writer
     // completes; a changed source fails the save and leaves the destination untouched.
     mtd addChunkFromFile(fileName: string, options: ChunkOptions)->Guid128 fail
     {
+        if options.flags.has(.Mutable)
+        {
+            fail BadParameterError{"mutable SCC chunks must be supplied as bytes"}
+        }
+
         if not options.codecId.isNull()
         {
             fail UnsupportedFormatError{"SCC file chunks do not support whole-payload compression"}
@@ -1160,6 +1185,8 @@ impl Writer
         pending.info.decodedChecksum = checksum.value()
         pending.alignment            = options.alignment ? options.alignment : 1
         pending.sourceFile           = fileName
+        pending.sourceFileSize       = size
+        pending.sourceChecksum      = checksum.value()
         .chunkIndices.add(id, .chunks.count)
         .chunks.add(#move pending)
         return id
@@ -1213,7 +1240,14 @@ impl Writer
             }
         }
 
-        if Hash.Crc32.compute(source) != info.storedChecksum
+        if info.flags.has(.Mutable) and
+           (not info.codecId.isNull() or info.decodedSize != info.storedSize or
+            info.storedChecksum or info.decodedChecksum)
+        {
+            fail InvalidFormatError{"SCC mutable chunk metadata is invalid"}
+        }
+
+        if not info.flags.has(.Mutable) and Hash.Crc32.compute(source) != info.storedChecksum
         {
             fail InvalidFormatError{"SCC stored chunk checksum does not match its bytes"}
         }
@@ -1222,6 +1256,188 @@ impl Writer
         pending.info      = deref info
         pending.alignment = 8
         pending.bytes.add(source)
+        pending.sourceChecksum = Hash.Crc32.compute(source)
+        .chunkIndices.add(info.id, .chunks.count)
+        .chunks.add(#move pending)
+    }
+
+    // Copies a stored chunk from an open reader without decoding or buffering its payload.
+    //
+    // The source file must remain unchanged until `saveAtomic` completes. The stored bytes are
+    // verified while copying, and all chunk metadata including an unknown codec is preserved.
+    mtd addStoredChunkFrom(reader: *Reader, id: Guid128) fail
+    {
+        if not reader.stream.isOpen()
+        {
+            fail BadParameterError{"SCC source reader has no open file"}
+        }
+
+        if .chunks.count >= .limits.maxChunkCount
+        {
+            fail OverflowError{"SCC writer chunk count exceeds its configured limit"}
+        }
+
+        let info = reader.findChunk(id)
+        if not info
+        {
+            fail BadParameterError{"SCC reader has no chunk with this identifier"}
+        }
+
+        if .chunkIndices.contains(info.id)
+        {
+            fail BadParameterError{"SCC chunk identifiers must be unique"}
+        }
+
+        if info.storedSize > .limits.maxStoredChunk or info.decodedSize > .limits.maxDecodedChunk
+        {
+            fail OverflowError{"SCC chunk exceeds the writer size limit"}
+        }
+
+        if not info.storedSize and info.decodedSize
+        {
+            fail OverflowError{"SCC chunk expansion ratio exceeds the writer limit"}
+        }
+
+        if info.storedSize
+        {
+            let quotient  = info.decodedSize / info.storedSize
+            let remainder = info.decodedSize % info.storedSize
+            if quotient > .limits.maxExpansionRatio or (quotient == .limits.maxExpansionRatio and remainder)
+            {
+                fail OverflowError{"SCC chunk expansion ratio exceeds the writer limit"}
+            }
+        }
+
+        var pending: PendingChunk
+        pending.info           = deref info
+        pending.alignment      = 8
+        pending.sourceFile     = reader.stream.name
+        pending.sourceOffset   = info.offset
+        pending.sourceFileSize = try reader.stream.version().size()
+        pending.sourceChecksum = info.storedChecksum
+        if info.flags.has(.Mutable)
+        {
+            var checksum: Hash.Crc32
+            var buffer: [64 * 1024] u8
+            var copied = 0_u64
+            while copied < info.storedSize
+            {
+                let count = Math.min(info.storedSize - copied, buffer.count)
+                if not (try reader.stream.readFileRange(info.offset + copied, buffer[until count]))
+                {
+                    fail InvalidFormatError{"SCC mutable chunk is truncated"}
+                }
+
+                checksum.update(buffer[until count])
+                copied += count
+            }
+
+            pending.sourceChecksum = checksum.value()
+        }
+        .chunkIndices.add(info.id, .chunks.count)
+        .chunks.add(#move pending)
+    }
+
+    // Copies an uncompressed chunk and replaces a fixed range without buffering the full payload.
+    //
+    // The source CRC is checked before the writer accepts the pending chunk. The replacement
+    // keeps the chunk size unchanged; `saveAtomic` checks the source again while copying and
+    // verifies the patched bytes against the new checksum before publishing the container.
+    mtd addPatchedChunkFrom(reader: *Reader, id: Guid128, offset: u64, replacement: [..] const u8) fail
+    {
+        if not reader.stream.isOpen()
+        {
+            fail BadParameterError{"SCC source reader has no open file"}
+        }
+
+        if .chunks.count >= .limits.maxChunkCount
+        {
+            fail OverflowError{"SCC writer chunk count exceeds its configured limit"}
+        }
+
+        let info = reader.findChunk(id)
+        if not info
+        {
+            fail BadParameterError{"SCC reader has no chunk with this identifier"}
+        }
+
+        if .chunkIndices.contains(info.id)
+        {
+            fail BadParameterError{"SCC chunk identifiers must be unique"}
+        }
+
+        if not info.codecId.isNull() or info.decodedSize != info.storedSize
+        {
+            fail UnsupportedFormatError{"SCC range patching requires an uncompressed chunk"}
+        }
+
+        if info.flags.has(.Mutable)
+        {
+            fail BadParameterError{"SCC mutable chunks must use patchMutableChunk"}
+        }
+
+        if not replacement.count or offset > info.storedSize or replacement.count > info.storedSize - offset
+        {
+            fail BadParameterError{"SCC replacement range is empty or outside the chunk"}
+        }
+
+        if info.storedSize > .limits.maxStoredChunk or info.decodedSize > .limits.maxDecodedChunk
+        {
+            fail OverflowError{"SCC chunk exceeds the writer size limit"}
+        }
+
+        let sourceFileSize = try reader.stream.version().size()
+        if info.offset > sourceFileSize or info.storedSize > sourceFileSize - info.offset
+        {
+            fail InvalidFormatError{"SCC source chunk range runs past the end of the file"}
+        }
+
+        var sourceChecksum:  Hash.Crc32
+        var patchedChecksum: Hash.Crc32
+        var buffer:          [64 * 1024] u8
+        var copied = 0_u64
+        while copied < info.storedSize
+        {
+            let count = Math.min(info.storedSize - copied, buffer.count)
+            if not (try reader.stream.readFileRange(info.offset + copied, buffer[until count]))
+            {
+                fail InvalidFormatError{"SCC source chunk is truncated"}
+            }
+
+            sourceChecksum.update(buffer[until count])
+            let blockEnd = copied + count
+            let patchEnd = offset + replacement.count
+            let patchStartInBlock = Math.max(copied, offset)
+            let patchEndInBlock   = Math.min(blockEnd, patchEnd)
+            if patchStartInBlock < patchEndInBlock
+            {
+                for index in patchStartInBlock until patchEndInBlock
+                {
+                    buffer[index - copied] = replacement[index - offset]
+                }
+            }
+
+            patchedChecksum.update(buffer[until count])
+            copied += count
+        }
+
+        if sourceChecksum.value() != info.storedChecksum
+        {
+            fail InvalidFormatError{"SCC source chunk checksum does not match its directory entry"}
+        }
+
+        var pending: PendingChunk
+        pending.info           = deref info
+        pending.alignment      = 8
+        pending.sourceFile     = reader.stream.name
+        pending.sourceOffset   = info.offset
+        pending.sourceFileSize = sourceFileSize
+        pending.sourceChecksum = sourceChecksum.value()
+        pending.info.storedChecksum  = patchedChecksum.value()
+        pending.info.decodedChecksum = patchedChecksum.value()
+        pending.patchOffset = offset
+        pending.patchBytes.add(replacement)
+        pending.hasPatch = true
         .chunkIndices.add(info.id, .chunks.count)
         .chunks.add(#move pending)
     }
@@ -1350,7 +1566,14 @@ impl Writer
         var prefix: Array!{u8}
         prefix.add(cast([..] const u8, Magic))
         writeU16(ref prefix, FormatMajor)
-        writeU16(ref prefix, FormatMinor)
+        var requiredMinor = 0_u16
+        for chunk in .chunks where chunk.info.flags.has(.Mutable)
+        {
+            requiredMinor = FormatMinor
+            break
+        }
+
+        writeU16(ref prefix, requiredMinor)
         writeU32(ref prefix, 0)
         writeU64(ref prefix, headerSize)
         writeU32(ref prefix, checksum.value())
@@ -1398,13 +1621,20 @@ impl Writer
                 }
 
                 var source = try File.openRead(chunk.sourceFile.toString())
-                if try source.size() != chunk.info.storedSize
+                let sourceSize = try source.size()
+                if sourceSize != chunk.sourceFileSize or
+                   chunk.sourceOffset > sourceSize or
+                   chunk.info.storedSize > sourceSize - chunk.sourceOffset
                 {
                     fail InvalidFormatError{"SCC source file changed before the container was saved"}
                 }
 
-                var copyChecksum: Hash.Crc32
-                var buffer:       [64 * 1024] u8
+                try source.seek(.Begin, chunk.sourceOffset)
+
+                var sourceChecksum: Hash.Crc32
+                var copyChecksum:   Hash.Crc32
+                var buffer:         [64 * 1024] u8
+                var copied = 0_u64
                 var remaining = chunk.info.storedSize
                 while remaining
                 {
@@ -1414,12 +1644,31 @@ impl Writer
                         fail InvalidFormatError{"SCC source file changed while the container was saved"}
                     }
 
+                    sourceChecksum.update(buffer[until count])
+                    if chunk.hasPatch
+                    {
+                        let blockEnd = copied + count
+                        let patchEnd = chunk.patchOffset + chunk.patchBytes.count
+                        let patchStartInBlock = Math.max(copied, chunk.patchOffset)
+                        let patchEndInBlock   = Math.min(blockEnd, patchEnd)
+                        if patchStartInBlock < patchEndInBlock
+                        {
+                            for index in patchStartInBlock until patchEndInBlock
+                            {
+                                buffer[index - copied] = chunk.patchBytes[index - chunk.patchOffset]
+                            }
+                        }
+                    }
+
                     copyChecksum.update(buffer[until count])
                     try output.writeAll(buffer[until count])
+                    copied    += count
                     remaining -= count
                 }
 
-                if try source.read(buffer[until 1]) or copyChecksum.value() != chunk.info.storedChecksum
+                if sourceChecksum.value() != chunk.sourceChecksum or
+                   (not chunk.info.flags.has(.Mutable) and copyChecksum.value() != chunk.info.storedChecksum) or
+                   (chunk.info.flags.has(.Mutable) and copyChecksum.value() != chunk.sourceChecksum)
                 {
                     fail InvalidFormatError{"SCC source file changed while the container was saved"}
                 }
@@ -1559,6 +1808,11 @@ impl Reader
         var previousEnd = PrefixSize + headerSize
         for ref chunk, index in header.chunks
         {
+            if minor == 0 and chunk.flags.has(.Mutable)
+            {
+                fail UnsupportedFormatError{"SCC mutable chunks require format minor version 1"}
+            }
+
             if chunk.id.isNull() or chunkIndices.contains(chunk.id)
             {
                 fail InvalidFormatError{"SCC chunk identifiers must be non-null and unique"}
@@ -1586,6 +1840,13 @@ impl Reader
             if chunk.codecId.isNull() and chunk.decodedSize != chunk.storedSize
             {
                 fail InvalidFormatError{"an uncompressed SCC chunk has different stored and decoded sizes"}
+            }
+
+            if chunk.flags.has(.Mutable) and
+               (not chunk.codecId.isNull() or chunk.decodedSize != chunk.storedSize or
+                chunk.storedChecksum or chunk.decodedChecksum)
+            {
+                fail InvalidFormatError{"SCC mutable chunk metadata is invalid"}
             }
 
             if not chunk.storedSize and chunk.decodedSize
@@ -1679,6 +1940,8 @@ impl Reader
     }
 
     // Reads stored bytes without requiring the chunk codec.
+    //
+    // A mutable chunk has no SCC-wide checksum; its owning format must validate its own integrity data.
     mtd readStoredChunk(id: Guid128)->Array!{u8} fail
     {
         let info = .findChunk(id)
@@ -1695,7 +1958,8 @@ impl Reader
     // `offset` is relative to the chunk. The returned count is zero at the end of the chunk;
     // otherwise it is the smaller of the destination size and remaining chunk bytes. Range
     // reads check file bounds but cannot verify the chunk-wide CRC without reading the full
-    // chunk. Compressed chunks must be decoded with [[Core.Scc.Reader.readChunk]].
+    // chunk. Mutable chunks leave integrity validation to their owning format. Compressed chunks
+    // must be decoded with [[Core.Scc.Reader.readChunk]].
     mtd readChunkRange(id: Guid128, offset: u64, destination: [..] u8)->u64 fail
     {
         let info = .findChunk(id)
@@ -1749,7 +2013,7 @@ impl Reader
             fail InvalidFormatError{"SCC chunk payload is truncated"}
         }
 
-        if Hash.Crc32.compute(result.toSlice()) != info.storedChecksum
+        if not info.flags.has(.Mutable) and Hash.Crc32.compute(result.toSlice()) != info.storedChecksum
         {
             fail InvalidFormatError{"SCC stored chunk checksum does not match its bytes"}
         }
@@ -1757,7 +2021,9 @@ impl Reader
         return result
     }
 
-    // Reads, verifies, and decompresses one chunk into owned bytes.
+    // Reads and decompresses one chunk into owned bytes.
+    //
+    // Mutable chunks have no SCC-wide checksum; their owning format must validate its own records.
     mtd readChunk(id: Guid128)->Array!{u8} fail
     {
         func decodePayload(codecs: Array!{ICodec}, info: *const ChunkInfo, source: [..] const u8)->Array!{u8} fail
@@ -1787,7 +2053,7 @@ impl Reader
         if info.codecId.isNull()
         {
             // A stored chunk uses the same bytes for both representations.
-            if info.storedChecksum != info.decodedChecksum
+            if not info.flags.has(.Mutable) and info.storedChecksum != info.decodedChecksum
             {
                 fail InvalidFormatError{"SCC decoded chunk checksum does not match its bytes"}
             }
@@ -1808,6 +2074,52 @@ impl Reader
 
         return result
     }
+}
+
+// Replaces a fixed byte range inside a mutable SCC chunk without rewriting other chunks or its header.
+//
+// The chunk owner must keep its own crash-safe integrity data in the mutable payload. This operation
+// validates the file version before writing, writes exactly `replacement.count` bytes, and flushes them.
+func patchMutableChunk(fileName: string,
+                       id: Guid128,
+                       offset: u64,
+                       replacement: [..] const u8) fail
+{
+    if not replacement.count
+    {
+        fail BadParameterError{"SCC mutable chunk replacement cannot be empty"}
+    }
+
+    var reader: Reader
+    try reader.initialize(fileName)
+    let info = reader.findChunk(id)
+    if not info
+    {
+        fail BadParameterError{"SCC has no chunk with this identifier"}
+    }
+    if not info.flags.has(.Mutable)
+    {
+        fail BadParameterError{"SCC chunk is not mutable"}
+    }
+
+    if offset > info.storedSize or replacement.count > info.storedSize - offset
+    {
+        fail BadParameterError{"SCC mutable chunk replacement runs past the chunk"}
+    }
+
+    let absoluteOffset = info.offset + offset
+    let version = try reader.stream.version()
+    reader.close()
+
+    var output = try File.open(fileName, .Open, .ReadWrite, .ReadWrite | .Delete)
+    if not version.sameVersion(try output.version())
+    {
+        fail InvalidFormatError{"SCC file changed before its mutable chunk was patched"}
+    }
+
+    try output.writeAllAt(absoluteOffset, replacement)
+    try output.flush()
+    try output.closeChecked()
 }
 
 impl Writer

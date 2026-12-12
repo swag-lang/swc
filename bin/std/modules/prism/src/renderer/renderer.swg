@@ -640,7 +640,7 @@ impl Renderer
         .screenSpaceFrame = screenSpace
         if screenSpace
         {
-            frame.viewProjection        = .temporal.begin(frame.viewProjection, targetDesc.width, targetDesc.height, .settings.exposure.scale, .settings.screenSpace.temporal.jitter)
+            frame.viewProjection        = .temporal.begin(frame.viewProjection, targetDesc.width, targetDesc.height, .settings.exposure.scale, .settings.screenSpace.temporal.jitter or .settings.screenSpace.antiAliasing.enabled)
             frame.inverseViewProjection = frame.viewProjection.inverted()
             try .screenSpace.prepare(.device, cast(string, FullScreenShader))
             try .screenSpace.writeView(.device, ref .temporal, frame.viewProjection, camera.viewMatrix(), camera.projectionMatrix(aspect), eye)
@@ -773,7 +773,8 @@ impl Renderer
         {
             .begin()
             .itemsPerList = me.settings.drawsPerList
-            let sceneColor = .createTarget("scene color", sceneColorDesc)
+            let antiAliasing = screenSpace and me.settings.screenSpace.antiAliasing.enabled
+            let sceneColor   = .createTarget("scene color", sceneColorDesc, antiAliasing)
             let display    = .importTarget("display", target)
 
             // Shadows: each view draws its casters into its tile of the atlas.
@@ -837,23 +838,38 @@ impl Renderer
                 recorders.add(ref lighting.pass)
             }
 
-            // Opaque: visibility first, then shading of what stays visible.
-            depthPass.color = sceneColor
-            let prepass = .addPass("depth prepass")
-            .write(prepass, sceneColor)
-            .splitPass(prepass, depthPass.itemCount())
-            recorders.add(ref depthPass)
-
-            // Screen-space lighting (std.prism.023): the G-buffer, then the passes that read it,
-            // whose results the forward pass shades with.
+            // Screen-space lighting (std.prism.023) draws the G-buffer of the opaque and masked
+            // draws first.
+            var gbuffer: GraphResource
             if screenSpace
             {
-                let gbuffer = .createTarget("g-buffer", ScreenSpaceLighting.gbufferDesc(targetDesc.width, targetDesc.height), true)
+                gbuffer = .createTarget("g-buffer", ScreenSpaceLighting.gbufferDesc(targetDesc.width, targetDesc.height), true)
                 gbufferPass.gbuffer = gbuffer
                 let gbufferWrite = .addPass("g-buffer")
                 .write(gbufferWrite, gbuffer)
                 .splitPass(gbufferWrite, gbufferPass.itemCount())
                 recorders.add(ref gbufferPass)
+            }
+
+            // Opaque: visibility first, then shading of what stays visible. A single-sampled scene
+            // color takes the depth the G-buffer drew instead of drawing it again.
+            if gbuffer.isValid() and sceneColorDesc.samples == 1
+            {
+                recorders.add(me.screenSpace.declareDepthCopy(graph, gbuffer, sceneColor))
+            }
+            else
+            {
+                depthPass.color = sceneColor
+                let prepass = .addPass("depth prepass")
+                .write(prepass, sceneColor)
+                .splitPass(prepass, depthPass.itemCount())
+                recorders.add(ref depthPass)
+            }
+
+            // Then the screen-space passes that read the G-buffer, whose results the forward pass
+            // shades with.
+            if screenSpace
+            {
                 forwardPass.screenLighting = me.screenSpace.declare(ref me.graph, me.settings.screenSpace, gbuffer, targetDesc.width, targetDesc.height, me.temporal.valid)
                 for ref dispatch in me.screenSpace.dispatches
                 {
@@ -966,16 +982,24 @@ impl Renderer
                 recorders.add(litCopy)
             }
 
+            // Temporal anti-aliasing resolves the jitter of the lit scene, before post-processing.
+            var lit = sceneColor
+            if antiAliasing
+            {
+                lit = me.screenSpace.declareAntiAliasing(graph, me.settings.screenSpace.antiAliasing, sceneColor, targetDesc.width, targetDesc.height, me.temporal.valid)
+                recorders.add(ref me.screenSpace.antiAliasing)
+            }
+
             // Post-processing: bloom and metered exposure over the linear scene color.
             if me.postProcessing
             {
-                me.post.declare(graph, sceneColor, me.settings, ref outputPass, ref recorders)
+                me.post.declare(graph, lit, me.settings, ref outputPass, ref recorders)
             }
 
-            outputPass.sceneColor = sceneColor
+            outputPass.sceneColor = lit
             outputPass.display    = display
             let output = .addPass("output")
-            .read(output, sceneColor)
+            .read(output, lit)
             if outputPass.bloom.isValid()
             {
                 .read(output, outputPass.bloom)

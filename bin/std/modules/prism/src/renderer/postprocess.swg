@@ -387,7 +387,7 @@ impl IRenderPass for PostSourcePass
     {
         commands.beginTexturePass({graph.texture(.source)}, {})
         commands.setPipeline(.pipeline)
-        commands.setTexture(0, graph.target(.sceneColor))
+        bindColor(graph, commands, 0, .sceneColor)
         commands.draw(3)
         commands.endPass()
     }

@@ -10,6 +10,7 @@ using Core, Core.Math
 {
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
 
     let scene = expect Scene.load(testFixturePath("khronos/rigged-figure.glb"))
     expect renderer.upload(ref scene)
@@ -81,6 +82,7 @@ using Core, Core.Math
 {
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
     let scene    = expect Scene.load(testFixturePath("khronos/animated-morph-cube.glb"))
     expect renderer.upload(ref scene)
     let gpu = ref renderer.deformation.primitives[0]

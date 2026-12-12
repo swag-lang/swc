@@ -163,3 +163,25 @@ impl IRenderPass for ScreenDebugPass
         commands.endPass()
     }
 }
+
+// Writes the depth of the G-buffer into the depth image of a single-sampled scene color, in place
+// of the depth prepass: the opaque and masked draws then draw their depth once, in the G-buffer,
+// and the forward pass tests against the copy (std.prism.023).
+struct ScreenDepthCopyPass
+{
+    pipeline: PipelineHandle
+    gbuffer:  GraphResource
+    color:    GraphResource     // Scene color whose depth it writes, which it clears.
+}
+
+impl IRenderPass for ScreenDepthCopyPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        commands.beginPass(graph.target(.color), {0, 0, 0, 0})
+        commands.setPipeline(.pipeline)
+        commands.setPushConstants(graph.depthDescriptor(.gbuffer).index)
+        commands.draw(3)
+        commands.endPass()
+    }
+}

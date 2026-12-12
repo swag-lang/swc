@@ -3,6 +3,15 @@
 
 using Core, Ogl, Win32
 
+// GL_EXT_external_objects_win32 leaves exported handle ownership with the application.
+internal func closeExternalHandle(handle: maybe *void)
+{
+    if handle
+    {
+        discard Win32.CloseHandle(cast(HANDLE, handle))
+    }
+}
+
 // Owns an unused Windows OpenGL context reserved for a rendering worker.
 //
 // Move it between threads before opening it with [[Pixel.RenderOgl.openSharedOffscreenContext]].

@@ -857,7 +857,7 @@ Result NativeArtifactBuilder::partitionObjects() const
     // changing the worker count only changes which workers fill them.
     constexpr size_t functionsPerPartition = 128;
     constexpr size_t maxCodePartitions     = 32;
-    const size_t     codePartitions        = std::clamp(functionCount / functionsPerPartition, size_t{1}, maxCodePartitions);
+    const size_t     codePartitions        = std::clamp((functionCount + functionsPerPartition - 1) / functionsPerPartition, size_t{1}, maxCodePartitions);
 
     // Static dependencies already expose their functions and read-only allocations separately.
     // Give the executable the same granularity so its own copies of an imported declaration,

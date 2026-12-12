@@ -3,6 +3,7 @@
 #include "Compiler/Sema/Core/Sema.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
+#include "Compiler/Sema/Symbol/Symbol.Enum.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/Sema/Symbol/Symbol.Impl.h"
 #include "Compiler/SourceFile.h"
@@ -41,15 +42,48 @@ namespace
         return declFile->isImportedApi() == siteFile->isImportedApi();
     }
 
-    bool inDeclaringType(Sema& sema, const SymbolStruct& ownerStruct, const SourceViewRef siteViewRef)
+    // The type that declares a member: the generic root of a struct, or an enum. Enums are never
+    // generic, so they are their own root.
+    const SymbolMap* declaringRoot(const SymbolMap& owner)
     {
-        const SymbolStruct& ownerRoot = *ownerStruct.genericRootOrSelf();
+        if (const auto* st = owner.safeCast<SymbolStruct>())
+            return st->genericRootOrSelf();
+        return &owner;
+    }
+
+    // The type an impl block extends. The struct and enum targets share storage in the impl, so
+    // only the accessor that matches its kind may be read.
+    const SymbolMap* implTargetRoot(const SymbolImpl& impl)
+    {
+        if (impl.isForStruct())
+        {
+            const SymbolStruct* st = impl.symStruct();
+            return st ? st->genericRootOrSelf() : nullptr;
+        }
+
+        if (impl.isForEnum())
+            return impl.symEnum();
+
+        return nullptr;
+    }
+
+    SymbolImplList implsOf(const SymbolMap& owner)
+    {
+        if (const auto* st = owner.safeCast<SymbolStruct>())
+            return st->impls();
+        if (const auto* en = owner.safeCast<SymbolEnum>())
+            return en->impls();
+        return {};
+    }
+
+    bool inDeclaringType(Sema& sema, const SymbolMap& owner, const SourceViewRef siteViewRef)
+    {
+        const SymbolMap* ownerRoot = declaringRoot(owner);
 
         if (const SymbolImpl* impl = sema.frame().currentImpl())
         {
             // A generic instance and its root share one declaration, hence one access contract.
-            const SymbolStruct* implStruct = impl->symStruct();
-            if (implStruct && implStruct->genericRootOrSelf() == &ownerRoot)
+            if (implTargetRoot(*impl) == ownerRoot)
                 return true;
         }
 
@@ -60,10 +94,10 @@ namespace
         if (!siteFile)
             return false;
 
-        if (sema.compiler().sourceViewFile(ownerRoot) == siteFile)
+        if (sema.compiler().sourceViewFile(*ownerRoot) == siteFile)
             return true;
 
-        for (const SymbolImpl* impl : ownerRoot.impls())
+        for (const SymbolImpl* impl : implsOf(*ownerRoot))
         {
             if (sema.compiler().sourceViewFile(*impl) == siteFile)
                 return true;
@@ -75,7 +109,7 @@ namespace
     // A method takes its access from its 'impl', or from its own modifier, and 'private' grants
     // the declaring type exactly as it does on a field. A method that implements an interface
     // answers to the interface instead, which every holder of the interface may call.
-    const SymbolStruct* privateMethodOwner(const Symbol& sym)
+    const SymbolMap* privateMethodOwner(const Symbol& sym)
     {
         const auto* function = sym.safeCast<SymbolFunction>();
         if (!function || !function->isPrivate())
@@ -89,9 +123,9 @@ namespace
         return impl->symStruct();
     }
 
-    bool canCallPrivateMethod(Sema& sema, const SymbolFunction& method, const SymbolStruct& ownerStruct, const SourceViewRef siteViewRef)
+    bool canCallPrivateMethod(Sema& sema, const SymbolFunction& method, const SymbolMap& owner, const SourceViewRef siteViewRef)
     {
-        return inDeclaringModule(sema, method, siteViewRef) && inDeclaringType(sema, ownerStruct, siteViewRef);
+        return inDeclaringModule(sema, method, siteViewRef) && inDeclaringType(sema, owner, siteViewRef);
     }
 
     SWC_FORCE_INLINE bool canAccessMemberInOwner(Sema& sema, const SymbolVariable& field, const SymbolStruct& ownerStruct, const SourceViewRef siteViewRef)
@@ -134,8 +168,8 @@ bool SemaAccess::canAccessSymbol(Sema& sema, const Symbol& sym, const SourceView
     if (const auto* field = sym.safeCast<SymbolVariable>())
         return canAccessMember(sema, *field, siteViewRef);
 
-    const SymbolStruct* ownerStruct = privateMethodOwner(sym);
-    return !ownerStruct || canCallPrivateMethod(sema, sym.cast<SymbolFunction>(), *ownerStruct, siteViewRef);
+    const SymbolMap* methodOwner = privateMethodOwner(sym);
+    return !methodOwner || canCallPrivateMethod(sema, sym.cast<SymbolFunction>(), *methodOwner, siteViewRef);
 }
 
 void SemaAccess::dropUnreachableOverloads(Sema& sema, SmallVector<const Symbol*>& symbols, const SourceViewRef siteViewRef)
@@ -162,7 +196,7 @@ void SemaAccess::dropUnreachableOverloads(Sema& sema, SmallVector<const Symbol*>
 
 Result SemaAccess::checkMemberAccess(Sema& sema, const Symbol& sym, const SourceCodeRef& codeRef)
 {
-    if (const SymbolStruct* methodOwner = privateMethodOwner(sym))
+    if (const SymbolMap* methodOwner = privateMethodOwner(sym))
     {
         const auto& method = sym.cast<SymbolFunction>();
         if (canCallPrivateMethod(sema, method, *methodOwner, codeRef.srcViewRef))

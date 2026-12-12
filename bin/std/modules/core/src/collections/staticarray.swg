@@ -37,8 +37,20 @@ impl StaticArray
     mtd const opCast()->[..] const T => .toSlice()
 
     // Returns a mutable slice over the elements from `lower` to `upper`, both included.
+    //
+    // The slice borrows storage from this array.
     #[Inline]
     mtd opSlice(lower, upper: u64)->[..] T
+    {
+        Debug.safetyBoundCheck(lower <= upper, "lower bound greater than upper bound")
+        Debug.safetyBoundCheck(lower < .count, "lower bound out of range")
+        Debug.safetyBoundCheck(upper < .count, "upper bound out of range")
+        return Swag.makeSlice(ref .buffer[lower], (upper + 1) - lower)
+    }
+
+    // Returns a read-only slice over the same inclusive range.
+    #[Inline]
+    mtd const opSlice(lower, upper: u64)->[..] const T
     {
         Debug.safetyBoundCheck(lower <= upper, "lower bound greater than upper bound")
         Debug.safetyBoundCheck(lower < .count, "lower bound out of range")

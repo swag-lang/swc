@@ -55,3 +55,23 @@ struct AccessHost
 {
     using base: AccessSafe
 }
+
+// An enum takes part in the same contract: a method of a 'private impl' is reachable from the
+// enum's own impls and file only. Its impls also read private members of other types declared
+// in this file, which checks an enum impl as the current impl without treating it as a struct.
+enum AccessColor
+{
+    Red
+    Green
+}
+
+private impl AccessColor
+{
+    func secretCode(_: AccessColor)->s32 => 7
+}
+
+impl AccessColor
+{
+    func code(c: AccessColor)->s32  => AccessColor.secretCode(c)
+    func keyOf(s: AccessSafe)->s32  => s.key
+}

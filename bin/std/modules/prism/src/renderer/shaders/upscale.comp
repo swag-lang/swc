@@ -1,0 +1,278 @@
+// Upscaling of the lit scene color from the render size to the output size (std.prism.034).
+//
+// Temporal (the default): a reconstruction in the manner of FSR 2 and TSR. Each output texel
+// accumulates, over the frames of the jitter sequence, the render samples that land near its
+// center, into a history at the output size:
+//
+// - the sample position of the output texel on the jittered render image is found, and the three
+//   by three render texels around it are read: a separable Lanczos-2 filter of their jittered
+//   positions reconstructs the current color, clamped to the four nearest texels so that its
+//   lobes do not ring, and the texels' moments in YCoCg bound what the history may hold;
+// - the motion of the nearest surface of that neighborhood moves the history, read with a
+//   Catmull-Rom filter of five bilinear taps;
+// - the history is clipped toward the mean of the neighborhood, within `clipGamma` deviations and
+//   its bounds; a clipped history loses accumulated weight, so that what appears is taken up
+//   quickly instead of ghosting;
+// - the current color enters with the confidence of the nearest sample, which falls with its
+//   distance from the texel center in output texels, against the weight the history accumulated,
+//   capped by `maxWeight` and lowered by fast motion, which blurs a resampled history. Both enter
+//   with weights that divide by luminance, so that a bright sample does not flicker.
+//
+// The accumulated weight is kept in a second history. The scene color holds pre-exposed linear
+// radiance premultiplied by its coverage; the history follows a change of exposure by its ratio.
+// Background texels, which the G-buffer gives no motion, move with the camera at the far plane.
+//
+// Spatial (`SPATIAL`): a separable Lanczos-2 filter of the four by four render texels around the
+// output texel center, clamped to the four nearest, on one frame alone.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uint  view;                 // Record of the view buffer, at the render size.
+    uint  color;                // Lit scene color at the render size.
+    uint  depth;                // Depth of the G-buffer.
+    uint  motion;               // Motion of the G-buffer: current minus previous texture coordinates.
+    uint  history;              // Previous image of the color history, sampled.
+    uint  weights;              // Previous image of the weight history, sampled.
+    uint  destination;          // Storage view of the current image of the color history.
+    uint  weightDestination;    // Storage view of the current image of the weight history.
+    uint  historyValid;         // Whether the previous images hold the last frame's result.
+    uint  outputWidth;
+    uint  outputHeight;
+    float clipGamma;            // Deviations of the neighborhood the history may stay from its mean.
+    float maxWeight;            // Most weight the history accumulates, in frames of full confidence.
+} pc;
+
+// The Lanczos kernel of two lobes at `x` texels.
+float lanczos2(float x)
+{
+    x = abs(x);
+    if (x < 1e-4)
+        return 1.0;
+    if (x >= 2.0)
+        return 0.0;
+    float px = Pi * x;
+    return 2.0 * sin(px) * sin(px * 0.5) / (px * px);
+}
+
+// The separable Lanczos-2 weight of a texel `offset` texels away.
+float lanczos2(vec2 offset)
+{
+    return lanczos2(offset.x) * lanczos2(offset.y);
+}
+
+#ifdef SPATIAL
+
+void main()
+{
+    ivec2 p       = ivec2(gl_GlobalInvocationID.xy);
+    vec2  outSize = vec2(pc.outputWidth, pc.outputHeight);
+    if (any(greaterThanEqual(p, ivec2(outSize))))
+        return;
+
+    // The output texel center on the render image, in render texels, and the texel before it.
+    ivec2 renderSize = textureExtent(pc.color, 0);
+    ivec2 last       = renderSize - 1;
+    vec2  position   = (vec2(p) + 0.5) / outSize * vec2(renderSize);
+    ivec2 base       = ivec2(floor(position - 0.5));
+
+    vec4 sum    = vec4(0.0);
+    float total = 0.0;
+    vec4 low    = vec4(1e30);
+    vec4 high   = vec4(-1e30);
+    for (int y = -1; y <= 2; ++y)
+    {
+        for (int x = -1; x <= 2; ++x)
+        {
+            ivec2 q      = base + ivec2(x, y);
+            vec4  value  = fetchTexel(pc.color, clamp(q, ivec2(0), last), 0);
+            vec2  offset = vec2(q) + 0.5 - position;
+            float weight = lanczos2(offset);
+            sum   += value * weight;
+            total += weight;
+            if (x >= 0 && x <= 1 && y >= 0 && y <= 1)
+            {
+                low  = min(low, value);
+                high = max(high, value);
+            }
+        }
+    }
+
+    vec4 result = clamp(sum / max(total, 1e-5), low, high);
+    imageStore(IMAGE_RGBA16F(pc.destination), p, result);
+}
+
+#else
+
+vec4 toYCoCg(vec4 c)
+{
+    return vec4(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b, c.a);
+}
+
+vec4 fromYCoCg(vec4 c)
+{
+    return vec4(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z, c.a);
+}
+
+float luminance(vec3 c)
+{
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+// Samples the history at `uv` with a Catmull-Rom filter, as five bilinear taps (Jimenez 2016):
+// the corners of the four by four footprint, whose weights are smallest, are left out.
+vec4 sampleCatmullRom(ScreenView view, vec2 uv, vec2 size)
+{
+    vec2 position = uv * size;
+    vec2 center   = floor(position - 0.5) + 0.5;
+    vec2 f        = position - center;
+    vec2 w0       = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1       = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2       = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3       = f * f * (-0.5 + 0.5 * f);
+    vec2 w12      = w1 + w2;
+    vec2 t0       = (center - 1.0) / size;
+    vec2 t3       = (center + 2.0) / size;
+    vec2 t12      = (center + w2 / w12) / size;
+    uint linear   = view.samplers.y;
+
+    vec4  result = sampleTexture(pc.history, linear, vec2(t12.x, t0.y), 0.0) * (w12.x * w0.y);
+    result      += sampleTexture(pc.history, linear, vec2(t0.x, t12.y), 0.0) * (w0.x * w12.y);
+    result      += sampleTexture(pc.history, linear, t12, 0.0) * (w12.x * w12.y);
+    result      += sampleTexture(pc.history, linear, vec2(t3.x, t12.y), 0.0) * (w3.x * w12.y);
+    result      += sampleTexture(pc.history, linear, vec2(t12.x, t3.y), 0.0) * (w12.x * w3.y);
+    float total  = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    return result / total;
+}
+
+void main()
+{
+    ivec2 p       = ivec2(gl_GlobalInvocationID.xy);
+    vec2  outSize = vec2(pc.outputWidth, pc.outputHeight);
+    if (any(greaterThanEqual(p, ivec2(outSize))))
+        return;
+
+    ScreenView view       = SCREEN_VIEW(pc.view);
+    vec2       renderSize = view.viewport.xy;
+    ivec2      last       = ivec2(renderSize) - 1;
+
+    // The output texel center, without jitter, and where it lies on the jittered render image:
+    // the projection moved the image by half the clip jitter in texture units.
+    vec2  uv       = (vec2(p) + 0.5) / outSize;
+    vec2  jittered = uv + view.jitter.xy * 0.5;
+    vec2  position = jittered * renderSize;
+    ivec2 center   = ivec2(floor(position));
+
+    // The render neighborhood: its reconstruction, its moments in YCoCg and coverage and their
+    // bounds, the bounds of the four nearest texels, and its nearest surface.
+    vec4  sum      = vec4(0.0);
+    float total    = 0.0;
+    vec4  m1       = vec4(0.0);
+    vec4  m2       = vec4(0.0);
+    vec4  low      = vec4(1e30);
+    vec4  high     = vec4(-1e30);
+    vec4  nearLow  = vec4(1e30);
+    vec4  nearHigh = vec4(-1e30);
+    float closestOffset = 1e30;
+    ivec2 closest  = clamp(center, ivec2(0), last);
+    float nearest  = 2.0;
+    for (int y = -1; y <= 1; ++y)
+    {
+        for (int x = -1; x <= 1; ++x)
+        {
+            ivec2 q      = center + ivec2(x, y);
+            ivec2 texel  = clamp(q, ivec2(0), last);
+            vec4  value  = fetchTexel(pc.color, texel, 0);
+            vec2  offset = vec2(q) + 0.5 - position;
+            float weight = lanczos2(offset);
+            sum   += value * weight;
+            total += weight;
+            if (abs(offset.x) < 1.0 && abs(offset.y) < 1.0)
+            {
+                nearLow  = min(nearLow, value);
+                nearHigh = max(nearHigh, value);
+            }
+
+            closestOffset = min(closestOffset, dot(offset, offset));
+
+            vec4 ycocg = toYCoCg(value);
+            m1  += ycocg;
+            m2  += ycocg * ycocg;
+            low  = min(low, ycocg);
+            high = max(high, ycocg);
+
+            float d = fetchTexel(pc.depth, texel, 0).x;
+            if (d < nearest)
+            {
+                nearest = d;
+                closest = texel;
+            }
+        }
+    }
+
+    vec4 current = clamp(sum / max(total, 1e-5), nearLow, nearHigh);
+
+    // How close the nearest render sample came to this texel center, in output texels: one sample
+    // on the center is a full frame of evidence, one a quarter texel away about half of it.
+    float scale      = outSize.x / renderSize.x;
+    float confidence = exp(-10.0 * closestOffset * scale * scale);
+
+    vec2 motion = fetchTexel(pc.motion, closest, 0).xy;
+    if (nearest >= 1.0)
+    {
+        // The background moves with the camera: reproject its point on the far plane.
+        vec3 world = worldPosition(view, jittered, 1.0);
+        motion = uv - previousCoordinates(view, world);
+    }
+
+    vec4  result   = current;
+    float weight   = confidence;
+    vec2  previous = uv - motion;
+    if (pc.historyValid != 0u && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
+    {
+        vec4 mean      = m1 / 9.0;
+        vec4 deviation = sqrt(max(m2 / 9.0 - mean * mean, vec4(0.0)));
+        vec4 history   = max(sampleCatmullRom(view, previous, outSize), vec4(0.0));
+        history.rgb   *= view.exposure.z;
+
+        // Clip toward the mean, within the deviations and the bounds of the neighborhood; a
+        // history far outside them shows what the scene no longer does, and loses its weight.
+        // Where no render sample came near this texel, the neighborhood describes it coarsely:
+        // a detail finer than a render texel may lie between this frame's samples, so the
+        // deviations widen by up to the upscale factor, which keeps thin features in the history.
+        // A texel that does not move keeps a history its own samples built: the box widens
+        // further, up to four times, as its motion falls under a quarter of an output texel. What
+        // changes in place, such as light, still enters with the share of the current frame.
+        float speed   = length(motion * outSize);
+        float gamma   = pc.clipGamma * mix(max(scale, 1.0), 1.0, confidence);
+        float relax   = mix(4.0, 1.0, clamp(speed * 4.0, 0.0, 1.0));
+        vec4  boxLow  = max(low, mean - deviation * gamma);
+        vec4  boxHigh = min(high, mean + deviation * gamma);
+        vec4  middle  = (boxLow + boxHigh) * 0.5;
+        vec4  extent  = max((boxHigh - boxLow) * 0.5 * relax, vec4(1e-5));
+        vec4  offset  = toYCoCg(history) - middle;
+        vec4  units   = abs(offset / extent);
+        float worst   = max(max(units.x, units.y), max(units.z, units.w));
+        vec4  clipped = worst > 1.0 ? middle + offset / worst : middle + offset;
+        history = max(fromYCoCg(clipped), vec4(0.0));
+
+        // Fast motion resamples the history every frame, which blurs it: it keeps less.
+        float capacity    = max(pc.maxWeight / (1.0 + speed * 0.125), 1.0);
+        float accumulated = sampleTexture(pc.weights, view.samplers.x, previous, 0.0).x;
+        accumulated = min(accumulated / (1.0 + max(worst - 1.0, 0.0)), capacity);
+
+        // The current color enters with its confidence against the accumulated weight; both are
+        // divided by luminance, so that a bright sample does not flicker.
+        float share         = confidence / (accumulated + confidence);
+        float currentWeight = share / (1.0 + luminance(current.rgb));
+        float historyWeight = (1.0 - share) / (1.0 + luminance(history.rgb));
+        result = (current * currentWeight + history * historyWeight) / max(currentWeight + historyWeight, 1e-8);
+        weight = min(accumulated + confidence, capacity);
+    }
+
+    imageStore(IMAGE_RGBA16F(pc.destination), p, result);
+    imageStore(IMAGE_R32F(pc.weightDestination), p, vec4(weight, 0.0, 0.0, 0.0));
+}
+
+#endif

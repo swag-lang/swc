@@ -56,6 +56,10 @@ PRISM_BUFFER(MaterialRecords) { MaterialRecord records[]; } PRISM_BUFFER_INSTANC
 // The map of texture slot `slot`, read through the bindless tables.
 #define materialMap(slot) prismTexture2D(none, MATERIAL_RECORD.maps[slot].x, MATERIAL_RECORD.maps[slot].y)
 
+// Samples a map with the level bias of the frame: negative when the frame renders below its
+// output size and the temporal upscaler restores the detail of the output size (std.prism.034).
+#define materialTexture(map, uv) texture(map, uv, viewport.w)
+
 #define baseColorMap                materialMap(SlotBaseColor)
 #define metallicRoughnessMap        materialMap(SlotMetallicRoughness)
 #define normalMap                   materialMap(SlotNormal)
@@ -176,7 +180,7 @@ vec4 evaluateBaseColor(Surface s)
 {
     vec4 color = matBaseColor;
 #ifdef HAS_BASE_COLOR_MAP
-    color *= texture(baseColorMap, materialTexCoord(s, SlotBaseColor));
+    color *= materialTexture(baseColorMap, materialTexCoord(s, SlotBaseColor));
 #endif
 #ifdef HAS_VERTEX_COLOR
     color *= s.color;
@@ -244,14 +248,14 @@ MaterialInfo evaluateMaterial(Surface s)
     m.n = m.ng;
 #ifdef HAS_NORMAL_MAP
     if (hasFrame)
-        m.n = tiltNormal(texture(normalMap, materialTexCoord(s, SlotNormal)).rgb, matSurface.z, m.t, m.b, m.ng);
+        m.n = tiltNormal(materialTexture(normalMap, materialTexCoord(s, SlotNormal)).rgb, matSurface.z, m.t, m.b, m.ng);
 #endif
 
     // Metallic-roughness core and the dielectric layer.
     m.metallic            = matSurface.x;
     m.perceptualRoughness = matSurface.y;
 #ifdef HAS_METALLIC_ROUGHNESS_MAP
-    vec4 metallicRoughness = texture(metallicRoughnessMap, materialTexCoord(s, SlotMetallicRoughness));
+    vec4 metallicRoughness = materialTexture(metallicRoughnessMap, materialTexCoord(s, SlotMetallicRoughness));
     m.perceptualRoughness *= metallicRoughness.g;
     m.metallic            *= metallicRoughness.b;
 #endif
@@ -267,10 +271,10 @@ MaterialInfo evaluateMaterial(Surface s)
 #ifdef MATERIAL_SPECULAR
     vec4 specular = vec4(matSpecularColor.rgb, matDielectric.y);
 #ifdef HAS_SPECULAR_MAP
-    specular.a *= texture(specularMap, materialTexCoord(s, SlotSpecular)).a;
+    specular.a *= materialTexture(specularMap, materialTexCoord(s, SlotSpecular)).a;
 #endif
 #ifdef HAS_SPECULAR_COLOR_MAP
-    specular.rgb *= texture(specularColorMap, materialTexCoord(s, SlotSpecularColor)).rgb;
+    specular.rgb *= materialTexture(specularColorMap, materialTexCoord(s, SlotSpecularColor)).rgb;
 #endif
     m.f0Dielectric   = min(m.f0Dielectric * specular.rgb, vec3(1.0));
     m.specularWeight = specular.a;
@@ -279,7 +283,7 @@ MaterialInfo evaluateMaterial(Surface s)
 
     m.occlusion = 1.0;
 #ifdef HAS_OCCLUSION_MAP
-    float ao    = texture(occlusionMap, materialTexCoord(s, SlotOcclusion)).r;
+    float ao    = materialTexture(occlusionMap, materialTexCoord(s, SlotOcclusion)).r;
     m.occlusion = 1.0 + matSurface.w * (ao - 1.0);
 #endif
     m.specularOcclusion = m.occlusion;
@@ -289,7 +293,7 @@ MaterialInfo evaluateMaterial(Surface s)
 
     m.emissive = matEmissive.rgb;
 #ifdef HAS_EMISSIVE_MAP
-    m.emissive *= texture(emissiveMap, materialTexCoord(s, SlotEmissive)).rgb;
+    m.emissive *= materialTexture(emissiveMap, materialTexCoord(s, SlotEmissive)).rgb;
 #endif
 
     m.clearcoatFactor    = 0.0;
@@ -300,14 +304,14 @@ MaterialInfo evaluateMaterial(Surface s)
     m.clearcoatFactor    = matClearcoat.x;
     m.clearcoatRoughness = matClearcoat.y;
 #ifdef HAS_CLEARCOAT_MAP
-    m.clearcoatFactor *= texture(clearcoatMap, materialTexCoord(s, SlotClearcoat)).r;
+    m.clearcoatFactor *= materialTexture(clearcoatMap, materialTexCoord(s, SlotClearcoat)).r;
 #endif
 #ifdef HAS_CLEARCOAT_ROUGHNESS_MAP
-    m.clearcoatRoughness *= texture(clearcoatRoughnessMap, materialTexCoord(s, SlotClearcoatRoughness)).g;
+    m.clearcoatRoughness *= materialTexture(clearcoatRoughnessMap, materialTexCoord(s, SlotClearcoatRoughness)).g;
 #endif
 #ifdef HAS_CLEARCOAT_NORMAL_MAP
     if (hasFrame)
-        m.clearcoatNormal = tiltNormal(texture(clearcoatNormalMap, materialTexCoord(s, SlotClearcoatNormal)).rgb, matClearcoat.z, m.t, m.b, m.ng);
+        m.clearcoatNormal = tiltNormal(materialTexture(clearcoatNormalMap, materialTexCoord(s, SlotClearcoatNormal)).rgb, matClearcoat.z, m.t, m.b, m.ng);
 #endif
     m.clearcoatRoughness = clamp(m.clearcoatRoughness, 0.0, 1.0);
     m.clearcoatRoughness = filteredRoughness(m.clearcoatNormal, m.clearcoatRoughness);
@@ -319,10 +323,10 @@ MaterialInfo evaluateMaterial(Surface s)
     m.sheenColor     = matSheen.rgb;
     m.sheenRoughness = matSheen.a;
 #ifdef HAS_SHEEN_COLOR_MAP
-    m.sheenColor *= texture(sheenColorMap, materialTexCoord(s, SlotSheenColor)).rgb;
+    m.sheenColor *= materialTexture(sheenColorMap, materialTexCoord(s, SlotSheenColor)).rgb;
 #endif
 #ifdef HAS_SHEEN_ROUGHNESS_MAP
-    m.sheenRoughness *= texture(sheenRoughnessMap, materialTexCoord(s, SlotSheenRoughness)).a;
+    m.sheenRoughness *= materialTexture(sheenRoughnessMap, materialTexCoord(s, SlotSheenRoughness)).a;
 #endif
     m.sheenRoughness = clamp(m.sheenRoughness, 0.0, 1.0);
 #endif
@@ -331,7 +335,7 @@ MaterialInfo evaluateMaterial(Surface s)
 #ifdef MATERIAL_TRANSMISSION
     m.transmissionFactor = matDielectric.w;
 #ifdef HAS_TRANSMISSION_MAP
-    m.transmissionFactor *= texture(transmissionMap, materialTexCoord(s, SlotTransmission)).r;
+    m.transmissionFactor *= materialTexture(transmissionMap, materialTexCoord(s, SlotTransmission)).r;
 #endif
 #endif
 
@@ -345,7 +349,7 @@ MaterialInfo evaluateMaterial(Surface s)
     m.attenuationColor    = matAttenuationColor.rgb;
     m.dispersion          = matVolume.z;
 #ifdef HAS_THICKNESS_MAP
-    m.thickness *= texture(thicknessMap, materialTexCoord(s, SlotThickness)).g;
+    m.thickness *= materialTexture(thicknessMap, materialTexCoord(s, SlotThickness)).g;
 #endif
 #endif
 
@@ -357,10 +361,10 @@ MaterialInfo evaluateMaterial(Surface s)
     m.iridescenceIor       = matIridescence.y;
     m.iridescenceThickness = matIridescence.w;
 #ifdef HAS_IRIDESCENCE_MAP
-    m.iridescenceFactor *= texture(iridescenceMap, materialTexCoord(s, SlotIridescence)).r;
+    m.iridescenceFactor *= materialTexture(iridescenceMap, materialTexCoord(s, SlotIridescence)).r;
 #endif
 #ifdef HAS_IRIDESCENCE_THICKNESS_MAP
-    float film = texture(iridescenceThicknessMap, materialTexCoord(s, SlotIridescenceThickness)).g;
+    float film = materialTexture(iridescenceThicknessMap, materialTexCoord(s, SlotIridescenceThickness)).g;
     m.iridescenceThickness = mix(matIridescence.z, matIridescence.w, film);
 #endif
     if (m.iridescenceThickness == 0.0)
@@ -374,7 +378,7 @@ MaterialInfo evaluateMaterial(Surface s)
     vec2  direction = vec2(1.0, 0.0);
     float strength  = 1.0;
 #ifdef HAS_ANISOTROPY_MAP
-    vec3 anisotropy = texture(anisotropyMap, materialTexCoord(s, SlotAnisotropy)).rgb;
+    vec3 anisotropy = materialTexture(anisotropyMap, materialTexCoord(s, SlotAnisotropy)).rgb;
     direction = anisotropy.xy * 2.0 - 1.0;
     strength  = anisotropy.z;
 #endif
@@ -390,10 +394,10 @@ MaterialInfo evaluateMaterial(Surface s)
     m.diffuseTransmissionFactor = matDiffuseTransmission.a;
     m.diffuseTransmissionColor  = matDiffuseTransmission.rgb;
 #ifdef HAS_DIFFUSE_TRANSMISSION_MAP
-    m.diffuseTransmissionFactor *= texture(diffuseTransmissionMap, materialTexCoord(s, SlotDiffuseTransmission)).a;
+    m.diffuseTransmissionFactor *= materialTexture(diffuseTransmissionMap, materialTexCoord(s, SlotDiffuseTransmission)).a;
 #endif
 #ifdef HAS_DIFFUSE_TRANSMISSION_COLOR_MAP
-    m.diffuseTransmissionColor *= texture(diffuseTransmissionColorMap, materialTexCoord(s, SlotDiffuseTransmissionColor)).rgb;
+    m.diffuseTransmissionColor *= materialTexture(diffuseTransmissionColorMap, materialTexCoord(s, SlotDiffuseTransmissionColor)).rgb;
 #endif
 #endif
     return m;
@@ -658,6 +662,18 @@ ScreenLighting screenLighting()
 #endif
     return result;
 }
+
+#ifdef PRISM_LIGHTS
+// Applies the contact mask only to the directional light whose rays were traced.
+float contactShadowVisibility(SceneLight light)
+{
+#ifdef PASS_OPAQUE
+    if (contactShadows.x != 0u && light.kind == LightDirectional && light.directionalSlot == contactShadows.y)
+        return textureLod(prismTexture2D(none, contactShadows.x, screenTextures.w), gl_FragCoord.xy / viewport.xy, 0.0).r;
+#endif
+    return 1.0;
+}
+#endif
 
 #if defined(PASS_OPAQUE) && !defined(PRISM_AMBIENT_OCCLUSION)
 #define PRISM_AMBIENT_OCCLUSION
@@ -1110,7 +1126,7 @@ vec4 shadeSurface(Surface s)
         SceneLight     light    = lightListLight(lights, i);
         LightIncidence incident = lightIncidence(m, v, s.position, light);
         if (incident.reaches)
-            color += shadeLight(m, v, incident) * lightShadow(light, s.position, m.ng, lights.viewDepth, gl_FragCoord.xy);
+            color += shadeLight(m, v, incident) * lightShadow(light, s.position, m.ng, lights.viewDepth, gl_FragCoord.xy) * contactShadowVisibility(light);
     }
 #endif
     color += shadeEmission(m, v);

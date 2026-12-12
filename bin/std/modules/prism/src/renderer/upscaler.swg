@@ -1,0 +1,205 @@
+#global internal
+
+using Core, Core.Math
+
+// Push constants of `shaders/upscale.comp`; the spatial variant reads the color, the destination
+// and the output size alone.
+struct TemporalUpscaleConstants
+{
+    view:              u32
+    color:             u32
+    depth:             u32
+    motion:            u32
+    history:           u32
+    weights:           u32
+    destination:       u32
+    weightDestination: u32
+    historyValid:      u32
+    outputWidth:       u32
+    outputHeight:      u32
+    clipGamma:         f32
+    maxWeight:         f32
+}
+
+// Constants of `shaders/sharpen.frag`, in std140 layout.
+struct SharpenUniforms
+{
+    settings: Vector4     // Strength in X.
+}
+
+// Draws the sharpened scene color, texel for texel, into the output color.
+struct SharpenPass
+{
+    pipeline: PipelineHandle
+    source:   GraphResource     // Upscaled or anti-aliased scene color: a texture, or a target.
+    target:   GraphResource     // Output color it draws into.
+    uniforms: SharpenUniforms
+}
+
+impl IRenderPass for SharpenPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        commands.beginPass(graph.target(.target), {})
+        commands.setPipeline(.pipeline)
+        commands.setUniforms(0, .uniforms)
+        bindColor(graph, commands, 0, .source)
+        commands.draw(3)
+        commands.endPass()
+    }
+}
+
+// Brings the lit scene color of a frame from the render size to the output size, and sharpens it
+// into the output color that post-processing, tone mapping and the output overlays read
+// (std.prism.034).
+//
+// The temporal upscaler (`shaders/upscale.comp`) reads the G-buffer of the screen-space passes and
+// keeps two histories at the output size, the color and the weight each texel accumulated; it
+// resolves the jitter of the frame as it upscales, in place of the temporal anti-aliasing. The
+// spatial upscaler reads one frame alone. Both run where the screen-space passes can
+// ([[ScreenSpaceLighting.supports]]); the pipelines are compiled the first time a frame needs them.
+//
+// The sharpening pass ([[SharpenPass]]) draws into a single-sampled `Rgba16Float` target of the
+// output size, with a depth image the output overlays clear and test against: the seam where the
+// passes after the upscale begin.
+#[Swag.NoCopy]
+struct Upscaler
+{
+    prepared:         bool
+    temporalPipeline: PipelineHandle
+    spatialPipeline:  PipelineHandle
+    sharpenPipeline:  PipelineHandle
+    upscale:          ScreenDispatch     // The upscale of the frame.
+    sharpen:          SharpenPass        // The sharpening of the frame.
+}
+
+impl Upscaler
+{
+    // Most weight a texel of the temporal history accumulates, in frames of full confidence: the
+    // share of the current frame never falls below one part in seventeen.
+    const MaxWeight = 16.0_f32
+
+    // Format of the output color.
+    const OutputFormat = TextureFormat.Rgba16Float
+
+    private const UpscaleSource = #include("shaders/upscale.comp")
+    private const SharpenSource = #include("shaders/sharpen.frag")
+
+    // Reports whether a device with `features` runs the upscalers.
+    func supports(features: DeviceFeatures)->bool => ScreenSpaceLighting.supports(features)
+
+    // Returns the description of the output color of a frame of `width` by `height` pixels.
+    func outputDesc(width, height: u32)->TargetDesc => {width: width, height: height, samples: 1, format: OutputFormat, sampled: true}
+
+    // Compiles the pipelines, once. The upscale pipelines need a device the upscalers support.
+    mtd prepare(device: IDevice, fullScreenVertex: string) fail
+    {
+        if .prepared
+        {
+            return
+        }
+
+        if supports(device.features())
+        {
+            let bytes = ScreenDispatch.PushConstantBytes
+            .temporalPipeline = try device.createComputePipeline({shaders: {glslCompute: ScreenSpaceLighting.source(cast(string, UpscaleSource))}, pushConstantBytes: bytes})
+            .spatialPipeline  = try device.createComputePipeline({shaders: {glslCompute: ScreenSpaceLighting.source(cast(string, UpscaleSource), "#define SPATIAL\n")}, pushConstantBytes: bytes})
+        }
+
+        let blocks:   [1] string = ["Sharpen"]
+        let samplers: [1] string = ["sceneColor"]
+        .sharpenPipeline = try device.createPipeline({shaders: {fullScreenVertex, cast(string, SharpenSource)},
+                                                      uniformBlocks: blocks,
+                                                      samplers: samplers,
+                                                      cullMode: .None,
+                                                      depthTest: false,
+                                                      attachments: {color: OutputFormat, samples: 1}})
+        .prepared = true
+    }
+
+    // Releases what `prepare` created.
+    mtd release(device: IDevice)
+    {
+        if not .prepared
+        {
+            return
+        }
+
+        if .temporalPipeline.id
+        {
+            device.destroyPipeline(.temporalPipeline)
+            device.destroyPipeline(.spatialPipeline)
+        }
+
+        device.destroyPipeline(.sharpenPipeline)
+        .prepared = false
+    }
+
+    // Declares the temporal upscale of `sceneColor`, a target of the render size declared with
+    // descriptors, to `width` by `height`, after every pass that draws it; returns the upscaled
+    // image, whose recorder is `.upscale`. The view and the G-buffer are those `screenSpace`
+    // declared for the frame; `historyValid` says whether the previous frame had this output size.
+    mtd declareTemporal(graph: *RenderGraph, screenSpace: *const ScreenSpaceLighting, sceneColor: GraphResource, width, height: u32, historyValid: bool, clipGamma: f32)->GraphResource
+    {
+        let colors    = graph.createHistory("upscaled scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let weights   = graph.createHistory("upscale weights", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
+        let valid     = historyValid and graph.isHistoryValid(colors.previous) and graph.isHistoryValid(weights.previous)
+        let constants = TemporalUpscaleConstants{view: screenSpace.viewDescriptor.index,
+                                                 historyValid: valid ? 1 : 0,
+                                                 outputWidth: width,
+                                                 outputHeight: height,
+                                                 clipGamma: clipGamma,
+                                                 maxWeight: MaxWeight}
+        .upscale = ScreenDispatch.of(.temporalPipeline, constants, width, height)
+        .upscale.bind(#offsetof(TemporalUpscaleConstants.color), sceneColor, .Color, 0)
+        .upscale.bind(#offsetof(TemporalUpscaleConstants.depth), screenSpace.gbuffer, .Depth)
+        .upscale.bind(#offsetof(TemporalUpscaleConstants.motion), screenSpace.gbuffer, .Color, 1)
+        .upscale.bind(#offsetof(TemporalUpscaleConstants.destination), colors.current, .Storage)
+        .upscale.bind(#offsetof(TemporalUpscaleConstants.weightDestination), weights.current, .Storage)
+        let pass = graph.addPass("temporal upscale", .Compute)
+        graph.read(pass, screenSpace.gbuffer)
+        graph.use(pass, screenSpace.gbuffer, .DepthRead)
+        graph.read(pass, sceneColor)
+        if valid
+        {
+            .upscale.bind(#offsetof(TemporalUpscaleConstants.history), colors.previous, .Texture)
+            .upscale.bind(#offsetof(TemporalUpscaleConstants.weights), weights.previous, .Texture)
+            graph.read(pass, colors.previous)
+            graph.read(pass, weights.previous)
+        }
+
+        graph.write(pass, colors.current)
+        graph.write(pass, weights.current)
+        return colors.current
+    }
+
+    // Declares the spatial upscale of `color`, the lit scene color at the render size, to `width`
+    // by `height`; returns the upscaled image, whose recorder is `.upscale`. `color` is a target
+    // declared with descriptors, or a texture such as the anti-aliased scene color.
+    mtd declareSpatial(graph: *RenderGraph, color: GraphResource, width, height: u32)->GraphResource
+    {
+        let result    = graph.createTexture("upscaled scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let constants = TemporalUpscaleConstants{outputWidth: width, outputHeight: height}
+        let kind      = graph.resources[color.id - 1].kind == .Target ? ScreenBindingKind.Color : ScreenBindingKind.Texture
+        .upscale = ScreenDispatch.of(.spatialPipeline, constants, width, height)
+        .upscale.bind(#offsetof(TemporalUpscaleConstants.color), color, kind, 0)
+        .upscale.bind(#offsetof(TemporalUpscaleConstants.destination), result, .Storage)
+        let pass = graph.addPass("spatial upscale", .Compute)
+        graph.read(pass, color)
+        graph.write(pass, result)
+        return result
+    }
+
+    // Declares the sharpening of `source`, the scene color at the output size, by `sharpness`
+    // into a new output color of `width` by `height`, and returns it; its recorder is `.sharpen`.
+    // A sharpness of zero copies the scene color.
+    mtd declareSharpen(graph: *RenderGraph, source: GraphResource, width, height: u32, sharpness: f32)->GraphResource
+    {
+        let target = graph.createTarget("output color", outputDesc(width, height))
+        .sharpen = SharpenPass{pipeline: .sharpenPipeline, source: source, target: target, uniforms: {settings: {Math.clamp(sharpness, 0, 1), 0, 0, 0}}}
+        let pass = graph.addPass("sharpen")
+        graph.read(pass, source)
+        graph.write(pass, target)
+        return target
+    }
+}

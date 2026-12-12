@@ -11,8 +11,9 @@ struct FrameUniforms
     lightDirection:        Vector4     // Unit direction toward the headlight, in world space.
     lightColor:            Vector4     // Radiance of the headlight; black for none.
     exposure:              Vector4     // Exposure scale in X.
-    viewport:              Vector4     // Width and height of the scene color, mean extent of the transmission source.
+    viewport:              Vector4     // Width and height of the scene color, mean extent of the transmission source, level bias of the material maps.
     screenTextures:        [4] u32     // Screen-space occlusion, reflections and diffuse light, then a clamped sampler, in the tables; zero for none.
+    contactShadows:        [4] u32     // Contact visibility texture, directional-light slot, then unused words.
     emissiveLighting:      [4] u32     // Entry of the emissive radiance of each pixel, zero for none, then the width of a row.
 }
 
@@ -316,6 +317,7 @@ impl IRenderPass for ForwardPass
         let renderer = .renderer
         var frame    = .frame
         frame.screenTextures = .screenLighting.textures(graph)
+        frame.contactShadows = .screenLighting.contactTexture(graph)
         commands.resumePass(graph.target(.color))
         ForwardPass.bindFrame(renderer, frame, commands)
 

@@ -1343,17 +1343,7 @@ impl Tessellate
         let o1 = orient2d(eq, p1, ep)
         if o1 == .Collinear
         {
-            if triangle.contains(eq, p1)
-            {
-                triangle.markConstrainedEdge(eq, p1)
-                .edgeEvent.constrainedEdge!.q = p1
-                .addEdgeEvent(ep, p1, triangle.neighborAcross(point), p1)
-            }
-            else
-            {
-                Swag.assert(false, "EdgeEvent - collinear points not supported")
-            }
-
+            .followCollinearEdge(ep, eq, p1, triangle, point)
             return
         }
 
@@ -1361,17 +1351,7 @@ impl Tessellate
         let o2 = orient2d(eq, p2, ep)
         if o2 == .Collinear
         {
-            if triangle.contains(eq, p2)
-            {
-                triangle.markConstrainedEdge(eq, p2)
-                .edgeEvent.constrainedEdge!.q = p2
-                .addEdgeEvent(ep, p2, triangle.neighborAcross(point), p2)
-            }
-            else
-            {
-                Swag.assert(false, "EdgeEvent - collinear points not supported")
-            }
-
+            .followCollinearEdge(ep, eq, p2, triangle, point)
             return
         }
 
@@ -1384,6 +1364,21 @@ impl Tessellate
         {
             .flipEdgeEvent(ep, eq, triangle, point)
         }
+    }
+
+    private mtd followCollinearEdge(ep, eq, next: *Point, triangle: *Triangle, point: *Point)
+    {
+        // The orientation tolerance can put a point on the edge's line beyond either end.
+        // Advancing to that point can reverse the walk. Let the slab fill handle the contour.
+        if not triangle.contains(eq, next) or (next.v - eq.v).dot(ep.v - next.v) <= 0
+        {
+            .failedSweep = true
+            return
+        }
+
+        triangle.markConstrainedEdge(eq, next)
+        .edgeEvent.constrainedEdge!.q = next
+        .addEdgeEvent(ep, next, triangle.neighborAcross(point), next)
     }
 
     mtd flipEdgeEvent(ep, eq: *Point, tri: *Triangle, p: *Point)

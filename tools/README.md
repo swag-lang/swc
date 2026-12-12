@@ -353,6 +353,20 @@ fixtures, 1280 x 800) and the home golden; run
 `python3 tools/tool.py apps test swagscope --test-file charter.swg --test-tag golden -bc release`
 first. It fails without copying when a golden is missing; `--check` compares only.
 
+Swag Capture can record a visible window or screen rectangle without starting the workspace.
+`--window` accepts a native window handle and follows the window if it moves.
+Start Swag Scope with `--orbit-preview <scene.glb>` to record a repeatable camera path with
+rotation, forward, backward and lateral movement, and pauses.
+Add `--freeze-model-animation` to hold the model's pose, or
+`--model-debug=probes|probe-state|probe-light|probe-depth|bvh|diffuse|ao|reflections|motion`
+to record a diagnostic view of the same camera path.
+
+```powershell
+swagcapture capture --help
+swagcapture capture frame.png --window 123456
+swagcapture capture motion.mp4 --window 123456 --seconds 25 --fps 30
+```
+
 `python tools/capture-web.py` runs the Windows browser/video/audio integration for Swag Capture
 on an interactive desktop with Chrome. Use `--browser <executable>` to select its installation.
 It serves the owned `webcapture.webm` fixture over loopback HTTP, records six seconds through

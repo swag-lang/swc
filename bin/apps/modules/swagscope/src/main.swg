@@ -97,6 +97,7 @@ private func registerViewerFileTypes(registry: *const ViewerPluginRegistry)
     surface.setTitle(ProductName)
 
     let workspace = ViewerWorkspace.create(surface.wnd, #move index)
+    workspace.orbitPreview = Env.hasArgument("--orbit-preview")
     let window    = workspace.primary
     window.home.useSystemPlaces = true
     window.home.refresh()

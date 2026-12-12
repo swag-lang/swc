@@ -427,6 +427,48 @@ struct ModelView
     clipDurations:  Array!{f32}
     player:         Prism.AnimationPlayer
     animationClock: Time.Stopwatch
+    orbitPreview:   bool
+    orbitClock:     Time.Stopwatch
+    authoredView:   bool
+    previewProbes:  Prism.ProbeDebugView
+    previewScreen:  Prism.ScreenSpaceDebugView
+}
+
+// A repeatable camera path for comparing live recordings. Translation is relative to the
+// initial framing, so it remains useful for fixtures of different sizes.
+private func previewCamera(start: Prism.OrbitCamera, milliseconds: u64, authored: bool)->Prism.OrbitCamera
+{
+    const poses: [?] {time, yaw, pitch, right, forward: f32} = [
+        {0, 0, 0, 0, 0}, {3, 0, 0, 0, 0},
+        {5, 28, 6, 0, 0}, {7, 28, 6, 0, 0},
+        {10, 36, 4, 0, 0.24}, {12, 14, -5, 0.14, 0.24},
+        {14, 0, 0, 0.08, -0.15}, {16, -24, -6, -0.12, -0.15},
+        {18, -24, -6, -0.12, -0.15}, {21, 0, 0, 0, 0}, {24, 0, 0, 0, 0}
+    ]
+    let seconds = cast(f32, milliseconds % 24_000) * 0.001
+    for next in 1 until poses.count where seconds < poses[next].time
+    {
+        let a = poses[next - 1]
+        let b = poses[next]
+        let t = (seconds - a.time) / (b.time - a.time)
+        let back  = (start.position() - start.target).normalized()
+        let right = Vector3{0, 1, 0}.cross(back).normalized()
+        var result = start
+        result.orbit(Angle.fromDegrees(Math.lerp(a.yaw, b.yaw, t)), Angle.fromDegrees(Math.lerp(a.pitch, b.pitch, t)))
+        if authored
+        {
+            // An authored indoor camera turns in place. Orbiting its distant target can
+            // put the eye beyond the room before the planned translation even begins.
+            result.target += start.position() - result.position()
+        }
+
+        let forward = Math.lerp(a.forward, b.forward, t)
+        let travel  = authored ? Math.max(forward, -0.06) : forward
+        result.target += (right * Math.lerp(a.right, b.right, t) - back * travel) * start.distance
+        return result
+    }
+
+    return start
 }
 
 impl ModelView
@@ -460,7 +502,24 @@ impl ModelView
             .services        = host.services()
             .camera.yaw      = Angle.fromDegrees(30)
             .camera.pitch    = Angle.fromDegrees(20)
+            .orbitPreview    = Env.hasArgument("--orbit-preview")
             .info            = host.createInfoGroup(Viewer.InfoOptionsWidth)
+        }
+
+        for argument in Env.arguments() where result.orbitPreview
+        {
+            switch argument
+            {
+            case "--model-debug=probes":        result.previewProbes = .Probes
+            case "--model-debug=probe-state":   result.previewProbes = .ProbeState
+            case "--model-debug=probe-light":   result.previewProbes = .IrradianceAtlas
+            case "--model-debug=probe-depth":   result.previewProbes = .VisibilityAtlas
+            case "--model-debug=bvh":           result.previewProbes = .InstanceBvh
+            case "--model-debug=diffuse":       result.previewScreen = .IndirectDiffuse
+            case "--model-debug=ao":            result.previewScreen = .AmbientOcclusion
+            case "--model-debug=reflections":   result.previewScreen = .Reflections
+            case "--model-debug=motion":        result.previewScreen = .MotionVectors
+            }
         }
 
         with result.optionsButton = Viewer.createInfoOptionsButton(result.info)
@@ -485,11 +544,12 @@ impl ModelView
         .meshCount     = scene.meshes.count
         .triangleCount = scene.triangleCount()
         .hasSceneLights = not scene.lights.isEmpty()
-        .camera.fitScene(ref scene)
+        .authoredView = .camera.fitScene(ref scene)
+        .orbitClock.reset()
         .sceneRadius = .camera.sceneRadius
         .views.build(scene, .sceneRadius, g_ViewerSettings)
         .prepareAnimation(scene)
-        .view!.setRenderSettings(renderSettings(.hasSceneLights, .renderMode(), .renderView()))
+        .view!.setRenderSettings(.frameSettings())
         .view.setScene(#move scene)
         .stale = true
         .invalidate()
@@ -497,6 +557,19 @@ impl ModelView
 
     // Returns the line the host shows about this file.
     mtd identity()->String => Format.toString(texts().ui_Identity, .triangleCount, .meshCount, .nodeCount)
+
+    private mtd frameSettings()->Prism.RenderSettings
+    {
+        if not .orbitPreview
+        {
+            return renderSettings(.hasSceneLights, .renderMode(), .renderView())
+        }
+
+        var result = renderSettings(.hasSceneLights, .Raster, .previewScreen)
+        result.neutralLighting = false
+        result.globalIllumination.debugView = .previewProbes
+        return result
+    }
 
     // Asks the render thread for a frame and joins the application frame clock on first use.
     mtd requestFrame()
@@ -516,8 +589,9 @@ impl ModelView
         .views.show(g_ViewerSettings)
         .updateFrameTiming()
         .updateDebugDisplay(density)
-        .view!.setRenderSettings(renderSettings(.hasSceneLights, .renderMode(), .renderView()))
-        .view.request(.camera, width, height, background)
+        .view!.setRenderSettings(.frameSettings())
+        let camera = .orbitPreview ? previewCamera(.camera, .orbitClock.elapsedMilliseconds(), .authoredView) : .camera
+        .view.request(camera, width, height, background)
         .stale    = false
         .inFlight = true
         if not .framesRegistered
@@ -536,6 +610,11 @@ impl ModelView
             if .preparing
             {
                 .preparing = false
+                if .orbitPreview
+                {
+                    .orbitClock.start()
+                }
+
                 .views.display.post(.BottomRight, texts().log_ModelReady)
             }
 
@@ -1368,6 +1447,7 @@ impl ModelView
         if not .clipNames.isEmpty()
         {
             .player.clip = 0
+            .player.paused = .orbitPreview and Env.hasArgument("--freeze-model-animation")
         }
 
         .applyAnimation()

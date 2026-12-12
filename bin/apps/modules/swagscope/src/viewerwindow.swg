@@ -762,7 +762,10 @@ impl IWnd for ViewerWindow
             return
         }
 
-        .workspace?.serializeScenes(evt.serializer)
+        if not (.workspace?.orbitPreview orelse false)
+        {
+            .workspace?.serializeScenes(evt.serializer)
+        }
 
         if not evt.serializer.isReading() and .currentSidePanelHost
         {
@@ -1204,7 +1207,7 @@ impl ViewerWindow
     // immediately without changing the presentation the reader currently sees.
     mtd saveState() fail
     {
-        if .thumbnailMode
+        if .thumbnailMode or (.workspace?.orbitPreview orelse false)
         {
             return
         }

@@ -1648,19 +1648,20 @@ namespace
             const CodeGen::LifecycleKind postKind     = copiesSource ? CodeGen::LifecycleKind::PostCopy : CodeGen::LifecycleKind::PostMove;
             if (codeGen.hasLifecycle(dstTypeRef, postKind))
                 SWC_RESULT(codeGen.emitLifecycle(dstTypeRef, postKind, destination));
-            // A managed wrapper may still carry the source drop in a different
-            // storage slot from the one reserved for its contextual conversion.
+            // A transparent expression can share the contextual cast's payload
+            // while its address and pending drop still belong to a separate slot.
             const SymbolVariable* sourceStorage = codeGen.runtimeStorageSymbol(srcNodeRef);
-            const bool usesManagedStorage = codeGen.node(srcNodeRef).is(AstNodeId::ErrorManagementExpr) &&
-                                            srcPayload.runtimeStorageOverridden && srcPayload.runtimeStorageSym &&
-                                            codeGen.hasTemporaryDrop(*srcPayload.runtimeStorageSym);
-            if (usesManagedStorage)
+            const bool usesTrackedSource = srcPayload.runtimeStorageOverridden &&
+                                           srcPayload.runtimeStorageSym &&
+                                           srcPayload.runtimeStorageSym != castPayload->runtimeStorageSym &&
+                                           codeGen.hasTemporaryDrop(*srcPayload.runtimeStorageSym);
+            if (usesTrackedSource)
                 sourceStorage = srcPayload.runtimeStorageSym;
             if (!copiesSource && sourceStorage && codeGen.hasTemporaryDrop(*sourceStorage))
                 codeGen.cancelTemporaryDrop(*sourceStorage);
 
             CodeGenNodePayload& result = codeGen.setPayloadAddressReg(codeGen.curNodeRef(), destination, dstTypeRef);
-            if (usesManagedStorage)
+            if (usesTrackedSource)
                 result.setRuntimeStorageSymbol(castPayload->runtimeStorageSym);
             result.ownsValue = true;
             if (codeGen.hasLifecycle(dstTypeRef, CodeGen::LifecycleKind::Drop))

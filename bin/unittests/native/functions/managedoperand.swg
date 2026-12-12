@@ -131,6 +131,16 @@ func readView(view: [..] const s64, drops: *u32)->s64
     Swag.require(drops == 1 and copies == 0)
 }
 
+#test
+{
+    var drops:  u32
+    var copies: u32
+    let snapshot = {view: (expect buildOwner(ref drops, ref copies, true)).viewValue()}
+    let views    = [(expect buildOwner(ref drops, ref copies, true)).viewValue()]
+    Swag.require(drops == 0 and copies == 0)
+    Swag.require(snapshot.view[0] == 42 and views[0][0] == 42)
+}
+
 #[Swag.NoInline]
 func buildOwnerRecord(dropCount, copyCount: *u32, ready: bool)->{owner: Owner, advance: f32} fail
 {
@@ -150,7 +160,7 @@ func buildOwnerRecord(dropCount, copyCount: *u32, ready: bool)->{owner: Owner, a
     {
         var result: {owner: Owner, advance: f32}
         var outcome: Swag.Error
-        catch { result = try buildOwnerRecord(ref drops, ref copies, true) } into outcome
+        catch { result = (try buildOwnerRecord(ref drops, ref copies, true)) } into outcome
         Swag.require(outcome.isEmpty())
         Swag.require(result.owner.value == 42 and result.advance == 7)
         Swag.require(drops == 0 and copies == 0)

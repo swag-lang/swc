@@ -166,7 +166,30 @@ namespace
             return false;
 
         const TypeInfo& type = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), typeRef);
-        return type.isPointerOrReference() || type.isString() || type.isSlice();
+        return type.isPointerOrReference() || type.isAnyString() || type.isSlice();
+    }
+
+    bool temporaryResultCanHoldBorrow(CodeGen& codeGen, TypeRef resultTypeRef, AstNodeRef rootRef)
+    {
+        if (resultTypeRef.isInvalid())
+            return false;
+        if (isTemporaryBorrowView(codeGen, resultTypeRef))
+            return true;
+
+        const TypeInfo& type = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), resultTypeRef);
+        if (!type.isStructOrAggregateStruct() && !type.isArray() && !type.isAggregateArray() && !type.isInterface() && !type.isAny())
+            return false;
+
+        // A view can be stored in a field or array element before the outer
+        // expression stores the composite. Keep the owner available in that case.
+        for (size_t up = 0;; ++up)
+        {
+            const AstNodeRef ref = codeGen.visit().parentNodeRef(up);
+            if (ref.isInvalid() || ref == rootRef)
+                return false;
+            if (isTemporaryBorrowView(codeGen, codeGen.viewType(ref).typeRef()))
+                return true;
+        }
     }
 
     AstNodeRef temporaryDropStoredValue(const AstNode& node)
@@ -1408,11 +1431,11 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
         // A stored or returned view can still name the managed result after the expression
         // ends. Keep the existing lifetime until semantic analysis can account for that borrow.
         const AstNodeRef storedRef = temporaryDropStoredValue(node(flushRootRef));
-        if (storedRef.isValid() && isTemporaryBorrowView(*this, viewType(storedRef).typeRef()))
+        if (storedRef.isValid() && temporaryResultCanHoldBorrow(*this, viewType(storedRef).typeRef(), flushRootRef))
             return;
     }
 
-    if (flushRootRef == resolvedNodeRef(function().declNodeRef()) && isTemporaryBorrowView(*this, function().returnTypeRef()))
+    if (flushRootRef == resolvedNodeRef(function().declNodeRef()) && temporaryResultCanHoldBorrow(*this, function().returnTypeRef(), flushRootRef))
         return;
 
     temporaryDrops_.push_back({flushRootRef, typeRef, &storage});

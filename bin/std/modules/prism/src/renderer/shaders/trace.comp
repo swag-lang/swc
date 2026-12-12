@@ -23,6 +23,9 @@ PRISM_PUSH_CONSTANTS
     float maxRoughness;    // Roughest surface that traces reflections.
     float thickness;       // Depth behind a surface still counted as a hit, relative to its depth.
     float distance;        // Longest ray, in world units.
+    uint  probeVolume;
+    uint  probeData;
+    uint  hitLight;        // Irradiance and coverage of an accepted diffuse hit.
 } pc;
 
 // Smallest GGX alpha traced, so that densities stay within half floats in the resolve.
@@ -89,6 +92,16 @@ void main()
             dot(separation, separation) <= pc.distance * pc.distance)
         {
             imageStore(IMAGE_RGBA32F(pc.destination), cell, vec4(trace.position.xy, hitDepth, 1.0));
+#ifdef SCREEN_PROBES
+            if (pc.probeVolume != 0u)
+            {
+                screenProbeVolume = pc.probeVolume;
+                screenProbeData = pc.probeData;
+                vec3 towardHit = normalize(separation);
+                vec3 front = hitPosition - towardHit * (1.6 * probeParams().y * probeCascadeSpacing(0u).x);
+                imageStore(IMAGE_RGBA16F(pc.hitLight), cell, sampleProbeIrradiance(front, towardHit));
+            }
+#endif
             return;
         }
     }

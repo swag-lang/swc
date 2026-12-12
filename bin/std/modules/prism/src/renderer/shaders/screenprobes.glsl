@@ -1,5 +1,5 @@
 // Reaches the probe volume of probes.glsl from a screen-space compute pass (std.prism.023): the
-// diffuse resolve lights the hits of its rays with the probes' light at them. The stage sets
+// diffuse trace samples the probes once per hit so neighboring receivers can reuse its light. The stage sets
 // `screenProbeVolume` and `screenProbeData` from its push constants, the buffer table entries of
 // the volume constants and of the probe data, before it reads the probes; zero names no volume.
 // Inserted after screenspace.glsl and before probes.glsl.

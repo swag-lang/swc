@@ -14,7 +14,7 @@
 // light replaces the fallback where it is valid and the fallback lights the rest. With
 // INDIRECT_DIFFUSE the lobe is the cosine of a Lambertian surface.
 //
-// With SCREEN_PROBES and a probe volume (std.prism.023), a diffuse hit brings the light the probes
+// With a probe volume (std.prism.023), a diffuse hit brings the light the probes
 // give at the hit, looking from the ray's origin toward it, wherever they cover the hit: over probes
 // the rays reach only the near field, and the screen measures which directions nearby geometry
 // blocks, not how bright that geometry is. The previous frame's light at such a hit carries the
@@ -37,8 +37,7 @@ PRISM_PUSH_CONSTANTS
     float spread;        // Ray texels between the reused rays.
     uint  previousDepth; // Depth of the previous image of the lit scene.
     float depthTolerance;
-    uint  probeVolume;   // Buffer table entry of the probe volume constants, zero for none.
-    uint  probeData;     // Buffer table entry of the probe data.
+    uint  hitLight;      // Irradiance and coverage stored with each diffuse hit, zero without probes.
     uint  hitDistance;   // Storage view of the weighted mean distance to the accepted hits.
 } pc;
 
@@ -71,10 +70,6 @@ void main()
     vec2       uv     = texelCenter(p, size);
     float      depth  = surface.depth;
     vec3  position = worldFromLinearDepth(view, uv, depth);
-#ifdef SCREEN_PROBES
-    screenProbeVolume = pc.probeVolume;
-    screenProbeData   = pc.probeData;
-#endif
     vec3  v        = normalize(view.camera.xyz - position);
     vec3  n        = surface.normal;
     float nv       = max(dot(n, v), 1e-4);
@@ -144,13 +139,9 @@ void main()
             continue;
 
         vec4 probes = vec4(0.0);
-#ifdef SCREEN_PROBES
-        if (pc.probeVolume != 0u)
-        {
-            // The lookup moves its point along the normal it is given, here toward the hit.
-            vec3 front = hitPosition - l * (1.6 * probeParams().y * probeCascadeSpacing(0u).x);
-            probes = sampleProbeIrradiance(front, l);
-        }
+#ifdef INDIRECT_DIFFUSE
+        if (pc.hitLight != 0u)
+            probes = fetchTexel(pc.hitLight, other, 0);
 #endif
 
         ivec2 hitTexel = clamp(ivec2(ray.xy * size), ivec2(0), last);

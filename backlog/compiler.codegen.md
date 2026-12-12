@@ -596,3 +596,23 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: the hot back edge of the DFA scan has no frame loads, and the regexp kernel's time
   drops without regressing the codec consumers of compiler.codegen.007.
 - Related: compiler.codegen.007.
+
+### compiler.codegen.035 — Keep temporaries of error-managed calls alive until their consumer is done
+
+- Evidence: since c7344a2a, `CodeGen::registerTemporaryDrop` ends some temporaries at an
+  `AstErrorManagementExpr` (`try`, `expect`, `catch`). Native Release Prism tests then read freed
+  or wrong data. `functional/draco.swg:256` fails a data check after `expect
+  decoder.decodePrimitive(...)` through an interface. `integration/meshstreaming.swg:120` takes a
+  null read in `Allocator.allocate`. The same scripts under the JIT pass.
+- Evidence: two sub-blocks of the wrapper rule are each needed for the failure. One forwards a
+  `try`/`expect` value to the consumer outside the wrapper. The other breaks for operand
+  temporaries when the flush root is the managed expression. Removing both makes the Prism tests
+  pass and fails `bin/unittests/native/functions/borrowedtemporary.swg:52`, which c7344a2a added.
+  Removing only the `catch` return or the `ErrorManagementStmt` break changes nothing.
+- Evidence: `functional/boundary.swg` also failed, but on a test bug: it kept a slice of the
+  `String` returned by `testSourceRoot()` past the statement. The test now keeps the `String`.
+- Next: reduce the draco path to a standalone native test, then fix the forwarding so the
+  temporary ends after its consumer, keeping `borrowedtemporary.swg` green. Until then the Prism
+  campaign validates with a compiler built without the wrapper rule.
+- Done when: the draco and meshstreaming tests and `borrowedtemporary.swg` pass with the same
+  native Release compiler.

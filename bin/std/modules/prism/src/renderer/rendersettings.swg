@@ -136,6 +136,7 @@ struct RenderSettings
         shadows:              ShadowSettings              // Shadows of the scene's punctual lights.
         globalIllumination:   GlobalIlluminationSettings  // Diffuse indirect light from ray-traced probe volumes.
         screenSpace:          ScreenSpaceSettings         // Ambient occlusion, reflections and diffuse light from the screen (std.prism.023).
+        tracedReflections:    TracedReflectionSettings    // Glossy reflections traced through the scene, beside the screen-space ones (std.prism.023).
         bloom:                BloomSettings               // Glow around light brighter than the display.
         autoExposure:         AutoExposure                // Exposure metered from the frame, instead of `exposure`.
         mode:                 RenderMode = .Raster        // Rasterized frames, or the path traced reference; set before uploading the scene.

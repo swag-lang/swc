@@ -1,0 +1,30 @@
+#global public
+
+using Core
+
+// Glossy reflections traced through the scene with ray queries (std.prism.023): specular light
+// gathered along rays drawn from each surface's GGX lobe, reused between neighbors and
+// accumulated over frames, for the rough lobes and for the rays the screen-space reflections miss.
+//
+// A ray that hits a surface brings its emission, the punctual lights with traced shadows, and the
+// probe volume's light for every further bounce; a ray that misses brings the environment. Where a
+// surface traces rays, its reflection no longer falls back to the probes or the environment: up
+// to `screenRoughness`, the screen-space reflections keep the share of the lobe their hits cover
+// and the traced rays light the rest; above it, the traced rays light the whole lobe.
+//
+// They read the G-buffer of the screen-space lighting, so they run in frames that run it
+// ([[Prism.ScreenSpaceSettings.enabled]]), on a device with ray queries, and over a scene uploaded
+// while they were on. Off by default, like the other techniques: their history makes each frame
+// depend on the frames before it.
+struct TracedReflectionSettings
+{
+    public
+    {
+        enabled:         bool          // Whether frames trace them, where the device can; off by default.
+        resolution:      ScreenSpaceResolution = .Half     // Resolution of the traced rays; light is resolved at full resolution.
+        maxRoughness:    f32 = 1       // Roughest perceptual roughness that traces rays; rougher surfaces keep the fallback.
+        screenRoughness: f32 = 0.4     // Roughest perceptual roughness whose reflections keep the screen-space hits.
+        distance:        f32 = 100     // Longest ray, in meters.
+        samples:         u32 = 6       // Rays of neighboring pixels each pixel reuses, from 1 to 8.
+    }
+}

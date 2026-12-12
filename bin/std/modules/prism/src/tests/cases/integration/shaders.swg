@@ -209,8 +209,7 @@ func redSquare()->Prism.Scene
     return result
 }
 
-// Returns whether the center of `frame` shows the red texture: the neutral permutation draws
-// the white base color instead.
+// Returns whether the center of `frame` shows the red texture.
 func showsTexture(frame: Pixel.Image)->bool
 {
     let center = frame.pixelColor(32, 32)
@@ -251,7 +250,7 @@ func drawWithoutCompiler(cacheDirectory, baked: String, scene: *Prism.Scene)
     expect renderer.upload(scene)
     let frame = expect drawScene(gpu, ref renderer, scene)
     Swag.require(frame.pixelColor(32, 32).argb != frame.pixelColor(0, 0).argb)
-    Swag.require(not showsTexture(frame))
+    Swag.require(showsTexture(frame))
     Swag.require(gpu.stats().fallbackPipelines != 0)
     Swag.require(gpu.stats().shaderCompiles == 0)
 }
@@ -265,17 +264,16 @@ func drawCooking(cacheDirectory, baked: String, scene: *Prism.Scene)->u32
     var renderer = expect Renderer.create(gpu)
     expect renderer.upload(scene)
     let frame = expect drawScene(gpu, ref renderer, scene)
+    Swag.require(showsTexture(frame))
     Swag.require(gpu.stats().blockingCompiles == 0)
     let result = gpu.stats().fallbackPipelines
     if result == 0
     {
         Swag.require(gpu.stats().shaderCompiles == 0)
-        Swag.require(showsTexture(frame))
         return result
     }
 
-    // The cook may finish between the submissions of the first frame, which then shows the
-    // texture already.
+    // Both the fallback and the specialized pipeline use the texture.
     Swag.require(frame.pixelColor(32, 32).argb != frame.pixelColor(0, 0).argb)
     gpu.waitForShaderCooks()
     let compiles = gpu.stats().shaderCompiles

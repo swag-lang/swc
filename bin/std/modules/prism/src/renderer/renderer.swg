@@ -1465,12 +1465,12 @@ impl Renderer
     // Creates the pipeline of every neutral permutation the renderer may draw with, so that their
     // shaders are cooked into the tiers of the device.
     //
-    // A neutral permutation keeps the pass, alpha mode, deformation, flat normals and coverage of
-    // a material, and drops its textures and features. A tool bakes them, with the fixed passes of
-    // the renderer, into the shader set a program ships
+    // A fallback permutation preserves the base color and alpha coverage from the material map
+    // and vertex colors. The rest of the material uses the scalar metallic-roughness model.
+    // A tool bakes the fallbacks and fixed passes into the shader set a program ships
     // (`bin/std/modules/prism/tools/bake-shaders.swgs`): with it, a material whose own
     // permutation is cooked nowhere draws at once, and a program without a compiler draws every
-    // material. The set is fixed by the code, about a hundred shaders.
+    // material.
     mtd bakeFallbacks() fail
     {
         var passes: Array!{ShadingPass}
@@ -1485,7 +1485,7 @@ impl Renderer
         {
             for alpha in alphas
             {
-                for variant in 8
+                for variant in 64
                 {
                     var bits = cast(u64, alpha) << ShaderKey.AlphaShift
                     if variant & 1
@@ -1493,6 +1493,12 @@ impl Renderer
                         bits |= ShaderKey.FlatNormalBit
                     }
 
+                    if variant & 8
+                    {
+                        bits |= ShaderKey.VertexColorBit
+                    }
+
+                    bits |= cast(u64, variant >> 4) << ShaderKey.TexCoordShift
                     var key = ShaderKey.forPass(bits, pass, false, (variant & 2) != 0).fallback()
                     if variant & 4
                     {
@@ -2338,6 +2344,11 @@ private func shaderDefines(key: ShaderKey)->String
     const AlphaNames: [3] string = ["ALPHA_OPAQUE", "ALPHA_MASK", "ALPHA_BLEND"]
 
     var result: String
+    if key.bits == key.fallback().bits
+    {
+        result += "#define FALLBACK_MATERIAL\n"
+    }
+
     let mask = key.textureMask()
     for name, slot in SlotNames where mask & (1 << cast(u32, slot))
     {

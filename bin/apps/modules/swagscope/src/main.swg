@@ -16,6 +16,7 @@ Swag Scope
   --grid                     Open the given files side by side in a grid.
   --window-rect=RECT         Set the outer window rectangle in physical pixels.
   --orbit-preview            Repeat a camera path through the scene.
+  --background-preview       Keep the foreground window active on Windows.
   --freeze-model-animation   Pause the model while the preview camera moves.
   --model-debug=VIEW         Inspect the preview in one of these views
     probes, probe-state, probe-light, probe-depth, bvh, diffuse, ao,
@@ -154,8 +155,14 @@ private func registerViewerFileTypes(registry: *const ViewerPluginRegistry)
         return
     }
     let initial = bounds.isEmpty() ? Math.Rectangle{80, 50, ViewerWindow.MinWidth, 680} : bounds
+    var windowFlags = SurfaceFlags.StandardWindow | .DirectPresentation
+    if Env.hasArgument("--background-preview")
+    {
+        windowFlags |= .NoActivate
+    }
+
     let surface = try g_App.createSurface(cast(s32, initial.x), cast(s32, initial.y), cast(s32, initial.width), cast(s32, initial.height),
-                                          SurfaceFlags.StandardWindow | .DirectPresentation, surfaceId: SurfaceId)
+                                          windowFlags, surfaceId: SurfaceId)
     g_App.theme.setDark()
     g_App.notifyThemeChanged()
     surface.setTitle(ProductName)

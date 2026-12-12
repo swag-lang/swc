@@ -363,6 +363,7 @@ Add `--freeze-model-animation` to hold the model's pose, or
 to record a diagnostic view of the same camera path.
 Use `--window-rect=80,50,1600,1000` to set the outer window's X, Y, width and height
 in physical pixels, subject to Swag Scope's minimum window size.
+Add `--background-preview` on Windows to keep the foreground window active while recording.
 
 ```powershell
 swagcapture capture --help

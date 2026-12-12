@@ -658,6 +658,11 @@ private impl Surface
             winFlagsEx |= WS_EX_TOOLWINDOW
         }
 
+        if flags.has(.NoActivate)
+        {
+            winFlagsEx |= WS_EX_NOACTIVATE
+        }
+
         if flags & .TopMost
         {
             result.topMost = true
@@ -1327,6 +1332,15 @@ impl Surface
             exStyle &= ~cast(u64, WS_EX_TOPMOST)
         }
 
+        if .flags.has(.NoActivate)
+        {
+            exStyle |= WS_EX_NOACTIVATE
+        }
+        else
+        {
+            exStyle &= ~cast(u64, WS_EX_NOACTIVATE)
+        }
+
         SetWindowLongPtrA(.hWnd, GWL_EXSTYLE, cast #bit (LONG_PTR, exStyle))
         if topMostChanged
         {
@@ -1431,7 +1445,9 @@ impl Surface
         // Discard the previous client pixels, but let Windows invalidate the new
         // client area. Suppressing redraw here left the compositor presenting an
         // empty or stale framebuffer until another input message happened to paint.
-        catch SetWindowPos(.hWnd, null, cast(s32, clampPos.x), cast(s32, clampPos.y), cast(s32, clampPos.width), cast(s32, clampPos.height), SWP_NOCOPYBITS | SWP_NOSENDCHANGING)
+        let flags = SWP_NOCOPYBITS | SWP_NOSENDCHANGING |
+                    (.flags.has(.NoActivate) ? SWP_NOACTIVATE | SWP_NOZORDER : 0_u32)
+        catch SetWindowPos(.hWnd, null, cast(s32, clampPos.x), cast(s32, clampPos.y), cast(s32, clampPos.width), cast(s32, clampPos.height), flags)
     }
 
     // Enables or disables placement above all non-topmost windows.
@@ -1573,11 +1589,15 @@ impl Surface
             return
         }
 
-        ShowWindow(.hWnd, SW_SHOW)
+        let activates = not .flags.has(.NoActivate)
+        ShowWindow(.hWnd, activates ? SW_SHOW : SW_SHOWNOACTIVATE)
         .applyNativeDwmStyle()
 
-        SetActiveWindow(.hWnd)
-        .requestNativeFocus()
+        if activates
+        {
+            SetActiveWindow(.hWnd)
+            .requestNativeFocus()
+        }
 
         .wnd.view.sendStateEvent(.Show)
     }
@@ -1687,7 +1707,7 @@ impl Surface
         .inDiscretePlacement = true
         defer .finishDiscretePlacement()
         .invalidate()
-        var placement = .nativePlacement(clampPos, SW_SHOWNORMAL)
+        var placement = .nativePlacement(clampPos, .flags.has(.NoActivate) ? SW_SHOWNOACTIVATE : SW_SHOWNORMAL)
         catch SetWindowPlacement(.hWnd, ref placement)
     }
 

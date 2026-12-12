@@ -173,8 +173,12 @@ private func captureCommandVideo(command: CaptureCommand, area: Math.Rectangle, 
             }
         }
 
-        discard try recording.captureAt(deadline == start ? start : tick)
-        deadline = start + (recording.frameCount() * 1_000_000 + command.fps - 1) / command.fps
+        let timestamp = deadline == start ? start : tick
+        discard try recording.captureAt(timestamp)
+        // A long gap may be encoded as one held frame. Schedule by elapsed time, not
+        // by the count of encoded samples.
+        let nextSlot = (timestamp - start) * command.fps / 1_000_000 + 1
+        deadline = start + (nextSlot * 1_000_000 + command.fps - 1) / command.fps
     }
 
     try recording.end()

@@ -549,12 +549,6 @@ private impl View
                 swappedPipelines = shaders.swappedPipelines
             }
 
-            if renderer.settings.shadows.depthBias != request.settings.shadows.depthBias or
-               renderer.settings.shadows.slopeBias != request.settings.shadows.slopeBias
-            {
-                renderer.shadows.retainedViews = 0
-            }
-
             var frame: Pixel.Image
             var sharedFrame: SharedViewFrame
             if failure.isEmpty() and sharedSlot

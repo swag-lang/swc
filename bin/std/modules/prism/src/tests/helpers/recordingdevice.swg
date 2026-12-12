@@ -160,6 +160,8 @@ struct RecordedPipeline
     depthWrite:      bool                       // Whether it writes depth.
     blend:           Prism.BlendMode            // How it combines colors with the target.
     depthCompare:    Prism.CompareOp            // Depth test it applies.
+    depthBias:       f32
+    slopeBias:       f32
     colorWrite:      bool                       // Whether it writes color.
     alphaToCoverage: bool                       // Whether alpha selects the covered samples.
     fragment:        String                     // Source of its fragment stage.
@@ -1174,6 +1176,7 @@ impl Prism.IDevice for RecordingDevice
         let id       = .add(.Pipeline)
         var recorded = RecordedPipeline{id: id, cullMode: desc.cullMode, frontFace: desc.frontFace, depthTest: desc.depthTest,
                                         depthWrite: desc.depthWrite, blend: desc.blend, depthCompare: desc.depthCompare,
+                                        depthBias: desc.depthBias, slopeBias: desc.slopeBias,
                                         colorWrite: desc.colorWrite, alphaToCoverage: desc.alphaToCoverage,
                                         fragment: String.from(desc.shaders.glslFragment), attachments: desc.attachments}
         .pipelines.add(#move recorded)

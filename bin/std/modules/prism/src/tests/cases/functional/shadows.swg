@@ -336,6 +336,27 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     }
 
     Swag.require(lit)
+
+    // Changing raster bias must replace the cached pipeline and redraw the
+    // retained tiles once, without growing the permutation cache.
+    renderer.retainShadowAtlas = true
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let count = renderer.pipelines.count()
+    renderer.settings.shadows.depthBias = 3
+    renderer.settings.shadows.slopeBias = 0.5
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(renderer.shadowTriangles > 0 and renderer.pipelines.count() == count)
+    var checked = false
+    for key, index in renderer.pipelines.keys where key.pass() == .Shadow
+    {
+        let pipeline = device.pipeline(renderer.pipelines.handle(cast(u32, index)).id)
+        Swag.require(pipeline.depthBias == 3 and pipeline.slopeBias == 0.5)
+        checked = true
+    }
+
+    Swag.require(checked)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(renderer.shadowTriangles == 0)
 }
 
 // The depth of a shadow view turns back into the distance from the light that the soft shadow

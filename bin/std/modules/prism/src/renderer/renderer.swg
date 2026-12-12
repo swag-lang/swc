@@ -171,6 +171,8 @@ struct Renderer
 
     device:             IDevice
     pipelines:          PipelineCache
+    shadowBias:         Vector2                  // Constant and slope bias baked into the shadow pipelines.
+    shadowBiasValid:    bool
     toneMapPipeline:    PipelineHandle
     backgroundPipeline: PipelineHandle
     copyPipeline:       PipelineHandle
@@ -2035,6 +2037,31 @@ private impl Renderer
         return try .device.createPipeline(desc)
     }
 
+    // Depth bias is pipeline state, not a shader permutation. Preserve the
+    // dense indices cached on primitives and refresh only the depth casters.
+    mtd refreshShadowBias() fail
+    {
+        let bias = Vector2{.settings.shadows.depthBias, .settings.shadows.slopeBias}
+        if .shadowBiasValid and bias.x == .shadowBias.x and bias.y == .shadowBias.y
+        {
+            return
+        }
+
+        // Retry the whole set if a pipeline fails midway, even if the caller
+        // changes back to the previous settings before the next frame.
+        .shadowBiasValid = false
+        .shadows.retainedViews = 0
+        for key, index in .pipelines.keys where key.pass() == .Shadow
+        {
+            let pipeline = try .compile(key)
+            .device.destroyPipeline(.pipelines.pipelines[index])
+            .pipelines.pipelines[index] = pipeline
+        }
+
+        .shadowBias = bias
+        .shadowBiasValid = true
+    }
+
     // Builds the light grid of the frame, then plans and culls its shadow views within the budget
     // of the settings, adds their casters to the draw lists, and uploads the light data. Returns
     // the number of shadow views to draw.
@@ -2057,6 +2084,7 @@ private impl Renderer
         if .settings.shadows.enabled and world.lightCount()
         {
             let shadowing = .frameProfiler.beginJob("shadow culling", job)
+            try .refreshShadowBias()
             try .shadows.prepare(.device, .settings.shadows)
             .shadows.plan(ref .lightGrid, .settings.shadows, bounds)
             .shadows.cull(world)

@@ -1648,13 +1648,20 @@ namespace
             const CodeGen::LifecycleKind postKind     = copiesSource ? CodeGen::LifecycleKind::PostCopy : CodeGen::LifecycleKind::PostMove;
             if (codeGen.hasLifecycle(dstTypeRef, postKind))
                 SWC_RESULT(codeGen.emitLifecycle(dstTypeRef, postKind, destination));
-            // A transparent wrapper may have reserved this cast's destination while
-            // its payload still points to the original owner.
-            const SymbolVariable* sourceStorage = srcPayload.runtimeStorageSym ? srcPayload.runtimeStorageSym : codeGen.runtimeStorageSymbol(srcNodeRef);
+            // A managed wrapper may still carry the source drop in a different
+            // storage slot from the one reserved for its contextual conversion.
+            const SymbolVariable* sourceStorage = codeGen.runtimeStorageSymbol(srcNodeRef);
+            const bool usesManagedStorage = codeGen.node(srcNodeRef).is(AstNodeId::ErrorManagementExpr) &&
+                                            srcPayload.runtimeStorageOverridden && srcPayload.runtimeStorageSym &&
+                                            codeGen.hasTemporaryDrop(*srcPayload.runtimeStorageSym);
+            if (usesManagedStorage)
+                sourceStorage = srcPayload.runtimeStorageSym;
             if (!copiesSource && sourceStorage && codeGen.hasTemporaryDrop(*sourceStorage))
                 codeGen.cancelTemporaryDrop(*sourceStorage);
+
             CodeGenNodePayload& result = codeGen.setPayloadAddressReg(codeGen.curNodeRef(), destination, dstTypeRef);
-            result.setRuntimeStorageSymbol(castPayload->runtimeStorageSym);
+            if (usesManagedStorage)
+                result.setRuntimeStorageSymbol(castPayload->runtimeStorageSym);
             result.ownsValue = true;
             if (codeGen.hasLifecycle(dstTypeRef, CodeGen::LifecycleKind::Drop))
                 codeGen.registerTemporaryDrop(codeGen.curNodeRef(), dstTypeRef, *castPayload->runtimeStorageSym);

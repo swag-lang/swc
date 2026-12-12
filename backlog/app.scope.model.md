@@ -17,10 +17,12 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   display density, frames the scene with an orbit camera that turns on a left drag and dollies on
   the wheel, and reports node, mesh and triangle counts in localized strings.
   `tests/cases/functional/viewers/model/viewer.swg` (tag `integration.renderer.vulkan`) checks the
-  counts and rendered pixels of `tests/datas/viewer.glb`, and the located failure of a malformed
-  file, on Linux only.
-- Next: run that test and the Scope smoke on Windows, with the Vulkan loader of the system, and fix
-  what differs.
+  counts and rendered pixels of the Scope scene fixture, and the located failure of a malformed
+  file. `tests/cases/integration/viewers/model/prismscenes.swg` opens 30 complete Prism glTF
+  fixtures through the same viewer, including the authored camera of Crytek Sponza, and checks
+  that a rendered image reaches the viewport. It also checks two distinct malformed glTF files.
+- Next: keep validating the windowed Vulkan presentation and file opening from Explorer on Windows,
+  alongside the off-screen fixture suite.
 - Done when: the viewer test passes on Windows and Linux, and a glTF file opened from the Explorer
   on Windows shows its scene.
 - Related: std.prism.004, std.prism.006, std.prism.030

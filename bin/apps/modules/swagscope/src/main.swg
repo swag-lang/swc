@@ -16,6 +16,7 @@ Swag Scope
   --grid                     Open the given files side by side in a grid.
   --window-rect=RECT         Set the outer window rectangle in physical pixels.
   --orbit-preview            Repeat a camera path through the scene.
+  --drag-preview             Orbit around a fixed pivot during the camera preview.
   --background-preview       Keep the foreground window active on Windows.
   --profile-preview          Print frame and GPU pass timings during the camera preview.
   --freeze-model-animation   Pause the model while the preview camera moves.

@@ -42,6 +42,7 @@ struct ViewerHomePlace
     folder: String
     glyph:  Icon
     specialDirectory: Env.SpecialDirectory     // Only the known places have a localized label.
+    pinned: bool
 }
 
 // Probes an immutable history snapshot away from the GUI thread, including when the shared
@@ -50,6 +51,7 @@ struct ViewerHomeFolders
 {
     using operation: Viewer.BackgroundOperation
     executor:        Swag.Executor
+    pinned:          Array!{String}
     recent:          Array!{String}
     system:          Array!{String}
     folders:         Array!{String}
@@ -57,6 +59,7 @@ struct ViewerHomeFolders
     explored:        bool
     useSystemPlaces: bool
     folderKinds:     [ViewerHome.MaxPlaces] Env.SpecialDirectory
+    pinnedPlaces:    [ViewerHome.MaxPlaces] bool
 }
 
 impl ViewerHomeFolders
@@ -66,6 +69,7 @@ impl ViewerHomeFolders
 
     mtd start(home: *ViewerHome)
     {
+        .pinned = home.window.pinnedFolders
         .recent = home.window.exploredFolders
         .system = home.window.systemPlaces
         .useSystemPlaces = home.useSystemPlaces
@@ -83,9 +87,11 @@ impl ViewerHomeFolders
 
     private mtd probe()
     {
+        .collect(.pinned.toSlice(), pinned: true, retainMissing: true)
+        let pinnedCount = .folders.count
         .collect(.recent.toSlice())
         .explored = not .folders.isEmpty()
-        if .explored
+        if .folders.count > pinnedCount
         {
             return
         }
@@ -108,7 +114,7 @@ impl ViewerHomeFolders
         .collect(.system.toSlice(), knownPlaces: .useSystemPlaces)
     }
 
-    private mtd collect(paths: [..] const String, knownPlaces = false)
+    private mtd collect(paths: [..] const String, knownPlaces = false, pinned = false, retainMissing = false)
     {
         for path, index in paths
         {
@@ -117,9 +123,17 @@ impl ViewerHomeFolders
                 return
             }
 
-            if Directory.exists(deref path)
+            var duplicate = false
+            for existing in .folders where Path.equals(deref existing, deref path)
+            {
+                duplicate = true
+                break
+            }
+
+            if not duplicate and (retainMissing or Directory.exists(deref path))
             {
                 .folderKinds[.folders.count] = knownPlaces ? SystemPlaceKinds[index] : Env.SpecialDirectory.Temp
+                .pinnedPlaces[.folders.count] = pinned
                 .folders.add(deref path)
             }
         }
@@ -245,7 +259,7 @@ impl ViewerHome
                                                      "scope.home.remove")
         {
             .toolTip    = texts.home_RemoveRecent
-            .sigPressed += func|home = result|(_) { home.confirmRemoveHovered() }
+            .sigPressed += func|home = result|(_) { home.removeHovered() }
             .hide()
         }
 
@@ -397,7 +411,10 @@ impl ViewerHome
 
         for folder, index in .folders.folders
         {
-            .places.add(ViewerHomePlace{deref folder, .theme().fileGlyph(deref folder, true), .folders.folderKinds[index]})
+            .places.add(ViewerHomePlace{deref folder,
+                                       .theme().fileGlyph(deref folder, true),
+                                       .folders.folderKinds[index],
+                                       .folders.pinnedPlaces[index]})
         }
 
         .explored     = .folders.explored
@@ -619,6 +636,13 @@ impl ViewerHome
         return {}
     }
 
+    private mtd placeRemoveRect(index: u64)->Math.Rectangle
+    {
+        let rect = .placeRect(index)
+        let size = .themeMetrics().control_InspectorHeight
+        return {rect.right() - size - 2, rect.y + 2, size, size}
+    }
+
     // Reports whether folder `index` has room on the line of the chips, and the line on the page.
     mtd placeShown(index: u64)->bool
     {
@@ -703,12 +727,21 @@ impl ViewerHome
             return
         }
 
+        if .hoveredPlace < .places.count and .places[.hoveredPlace].pinned
+        {
+            .removeButton.toolTip = appStrings().home_RemovePinnedFolder
+            .removeButton.setPosition(.placeRemoveRect(.hoveredPlace))
+            .removeButton.show()
+            return
+        }
+
         if .hovered >= .rows.count
         {
             .removeButton.hide()
             return
         }
 
+        .removeButton.toolTip = appStrings().home_RemoveRecent
         .removeButton.setPosition(.removeRect(.hovered))
         .removeButton.show()
     }
@@ -857,6 +890,17 @@ impl ViewerHome
 
         let file = String.from(.rows[index].file)
         .window.forgetRecent(file)
+    }
+
+    private mtd removeHovered()
+    {
+        if .hoveredPlace < .places.count and .places[.hoveredPlace].pinned
+        {
+            .window.unpinFolder(.places[.hoveredPlace].folder)
+            return
+        }
+
+        .confirmRemoveHovered()
     }
 
     // Confirms the named row before taking it out of the recent-file list.
@@ -1031,9 +1075,12 @@ impl ViewerHome
                 painter.fillRoundRect(rect, metrics.corner_Control, metrics.corner_Control, colors.raised)
             }
 
-            var glyph = .places[i].glyph
+            var glyph = .places[i].pinned ? .theme().icon(.StarFilled, PlaceGlyph) : .places[i].glyph
             glyph.sizeX, glyph.sizeY = PlaceGlyph
-            glyph.paint(painter, rect.x + PlaceInset, Math.round(rect.vertCenter() - PlaceGlyph * 0.5), colors.faintText)
+            glyph.paint(painter,
+                        rect.x + PlaceInset,
+                        Math.round(rect.vertCenter() - PlaceGlyph * 0.5),
+                        colors.faintText)
             painter.drawString(rect.x + PlaceInset + PlaceGlyph + 8, font.opticalLineTop(rect.vertCenter()), .placeName(i), font, hot ? colors.text : colors.softText)
         }
     }
@@ -1190,6 +1237,12 @@ impl IWnd for ViewerHome
             painter.fillRoundRect(.removeRect(.hovered), metrics.corner_Control, metrics.corner_Control, .themeColors().surface)
         }
 
+        if .hoveredPlace < .places.count and .places[.hoveredPlace].pinned
+        {
+            let metrics = .themeMetrics()
+            painter.fillRoundRect(.placeRemoveRect(.hoveredPlace), metrics.corner_Control, metrics.corner_Control, .themeColors().surface)
+        }
+
         .paintPlaces(painter, ref place)
     }
 
@@ -1225,6 +1278,12 @@ impl IWnd for ViewerHome
             let place = .placeAt(pos)
             if place < .places.count
             {
+                if .places[place].pinned and .placeRemoveRect(place).contains(pos)
+                {
+                    .window.unpinFolder(.places[place].folder)
+                    return
+                }
+
                 .window.openExplorer(String.from(.places[place].folder))
                 return
             }

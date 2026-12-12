@@ -230,6 +230,7 @@ struct ViewerWindow
 
     resumePoints:              Array!{ViewerResumePoint}     // Where the files of the history were left, most recent first.
     exploredFolders:           Array!{String}     // Directories explored lately, most recent first.
+    pinnedFolders:             Array!{String}     // Directories the user explicitly pinned in Scope.
     folderViews:               Array!{ExplorerFolderState}
     systemPlaces:              Array!{String}     // Known paths in ViewerHomeFolders.SystemPlaceKinds order.
     fileViewerChoices:         Array!{ViewerFileChoice}
@@ -906,6 +907,11 @@ impl IWnd for ViewerWindow
                 .exploredFolders.removeBack()
             }
 
+            while .pinnedFolders.count > PinnedFolderCount
+            {
+                .pinnedFolders.removeBack()
+            }
+
             while .folderHistory.count > FolderHistoryCount
             {
                 .folderHistory.removeAtOrdered(.folderHistory.count - 1)
@@ -987,6 +993,7 @@ impl ViewerWindow
     // list stays something a reader scans rather than searches.
     const RecentCount        = 12_u64
     const FolderHistoryCount = 8_u64
+    const PinnedFolderCount  = 6_u64
 
     // The search group of the floating find bar.
     const SearchFieldWidth          = 180.0

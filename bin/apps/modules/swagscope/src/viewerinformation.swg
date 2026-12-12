@@ -828,10 +828,40 @@ impl ViewerInformation
             sheet.addReading(strings.explore_Name, entry.name)
         }
 
+        let kind = entry.directory ? strings.ui_Folder : (Path.extension(entry.name) orelse strings.explore_FileProperties)
+        sheet.addReading(strings.explore_Type, kind)
+
+        let facts = .displayedFileFacts()
+        if not .isArchive and not entry.directory
+        {
+            let size = facts.available ? facts.size : entry.size
+            sheet.addReading(strings.explore_Size, StrConv.toDisplaySize(size), copyValue: Format.toString("%", size))
+        }
+
         if not entry.modified.isEmpty()
         {
-            let facts = .displayedFileFacts()
             sheet.addReading(strings.explore_Modified, safeMediaText(entry.modified), copyValue: ViewerFileFacts.timeText(facts.modified))
+        }
+
+        if facts.available and facts.created.isValid()
+        {
+            sheet.addReading(strings.explore_Created,
+                             facts.created.toLocal().toString(.DateTimeIsoHm),
+                             copyValue: ViewerFileFacts.timeText(facts.created))
+        }
+
+        if facts.available and facts.accessed.isValid()
+        {
+            sheet.addReading(strings.explore_Accessed,
+                             facts.accessed.toLocal().toString(.DateTimeIsoHm),
+                             copyValue: ViewerFileFacts.timeText(facts.accessed))
+        }
+
+        if not .isArchive and not entry.attributesText().isEmpty()
+        {
+            sheet.addReading(strings.explore_Attributes,
+                             entry.attributesText(),
+                             copyValue: entry.attributesText())
         }
 
         .describeDigest(sheet)

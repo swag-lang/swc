@@ -167,10 +167,10 @@ internal struct ShadowRequest
 // Plans, culls and owns the shadow views of a frame and the atlas they are drawn into.
 //
 // [[ShadowMaps.plan]] gives views to the lights of a built [[Prism.LightGrid]] and writes them into
-// it, so the shaders find each light's views. Directional lights get stable cascades: each covers
-// a slice of the view by a sphere whose radius depends only on the shape of the frustum, so it
-// does not change as the camera turns, and its center moves by whole texels, so the shadow does
-// not swim as the camera moves. Its depth range reaches back to the scene's casters. Point and
+// it, so the shaders find each light's views. Directional lights get nested windows in light
+// space, centered on the eye and snapped to whole texels. Shading fades from a finer window to
+// its neighbor over their overlap. A turn in place leaves the windows and their overlap fixed.
+// The depth range reaches back to the scene's casters. Point and
 // spot lights get perspective views by importance. [[ShadowMaps.cull]] then culls the world
 // against every view with the frustum culling of the main view, as parallel jobs.
 #[Swag.NoCopy]
@@ -325,7 +325,7 @@ private impl ShadowMaps
     // Adds a view drawn into `tile` with `viewProjection`, and its record in `grid`. `texelSize`
     // is the world size of a texel, at distance one for a perspective view, and
     // `depthToDistance` turns a depth of the view back into a distance from the light.
-    mtd addView(grid: *LightGrid, settings: ShadowSettings, viewProjection: Matrix4x4, tile: AtlasTile, texelSize: f32, perspective: bool, depthToDistance: Vector2, blendStart: f32 = 0)
+    mtd addView(grid: *LightGrid, settings: ShadowSettings, viewProjection: Matrix4x4, tile: AtlasTile, texelSize: f32, perspective: bool, depthToDistance: Vector2, filterGuard: f32 = 0)
     {
         if .views.count == .viewCount
         {
@@ -371,7 +371,7 @@ private impl ShadowMaps
         record.words[20] = LightGrid.bits(texelSize)
         record.words[21] = LightGrid.bits(perspective ? 1 : 0)
         record.words[22] = LightGrid.bits(settings.normalOffset)
-        record.words[23] = LightGrid.bits(blendStart)
+        record.words[23] = LightGrid.bits(filterGuard / size)
         record.words[24] = LightGrid.bits(depthToDistance.x)
         record.words[25] = LightGrid.bits(depthToDistance.y)
         grid.shadowViews.add(record)
@@ -402,6 +402,7 @@ private impl ShadowMaps
         let sceneCenter = scene.center()
         let sceneSize   = scene.size()
         let sceneReach  = Math.max(Math.max(sceneSize.x, sceneSize.y) * 0.5, 0.001)
+        let eye         = rotation.transformPoint(toWorld.transformPoint({}))
 
         var count = 0_u32
         var start = near
@@ -417,23 +418,28 @@ private impl ShadowMaps
                 break
             }
 
-            // Enclose the overlap with the preceding cascade, then leave room for the filter.
+            // Use the practical split's bounding sphere as the footprint budget. The transition
+            // itself is evaluated in light space, inside the filter guard.
             let along = Math.clamp((coveredNear + split) * (1 + slope) * 0.5, coveredNear, split)
-            let reach = Math.max(Math.sqrt(split * split * slope + (split - along) * (split - along)),
-                                 Math.sqrt(coveredNear * coveredNear * slope + (along - coveredNear) * (along - coveredNear)))
+            let sliceReach = Math.max(Math.sqrt(split * split * slope + (split - along) * (split - along)),
+                                      Math.sqrt(coveredNear * coveredNear * slope + (along - coveredNear) * (along - coveredNear)))
+            let last = cascade + 1 == cascades
+            // The final window must cover a far frustum corner in every orientation.
+            let reach = last ? split * Math.sqrt(1 + slope) : sliceReach
             let guard = guardBand(settings, tile.size, true)
             let coversScene = sceneReach <= reach
             let radius = Math.ceil(Math.min(reach, sceneReach) * 16) / 16 * tile.size / (tile.size - 2 * guard)
             let texel = 2 * radius / tile.size
 
-            // Snap the center to whole texels across the light, so the texels stay on the world.
-            let center = coversScene ? sceneCenter : rotation.transformPoint(toWorld.transformPoint({0, 0, -along}))
+            // The nested windows follow the eye in light space. A camera turn leaves the maps
+            // and the blend at a world point unchanged. Translation slides them by whole texels.
+            let center = coversScene ? sceneCenter : eye
             let offset = Vector3{-Math.round(center.x / texel) * texel, -Math.round(center.y / texel) * texel, 0}
             let view   = rotation.multiplied(Matrix4x4.createTranslation(offset))
             let margin = Math.max(0.01, texel * (Math.abs(settings.normalOffset) + 1))
             let projection = Matrix4x4.createOrthographic(-radius, radius, -radius, radius, -scene.max.z - margin, -scene.min.z + margin)
             let blendStart = Math.lerp(split, start, 0.125)
-            .addView(grid, settings, view.multiplied(projection), tile, texel, false, depthToDistance(projection, false), blendStart)
+            .addView(grid, settings, view.multiplied(projection), tile, texel, false, depthToDistance(projection, false), coversScene or last ? 0 : guard)
             grid.header.cascadeSplits[slot * 4 + cascade] = coversScene ? far : split
             count += 1
             // Farther receivers already have coverage in this tile.

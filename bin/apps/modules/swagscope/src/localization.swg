@@ -148,6 +148,13 @@ struct AppStrings
     explore_FilterSubtitles:       string = "Subtitles"         // Explorer file-kind filter.
     explore_FilterArchives:        string = "Archives"          // Explorer file-kind filter.
     explore_FilterFolders:         string = "Folders"           // Explorer file-kind filter.
+    explore_FilterCount:           string = "% filters"        // Count of active file-kind filters.
+    explore_FilterSyntax:          string = "Add ext:pdf, size:>=1MB, or modified:>=2024-01-01. Sizes use binary KB, MB, GB, and TB." // File facts accepted by the Explorer filter field.
+    explore_FilterSyntaxError:     string = "Use ext:pdf, size:>=1MB, or modified:>=2024-01-01." // Invalid file-fact filter syntax.
+    explore_ActionFailed:          string = "Could not complete: %." // A delegated desktop action failed.
+    explore_PinFolder:             string = "Pin this folder"   // Pins the current folder on the Scope home page.
+    explore_UnpinFolder:           string = "Unpin this folder" // Removes the current folder from pinned places.
+    explore_PinnedFolderLimit:     string = "Scope can pin up to % folders." // Limit reached for pinned places.
     explore_SelectFile:            string = "Select a file to see its information."
     explore_FileProperties:        string = "File"              // Heading for local file properties.
     explore_Detection:             string = "Detection"         // Why this viewer was offered for the file.
@@ -361,6 +368,7 @@ struct AppStrings
     home_Places:                       string = "Places"                                                            // Section label of the system's folders, on a first launch.
     home_Clear:                        string = "Clear"                                                             // Quiet menu button under the last files.
     home_RemoveRecent:                 string = "Remove from Recent Files"                                          // Tooltip for removing a home-page recent file.
+    home_RemovePinnedFolder:           string = "Unpin this folder"                                                 // Tooltip for removing a pinned home-page folder.
     home_RemoveRecentTitle:            string = "Remove Recent File"                                                // Confirmation title before removing a home-page recent file.
     home_AskRemoveRecent:              string = "Remove this file from the recent-file list?"                       // Confirmation question before removing a home-page recent file.
     home_ClearMissing:                 string = "Remove Missing Files"                                              // Clear of the history entries whose file is gone.

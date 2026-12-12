@@ -223,6 +223,12 @@ impl ViewerPrivacy
             .window.exploredFolders.removeAtOrdered(index)
         }
 
+        for index in reversed(.window.pinnedFolders.count) where .forgetPrivatePath(.window.pinnedFolders[index])
+        {
+            .window.pinnedFolders.removeAtOrdered(index)
+            changed = true
+        }
+
         for index in reversed(.window.folderViews.count) where .forgetPrivatePath(.window.folderViews[index].path)
         {
             .keepFolderView(ref .folderViews, .window.folderViews[index])
@@ -433,6 +439,11 @@ impl ViewerPrivacy
             .queueSource(deref path)
         }
 
+        for ref path in .window.pinnedFolders
+        {
+            .queueSource(deref path)
+        }
+
         for ref state in .window.folderViews
         {
             .queueSource(state.path)
@@ -477,6 +488,7 @@ impl ViewerPrivacy
         var recent  = window.recent
         var opened  = window.recentOpened
         var folders = window.exploredFolders
+        var pinned  = window.pinnedFolders
         var history = window.folderHistory
         var views   = window.folderViews
         var music   = window.musicChoices
@@ -495,6 +507,11 @@ impl ViewerPrivacy
             for index in reversed(folders.count) where not .mayPersist(folders[index])
             {
                 folders.removeAtOrdered(index)
+            }
+
+            for index in reversed(pinned.count) where not .mayPersist(pinned[index])
+            {
+                pinned.removeAtOrdered(index)
             }
 
             for index in reversed(history.count) where not .mayPersist(history[index].file)
@@ -554,6 +571,7 @@ impl ViewerPrivacy
         catch serializer.serialize("ViewerWindow.folderHistory", ref history)
         catch serializer.serialize("ViewerWindow.resumePoints", ref resume)
         catch serializer.serialize("ViewerWindow.exploredFolders", ref folders)
+        catch serializer.serialize("ViewerWindow.pinnedFolders", ref pinned)
         catch serializer.serialize("ViewerWindow.folderViews", ref views)
         catch serializer.serialize("ViewerWindow.musicChoices", ref music)
         catch serializer.serialize("ViewerWindow.textBookmarkFiles", ref textBookmarkFiles)
@@ -587,6 +605,7 @@ impl ViewerPrivacy
             window.resumePoints      = #move resume
             window.textBookmarkFiles = #move textBookmarkFiles
             window.exploredFolders   = #move folders
+            window.pinnedFolders     = #move pinned
             window.folderViews       = #move views
             window.musicChoices      = #move music
         }

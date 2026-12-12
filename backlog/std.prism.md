@@ -1770,14 +1770,38 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   1.80 s, the same with an unlimited upload budget; decoding the PNG at import (`Decoded`)
   gives its single frame at 1.24 s. The warm frame equals the cold one pixel for pixel and is
   within 52.5 dB PSNR of the `Decoded` frame (BC7 against RGBA8).
-- Stage 4 remaining: the cook runs only the mode 6 encoder (one subset), so it is slow and
-  loses quality on blocks with two colour clusters; modes 1, 3 and 7 and a faster fit would
-  help both. Devices without BC7 (ASTC, ETC2) cook RGBA8, four times larger, until Pixel has
-  those encoders. The chunk hash and the Zstandard decompression run on the I/O completion
-  thread (the ring thread on Linux), serialising them; they belong on the loader's decode
-  workers. The key trusts path, size and modification time rather than the content, and
-  nothing prunes packs that no source uses any more. The mesh buffers section is defined but
-  unused: stage 3 streams mesh ranges from the source files; generated levels will be its first content.
+- Stage 4 follow-up (done): the Pixel BC7 encoder (`textureblocks.bc7.swg`) fits mode 6 first and
+  keeps it when its squared error is within 128 per block; otherwise an opaque block also tries
+  modes 3 and 1 (two subsets, 4 and 8 steps) and a block with alpha modes 5 (separate alpha, best
+  rotation) and 7 (two subsets with alpha), keeping the smallest error. The partition is chosen
+  without fitting all 64: the texels split in two clusters along the principal axis (two k-means
+  moves), the 8 partitions nearest that split are ranked by the residual variance of their subsets
+  around their own axes, and the best is fitted. Fits are generic over channels and index bits
+  (unrolled), indices are found exactly for 2 and 3 bits, endpoints refined twice by least squares,
+  and the anchor bits fixed by mirroring. Blocks are encoded in runs of 64 on the pool. Measured on
+  the 15 FlightHelmet PNGs, level zero, 4 shared cores, mode 6 only against the new encoder: RGB
+  PSNR mean 44.7 to 47.3 dB (each image 0.2 to 4.6 dB better but the flat lens normal map, above 99
+  dB both ways; normals 34.8 to 38.4, 37.9 to 42.2, 43.8 to 47.2; occlusion-roughness-metal 41.3 to
+  45.8; the lens base colour alpha 46.0 to 48.4 dB), encode wall time 2.8 to 3.9 s and CPU time 4.9
+  to 10.0 s for all 15 (one 2048x2048 image 0.14 to 0.89 s, the noisy leather normal map the
+  slowest). Earlier stage timing showed the encode is not where a cold cook spends its seconds
+  (about 0.17 s of encode per 2048x2048 image before): the frames on lavapipe are.
+  `Streaming.PackSource` no longer checks or decompresses on the I/O completion thread: its
+  completion copies the stored chunks out of its staging block into the read (`Read.stored`,
+  `Read.chunks`, public `ReadChunk`; a block handed over instead would have to outlive the source,
+  which a renderer drops while its loader may still hold the read) and the loader runs
+  `Read.unpackChunks` (hash, then None copy or Zstandard into the destination, partial chunks
+  through scratch) on its decode worker before the decode; staging charges the stored bytes until
+  then, and `readResource` unpacks after its wait. Tests: `core` `functional/streaming/pack.swg` (a
+  read submitted to a `PackSource` holds its chunks unwritten until `unpackChunks`, which matches
+  the levels and fails a damaged chunk); `pixel` `image.blocks.bc7encode.swg` (two-gradient opaque
+  blocks choose mode 1 or 3, crossed colour and alpha ramps choose 5 or 7, each above 40 dB).
+- Stage 4 remaining: devices without BC7 (ASTC, ETC2) cook RGBA8, four times larger, until Pixel has
+  those encoders. BC5 for normal maps (and BC4 for one-channel data) would halve or quarter them at
+  better precision, but needs the material role at cook time and Z reconstruction in the shaders,
+  and glTF packs occlusion, roughness and metal into one image, so BC4 has no FlightHelmet image to
+  take. The key trusts path, size and modification time rather than the content, and nothing prunes
+  packs that no source uses any more, mesh packs of generated levels included.
 - Stage 6 (Linux done): `Streaming.FileSource` takes `FileSourceOptions` (`backend`
   `Automatic`, `Threads` or `Ring`, `threads`, `queueDepth`) and answers `backend()`. On Linux it
   creates an `io_uring` ring of its own (raw `io_uring_setup`/`io_uring_enter`, both queues in one

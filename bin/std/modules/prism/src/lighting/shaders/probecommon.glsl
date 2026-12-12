@@ -88,9 +88,18 @@ uint probeRayBase(uint slot)
     return slot < full ? slot * rays.x : full * rays.x + (slot - full) * rays.y;
 }
 
+// Returns what ray `ray` of slot `slot` brought back: the radiance, then the distance of its hit,
+// negative toward a back face. Each ray has two texels: this result, then the offset of the hit.
 vec4 probeRayResult(uint slot, uint ray)
 {
-    return uintBitsToFloat(prismBuffer(probeBuffers, probePushRays).texels[probeRayBase(slot) + ray]);
+    return uintBitsToFloat(prismBuffer(probeBuffers, probePushRays).texels[(probeRayBase(slot) + ray) * 2u]);
+}
+
+// Returns how far the surface the raster frame draws may lie behind the hit of ray `ray` of slot
+// `slot`: the offset of the instance it hit, nonzero on a proxy level of detail.
+float probeRayOffset(uint slot, uint ray)
+{
+    return uintBitsToFloat(prismBuffer(probeBuffers, probePushRays).texels[(probeRayBase(slot) + ray) * 2u + 1u].x);
 }
 
 #endif

@@ -88,5 +88,10 @@ void main()
         }
     }
 
-    prismBuffer(probeBuffers, probePushRays).texels[probeRayBase(slot) + ray] = floatBitsToUint(result);
+    // The offset of a hit on a proxy level of detail goes beside the result, for the distance
+    // maps alone: relocation and classification see the proxy where it is.
+    float offset = hit.instance == TraceNone ? 0.0 : traceInstanceOffset(hit.instance);
+    uint  base   = (probeRayBase(slot) + ray) * 2u;
+    prismBuffer(probeBuffers, probePushRays).texels[base]      = floatBitsToUint(result);
+    prismBuffer(probeBuffers, probePushRays).texels[base + 1u] = uvec4(floatBitsToUint(offset), 0u, 0u, 0u);
 }

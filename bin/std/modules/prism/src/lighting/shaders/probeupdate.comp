@@ -75,8 +75,10 @@ void main()
         sharedResults[index]    = vec4(radiance, dot(radiance, ProbeLuminance) * odd);
 #else
         sharedDirections[index] = vec4(probeRayDirection(ray), 0.0);
-        // Distances stop at the cell's diagonal, past which no point reads this probe.
-        float distance = min(abs(result.w), spacing * 1.75);
+        // Distances stop at the cell's diagonal, past which no point reads this probe. A front hit
+        // on a proxy level of detail counts as far as the drawn surface may lie behind it, so that
+        // the points of that surface stay visible from the probe.
+        float distance = min(result.w >= 0.0 ? result.w + probeRayOffset(slot, ray) : -result.w, spacing * 1.75);
         sharedResults[index] = vec4(distance, distance * distance, 0.0, 0.0);
 #endif
     }

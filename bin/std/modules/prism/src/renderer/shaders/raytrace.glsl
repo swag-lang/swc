@@ -9,6 +9,14 @@
 // primitive from the same vertices and triangle records, in record order, and a top level whose
 // custom indices are the instance records; the frame constants then name its top level, and both
 // functions trace it with rayQueryEXT, returning the same hits. Nothing else here changes.
+//
+// A streamed primitive is traced through a proxy level of detail, whose surface may lie as far
+// as its instance's offset (the W of the instance's last texel) from the surface the raster
+// frame draws. A ray that leaves a drawn surface sets `traceGuard` to that surface's normal and
+// a positive W: a hit closer to the surface's plane than the offset of the instance it hits, on
+// a face nearly parallel to it, is the traced stand-in of that surface and is skipped, as a
+// caster moves away from the light by the error of its level. Faces across the surface, such as
+// a wall standing on a floor, are kept, so that the guard does not open corners to light.
 
 PRISM_PUSH_CONSTANTS
 {
@@ -58,6 +66,12 @@ const float TracePi      = 3.14159265358979;
 const uint  TraceNone    = 0xFFFFFFFFu;
 const uint  TraceStack   = 48u;
 const float TraceEpsilon = 1e-4;
+
+// Cosine between a guarded surface and a hit face above which the face may stand in for it.
+const float TraceGuardParallel = 0.5;
+
+// The surface a ray leaves when it is drawn by the raster frame: its normal, and W positive.
+vec4 traceGuard = vec4(0.0);
 
 // Material flags, in the bits of the W component of the material's third texel.
 const uint TraceMaterialUnlit       = 1u;
@@ -170,6 +184,24 @@ vec2 traceVertexUv(uint index)
     return vec2(traceVertex(index * 3u).w, traceVertex(index * 3u + 1u).w);
 }
 
+// Returns how far the traced surface of `instance` may lie from the drawn one, in world units:
+// zero for a primitive traced as drawn.
+float traceInstanceOffset(uint instance)
+{
+    return traceInstance(instance * 7u + 6u).z;
+}
+
+// Reports whether a guarded ray skips a hit `height` above the plane of the surface it leaves, on
+// a face of object normal `objectNormal` of an instance whose inverse rows are `w0` to `w2`, and
+// whose offset is `offset`.
+bool traceGuardSkips(vec4 w0, vec4 w1, vec4 w2, vec3 objectNormal, float height, float offset)
+{
+    if (height >= offset)
+        return false;
+    vec3 normal = normalize(w0.xyz * objectNormal.x + w1.xyz * objectNormal.y + w2.xyz * objectNormal.z);
+    return abs(dot(normal, traceGuard.xyz)) > TraceGuardParallel;
+}
+
 // Intersects the triangles of the primitive of `instance`, in its object space; returns whether
 // it found a hit closer than `hit.t`, which it updates.
 bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection, bool anyHit, inout TraceHit hit)
@@ -183,6 +215,7 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
     vec3 direction  = traceTransformDirection(w0, w1, w2, worldDirection);
     vec3 inverse    = traceSafeInverse(direction);
     bool masked     = (traceMaterialFlags(primitive.z) & TraceMaterialMasked) != 0u;
+    float guarded   = traceGuard.w > 0.0 ? traceInstanceOffset(instance) : 0.0;
 
     bool found = false;
     uint stack[TraceStack];
@@ -232,6 +265,9 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
                 continue;
             float t = dot(e2, q) * inv;
             if (t <= 0.0 || t >= hit.t)
+                continue;
+
+            if (guarded > 0.0 && traceGuardSkips(w0, w1, w2, cross(e1, e2), t * dot(worldDirection, traceGuard.xyz), guarded))
                 continue;
 
             if (masked)
@@ -314,6 +350,25 @@ bool traceCandidateRejected(rayQueryEXT query)
     return traceAlphaRejects(primitive.z, uv);
 }
 
+// Reports whether the guard skips the candidate triangle of `query`, traced along `direction`.
+bool traceCandidateGuarded(rayQueryEXT query, vec3 direction)
+{
+    if (traceGuard.w <= 0.0)
+        return false;
+    uint  instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
+    float offset   = traceInstanceOffset(instance);
+    if (offset <= 0.0)
+        return false;
+    uvec4 info = floatBitsToUint(traceInstance(instance * 7u + 6u));
+    uvec4 tri  = traceTriangleRecord(tracePrimitive(info.x).y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false)));
+    vec3  a    = traceVertex(tri.x * 3u).xyz;
+    vec3  e1   = traceVertex(tri.y * 3u).xyz - a;
+    vec3  e2   = traceVertex(tri.z * 3u).xyz - a;
+    float t    = rayQueryGetIntersectionTEXT(query, false);
+    return traceGuardSkips(traceInstance(instance * 7u + 3u), traceInstance(instance * 7u + 4u), traceInstance(instance * 7u + 5u),
+                           cross(e1, e2), t * dot(direction, traceGuard.xyz), offset);
+}
+
 // Traces the top level of the frame: masked primitives are not opaque, so their candidates are
 // tested here; the others are committed by the traversal.
 TraceHit traceHardware(vec3 origin, vec3 direction, float tMax, bool anyHit)
@@ -325,12 +380,15 @@ TraceHit traceHardware(vec3 origin, vec3 direction, float tMax, bool anyHit)
     hit.barycentrics = vec2(0.0);
 
     // The software walk takes unnormalized directions with parameters along them; so does this.
+    // A guarded ray sees every candidate, opaque or not, to test it against the guard.
     rayQueryEXT query;
     uint flags = anyHit ? gl_RayFlagsTerminateOnFirstHitEXT : gl_RayFlagsNoneEXT;
+    if (traceGuard.w > 0.0)
+        flags |= gl_RayFlagsNoOpaqueEXT;
     rayQueryInitializeEXT(query, traceStructures[traceFrame.structures.x], flags, 0xFFu, origin, 0.0, direction, tMax);
     while (rayQueryProceedEXT(query))
     {
-        if (!traceCandidateRejected(query))
+        if (!traceCandidateRejected(query) && !traceCandidateGuarded(query, direction))
             rayQueryConfirmIntersectionEXT(query);
     }
 

@@ -228,6 +228,8 @@ impl Renderer
             return Hash.xxHash64(bytes, seed)
         }
 
+        // The streamed primitives that entered the traced scene restart the average.
+        try .updateTracedScene()
         let frames: [1] TraceFrameData = [frame]
         var signature = hashOf(Swag.makeSlice(ref frames[0], 1), 0)
         signature = hashOf(world.transforms.toSlice(), signature)
@@ -237,6 +239,7 @@ impl Renderer
                                cast(u64, cast #bit (u32, .settings.environmentRotation.radians)), cast(u64, .settings.pathTracing.bounces),
                                cast(u64, showsEnvironment), cast(u64, cast #bit (u32, .settings.headlight))]
         signature = hashOf(Swag.makeSlice(ref inputs[0], 6), signature)
+        signature = hashOf(Swag.makeSlice(ref .rayScene.revision, 1), signature)
 
         try .pathTracer.prepare(.device, width, height, signature)
         let tracer  = ref .pathTracer

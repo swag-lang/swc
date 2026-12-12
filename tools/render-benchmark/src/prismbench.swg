@@ -55,6 +55,7 @@ struct Options
     gi:                   bool                               // Whether Prism's GPU probe volume computes diffuse indirect light.
     giHysteresis:         f32 = -1                           // Hysteresis of the probe volume; negative for Prism's default.
     giBudget:             u32                                // Rays the probe volume traces per frame; zero for Prism's default.
+    giProxyError:         f32 = -1                           // Error of the level a streamed primitive is traced through, as a fraction of the finest probe spacing; negative for Prism's default.
     probeRayQueries:      bool                               // Build ray-query structures for GI probes without rendering traced reflections.
     pathTraced:           u32                                // Paths per pixel of a rig's full frames, traced by Prism's path tracer rather than rasterized; zero for the raster frames.
     beforeSun:            Array!{f32}                        // Direction toward the sun x y z of the frames before the change, with `-before-frames`.
@@ -183,6 +184,11 @@ func probeSettings(options: Options)->Prism.GlobalIlluminationSettings
     if options.giBudget
     {
         result.rayBudget = options.giBudget
+    }
+
+    if options.giProxyError >= 0
+    {
+        result.proxyError = options.giProxyError
     }
 
     return result
@@ -384,7 +390,11 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
 // detail frame is saved to `output`. With `-defer-meshes`, full detail also waits for every
 // streamed primitive and for the levels of detail the view needs, and `meshes_ready_us` tells
 // when the last one was written; `drawn_triangles` counts the triangles of the full detail frame
-// and `mesh_resident_bytes` the GPU memory of the streamed geometry. `-farFactor` places the
+// and `mesh_resident_bytes` the GPU memory of the streamed geometry. With `-gi` as well, each
+// streamed primitive is traced through its proxy level (`-giProxyError`): `proxies_traced_us`
+// tells when the probes traced every one, zero when that came after full detail, and the line
+// counts the `traced_triangles` and `traced_bytes` of the traced scene, and the
+// `traced_updates` that added proxies with their CPU time `traced_update_us`. `-farFactor` places the
 // camera that many times farther, `-meshLevelError` sets the pixels a level's error may cover,
 // `-meshShadowLevelError` the shadow texels, `-meshFade` (with `-meshFadeFrames`) the length of a
 // crossfade between levels, and `-meshMemoryBudget` the MiB the streamed geometry holds:
@@ -484,9 +494,18 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     var meshes  = first
     var placed  = false
     var levels  = 0_u32
+    var traced  = 0_u64
+    var proxied = false
     for
     {
         let meshStats = renderer.meshStreamingStats()
+        // The probes trace every primitive once each holds its proxy and none waits for an update.
+        if not proxied and meshStats.proxies + meshStats.failed == meshStats.primitives and meshStats.stagedProxies == 0
+        {
+            traced  = watch.elapsedMicroseconds()
+            proxied = true
+        }
+
         let meshLoads = meshStats.loader.queued + meshStats.loader.reading + meshStats.loader.waiting + meshStats.loader.decoding + meshStats.loader.ready
         let settled   = meshStats.residentLevels == levels
         levels = meshStats.residentLevels
@@ -579,6 +598,9 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
                     " mesh_bytes_read=", meshStats.loader.bytesRead, " cooked_primitives=", meshStats.cooked, " mesh_levels=", meshStats.levels,
                     " mesh_resident_levels=", meshStats.residentLevels, " mesh_resident_bytes=", meshStats.residentBytes,
                     " drawn_triangles=", fullTriangles, " shadow_triangles=", meshStats.shadowTriangles, " mesh_budget=", meshStats.memoryBudget, " mesh_peak_resident=", meshPeak,
+                    " proxies=", meshStats.proxies, " proxies_traced_us=", traced, " proxy_bytes=", meshStats.proxyBytes,
+                    " traced_triangles=", meshStats.tracedTriangles, " traced_bytes=", meshStats.tracedBytes,
+                    " traced_updates=", meshStats.tracedUpdates, " traced_update_us=", meshStats.tracedUpdateTime,
                     " mesh_evicted=", meshStats.evicted, " mesh_released=", meshStats.released, " orbit_fading_draws=", orbitFades, pop,
                     " cook_local_hits=", cookStats.localHits, " cook_shared_hits=", cookStats.sharedHits,
                     " cook_misses=", cookStats.misses, " cook_published=", cookStats.published, " sources_hashed=", cookStats.sources.hashed,

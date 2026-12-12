@@ -34,7 +34,7 @@ struct GlobalIllumination
     scheduleEntry:   Descriptor
     constantBuffer:  BufferHandle      // The GpuProbeVolume of the frame.
     constantEntry:   Descriptor
-    rays:            BufferHandle      // One texel per ray a frame traces.
+    rays:            BufferHandle      // Two texels per ray a frame traces: its result, then the offset of its hit.
     raysEntry:       Descriptor
     cache:            RadianceCache     // Persistent world-space radiance gathered by probe rays.
     irradianceStore: Descriptor        // The irradiance atlas as a storage image.
@@ -252,7 +252,7 @@ impl GlobalIllumination
         .data           = try device.createBuffer(BufferDesc{size: probes * 48, usage: .Storage | .CopySource}, zeros[0 until probes * 48])
         .schedule       = try device.createBuffer(BufferDesc{size: (6 + (probes + 3) / 4) * 16, usage: .Storage | .Indirect | .CopySource}, zeros[0 until (6 + (probes + 3) / 4) * 16])
         .constantBuffer = try device.createBuffer(BufferDesc{size: #sizeof(GpuProbeVolume), usage: .Storage}, [])
-        .rays           = try device.createBuffer(BufferDesc{size: cast(u64, .volume.rayCapacity()) * 16, usage: .Storage}, [])
+        .rays           = try device.createBuffer(BufferDesc{size: cast(u64, .volume.rayCapacity()) * 32, usage: .Storage}, [])
         if settings.useRadianceCache
         {
             try .cache.prepare(device)
@@ -318,14 +318,16 @@ impl GlobalIllumination
 
     // Stamps the frame of the last edit of the incident light in the constants: from there each
     // probe restarts the ramp of its irradiance blends, so it responds quickly to the edit, then
-    // averages again as its updates since the edit grow. Camera movement and the noise in one
-    // batch of rays cannot trigger this.
+    // averages again as its updates since the edit grow. A batched update of the traced geometry,
+    // as streamed primitives enter or leave it, is such an edit. Camera movement and the noise in
+    // one batch of rays cannot trigger this.
     mtd setLighting(scene: *const RayScene)
     {
         let lights = Swag.makeSlice(cast([*] const u8, cast(*const void, scene.punctual.toSlice().buffer)), scene.punctual.count * #sizeof(TracedLight))
         let worldToEnvironment = Swag.makeSlice(cast([*] const u8, ref scene.frame.environmentRotation), #sizeof(Matrix4x4))
         let environment = Swag.makeSlice(cast([*] const u8, ref scene.frame.environment), #sizeof(Vector4))
-        let hash = Hash.xxHash64(environment, Hash.xxHash64(worldToEnvironment, Hash.xxHash64(lights)))
+        let geometry = Swag.makeSlice(cast([*] const u8, ref scene.revision), #sizeof(u64))
+        let hash = Hash.xxHash64(geometry, Hash.xxHash64(environment, Hash.xxHash64(worldToEnvironment, Hash.xxHash64(lights))))
         if .lightingKnown and hash != .lightingHash
         {
             .lightingFrame = .volume.frame

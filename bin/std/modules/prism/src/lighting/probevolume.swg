@@ -27,6 +27,14 @@ enum ProbeDebugView
 // `hysteresis` of the previous value per frame since the probe's last update. Points outside every
 // cascade keep the environment's diffuse light.
 //
+// A primitive the renderer streams ([[Prism.ImportOptions.deferMeshBuffers]]) is traced through a
+// fixed proxy level of detail: the coarsest cooked level whose error, scaled by its largest
+// placement in the scene, stays below `proxyError` times `probeSpacing`, chosen when its levels
+// are known. Probes integrate over their spacing, so finer geometry changes nothing they resolve,
+// and a level that does not follow the camera keeps their history steady. The proxy stays
+// resident whatever the camera sees, and counts as a fixed cost of
+// [[Prism.Renderer.setMeshMemoryBudget]]; traced reflections and emissive lights see it too.
+//
 // The volumes trace Prism's BVH in compute shaders. They need storage buffers and storage
 // textures ([[Prism.DeviceFeatures.storageBuffers]] and [[Prism.DeviceFeatures.storageTextures]]).
 // Hardware ray queries accelerate the trace when available; the software BVH is much slower, so
@@ -43,6 +51,7 @@ struct GlobalIlluminationSettings
         rayBudget:    u32            = 131072          // Rays traced per frame, across the cascades: new probes first, then those whose light changed, then the others in turn; an inactive probe costs its 32 fixed rays.
         hysteresis:   f32            = 0.995           // Fraction of the previous irradiance kept per frame since a probe's last update, from zero to below one; after an edit of the lighting, a plain mean of the updates since, from 0.3.
         bias:         f32            = 0.3             // Normal offset for probe visibility, as a fraction of the finest spacing.
+        proxyError:   f32            = 0.5             // Error a streamed primitive's traced level of detail may have, as a fraction of the finest spacing.
         intensity:    f32            = 1               // Scale of the indirect light, one for physically consistent light.
         debugView:    ProbeDebugView                   // What a debug view shows.
         useRadianceCache: bool                          // Enables the experimental world-space bounce cache.

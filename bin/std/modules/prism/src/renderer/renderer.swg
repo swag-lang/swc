@@ -750,15 +750,17 @@ impl Renderer
 
         .meshFirst.add(cast(u32, .primitives.count))
 
-        // Primitives the importer left in their files stream in over the following frames.
-        .startMeshStreaming(scene)
-
         // Probe tracing walks the scene's GPU BVH. Path tracing and the other traced passes
         // can also use hardware acceleration structures.
         let probes   = .settings.globalIllumination.enabled and GlobalIllumination.isSupported(.device)
         let reflects = .settings.tracedReflections.enabled and TracedReflections.supports(.device.features())
         let hardware = .settings.mode == .PathTraced or .settings.emissiveLights or reflects
-        if RayScene.isSupported(.device) and (hardware or probes)
+        let traced   = RayScene.isSupported(.device) and (hardware or probes)
+
+        // Primitives the importer left in their files stream in over the following frames; a
+        // traced scene takes their proxy levels as they arrive.
+        .startMeshStreaming(scene, traced)
+        if traced
         {
             try .rayScene.upload(.device, scene, me)
             if hardware and RayTracingScene.isSupported(.device)
@@ -1029,6 +1031,7 @@ impl Renderer
 
         // The traced scene of the frame, for the emissive lighting and the probes.
         let tracing  = profiler.beginJob("traced scene")
+        try .updateTracedScene()
         let emissive = not neutral and try .prepareEmissiveLighting(world, frame, toLight, width, height)
         let traces   = not neutral and try .prepareProbeTracing(world, frame, toLight, emissive)
         let reflects = screenSpace and try .prepareReflectionTracing(world, frame, toLight, emissive or traces, width, height)

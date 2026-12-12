@@ -216,6 +216,10 @@ cache's `cook_local_hits`, `cook_shared_hits`, `cook_misses` and the `sources_ha
 `source_bytes_hashed` a warm start avoids. `-farFactor` places the camera that many times farther
 and `-meshLevelError` sets the pixels a drawn level's error may
 cover, and the result line counts `drawn_triangles` and `mesh_resident_bytes`.
+With `-gi` as well, each streamed primitive is traced by the probes through its proxy level, whose
+error `-gi-proxy-error` sets as a fraction of the finest probe spacing; the line reports `proxies`,
+`proxy_bytes`, `traced_triangles`, `traced_bytes`, the batched `traced_updates` with their CPU time
+`traced_update_us`, and `proxies_traced_us`, when the probes traced every primitive.
 `-mesh-memory-budget` sets the MiB the streamed geometry may hold and the line reports
 `mesh_peak_resident` over the orbit with `mesh_evicted` and `mesh_released`; `-mesh-fade`
 (seconds, or frames with `-mesh-fade-frames true`) sets the crossfade between levels;

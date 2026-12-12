@@ -55,11 +55,46 @@ struct TracedMaterial
 // One instance of a primitive in the world: 112 bytes.
 struct TracedInstance
 {
-    toWorld:   [3] Vector4     // Rows of the affine transform to the world, for column vectors.
-    toObject:  [3] Vector4     // Rows of its inverse.
+    toWorld:    [3] Vector4     // Rows of the affine transform to the world, for column vectors.
+    toObject:   [3] Vector4     // Rows of its inverse.
+    primitive:  u32
+    firstLight: u32             // First emissive triangle record of the instance, `NoLight` for none.
+    offset:     f32             // How far the traced surface may lie from the drawn one, in world units: the error of a proxy level times the instance's largest scale.
+    padding:    u32
+}
+
+// Where the geometry of one primitive lies in the arrays of a [[RayScene]].
+struct TracedSpan
+{
+    firstVertex: u32
+    vertexCount: u32
+    firstNode:   u32
+    nodeCount:   u32
+    streamed:    bool     // Whether it entered after the upload, through a proxy level of detail.
+}
+
+// The proxy level of detail of a streamed primitive, waiting for the next update of a
+// [[RayScene]].
+struct StagedProxy
+{
     primitive: u32
-    firstLight: u32            // First emissive triangle record of the instance, `NoLight` for none.
-    padding:   [2] u32
+    error:     f32                      // How far its surface may lie from the primitive's, in local units.
+    vertices:  Array!{TracedVertex}
+    indices:   Array!{u32}
+}
+
+// Counters of the traced scene of a [[Prism.Renderer]], for the streamed primitives that enter it
+// through a proxy level of detail.
+struct TracedSceneStats
+{
+    proxies:     u32     // Streamed primitives traced through their proxy level.
+    staged:      u32     // Proxies resident and waiting for the next update.
+    triangles:   u64     // Triangles the traced scene holds, every primitive included.
+    bytes:       u64     // Bytes of its hierarchies, vertices and triangles.
+    updates:     u32     // Updates that added or removed proxies since the upload.
+    compactions: u32     // Of them, those that rewrote the arrays to drop departed proxies.
+    updateTime:  u64     // Microseconds of CPU those updates took, building the hierarchies and writing them.
+    lastUpdate:  u64     // Microseconds of the last one.
 }
 
 // One emissive triangle in the world: 80 bytes.
@@ -391,9 +426,21 @@ func environmentTable(image: Pixel.Image, width, height: u32)->Array!{AliasEntry
 // a grid of its radiance.
 //
 // Skinned and morphed instances are traced in their rest pose.
+//
+// A primitive the renderer streams (std.prism.024) is traced through a fixed proxy level of
+// detail, chosen from the spacing of the probes rather than from the camera, so that the traced
+// scene does not change as the camera moves. [[RayScene.stage]] takes the proxy once it is
+// resident; [[RayScene.update]] then adds the staged proxies together, appending their
+// hierarchies to the arrays and writing only what was appended, once enough triangles wait or
+// the oldest waited `BatchFrames` frames: never one update per primitive per frame, since every
+// update is an edit of the light the probes restart from. A primitive whose levels are released
+// leaves at the next update, and the arrays are compacted once departed proxies hold as many
+// triangles as the live ones. Each instance carries the error of its proxy in world units:
+// probes push their hits back by it, and a ray leaving a drawn surface skips the stand-in of that
+// surface within it (`shaders/raytrace.glsl`).
 struct RayScene
 {
-    // Static: built at upload.
+    // Built at upload, then extended by the proxies of streamed primitives.
     blasNodes:     Array!{BvhNode}
     vertices:      Array!{TracedVertex}
     triangles:     Array!{TracedTriangle}
@@ -402,6 +449,24 @@ struct RayScene
     emission:      Array!{Array!{Vector3}}     // Emitted radiance of each triangle of each primitive; empty for none.
     descriptors:   Array!{Descriptor}          // Table entries of the material textures and samplers.
     described:     Array!{u64}                 // Handle each entry of `descriptors` names, textures then samplers by kind bit.
+
+    // Streamed primitives, which enter and leave through their proxy levels.
+    errors:          Array!{f32}               // Error of the geometry each primitive is traced with, in local units; zero when exact.
+    spans:           Array!{TracedSpan}        // Where each primitive's geometry lies in the arrays.
+    staged:          Array!{StagedProxy}       // Proxies waiting for the next update.
+    stagedTriangles: u64
+    leaving:         Array!{u32}               // Primitives that leave at the next update.
+    entered:         Array!{u32}               // Primitives the last update added, for the acceleration structures.
+    left:            Array!{u32}               // Primitives the last update removed.
+    waited:          u32                       // Frames the oldest staged change has waited.
+    baseVertices:    u64                       // Ends of the arrays after the upload: a compaction moves only what follows.
+    baseNodes:       u64
+    baseTriangles:   u64
+    garbage:         u64                       // Triangles of departed proxies the arrays still hold.
+    emptyNode:       u32                       // An empty hierarchy, the root of a primitive without triangles.
+    revision:        u64                       // Changes with every update of the geometry.
+    offsets:         bool = true               // Whether instances carry the error of their proxy; off only to measure what it prevents.
+    counters:        TracedSceneStats
 
     // Per frame: built by `prepareFrame`.
     tlasNodes:     Array!{BvhNode}
@@ -449,6 +514,11 @@ impl RayScene
     const EnvironmentWidth  = 128_u32
     const EnvironmentHeight = 64_u32
 
+    // An update takes the staged proxies once they hold this many triangles, or once the oldest
+    // waited this many frames (std.prism.024, stage 9).
+    const BatchTriangles = 65536_u64
+    const BatchFrames    = 8_u32
+
     // Reports whether `device` runs the traced passes: compute and storage buffers.
     func isSupported(device: IDevice)->bool
     {
@@ -490,7 +560,17 @@ impl RayScene
         .primitives.clear()
         .materials.clear()
         .emission.clear()
-        .uploaded = false
+        .errors.clear()
+        .spans.clear()
+        .staged.clear()
+        .leaving.clear()
+        .entered.clear()
+        .left.clear()
+        .stagedTriangles = 0
+        .waited          = 0
+        .garbage         = 0
+        .counters        = {}
+        .uploaded        = false
     }
 
     // Builds the primitive hierarchies and the material table of `scene`, as `renderer` uploaded
@@ -542,18 +622,35 @@ impl RayScene
 
                 .primitives.add(TracedPrimitive{root, firstTriangle, material, cast(u32, triangleCount)})
                 .emission.add(emissionOf(scene, primitive, material < defaultMaterial ? scene.materials[material] : Material{}))
+                .errors.add(0)
+                .spans.add(TracedSpan{firstVertex, cast(u32, .vertices.count) - firstVertex, root, cast(u32, .blasNodes.count) - root, false})
             }
         }
 
-        // An empty scene still binds one node of each table, which rays miss.
-        if .blasNodes.isEmpty()
+        // The root of the primitives without triangles, whose proxies have not entered or left.
+        // An empty scene still binds one element of each table, which rays miss.
+        .emptyNode = cast(u32, .blasNodes.count)
+        .blasNodes.add(BvhNode{lo: {1, 1, 1}, hi: {-1, -1, -1}})
+        if .vertices.isEmpty()
         {
-            .blasNodes.add(BvhNode{lo: {1, 1, 1}, hi: {-1, -1, -1}})
             .vertices.add(TracedVertex{})
-            .triangles.add(TracedTriangle{})
-            .primitives.add(TracedPrimitive{})
         }
 
+        if .triangles.isEmpty()
+        {
+            .triangles.add(TracedTriangle{})
+        }
+
+        if .primitives.isEmpty()
+        {
+            .primitives.add(TracedPrimitive{root: .emptyNode})
+            .errors.add(0)
+            .spans.add(TracedSpan{})
+        }
+
+        .baseVertices  = .vertices.count
+        .baseNodes     = .blasNodes.count
+        .baseTriangles = .triangles.count
         try .blasNodeArray.write(device, elementsOf(.blasNodes.toSlice()))
         try .vertexArray.write(device, elementsOf(.vertices.toSlice()))
         try .triangleArray.write(device, elementsOf(.triangles.toSlice()))
@@ -586,6 +683,11 @@ impl RayScene
             for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1]
             {
                 var instance = TracedInstance{toWorld: affineRows(transform), toObject: affineRows(inverse), primitive: cast(u32, primitive), firstLight: NoLight}
+                if .offsets and .errors[primitive] > 0
+                {
+                    instance.offset = .errors[primitive] * largestScale(transform)
+                }
+
                 if not .emission[primitive].isEmpty()
                 {
                     instance.firstLight = cast(u32, .lights.count)
@@ -726,10 +828,253 @@ internal impl RayScene
     {
         try .materialsDirty.write(device, ref .materialArray, elementsOf(.materials.toSlice()), #sizeof(TracedMaterial) / #sizeof(Vector4))
     }
+
+    // Stages `geometry`, the proxy level of detail of streamed primitive `primitive` whose surface
+    // lies within `error` local units of the primitive's, to enter at the next update in place of
+    // what the primitive is traced with. The vertices and indices are copied.
+    mtd stage(primitive: u32, geometry: GeometryView, error: f32)
+    {
+        .unstage(primitive)
+        if .spans[primitive].streamed
+        {
+            .leaving.add(primitive)
+        }
+
+        var proxy = StagedProxy{primitive: primitive, error: error}
+        proxy.vertices.reserve(geometry.vertices.count)
+        for vertex in geometry.vertices
+        {
+            proxy.vertices.add(TracedVertex{vertex.position, vertex.texCoord.x, vertex.normal, vertex.texCoord.y, vertex.tangent})
+        }
+
+        proxy.indices.add(geometry.indices)
+        .stagedTriangles += geometry.indices.count / 3
+        .staged.add(#move proxy)
+    }
+
+    // Takes streamed primitive `primitive` out of the traced scene at the next update, and
+    // forgets its staged proxy.
+    mtd withdraw(primitive: u32)
+    {
+        .unstage(primitive)
+        if .spans[primitive].streamed
+        {
+            .leaving.add(primitive)
+        }
+    }
+
+    // Adds the staged proxies and removes the departing primitives when the batch is due: once
+    // the staged proxies hold `BatchTriangles` triangles, once the oldest change waited
+    // `BatchFrames` calls, one per frame, or at once with `last`, when no other proxy is on its
+    // way. Writes what changed to the GPU, and returns whether the geometry changed; `entered` and
+    // `left` then list the primitives added and removed.
+    mtd update(device: IDevice, last: bool = false)->bool fail
+    {
+        .entered.clear()
+        .left.clear()
+        if .staged.isEmpty() and .leaving.isEmpty()
+        {
+            .waited = 0
+            return false
+        }
+
+        .waited += 1
+        if not last and .stagedTriangles < BatchTriangles and .waited < BatchFrames
+        {
+            return false
+        }
+
+        var clock: Time.Stopwatch
+        clock.start()
+        let keptNodes     = .blasNodes.count
+        let keptVertices  = .vertices.count
+        let keptTriangles = .triangles.count
+        for primitive in .leaving
+        {
+            .remove(primitive)
+        }
+
+        for proxy in .staged
+        {
+            .insert(proxy)
+        }
+
+        .staged.clear()
+        .leaving.clear()
+        .stagedTriangles = 0
+        .waited          = 0
+
+        // Departed proxies are dropped once they hold as many triangles as the live ones.
+        let streamedTriangles = .triangles.count - .baseTriangles
+        if .garbage and .garbage * 2 >= streamedTriangles
+        {
+            .compact()
+            try .blasNodeArray.write(device, elementsOf(.blasNodes.toSlice()))
+            try .vertexArray.write(device, elementsOf(.vertices.toSlice()))
+            try .triangleArray.write(device, elementsOf(.triangles.toSlice()))
+            .counters.compactions += 1
+        }
+        else
+        {
+            try .blasNodeArray.writeGrowing(device, elementsOf(.blasNodes.toSlice()), keptNodes * 2)
+            try .vertexArray.writeGrowing(device, elementsOf(.vertices.toSlice()), keptVertices * 3)
+            try .triangleArray.writeGrowing(device, elementsOf(.triangles.toSlice()), keptTriangles)
+        }
+
+        try .primitiveArray.write(device, elementsOf(.primitives.toSlice()))
+        .revision += 1
+        .counters.updates += 1
+        .counters.lastUpdate = clock.elapsedMicroseconds()
+        .counters.updateTime += .counters.lastUpdate
+        return true
+    }
+
+    // Returns the counters of the traced scene.
+    mtd const stats()->TracedSceneStats
+    {
+        var result = .counters
+        result.staged    = cast(u32, .staged.count)
+        result.triangles = .triangles.count - .garbage
+        result.bytes     = .blasNodes.count * #sizeof(BvhNode) + .vertices.count * #sizeof(TracedVertex) + .triangles.count * #sizeof(TracedTriangle)
+        for span in .spans where span.streamed
+        {
+            result.proxies += 1
+        }
+
+        return result
+    }
 }
 
 private impl RayScene
 {
+    // Forgets the staged proxy of `primitive`, if any.
+    mtd unstage(primitive: u32)
+    {
+        for proxy, index in .staged where proxy.primitive == primitive
+        {
+            .stagedTriangles -= proxy.indices.count / 3
+            .staged.removeAtOrdered(index)
+            return
+        }
+    }
+
+    // Appends the hierarchy, vertices and triangles of a staged proxy, and makes its primitive
+    // trace them.
+    mtd insert(proxy: *const StagedProxy)
+    {
+        let firstVertex   = cast(u32, .vertices.count)
+        let firstNode     = cast(u32, .blasNodes.count)
+        let firstTriangle = cast(u32, .triangles.count)
+        let triangleCount = proxy.indices.count / 3
+        .vertices.add(proxy.vertices.toSlice())
+
+        var boxes: Array!{Bounds}
+        var order: Array!{u32}
+        boxes.reserve(triangleCount)
+        for t in triangleCount
+        {
+            var box: Bounds
+            for corner in 3
+            {
+                box.add(proxy.vertices[proxy.indices[t * 3 + corner]].position)
+            }
+
+            boxes.add(box)
+        }
+
+        let root = buildBvh(boxes.toSlice(), firstTriangle, ref .blasNodes, ref order)
+        for t in order
+        {
+            let i = cast(u64, t) * 3
+            .triangles.add(TracedTriangle{firstVertex + proxy.indices[i], firstVertex + proxy.indices[i + 1], firstVertex + proxy.indices[i + 2], t})
+        }
+
+        // A proxy emits the radiance of its material evenly: the emissive map of a streamed
+        // primitive is not read on the CPU.
+        let primitive = proxy.primitive
+        let record    = ref .primitives[primitive]
+        record.root          = root
+        record.firstTriangle = firstTriangle
+        record.triangleCount = cast(u32, triangleCount)
+        let material = .materials[record.material]
+        .emission[primitive].clear()
+        if not material.emission.isZero() and not (material.flags & UnlitFlag)
+        {
+            .emission[primitive].resize(triangleCount)
+            for ref radiance in .emission[primitive]
+            {
+                deref radiance = material.emission
+            }
+        }
+
+        .errors[primitive] = proxy.error
+        .spans[primitive]  = TracedSpan{firstVertex, cast(u32, proxy.vertices.count), firstNode, cast(u32, .blasNodes.count) - firstNode, true}
+        .entered.add(primitive)
+    }
+
+    // Makes streamed primitive `primitive` trace nothing; its geometry stays in the arrays until
+    // the next compaction.
+    mtd remove(primitive: u32)
+    {
+        if not .spans[primitive].streamed
+        {
+            return
+        }
+
+        let record = ref .primitives[primitive]
+        .garbage += record.triangleCount
+        record.root          = .emptyNode
+        record.triangleCount = 0
+        .emission[primitive].clear()
+        .errors[primitive] = 0
+        .spans[primitive]  = {}
+        .left.add(primitive)
+    }
+
+    // Rewrites the arrays after those of the upload with the geometry of the proxies traced now,
+    // in the order of their primitives, dropping that of departed ones.
+    mtd compact()
+    {
+        var nodes:     Array!{BvhNode}
+        var vertices:  Array!{TracedVertex}
+        var triangles: Array!{TracedTriangle}
+        nodes.add(.blasNodes.toSlice()[0 until .baseNodes])
+        vertices.add(.vertices.toSlice()[0 until .baseVertices])
+        triangles.add(.triangles.toSlice()[0 until .baseTriangles])
+        for ref span, primitive in .spans where span.streamed
+        {
+            let record        = ref .primitives[primitive]
+            let firstVertex   = cast(u32, vertices.count)
+            let firstNode     = cast(u32, nodes.count)
+            let firstTriangle = cast(u32, triangles.count)
+            vertices.add(.vertices.toSlice()[span.firstVertex until span.firstVertex + span.vertexCount])
+
+            // An inner node names its left child, a leaf its first triangle.
+            for node in .blasNodes.toSlice()[span.firstNode until span.firstNode + span.nodeCount]
+            {
+                var moved = deref node
+                moved.first = node.count ? node.first - record.firstTriangle + firstTriangle : node.first - span.firstNode + firstNode
+                nodes.add(moved)
+            }
+
+            for triangle in .triangles.toSlice()[record.firstTriangle until record.firstTriangle + record.triangleCount]
+            {
+                triangles.add(TracedTriangle{triangle.a - span.firstVertex + firstVertex, triangle.b - span.firstVertex + firstVertex,
+                                             triangle.c - span.firstVertex + firstVertex, triangle.original})
+            }
+
+            record.root          = record.root - span.firstNode + firstNode
+            record.firstTriangle = firstTriangle
+            span.firstVertex     = firstVertex
+            span.firstNode       = firstNode
+        }
+
+        .blasNodes = #move nodes
+        .vertices  = #move vertices
+        .triangles = #move triangles
+        .garbage   = 0
+    }
+
     // Returns the table entry of a texture or a sampler, created the first time it is met.
     mtd describe(device: IDevice, handle: u32, sampler: bool)->u32 fail
     {

@@ -1403,9 +1403,75 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   afternoon gallery without them reads indirect energy 0.86 and indirect rel. 0.34 (0.35 with them,
   0.30 without the traced reflections); the rest is the hit shading, whose further bounce is the
   probes' diffuse irradiance.
-- Next: find why the screen's diffuse hits near a surface read darker than the probes predict along
-  them (the estimate's biased sample point, the previous frame's own deficit), with the ratio
-  estimator above as the probe; judge the bent-normal lookup over probes. Speed the cold
+- Observation: why the screen's diffuse hits read darker than the probes, measured on noon and
+  afternoon arcade (`gi-run --frames 120`, `-gi` and `-screen-space`, 2026-12-12, lavapipe, before
+  the merge of the radiance cache; indirect energy / indirect rel.). Probes alone 0.897 / 0.578 and
+  0.827 / 0.624; probes and screen 0.789 / 0.554 and 0.723 / 0.597. Each part of the composition
+  ignored over probes alone: the screen's diffuse hits 0.813 and 0.738; the bent normal (probes read
+  along the normal) 0.797 / 0.562 and 0.738 / 0.600; the ambient visibility 0.806 and 0.736; the
+  screen reflections 0.819 / 0.574 and 0.752 / 0.614. With the ratio estimator of the observation
+  above (multiple-bounce visibility on it), the probes' estimate along each ray sampled where it was
+  (biased a third of a spacing along the ray) 0.747 and 0.696, at the ray's origin without the bias
+  0.753 and 0.698, at the hit itself (looking from just before it toward it) 0.754 and 0.698: the
+  sample point moves the result by less than 0.01, and the hits stay darker than the probes'
+  estimate at the very surface they hit. The Karis weights of the resolve, which a sample's own
+  luminance sets, are not it either (all weights one: 0.790 and 0.724). The hits read the previous
+  frame's lit scene; lit instead with the probes' light at the hit, the arcades reach 0.861 / 0.547
+  and 0.782 / 0.600. The deficit is in the light the hits read back: a shaded hit's light is mostly
+  the frame's own indirect light, which carries every darkening above (occlusion, bent normal,
+  reflections, the hits themselves) into the next frame. Bounding this feedback apart from a
+  possible excess of the probes' estimate at a hit was not measured.
+- Decision: over probes, the screen's diffuse hits are lit by the probes. The diffuse resolve
+  (`shaders/resolve.comp` with `SCREEN_PROBES`, the probe lookup reached through
+  `shaders/screenprobes.glsl` and `ScreenProbes` of `renderer/nearfield.swg`) reads, for each hit
+  of a ray, the probes' irradiance over pi at a point just before the hit, facing the hit, mixed
+  toward the previous frame's light by the probes' coverage there; the composition in
+  `material.glsl` is unchanged. Within the near field the screen says which directions nearby
+  geometry blocks, the probes how bright it is. The bent-normal lookup stays: reading the probes
+  along the normal raises the arcades' energy by 0.01 to 0.015 but raises their indirect rel. in
+  both (0.554 to 0.562, 0.597 to 0.600). The ratio estimator is not kept.
+- Progress: before the merge of master's radiance cache, with the change, `gi-run --frames 120`,
+  probes and screen, the fifteen views against probes alone (current hysteresis where measured,
+  the table of the near-field rule above otherwise; the probes-alone run was stopped after seven
+  views to free the machine), indirect rel. and indirect energy:
+
+  | Rig | Camera | Indirect rel. alone | Indirect rel. | Indirect energy alone | Indirect energy |
+  | --- | --- | --- | --- | --- | --- |
+  | noon | arcade | 0.578 | 0.547 | 0.897 | 0.861 |
+  | noon | gallery | 0.373 | 0.369 | 0.925 | 0.889 |
+  | noon | atrium | 0.221 | 0.191 | 1.113 | 1.062 |
+  | noon | floor | 0.440 | 0.400 | 1.143 | 1.100 |
+  | noon | court | 0.262 | 0.230 | 1.104 | 1.070 |
+  | afternoon | arcade | 0.624 | 0.600 | 0.827 | 0.782 |
+  | afternoon | gallery | 0.359 | 0.331 | 1.162 | 1.116 |
+  | afternoon | atrium | 0.124 (old) | 0.113 | 1.047 (old) | 1.020 |
+  | afternoon | floor | 0.237 (old) | 0.219 | 0.942 (old) | 0.885 |
+  | afternoon | court | 0.209 (old) | 0.221 | 0.947 (old) | 0.896 |
+  | lamp | arcade | 0.451 (old) | 0.438 | 0.912 (old) | 0.888 |
+  | lamp | gallery | 0.416 (old) | 0.424 | 0.714 (old) | 0.680 |
+  | lamp | atrium | 0.497 (old) | 0.443 | 0.851 (old) | 0.855 |
+  | lamp | floor | 0.391 (old) | 0.335 | 0.812 (old) | 0.827 |
+  | lamp | court | 0.471 (old) | 0.453 | 0.686 (old) | 0.667 |
+
+  The arcades reach 0.861 and 0.782 (goal 0.85 and 0.75; 0.789 and 0.723 before); indirect rel. is
+  below the probes alone in all seven views measured against the current probes and in thirteen
+  of fifteen counting the older table (afternoon court and lamp gallery are the two left, which
+  were afternoon floor and lamp gallery before). On lavapipe under the validation layer, the
+  functional suite (281) and the Vulkan integration suite (98) pass; the corridor of
+  `integration/probeocclusion.swg` keeps its floor within 3.6 % of the probes alone with the
+  screen-space diffuse light (0.1506 against 0.1563). These were measured on the branch before the
+  merge of master's radiance cache and probe lookup (whose irradiance lookup now biases along the
+  normal only; the resolve starts its lookup 1.6 biases before the hit so that the point read
+  stays 0.6 of a bias in front of it, as before): the merged tree compiles its resolve to SPIR-V
+  but could not be built or scored here, as the prebuilt compiler predates master's `pixel`
+  module, and the 15-view table was not re-run on it.
+- Next: score the probe-lit diffuse hits on the merged tree (noon arcade, afternoon arcade, lamp
+  atrium) once a compiler builds it, and the fifteen views against probes alone on one build;
+  bound the feedback of the lit scene into the hits apart from the probes' estimate at a hit (a
+  hit lit by the current frame's direct light plus the probes' light needs the hit's albedo, which
+  the G-buffer does not keep); keep the sunlit hits' direct light, which the probes blur (lamp
+  gallery and afternoon court are the views left above the probes alone); the screen reflections
+  now cost the arcades the most (0.03 of energy each). Speed the cold
   start of a probe, whose `1 - 1/updates` ramp averages the early updates that lack the further
   bounces (the corridor test passes at 3.6 % of its 5 %), then run the 15 views; schedule the ray
   budget by priority: a GPU pass that lists fresh probes, probes whose last update was far beyond

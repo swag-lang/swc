@@ -1140,12 +1140,91 @@ modern engine that the first slice must not prevent; they are not part of that s
   blocks that cannot turn bottom-up go up top-down, and the base shader flips their vertical
   texture coordinate while readback reverses their rows. It keeps decoding ETC2 and ASTC on the
   CPU.
-- Next: speed up the meshopt attribute codec with the byte-shuffle group
-  decode of the reference SIMD path through `Math.Simd`. Then load through background I/O jobs
-  of the task graph (std.core.064) whose priority comes from screen coverage and distance,
-  stream texture mips from the smallest up and mesh levels of detail from the coarsest up,
-  within a GPU memory budget that evicts what is least visible, and show the scene as soon as
-  its coarsest data is resident.
+- Next (codecs): speed up the meshopt attribute codec with the byte-shuffle group
+  decode of the reference SIMD path through `Math.Simd`.
+- Decision: streaming is two layers. The generic part is `Core.Streaming` in `std/core`: it
+  depends on nothing but core (threads, files, Zstandard, hashing), every consumer that loads
+  (Prism, audio, video, GUI thumbnails) already imports core, and `Core.Threading` and
+  `Core.Resources` are its neighbours; a separate module would hold one concept with core as its
+  only dependency, which design-swag-bin-modules does not justify. It knows nothing of Prism:
+  a `Streaming.Loader` takes requests for byte ranges of named resources, each with a priority,
+  dependencies, a coalescing key and an optional decode function, and hands back bytes ready to
+  use. Prism plugs resource kinds in as decode functions and keeps GPU residency to itself. A
+  request is a handle with a generation; one handle per holder, so identical requests (same key)
+  share one entry, counted by its handles, whose priority is the highest of its holders and of
+  the requests that depend on it. An entry moves through `Queued` (in a priority heap whose keys
+  change in place), `Reading`, `Waiting` (read, its dependencies not yet ready), `Decoding` (a
+  `Swag.Work` at `Background` priority, a bounded number at a time, highest priority first),
+  `Ready`, or `Failed`; uploading, partially resident and resident are the owner's states on top
+  of `Ready`. Releasing the last handle cancels: a queued entry leaves the heap at once, a read in
+  flight or a decode finishes its stage, then frees its memory and delivers nothing, and a
+  dependency stays alive while a dependent holds it. A failed or cancelled dependency fails its
+  dependents. Completions are delivered only by `Loader.pump`, on the thread the owner chooses
+  (the renderer calls it once per frame); between pumps, stage transitions happen on the thread
+  that finishes a stage, so a frame never waits and a level does not wait a frame per stage. A
+  manual mode advances only inside `pump`, decodes included, for deterministic tests. Staging
+  memory (read buffers and decoded output) is charged to a budget: a read starts only while it
+  fits and fewer than the configured reads are in flight, so an owner that does not consume
+  ready data stops new reads (back-pressure). The task graph needs no external completion for
+  this: the frame does not wait on loads, it pumps them, and a decode that wants parallelism runs
+  a graph of its own inside its `Work`; std.core.064 keeps external completions for a frame job
+  that must start after a GPU or loader event in the same frame. All I/O is batched, for the
+  fast-SSD stacks: a `Streaming.ISource` takes a batch of `Streaming.Read` records and completes
+  them in batches through a completion queue (the DirectStorage queue and io_uring model), never
+  one blocking read per call. A read declares its stored range, its codec, its uncompressed size
+  and its destination (staging memory the loader owns, or an opaque device buffer target of the
+  owner), and a source says which codecs it decompresses itself; the loader decompresses the
+  rest on the CPU before the decode. The file source runs batches on a few I/O executors of its
+  own threads so no pool worker blocks; io_uring on Linux and IORING or DirectStorage on Windows
+  replace those threads behind the same interface. DirectStorage on PC (GDeflate decompressed on
+  the GPU into a destination buffer), Xbox Velocity (DirectStorage with BCPack) and the PS5 I/O
+  complex (Kraken in hardware) each become a source that accepts reads of its codec with a device
+  destination; nothing above the source changes. On the GPU, a streamed texture is reallocated
+  to change its resident levels: going one level finer creates a texture of the next size, copies
+  the resident levels into it on the GPU (`IDevice.copyTextureLevels`), writes the new level,
+  takes a new table entry and writes it into the material records that read the texture, and
+  retires the old texture and entry through the device's deferred destruction. A table entry
+  in use by a submitted frame is never rewritten (update-unused-while-pending forbids it), and the
+  material records are written in queue order, so no pipeline, shader key or CPU material changes:
+  the shader key lists a streamed slot from the start and reads a neutral 1x1 texture (white,
+  black for emission, a flat normal) until the texture's tail is resident. Eviction is the same
+  move toward a smaller allocation: over the GPU budget, the texture of lowest priority (ties:
+  the least recently raised) drops its finest level first, never its tail. Sparse residency,
+  where a device has it, would replace the copy behind the same renderer contract. The tail is
+  the run of levels at most 128 texels on a side, read and uploaded as one request; finer levels
+  are one request each, at a priority that falls with their size, so across a scene every tail
+  comes first and every level 0 last. KTX2 stores the smallest levels first behind its header,
+  so the header and the tail are two short reads. Images without levels (PNG, JPEG) stream as one
+  request decoded on a worker, whose mip chain the GPU builds; their lasting answer is the cooked
+  container.
+- Cooked container: one versioned file format for everything Prism derives from source assets,
+  not one per kind. It absorbs the environment cache of std.prism.019 (`PRISMIBL` files: version,
+  kind, key, size, xxHash64, cube levels as half floats): a header with a magic, a format version,
+  the producer's identity (compiler build, device identity where the content depends on it) and
+  the content key; then a table of sections (texture, mesh buffers, environment cubes and
+  harmonics, BRDF table), each a list of resources, each resource a list of levels or ranges;
+  then the payload, stored as independently decompressible chunks of at most 64 KiB of output,
+  each starting on a 4 KiB boundary, with a chunk table giving the file offset, stored size,
+  output size and codec (none or Zstandard now; GDeflate, Kraken or BCPack written by a platform
+  cooker), so any range is read and decompressed chunk by chunk by a CPU or a hardware path.
+  Texture levels are stored smallest first in the device's block format, so a streamed texture
+  reads its tail and each level as a byte range exactly as from KTX2. Migration of the
+  environment cache: its `PRISMIBL` files become environment sections of this container under the
+  same key; the reader keeps accepting the old files until the cache is rebuilt once.
+- Next, in stages that can proceed in parallel once stage 1 lands:
+  1. `Core.Streaming` with its tests, then KTX2 textures streamed by level in Prism, measured
+     against the synchronous upload.
+  2. Priorities from the frame: screen coverage and distance per streamed texture, computed by
+     the culling jobs from the render world, written into the loader each frame; later a GPU
+     feedback buffer of the level each texture was sampled at.
+  3. Mesh buffers and levels of detail through the loader, coarsest first, with meshopt and
+     Draco decoding as decode functions on workers.
+  4. The cooked container (writer, reader as an `ISource`, chunked Zstandard) and the migration
+     of the environment cache into it; PNG and JPEG then cook once into it and stream by level.
+  5. Write only the material records that changed (dirty ranges) instead of the whole table,
+     and give the traced scene the same entry updates.
+  6. Batched OS I/O: io_uring and Windows IORING behind `Streaming.FileSource`; platform sources
+     (DirectStorage, Velocity, PS5) when those targets exist.
 - Draco: decode primitives on task-graph jobs.
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
   within a fixed time from its coarsest data whatever the scene size, and GPU memory stays within

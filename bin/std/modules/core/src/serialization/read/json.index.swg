@@ -58,7 +58,7 @@ public impl Json
         .zapBlanks()
         var value = address
         value.start = .stream.position()
-        let opening = .stream.peekU8()
+        let opening = .peekByte()
         switch opening
         {
         case '{':      value.kind = .Object
@@ -89,7 +89,7 @@ public impl Json
         let closing = object ? '}'_u8 : ']'_u8
         .stream.advance()
         .zapBlanks()
-        if .stream.peekU8() == closing
+        if .peekByte() == closing
         {
             .stream.advance()
             return
@@ -111,7 +111,7 @@ public impl Json
             try .indexValue(nodes, child, depth, nodeLimit)
             ordinal += 1
             .zapBlanks()
-            let separator = .stream.readU8()
+            let separator = .readByte()
             if separator == closing
             {
                 return
@@ -123,7 +123,7 @@ public impl Json
             }
 
             .zapBlanks()
-            if .stream.peekU8() == closing
+            if .peekByte() == closing
             {
                 fail .getError("JSON container has a trailing comma")
             }

@@ -283,6 +283,44 @@ impl Decoder
         try .serializer.endElement(typedVal)
     }
 
+    // Reads the fields of a struct without recovery. A field error propagates unchanged, so the
+    // common path needs no error handler around each field.
+    private mtd readStructFields(plan: *const Plan, data: [*] u8, itf: maybe ISerialize) fail
+    {
+        let idecoder: IDecoder = me
+        for ref field in plan.fields
+        {
+            let fieldType = field.value.pointedType
+            let fieldData = data + field.value.offset
+            if itf and (try itf.readElement(field.value, fieldData, idecoder))
+            {
+                try validateDecodedEnumOrBooleans(fieldType, fieldData)
+                continue
+            }
+
+            if not (try .serializer.beginElement(field.value))
+            {
+                try .endStructField(field.value)
+                continue
+            }
+
+            scope
+            {
+                defer #fail catch .endStructField(field.value)
+                try .readTypedContent(fieldData, fieldType)
+            }
+
+            try .endStructField(field.value)
+        }
+
+        // Rebuild derived state after all fields have been read.
+        if itf
+        {
+            try itf.postRead(data, idecoder)
+            try validateDecodedEnumOrBooleans(plan.structType, data)
+        }
+    }
+
     // Reads one value into caller-owned storage large and aligned enough for `dataType`.
     mtd readTypedContent(data: [*] void, dataType: maybe typeinfo) fail
     {
@@ -291,14 +329,20 @@ impl Decoder
             fail SerializationError{"missing data type"}
         }
 
+        // The success path closes the value itself, so only a failure needs a handler.
+        try .serializer.beginValue()
+        defer #fail catch .serializer.endValue()
+        try .readValueContent(data, unwrap dataType)
+        try .serializer.endValue()
+    }
+
+    // Reads the content of a value that readTypedContent has opened.
+    private mtd readValueContent(data: [*] void, dataType: typeinfo) fail
+    {
         let enumType = Reflection.resolveAliases(dataType)
         let isEnum   = Reflection.isEnum(enumType)
         var type     = Reflection.resolveAliases(dataType)
         type = Reflection.enumUnderlyingType(type)
-
-        try .serializer.beginValue()
-        defer #nofail try .serializer.endValue()
-        defer #fail catch .serializer.endValue()
 
         // Native
         if type.kind == .Native
@@ -569,6 +613,12 @@ impl Decoder
             else
             {
                 let plan = try planFor(structType)
+                if not (.flags & .IgnoreStructFieldError)
+                {
+                    try .readStructFields(plan, cast([*] u8, data), itf)
+                    return
+                }
+
                 for ref field, index in plan.fields
                 {
                     let fieldType = field.value.pointedType

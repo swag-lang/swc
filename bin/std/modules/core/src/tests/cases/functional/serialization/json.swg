@@ -1077,6 +1077,37 @@ func stripJsonFixtureBlanks(input: string)->String
     Swag.require(outcome.value() is Errors.SyntaxError)
 }
 
+// Nested objects reuse the index of the outermost one: an object above the linear search limit
+// finds its properties by name, an escaped name matches, and a duplicate fails where it ends.
+#test
+{
+    var unknown: String
+    for index in 20
+    {
+        unknown.append(Format.toString("\"u%\":%,", index, index))
+    }
+
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    let large   = Format.toString("{\"pair\":{%\"y\":-2,\"\\u0078\":3},\"id\":5}", unknown)
+    let decoded = expect decoder.readAll!{JsonPayload}(large.toSlice())
+    defer Memory.delete(decoded)
+    Swag.require(decoded.id == 5 and decoded.pair.x == 3 and decoded.pair.y == -2)
+
+    // In each input the repeated name is the one given -1, and the error follows its quote.
+    let duplicates = [Format.toString("{\"id\":5,\"pair\":{%\"u3\":-1}}", unknown),
+                      Format.toString("{\"id\":5,\"pair\":{\"x\":%,\"u3\":1,\"u3\":-1}}", 1)]
+    for input in duplicates
+    {
+        var outcome: Swag.Error
+        catch CoreTests.readAndDelete!{JsonPayload, Serialization.Read.Json}(ref decoder, input.toSlice()) into outcome
+        let error = outcome.value()
+        Swag.require(error is Errors.SyntaxError)
+        Swag.require(Errors.message(error) == "JSON object contains a duplicate property")
+        let syntax = assume cast(*const Errors.SyntaxError, error)
+        Swag.require(syntax.seek == input.indexOf(":-1"), input.toString())
+    }
+}
+
 // A direct read of an invalid array preserves the contents of the destination.
 #test
 {

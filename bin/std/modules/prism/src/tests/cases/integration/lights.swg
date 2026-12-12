@@ -727,3 +727,30 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     Swag.require(middle[1] > middle[0] and middle[1] > middle[2], "the light did not follow the pose in its middle")
     Swag.require(end[2] > 4 * end[0] and end[2] > end[1], "the light did not follow the pose at its end")
 }
+
+// A local light seen at a grazing angle projects the ground onto a cube
+// side. Neither a wide PCF nor a blocker search may count that same plane.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    const Size = 65_u32
+    let place: [1] Matrix4x4 = [Matrix4x4.createTranslation({-3, 1, 0})]
+    let camera = overhead({})
+    let maps = ShadowSettings{atlasSize: 512, localMaxSize: 128, localMinSize: 128, filterRadius: 4, normalOffset: 0.5}
+    for radius in [0.0_f32, 0.2_f32]
+    {
+        let lamp: [1] Light = [Light{kind: .Point, intensity: 16, range: 6, radius: radius}]
+        let ground = litGround(lamp, place)
+        let open = expect renderLinear(gpu, ref ground, camera, shadows: false, size: Size)
+        let filtered = expect renderLinear(gpu, ref ground, camera, size: Size, maps: maps)
+        for x in 24 until 41
+        {
+            let expected = linearRed(open, x, 32)
+            let actual = linearRed(filtered, x, 32)
+            Swag.require(expected > 0.04 and actual >= expected * 0.98, "a local shadow darkens its own receiver")
+        }
+    }
+}

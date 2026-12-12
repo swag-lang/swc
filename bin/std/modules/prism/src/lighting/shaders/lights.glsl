@@ -599,7 +599,23 @@ float lightOpaqueVisibility(vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 t
     vec2 low    = rect.xy + texel * 0.5;
     vec2 high   = rect.zw - texel * 0.5;
     vec2 depthSlope = vec2(0.0);
-    if (!perspective)
+    bool soft = lightRadius > 0.0 && shadow.w > 0.0;
+    if (perspective && (soft || shadow.z > 1.0))
+    {
+        // Project both tangents with the quotient rule. Their common 1/w
+        // cancels in dz/du and dz/dv. A triangle is planar in atlas depth
+        // even for a perspective projection, unlike its linear distance.
+        vec4 dx = toView * vec4(footprint[0], 0.0);
+        vec4 dy = toView * vec4(footprint[1], 0.0);
+        vec3 plane = cross(dx.xyz - p * dx.w, dy.xyz - p * dy.w);
+        // Limit the correction at grazing incidence to ten texel widths
+        // along the light axis, converted back to depth at the receiver.
+        float depthPerTexel = params.x * abs(p.z + toDepth.y / toDepth.x);
+        float limit = 10.0 * depthPerTexel;
+        if (abs(plane.z) > 1e-20)
+            depthSlope = clamp(-plane.xy * (shadow.x / plane.z), -limit, limit);
+    }
+    else if (!perspective)
     {
         mat3 toLightSpace = mat3(toView);
         mat2x3 projected = toLightSpace * footprint;
@@ -620,7 +636,7 @@ float lightOpaqueVisibility(vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 t
     }
 
 #ifndef PRISM_PUNCTUAL_ONLY
-    if (lightRadius > 0.0 && shadow.w > 0.0)
+    if (soft)
     {
         float receiver = perspective ? 1.0 / (toDepth.x * p.z + toDepth.y) : toDepth.x * p.z + toDepth.y;
         float nearest  = perspective ? 1.0 / toDepth.y : toDepth.y;
@@ -702,8 +718,11 @@ vec3 lightShadowView(uint view, vec3 worldPosition, vec3 normal, mat2x3 footprin
     bool  perspective = params.y > 0.5;
     float texelSize   = perspective ? params.x * distanceToLight : directionalTexel;
     vec4  clip        = toView * vec4(worldPosition + normal * texelSize * params.z, 1.0);
+    if (clip.w <= 0.0 || clip.z < 0.0 || clip.z > clip.w)
+        return vec3(-1.0);
+
     vec3  p           = clip.xyz / clip.w;
-    if (p.x < rect.x || p.y < rect.y || p.x > rect.z || p.y > rect.w || p.z > 1.0)
+    if (p.x < rect.x || p.y < rect.y || p.x > rect.z || p.y > rect.w)
         return vec3(-1.0);
 
     coverage = 1.0;

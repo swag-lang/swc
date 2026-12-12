@@ -880,7 +880,12 @@ impl Renderer
     // ready, within [[Prism.Renderer.setImageUploadBudget]].
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
-        defer #fail .shadows.retainedViews = 0
+        defer #fail
+        {
+            .shadows.retainedViews = 0
+            .lightGrid.staging.clear()
+        }
+
         try .pumpImages()
         try .pumpMeshes()
 

@@ -69,6 +69,9 @@ internal struct GpuShadowView
     words: [28] u32
 }
 
+#assert(#sizeof(GpuLight) == LightGrid.LightTexels * 16)
+#assert(#sizeof(GpuShadowView) == LightGrid.ShadowViewTexels * 16)
+
 // The bound of one local light in view space, with the slices it touches.
 //
 // Coordinates are view-space X and Y, then the depth in front of the camera. A one-sided area
@@ -296,36 +299,57 @@ impl LightGrid
 
         // Sections, each a whole number of texels: header, lights, shadow views, clusters, indices.
         .fillSections()
-        .staging.clear()
-        .staging.add(Swag.makeSlice(cast([*] const u32, ref .header), cast(u64, HeaderTexels) * 4))
-        for light in .gpuLights
+        let pad: [3] u32 = [0, 0, 0]
+        let parts: [6] [..] const u32 = [
+            Swag.makeSlice(cast([*] const u32, ref .header), cast(u64, HeaderTexels) * 4),
+            Swag.makeSlice(cast([*] const u32, .gpuLights.toSlice().buffer), .gpuLights.count * LightTexels * 4),
+            Swag.makeSlice(cast([*] const u32, .shadowViews.toSlice().buffer), .shadowViews.count * ShadowViewTexels * 4),
+            .clusters.toSlice(), .indices.toSlice(), pad[0 until (4 - .indices.count % 4) % 4]]
+        var words = 0_u64
+        for part in parts
         {
-            .staging.add(light.words)
+            words += part.count
         }
 
-        for view in .shadowViews
+        // Staging mirrors the device buffer. Compare whole sections and issue one copy covering
+        // the changes. An identical frame needs no transfer between the two frames' draws.
+        let resized = .staging.count != words
+        .staging.resize(words)
+        var first = words
+        var last  = 0_u64
+        var start = 0_u64
+        for part in parts
         {
-            .staging.add(view.words)
+            let end = start + part.count
+            let staged = .staging.toSlice()[start until end]
+            if part.count and (resized or staged != part)
+            {
+                Memory.copy(.staging.storage() + start, part.buffer, part.count * 4)
+                first = Math.min(first, start)
+                last  = end
+            }
+
+            start = end
         }
 
-        .staging.add(.clusters.toSlice())
-        .staging.add(.indices.toSlice())
-        while .staging.count % 4 != 0
+        if first == words
         {
-            .staging.add(0)
+            return
         }
 
-        let bytes = .staging.count * 4
+        defer #fail .staging.clear()
+        let bytes = words * 4
         if bytes > .capacity
         {
             .releaseBuffer(device)
             let capacity = (bytes + bytes / 2 + 15) & ~15_u64
             .buffer     = try device.createBuffer(BufferDesc{size: capacity, usage: .Storage}, [])
-            .capacity   = capacity
             .descriptor = try device.createBufferDescriptor(.buffer, 0, capacity)
+            .capacity   = capacity
         }
 
-        try device.writeBuffer(.buffer, 0, Swag.makeSlice(cast([*] const u8, .staging.storage()), bytes))
+        let changed = .staging.toSlice()[first until last]
+        try device.writeBuffer(.buffer, first * 4, Swag.makeSlice(cast([*] const u8, changed.buffer), changed.count * 4))
     }
 
     // Creates on `device` what the grid binds besides its data: the samplers of the shadow atlas,
@@ -374,6 +398,7 @@ impl LightGrid
     // Releases the copy the grid uploaded to `device`.
     mtd release(device: IDevice)
     {
+        .staging.clear()
         .releaseBuffer(device)
         device.destroyTexture(.emptyAtlas)
         device.destroyTexture(.ltcTable)

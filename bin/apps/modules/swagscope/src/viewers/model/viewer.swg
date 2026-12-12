@@ -429,6 +429,7 @@ struct ModelView
     animationClock: Time.Stopwatch
     orbitPreview:   bool
     orbitClock:     Time.Stopwatch
+    profilePreview: bool
     authoredView:   bool
     previewProbes:  Prism.ProbeDebugView
     previewScreen:  Prism.ScreenSpaceDebugView
@@ -505,6 +506,7 @@ impl ModelView
             .camera.yaw      = Angle.fromDegrees(30)
             .camera.pitch    = Angle.fromDegrees(20)
             .orbitPreview    = Env.hasArgument("--orbit-preview")
+            .profilePreview  = .orbitPreview and Env.hasArgument("--profile-preview")
             .info            = host.createInfoGroup(Viewer.InfoOptionsWidth)
         }
 
@@ -605,7 +607,7 @@ impl ModelView
         let background = Vector4{ground.r / 255.0, ground.g / 255.0, ground.b / 255.0, 1}
         .grid!.set(.gridSettings())
         .views.show(g_ViewerSettings)
-        .updateFrameTiming()
+        .updateFrameTiming(width, height)
         .updateDebugDisplay(density)
         .view!.setRenderSettings(.frameSettings())
         let camera = .orbitPreview ? previewCamera(.camera, .orbitClock.elapsedMilliseconds(), .authoredView) : .camera
@@ -671,17 +673,34 @@ impl ModelView
         .requestFrame()
     }
 
-    mtd updateFrameTiming()
+    mtd updateFrameTiming(width, height: u32)
     {
         let showTiming = g_ViewerSettings.shows(.FrameRate)
         let view = unwrap .view
-        view.setProfiling(showTiming)
-        if showTiming
+        view.setProfiling(showTiming or .profilePreview)
+        if showTiming or .profilePreview
         {
             let now = Time.monotonicMilliseconds()
             if now >= .nextTimingAt
             {
-                .timing = frameRateText(view.frameStats())
+                let stats = view.frameStats()
+                if showTiming
+                {
+                    .timing = frameRateText(stats)
+                }
+
+                if .profilePreview and stats.gpuTimed
+                {
+                    var line = Format.toString("preview-profile\t%\t%\t%\t%\t%{f3}\t%{f3}", .orbitClock.elapsedMilliseconds(),
+                                               stats.frameIndex, width, height, stats.frameMs, stats.gpuMs)
+                    for pass in stats.passes
+                    {
+                        line += Format.toString("\t%=%{f3}", pass.name, pass.gpuMs)
+                    }
+
+                    Console.println(line)
+                }
+
                 .nextTimingAt = now + 250
             }
         }

@@ -274,7 +274,7 @@ impl TracedReflections
         // The shared temporal pass upsamples and denoises the traced reflections; composition stays
         // specific to this signal because it combines traced and screen-space reflection coverage.
         let denoised = screen.declareTemporal(graph, settings, "traced reflections", "traced reflections history length", resolved,
-                                              hitDistance, size, width, height, .Colors,
+                                              hitDistance, size, width, height, .Reflections,
                                               screen.previousDepth, historyValid and screen.previousDepthValid,
                                               ref .dispatches)
         let composed = graph.createTexture("composed reflections", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})

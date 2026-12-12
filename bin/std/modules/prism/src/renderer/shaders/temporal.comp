@@ -34,17 +34,14 @@ PRISM_PUSH_CONSTANTS
     uvec2 signalSize;        // Texels of the signal.
     uint  hitDistance;       // Mean world-space distance to the signal's accepted hits, or zero.
     uint  cut;               // Camera cut flag of the frame, sampled, when CutTested.
-    uint  flags;             // HistoryValid, Colors, Filter, HitDistance and CutTested bits.
+    uint  flags;             // HistoryValid and CutTested bits.
     float blend;             // Weight of the current signal in a steady state.
     float depthTolerance;    // Relative depth difference past which the history is dropped.
     float clipGamma;         // Deviations of the neighborhood the history may stay from its mean.
 } pc;
 
 const uint HistoryValid = 1u;     // The previous image holds the last frame's result.
-const uint Colors       = 2u;     // Colors, clipped in YCoCg; occlusion otherwise, clamped per channel.
-const uint Filter       = 4u;     // The upsample also blurs the signal.
-const uint HitDistance  = 8u;     // The spatial upsample is guided by ray hit distance.
-const uint CutTested    = 16u;    // `cut` holds whether the frame is a camera cut, which drops the history.
+const uint CutTested    = 2u;     // `cut` holds whether the frame is a camera cut, which drops the history.
 const uint MaxHistoryLength = 32u;
 
 vec3 toYCoCg(vec3 c)
@@ -60,12 +57,12 @@ vec3 fromYCoCg(vec3 c)
 // Converts a signal to the space where its neighborhood is measured, and back.
 vec4 toSpace(vec4 value)
 {
-    return (pc.flags & Colors) != 0u ? vec4(toYCoCg(value.rgb), value.a) : value;
+    return TEMPORAL_COLORS ? vec4(toYCoCg(value.rgb), value.a) : value;
 }
 
 vec4 fromSpace(vec4 value)
 {
-    return (pc.flags & Colors) != 0u ? vec4(fromYCoCg(value.rgb), value.a) : value;
+    return TEMPORAL_COLORS ? vec4(fromYCoCg(value.rgb), value.a) : value;
 }
 
 // The signal texels and guides a workgroup of eight by eight texels reads, loaded once into
@@ -142,20 +139,23 @@ void main()
     ivec2 signalLast = ivec2(pc.signalSize) - 1;
     ivec2 groupFirst = ivec2(gl_WorkGroupID.xy) * 8;
     ivec2 tileFirst  = nearestCell(vec2(groupFirst - offset) / float(scale)) - 1;
-    for (uint i = gl_LocalInvocationIndex; i < uint(Tile * Tile); i += 64u)
+    // At half resolution eight pixels round to at most five signal texels, plus two for the halo.
+    int tileWidth = scale == 1u ? Tile : 7;
+    for (uint i = gl_LocalInvocationIndex; i < uint(tileWidth * tileWidth); i += 64u)
     {
-        ivec2 cell = clamp(tileFirst + ivec2(int(i) % Tile, int(i) / Tile), ivec2(0), signalLast);
+        ivec2 cell = clamp(tileFirst + ivec2(int(i) % tileWidth, int(i) / tileWidth), ivec2(0), signalLast);
         SignalGuide guide = readGuide(pc.guide, cell);
         tileValues[i] = fetchTexel(pc.current, cell, 0);
         tileGuides[i] = vec4(guide.depth, guide.normal);
-        tileHitDistances[i] = (pc.flags & HitDistance) != 0u ? fetchTexel(pc.hitDistance, cell, 0).x : 0.0;
+        if (TEMPORAL_COLORS)
+            tileHitDistances[i] = fetchTexel(pc.hitDistance, cell, 0).x;
     }
 
     barrier();
     if (any(greaterThanEqual(p, ivec2(size))))
         return;
 
-    bool  colors = (pc.flags & Colors) != 0u;
+    const bool colors = TEMPORAL_COLORS;
     float d      = fetchTexel(pc.depth, p, 0).x;
     if (d >= 1.0)
     {
@@ -164,7 +164,7 @@ void main()
         return;
     }
 
-    bool  filtered   = (pc.flags & Filter) != 0u;
+    const bool filtered = TEMPORAL_FILTER;
     float depth      = linearDepth(view, d);
     vec3  normal     = readGBuffer(pc.normals, p).normal;
     float depthSigma = filtered ? 0.05 : 0.02;
@@ -184,19 +184,19 @@ void main()
     vec4  low  = vec4(1e30);
     vec4  high = vec4(-1e30);
     float momentTotal = 0.0;
-    ivec2 centerLocal = clamp(nearest, tileFirst, tileFirst + ivec2(Tile - 1)) - tileFirst;
-    int centerIndex = centerLocal.y * Tile + centerLocal.x;
-    float centerHitDistance = tileHitDistances[centerIndex];
+    ivec2 centerLocal = nearest - tileFirst;
+    int centerIndex = centerLocal.y * tileWidth + centerLocal.x;
+    float centerHitDistance = colors ? tileHitDistances[centerIndex] : 0.0;
     for (int y = -1; y <= 1; ++y)
     {
         for (int x = -1; x <= 1; ++x)
         {
             ivec2 cell  = nearest + ivec2(x, y);
             ivec2 local = cell - tileFirst;
-            int   index = local.y * Tile + local.x;
+            int   index = local.y * tileWidth + local.x;
             vec4 value = tileValues[index];
             vec4 moved = toSpace(value);
-            float distanceWeight = (pc.flags & HitDistance) != 0u ? hitDistanceSupport(centerHitDistance, tileHitDistances[index]) : 1.0;
+            float distanceWeight = colors ? hitDistanceSupport(centerHitDistance, tileHitDistances[index]) : 1.0;
             vec2  delta   = vec2(clamp(cell, ivec2(0), signalLast)) - position;
             vec2  tent    = max(1.0 - abs(delta), vec2(0.0));
             float spatial = filtered ? exp(-0.5 * dot(delta, delta)) : tent.x * tent.y + 0.01;

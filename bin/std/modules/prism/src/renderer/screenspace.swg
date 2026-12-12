@@ -111,16 +111,21 @@ func temporalHitDistanceSupport(center, other: f32)->f32
     return Math.exp(-Math.abs(center - other) / scale)
 }
 
-// What a temporal pass accumulates, and how, as `shaders/temporal.comp` reads its flags.
+// The signal of a temporal pass determines its filter and storage inputs at compilation.
+enum ScreenTemporalSignal
+{
+    Occlusion
+    Reflections
+    Diffuse
+}
+
+// Which histories of the frame `shaders/temporal.comp` can read.
 #[Swag.EnumFlags]
 enum ScreenTemporalFlags: u32
 {
     None         = 0
     HistoryValid = 1     // The previous image of the history holds the last frame's result.
-    Colors       = 2     // Light and its coverage, clipped in YCoCg; occlusion otherwise, clamped per channel.
-    Filter       = 4     // The upsample also blurs the signal, in place of a blur pass.
-    HitDistance  = 8     // The spatial upsample keeps samples with similar ray hit distances.
-    CutTested    = 16    // The cut flag of the frame is bound, and a cut drops the history.
+    CutTested    = 2     // The cut flag of the frame is bound, and a cut drops the history.
 }
 
 // Push constants of `shaders/cut.comp`.
@@ -306,7 +311,7 @@ struct ScreenSpaceLighting
     prepared:             bool
     hzbPipeline:          PipelineHandle
     gtaoPipeline:         PipelineHandle
-    temporalPipeline:     PipelineHandle
+    temporalPipelines:    [3] PipelineHandle
     cutPipeline:          PipelineHandle
     opaqueCopyPipeline:   PipelineHandle
     guidePipeline:        PipelineHandle
@@ -408,7 +413,9 @@ impl ScreenSpaceLighting
 
         .hzbPipeline         = try compute(device, cast(string, HzbSource))
         .gtaoPipeline        = try compute(device, cast(string, GtaoSource))
-        .temporalPipeline    = try compute(device, cast(string, TemporalSource))
+        .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)]   = try compute(device, cast(string, TemporalSource), "#define TEMPORAL_COLORS false\n#define TEMPORAL_FILTER true\n")
+        .temporalPipelines[cast(u32, ScreenTemporalSignal.Reflections)] = try compute(device, cast(string, TemporalSource), "#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER false\n")
+        .temporalPipelines[cast(u32, ScreenTemporalSignal.Diffuse)]     = try compute(device, cast(string, TemporalSource), "#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER true\n")
         .cutPipeline         = try compute(device, cast(string, CutSource))
         .opaqueCopyPipeline  = try compute(device, cast(string, OpaqueSource))
         .guidePipeline       = try compute(device, cast(string, GuideSource))
@@ -454,7 +461,10 @@ impl ScreenSpaceLighting
 
         device.destroyPipeline(.hzbPipeline)
         device.destroyPipeline(.gtaoPipeline)
-        device.destroyPipeline(.temporalPipeline)
+        for pipeline in .temporalPipelines
+        {
+            device.destroyPipeline(pipeline)
+        }
         device.destroyPipeline(.cutPipeline)
         device.destroyPipeline(.opaqueCopyPipeline)
         device.destroyPipeline(.guidePipeline)
@@ -530,17 +540,14 @@ impl ScreenSpaceLighting
 
     // Declares the shared temporal denoiser for `signal`, at full resolution, and returns its
     // history image. A separate depth history rejects samples from a different surface.
-    mtd declareTemporal(graph: *RenderGraph, settings: ScreenSpaceSettings, name, lengthName: string, signal, hitDistance: GraphResource, size: {width: u32, height: u32, scale: u32}, width, height: u32, flags: ScreenTemporalFlags, previousDepth: GraphResource, depthValid: bool, dispatches: *Array!{ScreenDispatch})->GraphResource
+    mtd declareTemporal(graph: *RenderGraph, settings: ScreenSpaceSettings, name, lengthName: string, signal, hitDistance: GraphResource, size: {width: u32, height: u32, scale: u32}, width, height: u32, kind: ScreenTemporalSignal, previousDepth: GraphResource, depthValid: bool, dispatches: *Array!{ScreenDispatch})->GraphResource
     {
         let guide   = .guide(graph, size, dispatches)
         let history = graph.createHistory(name, {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
         let length  = graph.createHistory(lengthName, {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
         let valid   = depthValid and graph.isHistoryValid(history.previous) and graph.isHistoryValid(length.previous)
-        var temporalFlags = flags
-        if hitDistance.isValid()
-        {
-            temporalFlags |= .HitDistance
-        }
+        Swag.assert(hitDistance.isValid() == (kind != .Occlusion), "only light signals carry ray hit distances")
+        var temporalFlags = valid ? ScreenTemporalFlags.HistoryValid : ScreenTemporalFlags.None
         if valid and .cut.isValid()
         {
             temporalFlags |= .CutTested
@@ -549,11 +556,11 @@ impl ScreenSpaceLighting
         let constants = ScreenTemporalConstants{view: .viewDescriptor.index,
                                                 scale: size.scale,
                                                 signalSize: [size.width, size.height],
-                                                flags: valid ? temporalFlags | .HistoryValid : temporalFlags,
+                                                flags: temporalFlags,
                                                 blend: settings.temporal.blend,
                                                 depthTolerance: settings.temporal.depthTolerance,
                                                 clipGamma: settings.temporal.clipGamma}
-        var dispatch = ScreenDispatch.of(.temporalPipeline, constants, width, height)
+        var dispatch = ScreenDispatch.of(.temporalPipelines[cast(u32, kind)], constants, width, height)
         dispatch.bind(#offsetof(ScreenTemporalConstants.depth), .gbuffer, .Depth)
         dispatch.bind(#offsetof(ScreenTemporalConstants.normals), .gbuffer, .Color, 0)
         dispatch.bind(#offsetof(ScreenTemporalConstants.motion), .gbuffer, .Color, 1)
@@ -903,7 +910,7 @@ private impl ScreenSpaceLighting
         graph.write(pass, raw)
         .dispatches.add(dispatch)
 
-        return .declareTemporal(graph, settings, "ambient occlusion history", "ambient occlusion history length", raw, {}, size, width, height, .Filter, previousDepth, depthValid, ref .dispatches)
+        return .declareTemporal(graph, settings, "ambient occlusion history", "ambient occlusion history length", raw, {}, size, width, height, .Occlusion, previousDepth, depthValid, ref .dispatches)
     }
 
     // Declares a traced signal: the rays, their resolve at the same resolution, then the accumulation,
@@ -966,12 +973,7 @@ private impl ScreenSpaceLighting
 
         // The shared temporal pass blurs diffuse light as it upsamples it, removing the separate
         // bilateral dispatch while keeping depth and normal edges.
-        var flags: ScreenTemporalFlags = .Colors
-        if diffuse
-        {
-            flags |= .Filter
-        }
-
-        return .declareTemporal(graph, settings, name, lengthName, resolved, hitDistance, size, width, height, flags, previousDepth, true, ref .dispatches)
+        let kind = diffuse ? ScreenTemporalSignal.Diffuse : ScreenTemporalSignal.Reflections
+        return .declareTemporal(graph, settings, name, lengthName, resolved, hitDistance, size, width, height, kind, previousDepth, true, ref .dispatches)
     }
 }

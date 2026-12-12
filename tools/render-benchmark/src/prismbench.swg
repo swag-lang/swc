@@ -43,6 +43,9 @@ struct Options
     shadows:              bool = true                        // Whether punctual lights cast shadows.
     screenSpace:          bool                               // Whether the screen-space lighting runs: occlusion, reflections and diffuse light.
     tracedReflections:    bool                               // Whether reflections are traced through the scene too, with `-screen-space`, where the device traces rays.
+    samples:              u32 = 4                            // Samples per pixel of the scene color.
+    antiAliasing:         bool                               // Whether temporal anti-aliasing resolves a jittered frame, with `-screen-space`.
+    screenRoughness:      f32 = -1                           // Roughest surface whose traced reflections keep the screen-space hits; negative for Prism's default.
     animation:            Pose = .Rest                       // Pose the scene is drawn in.
     matte:                String                             // Where to save one more frame, cleared to opaque white, after the measured ones.
     sky:                  Array!{f32}                        // Radiance r g b of a constant sky, in candela per square meter.
@@ -53,6 +56,7 @@ struct Options
     giHysteresis:         f32 = -1                           // Hysteresis of the probe volume; negative for Prism's default.
     giBudget:             u32                                // Rays the probe volume traces per frame; zero for Prism's default.
     probeRayQueries:      bool                               // Build ray-query structures for GI probes without rendering traced reflections.
+    pathTraced:           u32                                // Paths per pixel of a rig's full frames, traced by Prism's path tracer rather than rasterized; zero for the raster frames.
     beforeSun:            Array!{f32}                        // Direction toward the sun x y z of the frames before the change, with `-before-frames`.
     beforeFrames:         u32                                // Frames rendered with the sun along `-before-sun` before the measured ones.
     load:                 Loading = .Measure                 // How the scene's images reach the GPU in a loading measure.
@@ -154,6 +158,8 @@ func renderSettings(options: Options)->Prism.RenderSettings
     result.screenSpace.enabled  = options.screenSpace
     result.screenSpace.diffuse.enabled = options.screenSpace
     result.tracedReflections.enabled   = options.tracedReflections
+    result.samples                     = Math.max(options.samples, 1)
+    result.screenSpace.antiAliasing.enabled = options.antiAliasing
     result.globalIllumination = probeSettings(options)
     applyQuality(ref result, options.quality)
     return result
@@ -674,7 +680,24 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     settings.screenSpace.enabled         = options.screenSpace
     settings.screenSpace.diffuse.enabled = options.screenSpace
     settings.tracedReflections.enabled   = options.tracedReflections or options.probeRayQueries
+    settings.samples                     = Math.max(options.samples, 1)
+    settings.screenSpace.antiAliasing.enabled = options.antiAliasing
     applyQuality(ref settings, options.quality)
+    if options.screenRoughness >= 0
+    {
+        settings.tracedReflections.screenRoughness = options.screenRoughness
+    }
+
+    // Each exposure of the brackets starts the path tracer's average again: every full frame
+    // traces all its paths at once, and the bounces match the reference's path length.
+    if options.pathTraced
+    {
+        settings.mode                        = .PathTraced
+        settings.pathTracing.samplesPerFrame = options.pathTraced
+        settings.pathTracing.maxSamples      = options.pathTraced
+        settings.pathTracing.bounces         = 11
+    }
+
     renderer.settings                   = settings
 
     var world: Prism.RenderWorld
@@ -740,6 +763,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
             // The direct light has no bounce: the probe volume and the light of the screen are off.
             settings.globalIllumination.enabled = false
             settings.screenSpace.enabled        = false
+            settings.mode                       = .Raster
             settings.toneMapper = .PbrNeutral
             settings.exposure   = {options.exposure}
             renderer.settings   = settings

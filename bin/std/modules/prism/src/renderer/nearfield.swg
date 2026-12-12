@@ -12,8 +12,24 @@ using Core
 // probes, the occlusion searches and the diffuse rays reach half the spacing of the finest cascade
 // at most; the composition of their results is unchanged. Coarser cascades, farther from the eye,
 // resolve less, so this undercounts the occlusion there.
+//
+// Within that reach the screen measures which directions nearby geometry blocks, and the probes say
+// how bright it is: a diffuse hit brings the probes' light at the hit, seen from the ray's origin,
+// rather than the previous frame's light there (`shaders/resolve.comp`). That light already holds
+// the frame's own deficit (the occlusion, the reflections, the hits themselves), which reading it
+// back each frame kept in the enclosed views.
 const ProbeOcclusionReach = 0.5_f32     // Longest occlusion radius over probes, in probe spacings.
 const ProbeDiffuseReach   = 0.5_f32     // Longest diffuse ray over probes, in probe spacings.
+
+// The probe volume of a frame as the screen-space diffuse resolve reads it, to light the hits of
+// its rays with the probes' light at them: the buffer table entries of its constants and of its
+// probe data, zero for none, and the graph resources the resolve reads after their updates.
+struct ScreenProbes
+{
+    volume:    u32
+    data:      u32
+    resources: ProbeResources
+}
 
 // Returns `settings` with its reach limited to the near field of probes `spacing` meters apart.
 func nearFieldSettings(settings: ScreenSpaceSettings, spacing: f32)->ScreenSpaceSettings

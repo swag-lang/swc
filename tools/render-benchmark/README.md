@@ -342,15 +342,20 @@ and are part of the cache key. `--prism-option=-screen-space --prism-option=true
 with Prism's screen-space occlusion, reflections and diffuse light (std.prism.023), which the
 direct frames leave out, and `--prism-option=-traced-reflections --prism-option=true` adds the
 reflections traced through the scene to them; `--prism-option=-gi --prism-option=true` runs
-them with Prism's probe volume, which the direct frames leave out too. The volume converges over
+them with Prism's probe volume, which the direct frames leave out too. `-samples n` sets the
+samples per pixel of the scene color (4 by default), and `-anti-aliasing true` resolves a
+jittered frame with Prism's temporal anti-aliasing, with `-screen-space`. The volume converges over
 frames: give it `--frames 120`, as the probes of Sponza's three default cascades update in turn.
 The prismbench options `-before-sun x y z` and `-before-frames n` first render `n` frames with the
 sun toward `x y z`, so that the measured frames show how the bounced light follows a move of the
-sun; `-gi-hysteresis` and `-gi-budget` override the volume's hysteresis and ray budget. `compare`
-reads GI results too, with `--relative` (0.02) bounding the rise of the relative errors and of
-the response error. `-probe-ray-queries true` builds acceleration structures at upload for the
-GI probe rays, then disables traced reflections before rendering; compare it with the same run
-without the option to isolate software BVH traversal from ray queries on a capable device.
+sun; `-gi-hysteresis` and `-gi-budget` override the volume's hysteresis (per frame) and ray
+budget. `-path-traced n` traces the full frames with Prism's own path tracer, `n` paths per pixel
+for each bracket, and keeps the direct frames rasterized, which scores Prism's traced scene and
+lights against the reference. `compare` reads GI results too, with `--relative` (0.02) bounding
+the rise of the relative errors and of the response error. `-probe-ray-queries true` builds
+acceleration structures at upload for the GI probe rays, then disables traced reflections before
+rendering; compare it with the same run without the option to isolate software BVH traversal
+from ray queries on a capable device.
 
 On four shared cores, 640x360 at 256 samples per pixel takes three to nine minutes per view for the
 full and direct images; the pinned 1280x720 at 1024 samples takes sixteen times as long, about an

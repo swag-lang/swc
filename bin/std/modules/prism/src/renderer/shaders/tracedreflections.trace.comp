@@ -68,7 +68,7 @@ void main()
     ScreenView view  = SCREEN_VIEW(passTables.x);
     uint       frame = uint(view.camera.w);
     vec2       size  = view.viewport.xy;
-    ivec2      p     = tracedSourceTexel(cell, parameters.scale, frame, ivec2(size) - 1);
+    ivec2      p     = signalPixel(view, cell, parameters.scale, signalOffset(view, parameters.scale));
     float      d     = fetchTexel(passTables.y, p, 0).x;
     GBufferSample surface = readGBuffer(passTables.z, p);
     if (d >= 1.0 || surface.roughness > parameters.maxRoughness)

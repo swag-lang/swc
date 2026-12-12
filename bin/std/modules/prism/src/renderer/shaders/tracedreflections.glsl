@@ -21,7 +21,7 @@ struct TracedReflectionParameters
 {
     uvec2 raySize;            // Texels of the rays.
     uint  scale;              // Full-resolution texels per ray texel along each axis: 1 or 2.
-    uint  samples;            // Rays of neighboring texels the resolve reuses, from 1 to 8.
+    uint  samples;            // Rays of neighboring texels the resolve reuses for a mirror lobe, from 1 to 8.
     float maxRoughness;       // Roughest perceptual roughness that traces rays.
     float screenRoughness;    // Roughest that keeps the screen-space hits; negative when the frame has none.
     float distance;           // Longest traced ray, in world units.
@@ -38,14 +38,6 @@ PRISM_BUFFER(TracedReflectionParameterBuffer) { TracedReflectionParameters recor
 
 // Smallest GGX alpha traced, so that densities stay within half floats in the resolve.
 const float TracedMinAlpha = 0.005;
-
-// Returns the texel of the full-resolution image whose ray ray texel `cell` holds in frame
-// `frame`: at half resolution, each ray texel takes in turn one texel of its two by two block.
-ivec2 tracedSourceTexel(ivec2 cell, uint scale, uint frame, ivec2 last)
-{
-    ivec2 offset = scale > 1u ? ivec2(frame & 1u, (frame >> 1) & 1u) : ivec2(0);
-    return min(cell * int(scale) + offset, last);
-}
 
 #ifdef TRACED_REFLECTION_TRACE
 // The trace reads the probe volume for the further bounces of its hits, through what probes.glsl,

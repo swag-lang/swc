@@ -54,17 +54,19 @@ impl ISceneImporter for TwinImporter
 {
     Swag.require(Scene.canLoad("model.glb"))
     Swag.require(Scene.canLoad("MODEL.GLTF"))
+    Swag.require(Scene.canLoad("model.OBJ"))
     Swag.require(not Scene.canLoad("model.tri"))
     Swag.require(not Scene.canLoad(""))
 
+    let initialCount = Scene.importableFormats().count
     Scene.registerImporter!{TriangleImporter}()
     Scene.registerImporter!{TriangleImporter}()
     Swag.require(Scene.canLoad("model.tri"))
 
     let formats = Scene.importableFormats()
-    Swag.require(formats.count == 2)
+    Swag.require(formats.count == initialCount + 1)
     Swag.require(formats[0].matches("cube.glb"))
-    Swag.require(formats[1].name == "Triangle test format")
+    Swag.require(formats.back().name == "Triangle test format")
 
     // The registry selects the custom importer by signature, whatever the extension.
     let scene = expect Scene.load(testFixturePath("triangle.tri"))
@@ -88,7 +90,7 @@ impl ISceneImporter for TwinImporter
 
     // When two signatures match, the extension chooses between them, and nothing else can.
     Scene.registerImporter!{TwinImporter}()
-    Swag.require(formats.count == 2 and Scene.importableFormats().count == 3)
+    Swag.require(formats.count == initialCount + 1 and Scene.importableFormats().count == initialCount + 2)
     let twin = expect Scene.decode("TRI!", "model.twin")
     Swag.require(twin.triangleCount() == 2)
     let single = expect Scene.decode("TRI!", "model.tri")

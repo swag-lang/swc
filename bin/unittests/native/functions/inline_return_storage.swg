@@ -72,3 +72,47 @@ func twoNames()->Large
     let value = twoNames()
     Swag.require(value.first == 37 and value.second == 0)
 }
+
+#[Swag.NoCopy]
+struct OwnedResult
+{
+    drops: *u32
+    first, second, third: u64
+}
+
+impl OwnedResult
+{
+    mtd opDrop() { deref .drops += 1 }
+}
+
+#[Swag.Inline]
+func makeOwnedResult(drops: *u32, value: u64, typed: bool)->OwnedResult
+{
+    if typed
+    {
+        return OwnedResult{drops, first: value, second: value + 1, third: value + 2}
+    }
+
+    return {drops, first: value + 2, second: value + 1, third: value}
+}
+
+#[Swag.Inline]
+func makeShortOwnedResult(drops: *u32, value: u64)->OwnedResult => {drops, first: value, second: value + 1, third: value + 2}
+
+#test
+{
+    var drops: u32
+    let makeIndirect = ref makeOwnedResult
+    scope
+    {
+        let direct   = makeOwnedResult(ref drops, 11, false)
+        let indirect = makeIndirect(ref drops, 21, true)
+        let short    = makeShortOwnedResult(ref drops, 31)
+        Swag.require(direct.first == 13 and direct.second == 12 and direct.third == 11)
+        Swag.require(indirect.first == 21 and indirect.second == 22 and indirect.third == 23)
+        Swag.require(short.first == 31 and short.second == 32 and short.third == 33)
+        Swag.require(drops == 0)
+    }
+
+    Swag.require(drops == 3)
+}

@@ -1,8 +1,10 @@
 // Traces the rays of the probes this frame updates, one invocation per ray, and stores what each
 // brings back: the light the hit surface sends toward the probe, from its emission, the direct
 // light of the scene's lights, and the irradiance the probes give it, which is every further
-// bounce; the environment on a miss. A probe found inactive traces its fixed rays only, so that it
-// wakes up when the scene changes around it.
+// bounce; the environment on a miss. The pass dispatches twice, through the arguments of the
+// schedule: first the probes listed to trace every ray, then, with the target push constant set,
+// the inactive probes listed to trace their fixed rays only, so that they wake up when the scene
+// changes around them.
 
 // Walk the GPU BVH for the probe rays, including the shadow rays they launch at each hit.
 layout(local_size_x = 32, local_size_y = 1) in;
@@ -38,17 +40,16 @@ vec3 probeDirectIrradiance(TraceSurface s)
 
 void main()
 {
-    uvec4 rays = probeRays();
-    uint  ray  = gl_GlobalInvocationID.x;
-    uint  slot = gl_GlobalInvocationID.y;
-    if (ray >= rays.x || slot >= rays.w)
+    uvec4 rays   = probeRays();
+    uvec2 listed = probeListed();
+    bool  fixedOnly = probePushTarget != 0u;
+    uint  ray    = gl_GlobalInvocationID.x;
+    uint  slot   = gl_GlobalInvocationID.y + (fixedOnly ? listed.x : 0u);
+    if (ray >= (fixedOnly ? rays.y : rays.x) || slot >= listed.x + listed.y)
         return;
 
     uint  probe = probeOfSlot(slot);
     ivec3 grid  = probeGridOf(probe);
-    bool  awake = !probeIsCurrent(probe, grid) || probeState(probe) != ProbeStateInactive;
-    if (!awake && ray >= rays.y)
-        return;
 
     vec3     origin    = probePosition(probe, grid);
     vec3     direction = probeRayDirection(ray);
@@ -87,5 +88,5 @@ void main()
         }
     }
 
-    prismBuffer(probeBuffers, probePushRays).texels[slot * rays.x + ray] = floatBitsToUint(result);
+    prismBuffer(probeBuffers, probePushRays).texels[probeRayBase(slot) + ray] = floatBitsToUint(result);
 }

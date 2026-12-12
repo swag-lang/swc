@@ -324,7 +324,7 @@ class RadianceTest(unittest.TestCase):
         self.assertEqual(errors.shape, (16, 24))
         for key in ("flip", "rel", "direct_flip", "direct_rel", "indirect_rel"):
             self.assertEqual(metrics[key], 0)
-        for key in ("ssim", "ratio", "indirect_ratio"):
+        for key in ("ssim", "ratio", "direct_ratio", "indirect_ratio"):
             self.assertEqual(metrics[key], 1)
 
     def test_gi_response(self):

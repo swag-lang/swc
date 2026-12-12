@@ -23,9 +23,10 @@ namespace SemaClone
 
         const Ast* sourceAst = nullptr;
 
-        bool preserveFunctionGenerics = false;
-        bool preserveBindingExprState = false;
-        bool duplicateRuntimeStorage  = false;
+        bool preserveFunctionGenerics  = false;
+        bool preserveBindingExprState  = false;
+        bool duplicateRuntimeStorage   = false;
+        bool rebindInlineReturnLiterals = false;
 
         // Preserve resolved symbols on same-AST clones, as cross-AST cloning already does.
         // Callee helpers/globals/constants keep their original symbols when inlined;
@@ -39,6 +40,7 @@ namespace SemaClone
         uint32_t nestedCallableDepth = 0;
 
         AstNodeRef suppressedImplicitCastSubstituteRef = AstNodeRef::invalid();
+        AstNodeRef suppressedImplicitCastSourceRef     = AstNodeRef::invalid();
 
         explicit CloneContext(std::span<const ParamBinding> inBindings, std::span<const NodeReplacement> inReplacements = std::span<const NodeReplacement>{}, bool inPreserveFunctionGenerics = false, const Ast* inSourceAst = nullptr, bool inPreserveBindingExprState = false, bool inDuplicateRuntimeStorage = false, uint32_t inBreakableDepth = 0) :
             bindings(inBindings),
@@ -54,6 +56,7 @@ namespace SemaClone
 
     bool       canQualifyImplicitReceiverFields(Sema& sema, const Ast& sourceAst, AstNodeRef bodyRef, const SymbolVariable& receiver);
     AstNodeRef cloneAst(Sema& sema, AstNodeRef nodeRef, const CloneContext& cloneContext);
+    AstNodeRef cloneInlineReturnExpr(Sema& sema, AstNodeRef nodeRef, const CloneContext& cloneContext);
     AstNodeRef cloneAstPreservingResolvedIdentifierSymbols(Sema& sema, AstNodeRef nodeRef, const CloneContext& cloneContext);
     AstNodeRef cloneDetachedExpr(Sema& sema, AstNodeRef nodeRef, bool* needsReanalysis = nullptr);
 }

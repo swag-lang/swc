@@ -36,7 +36,7 @@ func redCube()->Prism.Scene
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
 
-    let scene    = redCube()
+    var scene    = redCube()
     var renderer = expect Prism.Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
@@ -49,13 +49,37 @@ func redCube()->Prism.Scene
     camera.fit(scene.bounds())
 
     let target = expect gpu.createTarget({width: 64, height: 48})
+    defer gpu.destroyTarget(target)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let image = expect gpu.readTarget(target)
 
     let center = image.pixelColor(32, 24)
     Swag.require(center.r > 60 and center.r > center.g * 2 and center.r > center.b * 2)
     Swag.require(image.pixelColor(1, 1).argb == Pixel.Argb.Black)
-    gpu.destroyTarget(target)
+
+    // The neutral preview keeps the material readable with no illumination at all.
+    renderer.settings.environmentIntensity = 0
+    renderer.settings.exposure = Exposure{}.compensated(-8)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let dark = expect gpu.readTarget(target)
+    Swag.require(dark.pixelColor(32, 24).r < 10)
+
+    renderer.settings.neutralLighting = true
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let preview = expect gpu.readTarget(target)
+    let bright = preview.pixelColor(32, 24)
+    Swag.require(bright.r > 150 and bright.g > 65 and bright.b > 65 and bright.r > bright.g)
+
+    // A colored lamp, the environment and manual exposure cannot change the neutral preview.
+    scene.lights.add(Light{kind: .Point, color: {0, 1, 0}, intensity: 30, range: 10})
+    scene.roots.add(cast(u32, scene.nodes.count))
+    scene.nodes.add(Node{light: 0, translation: {1, 1, 1}})
+    world.extract(ref scene)
+    renderer.settings.environmentIntensity = 2
+    renderer.settings.exposure = Exposure{}.compensated(8)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let previewWithLight = expect gpu.readTarget(target)
+    Swag.require(previewWithLight.pixelColor(32, 24).argb == bright.argb)
 }
 
 // Draws `scene` from the front into a fresh renderer and returns the color at the image center.

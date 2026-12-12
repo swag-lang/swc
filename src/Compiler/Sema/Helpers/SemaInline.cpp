@@ -1091,7 +1091,7 @@ namespace
         if (decl.nodeBodyRef.isInvalid())
             return AstNodeRef::invalid();
 
-        const AstNodeRef clonedExprRef = SemaClone::cloneAst(sema, decl.nodeBodyRef, cloneContext);
+        const AstNodeRef clonedExprRef = SemaClone::cloneInlineReturnExpr(sema, decl.nodeBodyRef, cloneContext);
         if (clonedExprRef.isInvalid())
             return AstNodeRef::invalid();
 
@@ -3298,9 +3298,10 @@ Result SemaInline::tryInlineCall(Sema& sema, AstNodeRef callRef, const SymbolFun
     // identifier symbols so a same-Ast inline does not re-resolve the callee's private
     // references by name in the caller. Marked / macro / mixin inlines keep their established
     // (re-resolving) behavior to avoid regressing intrinsic-argument and overload handling.
-    cloneContext.preserveResolvedSymbols = isAutoSelected;
-    cloneContext.implicitFieldReceiver   = implicitFieldReceiver;
-    const AstNodeRef inlineRootRef       = isMixin
+    cloneContext.preserveResolvedSymbols    = isAutoSelected;
+    cloneContext.rebindInlineReturnLiterals = isOrdinaryInline && !isCrossAstInline && !isAutoSelected && !attributes.hasRtFlag(RtAttributeFlagsE::CalleeReturn);
+    cloneContext.implicitFieldReceiver      = implicitFieldReceiver;
+    const AstNodeRef inlineRootRef          = isMixin
                                                ? bodyRefForInline<AstNodeId::FunctionBody>(sema, *decl, cloneContext, materializedBindings.span())
                                                : bodyRefForInline<AstNodeId::EmbeddedBlock>(sema, *decl, cloneContext, materializedBindings.span());
     if (inlineRootRef.isInvalid())

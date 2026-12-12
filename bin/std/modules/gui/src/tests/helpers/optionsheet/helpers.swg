@@ -41,15 +41,16 @@ func sheetRoot(model: *SheetModel)->OptionSheet.Builder
         {
             for name, index in SheetTracks
             {
-                tracks.addChoice(name, index == model.track, func|model, index|() { model.track = cast(u32, index) }, detail: "Stereo · 48 kHz")
+                tracks.addChoice(name, index == model.track, func|model, index|() { model.track = cast(u32, index) },
+                                 detail: "Stereo · 48 kHz", shortcut: Format.toString("Ctrl %", index + 1))
             }
         })
 
         page.addLink("Subtitles", model.subtitle ? "On" : "Off", func|model|(subtitles)
         {
             subtitles.addHeading("Track")
-            subtitles.addChoice("Off", model.subtitle == 0, func|model|() { model.subtitle = 0 })
-            subtitles.addChoice("French", model.subtitle == 1, func|model|() { model.subtitle = 1 })
+            subtitles.addChoice("Off", model.subtitle == 0, func|model|() { model.subtitle = 0 }, shortcut: "0")
+            subtitles.addChoice("French", model.subtitle == 1, func|model|() { model.subtitle = 1 }, shortcut: "1")
             subtitles.addHeading("Appearance")
             subtitles.addLink("Text size", SheetSizes[model.size], func|model|(sizes)
             {
@@ -65,7 +66,7 @@ func sheetRoot(model: *SheetModel)->OptionSheet.Builder
             }
         })
 
-        page.addToggle("Wrap lines", model.wrap, func|model|(on) { model.wrap = on }, disabled: model.locked)
+        page.addToggle("Wrap lines", model.wrap, func|model|(on) { model.wrap = on }, disabled: model.locked, shortcut: "W")
     }
 }
 

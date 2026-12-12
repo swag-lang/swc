@@ -17,7 +17,10 @@ func viewerPlugin()->Viewer.Plugin
         .create       = ref createViewer
         .options      = ref addViewerOptions
         .smokeFixture = "glb/scene.glb"
-        .addSelectors(".gltf;.glb")
+        for format in Prism.Scene.importableFormats()
+        {
+            result.addSelectors(format.extensions)
+        }
     }
 
     return result
@@ -28,6 +31,8 @@ struct ViewerSettings
 {
     #[Properties.Category("Rendering"), Properties.Name("Render Mode")]
     displayView: Prism.ScreenSpaceDebugView = .None
+    #[Properties.Category("Rendering"), Properties.Name("Neutral Lighting")]
+    neutralLighting: bool
     #[Properties.Category("Performance"), Properties.Name("Render Engine")]
     renderMode: Prism.RenderMode = .Raster
     #[Properties.Category("Light"), Properties.Name("Environment Background"), Properties.Description("Shows the light around the scene instead of the theme color.")]
@@ -242,10 +247,12 @@ private struct RenderViewChoice
     view: Prism.ScreenSpaceDebugView
     key: Input.Key
     id: WndId
+    neutral: bool
 }
 
 private const RenderViews: [?] RenderViewChoice = [
     {.None,             .D1, "scope.model.naturalLighting"},
+    {.None,             .D0, "scope.model.neutralLighting", true},
     {.AmbientOcclusion, .D2, "scope.model.ambientOcclusion"},
     {.IndirectDiffuse,  .D3, "scope.model.indirectDiffuse"},
     {.Reflections,      .D4, "scope.model.reflections"},
@@ -255,9 +262,14 @@ private const RenderViews: [?] RenderViewChoice = [
     {.Roughness,        .D8, "scope.model.roughness"},
     {.MotionVectors,    .D9, "scope.model.motionVectors"}]
 
-private func renderViewLabel(view: Prism.ScreenSpaceDebugView)->string
+private func renderViewLabel(view: Prism.ScreenSpaceDebugView, neutral = false)->string
 {
     let strings = texts()
+    if neutral
+    {
+        return strings.ui_NeutralLighting
+    }
+
     switch view
     {
     case .None:             return strings.ui_NaturalLighting
@@ -311,6 +323,7 @@ func renderSettings(hasSceneLights: bool, mode: Prism.RenderMode, displayView: P
     var result: #returntype
     result.setQuality(g_ViewerSettings.quality)
     result.mode = mode
+    result.neutralLighting = mode == .Raster and displayView == .None and g_ViewerSettings.neutralLighting
     result.screenSpace.debugView = displayView
     switch displayView
     {
@@ -327,7 +340,7 @@ func renderSettings(hasSceneLights: bool, mode: Prism.RenderMode, displayView: P
     // for a lit scene, including the input to both indirect-lighting passes.
     result.environmentIntensity = hasSceneLights ? 0 : 1
     result.environmentRotation = Angle.fromDegrees(g_ViewerSettings.environmentRotation)
-    if g_ViewerSettings.debugDisplayVisible and displayView == .None
+    if g_ViewerSettings.debugDisplayVisible and not result.neutralLighting and displayView == .None
     {
         result.globalIllumination.debugView = g_ViewerSettings.renderDebugView
     }
@@ -782,7 +795,7 @@ impl ModelView
         switch option
         {
         case .RenderMode:
-            return String.from(renderViewLabel(.renderView()))
+            return String.from(renderViewLabel(.renderView(), .showsNeutralLighting()))
 
         case .Light:
             return exposureText(g_ViewerSettings.exposureStops)
@@ -853,35 +866,38 @@ impl ModelView
     mtd renderView()->Prism.ScreenSpaceDebugView
     {
         let view = g_ViewerSettings.displayView
-        return .renderMode() == .Raster and .canShowRenderView(view) ? view : .None
+        return .renderMode() == .Raster and not .showsNeutralLighting() and .canShowRenderView(view) ? view : .None
     }
+
+    mtd showsNeutralLighting()->bool => .renderMode() == .Raster and g_ViewerSettings.neutralLighting
 
     mtd describeRenderViews(page: *OptionSheet.Page)
     {
         let selected = .renderView()
         for entry in RenderViews
         {
-            let view = entry.view
+            let view      = entry.view
+            let neutral   = entry.neutral
             let available = .canShowRenderView(view)
             let shortcut = .keyShortcutName(entry.id, Input.formatKeyShortcut(.None, entry.key))
-            let note = available and not shortcut.isEmpty() ? Format.toString("  %", shortcut) : String{}
-            page.addChoice(renderViewLabel(view),
-                           selected == view,
-                           func|owner = me, view|() { owner.setRenderView(view) },
+            page.addChoice(renderViewLabel(view, neutral),
+                           selected == view and .showsNeutralLighting() == neutral,
+                           func|owner = me, view, neutral|() { owner.setRenderView(view, neutral) },
                            detail: available ? null : texts().ui_GraphicsUnavailable,
                            disabled: not available,
-                           note: note.toString())
+                           shortcut: shortcut)
         }
     }
 
-    mtd setRenderView(view: Prism.ScreenSpaceDebugView)
+    mtd setRenderView(view: Prism.ScreenSpaceDebugView, neutral = false)
     {
-        if not .canShowRenderView(view) or .renderView() == view
+        if not .canShowRenderView(view) or (.renderView() == view and .showsNeutralLighting() == neutral)
         {
             return
         }
 
         g_ViewerSettings.displayView = view
+        g_ViewerSettings.neutralLighting = neutral
         g_ViewerSettings.renderMode = .Raster
         .nextTimingAt = 0
         .timing.clear()
@@ -915,6 +931,7 @@ impl ModelView
         if mode == .PathTraced
         {
             g_ViewerSettings.displayView = .None
+            g_ViewerSettings.neutralLighting = false
         }
 
         .nextTimingAt = 0
@@ -1045,7 +1062,10 @@ impl ModelView
     {
         let wording = switchWording(option)
         let icon    = .theme().icon(wording.icon, themeRowIconSize(.themeMetrics()))
-        page.addToggle(wording.label, g_ViewerSettings.isOn(option), func|view = me, option|(on) { view.setSwitch(option, on) }, icon: icon)
+        let fallback = wording.key == .None ? String{} : Input.formatKeyShortcut(.None, wording.key)
+        let shortcut = .keyShortcutName(wording.bindId, fallback)
+        page.addToggle(wording.label, g_ViewerSettings.isOn(option), func|view = me, option|(on) { view.setSwitch(option, on) },
+                       icon: icon, shortcut: shortcut)
     }
 
     // Turns `option` on or off, and draws the scene again.
@@ -1092,9 +1112,10 @@ impl ModelView
         let selected = .renderView()
         for choice in RenderViews
         {
-            let view = choice.view
-            entries.add(renderViewLabel(view), .Options, func|owner = me, view|() { owner.setRenderView(view) },
-                        checked: selected == view, disabled: not .canShowRenderView(view),
+            let view    = choice.view
+            let neutral = choice.neutral
+            entries.add(renderViewLabel(view, neutral), .Options, func|owner = me, view, neutral|() { owner.setRenderView(view, neutral) },
+                        checked: selected == view and .showsNeutralLighting() == neutral, disabled: not .canShowRenderView(view),
                         defaultKey: {key: choice.key}, bindId: choice.id)
         }
 
@@ -1223,7 +1244,7 @@ impl IWnd for ModelView
 
         for choice in RenderViews where choice.key == evt.key and .canShowRenderView(choice.view)
         {
-            .setRenderView(choice.view)
+            .setRenderView(choice.view, choice.neutral)
             evt.accepted = true
             return
         }

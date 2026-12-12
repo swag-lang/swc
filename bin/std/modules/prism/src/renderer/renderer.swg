@@ -1457,7 +1457,7 @@ impl Renderer
             }
 
             // The lit scene, kept for the next frame's screen-space rays.
-            if screenSpace
+            if screenSpace and me.screenSpace.lit.isValid()
             {
                 let litCopy = me.screenSpace.declareLitCopy(ref me.graph, me.copyPipeline, sceneColor)
                 litCopy.uniforms = copyPass.uniforms

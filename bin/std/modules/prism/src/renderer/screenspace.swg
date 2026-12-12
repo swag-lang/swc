@@ -620,24 +620,39 @@ impl ScreenSpaceLighting
         // The histories of the previous frame: its linear depth, and its lit scene, which the
         // resolves read at the hits of the rays.
         let linearDepth = graph.createHistory("linear depth", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
-        let lit         = graph.createHistory("lit scene", {width: width, height: height, format: .Rgba16Float, mipmaps: true, renderable: true})
-        let depthValid  = historyValid and graph.isHistoryValid(linearDepth.previous)
-        let litValid    = depthValid and graph.isHistoryValid(lit.previous)
-        let tracing     = litValid and (settings.reflections.enabled or settings.diffuse.enabled)
-        .lit = lit.current
+        let depthValid = historyValid and graph.isHistoryValid(linearDepth.previous)
         .previousDepth = linearDepth.previous
         .previousDepthValid = depthValid
 
-        // Hierarchical depth, whose first level also writes the linear depth the next frame
-        // compares with; the levels above it serve the rays alone.
-        let layout = HzbLayout.of(width, height)
-        let hzb    = graph.createTexture("hierarchical depth", {width: layout.width, height: layout.height, format: .Rg32Float, mipmaps: true, levels: layout.levels, storage: true})
-        let levelCount = tracing ? layout.levels : 1
+        // Only ray hits use the mipmapped lit scene. After a gap, capture the
+        // new frame before tracing against it.
+        .lit = {}
+        var previousLit: GraphResource
+        if settings.reflections.enabled or settings.diffuse.enabled
+        {
+            let lit = graph.createHistory("lit scene", {width: width, height: height, format: .Rgba16Float, mipmaps: true, renderable: true})
+            .lit = lit.current
+            if depthValid and graph.isHistoryValid(lit.previous)
+            {
+                previousLit = lit.previous
+            }
+        }
+
+        // Without rays the same shader writes only linear depth, covering the
+        // viewport exactly instead of padding it to powers of two.
+        var hzb: GraphResource
+        var layout = HzbLayout{(width + 1) / 2, (height + 1) / 2, 0}
+        if previousLit.isValid()
+        {
+            layout = HzbLayout.of(width, height)
+            hzb = graph.createTexture("hierarchical depth", {width: layout.width, height: layout.height, format: .Rg32Float, mipmaps: true, levels: layout.levels, storage: true})
+        }
+
         var level = 0_u32
-        while level < levelCount
+        while true
         {
             let size = layout.levelSize(level)
-            let levels = Math.min(levelCount - level, 4)
+            let levels = Math.min(layout.levels - level, 4)
             var constants = HzbConstants{view: view, level: level, levels: levels, size: [size.width, size.height]}
             if level == 0
             {
@@ -655,7 +670,7 @@ impl ScreenSpaceLighting
                 dispatch.bind(#offsetof(HzbConstants.destination) + i * #sizeof(u32), hzb, .Storage, level + i)
             }
 
-            let pass = graph.addPass("hierarchical depth", .Compute)
+            let pass = graph.addPass(hzb.isValid() ? "hierarchical depth" : "linear depth", .Compute)
             if level == 0
             {
                 dispatch.bind(#offsetof(HzbConstants.depth), gbuffer, .Depth)
@@ -668,9 +683,17 @@ impl ScreenSpaceLighting
                 dispatch.bind(#offsetof(HzbConstants.source), hzb, .Storage, level - 1)
             }
 
-            graph.write(pass, hzb)
+            if hzb.isValid()
+            {
+                graph.write(pass, hzb)
+            }
+
             .dispatches.add(dispatch)
             level += levels
+            if level >= layout.levels
+            {
+                break
+            }
         }
 
         // A camera cut, told from the depth history, drops every history of the frame.
@@ -684,18 +707,18 @@ impl ScreenSpaceLighting
             result.occlusion = .declareOcclusion(graph, settings, width, height, linearDepth.previous, depthValid)
         }
 
-        if litValid and settings.reflections.enabled
+        if previousLit.isValid() and settings.reflections.enabled
         {
             let traced = settings.reflections
             let trace  = ScreenTraceConstants{view: view, iterations: traced.iterations, maxRoughness: traced.maxRoughness, thickness: traced.thickness, distance: traced.distance}
-            result.reflections = .declareTraced(graph, settings, "reflections", "reflection history length", 0, trace, traced.resolution, traced.samples, hzb, layout.levels, width, height, lit.previous, linearDepth.previous, false)
+            result.reflections = .declareTraced(graph, settings, "reflections", "reflection history length", 0, trace, traced.resolution, traced.samples, hzb, layout.levels, width, height, previousLit, linearDepth.previous, false)
         }
 
-        if litValid and settings.diffuse.enabled
+        if previousLit.isValid() and settings.diffuse.enabled
         {
             let traced = settings.diffuse
             let trace  = ScreenTraceConstants{view: view, iterations: traced.iterations, maxRoughness: 1, thickness: traced.thickness, distance: traced.distance}
-            result.diffuse = .declareTraced(graph, settings, "indirect diffuse", "indirect diffuse history length", 1, trace, traced.resolution, traced.samples, hzb, layout.levels, width, height, lit.previous, linearDepth.previous, true)
+            result.diffuse = .declareTraced(graph, settings, "indirect diffuse", "indirect diffuse history length", 1, trace, traced.resolution, traced.samples, hzb, layout.levels, width, height, previousLit, linearDepth.previous, true)
         }
 
         .history = {result.occlusion, result.reflections, result.diffuse}

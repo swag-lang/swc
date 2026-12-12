@@ -272,8 +272,8 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     Swag.require(wide > narrow and narrow >= 0 and wide <= 1)
 }
 
-// The first frame with screen-space lighting draws the G-buffer, the first level of the
-// hierarchical depth with the linear depth, the guide of the half-resolution signals, the ambient
+// The first frame with screen-space lighting draws the G-buffer, the linear depth,
+// the guide of the half-resolution signals, the ambient
 // occlusion and its history, whose upsample blurs it, and copies the lit scene; reflections,
 // every level of the hierarchical depth and the test of a camera cut start on the second frame,
 // which finds that copy, and diffuse light when asked. Only the histories work at full resolution.
@@ -287,7 +287,8 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     renderScreenSpace(ref device, ref renderer, 1, 32, 24)
 
     Swag.require(livePasses(ref renderer, "g-buffer") == 1)
-    Swag.require(livePasses(ref renderer, "hierarchical depth") == 1)
+    Swag.require(livePasses(ref renderer, "linear depth") == 1)
+    Swag.require(livePasses(ref renderer, "hierarchical depth") == 0)
     Swag.require(livePasses(ref renderer, "ambient occlusion") == 1)
     Swag.require(livePasses(ref renderer, "half-resolution signal guide") == 1)
     Swag.require(livePasses(ref renderer, "ambient occlusion blur") == 0)
@@ -471,7 +472,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
 }
 
 // A frame of another size starts over: its histories are new, so it traces no reflections and
-// builds only the first level of the hierarchical depth, until the next frame.
+// writes only linear depth until the next frame.
 #test
 {
     var device: RecordingDevice
@@ -483,7 +484,43 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     renderScreenSpace(ref device, ref renderer, 1, 40, 30)
     Swag.require(not renderer.temporal.valid)
     Swag.require(livePasses(ref renderer, "reflection trace") == 0)
-    Swag.require(livePasses(ref renderer, "hierarchical depth") == 1)
+    Swag.require(livePasses(ref renderer, "linear depth") == 1)
+    Swag.require(livePasses(ref renderer, "hierarchical depth") == 0)
     renderScreenSpace(ref device, ref renderer, 1, 40, 30)
     Swag.require(livePasses(ref renderer, "hierarchical depth") == 2)
+}
+
+// Without ray consumers a jittered frame needs depth but no HDR mip chain.
+// Re-enabling reflections must seed the lit history again before tracing.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.antiAliasing.enabled = true
+    renderer.settings.screenSpace.reflections.enabled = false
+    renderer.settings.screenSpace.occlusion.enabled = false
+    renderScreenSpace(ref device, ref renderer, 2, 97, 73)
+    Swag.require(renderer.graph.historyCount() == 2)
+    Swag.require(livePasses(ref renderer, "lit scene copy") == 0)
+    Swag.require(livePasses(ref renderer, "linear depth") == 1)
+    Swag.require(livePasses(ref renderer, "anti-aliasing") == 1)
+    for resource in renderer.graph.resources
+    {
+        Swag.require(resource.name != "lit scene" and resource.name != "hierarchical depth")
+    }
+
+    renderer.settings.screenSpace.reflections.enabled = true
+    renderScreenSpace(ref device, ref renderer, 2, 97, 73)
+    Swag.require(livePasses(ref renderer, "reflection trace") == 1)
+    renderer.settings.screenSpace.reflections.enabled = false
+    renderScreenSpace(ref device, ref renderer, 1, 97, 73)
+    Swag.require(livePasses(ref renderer, "lit scene copy") == 0)
+    renderer.settings.screenSpace.reflections.enabled = true
+    renderScreenSpace(ref device, ref renderer, 1, 97, 73)
+    Swag.require(renderer.temporal.valid and livePasses(ref renderer, "lit scene copy") == 1)
+    Swag.require(livePasses(ref renderer, "reflection trace") == 0)
+    renderScreenSpace(ref device, ref renderer, 1, 97, 73)
+    Swag.require(livePasses(ref renderer, "reflection trace") == 1)
 }

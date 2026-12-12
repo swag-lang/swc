@@ -54,6 +54,10 @@ void main()
         }
     }
 
+    // A uniform zero count means no rays need a pyramid this frame.
+    if (pc.levels == 0u)
+        return;
+
     if (inside)
         imageStore(IMAGE_RG32F(pc.destination[0]), cell, vec4(reduced, 0.0, 0.0));
 

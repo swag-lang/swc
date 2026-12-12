@@ -161,7 +161,7 @@ void main()
     // Reproject and test the history.
     vec2  uv       = texelCenter(p, size);
     vec2  motion   = fetchTexel(pc.motion, p, 0).xy;
-    vec2  previous = uv - motion;
+    vec2  previous = previousRasterUV(view, uv, motion);
     float alpha    = 1.0;
     vec4  result   = current;
     bool  cut      = (pc.flags & CutTested) != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.5;

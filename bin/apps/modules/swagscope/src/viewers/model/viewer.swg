@@ -33,8 +33,10 @@ struct ViewerSettings
     exposureStops: f32
     #[Properties.Category("Light"), Properties.Name("Environment Rotation"), Properties.Description("Degrees, counter-clockwise seen from above."), Properties.MinMax(-180, 180)]
     environmentRotation: f32
+    #[Properties.Category("Inspection"), Properties.Name("Debug Display"), Properties.Description("Shows the selected inspection drawings and readings.")]
+    debugDisplayVisible: bool = true
     #[Properties.Category("Inspection"), Properties.Name("Grid")]
-    gridVisible: bool
+    gridVisible: bool = true
     #[Properties.Category("Inspection"), Properties.Name("Grid Cell Size"), Properties.Description("Zero follows the size of the scene.")]
     gridCellSize: f32
     #[Properties.Category("Inspection"), Properties.Name("Grid Cells per Major Cell"), Properties.MinMax(2, 100)]
@@ -45,10 +47,16 @@ struct ViewerSettings
     normalsVisible: bool
     #[Properties.Category("Inspection"), Properties.Name("Wireframe"), Properties.Description("Draws the outline and the creases of each placed mesh.")]
     wireframeVisible: bool
-    #[Properties.Category("Inspection"), Properties.Name("Debug Statistics"), Properties.Description("Shows what the debug drawing holds in a corner of the view.")]
-    statisticsVisible: bool
-    #[Properties.Category("Inspection"), Properties.Name("Frame Rate"), Properties.Description("Shows the frames per second and the milliseconds a frame in a corner of the view.")]
-    frameRateVisible: bool
+    #[Properties.Category("Inspection"), Properties.Name("Frame Rate"), Properties.Description("Shows the frame rate and the CPU and GPU times.")]
+    frameRateVisible: bool = true
+    #[Properties.Category("Inspection"), Properties.Name("Mode Label")]
+    modeVisible: bool
+    #[Properties.Category("Inspection"), Properties.Name("Debug Log")]
+    logVisible: bool
+    #[Properties.Category("Performance"), Properties.Name("Render Quality"), Properties.Description("Trades frame rate for anti-aliasing, screen-space effects and shadow detail.")]
+    quality: Prism.RenderQuality = .High
+    #[Properties.Category("Performance"), Properties.Name("Render Diagnostics")]
+    renderDebugView: Prism.ProbeDebugView
 }
 
 // A setting of the model viewer that is on or off: a toggle in the options and a command of the
@@ -60,12 +68,14 @@ enum ViewSwitch: u8
     Bounds
     Normals
     Wireframe
-    Statistics
     FrameRate
+    Mode
+    Log
+    DebugDisplay
 }
 
 // Switches of the inspection drawings, in the order the options and the lens list them.
-const InspectionSwitches: [?] ViewSwitch = [.Grid, .Bounds, .Normals, .Wireframe, .Statistics, .FrameRate]
+const InspectionSwitches: [?] ViewSwitch = [.Grid, .Bounds, .Normals, .Wireframe, .Mode, .Log, .FrameRate]
 
 // A page of the options sheet. The first page links to each one with a summary of its state, so
 // a new option joins the page it belongs to and the first page keeps its length.
@@ -88,8 +98,8 @@ func pageOf(option: ViewSwitch)->OptionsPage
     {
     case .EnvironmentBackground:        return .Light
     case .Grid: return .Grid
-    case .Bounds, .Normals, .Wireframe: return .Overlays
-    case .Statistics, .FrameRate:       return .Performance
+    case .DebugDisplay, .Bounds, .Normals, .Wireframe, .Mode, .Log: return .Overlays
+    case .FrameRate: return .Performance
     }
 }
 
@@ -105,9 +115,17 @@ impl ViewerSettings
         case .Bounds:     return .boundsVisible
         case .Normals:    return .normalsVisible
         case .Wireframe:  return .wireframeVisible
-        case .Statistics: return .statisticsVisible
         case .FrameRate:  return .frameRateVisible
+        case .Mode:       return .modeVisible
+        case .Log:        return .logVisible
+        case .DebugDisplay: return .debugDisplayVisible
         }
+    }
+
+    // Reports whether this drawing is visible with the current debug display setting.
+    mtd const shows(option: ViewSwitch)->bool
+    {
+        return (option == .EnvironmentBackground or .debugDisplayVisible) and .isOn(option)
     }
 
     // Turns `option` on or off.
@@ -120,8 +138,10 @@ impl ViewerSettings
         case .Bounds:     .boundsVisible = on
         case .Normals:    .normalsVisible = on
         case .Wireframe:  .wireframeVisible = on
-        case .Statistics: .statisticsVisible = on
         case .FrameRate:  .frameRateVisible = on
+        case .Mode:       .modeVisible = on
+        case .Log:        .logVisible = on
+        case .DebugDisplay: .debugDisplayVisible = on
         }
     }
 
@@ -157,8 +177,10 @@ func switchWording(option: ViewSwitch)->SwitchWording
     case .Bounds:     return {strings.ui_Bounds, strings.cmd_ShowBounds, strings.cmd_HideBounds, .FitView, .B, "scope.model.bounds"}
     case .Normals:    return {strings.ui_Normals, strings.cmd_ShowNormals, strings.cmd_HideNormals, .Whitespace, .N, "scope.model.normals"}
     case .Wireframe:  return {strings.ui_Wireframe, strings.cmd_ShowWireframe, strings.cmd_HideWireframe, .Outline, .W, "scope.model.wireframe"}
-    case .Statistics: return {strings.ui_Statistics, strings.cmd_ShowStatistics, strings.cmd_HideStatistics, .Histogram, .None, "scope.model.statistics"}
     case .FrameRate:  return {strings.ui_FrameRate, strings.cmd_ShowFrameRate, strings.cmd_HideFrameRate, .PlaybackSpeed, .None, "scope.model.frameRate"}
+    case .Mode:       return {strings.ui_ModeLabel, strings.cmd_ShowModeLabel, strings.cmd_HideModeLabel, .Eye, .None, "scope.model.modeLabel"}
+    case .Log:        return {strings.ui_DebugLog, strings.cmd_ShowDebugLog, strings.cmd_HideDebugLog, .Histogram, .None, "scope.model.debugLog"}
+    case .DebugDisplay: return {strings.ui_DebugDisplay, strings.cmd_ShowDebugDisplay, strings.cmd_HideDebugDisplay, .Eye, .None, "scope.model.debugDisplay"}
     }
 }
 
@@ -204,14 +226,52 @@ private const RotationStep = 15_f32
 
 // Minor cells along the side of a major cell the stepper offers.
 private const MajorSteps: [?] u32 = [2, 4, 5, 8, 10, 16, 20, 25, 50, 100]
+private const RenderQualities: [?] Prism.RenderQuality = [.Low, .Medium, .High, .UltraHigh]
+private const RenderDebugViews: [?] Prism.ProbeDebugView = [.None, .ProbeState, .Probes, .IrradianceAtlas, .VisibilityAtlas, .InstanceBvh]
+
+private func renderDebugLabel(view: Prism.ProbeDebugView)->string
+{
+    let strings = texts()
+    switch view
+    {
+    case .None:            return strings.ui_Off
+    case .ProbeState:      return strings.ui_ProbeState
+    case .Probes:          return strings.ui_ProbeLight
+    case .IrradianceAtlas: return strings.ui_ProbeIrradianceAtlas
+    case .VisibilityAtlas: return strings.ui_ProbeVisibilityAtlas
+    case .InstanceBvh:     return strings.ui_InstanceBvh
+    }
+}
+
+// Returns the localized label of a quality preset.
+private func qualityLabel(quality: Prism.RenderQuality)->string
+{
+    let strings = texts()
+    switch quality
+    {
+    case .Low:       return strings.ui_QualityLow
+    case .Medium:    return strings.ui_QualityMedium
+    case .High:      return strings.ui_QualityHigh
+    case .UltraHigh: return strings.ui_QualityUltraHigh
+    }
+}
 
 // Returns how the render thread lights and exposes the frames, from the persisted settings.
-private func renderSettings()->Prism.RenderSettings
+private func renderSettings(hasSceneLights: bool)->Prism.RenderSettings
 {
     var result: #returntype
+    result.setQuality(g_ViewerSettings.quality)
     result.background          = g_ViewerSettings.environmentBackground ? .Environment : .Color
     result.exposure            = Prism.Exposure{}.compensated(g_ViewerSettings.exposureStops)
+    // The studio previews models without a lighting rig. Authored lights supply all radiance
+    // for a lit scene, including the input to both indirect-lighting passes.
+    result.environmentIntensity = hasSceneLights ? 0 : 1
     result.environmentRotation = Angle.fromDegrees(g_ViewerSettings.environmentRotation)
+    if g_ViewerSettings.debugDisplayVisible
+    {
+        result.globalIllumination.debugView = g_ViewerSettings.renderDebugView
+    }
+
     return result
 }
 
@@ -234,10 +294,9 @@ private func nearestStep!{T}(values: [..] const T, value: T)->u32
 A 3D scene shown as its own picture, after `scope.model`.
 
 The file is imported in the background, then the scene is rendered by `Prism` on a thread of its
-own and the window only shows the frames that come back, at the density of the display. Like a
-rendering engine, the window asks for the next frame as soon as one comes back, every frame
-interval, whether or not anything changed, so what moves by itself keeps moving and the frame
-rate reads true. Dragging turns the camera around the scene and the wheel brings it closer.
+own. The window shows each completed image at the density of the display and asks for the next
+one, keeping animations and the frame rate display current. Dragging turns the camera around
+the scene and the wheel brings it closer.
 */
 struct ModelView
 {
@@ -252,16 +311,20 @@ struct ModelView
     view:          maybe *Prism.View
     debug:         maybe *Prism.DebugDraw.Overlay     // Debug drawing the view borrows until it closes.
     grid:          maybe *Prism.DebugDraw.Grid        // Grid the debug drawing emits each frame.
-    views:         DebugViews     // Bounds, normals, wireframe and statistics over the scene.
+    views:         DebugViews     // Bounds, normals, wireframe and frame rate over the scene.
     load:          Viewer.BackgroundLoad!{Prism.Scene}
     services:      Viewer.HostServices
     failure:       Viewer.FailureDiagnostic
     camera:        Prism.OrbitCamera
     texture:       Texture
-    poll:          maybe *Timer     // Ticks every frame interval: collects what came back and asks for the next frame.
+    sharedTextures: [2] Texture
+    sharedSlot:    u32             // Texture held by OpenGL until its replacement arrives.
+    framesRegistered: bool         // Whether the window participates in the application frame clock.
     frameWidth:    u32
     frameHeight:   u32
     framesShown:   u64             // Frames that came back and were shown.
+    nextTimingAt:  u64             // Monotonic milliseconds before reading Prism's next timing sample.
+    preparing:    bool            // The imported model has yet to produce a frame.
     inFlight:      bool            // Whether a frame was asked for and has not come back yet.
     stale:         bool = true     // Whether the camera or the size changed since the last request.
     dragging:      bool
@@ -270,6 +333,7 @@ struct ModelView
     meshCount:     u64
     triangleCount: u64
     sceneRadius:   f32  = 1
+    hasSceneLights: bool
 
     // Playback of the scene's clips: the player the render thread poses the scene with, and the
     // clock that advances it.
@@ -290,7 +354,7 @@ impl ModelView
     // Opens the render thread and starts importing the file in the background.
     func create(host: Viewer.Host)->*ModelView fail
     {
-        let view = try Prism.View.open()
+        let view = try Prism.View.open(sharedFrames: host.contentParent().app().renderer.needsNativeWindow())
         defer #fail Prism.View.close(view)
         let grid = Memory.new!{Prism.DebugDraw.Grid}()
         defer #fail Memory.delete(grid)
@@ -329,14 +393,18 @@ impl ModelView
     // Hands the imported scene to the render thread and frames it.
     mtd showScene(scene: #move Prism.Scene)
     {
+        .preparing = true
+        .views.display.post(.BottomRight, texts().log_PreparingModel)
         .nodeCount     = scene.nodes.count
         .meshCount     = scene.meshes.count
         .triangleCount = scene.triangleCount()
-        .sceneRadius   = scene.bounds().radius()
-        .camera.fit(scene.bounds())
+        .hasSceneLights = not scene.lights.isEmpty()
+        .camera.fitScene(ref scene)
+        .sceneRadius = .camera.sceneRadius
         .views.build(scene, .sceneRadius, g_ViewerSettings)
         .prepareAnimation(scene)
-        .view!.setScene(#move scene)
+        .view!.setRenderSettings(renderSettings(.hasSceneLights))
+        .view.setScene(#move scene)
         .stale = true
         .invalidate()
     }
@@ -344,18 +412,14 @@ impl ModelView
     // Returns the line the host shows about this file.
     mtd identity()->String => Format.toString(texts().ui_Identity, .triangleCount, .meshCount, .nodeCount)
 
-    // Interval between two frames asked for.
-    const FrameInterval: Time.Duration = 16_ms
-
-    // Asks the render thread for a frame of the current size and camera, and starts the ticks
-    // that collect it and ask for the next ones.
+    // Asks the render thread for a frame and joins the application frame clock on first use.
     mtd requestFrame()
     {
         let rect    = .clientRect()
         let density = .surface ? .surface.dpiScale : 1
         let width   = cast(u32, Math.round(rect.width * density))
         let height  = cast(u32, Math.round(rect.height * density))
-        if .load.isPending() or width < 1 or height < 1
+        if .inFlight or .load.isPending() or width < 1 or height < 1
         {
             return
         }
@@ -364,13 +428,15 @@ impl ModelView
         let background = Vector4{ground.r / 255.0, ground.g / 255.0, ground.b / 255.0, 1}
         .grid!.set(.gridSettings())
         .views.show(g_ViewerSettings)
-        .view!.setRenderSettings(renderSettings())
+        .updateDebugDisplay(density)
+        .view!.setRenderSettings(renderSettings(.hasSceneLights))
         .view.request(.camera, width, height, background)
         .stale    = false
         .inFlight = true
-        if not .poll
+        if not .framesRegistered
         {
-            .poll = .addTimer(FrameInterval)
+            .app().registerFrameEvent(me)
+            .framesRegistered = true
         }
     }
 
@@ -380,6 +446,12 @@ impl ModelView
     {
         if .collectFrame()
         {
+            if .preparing
+            {
+                .preparing = false
+                .views.display.post(.BottomRight, texts().log_ModelReady)
+            }
+
             .inFlight    = false
             .framesShown += 1
             .invalidate()
@@ -390,6 +462,7 @@ impl ModelView
             if not reason.isEmpty()
             {
                 .inFlight = false
+                .preparing = false
                 .services.failed(me, reason)
                 return
             }
@@ -408,24 +481,124 @@ impl ModelView
         .requestFrame()
     }
 
-    // Uploads the newest rendered frame, if one came back.
+    mtd updateDebugDisplay(density: f32)
+    {
+        let showTiming = g_ViewerSettings.shows(.FrameRate)
+        let view = unwrap .view
+        view.setProfiling(showTiming)
+        if showTiming
+        {
+            let now = Time.monotonicMilliseconds()
+            if now >= .nextTimingAt
+            {
+                .views.display.setTiming(view.frameStats())
+                .nextTimingAt = now + 250
+            }
+        }
+        else
+        {
+            .nextTimingAt = 0
+        }
+
+        if not g_ViewerSettings.debugDisplayVisible
+        {
+            return
+        }
+
+        let colors = .themeColors()
+        let metrics = .themeMetrics()
+        let style = Prism.DebugDraw.TextStyle{size: cast(f32, metrics.defaultFixedFontSize) * density,
+                                              color: colors.text.toVector4(), background: colors.surface.toVector4(),
+                                              padding: metrics.keycap_Padding * density}
+        .views.display.setLayout(style, metrics.toast_Gap * density, .modeLabel())
+    }
+
+    mtd modeLabel()->string
+    {
+        let strings = texts()
+        switch
+        {
+        case .dragging: return strings.mode_Orbit
+        case g_ViewerSettings.wireframeVisible: return strings.mode_Wireframe
+        case g_ViewerSettings.normalsVisible: return strings.ui_Normals
+        case g_ViewerSettings.boundsVisible: return strings.mode_Bounds
+        case .player.clip != Prism.NoAnimation: return .isAnimationPlaying() ? strings.ui_Animation : strings.mode_Paused
+        default: return strings.mode_Orbit
+        }
+    }
+
+    // Presents the newest frame through a shared texture, or uploads a CPU frame when needed.
     mtd collectFrame()->bool
     {
-        let frame = .view!.takeFrame()
+        let shared = .view!.takeSharedFrame()
+        if shared.slot
+        {
+            catch
+            {
+                try .showSharedFrame(shared)
+                return true
+            }
+            {
+                .view.useCpuFrames()
+                .clearSharedTextures()
+                .inFlight = false
+            }
+        }
+
+        let frame = .view.takeFrame()
         if frame.width == 0
         {
             return false
         }
 
-        if .texture.isValid()
+        let renderer = .app().renderer
+        if not .texture.isValid() or .texture.width != frame.width or .texture.height != frame.height or
+           not renderer.updateTexture(.texture, frame.pixels.storage())
         {
-            .app().renderer.removeTexture(ref .texture)
+            renderer.removeTexture(ref .texture)
+            .texture = renderer.addImage(frame)
         }
-
-        .texture     = .app().renderer.addImage(frame)
         .frameWidth  = cast(u32, frame.width)
         .frameHeight = cast(u32, frame.height)
         return true
+    }
+
+    mtd showSharedFrame(frame: Prism.SharedViewFrame) fail
+    {
+        let renderer = .app().renderer
+        let upcoming = ref .sharedTextures[frame.slot - 1]
+        if frame.image.memoryHandle
+        {
+            renderer.removeTexture(upcoming)
+            deref upcoming = try renderer.importExternalImage(frame.image)
+        }
+
+        try renderer.acquireExternalImage(deref upcoming, hold: true)
+        defer #fail catch renderer.releaseExternalImage(deref upcoming)
+        if .sharedSlot
+        {
+            try renderer.releaseExternalImage(.sharedTextures[.sharedSlot - 1])
+            .view!.releaseSharedFrame(.sharedSlot)
+        }
+
+        .sharedSlot = frame.slot
+        .frameWidth = cast(u32, upcoming.width)
+        .frameHeight = cast(u32, upcoming.height)
+    }
+
+    mtd clearSharedTextures()
+    {
+        let renderer = .app().renderer
+        if .sharedSlot
+        {
+            catch renderer.releaseExternalImage(.sharedTextures[.sharedSlot - 1])
+            .sharedSlot = 0
+        }
+
+        for ref texture in .sharedTextures
+        {
+            renderer.removeTexture(texture)
+        }
     }
 
     // Returns the grid the render thread draws: the persisted settings, with a cell that
@@ -433,7 +606,7 @@ impl ModelView
     mtd gridSettings()->Prism.DebugDraw.GridSettings
     {
         var result: #returntype
-        result.visible    = g_ViewerSettings.gridVisible
+        result.visible    = g_ViewerSettings.shows(.Grid)
         result.cellSize   = .gridCellSize()
         result.majorEvery = Math.max(g_ViewerSettings.gridMajorEvery, 2)
         return result
@@ -483,6 +656,7 @@ impl ModelView
 
     mtd describeOptions(page: *OptionSheet.Page)
     {
+        .addSwitchRow(page, .DebugDisplay)
         let size = themeRowIconSize(.themeMetrics())
         for option in OptionsPages
         {
@@ -506,6 +680,7 @@ impl ModelView
         {
         case .Light:     .describeLightOptions(page)
         case .Grid:      .describeGridOptions(page)
+        case .Performance: .describePerformanceOptions(page)
         case .Animation: .describeAnimationOptions(page)
         default:         .addSwitchRows(page, option)
         }
@@ -521,7 +696,11 @@ impl ModelView
             return exposureText(g_ViewerSettings.exposureStops)
 
         case .Grid:
-            return g_ViewerSettings.gridVisible ? .gridCellText() : String.from(strings.ui_Off)
+            return g_ViewerSettings.shows(.Grid) ? .gridCellText() : String.from(strings.ui_Off)
+
+        case .Performance:
+            let frameRate = g_ViewerSettings.shows(.FrameRate) ? strings.ui_FrameRate : strings.ui_Off
+            return Format.toString(strings.ui_QualitySummary, .qualityLabel(g_ViewerSettings.quality), frameRate)
 
         case .Animation:
             return .clipLabel(.player.clip)
@@ -529,7 +708,7 @@ impl ModelView
         default:
             var count: u32
             var last:  ViewSwitch
-            for each in InspectionSwitches where pageOf(each) == option and g_ViewerSettings.isOn(each)
+            for each in InspectionSwitches where pageOf(each) == option and g_ViewerSettings.shows(each)
             {
                 count += 1
                 last  = each
@@ -551,6 +730,65 @@ impl ModelView
         {
             .addSwitchRow(page, each)
         }
+    }
+
+    // Adds the quality presets and frame diagnostics to the performance options.
+    mtd describePerformanceOptions(page: *OptionSheet.Page)
+    {
+        let strings = texts()
+        page.addHeading(strings.ui_RenderQuality)
+        for quality in RenderQualities
+        {
+            page.addChoice(.qualityLabel(quality),
+                           quality == g_ViewerSettings.quality,
+                           func|view = me, quality|() { view.setQuality(quality) })
+        }
+        .addSwitchRows(page, .Performance)
+        page.addLink(strings.ui_RenderDiagnostics,
+                     renderDebugLabel(g_ViewerSettings.renderDebugView),
+                     func|view = me|(opened) { view.describeRenderDiagnostics(opened) })
+    }
+
+    mtd describeRenderDiagnostics(page: *OptionSheet.Page)
+    {
+        let strings = texts()
+        for mode in RenderDebugViews
+        {
+            var detail: maybe string
+            if mode == .ProbeState
+            {
+                detail = strings.ui_ProbeStateLegend
+            }
+            else if mode == .InstanceBvh
+            {
+                detail = strings.ui_InstanceBvhLegend
+            }
+
+            page.addChoice(renderDebugLabel(mode),
+                           g_ViewerSettings.renderDebugView == mode,
+                           func|view = me, mode|() { view.setRenderDebugView(mode) },
+                           detail: detail)
+        }
+    }
+
+    mtd setRenderDebugView(mode: Prism.ProbeDebugView)
+    {
+        g_ViewerSettings.renderDebugView = mode
+        if mode != .None
+        {
+            g_ViewerSettings.debugDisplayVisible = true
+        }
+
+        .gridChanged()
+        catch .app().saveState()
+    }
+
+    // Chooses a Prism render-quality preset and draws the scene again.
+    mtd setQuality(quality: Prism.RenderQuality)
+    {
+        g_ViewerSettings.quality = quality
+        .gridChanged()
+        catch .app().saveState()
     }
 
     // Returns the size of a grid cell as the options write it.
@@ -608,6 +846,7 @@ impl ModelView
         g_ViewerSettings.setOn(option, on)
         .views.show(g_ViewerSettings)
         .gridChanged()
+        catch .app().saveState()
     }
 
     // Brightens or darkens the frames by `step` half stops.
@@ -647,6 +886,7 @@ impl ModelView
         entries.add(strings.cmd_DecreaseExposure, .Minus, func|view = me|() { view.stepExposure(-1) }, disabled: stops <= -ExposureMax, bindId: "scope.model.exposureDown")
         entries.add(strings.cmd_TurnEnvironmentLeft, .Undo, func|view = me|() { view.stepEnvironmentRotation(1) }, bindId: "scope.model.environmentLeft")
         entries.add(strings.cmd_TurnEnvironmentRight, .Redo, func|view = me|() { view.stepEnvironmentRotation(-1) }, bindId: "scope.model.environmentRight")
+        .addSwitchEntry(entries, .DebugDisplay)
         for option in InspectionSwitches
         {
             .addSwitchEntry(entries, option)
@@ -671,12 +911,12 @@ impl IWnd for ModelView
 {
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
-        .stopTimer(ref .poll)
         if .texture.isValid()
         {
             .app().renderer.removeTexture(ref .texture)
         }
 
+        .clearSharedTextures()
         if let view = .view
         {
             Prism.View.close(view)
@@ -724,9 +964,10 @@ impl IWnd for ModelView
         .invalidate()
     }
 
-    mtd impl onTimerEvent(evt: *TimerEvent)
+    mtd impl onFrameEvent(_: *FrameEvent)
     {
-        if evt.timer == .poll
+        if .framesRegistered and .isVisible() and .surface and not .surface.isMinimized and
+           (not .surface.isHidden or not .app().renderer.needsNativeWindow())
         {
             .tickFrame()
         }
@@ -739,10 +980,11 @@ impl IWnd for ModelView
             .requestFrame()
         }
 
-        if .texture.isValid()
+        let texture = .sharedSlot ? .sharedTextures[.sharedSlot - 1] : .texture
+        if texture.isValid()
         {
             // Until the frame of a new size arrives, the previous one is stretched over the window.
-            evt.paintContext.painter.drawTexture(.clientRect(), .texture)
+            evt.paintContext.painter.drawTexture(.clientRect(), texture)
         }
     }
 

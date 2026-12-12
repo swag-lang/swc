@@ -1,31 +1,41 @@
 #version 450
 
+layout(early_fragment_tests) in;
+
 layout(std140) uniform Grid
 {
-    mat4 inverseViewProjection;
-    mat4 viewProjection;
-    vec4 camera;       // World eye position and plane height.
-    vec4 grid;         // Base cell, major interval, exposure, unused.
-    vec4 viewport;     // Width, height, inverse exposure, unused.
+    vec4 camera;       // World eye position and height of the plane relative to it.
+    vec4 rayCenter;
+    vec4 rayStepX;
+    vec4 rayStepY;
+    vec4 stripEdges;
+    vec4 grid;         // Base cell, major interval, exposure, log2 of the major interval.
+    vec4 projection;   // Depth scale, depth offset, reciprocal log2 of the interval, unused.
     vec4 minorColor;
     vec4 majorColor;
     vec4 axisXColor;
     vec4 axisZColor;
 };
 
+layout(location = 0) in vec3 worldRay;
 layout(location = 0) out vec4 fragment;
 
-float lineCoverage(vec2 coordinate, float cell)
+// Integrate a one-dimensional stroke over a pixel. Both axes use the gradient of
+// the world coordinate, so diagonal strokes have the same apparent width.
+vec2 strokeCoverage(vec2 distancePixels, float width)
 {
-    vec2 scaled = coordinate / cell;
-    vec2 width  = max(fwidth(scaled), vec2(1e-6));
-    vec2 edge   = abs(fract(scaled + 0.5) - 0.5) / width;
-    return 1.0 - smoothstep(0.7, 1.3, min(edge.x, edge.y));
+    return clamp(vec2(0.5 * (1.0 + width)) - distancePixels, 0.0, min(width, 1.0));
 }
 
-float axisCoverage(float coordinate)
+float gridCoverage(vec2 coordinate, vec2 pixelsPerUnit, float cell)
 {
-    return 1.0 - smoothstep(0.7, 1.3, abs(coordinate) / max(fwidth(coordinate), 1e-6));
+    vec2 scaled = coordinate / cell;
+    vec2 spacingPixels = cell * pixelsPerUnit;
+    vec2 nearest = abs(scaled - round(scaled)) * spacingPixels;
+    vec2 coverage = strokeCoverage(nearest, 1.0);
+    // At grazing angles one family of lines can become too dense before the other.
+    coverage *= clamp((spacingPixels - 2.0) * 0.5, 0.0, 1.0);
+    return max(coverage.x, coverage.y);
 }
 
 vec4 overColor(vec4 below, vec4 above, float coverage)
@@ -36,50 +46,41 @@ vec4 overColor(vec4 below, vec4 above, float coverage)
 
 void main()
 {
-    vec2 ndc = gl_FragCoord.xy / viewport.xy * 2.0 - 1.0;
-    vec4 farPoint = inverseViewProjection * vec4(ndc, 1.0, 1.0);
-    if (abs(farPoint.w) < 1e-8)
+    vec3 ray = worldRay;
+    float rayHeight = abs(ray.y);
+    float rayY = (ray.y < 0.0 ? -1.0 : 1.0) * max(rayHeight, 1e-7);
+    float distanceAlongRay = camera.w / rayY;
+    vec2 ground = camera.xz + ray.xz * distanceAlongRay;
+
+    // Take derivatives across the quad before rejecting sky or near-plane fragments.
+    vec2 dx = dFdx(ground);
+    vec2 dy = dFdy(ground);
+    if (rayHeight < 1e-7 || distanceAlongRay <= 0.0)
         discard;
 
-    vec3 ray = normalize(farPoint.xyz / farPoint.w - camera.xyz);
-    if (abs(ray.y) < 1e-7)
-        discard;
-
-    float distanceAlongRay = (camera.w - camera.y) / ray.y;
-    if (distanceAlongRay <= 0.0)
-        discard;
-
-    vec3 world = camera.xyz + ray * distanceAlongRay;
-    vec4 clip = viewProjection * vec4(world, 1.0);
-    if (clip.w <= 0.0)
-        discard;
-
-    float clipDepth = clip.z / clip.w;
-    // Keep near-plane clipping, but do not discard at the far plane: this is an infinite grid,
-    // so distant intersections must still cover the viewport. Clamp its depth behind scene
-    // geometry instead of allowing an invalid fragment depth.
-    if (clipDepth < -1.0)
-        discard;
-    gl_FragDepth = min(clipDepth * 0.5 + 0.5, 0.999999);
-
-    float pixelsPerWorldUnit = max(max(abs(dFdx(world.x)), abs(dFdy(world.x))),
-                                   max(abs(dFdx(world.z)), abs(dFdy(world.z))));
-    float pixelsPerCell = grid.x / max(pixelsPerWorldUnit, 1e-8);
-    float levels = max(0.0, ceil(log(max(1.0, 6.0 / pixelsPerCell)) / log(max(grid.y, 2.0))));
-    float cell = grid.x * pow(grid.y, min(levels, 24.0));
-    float minor = lineCoverage(world.xz, cell);
-    float major = lineCoverage(world.xz, cell * grid.y);
-    float axesX = axisCoverage(world.z);
-    float axesZ = axisCoverage(world.x);
+    // Crossfade two nested pairs. The major lines of one pair are the minor lines
+    // of the next, so the pattern and its brightness agree at each level boundary.
+    const float TargetCellPixels = 16.0;
+    vec2 pixelsPerUnit = inversesqrt(max(dx * dx + dy * dy, vec2(1e-16)));
+    float finestFrequency = min(pixelsPerUnit.x, pixelsPerUnit.y) * grid.x;
+    float level = clamp(log2(TargetCellPixels / finestFrequency) * projection.z, 0.0, 24.0);
+    float cell = grid.x * exp2(floor(level) * grid.w);
+    float blend = smoothstep(0.0, 1.0, fract(level));
+    float fine = gridCoverage(ground, pixelsPerUnit, cell);
+    float middle = gridCoverage(ground, pixelsPerUnit, cell * grid.y);
+    float coarse = gridCoverage(ground, pixelsPerUnit, cell * grid.y * grid.y);
+    vec4 minor = vec4(minorColor.rgb * minorColor.a, minorColor.a);
+    vec4 finer = overColor(minor * fine, majorColor, middle);
+    vec4 coarser = overColor(minor * middle, majorColor, coarse);
 
     // Fade only where the view ray becomes parallel to the plane. There is no world-space radius
     // or line-count cutoff, so every visible ground pixel can contribute to the grid.
-    float horizon = smoothstep(0.0005, 0.02, abs(ray.y));
-    vec4 color = vec4(0.0);
-    color = overColor(color, minorColor, minor * horizon);
-    color = overColor(color, majorColor, major * horizon);
-    color = overColor(color, axisXColor, axesX * horizon);
-    color = overColor(color, axisZColor, axesZ * horizon);
+    float horizon = smoothstep(0.003, 0.065, rayHeight * inversesqrt(dot(ray, ray)));
+    vec2 axes = strokeCoverage(abs(ground) * pixelsPerUnit, 1.15);
+    vec4 color = mix(finer, coarser, blend);
+    color = overColor(color, axisXColor, axes.y);
+    color = overColor(color, axisZColor, axes.x);
+    color *= horizon;
     if (color.a <= 1.0 / 512.0)
         discard;
 

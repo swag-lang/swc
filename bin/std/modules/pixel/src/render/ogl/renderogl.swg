@@ -87,6 +87,7 @@ private struct ImportedExternalImage
     memory:    GLuint
     ready:     GLuint
     reusable:  GLuint
+    held:      bool
 }
 
 // A clipping region drawn as coverage: one channel per device pixel of the target it serves.
@@ -808,7 +809,7 @@ impl RenderOgl
 
     // Rebuilds the renderer after the driver reset its graphics device, and reports whether it had to.
     //
-    // A reset — a GPU timeout under heavy load, a driver update, an adapter removal — destroys
+    // A reset â€” a GPU timeout under heavy load, a driver update, an adapter removal â€” destroys
     // every resource of the context without making a single call fail: drawing then produces
     // nothing and every readback returns stale bytes, for good. Call this before recording a
     // frame. It answers `false` while the device is healthy, and always on a context that cannot
@@ -1406,7 +1407,7 @@ impl RenderOgl
     // Narrows the scissor to what a batch bounded by `bbMin`/`bbMax` in vertex space can reach.
     //
     // Reports whether it changed anything, so a caller that has to put the previous scissor back
-    // knows whether it must. A batch whose bounds are empty — one that recorded no vertex — or
+    // knows whether it must. A batch whose bounds are empty â€” one that recorded no vertex â€” or
     // that reaches outside the target on every side is left alone: there is nothing to gain, and
     // an inverted rectangle would clip away geometry that must still be drawn.
     private mtd narrowScissorToBatch(bbMin, bbMax: Math.Vector2)->bool
@@ -2055,6 +2056,8 @@ impl RenderOgl
     // Imports a Vulkan image and its binary semaphores into this GL share group.
     internal mtd importExternalImageImpl(image: ExternalImage)->Texture fail
     {
+        var handles = image
+        defer handles.close()
         if not .hasExtension("GL_EXT_memory_object") or not .hasExtension("GL_EXT_semaphore")
         {
             fail RenderResourceError{"this OpenGL device cannot import Vulkan images"}
@@ -2089,29 +2092,30 @@ impl RenderOgl
             fail RenderResourceError{"the Vulkan image export is incomplete"}
         }
 
+        var driverUuid: [16] u8
+        var deviceCount: GLint
+        glGetUnsignedBytevEXT(GL_DRIVER_UUID_EXT, ref driverUuid[0])
+        glGetIntegerv(GL_NUM_DEVICE_UUIDS_EXT, ref deviceCount)
+        var sameDevice = false
+        for index in Math.max(deviceCount, 0)
+        {
+            var deviceUuid: [16] u8
+            glGetUnsignedBytei_vEXT(GL_DEVICE_UUID_EXT, cast(GLuint, index), ref deviceUuid[0])
+            sameDevice = sameDevice or Memory.compare(ref deviceUuid[0], ref image.deviceUuid[0], 16) == 0
+        }
+
+        if not sameDevice or Memory.compare(ref driverUuid[0], ref image.driverUuid[0], 16) != 0
+        {
+            fail RenderResourceError{"Vulkan and OpenGL use different graphics devices or drivers"}
+        }
+
         var imported: ImportedExternalImage
-        var closedMemory, closedReady, closedReusable: bool
         var textureId: GLuint
         defer #fail
         {
             if textureId
             {
                 glDeleteTextures(1, ref textureId)
-            }
-
-            if not closedMemory
-            {
-                closeExternalHandle(image.memoryHandle)
-            }
-
-            if not closedReady
-            {
-                closeExternalHandle(image.readyHandle)
-            }
-
-            if not closedReusable
-            {
-                closeExternalHandle(image.reusableHandle)
             }
 
             if imported.memory or imported.ready or imported.reusable
@@ -2141,17 +2145,20 @@ impl RenderOgl
         #static if #os == Swag.TargetOs.Windows
         {
             glImportMemoryWin32HandleEXT(imported.memory, image.memorySize, GL_HANDLE_TYPE_OPAQUE_WIN32_EXT, image.memoryHandle)
-            closeExternalHandle(image.memoryHandle)
-            closedMemory = true
+            closeExternalHandle(image.handleType, image.memoryHandle)
+            handles.memoryHandle = null
         }
         #static if #os == Swag.TargetOs.Linux
         {
-            glImportMemoryFdEXT(imported.memory, image.memorySize, GL_HANDLE_TYPE_OPAQUE_FD_EXT, cast(s32, cast(u64, image.memoryHandle)))
+            glImportMemoryFdEXT(imported.memory, image.memorySize, GL_HANDLE_TYPE_OPAQUE_FD_EXT, cast(s32, cast(u64, image.memoryHandle) - 1))
         }
         let memoryImportError = glGetError()
         #static if #os == Swag.TargetOs.Linux
         {
-            closedMemory = memoryImportError == GL_NO_ERROR
+            if memoryImportError == GL_NO_ERROR
+            {
+                handles.memoryHandle = null
+            }
         }
         if memoryImportError != GL_NO_ERROR
         {
@@ -2169,8 +2176,8 @@ impl RenderOgl
         {
             while glGetError() != GL_NO_ERROR {}
             glImportSemaphoreWin32HandleEXT(imported.ready, GL_HANDLE_TYPE_OPAQUE_WIN32_EXT, image.readyHandle)
-            closeExternalHandle(image.readyHandle)
-            closedReady = true
+            closeExternalHandle(image.handleType, image.readyHandle)
+            handles.readyHandle = null
             if glGetError() != GL_NO_ERROR
             {
                 fail RenderResourceError{"OpenGL could not import the Vulkan ready semaphore"}
@@ -2178,8 +2185,8 @@ impl RenderOgl
 
             while glGetError() != GL_NO_ERROR {}
             glImportSemaphoreWin32HandleEXT(imported.reusable, GL_HANDLE_TYPE_OPAQUE_WIN32_EXT, image.reusableHandle)
-            closeExternalHandle(image.reusableHandle)
-            closedReusable = true
+            closeExternalHandle(image.handleType, image.reusableHandle)
+            handles.reusableHandle = null
             if glGetError() != GL_NO_ERROR
             {
                 fail RenderResourceError{"OpenGL could not import the Vulkan reusable semaphore"}
@@ -2188,20 +2195,20 @@ impl RenderOgl
         #static if #os == Swag.TargetOs.Linux
         {
             while glGetError() != GL_NO_ERROR {}
-            glImportSemaphoreFdEXT(imported.ready, GL_HANDLE_TYPE_OPAQUE_FD_EXT, cast(s32, cast(u64, image.readyHandle)))
-            closedReady = glGetError() == GL_NO_ERROR
-            if not closedReady
+            glImportSemaphoreFdEXT(imported.ready, GL_HANDLE_TYPE_OPAQUE_FD_EXT, cast(s32, cast(u64, image.readyHandle) - 1))
+            if glGetError() != GL_NO_ERROR
             {
                 fail RenderResourceError{"OpenGL could not import the Vulkan ready semaphore"}
             }
+            handles.readyHandle = null
 
             while glGetError() != GL_NO_ERROR {}
-            glImportSemaphoreFdEXT(imported.reusable, GL_HANDLE_TYPE_OPAQUE_FD_EXT, cast(s32, cast(u64, image.reusableHandle)))
-            closedReusable = glGetError() == GL_NO_ERROR
-            if not closedReusable
+            glImportSemaphoreFdEXT(imported.reusable, GL_HANDLE_TYPE_OPAQUE_FD_EXT, cast(s32, cast(u64, image.reusableHandle) - 1))
+            if glGetError() != GL_NO_ERROR
             {
                 fail RenderResourceError{"OpenGL could not import the Vulkan reusable semaphore"}
             }
+            handles.reusableHandle = null
         }
         var previousTexture: GLint
         glGetIntegerv(GL_TEXTURE_BINDING_2D, ref previousTexture)
@@ -2228,7 +2235,7 @@ impl RenderOgl
     }
 
     // Waits on Vulkan's ready semaphore and schedules the reuse signal at end of the GL frame.
-    internal mtd acquireExternalImageImpl(texture: Texture) fail
+    internal mtd acquireExternalImageImpl(texture: Texture, hold: bool) fail
     {
         let imported = .externalImages.tryFind(texture.handle)
         if not texture.isValid() or not imported
@@ -2236,21 +2243,48 @@ impl RenderOgl
             fail RenderResourceError{"the external image texture is no longer available"}
         }
 
-        if .pendingExternalSignals.contains(texture.handle)
+        if imported.value.held or .pendingExternalSignals.contains(texture.handle)
         {
             fail RenderResourceError{"the external image was already acquired for this frame"}
         }
 
         let textures: [1] GLuint = [cast(GLuint, texture.handle)]
         let layouts: [1] GLenum = [GL_LAYOUT_GENERAL_EXT]
-        .pendingExternalSignals.add(texture.handle)
-        defer #fail .pendingExternalSignals.remove(texture.handle)
         while glGetError() != GL_NO_ERROR {}
         glWaitSemaphoreEXT(imported.value.ready, 0, null, 1, ref textures[0], ref layouts[0])
         if glGetError() != GL_NO_ERROR
         {
             fail RenderResourceError{"OpenGL could not wait for the Vulkan image"}
         }
+
+        if hold
+        {
+            imported.value.held = true
+        }
+        else
+        {
+            .pendingExternalSignals.add(texture.handle)
+        }
+    }
+
+    internal mtd releaseExternalImageImpl(texture: Texture) fail
+    {
+        let imported = .externalImages.tryFind(texture.handle)
+        if not texture.isValid() or not imported or not imported.value.held
+        {
+            fail RenderResourceError{"the external image texture is not held"}
+        }
+
+        let textures: [1] GLuint = [cast(GLuint, texture.handle)]
+        let layouts: [1] GLenum = [GL_LAYOUT_GENERAL_EXT]
+        while glGetError() != GL_NO_ERROR {}
+        glSignalSemaphoreEXT(imported.value.reusable, 0, null, 1, ref textures[0], ref layouts[0])
+        if glGetError() != GL_NO_ERROR
+        {
+            fail RenderResourceError{"OpenGL could not return the Vulkan image"}
+        }
+
+        imported.value.held = false
     }
 
     // Uploads supported BC1 through BC7 sources directly, leaving unsupported color and alpha
@@ -2919,8 +2953,8 @@ impl RenderOgl
                 }
 
                 // An advanced equation weighs the backdrop by the destination alpha. When the
-                // painter is not writing alpha, that plane is scratch — the window's is never
-                // written at all — and a backdrop read as transparent lets the source replace it:
+                // painter is not writing alpha, that plane is scratch â€” the window's is never
+                // written at all â€” and a backdrop read as transparent lets the source replace it:
                 // a black shadow multiplied onto a page came out as an opaque black block. The
                 // stored colour is the backdrop, opaque by definition, so its alpha is set to one
                 // where this batch can reach before the equation reads it.
@@ -3817,7 +3851,7 @@ impl RenderOgl
     //
     // A mask is one coverage channel per device pixel, drawn under the target's own projection,
     // so it has to be exactly the target's size; a window and the layers inside it each get one.
-    // Only a handful are alive at once — the surface and the layers open over it — while a border
+    // Only a handful are alive at once â€” the surface and the layers open over it â€” while a border
     // drag walks a whole path of target sizes, so the cache is bounded and gives its least
     // recently used entry back rather than keeping a full-target texture for every size the
     // window ever passed through. The mask in force is never the one reused: the region being
@@ -3909,7 +3943,7 @@ impl RenderOgl
     // Hands every coverage mask back to the graphics context.
     //
     // Their framebuffers are named by an extension entry point, so this belongs where the context
-    // is still current — beside the glyph atlases, on the way out of the last context — and not in
+    // is still current â€” beside the glyph atlases, on the way out of the last context â€” and not in
     // the drop of a renderer that no longer has one.
     internal mtd releaseClipMasks()
     {

@@ -54,14 +54,16 @@ void main()
         }
         else
         {
-            // Without this frame's jitter, as the G-buffer stores motion.
+            // Motion without this frame's jitter, as the G-buffer stores it; the depth history
+            // lies on the previous frame's jittered grid.
             vec2 previous = clip.xy / clip.w * 0.5 + 0.5;
             vec2 camera   = uv - view.jitter.xy * 0.5 - previous;
             vec2 motion   = fetchTexel(pc.motion, p, 0).xy;
             bool still    = length((motion - camera) * size) < 1.0;
-            if (still && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
+            vec2 raster   = previousRasterUV(view, uv, camera);
+            if (still && all(greaterThanEqual(raster, vec2(0.0))) && all(lessThan(raster, vec2(1.0))))
             {
-                float stored = sampleTexture(pc.previousDepth, view.samplers.x, previous, 0.0).x;
+                float stored = sampleTexture(pc.previousDepth, view.samplers.x, raster, 0.0).x;
                 atomicAdd(counted, 1u);
                 if (abs(stored - clip.w) > pc.depthTolerance * clip.w)
                     atomicAdd(missed, 1u);

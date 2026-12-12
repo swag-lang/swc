@@ -12,8 +12,8 @@ How the reference grid of a viewer looks.
 The grid lies on the infinite horizontal plane at `height`. Each screen pixel ray is intersected
 with the plane, so the grid has no finite line count or world-space reach. Minor lines follow
 `cellSize`, `majorEvery` selects major intervals, and the two world axes have their own colors.
-The shader chooses a coarser level as lines crowd together and fades at the horizon. Scene depth
-clips the grid behind nearer objects.
+The shader blends between levels as lines crowd together and fades at the horizon. The grid
+extends beyond the scene's near and far planes, while nearer objects still cover it.
 */
 struct GridSettings
 {
@@ -45,21 +45,23 @@ impl GridSettings
     }
 }
 
-// Per-frame data consumed by the fullscreen grid shader, in std140 field order.
+// Per-frame data consumed by the grid shaders, in std140 field order.
 private struct GridUniforms
 {
-    inverseViewProjection: Matrix4x4
-    viewProjection:        Matrix4x4
-    camera:                Vector4
-    grid:                  Vector4
-    viewport:              Vector4
-    minorColor:            Vector4
-    majorColor:            Vector4
-    axisXColor:            Vector4
-    axisZColor:            Vector4
+    camera:      Vector4
+    rayCenter:   Vector4
+    rayStepX:    Vector4
+    rayStepY:    Vector4
+    stripEdges:  Vector4
+    grid:        Vector4
+    projection:  Vector4
+    minorColor:  Vector4
+    majorColor:  Vector4
+    axisXColor:  Vector4
+    axisZColor:  Vector4
 }
 
-// Records the grid's fullscreen triangle into the scene pass.
+// Records the ground strips into the scene pass.
 private struct GridRecorder
 {
     pipeline: PipelineHandle
@@ -72,14 +74,14 @@ internal impl IOverlayRecorder for GridRecorder
     {
         commands.setPipeline(.pipeline)
         commands.setUniforms(0, .uniforms)
-        commands.draw(3)
+        commands.draw(18)
     }
 }
 
 /*
-Draws the infinite reference grid of [[Prism.DebugDraw.GridSettings]] as a fullscreen shader pass,
-tested against the scene depth. No line geometry is generated or uploaded. The owner changes the
-settings with `set` from any thread; a hidden grid declares no pass.
+Draws the infinite reference grid of [[Prism.DebugDraw.GridSettings]] against the scene depth.
+The vertex shader covers the visible ground with three strips, and the fragment shader filters
+the lines. The owner changes the settings with `set` from any thread; a hidden grid declares no pass.
 */
 #[Swag.NoCopy]
 struct Grid
@@ -130,18 +132,46 @@ impl IRenderOverlay for Grid
                                                    pushConstantBytes: 0})
         }
 
-        let valid = settings.sanitized()
-        .uniforms.inverseViewProjection = context.inverseViewProjection
-        .uniforms.viewProjection        = context.viewProjection
-        .uniforms.camera                = {context.eye.x, context.eye.y, context.eye.z, valid.height}
-        .uniforms.grid                  = {valid.cellSize, cast(f32, valid.majorEvery), context.exposure, cast(f32, context.width)}
-        .uniforms.viewport               = {cast(f32, context.width), cast(f32, context.height), 1 / Math.max(context.exposure, 1e-6), 0}
-        .uniforms.minorColor             = valid.minorColor
-        .uniforms.majorColor             = valid.majorColor
-        .uniforms.axisXColor             = valid.axisXColor
-        .uniforms.axisZColor             = valid.axisZColor
-        .drawer.pipeline                = .pipeline
-        .drawer.uniforms                = .uniforms
+        let valid         = settings.sanitized()
+        let planeHeight   = valid.height - context.eye.y
+        if Math.abs(planeHeight) < 1e-7
+        {
+            return
+        }
+
+        // Orbit cameras have no roll. A ground ray's Y component depends on the
+        // viewport row alone, so the horizon and both depth limits cut horizontal strips.
+        let inverse      = context.inverseViewProjection
+        let center       = inverse.transformPoint({0, 0, 1})
+        let rayCenter    = (center - context.eye) / context.farPlane
+        let rayStepX     = (inverse.transformPoint({1, 0, 1}) - center) / context.farPlane
+        let rayStepY     = (inverse.transformPoint({0, 1, 1}) - center) / context.farPlane
+        let towardGround = (planeHeight < 0) == (rayStepY.y < 0) ? 1_f32 : -1_f32
+        let slope        = Math.abs(rayStepY.y) < 1e-7 ? (rayStepY.y < 0 ? -1e-7 : 1e-7) : rayStepY.y
+        let horizon      = Math.clamp(-rayCenter.y / slope, -1, 1)
+        let farEdge      = Math.clamp((planeHeight / context.farPlane - rayCenter.y) / slope, -1, 1)
+        let nearEdge     = Math.clamp((planeHeight / context.nearPlane - rayCenter.y) / slope, -1, 1)
+        if horizon == towardGround
+        {
+            return
+        }
+
+        let majorInterval = cast(f32, valid.majorEvery)
+        let logInterval   = Math.log2(majorInterval)
+        let depthScale    = context.farPlane / (context.farPlane - context.nearPlane)
+        .uniforms.camera     = {context.eye.x, context.eye.y, context.eye.z, planeHeight}
+        .uniforms.rayCenter  = {rayCenter.x, rayCenter.y, rayCenter.z, 0}
+        .uniforms.rayStepX   = {rayStepX.x, 0, rayStepX.z, 0}
+        .uniforms.rayStepY   = {rayStepY.x, slope, rayStepY.z, 0}
+        .uniforms.stripEdges = {horizon, farEdge, nearEdge, towardGround}
+        .uniforms.grid       = {valid.cellSize, majorInterval, context.exposure, logInterval}
+        .uniforms.projection = {depthScale, -context.nearPlane * depthScale, 1 / logInterval, 0}
+        .uniforms.minorColor = valid.minorColor
+        .uniforms.majorColor = valid.majorColor
+        .uniforms.axisXColor = valid.axisXColor
+        .uniforms.axisZColor = valid.axisZColor
+        .drawer.pipeline     = .pipeline
+        .drawer.uniforms     = .uniforms
         discard graph.addDraw("infinite grid", ref .drawer)
     }
 

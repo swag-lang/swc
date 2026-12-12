@@ -25,9 +25,9 @@
 //
 // and gets, for shading:
 //
-//     vec4 sampleProbeIrradiance(vec3 position, vec3 normal, vec3 view);
-//         irradiance arriving at a surface point of normal `normal` seen along `view` (unit vector
-//         from the point to the eye), in .rgb, and in .a how much the volumes cover the point, from
+//     vec4 sampleProbeIrradiance(vec3 position, vec3 normal);
+//         irradiance arriving at a surface point of normal `normal` in .rgb, and in .a how much
+//         the volumes cover the point, from
 //         zero to one; the caller blends the rest from the environment.
 //     vec4 sampleProbeRadiance(vec3 position, vec3 direction);
 //         an estimate of the radiance arriving at `position` from around `direction`: the
@@ -42,6 +42,7 @@ const uint  ProbeVisibilityTexels = 16u;
 const uint  ProbeStateFresh       = 0u;
 const uint  ProbeStateActive      = 1u;
 const uint  ProbeStateInactive    = 2u;
+const uint  ProbeStatePending     = 3u;
 const float ProbePi               = 3.14159265358979;
 
 // Volume constants.
@@ -107,7 +108,7 @@ uint  probeUpdates(uint index)     { return probeDataTexel(index * 2u + 1u).w; }
 // Reports whether probe `index` was updated at its current grid coordinate `grid`.
 bool probeIsCurrent(uint index, ivec3 grid)
 {
-    return all(equal(probeStoredGrid(index), grid)) && probeUpdates(index) > 0u;
+    return all(equal(probeStoredGrid(index), grid)) && probeState(index) != ProbeStateFresh;
 }
 
 // Returns the world position of probe `index` at grid coordinate `grid`, relocated once it was
@@ -177,23 +178,23 @@ vec2 probeAtlasUv(uint index, vec3 direction, uint texels, vec2 scale)
     return (vec2(probeTileOrigin(index, texels)) + octahedral) * scale;
 }
 
-// Returns the irradiance cascade `cascade` gives at `position` and the sum of the weights of
-// its probes; the sum is zero where no probe of the cascade lights the point.
-vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec3 view, out float weightSum)
+// Returns the irradiance and usable trilinear coverage of a cascade at a surface.
+vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, out float coverage)
 {
     uvec4 atlases = probeAtlases();
     vec4  scale   = probeAtlasScale();
     float spacing = probeCascadeSpacing(cascade).x;
 
-    // The surface moves off itself toward the viewer, mostly, and along its normal, which keeps
-    // the visibility test from catching the surface itself (Majercik et al. 2021).
-    vec3  biased = position + (normal * 0.2 + view * 0.8) * probeParams().y * spacing;
+    // Sample on the outward side of the surface at a world-space position independent of the camera.
+    vec3  biased = position + normal * probeParams().y * min(spacing, probeCascadeSpacing(0u).x);
     vec3  cell   = biased / spacing;
     ivec3 base   = ivec3(floor(cell));
     vec3  alpha  = cell - vec3(base);
 
-    vec3 sum  = vec3(0.0);
-    weightSum = 0.0;
+    vec3 sum = vec3(0.0);
+    float weightSum = 0.0;
+    float eligible = 0.0;
+    coverage = 0.0;
     for (uint corner = 0u; corner < 8u; corner++)
     {
         ivec3 offset = ivec3(corner & 1u, (corner >> 1) & 1u, (corner >> 2) & 1u);
@@ -201,17 +202,29 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec3 view,
         if (!probeInCascade(cascade, grid))
             continue;
 
+        vec3 trilinear = mix(1.0 - alpha, alpha, vec3(offset));
+        float influence = trilinear.x * trilinear.y * trilinear.z;
+        if (influence <= 0.0)
+            continue;
+
         uint index = probeIndexAt(cascade, grid);
-        if (!probeIsCurrent(index, grid) || probeState(index) != ProbeStateActive)
+        uint state = probeIsCurrent(index, grid) ? probeState(index) : ProbeStateFresh;
+        // A cell classified as empty or inside geometry has no missing irradiance to fill.
+        // Fresh and pending probes still take their share as their lighting settles.
+        if (state == ProbeStateInactive)
+            continue;
+        eligible += influence;
+        if (state != ProbeStateActive)
             continue;
 
         vec3  probe        = probePosition(index, grid);
         vec3  toProbe      = probe - biased;
         float distance     = length(toProbe);
-        toProbe           /= max(distance, 1e-6);
+        toProbe            = distance > 1e-6 ? toProbe / distance : normal;
 
         // Probes behind the surface count less: a smooth backface term.
-        float wrap   = (dot(normalize(probe - position), normal) + 1.0) * 0.5;
+        vec3 toCenter = probe - position;
+        float wrap   = (dot(toCenter / max(length(toCenter), 1e-6), normal) + 1.0) * 0.5;
         float weight = wrap * wrap + 0.2;
 
         // Chebyshev's inequality on the mean and mean square distance the probe sees toward the
@@ -220,21 +233,23 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec3 view,
         float mean    = moments.x;
         if (distance > mean)
         {
-            float variance  = abs(moments.x * moments.x - moments.y);
+            float variance  = max(moments.y - moments.x * moments.x, 0.0);
             float excess    = distance - mean;
             float chebyshev = variance / (variance + excess * excess);
             weight *= max(chebyshev * chebyshev * chebyshev, 0.0);
         }
-
-        weight = max(weight, 1e-6);
 
         // Weights below a threshold fall off faster: light leaking through a thin wall is crushed.
         const float crush = 0.2;
         if (weight < crush)
             weight *= weight * weight / (crush * crush);
 
-        vec3 trilinear = mix(1.0 - alpha, alpha, vec3(offset));
-        weight *= max(trilinear.x * trilinear.y * trilinear.z, 1e-4);
+        // A newly scrolled tile contributes gradually instead of replacing its coarser
+        // neighbor as soon as its first sample is available.
+        float warmup = min(float(probeUpdates(index)) / 2.0, 1.0);
+        float covered = influence * warmup;
+        coverage += covered;
+        weight *= covered;
 
         // Interpolated in the square root of irradiance, which hides the grid (Majercik et al. 2019).
         vec3 irradiance = probeSampleAtlas(atlases.x, atlases.z, probeAtlasUv(index, normal, ProbeIrradianceTexels, scale.xy)).rgb;
@@ -243,7 +258,12 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec3 view,
     }
 
     if (weightSum <= 0.0)
+    {
+        coverage = 0.0;
         return vec3(0.0);
+    }
+    // At a cell's edge, smoothly drop the last contribution as its influence vanishes.
+    coverage /= max(eligible, 0.125);
     vec3 result = sum / weightSum;
     return result * result;
 }
@@ -262,7 +282,7 @@ float probeCascadeCoverage(uint cascade, vec3 position)
     return clamp(min(inside.x, min(inside.y, inside.z)) + margin, 0.0, 1.0);
 }
 
-vec4 sampleProbeIrradiance(vec3 position, vec3 normal, vec3 view)
+vec4 sampleProbeIrradiance(vec3 position, vec3 normal)
 {
     uint  cascades  = probeCounts().w;
     vec3  result    = vec3(0.0);
@@ -273,12 +293,9 @@ vec4 sampleProbeIrradiance(vec3 position, vec3 normal, vec3 view)
         if (coverage <= 0.0)
             continue;
 
-        float weightSum;
-        vec3  irradiance = probeCascadeIrradiance(cascade, position, normal, view, weightSum);
-        if (weightSum <= 0.0)
-            continue;
-
-        float share = coverage * remaining;
+        float available;
+        vec3  irradiance = probeCascadeIrradiance(cascade, position, normal, available);
+        float share = coverage * clamp(available, 0.0, 1.0) * remaining;
         result    += irradiance * share;
         remaining -= share;
     }
@@ -289,7 +306,7 @@ vec4 sampleProbeIrradiance(vec3 position, vec3 normal, vec3 view)
 
 vec4 sampleProbeRadiance(vec3 position, vec3 direction)
 {
-    vec4 irradiance = sampleProbeIrradiance(position, direction, direction);
+    vec4 irradiance = sampleProbeIrradiance(position, direction);
     return vec4(irradiance.rgb / ProbePi, irradiance.a);
 }
 

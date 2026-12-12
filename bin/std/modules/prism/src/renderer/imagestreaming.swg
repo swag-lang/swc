@@ -101,7 +101,9 @@ internal struct StreamedImage
     tailFirst: u32                            // Largest level of the tail, read as one request.
     resident:  u32                            // First resident level; `levels.levelCount` before the tail.
     requests:  Array!{Streaming.Request}      // Request of each level not yet resident; the tail's at `tailFirst`.
-    cook:      TextureCook                    // How an image without levels is cooked; no path for a KTX2 file.
+    cook:      TextureCook                    // How an image without levels is cooked; disabled for a KTX2 file.
+    cookPath:  String                         // File of its cooked pack, once a lookup found it.
+    looking:   bool                           // Whether `head` is the lookup of its cooked pack.
     pack:      maybe *Streaming.PackSource    // The cooked pack its levels are read from.
 
     // Residency within the memory budget (imageresidency.swg).
@@ -129,7 +131,8 @@ internal struct ImageStreaming
     sampled:     u64
     compression: TextureCompression
     changes:     u64
-    directory:   String                      // Where images without levels are cooked; empty for none.
+    cache:       maybe *Cook.Cache           // Where images without levels are cooked; null for none. Borrowed from the renderer.
+    onDemand:    bool                        // Whether an image missing from the cache is cooked, or read whole without cooking.
     evicted:     u64
 
     // Residency (imageresidency.swg), kept between frames to allocate nothing in a steady state.
@@ -156,10 +159,11 @@ internal impl ImageStreaming
     // Priority added to the tails and the headers, above every finer level.
     const TailPriority = 1000_f32
 
-    func create(features: DeviceFeatures, directory: string)->*ImageStreaming
+    func create(features: DeviceFeatures, cache: maybe *Cook.Cache, onDemand: bool)->*ImageStreaming
     {
         let result = Memory.new!{ImageStreaming}()
-        result.directory = String.from(directory)
+        result.cache    = cache
+        result.onDemand = onDemand
         result.source = Streaming.FileSource.create()
         result.loader = Streaming.Loader.create({maxReadsInFlight: 32})
         result.compression = features.preferredTextureCompression()
@@ -177,7 +181,7 @@ internal impl ImageStreaming
     {
         .clear()
 
-        // A cooking decode reads the directory until it ends.
+        // A cooking decode publishes to the cache until it ends.
         let loader = ref .loader
         Swag.helpUntil(func|loader|()->bool => loader.isIdle())
     }
@@ -234,7 +238,7 @@ internal impl ImageStreaming
         {
             let bc7    = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7))) != 0
             let srgb   = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7Srgb))) != 0
-            image.cook = TextureCook.create(.directory.count != 0, file, bc7 and (srgb or not colorUse), colorUse, dataUse)
+            image.cook = TextureCook.create(.cache != null, bc7 and (srgb or not colorUse), colorUse, dataUse)
         }
 
         .begin(image)
@@ -271,12 +275,12 @@ internal impl ImageStreaming
 
         if image.cook.enabled
         {
-            // The directory lives in the streaming state, which waits for every decode.
-            let cook      = image.cook
-            let directory = ref .directory
-            decode = func|cook, directory|(context: *Streaming.DecodeContext) fail
+            // The cache belongs to the renderer, which waits for every decode.
+            let cook  = image.cook
+            let cache = unwrap .cache
+            decode = func|cook, cache|(context: *Streaming.DecodeContext) fail
             {
-                try decodeCooked(context, cook, directory.toString())
+                try decodeCooked(context, cook, cache)
             }
         }
 
@@ -290,6 +294,12 @@ internal impl ImageStreaming
     {
         if image.cook.enabled
         {
+            if image.looking
+            {
+                .readLookup(image)
+                return
+            }
+
             .readCookedHeader(image)
             return
         }
@@ -695,7 +705,7 @@ internal impl Renderer
         {
             if not .imageStreaming
             {
-                .imageStreaming = ImageStreaming.create(.device.features(), .baker.cache.directory)
+                .imageStreaming = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand)
             }
 
             for pass in 2

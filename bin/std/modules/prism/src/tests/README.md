@@ -7,7 +7,7 @@ Test fixtures live under `fixtures/<extension>/`; file names use lowercase kebab
 
 The fixtures at the top of this directory are generated for this repository and use its license.
 The fixtures in `khronos/` are unmodified sample models published by the Khronos Group; their
-sources and licenses follow.
+sources and licenses follow, with those of the converted model in `mcguire/`.
 
 ## Repository-generated fixtures
 
@@ -117,6 +117,66 @@ reference triangles within quantization.
 
 The SunglassesKhronos mesh carries no logo; the Khronos marks of that model are in its textures,
 which are not included.
+
+## McGuire's Crytek Sponza
+
+`glb/mcguire/crytek-sponza.glb` (10,854,376 bytes) is the Crytek Sponza of Morgan McGuire's
+Computer Graphics Archive, converted from its OBJ, MTL and PNG textures to one GLB by
+`tools/prism-sponza.py`. It has 381 mesh nodes, three light nodes and two perspective cameras.
+The 393 primitives use 25 materials and 34 embedded images (21 JPEG, 13 PNG), with 262,267
+triangles and 184,406 vertices spanning (-19.21, -1.26, -11.83) to (18.00, 14.29, 11.05)
+meters, +Y up.
+
+The first camera looks down the atrium and the second looks across the upper gallery.
+A directional sun enters through the roof and two point lights illuminate the arcades.
+The lights are authored for unit exposure and a black lighting environment.
+
+`cases/functional/gltf.sponza.swg` checks the import, including both camera poses.
+`cases/integration/sponza.swg` uses the embedded lights and cameras on Vulkan at 192×108.
+It renders the direct light and then accumulates 72 frames of probe updates for each camera. It checks
+average display luminance in patches of the sunlit floor, the lamp-lit arch, the shaded arcade
+and the gallery floor. The lighting environment is black in both runs and screen-space diffuse
+light is off to isolate the probe contribution.
+
+The motion case uses the High preset and an atrium camera that shifts by 16 cm and turns by
+2.2 degrees. It compares frames at the same pose at rest and after movement, with the shadow
+cascades, probes and temporal anti-aliasing enabled. It measures smooth surface interiors
+to distinguish lighting flashes from subpixel coverage changes at high-contrast edges.
+
+```powershell
+tools/std.bat test prism -bc release --test-file src/tests/cases/integration/sponza.swg --test-tag integration.renderer.vulkan --run-timeout 240
+```
+
+- Source: <https://casual-effects.com/g3d/data10/common/model/crytek_sponza/sponza.zip>, listed
+  on the archive's index <https://casual-effects.com/data> as "Crytek Sponza", updated 2016-06-28.
+- Source SHA-256: `da005cbee0be2df2abc8513f3ceb61bcb6f69aac112babcd9c00169a27c2770c`
+  (80,113,441 bytes).
+- Retrieved: 2026-12-12.
+- Author: Frank Meinl, Crytek (2010), after Marko Dabrovic's original Sponza (2002); corrections,
+  masks and bump maps by Morgan McGuire.
+- Licence: [Creative Commons Attribution 3.0](https://creativecommons.org/licenses/by/3.0/), as
+  the archive's entry states: "License: CC BY 3.0", "&copy; 2010 Frank Meinl, Crytek". The
+  zip's `copyright.txt` adds that the model "is donated to the public for radiosity".
+- Attribution: Crytek Sponza by Frank Meinl, Crytek, from Morgan McGuire's Computer Graphics
+  Archive, <https://casual-effects.com/data>. Modified: converted to glTF, rescaled to meters,
+  textures scaled down and re-encoded, height maps turned into normal maps, lights and cameras authored.
+- SHA-256: `c832ee189d5e45a6ec57cddcdb00286bc8050e1a90f6444f65641feaec77cde0`.
+
+The conversion keeps every triangle and texture coordinate of the OBJ. Positions are scaled by
+0.01 (centimeters to meters), with the OBJ's +Y up kept. Every material is a dielectric of
+roughness 1, since the MTL's specular colors are at most 0.1; its `map_Ks` maps are not read.
+`map_Kd` is the base color, as JPEG at most 512 texels on a side. The three materials with `map_d`
+(`leaf`, `Material__57` and `chain`) are `MASK` with a cutoff of 0.5 and double-sided, their
+base color an RGBA PNG whose alpha is the mask. The ten `map_bump` height maps become tangent-space
+normal maps, as 256-texel PNG. `Material__47`, which has no texture, keeps its `Kd`. The script's
+docstring states every rule. To reproduce the file byte for byte (Python 3.13.18, numpy 2.5.3,
+Pillow 13.0.0.post1):
+
+```
+curl -LO https://casual-effects.com/g3d/data10/common/model/crytek_sponza/sponza.zip
+unzip sponza.zip -d sponza
+python3 tools/prism-sponza.py --source sponza --output crytek-sponza.glb
+```
 
 ## FlightHelmet BasisLZ texture
 

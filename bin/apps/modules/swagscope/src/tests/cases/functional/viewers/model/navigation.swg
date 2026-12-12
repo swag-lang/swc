@@ -9,7 +9,7 @@ using Core, Core.Math, Gui, Pixel
 func awaitRequestedFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *Viewers.Model.ModelView)->Image
 {
     discard host.render(window)
-    Swag.require(not view.stale and view.poll != null)
+    Swag.require(view.framesRegistered)
     let first = view.framesShown
     for 1000
     {
@@ -19,10 +19,10 @@ func awaitRequestedFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, vie
         }
 
         Threading.Thread.sleep(10_ms)
-        host.tickTimer(view.poll)
+        host.runFrames(1)
     }
 
-    Swag.require(view.framesShown >= first + 2 and view.texture.isValid() and view.poll != null)
+    Swag.require(view.framesShown >= first + 2 and view.texture.isValid() and not view.stale)
     return host.render(window)
 }
 
@@ -41,7 +41,7 @@ func awaitRequestedFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, vie
         }
 
         Threading.Thread.sleep(10_ms)
-        host.tickTimer(view.poll)
+        host.runFrames(1)
     }
 
     Swag.require(view.framesShown >= shown + 3 and not view.stale)

@@ -4,6 +4,7 @@
 // bounce; the environment on a miss. A probe found inactive traces its fixed rays only, so that it
 // wakes up when the scene changes around it.
 
+// Walk the GPU BVH for the probe rays, including the shadow rays they launch at each hit.
 layout(local_size_x = 32, local_size_y = 1) in;
 
 // Returns the radiance a surface sends back along a ray from the irradiance `irradiance` arriving
@@ -26,7 +27,8 @@ vec3 probeDirectIrradiance(TraceSurface s)
         float cosine = dot(s.normal, light.direction);
         if (cosine <= 0.0 || all(equal(light.radiance, vec3(0.0))))
             continue;
-        if (traceAny(traceOffset(s.position, s.geometric, light.direction), light.direction, light.distance * (1.0 - 1e-3)))
+        vec3 origin = traceOffset(s.position, s.geometric, light.direction);
+        if (traceScene(origin, light.direction, light.distance * (1.0 - 1e-3), true).instance != TraceNone)
             continue;
         result += light.radiance * cosine;
     }
@@ -50,7 +52,7 @@ void main()
 
     vec3     origin    = probePosition(probe, grid);
     vec3     direction = probeRayDirection(ray);
-    TraceHit hit       = traceClosest(origin, direction, ProbeMissDistance);
+    TraceHit hit       = traceScene(origin, direction, ProbeMissDistance, false);
     vec4     result;
     if (hit.instance == TraceNone)
     {
@@ -74,9 +76,13 @@ void main()
             // Emissive surfaces light the probes that see them through their emission, and from
             // there every surface the probes light: sampling them again at the hit would count
             // their light twice. Past the volumes, the environment around the normal stands in for
-            // the light of the probes.
-            vec4 probes     = sampleProbeIrradiance(s.position, s.normal, -direction);
-            vec3 irradiance = probeDirectIrradiance(s) + probes.rgb * probes.a + traceEnvironmentRadiance(s.normal) * TracePi * (1.0 - probes.a);
+            // the light of the probes. A cache hit supplies a local bounce gathered by another
+            // probe ray; misses keep the existing probe and environment estimate.
+            vec4 probes     = sampleProbeIrradiance(s.position, s.normal);
+            vec3 fallback   = probes.rgb * probes.a + traceEnvironmentRadiance(s.normal) * TracePi * (1.0 - probes.a);
+            vec3 cached;
+            vec3 indirect   = probePushCache != 0u && radianceCacheLookup(probePushCache, radianceCacheCell(s.position), cached) ? cached * TracePi : fallback;
+            vec3 irradiance = probeDirectIrradiance(s) + indirect;
             result = vec4(s.emission + probeOutgoing(s, irradiance), hit.t);
         }
     }

@@ -84,6 +84,29 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
 
     Swag.require(Math.abs(grid.header.cascadeSplits[3] - 40) < 1e-3)
 
+    // Both cascades enclose the receivers over which the shader blends them.
+    let toWorld = view.view.inverted()
+    for cascade in 3
+    {
+        let split = grid.header.cascadeSplits[cascade]
+        let blendStart = cast #bit (f32, grid.shadowViews[cascade].words[23])
+        Swag.require(blendStart > 0 and blendStart < split)
+        for corner in 4
+        {
+            for depth in [blendStart, split]
+            {
+                let x = corner & 1 ? grid.tanX : -grid.tanX
+                let y = corner & 2 ? grid.tanY : -grid.tanY
+                let point = toWorld.transformPoint({x * depth, y * depth, -depth})
+                for index in cascade until cascade + 2
+                {
+                    let clip = maps.views[index].viewProjection.transformPoint(point)
+                    Swag.require(Math.abs(clip.x) <= 1 and Math.abs(clip.y) <= 1)
+                }
+            }
+        }
+    }
+
     var sizes: [4] f32
     var texels: [4] Vector2
     for cascade in 4

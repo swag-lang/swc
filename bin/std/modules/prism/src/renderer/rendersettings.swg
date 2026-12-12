@@ -90,6 +90,18 @@ enum RenderMode
     PathTraced      // A progressive path tracer, the reference the raster lighting is judged against.
 }
 
+// A preset that trades frame time for image quality in raster rendering.
+//
+// [[Prism.RenderSettings.setQuality]] applies the preset to multisampling, screen-space effects,
+// temporal anti-aliasing and shadow budgets. The device may clamp unsupported sample counts.
+enum RenderQuality
+{
+    Low         // Single-sampled frames with reduced-cost indirect lighting.
+    Medium      // Reduced screen-space and shadow work at half resolution.
+    High        // Full standard raster quality with temporal anti-aliasing.
+    UltraHigh   // More samples, full-resolution screen-space effects and larger shadow budgets.
+}
+
 // The path tracer of [[Prism.RenderMode.PathTraced]].
 //
 // Each frame adds `samplesPerFrame` paths per pixel to an average kept while the camera, the
@@ -143,5 +155,103 @@ struct RenderSettings
         pathTracing:          PathTracing                 // Paths of the path traced mode.
         emissiveLights:       bool                        // Whether emissive surfaces light the opaque surfaces of the raster frame, through shadow rays; set before uploading the scene.
         drawsPerList:         u32 = 2048                  // Fewest draws a part of a pass records when a pass of many draws is recorded and translated in parallel parts; zero records every pass whole.
+    }
+}
+
+impl RenderSettings
+{
+    // Sets the rendering budgets of `quality` while preserving exposure and background.
+    //
+    // All presets enable probe and screen-space diffuse global illumination on supported devices.
+    // Use this before uploading the scene so the renderer can build its traced geometry.
+    // Callers may override individual fields afterwards when a scene needs a different tradeoff.
+    // Devices clamp multisampling to a supported count.
+    mtd setQuality(quality: RenderQuality)
+    {
+        .globalIllumination.enabled = true
+        .globalIllumination.raysPerProbe = 64
+        .screenSpace.enabled = true
+        .screenSpace.diffuse.enabled = true
+        .screenSpace.occlusion.enabled = quality != .Low
+        .screenSpace.reflections.enabled = quality != .Low
+        .screenSpace.diffuse.resolution = .Half
+        .screenSpace.diffuse.iterations = 32
+
+        switch quality
+        {
+        case .Low:
+            .samples = 1
+            .shadows.enabled      = false
+            .globalIllumination.rayBudget = 16384
+            .screenSpace.diffuse.iterations = 16
+            .screenSpace.diffuse.samples = 1
+            .screenSpace.antiAliasing.enabled = false
+
+        case .Medium:
+            .samples = 2
+            .shadows.enabled         = true
+            .shadows.atlasSize       = 2048
+            .shadows.cascadeCount    = 2
+            .shadows.cascadeSize     = 512
+            .shadows.localViews      = 24
+            .shadows.localMaxSize    = 512
+            .shadows.localMinSize    = 64
+            .shadows.softShadows     = false
+            .shadows.maxPenumbra     = 8
+            .globalIllumination.rayBudget = 32768
+            .screenSpace.diffuse.samples = 2
+            .screenSpace.occlusion.resolution   = .Half
+            .screenSpace.occlusion.slices       = 1
+            .screenSpace.occlusion.steps        = 4
+            .screenSpace.reflections.resolution = .Half
+            .screenSpace.reflections.iterations = 32
+            .screenSpace.reflections.samples    = 2
+            .screenSpace.antiAliasing.enabled   = false
+            .screenSpace.antiAliasing.clipGamma = 1
+
+        case .High:
+            .samples = 4
+            .shadows.enabled         = true
+            .shadows.atlasSize       = 4096
+            .shadows.cascadeCount    = 4
+            .shadows.cascadeSize     = 1024
+            .shadows.localViews      = 48
+            .shadows.localMaxSize    = 1024
+            .shadows.localMinSize    = 128
+            .shadows.softShadows     = true
+            .shadows.maxPenumbra     = 16
+            .globalIllumination.rayBudget = 65536
+            .screenSpace.diffuse.samples = 4
+            .screenSpace.occlusion.resolution   = .Half
+            .screenSpace.occlusion.slices       = 2
+            .screenSpace.occlusion.steps        = 6
+            .screenSpace.reflections.resolution = .Half
+            .screenSpace.reflections.iterations = 64
+            .screenSpace.reflections.samples    = 4
+            .screenSpace.antiAliasing.enabled   = true
+            .screenSpace.antiAliasing.clipGamma = 1
+
+        case .UltraHigh:
+            .samples = 8
+            .shadows.enabled         = true
+            .shadows.atlasSize       = 4096
+            .shadows.cascadeCount    = 4
+            .shadows.cascadeSize     = 1024
+            .shadows.localViews      = 96
+            .shadows.localMaxSize    = 1024
+            .shadows.localMinSize    = 128
+            .shadows.softShadows     = true
+            .shadows.maxPenumbra     = 24
+            .globalIllumination.rayBudget = 131072
+            .screenSpace.diffuse.samples = 8
+            .screenSpace.occlusion.resolution   = .Full
+            .screenSpace.occlusion.slices       = 4
+            .screenSpace.occlusion.steps        = 8
+            .screenSpace.reflections.resolution = .Full
+            .screenSpace.reflections.iterations = 96
+            .screenSpace.reflections.samples    = 8
+            .screenSpace.antiAliasing.enabled   = true
+            .screenSpace.antiAliasing.clipGamma = 0.8
+        }
     }
 }

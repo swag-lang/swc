@@ -3,6 +3,26 @@
 
 using Core, Core.Math
 
+// Probe updates use the software BVH when ray queries are unavailable, but still need compute
+// shaders, storage buffers and storage textures.
+#test
+{
+    var features: DeviceFeatures
+    features.compute = true
+    features.storageBuffers = true
+    features.storageTextures = true
+    Swag.require(GlobalIllumination.supports(features))
+
+    features.compute = false
+    Swag.require(not GlobalIllumination.supports(features))
+    features.compute = true
+    features.storageBuffers = false
+    Swag.require(not GlobalIllumination.supports(features))
+    features.storageBuffers = true
+    features.storageTextures = false
+    Swag.require(not GlobalIllumination.supports(features))
+}
+
 // A volume of two cascades of 4 by 3 by 5 probes, one meter apart in the first.
 func smallVolume()->ProbeVolume
 {

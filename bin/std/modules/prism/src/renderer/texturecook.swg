@@ -7,12 +7,14 @@ using Core, Core.Math
 // as BC7 blocks where the device samples them and RGBA8 texels otherwise, rows top first; its
 // descriptor gives the format and the size of level zero ([[CookedTextureDescriptor]]).
 //
-// A cook is plain data, captured by the decode that cooks; the directory of its pack belongs to
-// the [[ImageStreaming]] that outlives its decodes.
+// The pack is a result of the cooker `prism-texture` in the cook cache of the renderer
+// ([[Core.Cook.Cache]], std.core.067): its key hashes the content of the file, the format, the
+// filtering and the build. A cook is plain data, captured by the decode that cooks; the cache
+// belongs to the renderer, which outlives the decodes.
 struct TextureCook
 {
     enabled:     bool       // Whether the image is cooked into a pack.
-    key:         u64        // Key of the pack: the file, the format and the filtering.
+    key:         Cook.Key   // Key of the pack, once the lookup computed it.
     blocks:      bool       // Whether the levels are BC7 blocks rather than RGBA8 texels.
     linearLight: bool       // Whether finer levels average color in linear light: images only read as color.
 }
@@ -44,28 +46,31 @@ impl TextureCook
     const VkFormatRgba8 = 37_u32
     const VkFormatBc7   = 145_u32
 
-    // Returns how image `file` is cooked for a device that samples BC7 or not, into a pack when
+    // Returns how an image is cooked for a device that samples BC7 or not, into a pack when
     // `enabled`.
-    func create(enabled: bool, file: ImageFile, blocks, colorUse, dataUse: bool)->TextureCook
+    func create(enabled: bool, blocks, colorUse, dataUse: bool)->TextureCook
     {
         var result: #returntype
         result.enabled     = enabled
         result.blocks      = blocks
         result.linearLight = colorUse and not dataUse
-        if enabled
-        {
-            let flags: [3] u64 = [file.offset, file.size, (blocks ? 1 : 0) | (result.linearLight ? 2 : 0)]
-            var key = Hash.xxHash64(file.path.toSlice(), CookedLayout)
-            key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, flags.buffer), #sizeof(flags)), key)
-            key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref file.modified), #sizeof(Time.DateTime)), key)
-            result.key = key
-        }
-
         return result
     }
 
-    // Returns the path of the pack of the cook in `directory`.
-    mtd const path(directory: string)->String => Path.combine(directory, Format.toString("texture-%{X016}.swagpack", .key))
+    // Returns the cooker of the texture packs.
+    func cooker()->Cook.Cooker => cookerOf("prism-texture")
+
+    // Returns the recipe of the cook of the first `size` bytes of the image file `path`.
+    mtd const recipe(path: string, size: u64)->Cook.Recipe
+    {
+        var result = Cook.Recipe.create(cooker())
+        result.addInput(path, 0, size)
+        result.addNumber("blocks", .blocks ? 1 : 0)
+        result.addNumber("linearLight", .linearLight ? 1 : 0)
+        let build = buildIdentity()
+        result.addParameter("build", build.toSlice())
+        return result
+    }
 
     // Returns the device format of the `format` field of a descriptor [[TextureCook.accepts]].
     func formatOf(value: u32)->TextureFormat
@@ -141,9 +146,9 @@ impl TextureCook
         return result
     }
 
-    // Writes `cooked` as the pack of the cook in `directory`, replacing it; failures are ignored,
-    // as the next run cooks the image again.
-    mtd const write(cooked: CookedLevels, directory: string)
+    // Publishes `cooked` as the pack of the cook in `cache`; failures are ignored, as the next run
+    // cooks the image again.
+    mtd const write(cooked: CookedLevels, cache: *Cook.Cache)
     {
         var parts: Array!{[..] const u8}
         for index in cooked.levels.count
@@ -152,9 +157,10 @@ impl TextureCook
         }
 
         let descriptor = CookedTextureDescriptor{cast(u32, cooked.format), cooked.width, cooked.height, cast(u32, cooked.levels.count)}
-        var writer = Streaming.PackWriter.create(cookedProducer(), .key)
+        var writer = Streaming.PackWriter.create(cooker().producer(), .key.value64())
         writer.add(cast(u32, CookedSection.Texture), Resource, parts.toSlice(), Swag.makeSlice(cast([*] const u8, ref descriptor), #sizeof(CookedTextureDescriptor)))
-        catch writer.save(.path(directory))
+        let bytes = writer.finish()
+        cache.publish(cooker(), .key, bytes.toSlice())
     }
 }
 
@@ -240,14 +246,14 @@ func halve(image: Pixel.Image, curve: maybe *const SrgbCurve)->Pixel.Image
 }
 
 // Decodes a whole image file and cooks its levels, which it delivers largest first, as a
-// streamed range of levels; writes them as the pack of `cook` in `directory` when it has one.
-func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, directory: string) fail
+// streamed range of levels; publishes them as the pack of `cook` in `cache` when it has a key.
+func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache) fail
 {
     let image  = try Pixel.Image.decode(context.input)
     let cooked = try cook.cook(image)
-    if cook.enabled and not context.isCancelled()
+    if cook.enabled and not cook.key.isEmpty() and not context.isCancelled()
     {
-        cook.write(cooked, directory)
+        cook.write(cooked, cache)
     }
 
     let head = StreamedLevels{cooked.format, cooked.width, cooked.height, cast(u32, cooked.levels.count)}
@@ -298,10 +304,7 @@ func decodeCookedLevels(context: *Streaming.DecodeContext, job: CookedLevelDecod
 
 internal impl ImageStreaming
 {
-    // Returns the path of the cooked pack of an image.
-    mtd const cookPath(image: *const StreamedImage)->String => image.cook.path(.directory)
-
-    // Requests what an image without levels reads first: the index of its cooked pack when it may
+    // Requests what an image without levels reads first: the lookup of its cooked pack when it may
     // have one, its whole file otherwise.
     mtd beginCooked(image: *StreamedImage)
     {
@@ -311,8 +314,33 @@ internal impl ImageStreaming
             return
         }
 
-        image.stage = .Header
-        .requestCookedHead(image, Streaming.Pack.Alignment)
+        // Hashes the file unless the source index knows it, then finds the key in the tiers.
+        image.stage   = .Header
+        image.looking = true
+        .loader.release(image.head)
+        image.head = (unwrap .cache).requestLookup(ref .loader, ref .source, image.cook.recipe(image.path, image.size), .headPriority(image))
+    }
+
+    // Takes the lookup of the pack of an image: reads the index of the pack found, or cooks the
+    // image, or reads it whole without cooking when nothing is cooked on demand.
+    mtd readLookup(image: *StreamedImage)
+    {
+        image.looking = false
+        let lookup = catch Cook.Lookup.decode(.loader.data(image.head)) orelse Cook.Lookup{}
+        image.cook.key = lookup.key
+        if lookup.isHit()
+        {
+            image.cookPath = lookup.path
+            .requestCookedHead(image, Streaming.Pack.Alignment)
+            return
+        }
+
+        if not .onDemand or lookup.key.isEmpty()
+        {
+            image.cook.enabled = false
+        }
+
+        .recook(image)
     }
 
     // Requests the first `size` bytes of the cooked pack of an image; the index of a texture pack
@@ -320,7 +348,7 @@ internal impl ImageStreaming
     mtd requestCookedHead(image: *StreamedImage, size: u64)
     {
         .loader.release(image.head)
-        image.head = .loader.request({source: ref .source, resource: .cookPath(image).toString(), size: size, priority: .headPriority(image)})
+        image.head = .loader.request({source: ref .source, resource: image.cookPath.toString(), size: size, priority: .headPriority(image)})
     }
 
     // Reads the whole file of an image and cooks it again, when its pack is missing or is not the
@@ -338,6 +366,13 @@ internal impl ImageStreaming
     {
         if image.cook.enabled
         {
+            // A lookup that failed has no key to publish under.
+            if image.looking
+            {
+                image.looking      = false
+                image.cook.enabled = false
+            }
+
             .recook(image)
             return
         }
@@ -358,6 +393,7 @@ internal impl ImageStreaming
         }
 
         // The cook delivers every level: the resident ones are replaced, not kept.
+        (unwrap .cache).remove(TextureCook.cooker(), image.cook.key)
         Memory.delete(image.pack)
         image.pack     = null
         image.levels   = {}
@@ -387,7 +423,7 @@ internal impl ImageStreaming
         }
 
         let resource = index.find(TextureCook.Resource)
-        if index.producer != cookedProducer() or index.key != image.cook.key or resource == Streaming.Pack.NoResource or
+        if index.producer != TextureCook.cooker().producer() or index.key != image.cook.key.value64() or resource == Streaming.Pack.NoResource or
            index.resourceKind(resource) != cast(u32, CookedSection.Texture) or not image.cook.accepts(index.descriptor(resource))
         {
             .recook(image)
@@ -418,7 +454,7 @@ internal impl ImageStreaming
         }
 
         image.pack = Memory.new!{Streaming.PackSource}()
-        image.pack.open(index, .cookPath(image), ref .source)
+        image.pack.open(index, image.cookPath, ref .source)
         .startLevels(image, levels)
     }
 

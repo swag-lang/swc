@@ -49,6 +49,9 @@ void main()
     uvec4 rays    = probeRays();
     uint  slot    = gl_WorkGroupID.x;
     uint  probe   = probeOfSlot(slot);
+    if (probeState(probe) != ProbeStateActive)
+        return;
+
     uint  local   = gl_LocalInvocationIndex;
     uint  blended = rays.x - rays.y;
     float spacing = probeCascadeSpacing(probe / probesPerCascade()).x;
@@ -72,10 +75,6 @@ void main()
     }
 
     barrier();
-
-    // The relocation pass of this frame stamped the probe; an inactive one keeps its maps.
-    if (probeState(probe) == ProbeStateInactive)
-        return;
 
     uvec2 texel     = gl_LocalInvocationID.xy;
     vec3  direction = probeOctDecode((vec2(texel) + 0.5) / float(TEXELS) * 2.0 - 1.0);
@@ -111,7 +110,8 @@ void main()
     uvec2 origin     = probeTileOrigin(probe, TEXELS);
     uint  updates    = probeUpdates(probe);
     float hysteresis = min(probeParams().x, 1.0 - 1.0 / float(max(updates, 1u)));
-    vec4  previous   = LOAD(origin + texel);
+    // The tile may still hold data from a different world cell or origin.
+    vec4  previous   = updates > 1u ? LOAD(origin + texel) : vec4(0.0);
 
     // A texel no ray reached keeps its value.
 #ifdef PROBE_IRRADIANCE

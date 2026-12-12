@@ -9,6 +9,8 @@ enum ProbeDebugView
     Probes              // A sphere at each probe, shaded with the irradiance it stores.
     IrradianceAtlas     // The irradiance atlas of every cascade, over the frame.
     VisibilityAtlas     // The mean distance of the visibility atlas of every cascade, over the frame.
+    ProbeState          // Spheres colored by the availability of their irradiance.
+    InstanceBvh         // The world-space bounds of the software instance hierarchy.
 }
 
 // How a [[Prism.Renderer]] lights a scene with ray-traced global illumination.
@@ -22,8 +24,10 @@ enum ProbeDebugView
 // the result into each probe's irradiance and distance maps, keeping `hysteresis` of the previous
 // value. Points outside every cascade keep the environment's diffuse light.
 //
-// The volumes need ray queries ([[Prism.DeviceFeatures.rayQuery]]); without them `enabled` is
-// ignored and the environment alone gives the diffuse indirect light.
+// The volumes trace Prism's BVH in compute shaders. They need storage buffers and storage
+// textures ([[Prism.DeviceFeatures.storageBuffers]] and [[Prism.DeviceFeatures.storageTextures]]).
+// Hardware ray queries accelerate the trace when available; the software BVH is much slower, so
+// lower [[Prism.GlobalIlluminationSettings.rayBudget]] on devices without them.
 struct GlobalIlluminationSettings
 {
     public
@@ -35,9 +39,10 @@ struct GlobalIlluminationSettings
         raysPerProbe: u32            = 128             // Rays a probe traces when it updates, from 64 to 256, a multiple of 32.
         rayBudget:    u32            = 131072          // Rays traced per frame, across the cascades; probes update in turn when it does not cover them all.
         hysteresis:   f32            = 0.97            // Fraction of the previous irradiance kept by an update within the noise of its rays, from zero to below one; the update after one far beyond it keeps down to 0.3.
-        bias:         f32            = 0.3             // Distance a shaded point moves off its surface toward the viewer before it reads the probes, as a fraction of the spacing.
+        bias:         f32            = 0.3             // Normal offset for probe visibility, as a fraction of the finest spacing.
         intensity:    f32            = 1               // Scale of the indirect light, one for physically consistent light.
         debugView:    ProbeDebugView                   // What a debug view shows.
+        useRadianceCache: bool                          // Enables the experimental world-space bounce cache.
     }
 }
 
@@ -313,7 +318,8 @@ internal enum ProbeState
 {
     Fresh        // Never updated at its grid coordinate: it gives no light.
     Active       // Traced and read.
-    Inactive     // In open space, with no surface near enough to read it, or stuck inside a wall: traced with its fixed rays only, never read.
+    Inactive     // Traces fixed rays only, for classification.
+    Pending      // Needs a full ray set at its current origin before shading may read it.
 }
 
 // What the fixed rays of a probe found, as relocation and classification read it.

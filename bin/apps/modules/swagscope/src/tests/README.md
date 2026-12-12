@@ -8,6 +8,23 @@ Fixtures generated for the repository use the repository licence. Any special re
 
 ## Repository-generated fixtures
 
+`sfs/media-demo.sfs/` is a browsable Swag File Store fixture. Open the directory in Swag Scope's
+Explorer. Its `catalog.sfs` indexes 16 media and document items and five virtual folders, including
+an empty folder and a folder nested under Videos. The readme item references `basin.png` and
+`survey-flight.mp4` by GUID.
+
+The media bytes are copied from the repository fixtures below into separate SCC objects. Each item
+indexes its media category as a tag and its format and byte count as properties. The fixtures retain
+the source files' licences.
+
+| Virtual folder | Items and original fixtures |
+| --- | --- |
+| Images | `png/sample.png`, `jpg/progressive.jpg`, `gif/imageset-animation.gif`, `webp/sample.webp`, `qoi/sample.qoi`, `svg/watershed-map.svg` |
+| Videos | `mp4/synthetic-field.mp4`, `mp4/ffmpeg-h264-baseline.mp4` |
+| Videos/Containers | `mkv/ffmpeg-h264-two-aac.mkv`, `avi/sample.avi` |
+| Documents | `txt/field-notes.txt`, `csv/sample.csv`, `json/document.json`, `srt/sample.srt`, `txt/comprehensive.txt` |
+| Store root | `md/sample.md` |
+
 `glb/scene.glb` is a binary glTF 2.0 scene authored for Swag Scope's 3D model viewer. It places
 two nodes: a unit cube with a copper metallic material, turned 45 degrees around Y, and an
 octahedron of radius 0.6 with a blue dielectric material. Positions, flat normals and 16-bit

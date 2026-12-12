@@ -596,7 +596,7 @@ vec4 indirectDiffuseCoverage(vec3 position, vec3 n)
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u)
     {
-        vec4 probes = sampleProbeIrradiance(position, n, normalize(cameraPosition.xyz - position));
+        vec4 probes = sampleProbeIrradiance(position, n);
         return vec4(mix(environment, probes.rgb / Pi, probes.a), probes.a);
     }
 #endif
@@ -615,7 +615,7 @@ vec3 indirectSpecularFallback(vec3 position, vec3 n, vec3 v, float roughness)
     if (prismPush.probeVolumeIndex != 0u)
     {
         vec3  r        = reflect(-v, n);
-        vec4  probes   = sampleProbeIrradiance(position, r, v);
+        vec4  probes   = sampleProbeIrradiance(position, r);
         vec3  radiance = probes.rgb / Pi;
         float sky      = dot(iblDiffuseLight(r), ProbeLuminance);
         float visible  = sky > 0.0 ? clamp(dot(radiance, ProbeLuminance) / sky, 0.0, 1.0) : 1.0;

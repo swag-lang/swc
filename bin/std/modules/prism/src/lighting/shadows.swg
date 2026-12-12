@@ -291,7 +291,7 @@ private impl ShadowMaps
     // Adds a view drawn into `tile` with `viewProjection`, and its record in `grid`. `texelSize`
     // is the world size of a texel, at distance one for a perspective view, and
     // `depthToDistance` turns a depth of the view back into a distance from the light.
-    mtd addView(grid: *LightGrid, settings: ShadowSettings, viewProjection: Matrix4x4, tile: AtlasTile, texelSize: f32, perspective: bool, depthToDistance: Vector2)
+    mtd addView(grid: *LightGrid, settings: ShadowSettings, viewProjection: Matrix4x4, tile: AtlasTile, texelSize: f32, perspective: bool, depthToDistance: Vector2, blendStart: f32 = 0)
     {
         if .views.count == .viewCount
         {
@@ -337,6 +337,7 @@ private impl ShadowMaps
         record.words[20] = LightGrid.bits(texelSize)
         record.words[21] = LightGrid.bits(perspective ? 1 : 0)
         record.words[22] = LightGrid.bits(settings.normalOffset)
+        record.words[23] = LightGrid.bits(blendStart)
         record.words[24] = LightGrid.bits(depthToDistance.x)
         record.words[25] = LightGrid.bits(depthToDistance.y)
         grid.shadowViews.add(record)
@@ -364,6 +365,7 @@ private impl ShadowMaps
 
         var count = 0_u32
         var start = near
+        var coveredNear = near
         for cascade in cascades
         {
             // Practical split: a blend of the logarithmic and the uniform split depths.
@@ -375,13 +377,13 @@ private impl ShadowMaps
                 break
             }
 
-            // The sphere around the slice of the frustum from `start` to `split`, centered on the
-            // view axis where it is smallest, its radius rounded up so it never changes by a hair.
-            let along  = Math.clamp((start + split) * (1 + slope) * 0.5, start, split)
-            let reach  = Math.max(Math.sqrt(split * split * slope + (split - along) * (split - along)),
-                                  Math.sqrt(start * start * slope + (along - start) * (along - start)))
-            let radius = Math.ceil(reach * 16) / 16
-            let texel  = 2 * radius / tile.size
+            // Enclose the overlap with the preceding cascade. Pad the sphere by a texel
+            // on each side so snapping the center leaves the frustum inside it.
+            let along = Math.clamp((coveredNear + split) * (1 + slope) * 0.5, coveredNear, split)
+            let reach = Math.max(Math.sqrt(split * split * slope + (split - along) * (split - along)),
+                                 Math.sqrt(coveredNear * coveredNear * slope + (along - coveredNear) * (along - coveredNear)))
+            let radius = Math.ceil(reach * 16) / 16 * (1 + 2.0 / tile.size)
+            let texel = 2 * radius / tile.size
 
             // Snap the center to whole texels across the light, so the texels stay on the world.
             var center = rotation.transformPoint(toWorld.transformPoint({0, 0, -along}))
@@ -401,8 +403,10 @@ private impl ShadowMaps
             }
 
             let projection = Matrix4x4.createOrthographic(-radius, radius, -radius, radius, toward, radius)
-            .addView(grid, settings, view.multiplied(projection), tile, texel, false, depthToDistance(projection, false))
+            let blendStart = Math.lerp(split, start, 0.125)
+            .addView(grid, settings, view.multiplied(projection), tile, texel, false, depthToDistance(projection, false), blendStart)
             grid.header.cascadeSplits[slot * 4 + cascade] = split
+            coveredNear = blendStart
             count += 1
             start = split
         }

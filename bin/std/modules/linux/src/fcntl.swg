@@ -21,6 +21,7 @@ const O_NOCTTY    = 0x100_s32
 const O_TRUNC     = 0x200_s32
 const O_RDWR      = 2_s32
 const O_NONBLOCK  = 0x800_s32
+const O_DIRECT    = 0x4000_s32
 const O_DIRECTORY = 0x10000_s32
 const O_NOFOLLOW  = 0x20000_s32
 const O_CLOEXEC   = 0x80000_s32

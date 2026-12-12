@@ -9,9 +9,33 @@ layout(location = 0) out vec4 fragColor;
 
 void main()
 {
+    if (push.view == ProbeDebugInstanceBvh)
+    {
+        vec2 uv = debugNormal.xy;
+        if (all(greaterThan(min(uv, 1.0 - uv), 1.25 * fwidth(uv))))
+            discard;
+        fragColor = vec4(debugProbe == 0u ? vec3(0.03, 0.28, 0.8) : vec3(0.02, 0.65, 0.3), 1.0);
+        return;
+    }
+
+    if (push.view == ProbeDebugState)
+    {
+        ivec3 grid = probeGridOf(debugProbe);
+        uint state = probeIsCurrent(debugProbe, grid) ? probeState(debugProbe) : ProbeStateFresh;
+        vec3 color = vec3(0.05, 0.3, 0.8);
+        if (state == ProbeStateInactive)
+            color = vec3(0.7, 0.01, 0.02);
+        else if (state == ProbeStatePending || (state == ProbeStateActive && probeUpdates(debugProbe) < 2u))
+            color = vec3(0.9, 0.36, 0.02);
+        else if (state == ProbeStateActive)
+            color = vec3(0.04, 0.65, 0.1);
+        fragColor = vec4(color * (0.65 + 0.35 * max(0.0, normalize(debugNormal).y)), 1.0);
+        return;
+    }
+
     uvec4 atlases = probeAtlases();
     vec4  scale   = probeAtlasScale();
-    if (push.view == 1u)
+    if (push.view == ProbeDebugIrradiance)
     {
         vec3 normal     = normalize(debugNormal);
         vec3 irradiance = probeSampleAtlas(atlases.x, atlases.z, probeAtlasUv(debugProbe, normal, ProbeIrradianceTexels, scale.xy)).rgb;
@@ -23,7 +47,7 @@ void main()
     }
 
     vec2 uv = debugNormal.xy;
-    if (push.view == 2u)
+    if (push.view == ProbeDebugIrradianceAtlas)
     {
         fragColor = vec4(probeSampleAtlas(atlases.x, atlases.z, uv).rgb / ProbePi * push.exposure, 1.0);
         return;

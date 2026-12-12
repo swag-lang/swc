@@ -36,6 +36,7 @@ internal func nativeInfoAt(directory: s32, name, fullName: string)->FileInfo fai
     result.fullName   = fullName
     result.attributes = nativeAttributes(directory, name, metadata)
     result.size       = result.isDirectory() ? 0 : metadata.stx_size
+    result.identity   = metadata.stx_ino ^ (cast(u64, metadata.stx_dev_major) << 52) ^ (cast(u64, metadata.stx_dev_minor) << 32)
     if metadata.stx_mask & Linux.STATX_BTIME
     {
         result.creationTime = Time.dateTimeFromUnix(metadata.stx_btime.tv_sec, metadata.stx_btime.tv_nsec)

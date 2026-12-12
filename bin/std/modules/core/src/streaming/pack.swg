@@ -606,6 +606,28 @@ impl PackIndex
         let last = .chunks.back()
         return last.fileOffset + last.storedSize
     }
+
+    // Checks that `file` holds the whole pack this index was parsed from: its size, then the hash
+    // of every chunk.
+    //
+    // Fails with [[Core.Errors.InvalidFormatError]] when the file is cut, longer than the pack, or
+    // a chunk is damaged. Reading a range already checks the chunks it reads; a cache checks a
+    // whole pack once before it copies it.
+    mtd const verify(file: [..] const u8) fail
+    {
+        if file.count != .fileSize()
+        {
+            fail Errors.InvalidFormatError{"the pack file does not have the size of its index"}
+        }
+
+        for chunk in .chunks
+        {
+            if Hash.xxHash64(file[chunk.fileOffset until chunk.fileOffset + chunk.storedSize]) != chunk.hash
+            {
+                fail Errors.InvalidFormatError{"a pack chunk is damaged"}
+            }
+        }
+    }
 }
 
 private impl PackIndex
@@ -699,11 +721,15 @@ private impl PackIndex
 //
 // The resource of a read is the name of a resource of the pack, its range counts bytes of that
 // resource once decompressed, and its codec is `None`. Each batch becomes one batch of reads of
-// the inner source, one read per range of consecutive chunks; as they complete, each chunk is
-// checked against its hash and decompressed into the destination of its read, chunk by chunk,
-// on the thread that completes it. A read fails when its resource or range is not in the pack, a
-// chunk is damaged, or its codec is one the CPU does not decompress (the codecs a platform
-// storage stack decompresses in hardware).
+// the inner source, one read per range of consecutive chunks, into page-aligned staging memory the
+// source keeps from one read to the next. Chunks start on [[Core.Streaming.Pack.Alignment]]
+// boundaries, so an inner source that reads past the page cache can read them (see
+// [[Core.Streaming.FileSourceOptions.direct]]). As they complete, the stored chunks are copied
+// to the read (`Read.stored` and `Read.chunks`) and the read returns to its loader, which checks
+// each chunk against its hash and decompresses it on a decode worker: the thread that completes
+// the I/O only copies bytes. A read fails when its resource or range is not in the pack, a chunk
+// is damaged, or its codec is one the CPU does not decompress (the codecs a platform storage
+// stack decompresses in hardware).
 //
 // A source is opened in place, must not move once it has been given a read, and must outlive its
 // reads: dropping it waits for them.
@@ -715,6 +741,13 @@ struct PackSource
     inner:    maybe ISource
     queue:    CompletionQueue
     inFlight: AtomicValue!{u32}     // Reads given to the inner source and not yet completed.
+
+    // Memory of the chunk reads, guarded by `mutex`: free blocks are kept up to the most bytes
+    // that were in flight at once.
+    mutex:         Mutex
+    staging:       StagingArena
+    stagingBytes:  u64
+    stagingPeak:   u64
 }
 
 // One read of a [[Core.Streaming.PackSource]] and the read of its chunks.
@@ -727,7 +760,7 @@ struct PackRead
     completions: maybe *CompletionQueue
     firstChunk:  u32
     lastChunk:   u32
-    buffer:      Array!{u8}
+    block:       StagingBlock
 }
 
 impl PackSource
@@ -784,6 +817,7 @@ impl PackSource
             fail Errors.InvalidFormatError{"the pack resource could not be read"}
         }
 
+        try read.unpackChunks()
         return result
     }
 }
@@ -840,14 +874,14 @@ impl ISource for PackSource
             job.completions = completions
             job.firstChunk  = first
             job.lastChunk   = last
-            job.buffer.resize(end - start)
+            job.block       = .takeStaging(end - start)
             with job.stored
             {
                 .resource    = String.from(me.path)
                 .offset      = start
                 .size        = end - start
                 .outputSize  = end - start
-                .destination = job.buffer.toSlice()
+                .destination = job.block.bytes(job.block.capacity)
                 .owner       = cast(*void, job)
             }
 
@@ -865,8 +899,29 @@ impl ISource for PackSource
 
 private impl PackSource
 {
-    // Decompresses the chunk reads the inner source completed into their reads, and returns
-    // those to their loaders.
+    // Returns a staging block for a span of `size` bytes.
+    mtd takeStaging(size: u64)->StagingBlock
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        let block = .staging.take(size)
+        .stagingBytes += block.capacity
+        .stagingPeak   = Math.max(.stagingPeak, .stagingBytes)
+        return block
+    }
+
+    // Returns the staging block of a completed span.
+    mtd giveStaging(block: StagingBlock)
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        .stagingBytes -= block.capacity
+        .staging.give(block)
+        .staging.trim(.stagingPeak - .stagingBytes)
+    }
+
+    // Copies the chunks the inner source read to their reads, and returns those to their
+    // loaders, which check and decompress them.
     mtd complete()
     {
         var stored: Array!{*Read}
@@ -881,74 +936,41 @@ private impl PackSource
             }
             else
             {
-                catch .decompress(job) as e
-                {
-                    outer.setFailed(Errors.message(e))
-                }
+                .describeChunks(job)
             }
 
             let outers: [1] *Read = [outer]
             let completions = unwrap job.completions
+            .giveStaging(job.block)
             Memory.delete(job)
             discard .inFlight.sub(1)
             completions.push(outers)
         }
     }
 
-    // Checks each chunk of a read and writes the part of it the read covers.
-    mtd decompress(job: *PackRead) fail
+    // Gives a read the chunks of its job, a copy of their stored bytes and the part of each it
+    // covers; the staging block of the job then returns to the source.
+    mtd describeChunks(job: *PackRead)
     {
         let outer = unwrap job.outer
         let span  = .index.chunks[job.firstChunk].fileOffset
         let first = outer.offset
         let end   = outer.offset + outer.size
-        var inflated: Array!{u8}
         for chunk in job.firstChunk to job.lastChunk
         {
-            let entry  = .index.chunks[chunk]
-            let bytes  = job.buffer.toSlice()[entry.fileOffset - span until entry.fileOffset - span + entry.storedSize]
-            if Hash.xxHash64(bytes) != entry.hash
-            {
-                fail Errors.InvalidFormatError{"a pack chunk is damaged"}
-            }
-
-            // The part of the chunk the read covers, in the resource and in the chunk.
+            let entry = .index.chunks[chunk]
             let start = .index.chunkStarts[chunk]
             let low   = Math.max(start, first)
             let high  = Math.min(start + entry.outputSize, end)
-            var target = outer.destination[low - first until high - first]
-            switch PackIndex.codecOf(entry.codec)
-            {
-            case .None:
-                if entry.storedSize != entry.outputSize
-                {
-                    fail Errors.InvalidFormatError{"a stored pack chunk does not have its output size"}
-                }
-
-                Memory.copy(target.buffer, bytes.buffer + (low - start), target.count)
-
-            case .Zstd:
-                if low == start and high == start + entry.outputSize
-                {
-                    if try Compress.Zstd.decompressInto(target, bytes) != target.count
-                    {
-                        fail Errors.InvalidFormatError{"a pack chunk does not have its output size"}
-                    }
-                }
-                else
-                {
-                    inflated = try Compress.Zstd.decompress(bytes, entry.outputSize)
-                    if inflated.count != entry.outputSize
-                    {
-                        fail Errors.InvalidFormatError{"a pack chunk does not have its output size"}
-                    }
-
-                    Memory.copy(target.buffer, unwrap inflated.buffer + (low - start), target.count)
-                }
-
-            default:
-                fail Errors.UnsupportedFormatError{"the pack chunk codec is decompressed only by a platform storage stack"}
-            }
+            outer.chunks.add({storedOffset: entry.fileOffset - span,
+                              storedSize: entry.storedSize,
+                              outputSize: entry.outputSize,
+                              codec: PackIndex.codecOf(entry.codec),
+                              hash: entry.hash,
+                              skip: low - start,
+                              used: high - low})
         }
+
+        outer.stored.add(job.block.bytes(job.stored.size))
     }
 }

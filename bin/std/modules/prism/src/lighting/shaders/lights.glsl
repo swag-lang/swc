@@ -504,7 +504,7 @@ vec2 lightDiskTap(int i, int count, float angle)
 // outside the view. A punctual light filters over three by three bilinear comparisons. A light
 // of shadow radius `lightRadius` casts a contact-hardening shadow: the casters found around the
 // point give the width of the penumbra, which the comparisons then cover.
-float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distanceToLight, float lightRadius, vec2 pixel)
+float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distanceToLight, float lightRadius)
 {
     uint base   = lightSections().y + view * 7u;
     mat4 toView = mat4(uintBitsToFloat(lightTexel(base)),
@@ -529,8 +529,9 @@ float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distance
     vec2 high   = rect.zw - texel * 0.5;
     if (lightRadius > 0.0 && shadow.w > 0.0)
     {
-        // Interleaved gradient noise turns the taps from pixel to pixel.
-        float angle    = 2.0 * LightPi * fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
+        // Anchor the disk orientation to the receiver in world space so it does not crawl
+        // over a static surface while the camera moves.
+        float angle    = 2.0 * LightPi * fract(dot(worldPosition, vec3(5.43, 2.81, 3.17)));
         float receiver = perspective ? 1.0 / (toDepth.x * p.z + toDepth.y) : toDepth.x * p.z + toDepth.y;
         float nearest  = perspective ? 1.0 / toDepth.y : toDepth.y;
 
@@ -579,8 +580,7 @@ float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distance
 
 // Returns the fraction of `light` that reaches `worldPosition` past the shadow casters, one
 // without a shadow. `normal` is the geometric normal of the surface, `viewDepth` the depth of
-// the point in front of the camera, which selects a cascade of a directional light, and `pixel`
-// where it is seen, which turns the taps of a soft shadow.
+// the point in front of the camera, which selects the cascades of a directional light.
 float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, float viewDepth, vec2 pixel)
 {
     if (light.shadowView == LightNoShadow)
@@ -589,15 +589,26 @@ float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, float viewD
     float radius = lightShadowRadius(light);
     if (light.kind == LightDirectional)
     {
-        // The first cascade whose far depth is beyond the point; none past the last one.
         vec4 splits = uintBitsToFloat(lightTexel(8u + light.directionalSlot));
         for (uint cascade = 0u; cascade < light.shadowViewCount; cascade++)
         {
-            if (viewDepth <= splits[cascade])
-            {
-                float lit = lightShadowView(light.shadowView + cascade, worldPosition, normal, 1.0, radius, pixel);
-                return lit < 0.0 ? 1.0 : lit;
-            }
+            if (viewDepth > splits[cascade])
+                continue;
+
+            uint view = light.shadowView + cascade;
+            float lit = lightShadowView(view, worldPosition, normal, 1.0, radius);
+            if (lit < 0.0)
+                continue;
+            if (cascade + 1u >= light.shadowViewCount)
+                return lit;
+
+            uint base = lightSections().y + view * 7u;
+            float blendStart = uintBitsToFloat(lightTexel(base + 5u).w);
+            if (viewDepth <= blendStart)
+                return lit;
+
+            float next = lightShadowView(view + 1u, worldPosition, normal, 1.0, radius);
+            return next < 0.0 ? lit : mix(lit, next, smoothstep(blendStart, splits[cascade], viewDepth));
         }
 
         return 1.0;
@@ -618,7 +629,7 @@ float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, float viewD
             view += fromLight.z > 0.0 ? 4u : 5u;
     }
 
-    float lit = lightShadowView(view, worldPosition, normal, distance, radius, pixel);
+    float lit = lightShadowView(view, worldPosition, normal, distance, radius);
     return lit < 0.0 ? 1.0 : lit;
 }
 

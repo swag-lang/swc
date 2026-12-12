@@ -8,7 +8,8 @@
 // deviations and its bounding box, so that what the scene no longer shows cannot ghost; then the
 // current color is blended in with weights that divide by luminance, so that a bright sample does
 // not flicker. The scene color holds pre-exposed linear radiance premultiplied by its coverage;
-// the history follows a change of exposure by its ratio. A camera cut, which `cut.comp` tells
+// the history follows a change of exposure by its ratio. Background texels, which the G-buffer
+// gives no motion, move with the camera at the far plane. A camera cut, which `cut.comp` tells
 // from the depth history, drops the history, which the clipping alone keeps where it happens to
 // fall within the new neighborhood.
 //
@@ -16,11 +17,11 @@
 // follow the opaque surface behind them, so that a moving transparent surface would leave a trail
 // where the clipping box is wide. A frame with transparent draws compares the scene color with a
 // copy taken before the transparent pass (`opaquecopy.comp`): the largest change of the three by
-// three neighborhood, in tone-mapped color, times `response`, is the reactive mask of the pixel (FidelityFX Super Resolution 2's automatic
-// reactive mask), which the pass keeps for the next frame. The larger of the mask now and the
-// mask the previous frame left at the reprojected place raises the weight of the current frame
-// toward one, where the transparent surface is and where it was. Background texels, which the G-buffer
-// gives no motion, move with the camera at the far plane.
+// three neighborhood, in tone-mapped color, times `response`, is the reactive mask of the pixel
+// (the automatic reactive mask of FidelityFX Super Resolution 2), which the pass keeps for the
+// next frame. The larger of the mask now and the mask the previous frame left at the reprojected
+// place raises the weight of the current frame toward one, where the transparent surface is and
+// where it was.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -32,20 +33,22 @@ PRISM_PUSH_CONSTANTS
     uint  motion;          // Motion of the G-buffer: current minus previous texture coordinates.
     uint  history;         // Previous image of the history, sampled.
     uint  destination;     // Storage view of the current image of the history.
-    uint  historyValid;    // Whether the previous image holds the last frame's result.
     float blend;           // Weight of the current frame in a steady state.
     float clipGamma;       // Deviations of the neighborhood the history may stay from its mean.
-    uint  cut;             // Camera cut flag of the frame, sampled, when `cutTested`.
-    uint  cutTested;       // Whether the frame tested a camera cut, which drops the history.
+    uint  previousDepth;   // Linear depth of the previous frame.
+    float depthTolerance;  // Relative depth difference past which a moving pixel's history is dropped.
+    uint  cut;             // Camera cut flag of the frame, sampled, when CutTested.
     uint  opaque;          // Copy of the scene color before the transparent pass, when Reactive.
     uint  reactive;        // Previous reactive mask, sampled, when PreviousReactive.
     uint  reactiveOut;     // Storage view of this frame's reactive mask, when Reactive.
-    uint  flags;           // Reactive and PreviousReactive.
+    uint  flags;           // HistoryValid, CutTested, Reactive and PreviousReactive.
     float response;        // Gain from the change transparent surfaces make to the weight of the current frame.
 } pc;
 
-const uint Reactive         = 1u;     // The frame has transparent draws: `opaque` and `reactiveOut` are bound.
-const uint PreviousReactive = 2u;     // `reactive` holds the previous frame's mask.
+const uint HistoryValid     = 1u;     // The previous image holds the last frame's result.
+const uint CutTested        = 2u;     // `cut` holds whether the frame is a camera cut, which drops the history.
+const uint Reactive         = 4u;     // The frame has transparent draws: `opaque` and `reactiveOut` are bound.
+const uint PreviousReactive = 8u;     // `reactive` holds the previous frame's mask.
 
 vec4 toYCoCg(vec4 c)
 {
@@ -94,7 +97,10 @@ void main()
     // The current neighborhood: its moments in YCoCg and coverage, its bounds, and its nearest
     // surface.
     ivec2 last    = ivec2(size) - 1;
-    vec4  current = fetchTexel(pc.color, p, 0);
+    vec2  uv      = texelCenter(p, size);
+    // Gather the current color at the unjittered output position. Without this shift,
+    // a texture edge moves with the jitter even while geometry and history are still.
+    vec4  current = sampleTexture(pc.color, view.samplers.y, uv + view.jitter.xy * 0.5, 0.0);
     vec4  m1      = vec4(0.0);
     vec4  m2      = vec4(0.0);
     vec4  low     = vec4(1e30);
@@ -132,7 +138,6 @@ void main()
     }
 
     vec4 result = current;
-    vec2 uv     = texelCenter(p, size);
     vec2 motion = fetchTexel(pc.motion, closest, 0).xy;
     if (nearest >= 1.0)
     {
@@ -148,9 +153,18 @@ void main()
     if (masked)
         imageStore(IMAGE_R32F(pc.reactiveOut), p, vec4(reactive));
 
+    // The resolved color history stays on the unjittered grid. Depth, written by the
+    // G-buffer, still lives on the previous frame's jittered raster grid.
     vec2 previous = uv - motion;
-    bool cut      = pc.cutTested != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.5;
-    if (pc.historyValid != 0u && !cut && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
+    vec2 previousDepthUV = previousRasterUV(view, uv, motion);
+    // At a stationary silhouette, jitter intentionally samples both surfaces. A full
+    // depth rejection there would replace the accumulated edge with a new raw sample.
+    bool reprojected = any(greaterThan(abs(motion * size), vec2(0.25)));
+    bool cut         = (pc.flags & CutTested) != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.5;
+    if ((pc.flags & HistoryValid) != 0u && !cut &&
+        all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))) &&
+        (!reprojected || historyDepthMatches(view, pc.previousDepth, previousDepthUV,
+                                             worldPosition(view, uv, fetchTexel(pc.depth, p, 0).x), pc.depthTolerance)))
     {
         vec4 mean      = m1 / 9.0;
         vec4 deviation = sqrt(max(m2 / 9.0 - mean * mean, vec4(0.0)));

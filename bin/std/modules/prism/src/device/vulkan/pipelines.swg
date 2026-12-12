@@ -498,19 +498,13 @@ impl VulkanDevice
         var properties12: VkPhysicalDeviceVulkan12Properties
         var properties = VkPhysicalDeviceProperties2{pNext: ref properties12}
         .vki.vkGetPhysicalDeviceProperties2(.physical, ref properties)
-        var tables = 3_u32
-        var size   = MaxTableEntries
-        for limit in [properties12.maxDescriptorSetUpdateAfterBindSampledImages, properties12.maxDescriptorSetUpdateAfterBindSamplers,
-                      properties12.maxDescriptorSetUpdateAfterBindStorageBuffers, properties12.maxPerStageDescriptorUpdateAfterBindSampledImages,
-                      properties12.maxPerStageDescriptorUpdateAfterBindSamplers, properties12.maxPerStageDescriptorUpdateAfterBindStorageBuffers]
-        {
-            size = Math.min(size, limit)
-        }
-
+        var limits: [DescriptorTableCount] u32
+        limits[cast(u32, DescriptorKind.Texture)] = Math.min(properties12.maxDescriptorSetUpdateAfterBindSampledImages, properties12.maxPerStageDescriptorUpdateAfterBindSampledImages)
+        limits[cast(u32, DescriptorKind.Sampler)]  = Math.min(properties12.maxDescriptorSetUpdateAfterBindSamplers, properties12.maxPerStageDescriptorUpdateAfterBindSamplers)
+        limits[cast(u32, DescriptorKind.Buffer)]   = Math.min(properties12.maxDescriptorSetUpdateAfterBindStorageBuffers, properties12.maxPerStageDescriptorUpdateAfterBindStorageBuffers)
         if .storageImages
         {
-            tables += 1
-            size   = Math.min(size, Math.min(properties12.maxDescriptorSetUpdateAfterBindStorageImages, properties12.maxPerStageDescriptorUpdateAfterBindStorageImages))
+            limits[cast(u32, DescriptorKind.StorageTexture)] = Math.min(properties12.maxDescriptorSetUpdateAfterBindStorageImages, properties12.maxPerStageDescriptorUpdateAfterBindStorageImages)
         }
 
         if .rayQuery
@@ -518,12 +512,18 @@ impl VulkanDevice
             var accelProperties = VkPhysicalDeviceAccelerationStructurePropertiesKHR{}
             var properties2     = VkPhysicalDeviceProperties2{pNext: ref accelProperties}
             .vki.vkGetPhysicalDeviceProperties2(.physical, ref properties2)
-            tables += 1
-            size   = Math.min(size, Math.min(accelProperties.maxDescriptorSetUpdateAfterBindAccelerationStructures, accelProperties.maxPerStageDescriptorUpdateAfterBindAccelerationStructures))
+            limits[cast(u32, DescriptorKind.AccelerationStructure)] = Math.min(accelProperties.maxDescriptorSetUpdateAfterBindAccelerationStructures, accelProperties.maxPerStageDescriptorUpdateAfterBindAccelerationStructures)
         }
 
-        size       = Math.min(size, properties12.maxPerStageUpdateAfterBindResources / (tables + 1))
-        .tableSize = size
+        // All tables are visible to every stage and come from the same update-after-bind pool.
+        // Apply the shared budget before each binding's own limit.
+        let tables = 3_u32 + cast(u32, .storageImages) + cast(u32, .rayQuery)
+        let budget = Math.min(properties12.maxPerStageUpdateAfterBindResources, properties12.maxUpdateAfterBindDescriptorsInAllPools)
+        let share  = Math.min(MaxTableEntries, budget / tables)
+        for limit, index in limits
+        {
+            .tableSizes[index] = Math.min(share, limit)
+        }
 
         // The version line and the prelude every stage starts with, for the features of the device.
         .prelude = String.from(.rayQuery ? "#version 460\n" : "#version 450\n")
@@ -562,22 +562,17 @@ impl VulkanDevice
         }
 
         let layout = try Shader.Layout.merge(reflections)
-        .bindless   = try PipelineLayout.create(.vkd, .device, layout, {runtimeArrayCount: size})
+        var counts: Array!{RuntimeDescriptorCount}
+        var sizes:  Array!{VkDescriptorPoolSize}
+        for binding in layout.bindings
+        {
+            let count = .tableSizes[binding.binding]
+            counts.add({set: binding.set, binding: binding.binding, count: count})
+            sizes.add({type: descriptorType(binding.kind), descriptorCount: count})
+        }
+
+        .bindless   = try PipelineLayout.create(.vkd, .device, layout, {runtimeArrayCounts: counts.toSlice()})
         .pushStages = shaderStages(layout.pushConstants.stages)
-
-        var sizes: Array!{VkDescriptorPoolSize}
-        sizes.add(VkDescriptorPoolSize{.VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, size})
-        sizes.add(VkDescriptorPoolSize{.VK_DESCRIPTOR_TYPE_SAMPLER, size})
-        sizes.add(VkDescriptorPoolSize{.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, size})
-        if .storageImages
-        {
-            sizes.add(VkDescriptorPoolSize{.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, size})
-        }
-
-        if .rayQuery
-        {
-            sizes.add(VkDescriptorPoolSize{.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, size})
-        }
 
         with var poolInfo: VkDescriptorPoolCreateInfo
         {
@@ -588,7 +583,8 @@ impl VulkanDevice
         }
 
         try check(.vkd.vkCreateDescriptorPool(.device, ref poolInfo, null, ref .bindlessPool), "vkCreateDescriptorPool")
-        var count    = size
+        // Vulkan allows a variable count only for the highest binding in the set.
+        let count    = counts.back().count
         var variable = VkDescriptorSetVariableDescriptorCountAllocateInfo{descriptorSetCount: 1, pDescriptorCounts: ref count}
         with var info: VkDescriptorSetAllocateInfo
         {
@@ -599,7 +595,6 @@ impl VulkanDevice
         }
 
         try check(.vkd.vkAllocateDescriptorSets(.device, ref info, ref .bindlessSet), "vkAllocateDescriptorSets")
-        .tableKinds.resize(size)
     }
 
     // Creates the null resources behind index zero of the tables and unbound legacy bindings, and
@@ -773,7 +768,7 @@ impl VulkanDevice
             return .tableFree[table].popBack()
         }
 
-        if .tableNext[table] >= .tableSize
+        if .tableNext[table] >= .tableSizes[table]
         {
             fail Swag.SystemError{Errors.mkString(Format.toString("the bindless table % is full (% entries, % free)", kind, .tableNext[table], .tableFree[table].count))}
         }

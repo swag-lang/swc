@@ -1475,7 +1475,7 @@ impl Renderer
     // the renderer, into the shader set a program ships
     // (`bin/std/modules/prism/tools/bake-shaders.swgs`): with it, a material whose own
     // permutation is cooked nowhere draws at once, and a program without a compiler draws every
-    // material. The set is fixed by the code, about a hundred shaders.
+    // material. The set is fixed by the code, about two hundred shaders.
     mtd bakeFallbacks() fail
     {
         var passes: Array!{ShadingPass}
@@ -1490,12 +1490,17 @@ impl Renderer
         {
             for alpha in alphas
             {
-                for variant in 8
+                for variant in 16
                 {
                     var bits = cast(u64, alpha) << ShaderKey.AlphaShift
                     if variant & 1
                     {
                         bits |= ShaderKey.FlatNormalBit
+                    }
+
+                    if variant & 8
+                    {
+                        bits |= ShaderKey.LevelFadeBit
                     }
 
                     var key = ShaderKey.forPass(bits, pass, false, (variant & 2) != 0).fallback()

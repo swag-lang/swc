@@ -2078,7 +2078,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   prepass (where the clip runs too, under the same key) and the `EQUAL` shading pass agree and
   temporal anti-aliasing integrates the dither into a blend. One shader-key bit
   (`ShaderKey.LevelFadeBit`, only on primitives with levels, cleared for shadow pipelines) adds
-  `LEVEL_FADE`: no other permutation, no descriptor and no state change; the incoming draw is
+  `LEVEL_FADE`, and the neutral fallback permutations keep it (`bakeFallbacks` bakes both): no
+  other permutation, no descriptor and no state change; the incoming draw is
   appended after the compaction of the camera's list and sorted with it, so the parallel
   recording and split passes need nothing new. `LevelFades` (`src/renderer/levelfade.swg`) keeps
   the level each draw shows, per instance and primitive, starts, reverses or continues a fade,

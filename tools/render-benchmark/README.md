@@ -348,7 +348,9 @@ The prismbench options `-before-sun x y z` and `-before-frames n` first render `
 sun toward `x y z`, so that the measured frames show how the bounced light follows a move of the
 sun; `-gi-hysteresis` and `-gi-budget` override the volume's hysteresis and ray budget. `compare`
 reads GI results too, with `--relative` (0.02) bounding the rise of the relative errors and of
-the response error.
+the response error. `-probe-ray-queries true` builds acceleration structures at upload for the
+GI probe rays, then disables traced reflections before rendering; compare it with the same run
+without the option to isolate software BVH traversal from ray queries on a capable device.
 
 On four shared cores, 640x360 at 256 samples per pixel takes three to nine minutes per view for the
 full and direct images; the pinned 1280x720 at 1024 samples takes sixteen times as long, about an

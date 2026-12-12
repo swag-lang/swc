@@ -2714,17 +2714,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 ### std.prism.037 — Light scenes with global illumination on devices without ray queries
 
 - Evidence: `RayScene` and the trace shader already provide software BVH traversal, and probes now
-  use it when `rayQuery` is absent; a Vulkan integration test now asserts that GI-only rendering
-  leaves the acceleration-structure handle zero and runs the probe trace pass, exercising software
-  traversal on lavapipe. Vulkan lavapipe 25.0.7 on this machine exposes `VK_KHR_ray_query`, so its
+  use it when `rayQuery` is absent; a Vulkan integration test compares the Cornell probe result
+  through software BVH traversal and ray queries on lavapipe. It verifies the software run has no
+  built structures, both runs trace probes, and their center floor luminance differs by less than
+  0.05 after eight frames. Vulkan lavapipe 25.0.7 on this machine exposes `VK_KHR_ray_query`, so its
   640x360 noon arcade run measures the ray-query path: lowering the probe budget from 131072 to
   16384 changes median frame time from 633 ms to 530 ms, but indirect relative error rises from
-  1.058 to 5.128 after 120 frames. The tagged software-BVH integration passed on lavapipe, but this
-  does not measure its performance on a ray-query-free device. Traced reflections still require ray
-  queries; there is no scene reflection capture or offline probe bake.
-- Next: compare software BVH and ray-query rendering on Sponza at matched probe budgets, then measure
-  the software path on a ray-query-free device. Add parallax-corrected reflection captures and
-  offline-baked probes for static scenes.
+  1.058 to 5.128 after 120 frames. A GI-only Sponza comparison at 131072 rays per frame gives the
+  same indirect relative error (1.281) for software BVH and ray queries after 120 frames; median
+  frame time is 491 ms and 459 ms respectively. The Cornell integration comparison also passes.
+  These runs exercise software traversal but do not measure it on a ray-query-free device. Traced
+  reflections still require ray queries; there is no scene reflection capture or offline probe bake.
+- Next: measure the software path on a ray-query-free device, then compare lower probe-ray budgets
+  there with the ray-query path. Add parallax-corrected reflection captures and offline-baked probes
+  for static scenes.
 - Done when: Sponza with ray queries turned off keeps the probes' bounce within an agreed error
   of the ray-query path, at a cost a device without ray tracing affords.
 - Related: std.prism.023, std.prism.031

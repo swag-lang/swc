@@ -27,6 +27,8 @@ func viewerPlugin()->Viewer.Plugin
 struct ViewerSettings
 {
     #[Properties.Category("Rendering"), Properties.Name("Render Mode")]
+    displayView: Prism.ScreenSpaceDebugView = .None
+    #[Properties.Category("Performance"), Properties.Name("Render Engine")]
     renderMode: Prism.RenderMode = .Raster
     #[Properties.Category("Light"), Properties.Name("Environment Background"), Properties.Description("Shows the light around the scene instead of the theme color.")]
     environmentBackground: bool
@@ -48,7 +50,7 @@ struct ViewerSettings
     normalsVisible: bool
     #[Properties.Category("Inspection"), Properties.Name("Wireframe"), Properties.Description("Draws the outline and the creases of each placed mesh.")]
     wireframeVisible: bool
-    #[Properties.Category("Performance"), Properties.Name("Frame Rate"), Properties.Description("Shows the frame rate and the CPU and GPU times.")]
+    #[Properties.Category("Display"), Properties.Name("Frame Rate"), Properties.Description("Shows the frame rate and the CPU and GPU times.")]
     frameRateVisible: bool = true
     #[Properties.Category("Inspection"), Properties.Name("Mode Label")]
     modeVisible: bool
@@ -75,8 +77,8 @@ enum ViewSwitch: u8
     DebugDisplay
 }
 
-// Switches of the inspection drawings, in the order the options and the lens list them.
-const InspectionSwitches: [?] ViewSwitch = [.Grid, .Bounds, .Normals, .Wireframe, .Mode, .Log, .FrameRate]
+// Switches listed together in the lens, in the same order as in the options.
+const DisplaySwitches: [?] ViewSwitch = [.FrameRate, .Grid, .Bounds, .Normals, .Wireframe, .Mode, .Log]
 
 // A page of the options sheet. The first page links to each one with a summary of its state, so
 // a new option joins the page it belongs to and the first page keeps its length.
@@ -84,6 +86,7 @@ enum OptionsPage: u8
 {
     RenderMode
     Light
+    Display
     Grid
     Performance
     Debug
@@ -91,7 +94,7 @@ enum OptionsPage: u8
 }
 
 // Pages of the options sheet, in the order the first page links to them.
-const OptionsPages: [?] OptionsPage = [.RenderMode, .Light, .Grid, .Performance, .Debug, .Animation]
+const OptionsPages: [?] OptionsPage = [.RenderMode, .Light, .Display, .Performance, .Debug, .Animation]
 
 // Returns the page of the options sheet that holds the toggle of `option`.
 func pageOf(option: ViewSwitch)->OptionsPage
@@ -101,7 +104,7 @@ func pageOf(option: ViewSwitch)->OptionsPage
     case .EnvironmentBackground:        return .Light
     case .Grid: return .Grid
     case .DebugDisplay, .Bounds, .Normals, .Wireframe, .Mode, .Log: return .Debug
-    case .FrameRate: return .Performance
+    case .FrameRate: return .Display
     }
 }
 
@@ -179,7 +182,7 @@ func switchWording(option: ViewSwitch)->SwitchWording
     case .Bounds:     return {strings.ui_Bounds, strings.cmd_ShowBounds, strings.cmd_HideBounds, .FitView, .B, "scope.model.bounds"}
     case .Normals:    return {strings.ui_Normals, strings.cmd_ShowNormals, strings.cmd_HideNormals, .Whitespace, .N, "scope.model.normals"}
     case .Wireframe:  return {strings.ui_Wireframe, strings.cmd_ShowWireframe, strings.cmd_HideWireframe, .Outline, .W, "scope.model.wireframe"}
-    case .FrameRate:  return {strings.ui_FrameRate, strings.cmd_ShowFrameRate, strings.cmd_HideFrameRate, .PlaybackSpeed, .None, "scope.model.frameRate"}
+    case .FrameRate:  return {strings.ui_FrameRate, strings.cmd_ShowFrameRate, strings.cmd_HideFrameRate, .PlaybackSpeed, .F, "scope.model.frameRate"}
     case .Mode:       return {strings.ui_ModeLabel, strings.cmd_ShowModeLabel, strings.cmd_HideModeLabel, .Eye, .None, "scope.model.modeLabel"}
     case .Log:        return {strings.ui_DebugLog, strings.cmd_ShowDebugLog, strings.cmd_HideDebugLog, .Histogram, .None, "scope.model.debugLog"}
     case .DebugDisplay: return {strings.ui_DebugDisplay, strings.cmd_ShowDebugDisplay, strings.cmd_HideDebugDisplay, .Eye, .None, "scope.model.debugDisplay"}
@@ -201,6 +204,7 @@ func pageWording(option: OptionsPage)->PageWording
     {
     case .RenderMode:  return {strings.ui_RenderMode, .Options}
     case .Light:       return {strings.ui_Light, .Appearance}
+    case .Display:     return {strings.ui_Display, .Eye}
     case .Grid:        return {strings.ui_Grid, .Grid}
     case .Debug:       return {strings.ui_Debug, .Eye}
     case .Performance: return {strings.ui_Performance, .PlaybackSpeed}
@@ -229,11 +233,46 @@ private const RotationStep = 15_f32
 
 // Minor cells along the side of a major cell the stepper offers.
 private const MajorSteps: [?] u32 = [2, 4, 5, 8, 10, 16, 20, 25, 50, 100]
-private const RenderModes: [?] Prism.RenderMode = [.Raster, .PathTraced]
+private const RenderEngines: [?] Prism.RenderMode = [.Raster, .PathTraced]
 private const RenderQualities: [?] Prism.RenderQuality = [.Low, .Medium, .High, .UltraHigh]
 private const RenderDebugViews: [?] Prism.ProbeDebugView = [.None, .ProbeState, .Probes, .IrradianceAtlas, .VisibilityAtlas, .InstanceBvh]
 
-private func renderModeLabel(mode: Prism.RenderMode)->string
+private struct RenderViewChoice
+{
+    view: Prism.ScreenSpaceDebugView
+    key: Input.Key
+    id: WndId
+}
+
+private const RenderViews: [?] RenderViewChoice = [
+    {.None,             .D1, "scope.model.naturalLighting"},
+    {.AmbientOcclusion, .D2, "scope.model.ambientOcclusion"},
+    {.IndirectDiffuse,  .D3, "scope.model.indirectDiffuse"},
+    {.Reflections,      .D4, "scope.model.reflections"},
+    {.ReflectionHits,   .D5, "scope.model.reflectionHits"},
+    {.Normals,          .D6, "scope.model.shadingNormals"},
+    {.BentNormals,      .D7, "scope.model.bentNormals"},
+    {.Roughness,        .D8, "scope.model.roughness"},
+    {.MotionVectors,    .D9, "scope.model.motionVectors"}]
+
+private func renderViewLabel(view: Prism.ScreenSpaceDebugView)->string
+{
+    let strings = texts()
+    switch view
+    {
+    case .None:             return strings.ui_NaturalLighting
+    case .AmbientOcclusion: return strings.ui_AmbientOcclusion
+    case .IndirectDiffuse:  return strings.ui_IndirectDiffuse
+    case .Reflections:      return strings.ui_Reflections
+    case .ReflectionHits:   return strings.ui_ReflectionHits
+    case .Normals:          return strings.ui_ShadingNormals
+    case .BentNormals:      return strings.ui_BentNormals
+    case .Roughness:        return strings.ui_Roughness
+    case .MotionVectors:    return strings.ui_MotionVectors
+    }
+}
+
+private func renderEngineLabel(mode: Prism.RenderMode)->string
 {
     let strings = texts()
     return mode == .PathTraced ? strings.ui_PathTraced : strings.ui_Raster
@@ -267,18 +306,28 @@ private func qualityLabel(quality: Prism.RenderQuality)->string
 }
 
 // Returns how the render thread lights and exposes the frames, from the persisted settings.
-private func renderSettings(hasSceneLights: bool, mode: Prism.RenderMode)->Prism.RenderSettings
+func renderSettings(hasSceneLights: bool, mode: Prism.RenderMode, displayView: Prism.ScreenSpaceDebugView)->Prism.RenderSettings
 {
     var result: #returntype
     result.setQuality(g_ViewerSettings.quality)
     result.mode = mode
+    result.screenSpace.debugView = displayView
+    switch displayView
+    {
+    case .AmbientOcclusion, .BentNormals:
+        result.screenSpace.occlusion.enabled = true
+    case .Reflections, .ReflectionHits:
+        result.screenSpace.reflections.enabled = true
+    default:
+        break
+    }
     result.background          = g_ViewerSettings.environmentBackground ? .Environment : .Color
     result.exposure            = Prism.Exposure{}.compensated(g_ViewerSettings.exposureStops)
     // The studio previews models without a lighting rig. Authored lights supply all radiance
     // for a lit scene, including the input to both indirect-lighting passes.
     result.environmentIntensity = hasSceneLights ? 0 : 1
     result.environmentRotation = Angle.fromDegrees(g_ViewerSettings.environmentRotation)
-    if g_ViewerSettings.debugDisplayVisible
+    if g_ViewerSettings.debugDisplayVisible and displayView == .None
     {
         result.globalIllumination.debugView = g_ViewerSettings.renderDebugView
     }
@@ -415,7 +464,7 @@ impl ModelView
         .sceneRadius = .camera.sceneRadius
         .views.build(scene, .sceneRadius, g_ViewerSettings)
         .prepareAnimation(scene)
-        .view!.setRenderSettings(renderSettings(.hasSceneLights, .renderMode()))
+        .view!.setRenderSettings(renderSettings(.hasSceneLights, .renderMode(), .renderView()))
         .view.setScene(#move scene)
         .stale = true
         .invalidate()
@@ -442,7 +491,7 @@ impl ModelView
         .views.show(g_ViewerSettings)
         .updateFrameTiming()
         .updateDebugDisplay(density)
-        .view!.setRenderSettings(renderSettings(.hasSceneLights, .renderMode()))
+        .view!.setRenderSettings(renderSettings(.hasSceneLights, .renderMode(), .renderView()))
         .view.request(.camera, width, height, background)
         .stale    = false
         .inFlight = true
@@ -697,7 +746,7 @@ impl ModelView
             }
 
             let wording = pageWording(option)
-            let disabled = pathTraced and (option == .Grid or option == .Debug)
+            let disabled = pathTraced and option == .Debug
             page.addLink(wording.label,
                          .pageSummary(option),
                          func|view = me, option|(opened) { view.describePage(opened, option) },
@@ -711,8 +760,9 @@ impl ModelView
     {
         switch option
         {
-        case .RenderMode:   .describeRenderModes(page)
+        case .RenderMode:   .describeRenderViews(page)
         case .Light:        .describeLightOptions(page)
+        case .Display:      .describeDisplayOptions(page)
         case .Grid:         .describeGridOptions(page)
         case .Performance: .describePerformanceOptions(page)
         case .Debug:        .describeDebugOptions(page)
@@ -732,22 +782,20 @@ impl ModelView
         switch option
         {
         case .RenderMode:
-            return String.from(renderModeLabel(.renderMode()))
+            return String.from(renderViewLabel(.renderView()))
 
         case .Light:
             return exposureText(g_ViewerSettings.exposureStops)
+
+        case .Display:
+            return String.from(g_ViewerSettings.shows(.FrameRate) ? strings.ui_FrameRate : "")
 
         case .Grid:
             return g_ViewerSettings.shows(.Grid) ? .gridCellText() : String.from(strings.ui_Off)
 
         case .Performance:
-            let frameRate = g_ViewerSettings.shows(.FrameRate) ? strings.ui_FrameRate : strings.ui_Off
-            if .renderMode() == .PathTraced
-            {
-                return String.from(frameRate)
-            }
-
-            return Format.toString(strings.ui_QualitySummary, .qualityLabel(g_ViewerSettings.quality), frameRate)
+            let mode = .renderMode()
+            return String.from(mode == .Raster ? .qualityLabel(g_ViewerSettings.quality) : renderEngineLabel(mode))
 
         case .Animation:
             return .clipLabel(.player.clip)
@@ -765,7 +813,7 @@ impl ModelView
 
             var count: u32
             var last:  ViewSwitch
-            for each in InspectionSwitches where pageOf(each) == option and g_ViewerSettings.shows(each)
+            for each in DisplaySwitches where pageOf(each) == option and g_ViewerSettings.shows(each)
             {
                 count += 1
                 last  = each
@@ -783,7 +831,7 @@ impl ModelView
     // Adds the toggles of the page `option`, in the order the lens lists them.
     mtd addSwitchRows(page: *OptionSheet.Page, option: OptionsPage)
     {
-        for each in InspectionSwitches where pageOf(each) == option
+        for each in DisplaySwitches where pageOf(each) == option
         {
             .addSwitchRow(page, each)
         }
@@ -797,14 +845,58 @@ impl ModelView
 
     mtd canPathTrace()->bool => .view and .view.supportsPathTracing()
 
-    mtd describeRenderModes(page: *OptionSheet.Page)
+    mtd canShowRenderView(view: Prism.ScreenSpaceDebugView)->bool
+    {
+        return view == .None or (.view and .view.supportsScreenSpaceLighting())
+    }
+
+    mtd renderView()->Prism.ScreenSpaceDebugView
+    {
+        let view = g_ViewerSettings.displayView
+        return .renderMode() == .Raster and .canShowRenderView(view) ? view : .None
+    }
+
+    mtd describeRenderViews(page: *OptionSheet.Page)
+    {
+        let selected = .renderView()
+        for entry in RenderViews
+        {
+            let view = entry.view
+            let available = .canShowRenderView(view)
+            let shortcut = .keyShortcutName(entry.id, Input.formatKeyShortcut(.None, entry.key))
+            let note = available and not shortcut.isEmpty() ? Format.toString("  %", shortcut) : String{}
+            page.addChoice(renderViewLabel(view),
+                           selected == view,
+                           func|owner = me, view|() { owner.setRenderView(view) },
+                           detail: available ? null : texts().ui_GraphicsUnavailable,
+                           disabled: not available,
+                           note: note.toString())
+        }
+    }
+
+    mtd setRenderView(view: Prism.ScreenSpaceDebugView)
+    {
+        if not .canShowRenderView(view) or .renderView() == view
+        {
+            return
+        }
+
+        g_ViewerSettings.displayView = view
+        g_ViewerSettings.renderMode = .Raster
+        .nextTimingAt = 0
+        .timing.clear()
+        .gridChanged()
+        catch .app().saveState()
+    }
+
+    mtd describeRenderEngines(page: *OptionSheet.Page)
     {
         let strings = texts()
         let available = .canPathTrace()
-        for mode in RenderModes
+        for mode in RenderEngines
         {
-            let detail = mode == .Raster ? strings.ui_RasterDetail : (available ? strings.ui_PathTracedDetail : strings.ui_PathTracedUnavailable)
-            page.addChoice(renderModeLabel(mode),
+            let detail = mode == .Raster ? strings.ui_RasterDetail : (available ? strings.ui_PathTracedDetail : strings.ui_GraphicsUnavailable)
+            page.addChoice(renderEngineLabel(mode),
                            .renderMode() == mode,
                            func|view = me, mode|() { view.setRenderMode(mode) },
                            detail: detail,
@@ -820,15 +912,22 @@ impl ModelView
         }
 
         g_ViewerSettings.renderMode = mode
+        if mode == .PathTraced
+        {
+            g_ViewerSettings.displayView = .None
+        }
+
         .nextTimingAt = 0
         .timing.clear()
         .gridChanged()
         catch .app().saveState()
     }
 
-    // Adds the interactive quality presets and frame-rate switch.
+    // Adds the rendering engine and its interactive quality presets.
     mtd describePerformanceOptions(page: *OptionSheet.Page)
     {
+        page.addLink(texts().ui_RenderEngine, renderEngineLabel(.renderMode()),
+                     func|view = me|(opened) { view.describeRenderEngines(opened) })
         if .renderMode() == .Raster
         {
             page.addHeading(texts().ui_RenderQuality)
@@ -839,8 +938,14 @@ impl ModelView
                                func|view = me, quality|() { view.setQuality(quality) })
             }
         }
+    }
 
-        .addSwitchRows(page, .Performance)
+    mtd describeDisplayOptions(page: *OptionSheet.Page)
+    {
+        .addSwitchRow(page, .FrameRate)
+        page.addLink(texts().ui_Grid, .pageSummary(.Grid),
+                     func|view = me|(opened) { view.describeGridOptions(opened) },
+                     disabled: .renderMode() == .PathTraced)
     }
 
     mtd describeDebugOptions(page: *OptionSheet.Page)
@@ -984,6 +1089,15 @@ impl ModelView
         let strings = texts()
         let stops   = g_ViewerSettings.exposureStops
         entries.add(appStrings().cmd_Options, .Settings, func|view = me|() { view.showOptions() }, bindId: "scope.model.options")
+        let selected = .renderView()
+        for choice in RenderViews
+        {
+            let view = choice.view
+            entries.add(renderViewLabel(view), .Options, func|owner = me, view|() { owner.setRenderView(view) },
+                        checked: selected == view, disabled: not .canShowRenderView(view),
+                        defaultKey: {key: choice.key}, bindId: choice.id)
+        }
+
         entries.add(strings.cmd_UseRaster, .Options, func|view = me|() { view.setRenderMode(.Raster) },
                     checked: .renderMode() == .Raster, bindId: "scope.model.useRaster")
         entries.add(strings.cmd_UsePathTracing, .Options, func|view = me|() { view.setRenderMode(.PathTraced) },
@@ -994,7 +1108,7 @@ impl ModelView
         entries.add(strings.cmd_TurnEnvironmentLeft, .Undo, func|view = me|() { view.stepEnvironmentRotation(1) }, bindId: "scope.model.environmentLeft")
         entries.add(strings.cmd_TurnEnvironmentRight, .Redo, func|view = me|() { view.stepEnvironmentRotation(-1) }, bindId: "scope.model.environmentRight")
         .addSwitchEntry(entries, .DebugDisplay)
-        for option in InspectionSwitches
+        for option in DisplaySwitches
         {
             .addSwitchEntry(entries, option)
         }
@@ -1096,6 +1210,29 @@ impl IWnd for ModelView
             {
                 .paintTiming(evt.paintContext.painter)
             }
+        }
+    }
+
+    mtd impl onKeyEvent(evt: *KeyEvent)
+    {
+        evt.accepted = false
+        if evt.kind != .Pressed or evt.modifiers != .None or evt.key == .None
+        {
+            return
+        }
+
+        for choice in RenderViews where choice.key == evt.key and .canShowRenderView(choice.view)
+        {
+            .setRenderView(choice.view)
+            evt.accepted = true
+            return
+        }
+
+        for option in DisplaySwitches where switchWording(option).key == evt.key
+        {
+            .setSwitch(option, not g_ViewerSettings.isOn(option))
+            evt.accepted = true
+            return
         }
     }
 

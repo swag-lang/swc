@@ -1135,8 +1135,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   tests pass on the ray-query path. Cost on lavapipe at 64x64, one cascade of 150 probes of 64 rays,
   every probe each frame, the last of twelve frames: top level 1.58 ms, trace 1.75 ms, relocation
   0.18 ms, irradiance blend 7.00 ms, distance blend 1.82 ms, forward 5.56 ms; frame GPU median
-  15.1 ms against 0.95 ms without. The irradiance blend, one invocation per texel over every ray of
-  its probe, dominates on a CPU.
+  15.1 ms against 0.95 ms without. These were the last frame alone, on a loaded machine: the
+  medians below do not show the irradiance blend dominating.
 - Progress: the `sponza` fixture with the probe volume (`gi-run --prism-option=-gi
   --prism-option=true --frames 120`, default settings), 2026-12-12, lavapipe, 640x360 against the
   cached 256-sample reference; the baseline above to the volume. Frame times are the medians of 120
@@ -1254,17 +1254,99 @@ modern engine that the first slice must not prevent; they are not part of that s
   rest of the gap to 0.87 is the bent-normal lookup and the reflections. The arcades are darker
   than the reference with the probes alone already (glossy bounces the volume does not trace), so
   the screen cannot reach the probes' energy there by measuring the near field more faithfully.
-- Observation: a second graphics pipeline that the probe debug pass created right after the first,
-  from the same or a slightly different source, drew nothing in the scene's resumed pass on
-  lavapipe, without a validation message, whether it disabled the depth test or kept it with
-  `Always`; the first pipeline drew. The pass now draws everything with one pipeline (the atlases
-  at the near plane). Not explained.
+- Progress: cost of the blends. Both already ran one probe per workgroup with the rays of the
+  probe gathered in shared memory; the 7.0 ms above was one frame. The pass timing test now prints
+  the median of the recent frames, for 150 probes of 64 rays and for 1200 of 128 (the default ray
+  count); under the load of four agents the medians still move by a factor of two from run to run,
+  so the two blends were compared in one process, alternating every four frames (1200 probes of
+  128 rays, about 20 frames each): irradiance 8.6 to 8.7 ms, distances 32.1 to 23.0 ms, trace
+  29.7 and 28.8 ms. The distance blend raised the cosine to the power 50 with `pow` for each texel
+  and ray; it multiplies squares now, after dropping cosines below one half (a lobe under 1e-15),
+  whose powers otherwise fall to denormal numbers that a processor handles slowly: without that
+  cutoff, the products made the pass slower than `pow` (162 ms against 100 in the same kind of
+  run). Each blend reads a radiance or a clamped distance and square prepared once per ray in the
+  gather. The irradiance blend, a dot product and a multiply-add per texel and ray, is no faster:
+  its cost on lavapipe is the reads of shared memory, not arithmetic.
+- Progress: convergence. On `sponza` with the default volume (6144 probes, 1024 updated per
+  frame, so each probe every sixth frame), indirect energy and indirect rel. after 10, 30, 60 and
+  120 frames from a cold start: noon arcade 3.34 / 2.48, 0.79 / 0.58, 0.88 / 0.57, 0.87 / 0.57
+  (before the probes update, the environment lights the arcade); lamp atrium 0.81 / 0.50, 0.80 /
+  0.48, 0.80 / 0.48, 0.85 / 0.50. The lamp rig's 69 to 91 % is therefore not slow convergence: the
+  atrium holds about 0.8 from the tenth frame on, and the remaining gap is bias, likely the glossy
+  bounces the volume does not trace, as in the sun rigs.
+  After a light change it was slow: the blend kept `min(h, 1 - 1/updates)` of the past and cut
+  the hysteresis by 0.75 only for a texel whose update differed from it by a quarter of its
+  irradiance, a test that noise passes and gradual changes do not. `prismbench -before-sun
+  -before-frames` renders 120 frames of the noon sun, then the afternoon rig (`run.py gi-run
+  --prism-option=...`). Afternoon arcade, indirect energy and indirect rel. after the move (the
+  noon state lights it three times too bright):
+
+  | Frames after the move | 1 | 10 | 30 | 60 | 120 |
+  | --- | --- | --- | --- | --- | --- |
+  | Per-texel test (before) | 2.99 / 2.39 | 1.48 / 0.84 | 0.96 / 0.66 | 0.90 / 0.76 | 0.87 / 0.66 |
+  | Probe test, own noise, 1.5 to 3, 0.5 | 3.37 / 2.83 | 2.02 / 1.53 | 1.08 / 0.73 | 0.82 / 0.68 | 0.69 / 0.69 |
+  | Probe test, own noise, 1.25 to 2, 0.3 | | | 0.78 / 0.65 | | 0.64 / 0.68 |
+  | Probe test lasting two updates | | | 0.97 / 0.69 | | 0.72 / 0.68 |
+  | Probe test of the previous update, 1.25 to 2 | | | 1.12 / 0.65 | | 0.90 / 0.66 |
+  | Probe test of the previous update, 1 to 1.5 (kept) | | | 1.11 / 0.65 | | 0.89 / 0.65 |
+
+  The per-texel test was already quick on Sponza, whose noisy probes passed it at most updates:
+  it converged by noise, and flickered (below). The probe-wide variants that weigh an update by
+  what that update itself shows kept sinking after 30 frames: an update whose rays all missed a
+  small bright source (a sun patch) has halves that agree, so a small noise, and lies far below
+  the history; it read as a change and pulled the probe dark. Requiring the change to last two
+  updates halved that drift (0.64 to 0.72) without removing it. A weight chosen from the sample it
+  weighs biases the mean of a skewed signal either way (the per-texel test, which caught bright
+  outliers more than dark ones, likely biased it bright); a weight chosen from the previous update
+  alone does not. With it the arcade reaches 0.89 after 120 frames, about nine tenths of the way
+  from the noon state after 30, and its indirect rel. matches the per-texel test (0.65 against
+  0.66). From a cold start, 120 frames, indirect energy / indirect rel., per-texel test to the
+  kept rule: noon arcade 0.87 / 0.565 to 0.90 / 0.578, afternoon arcade 0.77 / 0.669 to 0.83 /
+  0.624, lamp atrium 0.85 / 0.497 to 0.81 / 0.484. A cold start converges more slowly than with the
+  per-texel test, which took most noisy early updates fast: the corridor of
+  `integration/probeocclusion.swg` reads 0.156 on its floor after twelve frames, against 0.178.
+- Decision: a variance-guided hysteresis for irradiance. The blend sums, over the whole probe, the
+  luminance difference between the update and the stored irradiance, and half the difference
+  between the irradiance of the update's even and odd rays, which has the spread of the update's
+  noise, the noise floored at 2 % of the larger luminance. Each update keeps how far beyond its
+  noise it lies, from zero at a ratio of one to one at 1.5, in the alpha channel of its irradiance
+  texels, and the next update of the probe takes a hysteresis that falls by that much toward 0.3:
+  the update that finds a change never sets its own weight, so the mean stays unbiased, at the
+  cost of one update of delay. The per-texel test is gone. Tried and dropped: a per-probe noise
+  taken from past changes (the settling of a new probe left it too high, and a light change six
+  updates later went undetected), the larger of the update's noise and a stored mean of it (the
+  sun test of four frames failed), the update's own test (dark drift above), and thresholds of
+  1.25 and 2 (the corridor test of the screen's diffuse light failed, 7.6 % against 5 %, on probes
+  slower to converge from a cold start). The default hysteresis stays 0.97 and the distance blend
+  keeps the ramp alone.
+- Progress: `integration/globalillumination.swg` moves the sun with the ray budget updating each
+  probe every sixth frame and reads the red bounce on the ground over a 7x7 block (one pixel moved
+  by whole codes of the 8-bit target): it reaches nine tenths of its new value after 14 frames,
+  against 91 before, and then stays within 1.3 % of the change over 30 frames, against 8.8 %
+  before (the per-texel test flickered); the test requires 30 frames and 10 %. The older sun test,
+  every probe each frame, still settles within four frames.
+- Decision: the second pipeline of the probe debug pass is explained, and it is ours, in the
+  renderer, not in the device or lavapipe. The debug pass runs after the forward pass and before
+  the transparent pass, and the test's floor is blended: a pipeline without the depth test writes
+  no depth (`PipelineDesc.depthWrite` applies only with the test), so the transparent floor, drawn
+  afterwards, covered the atlas. Reproduced by restoring the second pipeline with `depthTest:
+  false` (the atlas view test fails) and with `depthCompare: .Always` (it passes: the depth is
+  written at the near plane); the `Always` case of the observation must have written no depth.
+  `integration/pipelines.swg` draws pipelines that differ only by depth state, created one after
+  another from the same shaders, in resumed passes on lavapipe under the validation layer: each
+  draws. The pass keeps its one depth-tested pipeline, documented in `probedebug.swg`.
 - Next: find why the screen's diffuse hits near a surface read darker than the probes predict along
   them (the estimate's biased sample point, the previous frame's own deficit), with the ratio
   estimator above as the probe; judge the bent-normal lookup over probes. Trace glossy reflections
-  for the rough and missed lobes; amortize the irradiance blend (a probe per workgroup with its rays
-  in shared memory); measure convergence against frames and the ray budget, and lower the default
-  hysteresis or prioritize fresh probes; explain the second pipeline that draws nothing.
+  for the rough and missed lobes, which the lamp rig's remaining bias points to; speed the cold
+  start of a probe, whose `1 - 1/updates` ramp averages the early updates that lack the further
+  bounces (the corridor test passes at 3.6 % of its 5 %), then run the 15 views; schedule the ray
+  budget by priority: a GPU pass that lists fresh probes, probes whose last update was far beyond
+  its noise, then the others in turn, and drives the trace and blends through that list (the
+  schedule is a round robin over every probe today, inactive ones included, which trace only
+  their 32 fixed rays yet take a slot of the budget); scale the hysteresis with the update period
+  of a probe, the default 0.97 per update being 0.995 per frame when a probe updates every sixth
+  frame.
   Screen-space: run the temporal passes of occlusion, reflections and diffuse light as one pass
   over three histories (one G-buffer read, one reprojection test), or at the signal resolution with
   the depth- and normal-aware upsample moved into the shading; time the passes on a GPU, where

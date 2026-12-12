@@ -62,9 +62,11 @@ struct BloomSettings
 
 // Exposure metered from the frame itself, as the eye or a camera adapts to the light of a scene.
 //
-// A histogram of the luminance of the frame, from 2^-16 to 2^16 times the exposed value, is
-// averaged in log space between two percentiles, which ignores the darkest and brightest parts;
-// the average is mapped to the exposure that [[Prism.Exposure.fromEv100]] gives for its EV100,
+// A center- and highlight-weighted histogram of the luminance of the frame, from 2^-16 to 2^16
+// times the exposed value, is averaged in log space between two weighted percentiles, which ignore
+// the darkest and brightest parts. Center weighting favors the subject, and highlight weighting
+// protects bright areas from clipping.
+// The average is mapped to the exposure that [[Prism.Exposure.fromEv100]] gives for its EV100,
 // clamped and compensated, then approached at `adaptationSpeed`. The manual
 // [[Prism.RenderSettings.exposure]] still scales radiance before it is stored, so it should stay
 // within a few stops of the result. Off by default: frames of a still scene do not depend on the

@@ -2598,10 +2598,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   clipped the sky and the sunlit floor nearly white and flattened the contrast between sun and
   shade: one global exposure over a histogram average cannot hold a sunlit court and shaded
   arcades at once.
-- Next: meter exposure with center and highlight weighting, then add local tone mapping
-  (exposure fusion of a few exposures through a Laplacian pyramid, or a bilateral grid) before the
-  AgX curve, and a color grading lookup table after it. Judge it on the noon and afternoon Sponza
-  views with exposure compensation fixed.
+- Next: add local tone mapping (exposure fusion of a few exposures through a Laplacian pyramid, or
+  a bilateral grid) before the AgX curve, and a color grading lookup table after it. Keep the
+  exposure compensation fixed while judging the noon and afternoon Sponza views; preserve highlight
+  detail and shadow contrast without halos along the arches.
 - Done when: the noon atrium keeps detail in the sky, the sunlit floor and the arcades in one
   frame without manual compensation, and the local operator does not halo along the arches.
 - Related: std.prism.023, std.prism.031

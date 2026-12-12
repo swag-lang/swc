@@ -161,8 +161,9 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     Swag.require(Math.abs(cast(s32, kept.pixelColor(32, 32).r) - srgbCode(0.8 * 0.96 + 0.04 * srgbValue(image.pixelColor(32, 32).r))) <= 2)
 }
 
-// Metered exposure counts the half-resolution source into the histogram as
-// `PostProcess.histogramBin` does, and resolves the EV100 that `PostProcess.meterEv100` gives;
+// Metered exposure weights the half-resolution source into the histogram as
+// `PostProcess.histogramWeight` and `PostProcess.histogramBin` do, then resolves the EV100 that
+// `PostProcess.meterEv100` gives;
 // the output pass applies the matching scale. Without adaptation, a second frame of another
 // image meters it at once.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -194,7 +195,9 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
             for x in source.width
             {
                 let texel = texelAt(source, x, y)
-                bins[PostProcess.histogramBin(0.2126 * texel.x + 0.7152 * texel.y + 0.0722 * texel.z)] += 1
+                let luminance = 0.2126 * texel.x + 0.7152 * texel.y + 0.0722 * texel.z
+                let weight = PostProcess.histogramWeight(x, y, source.width, source.height, luminance)
+                bins[PostProcess.histogramBin(luminance)] += weight
             }
         }
 

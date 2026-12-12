@@ -134,6 +134,7 @@ struct Parser
     instanceCount:     u64
     sceneNodes:        Array!{u32}               // Index in the scene of each document node, or `Missing` when not imported.
     imageDecodes:      ImageDecodes              // Image decoding jobs, running while the rest of the document imports.
+    imageFiles:        Array!{ImageFile}         // Images left undecoded with `ImportOptions.deferImageFiles`.
 }
 
 impl Parser
@@ -165,6 +166,10 @@ impl Parser
         result.skins      = try .importSkins(ref result)
         result.animations = try .importAnimations(ref result)
         result.images     = try .imageDecodes.finish(ref result.compressedImages)
+        if .options.deferImageFiles
+        {
+            result.imageFiles = #move .imageFiles
+        }
         return result
     }
 
@@ -720,6 +725,7 @@ impl Parser
         }
 
         .imageDecodes.setup(.document.images.count, imageOptions, me.options.textureCompression)
+        .imageFiles.resize(.document.images.count)
         for image, index in .document.images
         {
             if .imageDecodings[index] == .Skipped
@@ -765,6 +771,13 @@ impl Parser
             else
             {
                 fail invalidError("glTF image % has neither a URI nor a buffer view", index)
+            }
+
+            // A file a registered decoder does not read is left to the renderer that streams it.
+            if .options.deferImageFiles and not file.isEmpty() and .imageDecodings[index] != .Decoder
+            {
+                .imageFiles[index] = ImageFile{#move file, 0, fileSize}
+                continue
             }
 
             var decoder: maybe IImageDecoder
@@ -1692,12 +1705,7 @@ func blockImage(bytes: [..] const u8, compression: TextureCompression, options: 
     }
 
     var readOptions = options
-    switch compression
-    {
-    case .Bc7:     readOptions.transcodeTarget = .BC7
-    case .Astc4x4: readOptions.transcodeTarget = .ASTC4x4
-    default:       readOptions.transcodeTarget = .ETC2
-    }
+    readOptions.transcodeTarget = transcodeTargetOf(compression)
 
     let reader = catch Pixel.ImageReader.decode(name, bytes, readOptions) { return {}; }
     var blocks: Array!{u8}
@@ -1713,21 +1721,7 @@ func blockImage(bytes: [..] const u8, compression: TextureCompression, options: 
         }
 
         var source = catch reader.readCompressedTexture(cast(u32, level)) { return {}; }
-        var levelFormat: TextureFormat
-        switch #complete source.format
-        {
-        case .BC1:      levelFormat = .Bc1
-        case .BC2:      levelFormat = .Bc2
-        case .BC3:      levelFormat = .Bc3
-        case .BC4:      levelFormat = .Bc4
-        case .BC5:      levelFormat = .Bc5
-        case .BC6HUnsigned: levelFormat = .Bc6hUfloat
-        case .BC6HSigned:   levelFormat = .Bc6hSfloat
-        case .BC7:      levelFormat = .Bc7
-        case .ASTC4x4:  levelFormat = .Astc4x4
-        case .ETC2RGB:  levelFormat = .Etc2Rgb
-        case .ETC2RGBA: levelFormat = .Etc2Rgba
-        }
+        let levelFormat = blockFormatOf(source.format)
 
         if not source.turnTopDown() or (level and levelFormat != format)
         {

@@ -57,6 +57,18 @@ struct Texture
     }
 }
 
+// Where the encoded bytes of a scene image are stored, for a renderer that streams the image
+// instead of reading it decoded ([[Prism.ImportOptions.deferImageFiles]]).
+struct ImageFile
+{
+    public
+    {
+        path:   String     // File holding the encoded image; empty when the image was decoded at import.
+        offset: u64        // First byte of the encoded image in the file.
+        size:   u64        // Bytes of the encoded image.
+    }
+}
+
 // The block-compressed copy of a scene image, as [[Prism.Scene.compressedImages]] holds it.
 //
 // `blocks` holds every level, largest first, each a row of blocks per four rows of texels, first

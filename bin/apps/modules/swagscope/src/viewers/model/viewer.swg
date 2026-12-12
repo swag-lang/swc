@@ -384,6 +384,16 @@ impl ModelView
             .framesShown += 1
             .invalidate()
         }
+        else if .inFlight
+        {
+            let reason = .view!.frameFailure()
+            if not reason.isEmpty()
+            {
+                .inFlight = false
+                .services.failed(me, reason)
+                return
+            }
+        }
 
         if .inFlight
         {

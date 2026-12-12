@@ -265,6 +265,7 @@ struct VulkanGarbage
     queryPool:   VkQueryPool
     tableKind:   u32     // One more than the table of a released descriptor index.
     tableIndex:  u32
+    afterUploads: bool   // Released while upload commands that may use it were recorded: retires once they are submitted.
 }
 
 // Returns the Vulkan format of a texture format.
@@ -627,7 +628,8 @@ impl VulkanDevice
     mtd discardLater(garbage: #move VulkanGarbage)
     {
         var item = garbage
-        item.retirement = .retirement()
+        item.retirement   = .retirement()
+        item.afterUploads = .uploads != cast(VkCommandBuffer, 0)
         .garbage.add(#move item)
     }
 
@@ -638,7 +640,7 @@ impl VulkanDevice
         var index = 0_u64
         while index < .garbage.count
         {
-            if not all and not .isRetired(.garbage[index].retirement)
+            if not all and (.garbage[index].afterUploads or not .isRetired(.garbage[index].retirement))
             {
                 index += 1
                 continue
@@ -839,6 +841,14 @@ impl VulkanDevice
         let commands = .uploads
         .uploads = cast(VkCommandBuffer, 0)
         discard try .submitCommands(0, [commands], [])
+
+        // What was released while the uploads were recorded retires with them.
+        let retirement = .retirement()
+        for ref item in .garbage where item.afterUploads
+        {
+            item.retirement   = retirement
+            item.afterUploads = false
+        }
     }
 
     // Submits command buffers to a queue after its waits, and signals its next timeline value.

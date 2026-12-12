@@ -130,7 +130,7 @@ func copyRows(image: *Image, source: [..] const u8, sourceTopDown: bool) fail
 
 impl Decoder
 {
-    mtd decodeImage(buffer: [..] const u8, options: DecodeOptions, levelIndex: u32 = 0, imageIndex: u64 = 0, compressedTarget: maybe *CompressedTextureSource = null, compressedReady: maybe *bool = null, compressedFrame: maybe *const ImageFrameInfo = null)->Image fail
+    mtd decodeImage(buffer: [..] const u8, options: DecodeOptions, levelIndex: u32 = 0, imageIndex: u64 = 0, compressedTarget: maybe *CompressedTextureSource = null, compressedReady: maybe *bool = null, compressedFrame: maybe *const ImageFrameInfo = null, levelData: [..] const u8 = "")->Image fail
     {
         if compressedReady
         {
@@ -275,7 +275,7 @@ impl Decoder
         // Its compressed form is a transcode to the blocks the options select.
         if compression == 1
         {
-            let result = try Basisu.decodeKtx2(buffer, options, levelIndex, imageIndex, sourceTopDown, compressedTarget, compressedFrame)
+            let result = try Basisu.decodeKtx2(buffer, options, levelIndex, imageIndex, sourceTopDown, compressedTarget, compressedFrame, levelData)
             if compressedTarget and compressedReady
             {
                 deref compressedReady = true
@@ -326,7 +326,13 @@ impl Decoder
         let levelOffset = readU64(buffer.buffer + levelEntry)
         let levelLength = readU64(buffer.buffer + levelEntry + 8)
         let rawLength   = readU64(buffer.buffer + levelEntry + 16)
-        if levelOffset > buffer.count or levelLength > buffer.count - levelOffset
+        // A level read apart, for streaming, comes with the metadata alone in `buffer`.
+        if levelData.count and levelData.count != levelLength
+        {
+            fail InvalidFormatError{"KTX2 level bytes disagree with the level index"}
+        }
+
+        if not levelData.count and (levelOffset > buffer.count or levelLength > buffer.count - levelOffset)
         {
             fail InvalidFormatError{"KTX2 base level points outside the file"}
         }
@@ -369,7 +375,7 @@ impl Decoder
         let needsDecodedLevel    = not compressedTarget and options.decodePixels
 
         var inflated: Array!{u8}
-        var level = buffer[levelOffset until levelOffset + levelLength]
+        var level = levelData.count ? levelData : buffer[levelOffset until levelOffset + levelLength]
         if compression and (needsCompressedLevel or needsDecodedLevel)
         {
             if compression == 2

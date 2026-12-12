@@ -1,0 +1,293 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Swag
+
+// Pumps `loader` and returns the handles it delivered.
+func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
+{
+    var result: Array!{Streaming.Request}
+    loader.pump(ref result)
+    return result
+}
+
+// Reads start most urgent first, one at a time under a limit of one read in flight.
+#test
+{
+    var source: FakeSource
+    source.add("a", "aaaa")
+    source.add("b", "bbbb")
+    source.add("c", "cccc")
+    var loader = Streaming.Loader.create({manual: true, maxReadsInFlight: 1})
+    let a = loader.request({source: ref source, resource: "a", size: 4, priority: 1})
+    let b = loader.request({source: ref source, resource: "b", size: 4, priority: 3})
+    let c = loader.request({source: ref source, resource: "c", size: 4, priority: 2})
+    for 3
+    {
+        discard pumped(ref loader)
+        source.advance()
+    }
+
+    discard pumped(ref loader)
+    Swag.require(source.submitted.count == 3)
+    Swag.require(source.submitted[0] == "b@0" and source.submitted[1] == "c@0" and source.submitted[2] == "a@0")
+    Swag.require(cast(string, loader.data(a)) == "aaaa" and cast(string, loader.data(b)) == "bbbb" and cast(string, loader.data(c)) == "cccc")
+    loader.release(a)
+    loader.release(b)
+    loader.release(c)
+    Swag.require(loader.stats().stagingBytes == 0)
+}
+
+// A priority raised while queued moves the request ahead.
+#test
+{
+    var source: FakeSource
+    source.add("a", "a")
+    source.add("b", "b")
+    var loader = Streaming.Loader.create({manual: true, maxReadsInFlight: 1})
+    let a = loader.request({source: ref source, resource: "a", size: 1, priority: 1})
+    let b = loader.request({source: ref source, resource: "b", size: 1, priority: 2})
+    loader.setPriority(a, 5)
+    for 2
+    {
+        discard pumped(ref loader)
+        source.advance()
+    }
+
+    Swag.require(source.submitted[0] == "a@0" and source.submitted[1] == "b@0")
+    let delivered = pumped(ref loader)
+    Swag.require(delivered.count == 1 and delivered[0] == b)
+    loader.release(a)
+    loader.release(b)
+}
+
+// Delivery follows priority, and a ready request is delivered once.
+#test
+{
+    var source: FakeSource
+    source.add("a", "a")
+    source.add("b", "b")
+    var loader = Streaming.Loader.create({manual: true})
+    let a = loader.request({source: ref source, resource: "a", size: 1, priority: 1})
+    let b = loader.request({source: ref source, resource: "b", size: 1, priority: 2})
+    discard pumped(ref loader)
+    source.advance()
+    let delivered = pumped(ref loader)
+    Swag.require(delivered.count == 2 and delivered[0] == b and delivered[1] == a)
+    Swag.require(pumped(ref loader).count == 0)
+    Swag.require(loader.isIdle())
+    loader.release(a)
+    loader.release(b)
+}
+
+// A request released while queued is never read.
+#test
+{
+    var source: FakeSource
+    source.add("a", "aaaa")
+    var loader = Streaming.Loader.create({manual: true})
+    let a = loader.request({source: ref source, resource: "a", size: 4})
+    loader.release(a)
+    discard pumped(ref loader)
+    Swag.require(source.submitted.count == 0 and loader.state(a) == .Released)
+    Swag.require(loader.stats().cancelled == 1 and loader.stats().stagingBytes == 0)
+}
+
+// A request released while it is read frees its buffer when the read completes, and is never
+// delivered.
+#test
+{
+    var source: FakeSource
+    source.add("a", "aaaa")
+    var loader = Streaming.Loader.create({manual: true})
+    let a = loader.request({source: ref source, resource: "a", size: 4})
+    discard pumped(ref loader)
+    Swag.require(loader.state(a) == .Reading and loader.stats().stagingBytes == 4)
+    loader.release(a)
+    Swag.require(loader.stats().stagingBytes == 4)
+    source.flush()
+    Swag.require(pumped(ref loader).count == 0)
+    Swag.require(loader.stats().stagingBytes == 0 and loader.stats().cancelled == 1 and loader.isIdle())
+}
+
+// A request released while it decodes stops at the end of the decode, frees its output, and is
+// never delivered.
+#test
+{
+    var source: FakeSource
+    source.add("a", "aaaa")
+    var loader  = Streaming.Loader.create({manual: true})
+    var handle: Streaming.Request
+    var stopped = false
+    let decode  = func|ref loader, ref handle, ref stopped|(context: *Streaming.DecodeContext)
+    {
+        loader.release(handle)
+        stopped = context.isCancelled()
+        context.output.resize(1000)
+    }
+
+    handle = loader.request({source: ref source, resource: "a", size: 4, decode: decode})
+    discard pumped(ref loader)
+    source.flush()
+    Swag.require(pumped(ref loader).count == 0)
+    Swag.require(stopped and loader.stats().stagingBytes == 0 and loader.stats().cancelled == 1)
+}
+
+// A ready request frees its data when released.
+#test
+{
+    var source: FakeSource
+    source.add("a", "aaaa")
+    var loader = Streaming.Loader.create({manual: true})
+    let a = loader.request({source: ref source, resource: "a", size: 4, offset: 0})
+    discard pumped(ref loader)
+    source.flush()
+    Swag.require(pumped(ref loader).count == 1 and loader.stats().stagingBytes == 4)
+    loader.release(a)
+    Swag.require(loader.stats().stagingBytes == 0 and loader.state(a) == .Released and loader.data(a).count == 0)
+}
+
+// Identical requests share one read; the load lives until both are released, and a request that
+// joins a ready load is delivered at the next pump.
+#test
+{
+    var source: FakeSource
+    source.add("a", "abcdef")
+    var loader = Streaming.Loader.create({manual: true})
+    let first  = loader.request({source: ref source, resource: "a", offset: 2, size: 3, key: 42, priority: 1})
+    let second = loader.request({source: ref source, resource: "a", offset: 2, size: 3, key: 42, priority: 1})
+    Swag.require(first != second)
+    discard pumped(ref loader)
+    source.flush()
+    Swag.require(pumped(ref loader).count == 2)
+    Swag.require(source.submitted.count == 1 and loader.stats().coalesced == 1)
+    loader.release(first)
+    Swag.require(cast(string, loader.data(second)) == "cde")
+    let third = loader.request({source: ref source, resource: "a", offset: 2, size: 3, key: 42})
+    let joined = pumped(ref loader)
+    Swag.require(joined.count == 1 and joined[0] == third and source.submitted.count == 1)
+    loader.release(second)
+    loader.release(third)
+    Swag.require(loader.stats().stagingBytes == 0)
+}
+
+// A request decodes after the requests it depends on, reading their data, even when its own read
+// completes first.
+#test
+{
+    var source: FakeSource
+    source.add("header", "H")
+    source.add("body", "B")
+    var loader = Streaming.Loader.create({manual: true})
+    source.delay("header", 3)
+    let header = loader.request({source: ref source, resource: "header", size: 1, priority: 1})
+    let joined = func(context: *Streaming.DecodeContext)
+    {
+        context.output.add(context.dependency(0))
+        context.output.add(context.input)
+    }
+
+    var after: [1] Streaming.Request = [header]
+    let body = loader.request({source: ref source, resource: "body", size: 1, after: after, decode: joined})
+    loader.release(header)
+    discard pumped(ref loader)
+    source.advance()
+    discard pumped(ref loader)
+    Swag.require(loader.state(body) == .Waiting)
+    source.flush()
+    let delivered = pumped(ref loader)
+    Swag.require(delivered.count == 1 and delivered[0] == body)
+    Swag.require(cast(string, loader.data(body)) == "HB")
+    loader.release(body)
+    Swag.require(loader.stats().stagingBytes == 0 and loader.isIdle())
+}
+
+// A failure reaches the requests that depend on the failed one, and a failing decode fails its
+// request.
+#test
+{
+    var source: FakeSource
+    source.add("header", "H")
+    source.add("body", "B")
+    source.failOn("header")
+    var loader = Streaming.Loader.create({manual: true})
+    let header = loader.request({source: ref source, resource: "header", size: 1})
+    var after: [1] Streaming.Request = [header]
+    let body = loader.request({source: ref source, resource: "body", size: 1, after: after})
+    discard pumped(ref loader)
+    source.flush()
+    let delivered = pumped(ref loader)
+    Swag.require(delivered.count == 2)
+    Swag.require(loader.state(header) == .Failed and loader.error(header) == "injected failure")
+    Swag.require(loader.state(body) == .Failed and loader.stats().failed == 2)
+
+    let broken = func(_: *Streaming.DecodeContext) fail { fail Errors.InvalidFormatError{"bad bytes"} }
+    let other  = loader.request({source: ref source, resource: "body", size: 1, decode: broken})
+    discard pumped(ref loader)
+    source.flush()
+    discard pumped(ref loader)
+    Swag.require(loader.state(other) == .Failed and loader.error(other).count > 0)
+    loader.release(header)
+    loader.release(body)
+    loader.release(other)
+    Swag.require(loader.stats().stagingBytes == 0)
+}
+
+// Data held by ready requests counts against the staging budget, and stops new reads until it is
+// released.
+#test
+{
+    var source: FakeSource
+    source.add("a", "aaaaaaaa")
+    source.add("b", "bbbbbbbb")
+    var loader = Streaming.Loader.create({manual: true, stagingBudget: 10})
+    let a = loader.request({source: ref source, resource: "a", size: 8, priority: 2})
+    let b = loader.request({source: ref source, resource: "b", size: 8, priority: 1})
+    discard pumped(ref loader)
+    source.flush()
+    discard pumped(ref loader)
+    source.flush()
+    discard pumped(ref loader)
+    Swag.require(loader.state(a) == .Ready and loader.state(b) == .Queued)
+    Swag.require(source.submitted.count == 1 and loader.stats().peakStagingBytes == 8)
+    loader.release(a)
+    discard pumped(ref loader)
+    source.flush()
+    discard pumped(ref loader)
+    Swag.require(loader.state(b) == .Ready)
+    loader.release(b)
+}
+
+// A Zstandard range is decompressed before it is delivered.
+#test
+{
+    let text   = "streaming streaming streaming streaming"
+    let packed = Compress.Zstd.compress(text)
+    var source: Streaming.MemorySource
+    source.add("packed", packed.toSlice())
+    var loader  = Streaming.Loader.create({manual: true})
+    let request = loader.request({source: ref source, resource: "packed", size: packed.count, codec: .Zstd, outputSize: cast([..] const u8, text).count})
+    loader.waitFor(request)
+    Swag.require(cast(string, loader.data(request)) == text)
+    loader.release(request)
+}
+
+// The file source reads byte ranges of a file on its own threads, and reports a missing file.
+#test
+{
+    let path = CoreTests.makeFilesystemTestPath("streaming")
+    defer catch File.delete(path)
+    expect File.writeAllBytes(path, "0123456789")
+    var files  = Streaming.FileSource.create()
+    var loader = Streaming.Loader.create()
+    let range   = loader.request({source: ref files, resource: path, offset: 3, size: 4})
+    let missing = loader.request({source: ref files, resource: "/nonexistent/streaming/file", size: 1})
+    loader.waitFor(range)
+    loader.waitFor(missing)
+    Swag.require(cast(string, loader.data(range)) == "3456" and loader.state(missing) == .Failed)
+    var delivered: Array!{Streaming.Request}
+    loader.pump(ref delivered)
+    Swag.require(delivered.count == 2)
+    loader.release(range)
+    loader.release(missing)
+}

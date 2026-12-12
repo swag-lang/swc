@@ -512,6 +512,8 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     renderer.settings.screenSpace.occlusion.enabled = false
     renderScreenSpace(ref device, ref renderer, 2, 97, 73)
     Swag.require(renderer.graph.historyCount() == 2)
+    Swag.require(renderer.screenSpace.antiAliasingPipeline.id != 0 and renderer.screenSpace.gtaoPipeline.id == 0)
+    Swag.require(renderer.screenSpace.tracePipelines[0].id == 0 and renderer.screenSpace.tracePipelines[1].id == 0)
     Swag.require(livePasses(ref renderer, "lit scene copy") == 0)
     Swag.require(livePasses(ref renderer, "linear depth") == 1)
     Swag.require(livePasses(ref renderer, "anti-aliasing") == 1)
@@ -523,11 +525,14 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     renderer.settings.screenSpace.reflections.enabled = true
     renderScreenSpace(ref device, ref renderer, 2, 97, 73)
     Swag.require(livePasses(ref renderer, "reflection trace") == 1)
+    let trace = renderer.screenSpace.tracePipelines[0].id
+    Swag.require(trace != 0)
     renderer.settings.screenSpace.reflections.enabled = false
     renderScreenSpace(ref device, ref renderer, 1, 97, 73)
     Swag.require(livePasses(ref renderer, "lit scene copy") == 0)
     renderer.settings.screenSpace.reflections.enabled = true
     renderScreenSpace(ref device, ref renderer, 1, 97, 73)
+    Swag.require(renderer.screenSpace.tracePipelines[0].id == trace)
     Swag.require(renderer.temporal.valid and livePasses(ref renderer, "lit scene copy") == 1)
     Swag.require(livePasses(ref renderer, "reflection trace") == 0)
     renderScreenSpace(ref device, ref renderer, 1, 97, 73)

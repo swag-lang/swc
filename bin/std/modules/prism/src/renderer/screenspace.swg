@@ -400,7 +400,13 @@ impl ScreenSpaceLighting
         return result
     }
 
-    // Compiles the pipelines and creates the samplers and the view buffer, once.
+    private func compute(device: IDevice, body: string, defines: string = "")->PipelineHandle fail
+    {
+        let text = ScreenSpaceLighting.source(body, defines)
+        return try device.createComputePipeline({shaders: {glslCompute: text}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+    }
+
+    // Compiles the common pipelines and creates the samplers and the view buffer, once.
     mtd prepare(device: IDevice, fullScreenVertex: string) fail
     {
         if .prepared
@@ -408,28 +414,9 @@ impl ScreenSpaceLighting
             return
         }
 
-        func compute(device: IDevice, body: string, defines: string = "")->PipelineHandle fail
-        {
-            let text = ScreenSpaceLighting.source(body, defines)
-            return try device.createComputePipeline({shaders: {glslCompute: text}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
-        }
-
-        .hzbPipeline         = try compute(device, cast(string, HzbSource))
-        .gtaoPipeline        = try compute(device, cast(string, GtaoSource))
-        .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)]   = try compute(device, cast(string, TemporalSource), "#define TEMPORAL_COLORS false\n#define TEMPORAL_FILTER true\n")
-        .temporalPipelines[cast(u32, ScreenTemporalSignal.Reflections)] = try compute(device, cast(string, TemporalSource), "#define REFLECTIONS\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER false\n")
-        .temporalPipelines[cast(u32, ScreenTemporalSignal.Diffuse)]     = try compute(device, cast(string, TemporalSource), "#define INDIRECT_DIFFUSE\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER true\n")
-        .cutPipeline         = try compute(device, cast(string, CutSource))
-        .opaqueCopyPipeline  = try compute(device, cast(string, OpaqueSource))
-        .guidePipeline       = try compute(device, cast(string, GuideSource))
-        .antiAliasingPipeline = try compute(device, cast(string, TaaSource))
-        .tracePipelines[0]   = try compute(device, cast(string, TraceSource))
-        var diffuseTrace = String.from(cast(string, ProbeGlueSource))
-        diffuseTrace += cast(string, ProbesSource)
-        diffuseTrace += cast(string, TraceSource)
-        .tracePipelines[1]   = try compute(device, cast(string, diffuseTrace), "#define INDIRECT_DIFFUSE\n#define SCREEN_PROBES\n")
-        .resolvePipelines[0] = try compute(device, cast(string, ResolveSource))
-        .resolvePipelines[1] = try compute(device, cast(string, ResolveSource), "#define INDIRECT_DIFFUSE\n")
+        .hzbPipeline   = try compute(device, cast(string, HzbSource))
+        .cutPipeline   = try compute(device, cast(string, CutSource))
+        .guidePipeline = try compute(device, cast(string, GuideSource))
 
         let debugText = source(cast(string, DebugSource))
         .debugPipeline = try device.createPipeline({shaders: {fullScreenVertex, debugText},
@@ -454,7 +441,60 @@ impl ScreenSpaceLighting
         .prepared       = true
     }
 
-    // Releases what `prepare` created.
+    // Cache each optional pipeline independently. Hardware reflections share the
+    // temporal resolve even when screen-space rays are disabled.
+    mtd prepareEffects(device: IDevice, settings: ScreenSpaceSettings, antiAliasing, reflects, opaqueCopy: bool) fail
+    {
+        func ensure(device: IDevice, pipeline: *PipelineHandle, body: string, defines: string = "") fail
+        {
+            if not pipeline.id
+            {
+                deref pipeline = try ScreenSpaceLighting.compute(device, body, defines)
+            }
+        }
+
+        if antiAliasing
+        {
+            try ensure(device, ref .antiAliasingPipeline, cast(string, TaaSource))
+        }
+
+        if opaqueCopy
+        {
+            try ensure(device, ref .opaqueCopyPipeline, cast(string, OpaqueSource))
+        }
+
+        if settings.occlusion.enabled
+        {
+            try ensure(device, ref .gtaoPipeline, cast(string, GtaoSource))
+            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)], cast(string, TemporalSource), "#define TEMPORAL_COLORS false\n#define TEMPORAL_FILTER true\n")
+        }
+
+        if settings.reflections.enabled or reflects
+        {
+            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Reflections)], cast(string, TemporalSource), "#define REFLECTIONS\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER false\n")
+        }
+
+        if settings.reflections.enabled
+        {
+            try ensure(device, ref .tracePipelines[0], cast(string, TraceSource))
+            try ensure(device, ref .resolvePipelines[0], cast(string, ResolveSource))
+        }
+
+        if settings.diffuse.enabled
+        {
+            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Diffuse)], cast(string, TemporalSource), "#define INDIRECT_DIFFUSE\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER true\n")
+            try ensure(device, ref .resolvePipelines[1], cast(string, ResolveSource), "#define INDIRECT_DIFFUSE\n")
+            if not .tracePipelines[1].id
+            {
+                var diffuseTrace = String.from(cast(string, ProbeGlueSource))
+                diffuseTrace += cast(string, ProbesSource)
+                diffuseTrace += cast(string, TraceSource)
+                .tracePipelines[1] = try compute(device, cast(string, diffuseTrace), "#define INDIRECT_DIFFUSE\n#define SCREEN_PROBES\n")
+            }
+        }
+    }
+
+    // Releases common and optional pipelines.
     mtd release(device: IDevice)
     {
         if not .prepared
@@ -462,20 +502,30 @@ impl ScreenSpaceLighting
             return
         }
 
-        device.destroyPipeline(.hzbPipeline)
-        device.destroyPipeline(.gtaoPipeline)
-        for pipeline in .temporalPipelines
+        func releaseOptional(device: IDevice, pipeline: *PipelineHandle)
         {
-            device.destroyPipeline(pipeline)
+            if pipeline.id
+            {
+                device.destroyPipeline(deref pipeline)
+                deref pipeline = {}
+            }
         }
+
+        device.destroyPipeline(.hzbPipeline)
         device.destroyPipeline(.cutPipeline)
-        device.destroyPipeline(.opaqueCopyPipeline)
         device.destroyPipeline(.guidePipeline)
-        device.destroyPipeline(.antiAliasingPipeline)
+        releaseOptional(device, ref .gtaoPipeline)
+        releaseOptional(device, ref .opaqueCopyPipeline)
+        releaseOptional(device, ref .antiAliasingPipeline)
+        for ref pipeline in .temporalPipelines
+        {
+            releaseOptional(device, pipeline)
+        }
+
         for i in 2
         {
-            device.destroyPipeline(.tracePipelines[i])
-            device.destroyPipeline(.resolvePipelines[i])
+            releaseOptional(device, ref .tracePipelines[i])
+            releaseOptional(device, ref .resolvePipelines[i])
         }
 
         device.destroyPipeline(.debugPipeline)

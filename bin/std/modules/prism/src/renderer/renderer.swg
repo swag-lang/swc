@@ -1098,8 +1098,13 @@ impl Renderer
             try .prepareTransmissionCopy(width, height)
         }
 
-        // The frame is resolved when anti-aliasing or an upscaler reconstructs it; it is then
-        // sharpened into the output color, which is also where output overlays draw.
+        let opaqueCopy = (antiAliasing or temporalUpscaling) and .transparentKeys.count and .settings.screenSpace.antiAliasing.transparencyResponse > 0
+        if screenSpace
+        {
+            try .screenSpace.prepareEffects(.device, .settings.screenSpace, antiAliasing, reflects, opaqueCopy)
+        }
+
+        // Sharpening and output overlays run at the resolved size.
         let resolved     = antiAliasing or upscaling
         let sharpness    = resolved ? .settings.resolution.sharpness : 0
         if upscaling
@@ -1426,7 +1431,7 @@ impl Renderer
             }
 
             // Both temporal resolves compare the final scene against its opaque color.
-            if (antiAliasing or temporalUpscaling) and me.transparentKeys.count and me.settings.screenSpace.antiAliasing.transparencyResponse > 0
+            if opaqueCopy
             {
                 recorders.add(me.screenSpace.declareOpaqueCopy(graph, sceneColor, width, height))
             }

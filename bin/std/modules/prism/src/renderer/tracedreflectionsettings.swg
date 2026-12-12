@@ -21,10 +21,10 @@ struct TracedReflectionSettings
     public
     {
         enabled:         bool          // Whether frames trace them, where the device can; off by default.
-        resolution:      ScreenSpaceResolution = .Half     // Resolution of the traced rays; light is resolved at full resolution.
+        resolution:      ScreenSpaceResolution = .Half     // Resolution of the traced rays and of their resolve; the accumulation upsamples it.
         maxRoughness:    f32 = 1       // Roughest perceptual roughness that traces rays; rougher surfaces keep the fallback.
         screenRoughness: f32 = 0.4     // Roughest perceptual roughness whose reflections keep the screen-space hits.
         distance:        f32 = 100     // Longest ray, in meters.
-        samples:         u32 = 6       // Rays of neighboring pixels each pixel reuses, from 1 to 8.
+        samples:         u32 = 6       // Rays of neighboring pixels a mirror lobe reuses, from 1 to 8; rougher lobes reuse more, up to twelve.
     }
 }

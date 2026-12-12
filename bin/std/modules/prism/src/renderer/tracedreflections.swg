@@ -22,8 +22,7 @@ struct TracedReflectionParameters
 struct TracedReflectionResolveConstants
 {
     view:        u32
-    depth:       u32
-    normals:     u32
+    guide:       u32
     parameters:  u32
     rays:        u32
     radiance:    u32
@@ -73,17 +72,21 @@ impl IRenderPass for TracedReflectionTrace
 // Glossy reflections traced through the scene (std.prism.023), for the rough lobes and for the
 // rays the screen-space reflections miss ([[Prism.TracedReflectionSettings]]).
 //
-// A frame declares the trace after the screen-space passes, then the resolve, shared temporal
-// denoiser and composition, which use the G-buffer and the view record they read:
+// A frame declares the trace after the screen-space passes, then the guide of the rays'
+// resolution when the screen-space passes have none, the resolve, shared temporal denoiser and
+// composition, which use the G-buffer and the view record they read:
 //
 // - the trace: one ray per texel at half or full resolution, drawn from the GGX distribution of
 //   visible normals and traced with the traced scene's ray queries; a hit is shaded with its
 //   emission, the punctual lights and their traced shadows, and the probe volume; each ray also
 //   records whether the screen-space reflections cover it;
-// - the resolve, at full resolution: the ratio estimator over the rays of neighbors, as the
-//   screen-space resolve, of the light of the rays the screen does not cover;
-// - the shared temporal denoiser, which reprojects and clips history in YCoCg, followed by a
-//   composition pass that merges traced and screen-space reflection coverage for shading.
+// - the resolve, at the resolution of the rays: the ratio estimator over the rays of neighbors,
+//   more of them for rough lobes, as the screen-space resolve, of the light of the rays the screen
+//   does not cover, with the brightest ray bounded by the others;
+// - the shared temporal denoiser, which upsamples the resolve through the guide of the rays'
+//   resolution (shared with the screen-space passes), reprojects and clips history in YCoCg,
+//   followed by a composition pass that merges traced and screen-space reflection coverage for
+//   shading.
 //
 // It runs where the device has ray queries and runs the screen-space passes
 // ([[TracedReflections.supports]]); the pipelines are compiled by the first frame that needs them.
@@ -98,7 +101,7 @@ struct TracedReflections
     parameterEntry:   Descriptor
     record:           TracedReflectionParameters
     trace:            TracedReflectionTrace
-    dispatches:       Array!{ScreenDispatch}     // The resolve, shared denoiser and composition dispatches.
+    dispatches:       Array!{ScreenDispatch}     // The guide when the frame needs one, the resolve, shared denoiser and composition dispatches.
 }
 
 impl TracedReflections
@@ -209,6 +212,7 @@ impl TracedReflections
         let view       = screen.viewDescriptor.index
         let parameters = .parameterEntry.index
         let raySize    = .record.raySize
+        let scale      = .record.scale
 
         // The rays, with what each brings back.
         let rays     = graph.createTexture("traced reflection rays", {width: raySize[0], height: raySize[1], format: .Rgba32Float, mipmaps: false, storage: true})
@@ -234,26 +238,28 @@ impl TracedReflections
         graph.write(traced, rays)
         graph.write(traced, radiance)
 
-        // Their light at every texel.
-        let resolved = graph.createTexture("traced reflection resolve", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        var resolve  = ScreenDispatch.of(.resolvePipeline, TracedReflectionResolveConstants{view: view, parameters: parameters}, width, height)
-        resolve.bind(#offsetof(TracedReflectionResolveConstants.depth), gbuffer, .Depth)
-        resolve.bind(#offsetof(TracedReflectionResolveConstants.normals), gbuffer, .Color, 0)
+        // The guide of the rays' resolution, the screen-space passes' own when they declared it.
+        let size  = {width: raySize[0], height: raySize[1], scale: scale}
+        let guide = screen.guide(graph, size, ref .dispatches)
+
+        // Their light at every ray texel.
+        let resolved = graph.createTexture("traced reflection resolve", {width: raySize[0], height: raySize[1], format: .Rgba16Float, mipmaps: false, storage: true})
+        var resolve  = ScreenDispatch.of(.resolvePipeline, TracedReflectionResolveConstants{view: view, parameters: parameters}, raySize[0], raySize[1])
+        resolve.bind(#offsetof(TracedReflectionResolveConstants.guide), guide, .Texture)
         resolve.bind(#offsetof(TracedReflectionResolveConstants.rays), rays, .Texture)
         resolve.bind(#offsetof(TracedReflectionResolveConstants.radiance), radiance, .Texture)
         resolve.bind(#offsetof(TracedReflectionResolveConstants.destination), resolved, .Storage)
         let resolving = graph.addPass("traced reflection resolve", .Compute)
-        graph.read(resolving, gbuffer)
-        graph.use(resolving, gbuffer, .DepthRead)
+        graph.read(resolving, guide)
         graph.read(resolving, rays)
         graph.read(resolving, radiance)
         graph.write(resolving, resolved)
         .dispatches.add(resolve)
 
-        // The shared temporal pass denoises traced reflections; composition stays specific to
-        // this signal because it combines traced and screen-space reflection coverage.
+        // The shared temporal pass upsamples and denoises the traced reflections; composition stays
+        // specific to this signal because it combines traced and screen-space reflection coverage.
         let denoised = screen.declareTemporal(graph, settings, "traced reflections", resolved,
-                                              {width: width, height: height, scale: 1}, width, height, .Colors,
+                                              size, width, height, .Colors,
                                               screen.previousDepth, historyValid and screen.previousDepthValid,
                                               ref .dispatches)
         let composed = graph.createTexture("composed reflections", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})

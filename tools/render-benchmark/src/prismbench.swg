@@ -45,6 +45,7 @@ struct Options
     tracedReflections:    bool                               // Whether reflections are traced through the scene too, with `-screen-space`, where the device traces rays.
     samples:              u32 = 4                            // Samples per pixel of the scene color.
     antiAliasing:         bool                               // Whether temporal anti-aliasing resolves a jittered frame, with `-screen-space`.
+    screenRoughness:      f32 = -1                           // Roughest surface whose traced reflections keep the screen-space hits; negative for Prism's default.
     animation:            Pose = .Rest                       // Pose the scene is drawn in.
     matte:                String                             // Where to save one more frame, cleared to opaque white, after the measured ones.
     sky:                  Array!{f32}                        // Radiance r g b of a constant sky, in candela per square meter.
@@ -653,6 +654,11 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     settings.samples                     = Math.max(options.samples, 1)
     settings.screenSpace.antiAliasing.enabled = options.antiAliasing
     applyQuality(ref settings, options.quality)
+    if options.screenRoughness >= 0
+    {
+        settings.tracedReflections.screenRoughness = options.screenRoughness
+    }
+
     renderer.settings                   = settings
 
     var world: Prism.RenderWorld

@@ -514,9 +514,9 @@ internal impl VulkanDevice
         // A block family counts when its feature is on and each of its formats samples with
         // filtering; the shorter families repeat their last format.
         let blockFeatures: [3] VkBool32 = [supported.textureCompressionBC, supported.textureCompressionASTC_LDR, supported.textureCompressionETC2]
-        let blockFormats: [3, 10] TextureFormat = [[.Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc7, .Bc7Srgb],
-                                                   [.Astc4x4, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb],
-                                                   [.Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb]]
+        let blockFormats: [3, 12] TextureFormat = [[.Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc6hUfloat, .Bc6hSfloat, .Bc7, .Bc7Srgb],
+                                                   [.Astc4x4, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb],
+                                                   [.Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb]]
         for family in 3
         {
             var usable = blockFeatures[family] != 0

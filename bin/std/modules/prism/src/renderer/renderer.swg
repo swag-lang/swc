@@ -416,12 +416,15 @@ impl Renderer
         let features = .device.features()
         for image, index in scene.images where (colorUse[index] or dataUse[index]) and image.width > 0
         {
-            // Blocks the importer kept go up as they are where the device samples them. BC4 reads
-            // as red alone, where its decoded image is gray: only red reads take its blocks.
+            // Blocks the importer kept go up as they are where the device samples them. A color
+            // read needs the sRGB variant the decoded image goes up as, which BC4, BC5 and BC6H
+            // lack. BC4 reads as red alone, where its decoded image is gray: only red reads take
+            // its blocks.
             if index < scene.compressedImages.count
             {
                 let compressed = ref scene.compressedImages[index]
-                if compressed.levels and features.samplesFormat(compressed.format) and (compressed.format != .Bc4 or not greenUse[index])
+                let srgb       = compressed.format.srgbVariant() != compressed.format
+                if compressed.levels and features.samplesFormat(compressed.format) and (srgb or not colorUse[index]) and (compressed.format != .Bc4 or not greenUse[index])
                 {
                     var desc = TextureDesc{width: compressed.width, height: compressed.height, format: compressed.format, levels: compressed.levels}
                     if colorUse[index]

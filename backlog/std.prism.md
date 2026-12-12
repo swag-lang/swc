@@ -1118,8 +1118,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   `Limits` on faces, points and bytes, and `Draco.GltfDecoder` implements
   `Gltf.IPrimitiveDecoder` for `KHR_draco_mesh_compression`, which the glTF importer uses
   unless another decoder is registered. The device contract takes block formats:
-  `TextureFormat` has BC1 to BC5, BC7, ASTC 4x4 and ETC2 (RGB and RGBA) with their sRGB
-  variants, `DeviceFeatures` says which of the three families (BC, ASTC, ETC2) the device samples and
+  `TextureFormat` has BC1 to BC7 (BC6H unsigned and signed), ASTC 4x4 and ETC2 (RGB and RGBA)
+  with their sRGB variants, `DeviceFeatures` says which of the three families (BC, ASTC, ETC2) the device samples and
   `preferredTextureCompression` picks BC7, then ASTC, then ETC2. `createTexture` takes every
   level of a compressed texture, largest first, and `writeTexture` takes whole blocks; compressed
   textures are never renderable, 3D or read back. The Vulkan device enables the BC, ASTC LDR and
@@ -1128,8 +1128,11 @@ modern engine that the first slice must not prevent; they are not part of that s
   the transcoded block chain of each KTX2 image (`Scene.compressedImages`), and the stored chain
   of a KTX2 or DDS texture of BC, ASTC or ETC2 blocks, turned top-down by
   `Pixel.CompressedTextureSource.turnTopDown`; `Renderer.upload` uploads that chain when the
-  device samples its format, else the RGBA8 image. BC4 reads as red on the GPU and as gray when
+  device samples its format, else the RGBA8 image. A color read needs an sRGB variant, so BC4,
+  BC5 and BC6H blocks go up only for data reads, and BC4 reads as red on the GPU and as gray when
   decoded, so its blocks go up only for images every material reads through its red channel.
+  Pixel extracts BC6H blocks from DDS and KTX2 and decodes them to RGB half floats. HDR
+  environment panoramas are still baked from decoded images.
   A recording test checks the contract, the import of the FlightHelmet lenses KTX2 to each target
   and the fallback; an integration test (`integration/compressedtextures.swg`) draws each format
   the device samples and compares it with the CPU decode within 1, and has not yet run on a GPU.

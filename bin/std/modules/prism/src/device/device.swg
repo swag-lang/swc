@@ -140,6 +140,8 @@ enum TextureFormat
     Bc3Srgb          // sRGB-encoded BC3 blocks with linear alpha.
     Bc4              // Unsigned BC4 blocks of 8 bytes, read as red.
     Bc5              // Unsigned BC5 blocks of 16 bytes, read as red and green.
+    Bc6hUfloat       // BC6H blocks of 16 bytes: HDR red, green and blue as unsigned half floats.
+    Bc6hSfloat       // BC6H blocks of 16 bytes: HDR red, green and blue as signed half floats.
     Bc7              // Linear BC7 blocks of 16 bytes.
     Bc7Srgb          // sRGB-encoded BC7 blocks with linear alpha.
     Astc4x4          // Linear ASTC 4x4 LDR blocks of 16 bytes.
@@ -167,7 +169,7 @@ impl TextureFormat
         case .Rgba16Float, .Rg32Float: return 8
         case .Rgba32Float: return 16
 
-        case .Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc7, .Bc7Srgb,
+        case .Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc6hUfloat, .Bc6hSfloat, .Bc7, .Bc7Srgb,
              .Astc4x4, .Astc4x4Srgb, .Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb:
             return 0
         }
@@ -181,7 +183,7 @@ impl TextureFormat
         {
         case .Bc1, .Bc1Srgb, .Bc4, .Etc2Rgb, .Etc2RgbSrgb:
             return 8
-        case .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc5, .Bc7, .Bc7Srgb, .Astc4x4, .Astc4x4Srgb, .Etc2Rgba, .Etc2RgbaSrgb:
+        case .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc5, .Bc6hUfloat, .Bc6hSfloat, .Bc7, .Bc7Srgb, .Astc4x4, .Astc4x4Srgb, .Etc2Rgba, .Etc2RgbaSrgb:
             return 16
         default:
             return 0

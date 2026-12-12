@@ -31,7 +31,7 @@ struct DeviceFeatures
         maxColorImages:                    u32    = 1      // Color images of one target or pass, at most [[Prism.MaxColorImages]].
         maxBindlessStorageTextures:        u32             // Entries of the storage texture table.
         maxBindlessAccelerationStructures: u32             // Entries of the acceleration structure table.
-        bcTextures:                        bool            // Sampled textures of BC1 to BC5 and BC7 blocks.
+        bcTextures:                        bool            // Sampled textures of BC1 to BC7 blocks.
         astcTextures:                      bool            // Sampled textures of ASTC 4x4 LDR blocks.
         etc2Textures:                      bool            // Sampled textures of ETC2 RGB and RGBA blocks.
     }
@@ -55,7 +55,7 @@ impl DeviceFeatures
     {
         switch format
         {
-        case .Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc7, .Bc7Srgb:
+        case .Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc6hUfloat, .Bc6hSfloat, .Bc7, .Bc7Srgb:
             return .bcTextures
         case .Astc4x4, .Astc4x4Srgb:
             return .astcTextures

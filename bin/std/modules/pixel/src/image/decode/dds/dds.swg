@@ -3,8 +3,8 @@
 //!            RGBA 8/16-bit and half/full-float D3D9 or DXGI pixels, and BC1 through BC7 compression.
 //!            Original BC1/BC2/BC3 extraction includes DXGI sRGB labels, the legacy DXT1 alpha
 //!            flag, and straight/premultiplied alpha metadata. Unsigned BC4/BC5 and BC7 payload
-//!            extraction is also supported.
-//! Not supported: Signed blocks, BC6H, or palette data.
+//!            extraction is also supported, and so is BC6H, unsigned and signed.
+//! Not supported: Signed BC4/BC5 blocks, or palette data.
 //! Role: This file validates DDS headers and exposes their base texture as a Pixel image.
 //
 #global namespace Dds
@@ -626,12 +626,16 @@ impl Decoder
                blocks == .BC3 or
                blocks == .BC4 or
                blocks == .BC5 or
+               blocks == .BC6HUnsigned or
+               blocks == .BC6HSigned or
                blocks == .BC7
             {
                 var compressedFormat: CompressedTextureFormat
                 switch #complete blocks
                 {
-                case .None, .BC6HUnsigned, .BC6HSigned, .UASTC, .ASTC4x4, .ETC2RGB, .ETC2RGBA: unreachable
+                case .None, .UASTC, .ASTC4x4, .ETC2RGB, .ETC2RGBA: unreachable
+                case .BC6HUnsigned: compressedFormat = .BC6HUnsigned
+                case .BC6HSigned:   compressedFormat = .BC6HSigned
                 case .BC1: compressedFormat = .BC1
                 case .BC2: compressedFormat = .BC2
                 case .BC3: compressedFormat = .BC3

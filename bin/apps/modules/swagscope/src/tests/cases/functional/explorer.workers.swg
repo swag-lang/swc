@@ -64,6 +64,51 @@ using Core, Gui, Pixel
     Swag.require(explorer.entries[1].texture.isValid() and not explorer.entries[1].onlinePending)
 }
 
+// A retired texture is requested again when the renderer announces recovery.
+#test
+{
+    let file = isolatedScopeFixture("svg/sample.svg")
+    defer discardIsolatedScopeFixture(file)
+    var host: Testing.HeadlessHost
+    host.setup(640, 480)
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    let explorer = Explorer.create(window.documentPanel, window)
+    window.explorer       = explorer
+    window.explorerActive = true
+
+    var previous:         RenderCpu
+    let previousRenderer: IRenderer = ref previous
+    let sample  = Image.create(12, 12, .RGBA8)
+    let retired = previousRenderer.addImage(sample)
+    let current = host.app.renderer.addImage(sample)
+    explorer.entries.add({name: "sample.svg", path: file, attempted: true, texture: retired})
+    explorer.entries.add({name: "existing.png", attempted: true, texture: current})
+    explorer.entries.add({name: "unreadable.png", attempted: true})
+    explorer.cached.add([0_u64, 1_u64])
+    explorer.setMode(.Medium)
+    explorer.selected = 0
+    window.applyLayout()
+
+    host.notify(.ThemeChanged)
+    Swag.require(explorer.cached.count == 2 and explorer.previewSlot(0) == Swag.U64.Max)
+
+    previous.reset()
+    Swag.require(not explorer.entries[0].texture.isValid())
+    host.notify(.ThemeChanged)
+    Swag.require(explorer.cached.count == 1 and explorer.cached[0] == 1)
+    Swag.require(explorer.previewSlot(0) != Swag.U64.Max)
+    Swag.require(explorer.entries[2].attempted and explorer.previewSlot(2) == Swag.U64.Max)
+    for preview in explorer.previews where preview.started
+    {
+        preview.task.wait()
+    }
+
+    host.pump()
+    Swag.require(explorer.selected == 0)
+    Swag.require(explorer.entries[0].texture.isValid() and explorer.cached.count == 2)
+    Swag.require(explorer.entries[1].texture.handle == current.handle)
+}
+
 // The explorer submits previews independently of the runtime's worker count.
 #test
 {

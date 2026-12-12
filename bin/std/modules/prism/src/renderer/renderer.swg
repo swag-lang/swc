@@ -2359,7 +2359,8 @@ private func isRedSlot(slot: u64)->bool
     const RedSlots = (1_u64 << cast(u64, TextureSlot.Occlusion)) |
                      (1_u64 << cast(u64, TextureSlot.Clearcoat)) |
                      (1_u64 << cast(u64, TextureSlot.Transmission)) |
-                     (1_u64 << cast(u64, TextureSlot.Iridescence))
+                     (1_u64 << cast(u64, TextureSlot.Iridescence)) |
+                     (1_u64 << cast(u64, TextureSlot.Opacity))
     return (RedSlots & (1_u64 << slot)) != 0
 }
 
@@ -2407,7 +2408,7 @@ private func shaderDefines(key: ShaderKey)->String
                                                   "CLEARCOAT", "CLEARCOAT_ROUGHNESS", "CLEARCOAT_NORMAL",
                                                   "SHEEN_COLOR", "SHEEN_ROUGHNESS", "TRANSMISSION", "THICKNESS",
                                                   "SPECULAR", "SPECULAR_COLOR", "IRIDESCENCE", "IRIDESCENCE_THICKNESS",
-                                                  "ANISOTROPY", "DIFFUSE_TRANSMISSION", "DIFFUSE_TRANSMISSION_COLOR"]
+                                                  "ANISOTROPY", "DIFFUSE_TRANSMISSION", "DIFFUSE_TRANSMISSION_COLOR", "OPACITY"]
     const FeatureNames: [12] string = ["UNLIT", "IOR", "SPECULAR", "CLEARCOAT", "SHEEN", "TRANSMISSION", "VOLUME",
                                        "IRIDESCENCE", "ANISOTROPY", "DISPERSION", "DIFFUSE_TRANSMISSION", "TEXTURE_TRANSFORM"]
     const PassNames: [5] string = ["PASS_DEPTH", "PASS_OPAQUE", "PASS_TRANSPARENT", "PASS_DEPTH\n#define PASS_SHADOW", "PASS_GBUFFER"]

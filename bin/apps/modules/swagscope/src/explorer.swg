@@ -2061,6 +2061,28 @@ impl Explorer
         .cached.clear()
     }
 
+    // A renderer reset retires the textures while the listing and any in-flight images survive.
+    private mtd recoverLostPreviews()
+    {
+        let count = .cached.count
+        for position in reversed(count) where not .entries[.cached[position]].texture.isValid()
+        {
+            with let entry = ref .entries[.cached[position]]
+            {
+                .texture   = {}
+                .attempted = false
+            }
+
+            .cached.removeAtOrdered(position)
+        }
+
+        if .cached.count < count and .isVisible()
+        {
+            .showMediaInfo()
+            .requestPreview()
+        }
+    }
+
     private mtd publish(keepPreviews = false)
     {
         if keepPreviews
@@ -3749,6 +3771,10 @@ impl IWnd for Explorer
         {
             .retranslate()
             .fill()
+        }
+        else if evt.kind == .ThemeChanged
+        {
+            .recoverLostPreviews()
         }
 
         .wnd.IWnd.onNotifyEvent(evt)

@@ -16,8 +16,35 @@ using Core, Gui, Viewers
         Swag.require(Utf8.contains(labels, "Rectangle") and Utf8.contains(labels, "Draw text frame"))
         Swag.require(not Utf8.contains(labels, "Page two"))
         let image = expect thumbnail(path, 96)
-        Swag.require(image.isValid() and image.height == 96 and image.width < image.height)
+        Swag.require(image.isValid() and Math.max(image.width, image.height) == 96)
+        let scale = 96.0 / Math.max(drawing.width, drawing.height)
+        Swag.require(Math.abs(cast(f32, image.width) - drawing.width * scale) < 1.1 and
+                     Math.abs(cast(f32, image.height) - drawing.height * scale) < 1.1,
+                     Format.toString("%: expected the authored page aspect, got % x %", fixture, image.width, image.height))
     }
+}
+
+// A drawing made of positioned shapes has a content thumbnail even without any text.
+#test
+{
+    const Styles = """
+                   <office:document-styles>
+                     <office:automatic-styles>
+                       <style:style style:name="solid" style:family="graphic">
+                         <style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="none"/>
+                       </style:style>
+                     </office:automatic-styles>
+                   </office:document-styles>
+                   """
+    const Shape  = """<draw:rect draw:style-name="solid" svg:x="2cm" svg:y="2cm" svg:width="8cm" svg:height="6cm"/>"""
+    let file = odgTestPackage(Shape, Styles)
+    defer discard catch File.delete(file)
+
+    var service: ThumbnailService
+    let image = expect service.render(file)
+    Swag.require(image.width == 320 and image.height == 240)
+    let fill = image.pixelColor(70, 50)
+    Swag.require(fill.r == 0x21 and fill.g == 0x6A and fill.b == 0x56)
 }
 
 // Image-only drawings keep the neutral preview and never load embedded pictures for their labels.

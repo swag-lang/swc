@@ -16,6 +16,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconIndex    = cast(s32, ViewerIcons.Model)
         .create       = ref createViewer
         .options      = ref addViewerOptions
+        .thumbnail    = ref loadThumbnail
         .smokeFixture = "glb/scene.glb"
         for format in Prism.Scene.importableFormats()
         {
@@ -515,8 +516,7 @@ impl ModelView
             .debug           = debug
             .grid            = grid
             .services        = host.services()
-            .camera.yaw      = Angle.fromDegrees(30)
-            .camera.pitch    = Angle.fromDegrees(20)
+            .camera          = defaultCamera()
             .orbitPreview    = Env.hasArgument("--orbit-preview")
             .dragPreview     = .orbitPreview and Env.hasArgument("--drag-preview")
             .profilePreview  = .orbitPreview and Env.hasArgument("--profile-preview")
@@ -1597,6 +1597,9 @@ impl ModelView
         return .clipNames[clip]
     }
 }
+
+// The orbit used for scenes without an authored perspective camera.
+func defaultCamera()->Prism.OrbitCamera => {yaw: Angle.fromDegrees(30), pitch: Angle.fromDegrees(20)}
 
 // Imports a scene file; runs on a background worker.
 func loadScene(fileName: string)->Prism.Scene fail => try Prism.Scene.load(fileName)

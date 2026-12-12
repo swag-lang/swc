@@ -527,29 +527,33 @@ float lightShadowCompare(vec2 uv, vec3 receiver, vec2 slope, float atlasSize)
     return dot(step(lightReceiverDepths(first, slope), depth), lightShadowTapWeights(f));
 }
 
-// With unit spacing, the nine bilinear comparisons share a four by four footprint. Each
-// interior texel has unit weight on its axis; only the outer two have fractional weights.
+// Compares a block of four gathered depths and applies their separable weights.
+float lightShadowQuad(vec2 uv, float depth, vec2 slope, vec2 weightX, vec2 weightY)
+{
+    vec4 depths = textureGather(lightShadowDepth, uv);
+    vec4 weights = vec4(weightX.x * weightY.y, weightX.y * weightY.y,
+                       weightX.y * weightY.x, weightX.x * weightY.x);
+    return dot(step(lightReceiverDepths(depth, slope), depths), weights);
+}
+
+// With unit spacing, the nine bilinear comparisons share a four by four footprint.
+// Each interior texel has unit weight on its axis. The outer two have fractional weights.
 float lightShadowUnitPcf(vec3 receiver, vec2 slope, vec2 atlas)
 {
     vec2 position = receiver.xy * atlas.y - 0.5;
     vec2 f = fract(position);
-    vec2 first = floor(position) - 1.0;
-    vec4 weightsX = vec4(1.0 - f.x, 1.0, 1.0, f.x);
-    vec4 weightsY = vec4(1.0 - f.y, 1.0, 1.0, f.y);
-    float sum = 0.0;
-    for (int y = 0; y < 4; y += 2)
-    {
-        for (int x = 0; x < 4; x += 2)
-        {
-            vec2 offset = vec2(x, y);
-            vec4 depth = textureGather(lightShadowDepth, (first + offset + 1.0) * atlas.x);
-            float firstDepth = receiver.z + dot(slope, offset - 1.0 - f);
-            vec4 w = vec4(weightsX[x] * weightsY[y + 1], weightsX[x + 1] * weightsY[y + 1],
-                         weightsX[x + 1] * weightsY[y], weightsX[x] * weightsY[y]);
-            sum += dot(step(lightReceiverDepths(firstDepth, slope), depth), w);
-        }
-    }
-
+    vec2 uv = floor(position) * atlas.x;
+    float stepUv = 2.0 * atlas.x;
+    float firstDepth = receiver.z - dot(slope, 1.0 + f);
+    vec2 dxdy = 2.0 * slope;
+    vec2 left = vec2(1.0 - f.x, 1.0);
+    vec2 right = vec2(1.0, f.x);
+    vec2 lower = vec2(1.0 - f.y, 1.0);
+    vec2 upper = vec2(1.0, f.y);
+    float sum = lightShadowQuad(uv, firstDepth, slope, left, lower);
+    sum += lightShadowQuad(uv + vec2(stepUv, 0.0), firstDepth + dxdy.x, slope, right, lower);
+    sum += lightShadowQuad(uv + vec2(0.0, stepUv), firstDepth + dxdy.y, slope, left, upper);
+    sum += lightShadowQuad(uv + stepUv, firstDepth + dxdy.x + dxdy.y, slope, right, upper);
     return sum / 9.0;
 }
 

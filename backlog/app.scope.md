@@ -78,17 +78,13 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   equivalent lookup behavior, and rate-limited or ambiguous responses remain safe and usable.
 - Related: app.scope.005, app.scope.audio.008, std.net.006
 
-### app.scope.010 — Explorer previews stay generic after a graphics device reset
+### app.scope.010 — Qualify Explorer preview recovery on a graphics device
 
-- Evidence: after a GPU reset, `RenderOgl.recoverLostDevice` retires every texture, and the
-  explorer's preview textures read as invalid. `explorer.swg` then draws the generic tile, but
-  its entries are already `attempted`, so the previews are only decoded again by a refresh.
-  The theme, icons and glyphs come back on their own; only the library previews do not.
-- Next: on `NotifyEvent.Kind.ThemeChanged` or a first paint that finds an entry with a handle
-  whose texture is no longer valid, clear `attempted` for those entries so the preview workers
-  decode them again; cover it with `Pixel.Testing.submitDeviceHang` in an opt-in
+- Evidence: the headless Explorer worker test retires a texture generation and verifies that the
+  graphics recovery notification schedules a replacement preview for the same selection.
+- Next: exercise the native path through `Pixel.Testing.submitDeviceHang` in an opt-in
   `integration.renderer.reset` journey.
-- Done when: previews visible before a device reset reappear without a manual refresh.
+- Done when: previews visible before a native device reset reappear without a manual refresh.
 - Related: std.gui.057
 
 ### app.scope.011 — Reduce repeated rendering in Scope's visual tests

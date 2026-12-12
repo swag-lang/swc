@@ -46,7 +46,7 @@ func renderThumbnail(registry: *const ViewerPluginRegistry,
     if knownPlugin and registry.plugins[pluginIndex].thumbnail
     {
         let image = try registry.plugins[pluginIndex].thumbnail!(path, ThumbnailMaxSize)
-        if image.isValid()
+        if image.isValid() or Swag.isCancelled()
         {
             return image
         }

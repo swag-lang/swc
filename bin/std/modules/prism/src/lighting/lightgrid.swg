@@ -143,7 +143,7 @@ struct LightGrid
     parallelAt:  u64 = ParallelLights    // Local lights from which the build runs as jobs.
 
     // Device copy.
-    buffer:      BufferHandle            // Upload memory the shaders read as a storage buffer.
+    buffer:      BufferHandle            // Device storage read by the shaders.
     descriptor:  Descriptor              // Entry of `buffer` in the buffer table.
     capacity:    u64                     // Bytes of `buffer`.
     staging:     Array!{u32}             // Words uploaded to `buffer`.
@@ -288,8 +288,8 @@ impl LightGrid
 
     // Copies the result of the last build to `device`, growing the buffer when it is too small.
     //
-    // The buffer lives in upload memory and is written in place: a device that keeps frames in
-    // flight must not still be reading the previous frame's copy.
+    // Queue the upload between frames. Earlier draws must finish reading their light lists
+    // and shadow transforms before the device replaces them with those of the new camera.
     mtd upload(device: IDevice) fail
     {
         try .prepare(device)
@@ -320,14 +320,12 @@ impl LightGrid
         {
             .releaseBuffer(device)
             let capacity = (bytes + bytes / 2 + 15) & ~15_u64
-            .buffer     = try device.createBuffer(BufferDesc{size: capacity, usage: .Storage, memory: .Upload}, [])
+            .buffer     = try device.createBuffer(BufferDesc{size: capacity, usage: .Storage}, [])
             .capacity   = capacity
             .descriptor = try device.createBufferDescriptor(.buffer, 0, capacity)
         }
 
-        var mapped = try device.mapBuffer(.buffer)
-        Memory.copy(mapped.buffer, .staging.toSlice().buffer, bytes)
-        try device.flushBuffer(.buffer, 0, bytes)
+        try device.writeBuffer(.buffer, 0, Swag.makeSlice(cast([*] const u8, .staging.storage()), bytes))
     }
 
     // Creates on `device` what the grid binds besides its data: the samplers of the shadow atlas,

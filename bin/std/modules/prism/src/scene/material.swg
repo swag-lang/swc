@@ -5,7 +5,7 @@ using Core, Core.Math
 // A texture index that names no texture.
 const NoTexture = Swag.U32.Max
 
-// How the alpha of a material's base color covers what lies behind it.
+// How a material's opacity controls coverage.
 enum AlphaMode
 {
     Opaque     // Alpha is ignored and the surface is fully opaque.
@@ -15,8 +15,8 @@ enum AlphaMode
 
 // Names one texture input of a [[Prism.Material]], an index in [[Prism.Material.textures]].
 //
-// Each slot reads fixed channels of its texture, as the glTF specification and its material
-// extensions define them. Color slots hold sRGB values; every other slot holds linear data.
+// Each slot reads fixed channels of its texture. Color slots hold sRGB values; every other
+// slot holds linear data.
 enum TextureSlot: u32
 {
     BaseColor                    // sRGB base color in RGB, opacity in A.
@@ -38,10 +38,11 @@ enum TextureSlot: u32
     Anisotropy                   // Anisotropy direction in RG, strength in B.
     DiffuseTransmission          // Diffuse transmission factor in A.
     DiffuseTransmissionColor     // sRGB diffuse transmission color in RGB.
+    Opacity                      // Opacity in R, multiplied with base color alpha in raster passes.
 }
 
 // Number of values of [[Prism.TextureSlot]], the length of [[Prism.Material.textures]].
-const TextureSlotCount = 19_u32
+const TextureSlotCount = 20_u32
 
 // Shading features beyond the metallic-roughness core that change a [[Prism.Material]]'s look.
 //

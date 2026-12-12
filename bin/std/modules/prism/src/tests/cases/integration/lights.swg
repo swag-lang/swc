@@ -599,32 +599,47 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     pose.players.add(AnimationPlayer{clip: 0, looping: false})
 
     let camera = overhead({0, 0, 0})
-    let target = expect gpu.createTarget({width: LitSize, height: LitSize})
-    defer gpu.destroyTarget(target)
-
-    // Returns the linear red of the ground at x = -1, 0 and 1, with the clip at `time`.
-    func litAt(renderer: *Renderer, world: *RenderWorld, pose: *AnimationInstance, time: f32, gpu: IDevice, target: TargetHandle, camera: OrbitCamera)->[3] f32 fail
+    // Keep the images in flight together. Reading after each render would hide a light upload
+    // that overwrites the preceding frame's storage while its draws are still on the GPU.
+    var targets: [3] TargetHandle
+    defer
     {
-        pose.players[0].time = time
-        pose.evaluate(world)
-        try renderer.render(world, camera, target, {0, 0, 0, 1})
-        let image = try gpu.readTarget(target)
-        var result: #returntype
-        let grounds: [3] f32 = [-1, 0, 1]
+        for target in targets
+        {
+            gpu.destroyTarget(target)
+        }
+    }
+
+    for ref target in targets
+    {
+        deref target = expect gpu.createTarget({width: LitSize, height: LitSize})
+    }
+
+    for target, frame in targets
+    {
+        pose.players[0].time = cast(f32, frame)
+        pose.evaluate(ref world)
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    var levels: [3, 3] f32
+    let grounds: [3] f32 = [-1, 0, 1]
+    for target, frame in targets
+    {
+        let image = expect gpu.readTarget(target)
         for ground, index in grounds
         {
-            let (x, y) = pixelOf(camera.viewMatrix().multiplied(camera.projectionMatrix(1)), {ground, 0, 0}, LitSize)
-            result[index] = linearRed(image, x, y)
+            let (x, y) = pixelOf(viewProjection, {ground, 0, 0}, LitSize)
+            levels[frame, index] = linearRed(image, x, y)
         }
-
-        return result
     }
 
     // Under the light the ground receives 2 lux, two meters aside 2 / 5^1.5 lux: the spot stands
     // under the light's posed position, not at its rest position at the origin.
-    let start  = expect litAt(ref renderer, ref world, ref pose, 0, gpu, target, camera)
-    let middle = expect litAt(ref renderer, ref world, ref pose, 1, gpu, target, camera)
-    let end    = expect litAt(ref renderer, ref world, ref pose, 2, gpu, target, camera)
+    let start  = levels[0]
+    let middle = levels[1]
+    let end    = levels[2]
     Swag.require(start[0] > 4 * start[2] and start[0] > start[1], "the light did not follow the pose at its start")
     Swag.require(middle[1] > middle[0] and middle[1] > middle[2], "the light did not follow the pose in its middle")
     Swag.require(end[2] > 4 * end[0] and end[2] > end[1], "the light did not follow the pose at its end")

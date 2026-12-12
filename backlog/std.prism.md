@@ -1006,6 +1006,32 @@ modern engine that the first slice must not prevent; they are not part of that s
   with weights divided by luminance (Karis 2014). Post-processing and the output pass read the
   anti-aliased texture (`bindColor`). It needs the G-buffer's motion, so it runs with the
   screen-space passes.
+- Decision: transparent surfaces get a reactive mask, not motion, for the anti-aliasing
+  (2026-12-12). The G-buffer holds the opaque surfaces alone, so the pixels of a transparent
+  surface follow the surface behind it, and where the clipping box is wide (fine detail behind
+  it) a moving transparent surface leaves a trail. A frame with transparent draws and
+  anti-aliasing copies the resolved scene color before the transparent pass (`opaque scene copy`,
+  `shaders/opaquecopy.comp`); the anti-aliasing takes the largest change of the three by three
+  neighborhood between that copy and the final color, in tone-mapped color (`x / (1 + x)`), times
+  `AntiAliasingSettings.transparencyResponse` (4), as the reactive mask of the pixel (the automatic
+  reactive mask of FidelityFX Super Resolution 2), keeps it as graph history "anti-aliasing
+  reactive mask", and raises the weight of the current frame toward one by the larger of the mask
+  now and the mask the previous frame left at the reprojected place: where the surface is, and
+  where it was. Motion of the transparent surfaces would need a second motion target written by
+  the transparent pass, and would still not say which of two layers a pixel follows; the mask
+  costs one full-resolution copy, only in frames that draw transparent surfaces.
+- Decision: a camera cut is told from the depth history (2026-12-12). From the second frame, one
+  workgroup (`camera cut`, `shaders/cut.comp`) tests sixteen by sixteen pixels spread over the
+  frame: each static surface it finds (whose G-buffer motion is the camera's within a pixel) is
+  reprojected into the previous frame, and the linear depth stored there is compared with the depth
+  the point had then, within `temporal.depthTolerance`; a point behind the previous camera or
+  farther off misses, one that reprojects off screen is not counted (an ordinary turn uncovers
+  those). More than half of at least 16 counted points missing makes the frame a cut, and the one
+  texel it writes makes the temporal passes of occlusion, reflections and diffuse light and the
+  anti-aliasing drop their histories. The per-pixel depth test of the temporal passes already drops
+  most of a cut; the flag also drops the pixels whose depth happens to match, and gives the
+  anti-aliasing, which has no per-pixel depth test (its jittered edges would fail one), a cut at
+  all instead of the clipping alone.
 - Progress: on lavapipe under the validation layer (no message), `integration/screenspace.swg`
   checks that the occlusion darkens the inner corner of a floor and a wall (debug view: visibility
   0.77 at the corner against 0.99 on the open floor) and the lit corner (189 to 121 of 255 in red)
@@ -1055,6 +1081,66 @@ modern engine that the first slice must not prevent; they are not part of that s
   29.94 to 29.94 dB, Rel. 0.1405 to 0.1406, indirect rel. 0.445 to 0.444, indirect energy 0.870 to
   0.867. The master build reproduces the earlier table exactly; the screen-space change is
   neutral in quality.
+- Progress: one temporal pass for the three signals (one G-buffer read and one reprojection test
+  per pixel, each signal's tile in shared memory, the three histories written by one dispatch of
+  128 bytes of push constants), 2026-12-12, measured against the three passes in the same build and
+  run (two renderers alternating frames, 640x360, a room of four boxes, 120 paired frames after 8 of
+  warm-up, a machine at a load of 12 to 16 on four cores): the median ratio of the merged pass to
+  the sum of the three is 1.03 (quartiles 0.87 and 1.24; medians 79.6 and 75.1 ms). Separate runs
+  of the master build and the merged build at 320x180 ranged 8.6 to 15.0 ms for the three passes
+  and 12.6 to 15.8 ms for the merged one. On lavapipe the shared reads are a small part of passes
+  whose nine guided taps and clipping run per signal anyway, so the merge does not win and was not
+  kept: the three passes stay, each with the camera cut. It may win on a GPU, where the G-buffer
+  reads are memory traffic; it needs a GPU timing, as does the other route, accumulation at the
+  signal resolution with the upsample moved into the shading.
+- Progress: on lavapipe under the validation layer (no message), 2026-12-12: a smoky transparent
+  box (black, alpha 0.7) resting 12 frames over white bars three pixels apart, then moving 0.35 m
+  per frame, leaves a trail where it rested without the reactive mask (linear red 0.620 against
+  0.706 where no box passed) and none with it (0.706); where it arrives it shows as the same box at
+  rest does (0.103 and 0.103), where the mask of the pixel alone, without the neighborhood, kept
+  the bars' history inside the box (0.134; 0.128 without a mask). After twelve frames of a grey
+  wall, a camera that jumps through it to a fine black and white checker further away, which
+  reprojects onto the wall, shows the checker at once with the cut (deviation of red 118 against
+  120 for a frame without history), where the clipping alone keeps the grey (deviation 32). The
+  graph tests check that the cut pass runs from the second frame and that the anti-aliasing reads
+  its flag, and that the opaque copy and the reactive mask exist only with transparent draws and a
+  positive response.
+- Progress: sharpness of the anti-aliasing, 2026-12-12, lavapipe: white bars six pixels apart,
+  standard deviation of linear red over the middle of the frame after 24 frames: 0.430 with one
+  sample, 0.396 with four, 0.399 resolved and still, 0.353 resolved while moving a third of a pixel
+  per frame (89 % of still). The Catmull-Rom fetch keeps a still frame as sharp as four samples and
+  softens a slowly moving one by a tenth; a sharpening pass would sharpen still frames past the
+  reference as well, for a loss the moving camera hides, so none is added. The measure is a test
+  (`integration/screenspace.swg`, moving contrast at least 80 % of still). It found a bias instead:
+  the weights divided by luminance darken the partly covered pixels of a bright edge, which
+  converge to 52 and 81 of 255 at a still edge of a glowing box where four samples give 120.
+- Decision: anti-aliasing stays off by default, and four samples per pixel stay the default
+  (2026-12-12), judged on the `sponza` fixture with probes and screen (`gi-run --frames 120`, `-gi`
+  and `-screen-space`, 640x360 against the cached 256-sample reference, lavapipe, a machine at a
+  load of 12 to 16), four samples against one sample with anti-aliasing (`prismbench -samples 1
+  -anti-aliasing true`):
+
+  | View | FLIP | SSIM | PSNR dB | Rel. | Energy | Indirect energy | Frame median ms |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | noon atrium, 4 samples | 0.0761 | 0.785 | 29.87 | 0.0967 | 1.024 | 1.030 | 2340 |
+  | noon atrium, TAA | 0.0757 | 0.785 | 30.10 | 0.0931 | 1.018 | 1.016 | 1450 |
+  | lamp atrium, 4 samples | 0.0601 | 0.865 | 29.91 | 0.1414 | 1.027 | 0.853 | 2009 |
+  | lamp atrium, TAA | 0.0594 | 0.866 | 30.23 | 0.1359 | 1.008 | 0.648 | 1298 |
+  | noon arcade, 4 samples | 0.1216 | 0.531 | 25.30 | 0.4800 | 0.824 | 0.789 | 1680 |
+  | noon arcade, TAA | 0.1208 | 0.538 | 25.39 | 0.5197 | 0.741 | 0.646 | 1100 |
+
+  The anti-aliasing wins on FLIP, SSIM and PSNR in the three views and costs about a third less
+  per frame (one sample, a depth copy instead of a prepass, then one pass), but it loses light: the
+  arcade's energy falls from 0.824 to 0.741 (0.858 with one sample and no anti-aliasing, so the
+  loss is the anti-aliasing's), its Rel. rises from 0.480 to 0.520, and the indirect energy of the
+  lamp atrium falls from 0.853 to 0.648 (the indirect light is the full frame less the direct one,
+  so a small loss of the full frame shows large there). A plain blend instead of the weights
+  divided by luminance recovers half of the arcade's loss (energy 0.783, Rel. 0.480, FLIP 0.1203;
+  lamp atrium FLIP 0.0594, indirect energy 0.681); the rest is likely the clipping of sub-pixel
+  highlights that one jittered sample shows in some frames only. A default that darkens the
+  reference views is not taken; the tests that compare frames need no change. The master build
+  and this one give the same four-sample frames (noon atrium FLIP 0.0761, lamp atrium 0.0601, every
+  score equal): the camera cut and the reactive mask leave the screen-space lighting as it was.
 - Progress: the `sponza` fixture with the screen-space passes on (`gi-run --prism-option=-screen-space
   --prism-option=true`, occlusion, reflections and diffuse light at their defaults, five steady
   frames), 2026-12-11, lavapipe, 640x360 against the cached 256-sample reference, four views:
@@ -1420,15 +1506,14 @@ modern engine that the first slice must not prevent; they are not part of that s
   their irradiance when a second glossy bounce matters; replace the Karis weights of the resolve by
   a firefly clamp that keeps the mean (a bound relative to the neighborhood, or tone mapping and its
   inverse), which the sunlit views ask for.
-  Screen-space: run the temporal passes of occlusion, reflections and diffuse light as one pass
-  over three histories (one G-buffer read, one reprojection test), or at the signal resolution with
-  the depth- and normal-aware upsample moved into the shading; time the passes on a GPU, where
-  the shared tiles should pay, and on an idle machine for a firm ratio; give transparent surfaces
-  motion (or a reactive mask) for the anti-aliasing, and a sharpening pass after it if the
-  Catmull-Rom fetch proves soft; tell the anti-aliasing of a cut (camera jump) by the depth history
-  rather than by clipping alone; turn anti-aliasing on by default with single sampling once it is
-  judged against MSAA on Sponza. Render the pinned 1280x720, 1024-sample reference
-  once on a workstation and keep its cache, and time the passes on a GPU.
+  Screen-space: time the passes on a GPU, where the shared tiles should pay, and on an idle machine
+  for a firm ratio; there, measure again one temporal pass over the three histories (one G-buffer
+  read, one reprojection test), which did not win on lavapipe, against accumulation at the signal
+  resolution with the upsample moved into the shading. Find the light the anti-aliasing loses on
+  Sponza (the weights divided by luminance, half of it in the arcade, and the clipping of sub-pixel
+  highlights), also the bias of those weights at bright edges, then judge it against four samples
+  again for the default; reset the traced reflections' accumulation on a camera cut as well.
+  Render the pinned 1280x720, 1024-sample reference once on a workstation and keep its cache.
 - Done when: in Sponza, moving the sun changes the bounced light in the galleries within a few
   frames, at interactive frame times on a mid-range GPU, and the image stays close to the path-
   traced reference.

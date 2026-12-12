@@ -33,7 +33,7 @@ func frameEqualitySettings()->Prism.RenderSettings
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let view = expect Prism.View.open()
+    let view = expect Prism.View.open(shaderFallbacks: false)
     defer Prism.View.close(view)
     view.setRenderSettings(frameEqualitySettings())
 
@@ -54,7 +54,7 @@ func frameEqualitySettings()->Prism.RenderSettings
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let view = expect Prism.View.open()
+    let view = expect Prism.View.open(shaderFallbacks: false)
     defer Prism.View.close(view)
     view.setRenderSettings(frameEqualitySettings())
 
@@ -87,7 +87,7 @@ func frameEqualitySettings()->Prism.RenderSettings
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let view = expect Prism.View.open()
+    let view = expect Prism.View.open(shaderFallbacks: false)
     defer Prism.View.close(view)
     view.setRenderSettings(frameEqualitySettings())
 
@@ -125,7 +125,7 @@ func differentPixels(a, b: Pixel.Image)->u32
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let view = expect Prism.View.open()
+    let view = expect Prism.View.open(shaderFallbacks: false)
     defer Prism.View.close(view)
     view.setRenderSettings(frameEqualitySettings())
 
@@ -151,7 +151,7 @@ func differentPixels(a, b: Pixel.Image)->u32
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let view = expect Prism.View.open()
+    let view = expect Prism.View.open(shaderFallbacks: false)
     defer Prism.View.close(view)
     var settings = frameEqualitySettings()
     settings.background = .Environment
@@ -187,7 +187,7 @@ func differentPixels(a, b: Pixel.Image)->u32
 {
     // The local Vulkan SDK may omit the optional Khronos validation layer. This long-run test
     // checks bounded descriptor reuse directly and does not rely on validation messages.
-    let device = expect VulkanDevice.open()
+    let device = expect VulkanDevice.open({shaderFallbacks: false})
     defer VulkanDevice.close(device)
     let gpu: IDevice = device
 
@@ -233,7 +233,7 @@ func differentPixels(a, b: Pixel.Image)->u32
 #[Swag.TestTag("integration.renderer.vulkan.sharing")]
 #test
 {
-    let view = expect View.open(sharedFrames: true)
+    let view = expect View.open(sharedFrames: true, shaderFallbacks: false)
     defer View.close(view)
     view.setRenderSettings(frameEqualitySettings())
     var scene = triangleScene()

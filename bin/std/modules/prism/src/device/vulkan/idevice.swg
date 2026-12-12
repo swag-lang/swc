@@ -558,80 +558,57 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"a pipeline binds at most 32 uniform blocks and 32 samplers"}
         }
 
-        var vertex   = try .compileStage(desc.shaders.glslVertex, .Vertex, "vertex")
-        var fragment = try .compileStage(desc.shaders.glslFragment, .Fragment, "fragment")
+        var state        = try .pipelineState(desc)
+        let vertexText   = try .stageText(desc.shaders.glslVertex)
+        let fragmentText = try .stageText(desc.shaders.glslFragment)
+        let vertexSource   = .stageSource(vertexText, .Vertex, "vertex")
+        let fragmentSource = .stageSource(fragmentText, .Fragment, "fragment")
 
-        // Blocks and samplers get the bindings of their position in the description, in set one;
-        // fragment inputs take the locations of the vertex outputs of the same name.
-        var bindings: Array!{Shader.BindingAssignment}
-        for name, index in desc.uniformBlocks
+        // The shaders as a tier holds them; else the fallback while they cook; else cooked now.
+        var vertex   = .shaderCache.find(vertexSource)
+        var fragment = .shaderCache.find(fragmentSource)
+        var cooking  = false
+        if vertex.origin == .Missing or fragment.origin == .Missing
         {
-            bindings.add(Shader.BindingAssignment{name, 1, cast(u32, index)})
-        }
-
-        for name, unit in desc.samplers
-        {
-            bindings.add(Shader.BindingAssignment{name, 1, VulkanLegacyUnitBinding + cast(u32, unit)})
-        }
-
-        let vertexOutputs = try Shader.Reflection.parse(vertex.toSlice())
-        var locations: Array!{Shader.LocationAssignment}
-        for output in vertexOutputs.outputs
-        {
-            locations.add(Shader.LocationAssignment{output.name, output.location})
-        }
-
-        try Shader.Remap{bindings: bindings.toSlice()}.apply(vertex.toSlice())
-        try Shader.Remap{bindings: bindings.toSlice(), inputs: locations.toSlice()}.apply(fragment.toSlice())
-        let stages: [2] Shader.Reflection = [try Shader.Reflection.parse(vertex.toSlice()), try Shader.Reflection.parse(fragment.toSlice())]
-
-        var pipeline: VulkanPipeline
-        defer #fail .destroyPipelineNow(ref pipeline)
-        try checkBindings(stages, ref pipeline.legacy)
-        pipeline.layout = .bindless.layout
-        try .createLayout(ref pipeline)
-        pipeline.vertex   = try .createModule(vertex.toSlice())
-        pipeline.fragment = try .createModule(fragment.toSlice())
-        with ref pipeline
-        {
-            .live            = true
-            .cullMode        = desc.cullMode
-            .frontFace       = desc.frontFace
-            .depthTest       = desc.depthTest
-            .depthWrite      = desc.depthWrite
-            .depthCompare    = desc.depthCompare
-            .colorWrite      = desc.colorWrite
-            .alphaToCoverage = desc.alphaToCoverage
-            .blend           = desc.blend
-            .depthBias       = desc.depthBias
-            .slopeBias       = desc.slopeBias
-            .attributes.add(desc.attributes)
-        }
-
-        // Stated formats compile now, off the frame path.
-        if desc.attachments.samples
-        {
-            var colors: VulkanPassFormats
-            if not desc.attachments.noColor
+            var fallback = false
+            if .options.shaderFallbacks and desc.fallback.glslVertex.count and desc.fallback.glslFragment.count
             {
-                if not desc.attachments.colorCount or desc.attachments.colorCount > .caps.maxColorImages
+                let baseVertexText   = try .stageText(desc.fallback.glslVertex)
+                let baseFragmentText = try .stageText(desc.fallback.glslFragment)
+                var baseVertex       = .shaderCache.find(.stageSource(baseVertexText, .Vertex, "fallback-vertex"))
+                var baseFragment     = .shaderCache.find(.stageSource(baseFragmentText, .Fragment, "fallback-fragment"))
+                if baseVertex.origin != .Missing and baseFragment.origin != .Missing
                 {
-                    fail Errors.BadParameterError{"a pipeline draws into one color image, or several up to the most the device draws into at once"}
-                }
-
-                colors.count      = desc.attachments.colorCount
-                colors.formats[0] = vulkanFormat(desc.attachments.color)
-                for index in 1 until colors.count
-                {
-                    colors.formats[index] = vulkanFormat(desc.attachments.extraColors[index - 1])
+                    vertex   = #move baseVertex
+                    fragment = #move baseFragment
+                    fallback = true
+                    cooking  = .shaderCache.canCompile()
+                    .counters.fallbackPipelines += 1
                 }
             }
 
-            discard try .createVariant(ref pipeline, colors, .supportedSamples(desc.attachments.samples), desc.attachments.depth)
+            if not fallback
+            {
+                if vertex.origin == .Missing
+                {
+                    vertex.words = try .loadStage(vertexSource)
+                }
+
+                if fragment.origin == .Missing
+                {
+                    fragment.words = try .loadStage(fragmentSource)
+                }
+            }
         }
 
+        var pipeline = try .buildPipeline(state, ref vertex.words, ref fragment.words)
         let id = allocate(ref .pipelines, func(p: *const VulkanPipeline)->bool => not p.live)
         .pipelines[id - 1] = #move pipeline
+        if cooking
+        {
+            .queueCook(id, #move state, vertexText, fragmentText)
+        }
+
         return {id}
     }
 
@@ -672,25 +649,8 @@ impl IDevice for VulkanDevice
     mtd impl destroyPipeline(pipeline: PipelineHandle)
     {
         let owned = catch .pipeline(pipeline) { return; }
-        var garbage: VulkanGarbage
-        garbage.modules   = [owned.vertex, owned.fragment]
-        garbage.setLayout = owned.legacyLayout
-        if owned.layout != .bindless.layout
-        {
-            garbage.layout = owned.layout
-        }
-
-        if owned.pipeline != cast(VkPipeline, 0)
-        {
-            garbage.pipelines.add(owned.pipeline)
-        }
-
-        for variant in owned.variants
-        {
-            garbage.pipelines.add(variant.pipeline)
-        }
-
-        .discardLater(#move garbage)
+        .cancelCook(pipeline.id)
+        .discardPipeline(owned)
         deref owned = {}
     }
 
@@ -904,6 +864,9 @@ impl IDevice for VulkanDevice
 
     mtd impl submit(desc: SubmitDesc)->SubmitTicket fail
     {
+        // Pipelines whose shaders cooked take the place of their fallback before any list reads them.
+        .swapCooked()
+
         // The parts of a split pass run as one pass: a suspended list is followed by the list that
         // resumes it, within the submission.
         for list, index in desc.lists

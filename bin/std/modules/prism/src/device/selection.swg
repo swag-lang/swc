@@ -7,7 +7,8 @@ struct DeviceOptions
 {
     public
     {
-        validation: bool     // Whether the device runs under the Khronos validation layer, which must be installed; `SWAG_PRISM_VALIDATION=1` sets it too.
+        validation:      bool            // Whether the device runs under the Khronos validation layer, which must be installed; `SWAG_PRISM_VALIDATION=1` sets it too.
+        shaderFallbacks: bool = true     // Whether a pipeline whose shaders are cooked nowhere draws with its fallback while they cook ([[Prism.VulkanDeviceOptions]]).
     }
 }
 
@@ -23,7 +24,7 @@ struct DeviceOptions
 func openDevice(options: DeviceOptions = {})->IDevice fail
 {
     let validation = options.validation or Env.variable("SWAG_PRISM_VALIDATION") == "1"
-    let device: IDevice = try VulkanDevice.open({validation: validation})
+    let device: IDevice = try VulkanDevice.open({validation: validation, shaderFallbacks: options.shaderFallbacks})
     return device
 }
 

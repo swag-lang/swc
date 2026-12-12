@@ -76,7 +76,7 @@ func profiledCube()->Prism.Scene
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let view = expect Prism.View.open()
+    let view = expect Prism.View.open(shaderFallbacks: false)
     defer Prism.View.close(view)
     var scene = profiledCube()
     var camera: Prism.OrbitCamera

@@ -52,6 +52,7 @@ struct Options
     gi:                   bool                               // Whether Prism's GPU probe volume computes diffuse indirect light.
     giHysteresis:         f32 = -1                           // Hysteresis of the probe volume; negative for Prism's default.
     giBudget:             u32                                // Rays the probe volume traces per frame; zero for Prism's default.
+    probeRayQueries:      bool                               // Build ray-query structures for GI probes without rendering traced reflections.
     beforeSun:            Array!{f32}                        // Direction toward the sun x y z of the frames before the change, with `-before-frames`.
     beforeFrames:         u32                                // Frames rendered with the sun along `-before-sun` before the measured ones.
     load:                 Loading = .Measure                 // How the scene's images reach the GPU in a loading measure.
@@ -69,6 +70,9 @@ struct Options
     cacheDirectory:       String                             // Local tier of the renderer's cook cache; empty for its default.
     sharedCache:          String                             // Shared tier of the cook cache, such as a directory on a network share; empty for none.
     cookOnDemand:         bool = true                        // Whether what no tier holds is cooked; otherwise the sources are used as they are.
+    shaderCache:          String                             // Cache directory of the device in a loading measure, whose `shaders` directory is the local tier of cooked shaders; empty for its default.
+    bakedShaders:         String                             // Baked shader set of the device in a loading measure; empty for its default.
+    compileShaders:       bool = true                        // Whether the device of a loading measure compiles the shaders no tier holds.
 }
 
 // Applies a preset after the individual options that affect quality.
@@ -288,7 +292,7 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
 
     deref stage = "device"
     watch.restart()
-    let view = try Prism.View.open()
+    let view = try Prism.View.open(shaderFallbacks: false)
     defer Prism.View.close(view)
     view.setRenderSettings(renderSettings(options))
     let opened = watch.elapsedMicroseconds()
@@ -388,11 +392,15 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     watch.start()
 
     deref stage = "device"
-    let device = try Prism.openDevice()
+    let vulkan = try Prism.VulkanDevice.open({validation: Env.variable("SWAG_PRISM_VALIDATION") == "1",
+                                              cacheDirectory: options.shaderCache, bakedShaders: options.bakedShaders,
+                                              compileShaders: options.compileShaders})
+    let device: Prism.IDevice = vulkan
     defer Prism.closeDevice(device)
     let target = try device.createTarget({width: width, height: height})
     defer device.destroyTarget(target)
-    var renderer = try Prism.Renderer.create(device, {cook: cookOptionsOf(options)})
+    let deviceOpened = watch.elapsedMicroseconds()
+    var renderer     = try Prism.Renderer.create(device, {cook: cookOptionsOf(options)})
     renderer.settings = renderSettings(options)
     if options.uploadBudget
     {
@@ -457,6 +465,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     let background = Vector4{0.05, 0.05, 0.06, 1}
     var image = try renderFrame(device, ref renderer, world, camera, target, background)
     let first = watch.elapsedMicroseconds()
+    let firstShaders = vulkan.stats()
 
     // Full detail: every image holds the levels the memory budget gives it, and nothing loads.
     deref stage = "full detail"
@@ -511,9 +520,22 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
         frames += 1
     }
 
-    image = try device.readTarget(target)
     let full          = frames > 1 ? watch.elapsedMicroseconds() : first
     let fullTriangles = renderer.meshStreamingStats().drawnTriangles
+
+    // The permutations drawn with their fallback until their shaders cooked off the frame: the
+    // saved frame draws with their own.
+    deref stage = "shaders"
+    var cookWatch: Time.Stopwatch
+    cookWatch.start()
+    while vulkan.stats().pendingPipelines
+    {
+        vulkan.waitForShaderCooks()
+        try renderer.render(world, camera, target, background)
+    }
+
+    let cooked = cookWatch.elapsedMicroseconds()
+    image = try device.readTarget(target)
 
     deref stage = "level change"
     let pop = try measureLevelChange(device, ref renderer, world, camera, target, background, options)
@@ -534,6 +556,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     }
 
     let orbited   = watch.elapsedMicroseconds()
+    let shaders   = vulkan.stats()
     let stats     = renderer.imageStreamingStats()
     let meshStats = renderer.meshStreamingStats()
     let cookStats = renderer.cookStats()
@@ -541,7 +564,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     deref stage = "save"
     try image.save(output)
     Console.println("profile ", profileJson(renderer.frameStats()))
-    Console.println("ok load=", options.load, " device_us=", opened, " import_us=", imported, " upload_us=", uploaded,
+    Console.println("ok load=", options.load, " device_us=", opened, " vulkan_device_us=", deviceOpened, " import_us=", imported, " upload_us=", uploaded,
                     " first_frame_us=", first, " data_ready_us=", frames > 1 ? ready : first, " full_detail_us=", full, " frames_to_full=", frames,
                     " visible_detail_us=", visible, " streamed=", stats.images, " failed=", stats.failed, " changes=", stats.changes,
                     " evicted=", stats.evicted, " resident=", stats.resident, " peak_resident=", peak, " orbit_us=", orbited,
@@ -553,7 +576,12 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
                     " mesh_evicted=", meshStats.evicted, " mesh_released=", meshStats.released, " orbit_fading_draws=", orbitFades, pop,
                     " cook_local_hits=", cookStats.localHits, " cook_shared_hits=", cookStats.sharedHits,
                     " cook_misses=", cookStats.misses, " cook_published=", cookStats.published, " sources_hashed=", cookStats.sources.hashed,
-                    " source_bytes_hashed=", cookStats.sources.bytesHashed, " source_lookups=", cookStats.sources.lookups)
+                    " source_bytes_hashed=", cookStats.sources.bytesHashed, " source_lookups=", cookStats.sources.lookups,
+                    " first_frame_shader_compiles=", firstShaders.shaderCompiles, " first_frame_blocking_compiles=", firstShaders.blockingCompiles,
+                    " first_frame_fallback_pipelines=", firstShaders.fallbackPipelines, " shader_compiles=", shaders.shaderCompiles,
+                    " blocking_compiles=", shaders.blockingCompiles, " shaders_found=", shaders.shadersFound,
+                    " fallback_pipelines=", shaders.fallbackPipelines, " swapped_pipelines=", shaders.swappedPipelines,
+                    " failed_cooks=", shaders.failedCooks, " shaders_cooked_us=", cooked)
 }
 
 // Measures the change of level of detail that multiplying the level error by `-popFactor` makes,
@@ -769,7 +797,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
 
     deref stage = "device"
     watch.restart()
-    let device = try Prism.openDevice()
+    let device = try Prism.openDevice({shaderFallbacks: false})
     defer Prism.closeDevice(device)
     let target = try device.createTarget({width: width, height: height})
     defer device.destroyTarget(target)
@@ -783,7 +811,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     settings.globalIllumination          = probeSettings(options)
     settings.screenSpace.enabled         = options.screenSpace
     settings.screenSpace.diffuse.enabled = options.screenSpace
-    settings.tracedReflections.enabled   = options.tracedReflections
+    settings.tracedReflections.enabled   = options.tracedReflections or options.probeRayQueries
     applyQuality(ref settings, options.quality)
     renderer.settings                   = settings
 
@@ -791,6 +819,12 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     world.extract(scene)
     let sun = try addRigLights(ref world, options)
     try renderer.upload(scene)
+    if options.probeRayQueries and not options.tracedReflections
+    {
+        // Keep the structures built for GI traversal while excluding a traced reflection pass
+        // from the software-versus-hardware probe comparison.
+        renderer.settings.tracedReflections.enabled = false
+    }
     let opened = watch.elapsedMicroseconds()
     let background = Vector4{0, 0, 0, 0}
 

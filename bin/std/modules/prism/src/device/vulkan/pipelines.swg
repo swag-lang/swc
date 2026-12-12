@@ -161,54 +161,47 @@ func addressMode(mode: AddressMode)->VkSamplerAddressMode
 
 impl VulkanDevice
 {
-    // Compiles one stage of Prism GLSL to SPIR-V, through the shader cache.
-    mtd compileStage(text: string, stage: Shader.Stage, fileName: string)->Array!{u32} fail
+    // Returns one stage of Prism GLSL as the device compiles it: the device's version line and
+    // prelude, then the text.
+    mtd stageText(text: string)->String fail
     {
         if not text.count
         {
             fail Errors.BadParameterError{"the Vulkan device compiles GLSL, and the pipeline has none for one of its stages"}
         }
 
-        let glsl = vulkanSource(text, .prelude)
-        return try .loadShader({text: glsl, stage: stage, fileName: fileName, dialect: .Implicit})
+        return vulkanSource(text, .prelude)
     }
 
-    // Returns the SPIR-V of `source` from the shader cache, and writes the source in the source
-    // directory when one is set.
-    mtd loadShader(source: Shader.Source)->Array!{u32} fail
+    // Returns the cook source of a stage whose text [[VulkanDevice.stageText]] returned.
+    mtd stageSource(glsl: string, stage: Shader.Stage, fileName: string)->Shader.Source
     {
-        if .shaderSources.count
-        {
-            try .writeSource(source)
-        }
-
-        var compiler: maybe *Shader.Compiler = null
-        if .hasCompiler
-        {
-            compiler = ref .compiler
-        }
-
-        return try .shaderCache.load(source, compiler)
+        return {text: glsl, stage: stage, fileName: fileName, dialect: .Implicit, features: .shaderFeatures}
     }
 
-    // Writes `source` as `<key>.<stage>` in the source directory, the input of
-    // `tools/shaders.py compile --dialect implicit`, which writes it back as the precompiled
-    // `<key>.spv` the cache looks for.
-    mtd writeSource(source: Shader.Source) fail
+    // Returns the SPIR-V of one stage of Prism GLSL: found in a tier, else compiled now.
+    mtd compileStage(text: string, stage: Shader.Stage, fileName: string)->Array!{u32} fail
     {
-        var extension = "comp"
-        switch source.stage
+        let glsl = try .stageText(text)
+        return try .loadStage(.stageSource(glsl, stage, fileName))
+    }
+
+    // Returns the SPIR-V of `source`: found in a tier, else compiled on the calling thread, which
+    // waits for it.
+    mtd loadStage(source: Shader.Source)->Array!{u32} fail
+    {
+        var cooked = .shaderCache.cook(source)
+        switch cooked.origin
         {
-        case .Vertex:   extension = "vert"
-        case .Fragment: extension = "frag"
-        default:        break
+        case .Missing:
+            fail Shader.CompileError{Errors.mkString(cooked.error)}
+        case .Cooked:
+            .counters.blockingCompiles += 1
+        default:
+            break
         }
 
-        let path = Path.combine(.shaderSources, Format.toString("%.%", source.key(""), extension))
-        if not File.exists(path)
-        {
-            discard try File.writeAllBytes(path, Swag.makeSlice(source.text.buffer, source.text.count))
-        }
+        return #move cooked.words
     }
 
     // Checks that the resources of every stage are the tables or listed legacy bindings, and
@@ -526,6 +519,8 @@ impl VulkanDevice
         }
 
         // The version line and the prelude every stage starts with, for the features of the device.
+        // The features also enter every shader key, apart from the text they select.
+        .shaderFeatures = Format.toString("storageImages=% rayQuery=%", .storageImages, .rayQuery)
         .prelude = String.from(.rayQuery ? "#version 460\n" : "#version 450\n")
         .prelude += VulkanPrelude
         if .storageImages
@@ -557,7 +552,7 @@ impl VulkanDevice
         {
             var text = probe
             text += mains[index]
-            let words = try .loadShader({text: text, stage: stages[index], fileName: "prism-tables", dialect: .Implicit})
+            let words = try .loadStage(.stageSource(text, stages[index], "prism-tables"))
             reflections[index] = try Shader.Reflection.parse(words.toSlice())
         }
 

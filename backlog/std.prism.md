@@ -1837,9 +1837,68 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   174 results (87 MB), 248 source ranges hashed (53.4 MB); warm first frame 0.10 s, meshes ready
   1.09 s, full detail 1.33 s; shared only first frame 0.08 s, meshes ready 1.05 s, full detail
   1.61 s, 170 shared hits.
-- Stage 4b remaining: shader compilation as a fourth cooker with a shipped fallback
-  (std.core.067); a scene cooked ahead of time by a tool through `Cook.Graph`; a cold start
-  could stream the source while hashing it instead of hashing before the lookup.
+- Stage 4b shaders (done): shader compilation is a cooker of the core cook cache (std.core.067
+  states the key and the toolchain lists). `Shader.Cache` cooks each stage as a `shader` asset
+  with its `#include` files as discovered `shader-include` assets, through a `Cook.Graph` that
+  runs on the calling thread (`GraphOptions.concurrent` off). `VulkanDeviceOptions` replaces
+  `shaderDirectory` and `shaderSources` with three tiers: the local one under `cacheDirectory`
+  (`shaders`), the baked set (`bakedShaders`, else `SWAG_PRISM_SHADERS`, else `prism-shaders`
+  beside the executable, read-only) and an optional shared one (`sharedShaders`);
+  `compileShaders` still turns shaderc off. `PipelineDesc.fallback` names stages drawn while
+  those of `shaders` cook: when no tier holds the stages and a tier holds the fallback's, the
+  device builds the pipeline from the fallback at once, queues the real stages on its cook
+  thread (an `Executor` of its own, so the cook never runs on the frame), which compiles them
+  and builds the pipeline with the format variants the handle gained meanwhile (it reads only
+  state the device never changes after opening), and the next `submit` swaps it in under the
+  same handle; a variant drawn after the cook started sends it back for that variant first.
+  Destroying the pipeline cancels its cook; closing the device waits for them. Without shaderc
+  the fallback stays. `shaderFallbacks` (on `VulkanDeviceOptions`, `DeviceOptions` and
+  `View.open`) off compiles at once instead: a frame read back must be exact, so the tests'
+  devices and views, and the benchmark's scored frames, turn it off. With it on, a test drew a
+  probe-lit floor with the neutral permutation of an earlier test from the shared local tier. The renderer gives each material permutation the neutral permutation of
+  its pass as fallback (`ShaderKey.fallback`: pass, alpha mode, deformation, flat normals and
+  coverage, without textures, features, vertex colors, extra coordinate sets or probes).
+  `VulkanDeviceStats` counts `shaderCompiles`, `shadersFound`, `blockingCompiles` (compiled
+  while the creating thread waited), `fallbackPipelines`, `pendingPipelines`,
+  `swappedPipelines` and `failedCooks`; `VulkanDevice.waitForShaderCooks` is for tools and
+  tests.
+- Decision (baked set): it is not committed. SPIR-V packs are build output, and the set must
+  match the renderer's shader text byte for byte, so a committed copy would go stale with any
+  change to a shader and miss silently. `tools/bake-shaders.swgs` produces it at packaging time
+  from the code itself: it opens a device on an empty local tier, creates the renderer, its
+  neutral permutations (`Renderer.bakeFallbacks`, every pass, alpha mode, deformation, flat
+  normal and coverage combination) and an empty frame at one and four samples, then draws the
+  glTF scenes of an optional directory; its output is that local tier, with the toolchain list
+  that lets a build without shaderc key its lookups. Without scenes it holds about 120 shaders,
+  3 MB, baked in 7 s on lavapipe. Sync is kept by a test rather than by review: `shaders.swg`
+  bakes the set in the test itself and requires that a device without a compiler draw a textured
+  material from it with zero compiles, so a renderer change that leaves a pass outside the bake
+  fails there. A stale shipped set degrades instead of breaking: lookups miss, and a build with
+  shaderc compiles, one without fails the pipeline with the reason.
+- Measured (stage 4b shaders, prismbench `-load Decoded` 640x480 on lavapipe, 4 shared cores,
+  median of three; the renderer's own cook cache warm; the first frame excludes the upload):
+  | Scene | Run | Device and renderer | First frame | Compiles (blocking) | Fallback, swapped |
+  | --- | --- | --- | --- | --- | --- |
+  | FlightHelmet | cold, empty tiers | 236 ms | 867 ms | 24 (24) | 0 |
+  | FlightHelmet | warm local tier | 123 ms | 924 ms | 0 | 0 |
+  | FlightHelmet | baked set, no shaderc | 46 ms | 900 ms | 0 | 4, 0 |
+  | FlightHelmet | baked set, shaderc | 120 ms | 802 ms | 8 (0) | 4, 4 after 483 ms |
+  | Sponza | cold, empty tiers | 255 ms | 1002 ms | 24 (24) | 0 |
+  | Sponza | warm local tier | 124 ms | 1073 ms | 0 | 0 |
+  | Sponza | baked set, no shaderc | 48 ms | 1001 ms | 0 | 4, 0 |
+  | Sponza | baked set, shaderc | 124 ms | 1072 ms | 8 (0) | 4, 4 after 718 ms |
+  shaderc compiles a Prism stage in about 4 ms, so on lavapipe the compiles move the device and
+  renderer creation by about 110 ms and the first frame by less than its noise: the frame is
+  lavapipe's pipeline creation and the texture work. Loading the shaderc library costs about
+  75 ms of the device opening even when nothing compiles (warm against no shaderc). Each scene
+  draws 4 material permutations: cold, they compile on the frame; with the baked set, none
+  does, they draw neutral (untextured) for 0.5 to 0.7 s, then swap.
+- Stage 4b remaining: a scene cooked ahead of time by a tool through `Cook.Graph`; a cold start
+  could stream the source while hashing it instead of hashing before the lookup; load shaderc
+  only at the first compile, which would take its 75 ms out of a warm start; the pipeline cook
+  layer (`VkPipelineCache` by device identity, design in std.core.067); compute pipelines and
+  the renderer's fixed passes have no fallback, so a cold start without the baked set still
+  compiles them where they are created.
 - Stage 6 (Linux done): `Streaming.FileSource` takes `FileSourceOptions` (`backend`
   `Automatic`, `Threads` or `Ring`, `threads`, `queueDepth`) and answers `backend()`. On Linux it
   creates an `io_uring` ring of its own (raw `io_uring_setup`/`io_uring_enter`, both queues in one
@@ -2583,21 +2642,19 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   bindings and locations, each stage compiles on its own with names kept, and the device remaps
   them by name. glslang's relaxed rules for OpenGL GLSL are not used: they turn the combination
   of a table texture and a table sampler into a new combined sampler, which breaks the tables.
-- Decision: a cache key is the SHA-256 of a versioned text (`swag.shader.key.1`) naming stage,
-  entry point, target environment, dialect, sorted defines, the hash of the source with line
-  endings normalized, and the compiler identity. Lookup goes precompiled directory first (key
-  without compiler identity), then the cache directory, then compilation.
+- Decision: a shader is an asset of the core cook cache (std.core.067, std.prism.024 Stage 4b),
+  keyed by its text with line endings normalized, its includes, stage, dialect, defines, target
+  environment, compiler identity and device features. This replaced the earlier SHA-256 key
+  (`swag.shader.key.1`) and its precompiled directory, whose key left the compiler out.
 - Decision on shipping: shaderc is a development dependency. A device opens without it and runs
-  from the precompiled set (`VulkanDeviceOptions.shaderDirectory`, `SWAG_PRISM_SHADERS`, or
-  `prism-shaders` beside the executable). The set is built offline: a run with
-  `SWAG_PRISM_SHADER_SOURCES=DIR` writes every shader the device compiles as `<key>.<stage>`, and
-  `tools/shaders.py compile --dialect implicit` compiles them with glslangValidator under the same
-  keys. Material permutations depend on the scenes drawn, so the set covers the scenes a program
-  renders, and shaderc compiles any other.
-- Next: produce and package the precompiled set of Swag Scope from its model fixtures and the
-  benchmark ladder; encode the lists of one submission as parallel jobs; reversed depth; one
-  `Loader` per process; HLSL or Slang input and DXIL output for Direct3D 12; MoltenVK through the
-  portability enumeration extension already generated.
+  from its cook tiers, among them the baked set (`VulkanDeviceOptions.bakedShaders`,
+  `SWAG_PRISM_SHADERS`, or `prism-shaders` beside the executable) that
+  `bin/std/modules/prism/tools/bake-shaders.swgs` produces; a material permutation the set lacks
+  draws with the neutral permutation of its pass. This replaced the offline route through
+  `SWAG_PRISM_SHADER_SOURCES`, glslangValidator and `tools/shaders.py`, removed with it.
+- Next: package the baked set with Swag Scope; encode the lists of one submission as parallel
+  jobs; reversed depth; one `Loader` per process; HLSL or Slang input and DXIL output for
+  Direct3D 12; MoltenVK through the portability enumeration extension already generated.
 - Limitation: a module cannot import another module only for its tests (`#import` under
   `#static if #command == Test` does not build the dependency), so `std/vulkan` imports
   `std/shader` unconditionally.
@@ -2753,17 +2810,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 ### std.prism.037 — Light scenes with global illumination on devices without ray queries
 
 - Evidence: `RayScene` and the trace shader already provide software BVH traversal, and probes now
-  use it when `rayQuery` is absent; a Vulkan integration test now asserts that GI-only rendering
-  leaves the acceleration-structure handle zero and runs the probe trace pass, exercising software
-  traversal on lavapipe. Vulkan lavapipe 25.0.7 on this machine exposes `VK_KHR_ray_query`, so its
+  use it when `rayQuery` is absent; a Vulkan integration test compares the Cornell probe result
+  through software BVH traversal and ray queries on lavapipe. It verifies the software run has no
+  built structures, both runs trace probes, and their center floor luminance differs by less than
+  0.05 after eight frames. Vulkan lavapipe 25.0.7 on this machine exposes `VK_KHR_ray_query`, so its
   640x360 noon arcade run measures the ray-query path: lowering the probe budget from 131072 to
   16384 changes median frame time from 633 ms to 530 ms, but indirect relative error rises from
-  1.058 to 5.128 after 120 frames. The tagged software-BVH integration passed on lavapipe, but this
-  does not measure its performance on a ray-query-free device. Traced reflections still require ray
-  queries; there is no scene reflection capture or offline probe bake.
-- Next: compare software BVH and ray-query rendering on Sponza at matched probe budgets, then measure
-  the software path on a ray-query-free device. Add parallax-corrected reflection captures and
-  offline-baked probes for static scenes.
+  1.058 to 5.128 after 120 frames. A GI-only Sponza comparison at 131072 rays per frame gives the
+  same indirect relative error (1.281) for software BVH and ray queries after 120 frames; median
+  frame time is 491 ms and 459 ms respectively. The Cornell integration comparison also passes.
+  These runs exercise software traversal but do not measure it on a ray-query-free device. Traced
+  reflections still require ray queries; there is no scene reflection capture or offline probe bake.
+- Next: measure the software path on a ray-query-free device, then compare lower probe-ray budgets
+  there with the ray-query path. Add parallax-corrected reflection captures and offline-baked probes
+  for static scenes.
 - Done when: Sponza with ray queries turned off keeps the probes' bounce within an agreed error
   of the ray-query path, at a cost a device without ray tracing affords.
 - Related: std.prism.023, std.prism.031

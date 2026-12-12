@@ -125,11 +125,13 @@ queue move the data into buffers ([[Prism.CommandList.copyBuffer]]) and texture 
 Graphics and compute pipelines are immutable objects. Explicit backends compile the formats of
 the images a graphics pipeline draws into, from [[Prism.AttachmentLayout]].
 
-Vulkan takes SPIR-V. The device finds it through `Shader.Cache`: in the precompiled set that ships
-with a program, built offline by `tools/shaders.py`, then in the on-disk cache, then by compiling
-the source with shaderc. shaderc is needed only to develop shaders and for permutations the set
-does not hold: a device runs without it from the set alone. Clip depth runs from -1 to 1, and row
-zero of [[Prism.IDevice.readTarget]] is the bottom row, at clip y -1.
+Vulkan takes SPIR-V. The device cooks it through `Shader.Cache`, as an asset of `Core.Cook`: it
+looks a stage up in its local tier, in the baked set that ships with a program, built by
+`tools/bake-shaders.swgs`, and in an optional shared tier, then compiles the source with shaderc.
+shaderc is needed only to develop shaders and for permutations no tier holds: a device runs
+without it from the tiers alone. A pipeline that names fallback stages
+([[Prism.PipelineDesc]]) draws with them while its own stages cook off the frame. Clip depth runs
+from -1 to 1, and row zero of [[Prism.IDevice.readTarget]] is the bottom row, at clip y -1.
 
 ## Resources of the lighting
 
@@ -215,8 +217,8 @@ places the tables in set 0:
 
 The device compiles each stage through `Shader.Cache`, so a shader that does not compile fails
 the creation of its pipeline with the compiler log. The integration tests tagged
-`integration.renderer.vulkan` create these pipelines on the device, under the validation layer;
-`tools/shaders.py compile` precompiles the sources a run wrote with `SWAG_PRISM_SHADER_SOURCES`.
+`integration.renderer.vulkan` create these pipelines on the device, under the validation layer,
+and bake a shader set that a device without shaderc then draws from.
 
 ## Mapping
 

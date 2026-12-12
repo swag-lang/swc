@@ -9,6 +9,13 @@ interface ICooker
     // Returns the kind of result and its version.
     mtd identity()->Cooker
 
+    // Returns whether the cooker can run on this machine.
+    //
+    // A cooker absent here, such as a compiler that a shipped program does not include, is never
+    // started: its results are still found in every tier, and an asset that no tier holds is
+    // [[Core.Cook.AssetState]] `Missing` rather than failed, so that its owner uses a fallback.
+    mtd isAvailable()->bool
+
     // Cooks the asset of `context` into its pack ([[Core.Cook.CookContext.pack]]).
     //
     // Runs on a worker, possibly at the same time as other cooks, and possibly more than once for
@@ -43,6 +50,7 @@ struct CookContext
     graph:      *Graph
     node:       *GraphNode
     pending:    Array!{u32}               // Dependencies asked for and not cooked yet.
+    missing:    bool                      // Whether a dependency asked for is missing.
     discovered: Array!{u32}               // Dependencies discovered, in the order they were asked for.
 }
 
@@ -86,6 +94,7 @@ enum AssetState
     Pending     // Not settled yet.
     Done        // Its result is in the cache.
     Failed      // It, or a dependency, could not be cooked.
+    Missing     // No tier holds it and it was not cooked: its cooker is unavailable, the graph only looks up, or a dependency is missing.
 }
 
 // What a [[Core.Cook.Graph]] made of one asset.
@@ -110,8 +119,19 @@ struct GraphStats
         found:    u64     // Of them, those found in the cache.
         cooked:   u64     // Those cooked.
         failed:   u64     // Those that failed.
+        missing:  u64     // Those found nowhere and not cooked.
         restarts: u64     // Cooks run again after they asked for a dependency not cooked yet.
         shared:   u64     // Cooks that waited for another asset of the same key instead of cooking.
+    }
+}
+
+// How a [[Core.Cook.Graph]] runs.
+struct GraphOptions
+{
+    public
+    {
+        cook:     bool = true     // Whether an asset that no tier holds is cooked; otherwise it is missing, and the graph only looks up.
+        concurrent: bool = true   // Whether assets run on the workers of the runtime; otherwise one at a time on the thread that runs the graph.
     }
 }
 
@@ -122,6 +142,7 @@ enum GraphNodeState
     Running
     Done
     Failed
+    Missing
 }
 
 #[Swag.NoDoc]
@@ -173,6 +194,16 @@ assets down to the first failure.
 The graph needs a cache with a writable tier, where it writes each result and its manifest. A
 [[Core.Cook.ReverseIndex]] built from the manifests tells which assets a changed source file
 affects, without cooking.
+
+Whether an asset can be cooked is a property of its cooker ([[Core.Cook.ICooker.isAvailable]]),
+apart from failure: an asset of an unavailable cooker that no tier holds is missing, not failed,
+and so is every asset above it, so that the owner uses a fallback and can cook it later where the
+cooker exists. [[Core.Cook.GraphOptions]] `cook` off makes every cooker unavailable: the graph
+then only looks up, which costs the stamps of the inputs and a few small reads. With `concurrent`
+off, the graph runs on the thread that calls [[Core.Cook.Graph.run]], one asset at a time, and
+never runs other work of the process there: a frame thread looks up that way without picking a
+long cook of another graph from the pool, and a cook thread of its own keeps its cooks away from
+the pool.
 */
 #[Swag.NoCopy]
 struct Graph
@@ -188,12 +219,13 @@ struct Graph
     ready:    Array!{u32}                 // Nodes whose dependencies settled, to start.
     remaining: u32                        // Nodes not settled.
     counters: GraphStats
+    options:  GraphOptions
 }
 
 impl Graph
 {
     // Creates a graph on `cache` and `provider`, which must outlive it.
-    func create(cache: *Cache, provider: IAssetProvider)->Graph => {cache: cache, provider: provider}
+    func create(cache: *Cache, provider: IAssetProvider, options: GraphOptions = {})->Graph => {cache: cache, provider: provider, options: options}
 
     // Waits for the cooks in flight.
     mtd opDrop()
@@ -230,6 +262,26 @@ impl Graph
             }
         }
 
+        if not .options.concurrent
+        {
+            // Each step queues what it settles; nothing else runs on this thread.
+            for
+            {
+                let ready = .takeReady()
+                if ready.isEmpty()
+                {
+                    break
+                }
+
+                for index in ready
+                {
+                    .step(index)
+                }
+            }
+
+            return
+        }
+
         .startReady()
         let graph = me
         helpUntil(func|graph|()->bool
@@ -255,9 +307,10 @@ impl Graph
         let node = .nodes[found.value]
         switch node.state
         {
-        case .Done:   result.state = .Done
-        case .Failed: result.state = .Failed
-        default:      result.state = .Pending
+        case .Done:    result.state = .Done
+        case .Failed:  result.state = .Failed
+        case .Missing: result.state = .Missing
+        default:       result.state = .Pending
         }
 
         result.key    = node.key
@@ -298,7 +351,7 @@ internal impl Graph
 
         let cooker = catch .provider.describe(name, ref node.recipe) as failure
         {
-            .settle(node, false, Format.toString("%: %", name, Errors.message(failure)))
+            .settle(node, .Failed, Format.toString("%: %", name, Errors.message(failure)))
             return index
         }
 
@@ -311,13 +364,13 @@ internal impl Graph
             let cycle  = .pathBetween(target, index)
             if cycle.count
             {
-                .settle(node, false, Format.toString("%: a cycle of dependencies: %", name, .describePath(index, cycle.toSlice())))
+                .settle(node, .Failed, Format.toString("%: a cycle of dependencies: %", name, .describePath(index, cycle.toSlice())))
                 return index
             }
 
             node.dependencies.add(target)
             .nodes[target].dependents.add(index)
-            if .nodes[target].state != .Done and .nodes[target].state != .Failed
+            if not isSettled(.nodes[target].state)
             {
                 node.waitingOn += 1
             }
@@ -381,15 +434,19 @@ internal impl Graph
         return result
     }
 
-    // Marks a node settled, done or failed, and queues the dependents it was the last wait of.
-    // The lock is held.
-    mtd settle(node: *GraphNode, done: bool, error: string = "")
+    // Returns whether a node in `state` has settled.
+    func isSettled(state: GraphNodeState)->bool => state == .Done or state == .Failed or state == .Missing
+
+    // Marks a node settled, done, failed or missing, and queues the dependents it was the last
+    // wait of. The lock is held.
+    mtd settle(node: *GraphNode, state: GraphNodeState, error: string = "")
     {
-        node.state = done ? .Done : .Failed
+        node.state = state
         node.error = error
         .remaining -= 1
-        if done
+        switch state
         {
+        case .Done:
             if node.cooked
             {
                 .counters.cooked += 1
@@ -398,9 +455,11 @@ internal impl Graph
             {
                 .counters.found += 1
             }
-        }
-        else
-        {
+
+        case .Missing:
+            .counters.missing += 1
+
+        default:
             .counters.failed += 1
         }
 
@@ -428,25 +487,42 @@ internal impl Graph
         return .nodes[index]
     }
 
-    // Starts the queued nodes on workers.
+    // Takes the queued nodes, marked running.
+    mtd takeReady()->Array!{u32}
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        var result: #returntype
+        for index in .ready where .nodes[index].state == .Waiting
+        {
+            .nodes[index].state = .Running
+            result.add(index)
+        }
+
+        .ready.clear()
+        return result
+    }
+
+    // Starts the queued nodes on workers; a graph that runs on its caller's thread takes them there.
     mtd startReady()
     {
-        var ready: Array!{u32}
+        if not .options.concurrent
+        {
+            return
+        }
+
+        let ready = .takeReady()
         var works: Array!{*Work}
         scope
         {
             .mutex.lock()
             defer .mutex.unlock()
-            for index in .ready where .nodes[index].state == .Waiting
+            for ready.count
             {
-                .nodes[index].state = .Running
                 let work = Memory.new!{Work}()
                 .works.add(work)
                 works.add(work)
-                ready.add(index)
             }
-
-            .ready.clear()
         }
 
         let graph = me
@@ -465,7 +541,7 @@ internal impl Graph
         for other in others
         {
             let target = .nodes[other]
-            if target.state == .Done or target.state == .Failed
+            if isSettled(target.state)
             {
                 continue
             }
@@ -489,14 +565,14 @@ internal impl Graph
         let node = .nodeAt(index)
         defer .startReady()
 
-        // A failed dependency fails the node.
+        // A failed dependency fails the node; a missing one makes it missing.
         scope
         {
             .mutex.lock()
             defer .mutex.unlock()
-            for dependency in node.dependencies where .nodes[dependency].state == .Failed
+            for dependency in node.dependencies where .nodes[dependency].state == .Failed or .nodes[dependency].state == .Missing
             {
-                .settle(node, false, Format.toString("% -> %", node.name, .nodes[dependency].error))
+                .settle(node, .nodes[dependency].state, Format.toString("% -> %", node.name, .nodes[dependency].error))
                 return
             }
         }
@@ -514,9 +590,9 @@ internal impl Graph
 
     // Settles a node failed by `message`; a failed dependency already names the chain below it.
     // The lock is held.
-    mtd failNode(node: *GraphNode, message: string)
+    mtd failNode(node: *GraphNode, message: string, state = GraphNodeState.Failed)
     {
-        .settle(node, false, Format.toString(Utf8.startsWith(message, "->") ? "% %" : "%: %", node.name, message))
+        .settle(node, state, Format.toString(Utf8.startsWith(message, "->") ? "% %" : "%: %", node.name, message))
     }
 
     // The source key, the manifest, the final key, the lookup, then the cook.
@@ -568,7 +644,8 @@ internal impl Graph
             var keys: Array!{Key}
             for target in listed
             {
-                if .nodeAt(target).state == .Failed
+                let state = .nodeAt(target).state
+                if state == .Failed or state == .Missing
                 {
                     known = false
                     break
@@ -586,7 +663,7 @@ internal impl Graph
                     node.path = found.path
                     .mutex.lock()
                     defer .mutex.unlock()
-                    .settle(node, true)
+                    .settle(node, .Done)
                     return
                 }
             }
@@ -601,9 +678,18 @@ internal impl Graph
                 node.path = found.path
                 .mutex.lock()
                 defer .mutex.unlock()
-                .settle(node, true)
+                .settle(node, .Done)
                 return
             }
+        }
+
+        // Availability is not failure: what cannot be cooked here stays missing.
+        if not .options.cook or not (unwrap node.cooker).isAvailable()
+        {
+            .mutex.lock()
+            defer .mutex.unlock()
+            .settle(node, .Missing, Format.toString(.options.cook ? "%: no tier holds it and its cooker is unavailable" : "%: no tier holds it", node.name))
+            return
         }
 
         try .cook(index)
@@ -675,7 +761,7 @@ internal impl Graph
                 return
             }
 
-            .failNode(node, message)
+            .failNode(node, message, context.missing ? .Missing : .Failed)
             return
         }
 
@@ -708,7 +794,7 @@ internal impl Graph
         .mutex.lock()
         defer .mutex.unlock()
         node.discovered = #move context.discovered
-        .settle(node, true)
+        .settle(node, .Done)
     }
 
     // Answers a cook's request for asset `name`.
@@ -753,6 +839,9 @@ internal impl Graph
         case .Done:
             return dependency.path
         case .Failed:
+            fail Errors.InvalidFormatError{Errors.mkString(Format.toString("-> %", dependency.error))}
+        case .Missing:
+            context.missing = true
             fail Errors.InvalidFormatError{Errors.mkString(Format.toString("-> %", dependency.error))}
         default:
             context.pending.add(target)

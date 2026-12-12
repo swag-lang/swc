@@ -5,11 +5,11 @@ fixture was written for this repository and uses its license.
 
 - `comp/fill.comp` is the compute shader of `cases/integration/compute.swg`: it writes
   `index * scale + bias` into a storage buffer, with the count, scale and bias as push constants.
-- `spv/<key>.spv` is that shader precompiled for Vulkan 1.3 by the offline path of the shader
-  toolchain, named by its precompiled key. Regenerate it after changing the source:
+- `spv/fill.spv` is that shader compiled for Vulkan 1.3, which the test loads without a compiler.
+  Regenerate it after changing the source:
 
   ```sh
-  python3 tools/shaders.py compile --output bin/std/modules/vulkan/src/tests/fixtures/spv \
+  glslangValidator -V --target-env vulkan1.3 -o bin/std/modules/vulkan/src/tests/fixtures/spv/fill.spv \
       bin/std/modules/vulkan/src/tests/fixtures/comp/fill.comp
   ```
 

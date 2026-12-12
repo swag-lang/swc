@@ -133,6 +133,20 @@ impl ShaderKey
         }
     }
 
+    // Returns the neutral permutation of the pass of this key: the code of its pass, alpha mode,
+    // deformation, flat normals and coverage, without textures, material features, vertex colors,
+    // further coordinate sets or probes.
+    //
+    // A draw whose own permutation is not cooked yet draws with it: its pipeline state still
+    // comes from the full key, and it reads a subset of the same inputs. The set of neutral
+    // permutations is small and fixed by the code, so it is baked with a program
+    // ([[Prism.Renderer.bakeFallbacks]]).
+    mtd const fallback()->ShaderKey
+    {
+        let kept = (3_u64 << AlphaShift) | (7_u64 << PassShift) | DeformedBit | FlatNormalBit | MultisampleBit
+        return {.bits & kept}
+    }
+
     mtd const features()->MaterialFeatures => cast(MaterialFeatures, cast(u32, (.bits >> FeatureShift) & ((1_u64 << FeatureBits) - 1)))
     mtd const textureMask()->u32 => cast(u32, .bits & ((1_u64 << TextureMaskBits) - 1))
     mtd const extraTexCoords()->u32 => cast(u32, (.bits >> TexCoordShift) & 3)

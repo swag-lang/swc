@@ -3,21 +3,18 @@
 
 using Core
 
-// A compute shader precompiled offline by tools/shaders.py, found by its key without a compiler,
-// fills a storage buffer through a pipeline layout built from its reflection.
+// A compute shader compiled offline, loaded without a compiler, fills a storage buffer through a
+// pipeline layout built from its reflection.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     const ValueCount = 1000_u32
     var context = createTestContext()
 
-    // Load the precompiled SPIR-V and build the pipeline from its reflection.
-    let fixtures = Path.combine(Path.combine(testSourceRoot(), "fixtures"), "spv")
-    let cache    = expect Shader.Cache.open("", precompiled: fixtures)
-    let text     = expect File.readAllText(testFixturePath("fill.comp"))
-    let words    = expect cache.load({text: text, stage: .Compute}, null)
-    let stage    = expect Shader.Reflection.parse(words.toSlice())
-    var layout   = expect Vulkan.PipelineLayout.create(context.vkd, context.device, expect Shader.Layout.merge([stage]))
+    // Load the compiled SPIR-V and build the pipeline from its reflection.
+    let words  = expect Shader.wordsFromBytes(expect File.readAllBytes(testFixturePath("fill.spv")).toSlice())
+    let stage  = expect Shader.Reflection.parse(words.toSlice())
+    var layout = expect Vulkan.PipelineLayout.create(context.vkd, context.device, expect Shader.Layout.merge([stage]))
     defer layout.destroy(context.vkd, context.device)
     Swag.require(layout.setLayouts.count == 1 and stage.pushConstants.size == 12)
 

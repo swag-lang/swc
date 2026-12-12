@@ -6,7 +6,7 @@ using Core
 // A compute shader reports its stage, workgroup size, storage buffer and push constants.
 #test
 {
-    let words = loadFixtureWords(FillKey)
+    let words = loadFixtureWords("fill.spv")
     let stage = expect Shader.Reflection.parse(words.toSlice())
     Swag.require(stage.stage == .Compute and stage.entryPoint == "main")
     Swag.require(stage.workgroupSize[0] == 64 and stage.workgroupSize[1] == 1 and stage.workgroupSize[2] == 1)
@@ -21,7 +21,7 @@ using Core
 // Every common resource kind, array sizes and a push-constant block that starts past zero.
 #test
 {
-    let words = loadFixtureWords(ResourcesKey)
+    let words = loadFixtureWords("resources.spv")
     let stage = expect Shader.Reflection.parse(words.toSlice())
     Swag.require(stage.stage == .Fragment)
 
@@ -52,8 +52,8 @@ using Core
 // Merging the stages of a pipeline unites shared bindings and push-constant ranges.
 #test
 {
-    let compute   = expect Shader.Reflection.parse(loadFixtureWords(FillKey).toSlice())
-    let fragment  = expect Shader.Reflection.parse(loadFixtureWords(ResourcesKey).toSlice())
+    let compute   = expect Shader.Reflection.parse(loadFixtureWords("fill.spv").toSlice())
+    let fragment  = expect Shader.Reflection.parse(loadFixtureWords("resources.spv").toSlice())
     let alone     = expect Shader.Layout.merge([compute])
     Swag.require(alone.setCount == 1 and alone.bindings.count == 1)
     Swag.require(alone.pushConstants.offset == 0 and alone.pushConstants.size == 12)
@@ -76,7 +76,7 @@ using Core
     discard catch Shader.wordsFromBytes(bytes) into malformed
     Swag.require(malformed.value() != null)
 
-    let words = loadFixtureWords(FillKey)
+    let words = loadFixtureWords("fill.spv")
     var swapped: Array!{u32}
     for word in words
     {

@@ -116,13 +116,11 @@ func frameRateText(stats: Prism.FrameStats)->String
 struct DebugDisplay
 {
     mutex:      Swag.Mutex
-    frameRate:  bool
     modes:      bool
     logs:       bool
     style:      Prism.DebugDraw.TextStyle
     margin:     f32
     mode:       String
-    timing:     String
     log:        [TextAnchorCount] DebugLog
 }
 
@@ -131,13 +129,8 @@ impl DebugDisplay
     mtd setVisible(settings: ViewerSettings)
     {
         Sync.scopedLock(ref .mutex)
-        .frameRate  = settings.shows(.FrameRate)
         .modes      = settings.shows(.Mode)
         .logs       = settings.shows(.Log)
-        if not .frameRate
-        {
-            .timing.clear()
-        }
     }
 
     mtd setLayout(style: Prism.DebugDraw.TextStyle, margin: f32, mode: string)
@@ -149,13 +142,6 @@ impl DebugDisplay
         {
             .mode = mode
         }
-    }
-
-    mtd setTiming(stats: Prism.FrameStats)
-    {
-        let text = frameRateText(stats)
-        Sync.scopedLock(ref .mutex)
-        .timing = #move text
     }
 
     mtd post(anchor: TextAnchor, text: string, lifetime: u64 = DebugLog.LifetimeMs)
@@ -175,7 +161,7 @@ impl Prism.DebugDraw.IEmitter for DebugDisplay
         scope
         {
             Sync.scopedLock(ref .mutex)
-            if not (.modes or .frameRate or .logs)
+            if not (.modes or .logs)
             {
                 return
             }
@@ -194,11 +180,6 @@ impl Prism.DebugDraw.IEmitter for DebugDisplay
                 {
                     log.append(ref text[index], TextAnchors[index], now)
                 }
-            }
-
-            if .frameRate and not .timing.isEmpty()
-            {
-                appendDisplayLine(ref text[cast(u32, TextAnchor.BottomLeft)], .timing)
             }
         }
 

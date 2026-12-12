@@ -225,6 +225,19 @@ error once full detail is reached, the camera still, and reports `pop_max_pixel`
 of a pixel between two frames) and `pop_max_block` (of the mean of an 8x8 block) until the
 levels settle. A `profile` line gives the frame and pass timings.
 
+A loading measure opens the Vulkan device with the shader tiers it is given: `-shader-cache`
+names its cache directory, whose `shaders` directory is the local tier of cooked shaders,
+`-baked-shaders` the baked set (`bin/std/modules/prism/tools/bake-shaders.swgs` makes one), and
+`-compile-shaders false` runs without shaderc. Pointing `-baked-shaders` at an empty directory and
+`-shader-cache` at a new one measures a cold start, the same cache again a warm start. After full
+detail it draws frames until every pipeline drawn with its fallback has swapped its cooked shaders
+in, so the saved frame is exact, and the result line adds `vulkan_device_us` (the device alone
+within `device_us`), the `shader_compiles`, `blocking_compiles` (compiled while a frame waited),
+`shaders_found`, `fallback_pipelines`, `swapped_pipelines` and `failed_cooks` of the run, the
+same counters after the first frame (`first_frame_*`), and `shaders_cooked_us`, how long the
+swaps still took after full detail. The scene and rig measures draw no fallback: their frames
+are scored.
+
 ## Metrics
 
 `benchimage.py` implements the metrics with numpy only, on display (sRGB) values in [0, 1]:
@@ -343,7 +356,9 @@ The prismbench options `-before-sun x y z` and `-before-frames n` first render `
 sun toward `x y z`, so that the measured frames show how the bounced light follows a move of the
 sun; `-gi-hysteresis` and `-gi-budget` override the volume's hysteresis and ray budget. `compare`
 reads GI results too, with `--relative` (0.02) bounding the rise of the relative errors and of
-the response error.
+the response error. `-probe-ray-queries true` builds acceleration structures at upload for the
+GI probe rays, then disables traced reflections before rendering; compare it with the same run
+without the option to isolate software BVH traversal from ray queries on a capable device.
 
 On four shared cores, 640x360 at 256 samples per pixel takes three to nine minutes per view for the
 full and direct images; the pinned 1280x720 at 1024 samples takes sixteen times as long, about an

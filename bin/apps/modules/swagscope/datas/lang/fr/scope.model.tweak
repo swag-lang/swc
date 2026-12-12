@@ -27,16 +27,35 @@ cmd_HideNormals   Masquer les normales
 cmd_ShowWireframe Afficher le fil de fer
 cmd_HideWireframe Masquer le fil de fer
 ui_Play           Lecture
-ui_Light          Lumière
-ui_Overlays       Superpositions
+ui_RenderMode     Mode de rendu
+ui_NaturalLighting Éclairage naturel
+ui_AmbientOcclusion Occlusion ambiante (AO)
+ui_IndirectDiffuse Éclairage diffus indirect
+ui_Reflections    Reflets en espace écran
+ui_ReflectionHits Couverture des reflets
+ui_ShadingNormals Normales de surface
+ui_BentNormals    Normales d’occlusion
+ui_Roughness      Rugosité
+ui_MotionVectors  Vecteurs de mouvement
+ui_RenderEngine   Moteur de rendu
+ui_Raster         Rastérisation
+ui_RasterDetail   Rendu interactif et animations.
+ui_PathTraced     Path tracing
+ui_PathTracedDetail Rendu progressif expérimental.
+ui_GraphicsUnavailable Indisponible sur ce périphérique.
+ui_RasterOnly     Rastérisation seule
+cmd_UseRaster     Utiliser la rastérisation
+cmd_UsePathTracing Utiliser le path tracing
+ui_Light          Éclairage
+ui_Display        Affichage
+ui_Debug          Débogage
 ui_Performance    Performances
-ui_RenderQuality  Qualité du rendu
+ui_RenderQuality  Qualité de la rastérisation
 ui_QualityLow     Basse
 ui_QualityMedium  Moyenne
 ui_QualityHigh    Élevée
 ui_QualityUltraHigh Ultra élevée
-ui_QualitySummary % · %
-ui_RenderDiagnostics Diagnostics du rendu
+ui_RenderDiagnostics Sondes et BVH
 ui_ProbeState     État des sondes
 ui_ProbeStateLegend Bleu vierge, orange en cours, vert prête, rouge inactive
 ui_ProbeLight     Éclairage des sondes

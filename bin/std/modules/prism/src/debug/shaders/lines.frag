@@ -1,7 +1,7 @@
 // Covers the pixels within half the width of a line, with an antialiased edge.
 layout(location = 0) in vec4 vColor;
 layout(location = 1) in vec3 vWorld;
-layout(location = 2) in float vAcross;
+layout(location = 2) noperspective in float vAcross;
 layout(location = 3) flat in float vWidth;
 layout(location = 4) flat in float vFade;
 

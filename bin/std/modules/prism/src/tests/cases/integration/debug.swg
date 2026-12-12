@@ -257,6 +257,8 @@ func gridOcclusionScene()->Scene
     var writer = frame.writer()
     writer.shape(DebugDraw.Shape.Box, Matrix4x4.createScale({0.5, 0.5, 0.5}), {1, 0, 0, 1}, .Solid)
     writer.line({-3, 2, 0}, {3, 2, 0}, {0, 1, 0, 1}, 3)
+    // This segment stays horizontal on screen while its depth changes by a factor of eight.
+    writer.line({-2, -2, 0}, {0.25, -0.25, 7}, {0, 0, 1, 1}, 3)
     overlay.publish()
 
     let overlays: [1] IRenderOverlay = [drawn]
@@ -270,6 +272,9 @@ func gridOcclusionScene()->Scene
     let (lineX, lineY) = pixelOf(camera, {1.5, 2, 0})
     let line = image.pixelColor(lineX, lineY)
     Swag.require(line.g > 60 and line.r < 8 and line.b < 8, "the line is not drawn")
+
+    let (centerX, centerY) = pixelOf(camera, {0, -2, 0})
+    Swag.require(image.pixelColor(centerX, centerY).b > 180, "the line loses coverage as its depth changes")
 
     let corner = image.pixelColor(2, cast(s32, DebugSize) - 3)
     Swag.require(corner.r == 0 and corner.g == 0 and corner.b == 0)

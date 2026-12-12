@@ -75,6 +75,39 @@ vec4 fromYCoCg(vec4 c)
     return vec4(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z, c.a);
 }
 
+// Only borrow motion from foreground. Test ties in raster order so the
+// silhouette follows the same surface when several depths match.
+void considerDepth(float d, ivec2 q, inout float nearest, inout ivec2 closest)
+{
+    if (d < nearest)
+    {
+        nearest = d;
+        closest = q;
+    }
+}
+
+// Four overlapping gathers cover all eight neighbors of a sky texel.
+// Gather components are bottom left, bottom right, top right, top left.
+// The sampler clamps the depth reads. Clamp the winning motion address too.
+void nearestForeground(ScreenView view, uint depthTexture, ivec2 center, inout float nearest, inout ivec2 closest)
+{
+    vec2 uv0 = vec2(center) * view.viewport.zw;
+    vec2 uv1 = vec2(center + 1) * view.viewport.zw;
+    vec4 a = textureGather(prismTexture2D(d0, depthTexture, view.samplers.x), uv0);
+    vec4 b = textureGather(prismTexture2D(d1, depthTexture, view.samplers.x), vec2(uv1.x, uv0.y));
+    vec4 c = textureGather(prismTexture2D(d2, depthTexture, view.samplers.x), vec2(uv0.x, uv1.y));
+    vec4 d = textureGather(prismTexture2D(d3, depthTexture, view.samplers.x), uv1);
+    considerDepth(a.w, center + ivec2(-1, -1), nearest, closest);
+    considerDepth(a.z, center + ivec2( 0, -1), nearest, closest);
+    considerDepth(b.z, center + ivec2( 1, -1), nearest, closest);
+    considerDepth(a.x, center + ivec2(-1,  0), nearest, closest);
+    considerDepth(b.y, center + ivec2( 1,  0), nearest, closest);
+    considerDepth(c.x, center + ivec2(-1,  1), nearest, closest);
+    considerDepth(c.y, center + ivec2( 0,  1), nearest, closest);
+    considerDepth(d.y, center + ivec2( 1,  1), nearest, closest);
+    closest = clamp(closest, ivec2(0), ivec2(view.viewport.xy) - 1);
+}
+
 // Samples the history at `uv` with a Catmull-Rom filter, as five bilinear taps (Jimenez 2016):
 // the corners of the four by four footprint, whose weights are smallest, are left out.
 vec4 sampleCatmullRom(uint historyIndex, uint linear, vec2 uv, vec2 size)

@@ -207,7 +207,7 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
 }
 
 // The render scale can change from frame to frame: the scene passes resize, the history at the
-// output size carries on, and the frames after the change stay near the supersampled frame.
+// output size is seeded again, and the frames after the change stay near the supersampled frame.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -229,7 +229,7 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
     {
         moving.setRenderScale(scale)
         image = drawFence(gpu, ref moving, ref fence, 16)
-        Swag.require(moving.temporal.outputValid, "a change of the render scale keeps the upscaler's history")
+        Swag.require(moving.temporal.outputValid, "the output grid stays valid across render scale changes")
     }
 
     Swag.require(meanDistance(ref image, ref reference) < 8)

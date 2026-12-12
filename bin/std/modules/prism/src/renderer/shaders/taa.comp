@@ -104,31 +104,21 @@ void main()
     // Only clear pixels borrow motion. A covered center owns its surface even
     // when a closer neighbor overlaps the filter footprint.
     if (centerDepth >= 1.0)
-    {
-        for (int y = -1; y <= 1; ++y)
-        {
-            for (int x = -1; x <= 1; ++x)
-            {
-                ivec2 q = clamp(p + ivec2(x, y), ivec2(0), last);
-                float d = fetchTexel(pc.depth, q, 0).x;
-                if (d < nearest)
-                {
-                    nearest = d;
-                    closest = q;
-                }
-            }
-        }
-    }
+        nearestForeground(view, pc.depth, p, nearest, closest);
 
     vec4 result = current;
-    vec3 motionDepth = fetchTexel(pc.motion, closest, 0).xyz;
-    vec2 motion = motionDepth.xy;
-    float expectedDepth = exp2(motionDepth.z);
-
-    // At a moving silhouette the clear center is a disocclusion. Borrowing its
-    // neighbor's motion and depth reprojects the foreground into the cleared pixel.
-    bool uncovered = centerDepth >= 1.0 && nearest < 1.0 && length(motion * size) > 0.25;
-    if (nearest >= 1.0)
+    vec2 motion;
+    float expectedDepth;
+    bool uncovered = false;
+    if (nearest < 1.0)
+    {
+        vec3 motionDepth = fetchTexel(pc.motion, closest, 0).xyz;
+        motion = motionDepth.xy;
+        expectedDepth = exp2(motionDepth.z);
+        // A moving foreground neighbor would reproject into the uncovered sky.
+        uncovered = centerDepth >= 1.0 && length(motion * size) > 0.25;
+    }
+    else
     {
         // The background moves with the camera: reproject its point on the far plane, without
         // this frame's jitter.

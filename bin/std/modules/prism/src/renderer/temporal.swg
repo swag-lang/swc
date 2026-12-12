@@ -12,9 +12,9 @@ using Core, Core.Math
 // and [[TemporalState.finish]] keeps it, with the instance transforms of the world drawn, for the
 // next one. A frame is valid, that is it follows a frame of the same render size, only after a
 // finished frame; the passes at the render size read their histories only then. The temporal
-// upscaler keeps its history at the output size, which outlives a change of the render size: it
-// reads it when the frame follows a finished frame of the same output size (`outputValid`), and
-// the view of the previous frame is kept for it across such a change.
+// upscaler keeps its allocations and previous view across a change of render size.
+// Even with a matching output size (`outputValid`), it seeds the color and lock histories
+// again when previous depth is unavailable for reprojection.
 //
 // Instance transforms are kept by slot, with the generation of the slot: an instance added in a
 // slot freed since the previous frame did not move from where the old one was.

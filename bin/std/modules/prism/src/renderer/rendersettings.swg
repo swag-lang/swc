@@ -113,8 +113,8 @@ enum Upscaling
 // `minScale` times it ([[Prism.DynamicResolution]]), so that frames stay within `targetMs`;
 // otherwise it stays where [[Prism.Renderer.setRenderScale]] puts it, the largest by default. The scale moves by steps of
 // [[Prism.DynamicResolution.Step]], so that the render size, and with it the transient images and
-// the histories of the scene passes, changes only when a step is crossed; the history of the
-// temporal upscaler is at the target's size and survives the change.
+// the histories of the scene passes, changes only when a step is crossed. The temporal upscaler
+// keeps its target-sized allocations but starts accumulating again with the new depth grid.
 //
 // Temporal upscaling also biases the levels of the material textures by the logarithm of the
 // render scale, so that they keep the detail of the target's size. Devices without compute and

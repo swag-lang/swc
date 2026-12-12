@@ -1,7 +1,16 @@
 #global public
 #global if #os == Swag.TargetOs.Linux
 
-using Core, Ogl
+using Core, Linux, Ogl
+
+// Closes an exported Vulkan file descriptor that OpenGL did not take ownership of.
+internal func closeExternalHandle(handle: maybe *void)
+{
+    if handle
+    {
+        discard Linux.close(cast(s32, handle))
+    }
+}
 
 private func xcbSurface(rc: OglContext)->*Ogl.Platform.Xcb.Surface => cast #unconst (*Ogl.Platform.Xcb.Surface, unwrap rc.hDC)
 

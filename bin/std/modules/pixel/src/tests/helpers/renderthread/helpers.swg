@@ -106,6 +106,18 @@ impl IRenderer for PresentProbe
 
     mtd impl addImage(image: Image)->Texture => .cpu.addImageImpl(ref image)
 
+    mtd impl importExternalImage(image: ExternalImage)->Texture fail
+    {
+        discard image
+        fail RenderResourceError{"the probe cannot import external GPU images"}
+    }
+
+    mtd impl acquireExternalImage(texture: Texture) fail
+    {
+        discard texture
+        fail RenderResourceError{"the probe cannot synchronize external GPU images"}
+    }
+
     mtd impl updateTexture(texture: Texture, pixels: *const u8)->bool => .cpu.updateTextureImpl(texture, pixels)
 
     mtd impl readTexturePixels(texture: Texture, pixelFormat: PixelFormat)->Array!{u8} => .cpu.readTexturePixelsImpl(texture, pixelFormat)

@@ -81,6 +81,14 @@ internal struct ChromaPlanes
     }
 }
 
+// GL objects imported from one Vulkan image's dedicated allocation and semaphores.
+private struct ImportedExternalImage
+{
+    memory:    GLuint
+    ready:     GLuint
+    reusable:  GLuint
+}
+
 // A clipping region drawn as coverage: one channel per device pixel of the target it serves.
 #[Swag.Opaque]
 internal struct ClipMask
@@ -170,6 +178,11 @@ struct RenderOgl
         // holds. A texture is one handle everywhere else in this module, and a planar picture is
         // three: keeping the other two here is what lets it travel as an ordinary texture.
         chromaPlanes: HashTable!{TextureHandle, ChromaPlanes}
+
+        // Same-device Vulkan images imported by GL_EXT_memory_object_win32, keyed by their GL
+        // texture names. The app closes the exported Win32 handles immediately after import.
+        externalImages: HashTable!{TextureHandle, ImportedExternalImage}
+        pendingExternalSignals: Array!{TextureHandle}
 
         // Textures that store their top row first, as the compressed blocks of a top-down
         // container do when they cannot be reversed in place. Drawing one flips its vertical
@@ -932,6 +945,8 @@ impl RenderOgl
         .stackClipMaskOn.clear()
 
         .chromaPlanes.clear()
+        .externalImages.clear()
+        .pendingExternalSignals.clear()
         .topDownTextures.clear()
         .gradientTextureCapacity = 0
         .gradientUploadValid     = false
@@ -1115,6 +1130,18 @@ impl RenderOgl
     internal mtd endImpl()
     {
         let context = oglContext(.curRC)
+        for texture in .pendingExternalSignals
+        {
+            let imported = .externalImages.tryFind(texture)
+            if imported
+            {
+                let textures: [1] GLuint = [cast(GLuint, texture)]
+                let layouts: [1] GLenum = [GL_LAYOUT_GENERAL_EXT]
+                glSignalSemaphoreEXT(imported.value.reusable, 0, null, 1, ref textures[0], ref layouts[0])
+            }
+        }
+
+        .pendingExternalSignals.clear()
         .retireFrameScratch()
 
         if .exportGeneration.tag and not .deviceLost
@@ -2025,6 +2052,207 @@ impl RenderOgl
         return result
     }
 
+    // Imports a Vulkan image and its binary semaphores into this GL share group.
+    internal mtd importExternalImageImpl(image: ExternalImage)->Texture fail
+    {
+        if not .hasExtension("GL_EXT_memory_object") or not .hasExtension("GL_EXT_semaphore")
+        {
+            fail RenderResourceError{"this OpenGL device cannot import Vulkan images"}
+        }
+
+        #static if #os == Swag.TargetOs.Windows
+        {
+            if image.handleType != .Win32Opaque or
+               not .hasExtension("GL_EXT_memory_object_win32") or
+               not .hasExtension("GL_EXT_semaphore_win32")
+            {
+                fail RenderResourceError{"this OpenGL device cannot import this Vulkan image handle type"}
+            }
+        }
+        #static if #os == Swag.TargetOs.Linux
+        {
+            if image.handleType != .OpaqueFileDescriptor or
+               not .hasExtension("GL_EXT_memory_object_fd") or
+               not .hasExtension("GL_EXT_semaphore_fd")
+            {
+                fail RenderResourceError{"this OpenGL device cannot import this Vulkan image handle type"}
+            }
+        }
+        #static if #os != Swag.TargetOs.Windows and #os != Swag.TargetOs.Linux
+        {
+            fail RenderResourceError{"this platform cannot import Vulkan images into OpenGL"}
+        }
+
+        if not image.memoryHandle or not image.readyHandle or not image.reusableHandle or
+           not image.memorySize or image.width <= 0 or image.height <= 0
+        {
+            fail RenderResourceError{"the Vulkan image export is incomplete"}
+        }
+
+        var imported: ImportedExternalImage
+        var closedMemory, closedReady, closedReusable: bool
+        var textureId: GLuint
+        defer #fail
+        {
+            if textureId
+            {
+                glDeleteTextures(1, ref textureId)
+            }
+
+            if not closedMemory
+            {
+                closeExternalHandle(image.memoryHandle)
+            }
+
+            if not closedReady
+            {
+                closeExternalHandle(image.readyHandle)
+            }
+
+            if not closedReusable
+            {
+                closeExternalHandle(image.reusableHandle)
+            }
+
+            if imported.memory or imported.ready or imported.reusable
+            {
+                if imported.ready or imported.reusable
+                {
+                    let semaphores: [2] GLuint = [imported.ready, imported.reusable]
+                    glDeleteSemaphoresEXT(2, ref semaphores[0])
+                }
+
+                if imported.memory
+                {
+                    glDeleteMemoryObjectsEXT(1, ref imported.memory)
+                }
+            }
+        }
+
+        glCreateMemoryObjectsEXT(1, ref imported.memory)
+        if not imported.memory
+        {
+            fail RenderResourceError{"OpenGL could not create a memory object for the Vulkan image"}
+        }
+
+        let dedicated = 1_s32
+        glMemoryObjectParameterivEXT(imported.memory, GL_DEDICATED_MEMORY_OBJECT_EXT, ref dedicated)
+        while glGetError() != GL_NO_ERROR {}
+        #static if #os == Swag.TargetOs.Windows
+        {
+            glImportMemoryWin32HandleEXT(imported.memory, image.memorySize, GL_HANDLE_TYPE_OPAQUE_WIN32_EXT, image.memoryHandle)
+            closeExternalHandle(image.memoryHandle)
+            closedMemory = true
+        }
+        #static if #os == Swag.TargetOs.Linux
+        {
+            glImportMemoryFdEXT(imported.memory, image.memorySize, GL_HANDLE_TYPE_OPAQUE_FD_EXT, cast(s32, image.memoryHandle))
+        }
+        let memoryImportError = glGetError()
+        #static if #os == Swag.TargetOs.Linux
+        {
+            closedMemory = memoryImportError == GL_NO_ERROR
+        }
+        if memoryImportError != GL_NO_ERROR
+        {
+            fail RenderResourceError{"OpenGL could not import the Vulkan image memory"}
+        }
+
+        glGenSemaphoresEXT(1, ref imported.ready)
+        glGenSemaphoresEXT(1, ref imported.reusable)
+        if not imported.ready or not imported.reusable
+        {
+            fail RenderResourceError{"OpenGL could not create Vulkan image semaphores"}
+        }
+
+        #static if #os == Swag.TargetOs.Windows
+        {
+            while glGetError() != GL_NO_ERROR {}
+            glImportSemaphoreWin32HandleEXT(imported.ready, GL_HANDLE_TYPE_OPAQUE_WIN32_EXT, image.readyHandle)
+            closeExternalHandle(image.readyHandle)
+            closedReady = true
+            if glGetError() != GL_NO_ERROR
+            {
+                fail RenderResourceError{"OpenGL could not import the Vulkan ready semaphore"}
+            }
+
+            while glGetError() != GL_NO_ERROR {}
+            glImportSemaphoreWin32HandleEXT(imported.reusable, GL_HANDLE_TYPE_OPAQUE_WIN32_EXT, image.reusableHandle)
+            closeExternalHandle(image.reusableHandle)
+            closedReusable = true
+            if glGetError() != GL_NO_ERROR
+            {
+                fail RenderResourceError{"OpenGL could not import the Vulkan reusable semaphore"}
+            }
+        }
+        #static if #os == Swag.TargetOs.Linux
+        {
+            while glGetError() != GL_NO_ERROR {}
+            glImportSemaphoreFdEXT(imported.ready, GL_HANDLE_TYPE_OPAQUE_FD_EXT, cast(s32, image.readyHandle))
+            closedReady = glGetError() == GL_NO_ERROR
+            if not closedReady
+            {
+                fail RenderResourceError{"OpenGL could not import the Vulkan ready semaphore"}
+            }
+
+            while glGetError() != GL_NO_ERROR {}
+            glImportSemaphoreFdEXT(imported.reusable, GL_HANDLE_TYPE_OPAQUE_FD_EXT, cast(s32, image.reusableHandle))
+            closedReusable = glGetError() == GL_NO_ERROR
+            if not closedReusable
+            {
+                fail RenderResourceError{"OpenGL could not import the Vulkan reusable semaphore"}
+            }
+        }
+        var previousTexture: GLint
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, ref previousTexture)
+        glGenTextures(1, ref textureId)
+        glBindTexture(GL_TEXTURE_2D, textureId)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        glTexStorageMem2DEXT(GL_TEXTURE_2D, 1, GL_RGBA8, image.width, image.height, imported.memory, 0)
+        glBindTexture(GL_TEXTURE_2D, cast(GLuint, previousTexture))
+        if glGetError() != GL_NO_ERROR
+        {
+            fail RenderResourceError{"OpenGL could not create a texture over the Vulkan image"}
+        }
+
+        let key = cast(TextureHandle, textureId)
+        .externalImages.add(key, imported)
+        imported = {}
+        var result: Texture
+        result.attach(key, .RGBA8, image.width, image.height, .generation)
+        textureId = 0
+        return result
+    }
+
+    // Waits on Vulkan's ready semaphore and schedules the reuse signal at end of the GL frame.
+    internal mtd acquireExternalImageImpl(texture: Texture) fail
+    {
+        let imported = .externalImages.tryFind(texture.handle)
+        if not texture.isValid() or not imported
+        {
+            fail RenderResourceError{"the external image texture is no longer available"}
+        }
+
+        if .pendingExternalSignals.contains(texture.handle)
+        {
+            fail RenderResourceError{"the external image was already acquired for this frame"}
+        }
+
+        let textures: [1] GLuint = [cast(GLuint, texture.handle)]
+        let layouts: [1] GLenum = [GL_LAYOUT_GENERAL_EXT]
+        .pendingExternalSignals.add(texture.handle)
+        defer #fail .pendingExternalSignals.remove(texture.handle)
+        while glGetError() != GL_NO_ERROR {}
+        glWaitSemaphoreEXT(imported.value.ready, 0, null, 1, ref textures[0], ref layouts[0])
+        if glGetError() != GL_NO_ERROR
+        {
+            fail RenderResourceError{"OpenGL could not wait for the Vulkan image"}
+        }
+    }
+
     // Uploads supported BC1 through BC7 sources directly, leaving unsupported color and alpha
     // policies to CompressedTextureSource.upload's decoded-image fallback. Top-down blocks go up
     // as they are, and the texture is drawn and read back with its rows reversed.
@@ -2450,6 +2678,16 @@ impl RenderOgl
             glDeleteTextures(1, ref chromaB)
             glDeleteTextures(1, ref chromaR)
             .chromaPlanes.remove(texture.handle)
+        }
+
+        let external = .externalImages.tryFind(texture.handle)
+        if external
+        {
+            let semaphores: [2] GLuint = [external.value.ready, external.value.reusable]
+            glDeleteSemaphoresEXT(2, ref semaphores[0])
+            glDeleteMemoryObjectsEXT(1, ref external.value.memory)
+            .externalImages.remove(texture.handle)
+            .pendingExternalSignals.remove(texture.handle)
         }
 
         .topDownTextures.remove(texture.handle)

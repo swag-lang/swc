@@ -606,6 +606,28 @@ impl PackIndex
         let last = .chunks.back()
         return last.fileOffset + last.storedSize
     }
+
+    // Checks that `file` holds the whole pack this index was parsed from: its size, then the hash
+    // of every chunk.
+    //
+    // Fails with [[Core.Errors.InvalidFormatError]] when the file is cut, longer than the pack, or
+    // a chunk is damaged. Reading a range already checks the chunks it reads; a cache checks a
+    // whole pack once before it copies it.
+    mtd const verify(file: [..] const u8) fail
+    {
+        if file.count != .fileSize()
+        {
+            fail Errors.InvalidFormatError{"the pack file does not have the size of its index"}
+        }
+
+        for chunk in .chunks
+        {
+            if Hash.xxHash64(file[chunk.fileOffset until chunk.fileOffset + chunk.storedSize]) != chunk.hash
+            {
+                fail Errors.InvalidFormatError{"a pack chunk is damaged"}
+            }
+        }
+    }
 }
 
 private impl PackIndex

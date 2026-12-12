@@ -1819,6 +1819,47 @@ modern engine that the first slice must not prevent; they are not part of that s
   frame 0.67 to 1.58 s on the ring against 0.63 to 1.19 s on threads, full detail 2.0 to 4.9 s
   (one run 8.1 s) against 2.2 to 7.0 s; the scene reads 31.6 MB in about 45 reads, and decode
   and lavapipe frames dominate.
+- Stage 6 staging (done): the loader's reads land in a `StagingArena`
+  (`std/core` `src/streaming/staging.swg`): page-aligned blocks in size classes (whole pages up to
+  16 KiB, then four classes per doubling, so at most a quarter is wasted), kept on a free list per
+  class once used, and trimmed largest first so that free blocks never exceed the budget left
+  beside the bytes held; `LoaderStats.stagingCapacity` reports them. Sources receive the whole
+  block (a `Read.destination` may now be larger than its bytes). A range with nothing to decode or
+  inflate is ready as it lands and is delivered from its block, without a task on the pool; a
+  Zstandard range inflates into a block. `PackSource` reads its chunk spans into an arena of its
+  own, kept up to the most bytes it had in flight. `FileSourceOptions.direct` makes the Linux ring
+  read a range that starts on a 4 KiB boundary into memory aligned the same way (pack chunks and
+  loader blocks qualify) through a second descriptor switched to `O_DIRECT`, rounded up to whole
+  blocks; an unaligned range, a read cut short off a block boundary, and a file system that
+  refuses direct reads go through the page cache. The loader's overshoot for dependency chains
+  (a request linked by a dependency starting beyond the budget when nothing is in flight) fired
+  whatever held the budget, so an owner holding delivered data made the loader read one more range
+  each time it went idle (full-resolution Sponza held 385 MB of staging against 256 MiB): it now
+  starts only if it fits beside the data not held for a pending dependent. Tests: size classes,
+  block reuse and trimming, reads landing in the same block, free blocks bounded by the budget,
+  the overshoot held back by owner data, direct reads of aligned, end-of-file, unaligned and
+  failing ranges on both backends, a pack read through a direct source.
+- Measured (stage 6 staging, the loader with 64 reads in flight and a 64 MiB budget over four
+  32 MiB files, random aligned ranges, requests released as delivered, one loader kept across
+  7 timed batches; same VM at load 5 to 8, before and after alternately, ranges per read over
+  both backends). Warm, no decode: 4 KiB 5.2 to 31 us of CPU per read before, 1.7 to 2.6 after;
+  64 KiB 20 to 41 against 8.5 to 11; 256 KiB 89 to 153 against 28 to 36 (the source alone takes
+  37), 36 to 62 ms against 9 to 18 ms for 512 reads; 1 MiB 367 to 485 against 116 to 151. Page
+  faults per read fall from 9 to 24 (256 KiB) and 99 (1 MiB) to about one or none, and context
+  switches per read from up to 3.9 to none. With a decode that touches each page: 256 KiB 68 to 89
+  against 36 to 50, 1 MiB 418 to 454 against 139 to 212. Direct reads on the ring, cold
+  (`POSIX_FADV_DONTNEED` before each batch): CPU per read 4.4 against 2.5 us (4 KiB), 19 against
+  6.3 (64 KiB), 60 against 14 (256 KiB), 288 against 63 (1 MiB), wall 25 against 17 ms for 4096
+  reads of 4 KiB but 48 against 69 (64 KiB), 37 against 51 (256 KiB) and 38 against 82 ms
+  (1 MiB) on this virtio disk; warm they read the device every time (2.3 to 9 times the wall time).
+  FlightHelmet KTX2 streamed, 6 runs of each warm and cold at load 6 to 8: no difference above
+  the noise (first frame 0.65 to 1.13 s against 0.67 to 1.18 s, full detail 2.5 to 5.0 s against
+  2.6 to 6.1 s); decode and lavapipe frames dominate. Sponza with its images as RGBA8 KTX2 at full
+  resolution (69 images, 363 MB of files, which no longer count against the import limit, see
+  Next) streams from inside the atrium through a 24-frame turn: unlimited, 380 MB resident and
+  385 MB read with at most 268.4 MB of staging (256 MiB budget); under 64 MiB, at most 67.02 MB
+  resident (budget 67.11 MB), 11 levels evicted, 126 MB read, full detail at frame 5; under
+  24 MiB, at most 25.08 MB, 42 MB read, full detail at frame 4.
 - Stage 6 remaining:
   - Windows: the Windows 11 I/O ring (`ioringapi.h`) behind the same `FileRing` contract in
     `filesource.win32.swg`, which today only reports that it has none (so `Automatic` uses the
@@ -1843,15 +1884,20 @@ modern engine that the first slice must not prevent; they are not part of that s
     `FileRing.create` fail, so `Automatic` keeps the threads. It could only be type-checked here
     (`swc sema --os windows` reaches the core sources but stops at two pre-existing JIT errors of
     Windows math imports), so it waits for a Windows host to run the same tests on both backends.
-  - Staging memory: the loader allocates each read's staging buffer when the read starts, on the
-    thread that harvested the last completions, the ring thread included; through the loader the
-    page faults of fresh buffers (system time) cost more than the reads (warm 256 KiB reads: about
-    125 us of CPU per read through the loader against 37 us for the source alone). A staging
-    arena reused across reads, registered with the ring (`IORING_REGISTER_BUFFERS`,
-    `IORING_OP_READ_FIXED`), removes both the faults and the per-read page pinning.
-  - Direct I/O: with the cooked container's 4 KiB-aligned chunks (stage 4) and aligned staging, a
-    container read can open with `O_DIRECT` and skip the page cache copy that dominates warm
-    reads; the ring needs no change beyond the open flag and aligned destinations.
+  - Fixed buffers: the staging arenas are not registered with the ring (`IORING_REGISTER_BUFFERS`,
+    `IORING_OP_READ_FIXED`). A read through the page cache pins nothing, so registration only
+    saves the per-read page pinning of direct reads, which already cost 4 to 5 times less CPU than
+    cached ones (Measured, stage 6 staging). Registering needs a contract between the memory owner
+    and the source (a sparse table updated with `IORING_REGISTER_BUFFERS_UPDATE` as blocks are
+    allocated and before they are freed, since a registration keeps the old pages); measure it on
+    a real NVMe device with direct reads on before adding it.
+  - Direct reads by default: `FileSourceOptions.direct` is off everywhere, Prism included, because
+    on this VM's virtio disk direct reads of 64 KiB and more take 1.4 to 2.1 times the wall time
+    of cold cached reads and every warm read goes to the device. Measure the cooked pack streamed
+    with it on a real NVMe device, cold, before turning it on for packs.
+  - Decodes: each decode is a task of its own on the runtime pool, about 5 us of CPU and up to a
+    context switch per small read (4 KiB reads with a trivial decode: 7 us per read against 2 us
+    without one); batching the decodes of small ranges into one task would remove most of it.
   - Large cached reads are copied on the ring thread alone (see Measured); a second ring per
     source, or `IOSQE_ASYNC` above a size measured on a real NVMe device, spreads them.
   - Platform sources (DirectStorage, Velocity, PS5) when those targets exist.
@@ -1877,12 +1923,10 @@ modern engine that the first slice must not prevent; they are not part of that s
      the caller's priority and arrives in upload order); GLB bytes given in memory through a
      `MemorySource`, and `Scene.load` reading only the JSON chunk of a GLB when deferring instead
      of the whole file.
-  6. Batched OS I/O: the Windows I/O ring, the staging arena and direct I/O listed under
+  6. Batched OS I/O: the Windows I/O ring, fixed buffers and direct reads by default listed under
      "Stage 6 remaining"; platform sources (DirectStorage, Velocity, PS5) when those targets exist.
-  Import: `ImportOptions.maxInputBytes` (256 MiB) counts the size of image files even when
-  `deferImageFiles` leaves them to the renderer, so a streamed scene cannot hold more texture
-  data than an import reads; count deferred files against a limit of their own (or none: the
-  renderer's budget bounds what is resident).
+  Import: image files that `deferImageFiles` leaves to the renderer no longer count against
+  `ImportOptions.maxInputBytes`; the renderer's streaming budgets bound what they hold.
 - Draco: deferred primitives decode on loader workers (stage 3); the synchronous import still
   decodes them one after another on the importing thread.
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears

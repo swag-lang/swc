@@ -153,6 +153,15 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
 }
 
+// Returns a renderer on `device` already lit by the studio, which a first frame would otherwise
+// bake, so that what a test counts after its creation comes from the scene alone.
+func studioRenderer(device: *RecordingDevice)->Renderer
+{
+    var result = expect Renderer.create(device)
+    expect result.setEnvironment(Environment.studioImage(), Renderer.StudioOptions)
+    return result
+}
+
 // Each image gets one texture per role materials read it in, sRGB for colors and linear for
 // data; a material binds only the textures it has, each with the device sampler of its glTF
 // sampler, and its shader is compiled for exactly those textures.
@@ -192,7 +201,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     place(ref scene, triangle(1))
 
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
+    var renderer = studioRenderer(ref device)
     let before = device.textures.count
     render(ref device, ref renderer, ref scene)
 
@@ -363,7 +372,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 #test
 {
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
+    var renderer = studioRenderer(ref device)
 
     // Measured frames would add a query pool per frame in flight.
     renderer.profiler().setEnabled(false)
@@ -407,7 +416,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 #test
 {
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
+    var renderer = studioRenderer(ref device)
 
     var scene: Scene
     place(ref scene, triangle(NoMaterial))
@@ -626,4 +635,35 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
 
     render(ref device, ref renderer, ref scene)
     Swag.require(device.liveCount() == created)
+}
+
+// Creating a renderer bakes no environment. The first frame without one bakes the studio, once;
+// a renderer whose caller set an environment before its first frame never bakes the studio.
+#test
+{
+    var scene: Scene
+    place(ref scene, triangle(NoMaterial))
+
+    var device: RecordingDevice
+    var studio = expect Renderer.create(ref device)
+    Swag.require(studio.environment == null and studio.environments.count == 0)
+    render(ref device, ref studio, ref scene)
+    Swag.require(studio.environments.count == 1 and studio.environment == studio.environments[0].environment)
+    render(ref device, ref studio, ref scene)
+    Swag.require(studio.environments.count == 1)
+
+    var lit = expect Renderer.create(ref device)
+    expect lit.setEnvironment(Pixel.Image.create(8, 4, .RGBF32), {cubeSize: 16, specularSize: 16, sheenSize: 16})
+    let set = lit.environment
+    render(ref device, ref lit, ref scene)
+    Swag.require(lit.environments.count == 1 and lit.environment == set)
+}
+
+// Baked environments are kept under the directory the options name, under the temporary
+// directory by default, and nowhere when the disk cache is off; a test run keeps none by default.
+#test
+{
+    Swag.require(Renderer.environmentCacheDirectory({}).isEmpty())
+    Swag.require(Renderer.environmentCacheDirectory({cacheDirectory: "environments"}) == "environments")
+    Swag.require(Renderer.environmentCacheDirectory({cacheDirectory: "environments", diskCache: false}).isEmpty())
 }

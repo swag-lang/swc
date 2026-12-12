@@ -42,6 +42,16 @@ private struct CachedEnvironment
     sampling:    Array!{AliasEntry}     // Alias table that the traced passes choose its directions with.
 }
 
+// Settings of a [[Prism.Renderer]], fixed when it is created.
+struct RendererOptions
+{
+    public
+    {
+        cacheDirectory: string = ""       // Directory where baked environments and the BRDF table are kept between runs; empty for `swag-prism/environments` under the temporary directory, which a test run does not use.
+        diskCache:      bool = true       // Whether baked environments are kept on disk at all.
+    }
+}
+
 // Draws a [[Prism.RenderWorld]] through an [[Prism.IDevice]], with physically based shading.
 //
 // The renderer borrows the device, which must outlive it. [[Prism.Renderer.upload]] copies the
@@ -55,7 +65,9 @@ private struct CachedEnvironment
 // each texture with its coordinate set, `KHR_texture_transform` and glTF sampler, vertex colors,
 // the three alpha modes, and double-sided lighting. Surfaces are lit by an environment
 // prefiltered for image-based lighting: [[Prism.Renderer.setEnvironment]] bakes one from an HDR
-// image, and the renderer starts with a neutral studio ([[Prism.Environment.studioImage]]).
+// image, and the first frame that has none bakes a neutral studio ([[Prism.Environment.studioImage]]).
+// Baked environments are kept on disk ([[Prism.RendererOptions]]), so that a later run reads them
+// back instead of baking them again.
 // On a device with storage buffers, the world's punctual lights are assigned to clusters of the
 // view by a [[Prism.LightGrid]] and shaded with their shadows ([[Prism.ShadowSettings]]); a world
 // with lights is lit by them instead of the headlight.
@@ -91,7 +103,7 @@ struct Renderer
     defaultSampler:     SamplerHandle            // Trilinear and repeating, for textures without a glTF sampler.
     clampSampler:       SamplerHandle            // Trilinear and clamped, for the transmission copy.
     baker:              EnvironmentBaker
-    environment:        maybe *Environment       // Environment of following frames, one of `environments`; set by `create`.
+    environment:        maybe *Environment       // Environment of following frames, one of `environments`; the studio when the first frame finds none.
     environments:       Array!{CachedEnvironment}
     transmissionCopy:   TextureHandle            // Copy of the opaque scene that transmission refracts.
     transmissionSize:   Vector2
@@ -178,10 +190,15 @@ impl Renderer
     // samples prefilter it without visible error, at a fraction of the Sample Viewer's cost.
     internal const StudioOptions = EnvironmentOptions{cubeSize: 128, specularSize: 128, specularLowestSize: 4, specularSamples: 128, sheenSize: 64, sheenSamples: 64}
 
-    // Creates a renderer on `device`: compiles its fixed passes and bakes the studio environment.
-    func create(device: IDevice)->Renderer fail
+    // Creates a renderer on `device`: compiles its fixed passes and prepares the BRDF table of its
+    // environments.
+    //
+    // Bakes no environment: the first frame without one, set by [[Prism.Renderer.setEnvironment]],
+    // bakes the studio.
+    func create(device: IDevice, options: RendererOptions = {})->Renderer fail
     {
-        var result = Renderer{device: device, baker: try EnvironmentBaker.create(device), frames: FrameRing.create(2), frameProfiler: FrameProfiler.create()}
+        let cacheDirectory = environmentCacheDirectory(options)
+        var result         = Renderer{device: device, baker: try EnvironmentBaker.create(device, {cacheDirectory: cacheDirectory}), frames: FrameRing.create(2), frameProfiler: FrameProfiler.create()}
         result.lighting = device.features().storageBuffers
 
         let output = PipelineDesc{shaders: {cast(string, FullScreenShader), cast(string, ToneMapShader)},
@@ -226,9 +243,31 @@ impl Renderer
             try result.lightGrid.prepare(device)
         }
 
-        try result.setEnvironment(Environment.studioImage(), StudioOptions)
         result.release()
         return result
+    }
+
+    // Returns the directory where a renderer created with `options` keeps baked environments,
+    // empty for none.
+    internal func environmentCacheDirectory(options: RendererOptions)->String
+    {
+        if not options.diskCache
+        {
+            return ""
+        }
+
+        if options.cacheDirectory.count
+        {
+            return String.from(options.cacheDirectory)
+        }
+
+        // A test computes what it checks, whatever an earlier run left behind.
+        if Env.hasArgument("swag.test")
+        {
+            return ""
+        }
+
+        return Path.combine(Env.getSpecialDirectory(.Temp), "swag-prism", "environments")
     }
 
     mtd opDrop()
@@ -519,11 +558,18 @@ impl Renderer
     // unless the settings show the environment there. The image fills the whole target, whose
     // aspect ratio the projection follows. Each overlay declares its passes after the opaque
     // scene, in order; see [[Prism.IRenderOverlay]]. In [[Prism.RenderMode.PathTraced]], the
-    // frame adds paths to the average of the path tracer instead, and overlays are not drawn.
+    // frame adds paths to the average of the path tracer instead, and overlays are not drawn. The
+    // first frame without an environment bakes the studio ([[Prism.Environment.studioImage]]).
     // Fails when an overlay fails, when a pipeline the frame needs does not compile, or when the
     // device fails.
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
+        // Only a frame lit by the studio pays for it, the first time.
+        if not .environment
+        {
+            try .setEnvironment(Environment.studioImage(), StudioOptions)
+        }
+
         if .settings.mode == .PathTraced and .rayScene.uploaded
         {
             try .renderPathTraced(world, camera, target, background)

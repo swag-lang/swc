@@ -134,6 +134,41 @@ internal impl CullPlanes
     }
 }
 
+// The kind of what a node places in a [[Prism.RenderWorld]].
+internal enum NodeItemKind
+{
+    Instance     // A mesh placement, named by an [[Prism.InstanceHandle]].
+    Light        // A light, named by a [[Prism.LightHandle]].
+}
+
+// Something a node places in a [[Prism.RenderWorld]] and that moves with the node: the slot it
+// holds and the generation that names it, as its typed handle does.
+//
+// Whatever moves nodes, extraction or animation, places every item through
+// [[Prism.RenderWorld.placeItem]], so a new kind of node-attached object (a camera, a
+// reflection probe) follows the nodes by adding one kind and one case there.
+internal struct NodeItem
+{
+    kind:       NodeItemKind
+    slot:       u32
+    generation: u32
+}
+
+internal impl NodeItem
+{
+    // Returns the item that names instance `instance`.
+    func of(instance: InstanceHandle)->NodeItem => {.Instance, instance.slot, instance.generation}
+
+    // Returns the item that names light `light`.
+    func of(light: LightHandle)->NodeItem => {.Light, light.slot, light.generation}
+
+    // Returns the instance the item names; it must be an instance.
+    mtd const instance()->InstanceHandle => {.slot, .generation}
+
+    // Returns the light the item names; it must be a light.
+    mtd const light()->LightHandle => {.slot, .generation}
+}
+
 // One primitive placed by one instance, as culling keeps it for drawing.
 internal struct DrawItem
 {
@@ -456,6 +491,71 @@ internal impl RenderWorld
     // Returns the number of instance slots, live or free.
     mtd const slotCount()->u64 => .meshes.count
 
+    // Returns the item of kind `kind` that node `node` of the extracted scene places: its
+    // instance of placement `placement`, or its light. An item naming nothing when the node
+    // places none, as a hidden node places no light.
+    mtd const nodeItem(node: u32, kind: NodeItemKind, placement: u32)->NodeItem
+    {
+        switch kind
+        {
+        case .Instance:
+            let instances = .instancesOf(node)
+            return NodeItem.of(placement < instances.count ? instances[placement] : InstanceHandle{})
+        case .Light:
+            return NodeItem.of(.lightOf(node))
+        }
+    }
+
+    // Reports whether `item` names a live instance or light of this world.
+    mtd const containsItem(item: NodeItem)->bool
+    {
+        switch item.kind
+        {
+        case .Instance:
+            return .contains(item.instance())
+        case .Light:
+            return .lights.contains(item.light())
+        }
+    }
+
+    // Moves the live item `item` to `offset` then the node world transform `nodeWorld`, for row
+    // vectors, and does nothing when `item` names nothing live. `offset` places an instance of
+    // `EXT_mesh_gpu_instancing` relative to its node, and is the identity for other items.
+    //
+    // Items write only their own slot, so jobs may place disjoint items at the same time.
+    mtd placeItem(item: NodeItem, offset, nodeWorld: Matrix4x4)
+    {
+        if not .containsItem(item)
+        {
+            return
+        }
+
+        switch item.kind
+        {
+        case .Instance:
+            .place(item.slot, offset.multiplied(nodeWorld))
+        case .Light:
+            .lights.records[item.slot].place(offset.multiplied(nodeWorld))
+        }
+    }
+
+    // Removes the live item `item`, and does nothing when it names nothing live.
+    mtd removeItem(item: NodeItem)
+    {
+        if not .containsItem(item)
+        {
+            return
+        }
+
+        switch item.kind
+        {
+        case .Instance:
+            .remove(item.instance())
+        case .Light:
+            .lights.remove(item.light())
+        }
+    }
+
     // Appends to `items` the primitives of the instances in slots `first` until `end` that may be
     // seen through `planes`.
     //
@@ -531,15 +631,15 @@ private impl RenderWorld
         let first       = .nodePlacements[index]
         for placement in count
         {
-            let transform = node.instances.isEmpty() ? world : node.instances[placement].toMatrix4x4().multiplied(world)
-            let instance  = .placements[first + placement]
+            let offset   = node.instances.isEmpty() ? Matrix4x4.createIdentity() : node.instances[placement].toMatrix4x4()
+            let instance = .placements[first + placement]
             if .contains(instance)
             {
-                .place(instance.slot, transform)
+                .placeItem(NodeItem.of(instance), offset, world)
             }
             else
             {
-                .placements[first + placement] = .addDeformed(node.mesh, transform, cast(u32, jointCount), cast(u32, weightCount))
+                .placements[first + placement] = .addDeformed(node.mesh, offset.multiplied(world), cast(u32, jointCount), cast(u32, weightCount))
                 if (jointCount or weightCount) and placement == 0
                 {
                     .deformedNodes.add(index)

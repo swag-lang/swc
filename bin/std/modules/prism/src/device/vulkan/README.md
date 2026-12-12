@@ -123,15 +123,23 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
   sampler and a zeroed 64 KiB buffer. Index 0 of the storage image and acceleration structure
   tables stays unwritten.
 - A pipeline that lists uniform blocks or samplers adds set 1: block `i` at binding `i`, sampler
-  unit `u` at binding `32 + u`. `setUniforms` data is copied once per list into transient memory;
-  each draw gets a transient descriptor set from pools recycled at retirement. Unbound entries
-  read the null resource of the reflected dimension. This set goes away as the passes move to push
-  constants and the tables (std.prism.029).
+  unit `u` at binding `32 + u`. `setUniforms` data is copied once per list into transient memory.
+  Uniform blocks are `UNIFORM_BUFFER_DYNAMIC` (up to `maxDescriptorSetUniformBuffersDynamic`):
+  their descriptors name the list's data and each bind gives their offsets. A transient set, from
+  pools recycled at retirement, is written only when a texture unit, the pipeline's set layout or
+  the size of a block changes; a draw that only moves its uniform data rebinds the same set with
+  other offsets. Unbound entries read the null resource of the reflected dimension. This set goes
+  away as the passes move to push constants and the tables (std.prism.029).
 
 ## Commands and synchronization
 
-- `submit`: every list of one submission is recorded into one primary command buffer, submitted
-  with `vkQueueSubmit2`, timeline waits for `desc.waits` and a signal of the next value.
+- `submit`: each list of one submission is recorded into its own primary command buffer; they
+  are submitted together with `vkQueueSubmit2`, timeline waits for `desc.waits` and a signal of
+  the next value.
+- The encoder records a command only for a state that changes: the pipeline variant, each vertex
+  buffer binding, the index buffer, the legacy set and the push constants are compared with what
+  the command buffer has. `stats()` counts draws, binds and set writes, so tests check the
+  number of Vulkan calls per draw.
 - Explicit lists: each `Barrier` becomes a synchronization2 barrier; the old layout comes from
   `before`, and a mismatch with the device's record counts in `stats().stateMismatches`.
 - Tracked lists: the device records the state of every subresource, scans each pass before

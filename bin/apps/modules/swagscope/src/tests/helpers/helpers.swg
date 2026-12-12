@@ -500,8 +500,16 @@ func openFramedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light
 // picture must not change with a random suffix. Each test deletes the file it wrote.
 func goldenTempFile(name: string)->String
 {
+    // Each file gets a folder of its own: the lens and Explorer list the neighbours of a file,
+    // and the files other tests leave in the shared temporary folder would show in the picture.
     let random = Testing.tempFilePath("", "")
-    return Path.combine(Path.directoryName(random) orelse "", name)
+    let folder = Path.combine(Path.directoryName(random) orelse "", Format.toString("golden-%", name))
+    if not Directory.exists(folder)
+    {
+        catch Directory.create(folder)
+    }
+
+    return Path.combine(folder.toString(), name)
 }
 
 func framedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light: bool, width = 960, height = 600, fallbackFaces: [..] const (*TypeFace) = [])->*ViewerWindow

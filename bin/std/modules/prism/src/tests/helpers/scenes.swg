@@ -1,0 +1,94 @@
+#global if #command == Swag.CompilerCommand.Test
+#global internal
+
+using Core, Core.Math
+
+// Builders of the small scenes the traced and emissive lighting tests render.
+
+// Returns a Lambertian material of albedo `albedo`, with no specular layer, emitting `emission`.
+func lambertian(albedo: Vector3, emission: Vector3 = {}, strength: f32 = 1)->Material
+{
+    var result: #returntype
+    result.baseColor        = {albedo.x, albedo.y, albedo.z, 1}
+    result.metallic         = 0
+    result.roughness        = 1
+    result.specular.factor  = 0
+    result.emissive         = emission
+    result.emissiveStrength = strength
+    return result
+}
+
+// Adds to `primitive` the quad of corner `origin` and edges `u` and `v`, facing `u` cross `v`.
+func addQuad(primitive: *Primitive, origin, u, v: Vector3)
+{
+    let first  = cast(u32, primitive.positions.count)
+    let normal = u.cross(v).normalized()
+    let corners: [4] Vector3 = [origin, origin + u, origin + u + v, origin + v]
+    for corner in corners
+    {
+        primitive.positions.add(corner)
+        primitive.normals.add(normal)
+    }
+
+    let indices: [6] u32 = [first, first + 1, first + 2, first, first + 2, first + 3]
+    primitive.indices.add(indices)
+}
+
+// Returns a primitive of material `material`.
+func primitiveOf(material: u32)->Primitive
+{
+    var result: #returntype
+    result.material = material
+    return result
+}
+
+// Adds a sphere of radius `radius` around the origin, `rings` by `2 * rings` quads, to `primitive`.
+func addSphere(primitive: *Primitive, radius: f32, rings: u32)
+{
+    let segments = rings * 2
+    for ring in 0 to rings
+    {
+        let theta = cast(f32, ring) / cast(f32, rings) * Math.ConstF32.Pi
+        for segment in 0 to segments
+        {
+            let phi    = cast(f32, segment) / cast(f32, segments) * Math.ConstF32.TwoPi
+            let normal = Vector3{Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi)}
+            primitive.positions.add(normal * radius)
+            primitive.normals.add(normal)
+        }
+    }
+
+    for ring in rings
+    {
+        for segment in segments
+        {
+            let a = ring * (segments + 1) + segment
+            let b = a + segments + 1
+            let quad: [6] u32 = [a, a + 1, b, a + 1, b + 1, b]
+            primitive.indices.add(quad)
+        }
+    }
+}
+
+// Places a mesh of `primitives` at the root of `scene`.
+func placeMesh(scene: *Scene, primitives: #move Array!{Primitive})
+{
+    var mesh: Mesh
+    mesh.primitives = #move primitives
+    scene.nodes.add(Node{mesh: cast(u32, scene.meshes.count)})
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+    scene.meshes.add(#move mesh)
+}
+
+// Returns an equirectangular environment of uniform radiance `radiance`.
+func uniformEnvironment(radiance: f32)->Pixel.Image
+{
+    var result = Pixel.Image.create(64, 32, .RGBF32)
+    let texels = cast([*] f32, result.pixels.storage())
+    for index in 64 * 32 * 3
+    {
+        texels[index] = radiance
+    }
+
+    return result
+}

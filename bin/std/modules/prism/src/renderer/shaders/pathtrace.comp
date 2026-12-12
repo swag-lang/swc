@@ -1,0 +1,135 @@
+#version 450
+
+// One sample per pixel of a unidirectional path tracer, averaged into the accumulation buffer.
+//
+// Each vertex of a path adds next-event estimation of one emissive triangle chosen by power, of
+// the environment chosen by radiance, and of every punctual light, each with a shadow ray; light
+// that a sampled direction reaches on an emissive surface or the environment is weighted against
+// the light sampling of the vertex before it by the power heuristic (Veach 1997). Paths end in
+// Russian roulette after three bounces, or at the bounce limit. The material model is the one of
+// the raster passes for the metallic-roughness core. Accumulation is radiance before exposure, so
+// a change of exposure keeps it; the coverage of the camera rays goes to alpha.
+//
+// passTables: accumulation buffer entry, bounce limit, samples accumulated before this one, 1 to
+// trace the environment behind the scene.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_BUFFER(TraceAccumulation) { vec4 texels[]; } PRISM_BUFFER_INSTANCE(traceAccumulations);
+
+// Adds the next-event estimates of the lights at surface `s` seen from `wo`.
+vec3 directLight(TraceSurface s, vec3 wo, inout TraceRandom random)
+{
+    vec3 result = vec3(0.0);
+    uint emissive;
+    vec3 weights;
+    TraceLightSample light = traceSampleEmissive(s.position, random, emissive, weights);
+    if (light.pdf > 0.0 && any(greaterThan(light.radiance, vec3(0.0))))
+    {
+        vec3 f = traceEvaluate(s, wo, light.direction);
+        if (any(greaterThan(f, vec3(0.0))) && !traceAny(traceOffset(s.position, s.geometric, light.direction), light.direction, light.distance * (1.0 - 1e-3)))
+            result += f * light.radiance * tracePowerHeuristic(light.pdf, tracePdf(s, wo, light.direction)) / light.pdf;
+    }
+
+    light = traceSampleEnvironment(random);
+    if (light.pdf > 0.0)
+    {
+        vec3 f = traceEvaluate(s, wo, light.direction);
+        if (any(greaterThan(f, vec3(0.0))) && !traceAny(traceOffset(s.position, s.geometric, light.direction), light.direction, light.distance))
+            result += f * light.radiance * tracePowerHeuristic(light.pdf, tracePdf(s, wo, light.direction)) / light.pdf;
+    }
+
+    for (uint i = 0u; i < traceFrame.counts.y; i++)
+    {
+        light  = tracePunctual(i, s.position);
+        vec3 f = traceEvaluate(s, wo, light.direction);
+        if (any(greaterThan(f * light.radiance, vec3(0.0))) && !traceAny(traceOffset(s.position, s.geometric, light.direction), light.direction, light.distance * (1.0 - 1e-3)))
+            result += f * light.radiance;
+    }
+
+    return result;
+}
+
+void main()
+{
+    uvec2 pixel = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(pixel, passParams.xy)))
+        return;
+
+    uint samples = passTables.z;
+    TraceRandom random = traceRandom(pixel, samples, 0u);
+
+    vec3 origin, direction;
+    traceCameraRay(vec2(pixel) + vec2(traceNext(random), traceNext(random)), origin, direction);
+
+    vec3 radiance   = vec3(0.0);
+    vec3 throughput = vec3(1.0);
+    float coverage  = 1.0;
+    float lastPdf   = 0.0;       // Density of the direction sampled at the previous vertex.
+    for (uint bounce = 0u; bounce <= passTables.y; bounce++)
+    {
+        TraceHit hit = traceClosest(origin, direction, 1e30);
+        if (hit.instance == TraceNone)
+        {
+            if (bounce == 0u && passTables.w == 0u)
+            {
+                coverage = 0.0;
+                break;
+            }
+
+            vec3 environment = traceEnvironmentRadiance(direction);
+            float weight = bounce == 0u ? 1.0 : tracePowerHeuristic(lastPdf, traceEnvironmentPdf(direction));
+            radiance += throughput * environment * weight;
+            break;
+        }
+
+        TraceSurface s = traceSurface(hit, direction);
+        vec3 wo        = -direction;
+        if (s.unlit)
+        {
+            radiance += throughput * s.baseColor;
+            break;
+        }
+
+        // Emission reached by a sampled direction, weighted against light sampling.
+        if (any(greaterThan(s.emission, vec3(0.0))))
+        {
+            float weight = 1.0;
+            if (bounce > 0u && s.light != TraceNone)
+                weight = tracePowerHeuristic(lastPdf, traceEmissivePdf(s.light, hit.t, dot(s.geometric, wo)));
+            radiance += throughput * s.emission * weight;
+        }
+
+        if (bounce == passTables.y)
+            break;
+
+        radiance += throughput * directLight(s, wo, random);
+
+        vec3 wi = traceSample(s, wo, random);
+        float pdf = tracePdf(s, wo, wi);
+        vec3 f    = traceEvaluate(s, wo, wi);
+        if (pdf <= 0.0 || all(equal(f, vec3(0.0))))
+            break;
+        throughput *= f / pdf;
+        lastPdf     = pdf;
+
+        if (bounce >= 3u)
+        {
+            float survive = clamp(max(throughput.r, max(throughput.g, throughput.b)), 0.05, 0.95);
+            if (traceNext(random) >= survive)
+                break;
+            throughput /= survive;
+        }
+
+        origin    = traceOffset(s.position, s.geometric, wi);
+        direction = wi;
+    }
+
+    // Paths that carry no finite radiance count as black rather than poisoning the average.
+    if (any(isnan(radiance)) || any(isinf(radiance)))
+        radiance = vec3(0.0);
+
+    uint index = pixel.y * passParams.x + pixel.x;
+    vec4 sampleValue = vec4(radiance * coverage, coverage);
+    vec4 previous    = samples == 0u ? vec4(0.0) : prismBuffer(traceAccumulations, passTables.x).texels[index];
+    prismBuffer(traceAccumulations, passTables.x).texels[index] = previous + (sampleValue - previous) / float(samples + 1u);
+}

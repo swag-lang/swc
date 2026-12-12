@@ -96,6 +96,83 @@ func referenceBrdf(nv, roughness: f64)->(f64, f64)
     return (scale, bias)
 }
 
+// Evaluates a white sheen over a white Lambertian layer, the image-based way, for one pair of
+// view cosine and sheen roughness per column of a 4 by 1 texture.
+const SheenFurnaceFragment = """
+    out vec4 fragment;
+
+    void main()
+    {
+        const vec2 cases[4] = vec2[4](vec2(0.2, 0.3), vec2(0.5, 0.8), vec2(0.9, 0.5), vec2(0.08, 1.0));
+        vec2  point = cases[int(gl_FragCoord.x)];
+        vec3  n     = normalize(vec3(0.3, 0.8, -0.5));
+        vec3  side  = normalize(cross(n, vec3(0.0, 0.0, 1.0)));
+        vec3  v     = point.x * n + sqrt(1.0 - point.x * point.x) * side;
+        vec3  sheen = iblSheenLight(n, v, point.y);
+        vec3  under = iblDiffuseLight(n) * (1.0 - iblSheenAlbedo(point.x, point.y));
+        fragment = vec4(sheen + under, 1.0);
+    }
+    """
+
+// Returns the masking term of the sheen visibility of Estevez and Kulla, for a cosine and the
+// squared sheen roughness `alpha`, from the published fit.
+func sheenLambda(cosTheta, alpha: f64)->f64
+{
+    func fit(x, alpha: f64)->f64
+    {
+        let t = (1 - alpha) * (1 - alpha)
+        let a = 21.5473 + (25.3245 - 21.5473) * t
+        let b = 3.82987 + (3.32435 - 3.82987) * t
+        let c = 0.19823 + (0.16801 - 0.19823) * t
+        let d = -1.97760 + (-1.27393 + 1.97760) * t
+        let e = -4.32054 + (-4.85967 + 4.32054) * t
+        return a / (1 + b * Math.pow(x, c)) + d * x + e
+    }
+
+    if cosTheta < 0.5
+    {
+        return Math.exp(fit(cosTheta, alpha))
+    }
+
+    return Math.exp(2 * fit(0.5, alpha) - fit(1 - cosTheta, alpha))
+}
+
+// Returns the directional albedo of a white "Charlie" sheen lobe with the visibility of Estevez
+// and Kulla, integrated on a fine grid of light directions instead of by sampling half vectors.
+func referenceSheenAlbedo(nv, roughness: f64)->f64
+{
+    const ThetaSteps = 512
+    const PhiSteps   = 1024
+    let alpha   = roughness * roughness
+    let inverse = 1 / alpha
+    let vx      = Math.sqrt(1 - nv * nv)
+
+    var albedo: f64
+    let dTheta = Math.ConstF64.PiBy2 / ThetaSteps
+    let dPhi   = Math.ConstF64.Pi / PhiSteps
+    for i in ThetaSteps
+    {
+        let theta = (cast(f64, i) + 0.5) * dTheta
+        let nl    = Math.cos(theta)
+        let sinL  = Math.sin(theta)
+        for j in PhiSteps
+        {
+            // The integrand is symmetric in phi: half the circle counts twice.
+            let phi = (cast(f64, j) + 0.5) * dPhi
+            let hx  = vx + sinL * Math.cos(phi)
+            let hy  = sinL * Math.sin(phi)
+            let hz  = nv + nl
+            let nh  = hz / Math.sqrt(hx * hx + hy * hy + hz * hz)
+
+            let charlie    = (2 + inverse) * Math.pow(Math.max(1 - nh * nh, 0.0), inverse * 0.5) / (2 * Math.ConstF64.Pi)
+            let visibility = Math.min(1 / ((1 + sheenLambda(nv, alpha) + sheenLambda(nl, alpha)) * (4 * nv * nl)), 1.0)
+            albedo += charlie * visibility * nl * sinL * dTheta * dPhi * 2
+        }
+    }
+
+    return albedo
+}
+
 // A constant environment, read from a Radiance file, stays that constant through every step: the
 // radiance cube, every level of the specular cube, the band-zero spherical harmonic alone, and
 // the shader functions, whose GGX reflectance of a white metal conserves energy exactly.
@@ -267,4 +344,243 @@ func referenceBrdf(nv, roughness: f64)->(f64, f64)
     // A smooth surface seen head-on reflects everything: the scale is one and the bias zero.
     let smooth = texelAt(table, Size - 1, 0)
     Swag.require(Math.abs(smooth.x + smooth.y - 1) < 0.01 and smooth.y < 0.01)
+}
+
+// Returns the direction through point `uv` of cube face `face`, as `cubeDirection` of the filter
+// passes gives it.
+func cubeDirection(face: u32, u, v: f32)->Vector3
+{
+    switch face
+    {
+    case 0:
+        return Vector3{1, -v, -u}.normalized()
+    case 1:
+        return Vector3{-1, -v, u}.normalized()
+    case 2:
+        return Vector3{u, 1, v}.normalized()
+    case 3:
+        return Vector3{u, -1, -v}.normalized()
+    case 4:
+        return Vector3{u, -v, 1}.normalized()
+    }
+
+    return Vector3{-u, -v, -1}.normalized()
+}
+
+// The radiance of every texel of the first level of a cube, with its direction and solid angle.
+struct CubeTexels
+{
+    directions: Array!{Vector3}
+    radiance:   Array!{Vector3}
+    solidAngle: Array!{f32}
+}
+
+func readCubeTexels(gpu: Prism.IDevice, cube: Prism.CubeMap)->CubeTexels
+{
+    func areaElement(x, y: f32)->f32 => Math.atan2(x * y, Math.sqrt(x * x + y * y + 1))
+
+    var result: CubeTexels
+    let size = cast(s32, cube.size)
+    let step = 2 / cast(f32, size)
+    for face in 6
+    {
+        let image = expect gpu.readTexture({cube.texture, 0, face})
+        for row in size
+        {
+            for column in size
+            {
+                let x0    = cast(f32, column) * step - 1
+                let y0    = cast(f32, row) * step - 1
+                let texel = texelAt(image, column, row)
+                result.directions.add(cubeDirection(face, x0 + step / 2, y0 + step / 2))
+                result.radiance.add({texel.x, texel.y, texel.z})
+                result.solidAngle.add(areaElement(x0, y0) - areaElement(x0, y0 + step) - areaElement(x0 + step, y0) + areaElement(x0 + step, y0 + step))
+            }
+        }
+    }
+
+    return result
+}
+
+// Returns the radiance the GGX lobe of `roughness` around `n` reflects toward `n`, integrated over
+// every texel of `source`: the integral the specular filter estimates, the radiance weighted by
+// the distribution of the half vector and the cosine of the light.
+func referenceSpecular(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
+{
+    let a2 = roughness * roughness * roughness * roughness
+    var sum: Vector3
+    var weight: f32
+    for index in source.directions.count
+    {
+        let l  = source.directions[index]
+        let nl = n.dot(l)
+        if nl <= 0
+        {
+            continue
+        }
+
+        let nh = (n + l).normalized().dot(n)
+        let d  = nh * nh * (a2 - 1) + 1
+        let w  = a2 / (d * d) * nl * source.solidAngle[index]
+        sum += source.radiance[index] * w
+        weight += w
+    }
+
+    return sum * (1 / weight)
+}
+
+// The prefiltered specular cube matches the integral it estimates, computed over every texel of
+// the radiance cube, for an environment with a small bright sun: each rough level within 4% in
+// root mean square of the reference, and every texel within 15% of its luminance. The Sample
+// Viewer's 1024 samples read at the full footprint of a sample err by 5% and 12% in root mean
+// square on the two roughest levels.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    // A sky brighter overhead, a sun of radiance 40 about 7 degrees wide, a darker green ground.
+    let sun   = Vector3{0.5, 0.6, -0.62}.normalized()
+    let paint = func|sun|(u, v: f32)->Vector3
+    {
+        let theta = v * Math.ConstF32.Pi
+        let phi   = (u - 0.5) * Math.ConstF32.TwoPi
+        let d     = Vector3{Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi)}
+        if d.dot(sun) > 0.9925
+        {
+            return {40, 38, 34}
+        }
+
+        return d.y > 0 ? Vector3{0.3, 0.45, 0.9} * (0.5 + d.y) : Vector3{0.15, 0.2, 0.05}
+    }
+
+    var baker       = expect EnvironmentBaker.create(gpu, {brdfTableSize: 4, brdfTableSamples: 4})
+    let environment = expect baker.bake(equirectImage(128, 64, paint), {cubeSize: 32, specularSize: 32, specularLowestSize: 4})
+    Swag.require(environment.specular.levels == 4)
+
+    let source = readCubeTexels(gpu, environment.radiance)
+    for level in 1 until environment.specular.levels
+    {
+        let size      = cast(s32, environment.specular.size >> level)
+        let roughness = cast(f32, level) / cast(f32, environment.specular.levels - 1)
+        var error, energy, worst: f64
+        for face in 6
+        {
+            let image = expect gpu.readTexture({environment.specular.texture, level, face})
+            for row in size
+            {
+                for column in size
+                {
+                    let u        = (cast(f32, column) + 0.5) / cast(f32, size) * 2 - 1
+                    let v        = (cast(f32, row) + 0.5) / cast(f32, size) * 2 - 1
+                    let expected = referenceSpecular(source, cubeDirection(face, u, v), roughness)
+                    let texel    = texelAt(image, column, row)
+                    let actual   = Vector3{texel.x, texel.y, texel.z}
+                    let delta    = actual - expected
+                    error  += delta.dot(delta)
+                    energy += expected.dot(expected)
+
+                    let luminance = Vector3{0.2126, 0.7152, 0.0722}
+                    worst = Math.max(worst, Math.abs(delta.dot(luminance)) / expected.dot(luminance))
+                }
+            }
+        }
+
+        let relative = Math.sqrt(error / energy)
+        if relative > 0.04 or worst > 0.15
+        {
+            Console.printf("specular level %: % in root mean square, % at worst\n", level, relative, worst)
+            Swag.require(false, "the specular cube differs from the integral it estimates")
+        }
+    }
+}
+
+// The sheen albedo of the BRDF table matches an independent integration of the lobe the punctual
+// lights evaluate, and never exceeds one where the visibility fit overshoots.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    const Size = 32
+    let baker = expect EnvironmentBaker.create(gpu, {brdfTableSize: Size, brdfTableSamples: 1024})
+    let table = expect gpu.readTexture({baker.brdfTable})
+
+    // Columns are the cosine between view and normal, rows the sheen roughness.
+    let columns: [4] s32 = [6, 16, 28, 16]
+    let rows:    [4] s32 = [12, 22, 31, 31]
+    for index in 4
+    {
+        let column   = columns[index]
+        let row      = rows[index]
+        let expected = referenceSheenAlbedo((cast(f64, column) + 0.5) / Size, (cast(f64, row) + 0.5) / Size)
+        let texel    = texelAt(table, column, row)
+        if Math.abs(texel.w - expected) > 0.01
+        {
+            Console.printf("sheen albedo (%, %): % expected %\n", column, row, texel.w, expected)
+            Swag.require(false, "the sheen albedo differs from the reference")
+        }
+    }
+
+    for row in Size
+    {
+        for column in Size
+        {
+            let albedo = texelAt(table, column, row).w
+            Swag.require(albedo >= 0 and albedo <= 1, "a sheen reflects more light than it receives")
+        }
+    }
+}
+
+// A white furnace: under a constant environment, a white sheen over a white Lambertian layer
+// reflects the environment unchanged, the sheen giving back exactly the light the layer under it
+// loses, at any view angle and sheen roughness.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    let radiance = Vector3{0.25, 0.5, 1}
+    let image    = equirectImage(32, 16, func|radiance|(_, _: f32)->Vector3 => radiance)
+    let bytes    = expect image.encodeToBytes("sky.hdr")
+    let decoded  = expect Pixel.Image.decode("sky.hdr", bytes.toSlice())
+    let stored   = cast([*] const f32, decoded.pixels.toSlice().buffer)
+    let expected = Vector4{stored[0], stored[1], stored[2], 1}
+
+    var baker       = expect EnvironmentBaker.create(gpu, {brdfTableSize: 32, brdfTableSamples: 256})
+    var options     = EnvironmentOptions{cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 64, sheenSize: 32, irradianceSize: 8}
+    var environment = expect baker.bake(decoded, options)
+
+    var source = String.from("#version 450\n")
+    source += Environment.glslSource()
+    source += SheenFurnaceFragment
+    let blocks: [1] string = [Environment.UniformBlockName]
+    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, source},
+                                              uniformBlocks: blocks,
+                                              samplers: Environment.SamplerNames,
+                                              cullMode: .None,
+                                              depthTest: false})
+    defer gpu.destroyPipeline(pipeline)
+    let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
+    defer gpu.destroyTexture(output)
+
+    var commands: CommandList
+    commands.beginTexturePass({output}, {})
+    commands.setPipeline(pipeline)
+    baker.bind(ref commands, ref environment, 0, 0)
+    commands.draw(3)
+    commands.endPass()
+    expect gpu.submit(ref commands)
+
+    let lit = expect gpu.readTexture({output})
+    for column in 4
+    {
+        requireTexel(lit, column, 0, expected, 0.003)
+    }
 }

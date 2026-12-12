@@ -46,7 +46,8 @@ view.setAnimation(players)
 
 To pose many copies of a scene in one [[Prism.RenderWorld]], build one [[Prism.AnimationRig]] from
 it, one [[Prism.AnimationInstance]] per copy, and evaluate them with an [[Prism.Animator]], which
-splits the work into task-graph jobs. Skinning and morphing run in the vertex shader.
+splits the work into task-graph jobs. A posed node moves everything it places, its mesh
+instances and its light alike. Skinning and morphing run in the vertex shader.
 
 [[Prism.EnvironmentBaker]] prefilters an equirectangular HDR image, such as a Radiance `.hdr`
 file decoded by [[Pixel.Image]], into an [[Prism.Environment]] for image-based lighting: a

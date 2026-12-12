@@ -37,6 +37,15 @@ struct VulkanDeviceStats
         stateMismatches:    u32     // Explicit barriers whose `before` state differs from the device's record.
         allocatedBytes:     u64     // Bytes of device memory allocated from the driver.
         usedBytes:          u64     // Bytes of that memory given to resources.
+
+        // What the translation of command lists recorded, since the device opened.
+        draws:              u64     // Draw commands.
+        pipelineBinds:      u64     // `vkCmdBindPipeline` calls.
+        vertexBufferBinds:  u64     // `vkCmdBindVertexBuffers2` calls.
+        indexBufferBinds:   u64     // `vkCmdBindIndexBuffer` calls.
+        setBinds:           u64     // `vkCmdBindDescriptorSets` calls of legacy sets.
+        setWrites:          u64     // Legacy descriptor sets allocated and written.
+        pushConstantWrites: u64     // `vkCmdPushConstants` calls.
     }
 }
 
@@ -54,9 +63,9 @@ struct VulkanDeviceStats
 // [[Prism.PipelineDesc]] their bindings by name. Clip depth runs from -1 to 1, as the projections
 // of Prism produce it, and row zero of a target is its bottom row, at clip y -1.
 //
-// Memory comes from a sub-allocator of 64 MiB blocks. Each submission records every list into
-// one command buffer and signals the timeline semaphore of its queue; tickets are timeline
-// values. Explicit lists translate their barriers to synchronization2 barriers and nothing
+// Memory comes from a sub-allocator of 64 MiB blocks. Each submission records each list into its
+// own command buffer, recording a command only for a state that changes, and signals the timeline
+// semaphore of its queue; tickets are timeline values. Explicit lists translate their barriers to synchronization2 barriers and nothing
 // else; tracked lists get the barriers the device derives from its record of resource states,
 // and leave every resource they touched in its resting state.
 struct VulkanDevice

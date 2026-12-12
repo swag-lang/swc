@@ -1,0 +1,50 @@
+// Builds one level of the hierarchical depth: the nearest and farthest stored depth of the two by
+// two texels of the level below, in R and G. The first level reduces the depth of the G-buffer
+// and also stores the linear view depth of every texel, which the temporal passes of the next
+// frame compare with to find what the camera has just uncovered.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uint  view;            // Record of the view buffer.
+    uint  depth;           // Depth of the G-buffer, sampled; read by the first level.
+    uint  source;          // Storage view of the level below; read by the other levels.
+    uint  destination;     // Storage view of the level built.
+    uint  linear;          // Storage view of the linear depth, written by the first level.
+    uint  level;           // Level built.
+    uvec2 sourceSize;      // Texels of what the level reduces.
+    uvec2 size;            // Texels of the level built.
+} pc;
+
+void main()
+{
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(uvec2(cell), pc.size)))
+        return;
+
+    ivec2 last    = ivec2(pc.sourceSize) - 1;
+    vec2  reduced = vec2(1.0, 0.0);
+    for (int i = 0; i < 4; ++i)
+    {
+        ivec2 texel   = cell * 2 + ivec2(i & 1, i >> 1);
+        ivec2 clamped = min(texel, last);
+        if (pc.level == 0u)
+        {
+            float d = fetchTexel(pc.depth, clamped, 0).x;
+            reduced = vec2(min(reduced.x, d), max(reduced.y, d));
+            if (texel == clamped)
+            {
+                ScreenView view = SCREEN_VIEW(pc.view);
+                imageStore(IMAGE_R32F(pc.linear), texel, vec4(linearDepth(view, d)));
+            }
+        }
+        else
+        {
+            vec2 below = imageLoad(IMAGE_RG32F(pc.source), clamped).xy;
+            reduced = vec2(min(reduced.x, below.x), max(reduced.y, below.y));
+        }
+    }
+
+    imageStore(IMAGE_RG32F(pc.destination), cell, vec4(reduced, 0.0, 0.0));
+}

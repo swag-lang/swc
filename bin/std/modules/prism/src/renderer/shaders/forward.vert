@@ -1,5 +1,7 @@
 // Vertex stage of every forward pass. The depth prepass and the shading pass that tests depth
 // for equality compute the position with the same code, which `invariant` keeps bit for bit.
+// The G-buffer pass also places the vertex where the previous frame drew it, without jitter, for
+// the motion of its surface.
 
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
@@ -36,19 +38,43 @@ VARYING(6) out vec2 texCoord3;
 #ifdef HAS_VERTEX_COLOR
 VARYING(7) out vec4 vertexColor;
 #endif
+#ifdef PASS_GBUFFER
+BLOCK(0, 8) uniform Temporal
+{
+    mat4 unjitteredViewProjection;     // World to clip of this frame, without jitter.
+    mat4 previousViewProjection;       // World to clip of the previous frame, without jitter.
+};
+
+BLOCK(2, 2) uniform PreviousDraw
+{
+    mat4 previousModel;                // Model transform the previous frame drew the instance with.
+};
+
+VARYING(8) out vec4 currentClip;
+VARYING(9) out vec4 previousClip;
+#endif
 
 void main()
 {
     vec3 position = inPosition;
     vec3 normal   = inNormal;
     vec3 tangent  = inTangent.xyz;
+#ifdef PASS_GBUFFER
+    vec3 previousPosition = inPosition;
+#ifdef DEFORMED
+    vec3 previousNormal  = inNormal;
+    vec3 previousTangent = inTangent.xyz;
+    deformPreviousVertex(previousPosition, previousNormal, previousTangent);
+#endif
+#endif
 #ifdef DEFORMED
     deformVertex(position, normal, tangent);
 #endif
-    vec4 world    = model * vec4(position, 1.0);
+    DrawRecord draw = drawRecord();
+    vec4 world    = draw.model * vec4(position, 1.0);
     worldPosition = world.xyz;
-    worldNormal   = mat3(normalMatrix) * normal;
-    worldTangent  = vec4(mat3(model) * tangent, inTangent.w);
+    worldNormal   = mat3(draw.normalMatrix) * normal;
+    worldTangent  = vec4(mat3(draw.model) * tangent, inTangent.w);
     texCoord0     = inTexCoord0;
 #if TEXCOORD_SETS > 1
     texCoord1 = inTexCoord1;
@@ -63,4 +89,8 @@ void main()
     vertexColor = inColor;
 #endif
     gl_Position = viewProjection * world;
+#ifdef PASS_GBUFFER
+    currentClip  = unjitteredViewProjection * world;
+    previousClip = previousViewProjection * (previousModel * vec4(previousPosition, 1.0));
+#endif
 }

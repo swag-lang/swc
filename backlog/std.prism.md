@@ -1228,17 +1228,40 @@ modern engine that the first slice must not prevent; they are not part of that s
   against 0.87, afternoon 0.66 against 0.77), and part of the screen's gain in the open views is
   given back (noon atrium 0.15 to 0.17, floor 0.36 to 0.39): it came in part from the same
   double occlusion, which also pulled the probes' excess there toward one.
+- Observation: the screen-space diffuse rays read darker light than the probes predict along the
+  same rays, so no composition that trusts them keeps the enclosed views as bright as the probes
+  alone. Tried on noon and afternoon arcade (indirect energy; probes alone 0.869 and 0.767, the
+  near-field rule above 0.759 and 0.661, 0.761 again after the merge of the TAA and the resolve at
+  the ray resolution):
+  - a miss of the diffuse resolve brings the probes' light along the ray (`sampleProbeRadiance`)
+    instead of the hemisphere mean: the corridor's floor fell from 0.178 to 0.114, since that
+    estimate is the irradiance of a surface facing the ray over pi, a radiance blurred by a cosine
+    that a second cosine gathering blurs again, which loses a third of light coming from a narrow
+    cone;
+  - a ratio estimator in the resolve, the probes' irradiance on the surface times the ratio of the
+    rays' light (screen at the hits, the probes' estimate elsewhere) to the probes' estimate along
+    the same rays, so that the blur divides out (the corridor's floor 0.175, the corner 0.114):
+    0.747 on noon arcade, and 0.720 and 0.637 with the near-field multiple-bounce visibility on it;
+    the hits within half a meter (columns, walls) are darker than the estimate, partly because the
+    previous frame's arcade they read already lacks the light the reference has, partly because
+    the estimate's sample point moves toward the ray by a third of the spacing, past near
+    geometry;
+  - the near field taken from coarser cascades: bounded by a reach of the whole finest spacing
+    (1 m) instead of half, noon arcade 0.761 to 0.713 (indirect rel. 0.545 to 0.570) and court
+    1.069 to 1.061 (0.231 to 0.229); a per-cascade reach would darken the far arcade for no gain
+    in the court, and is not done.
+  With every screen occlusion and diffuse hit ignored over probes, noon arcade reaches 0.82; the
+  rest of the gap to 0.87 is the bent-normal lookup and the reflections. The arcades are darker
+  than the reference with the probes alone already (glossy bounces the volume does not trace), so
+  the screen cannot reach the probes' energy there by measuring the near field more faithfully.
 - Observation: a second graphics pipeline that the probe debug pass created right after the first,
   from the same or a slightly different source, drew nothing in the scene's resumed pass on
   lavapipe, without a validation message, whether it disabled the depth test or kept it with
   `Always`; the first pipeline drew. The pass now draws everything with one pipeline (the atlases
   at the near plane). Not explained.
-- Next: let the screen-space diffuse rays that miss read the probes along their own direction in
-  the resolve, rather than the probes' average over the hemisphere, which counts the dark walls the
-  hits already brought and darkens enclosed spaces; with it, the diffuse reach over probes could
-  grow back toward the spacing. Take the near field from the spacing of the cascade that covers
-  each pixel rather than the finest (coarser cascades, farther away, are now under-occluded), and
-  judge the bent-normal lookup over probes. Trace glossy reflections
+- Next: find why the screen's diffuse hits near a surface read darker than the probes predict along
+  them (the estimate's biased sample point, the previous frame's own deficit), with the ratio
+  estimator above as the probe; judge the bent-normal lookup over probes. Trace glossy reflections
   for the rough and missed lobes; amortize the irradiance blend (a probe per workgroup with its rays
   in shared memory); measure convergence against frames and the ray budget, and lower the default
   hysteresis or prioritize fresh probes; explain the second pipeline that draws nothing.

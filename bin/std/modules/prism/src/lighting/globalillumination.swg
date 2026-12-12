@@ -22,7 +22,7 @@ struct GlobalIllumination
 {
     volume:          ProbeVolume
     constants:       GpuProbeVolume
-    irradiance:      TextureHandle     // Irradiance maps of every probe, Rgba16Float.
+    irradiance:      TextureHandle     // Irradiance maps with the emission history below, Rgba16Float.
     visibility:      TextureHandle     // Mean and mean square distance maps of every probe, Rg16Float.
     irradianceEntry: Descriptor
     visibilityEntry: Descriptor
@@ -34,7 +34,7 @@ struct GlobalIllumination
     scheduleEntry:   Descriptor
     constantBuffer:  BufferHandle      // The GpuProbeVolume of the frame.
     constantEntry:   Descriptor
-    rays:            BufferHandle      // Two texels per ray a frame traces: its result, then the offset of its hit.
+    rays:            BufferHandle      // Two texels per ray a frame traces: its result, then its geometric offset and emitted radiance.
     raysEntry:       Descriptor
     cache:            RadianceCache     // Persistent world-space radiance gathered by probe rays.
     irradianceStore: Descriptor        // The irradiance atlas as a storage image.

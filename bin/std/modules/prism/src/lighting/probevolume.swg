@@ -257,11 +257,13 @@ internal impl ProbeVolume
         return {.counts[0] * .counts[1], .counts[2] * .cascadeCount}
     }
 
-    // Returns the size in texels of an atlas of tiles of `texels` texels plus their border.
+    // Returns the atlas allocation. Below the bordered irradiance maps, one unfiltered
+    // map per probe holds the first-bounce emission history.
     mtd const atlasSize(texels: u32)->{ width: u32, height: u32 }
     {
         let tiles = .atlasTiles()
-        return {tiles.columns * (texels + 2), tiles.rows * (texels + 2)}
+        let historyRows = texels == IrradianceTexels ? IrradianceTexels : 0
+        return {tiles.columns * (texels + 2), tiles.rows * (texels + 2 + historyRows)}
     }
 
     // Returns the first texel of the interior of the tile of probe `index`, in an atlas of tiles

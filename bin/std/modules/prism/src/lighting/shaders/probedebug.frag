@@ -49,6 +49,10 @@ void main()
     vec2 uv = debugNormal.xy;
     if (push.view == ProbeDebugIrradianceAtlas)
     {
+        // Only the bordered irradiance maps are displayed. Stop at the last texel
+        // center so linear filtering cannot pick up the history stored just below.
+        float rows = float(probeCounts().z * probeCounts().w * (ProbeIrradianceTexels + 2u));
+        uv.y = min(uv.y * rows, rows - 0.5) * scale.y;
         fragColor = vec4(probeSampleAtlas(atlases.x, atlases.z, uv).rgb / ProbePi * push.exposure, 1.0);
         return;
     }

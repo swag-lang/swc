@@ -16,9 +16,9 @@
 //             ray; from the last entry back, the probes that trace their fixed rays only
 //
 // A slot names a listed probe: the probes that trace every ray first, then the others. The ray
-// results hold one texel per traced ray, slot after slot: the radiance the ray brings back, then
+// results hold two texels per traced ray, slot after slot. The first is its radiance, then
 // the distance to its hit, negative for the back of a one-sided surface and ProbeMissDistance for
-// a miss.
+// a miss. The second holds the proxy offset and RGB emission at that hit.
 
 #ifndef PRISM_PROBECOMMON_GLSL
 #define PRISM_PROBECOMMON_GLSL
@@ -89,17 +89,16 @@ uint probeRayBase(uint slot)
 }
 
 // Returns what ray `ray` of slot `slot` brought back: the radiance, then the distance of its hit,
-// negative toward a back face. Each ray has two texels: this result, then the offset of the hit.
+// negative toward a back face. Each ray has two texels: this result, then the offset and emitted radiance of the hit.
 vec4 probeRayResult(uint slot, uint ray)
 {
     return uintBitsToFloat(prismBuffer(probeBuffers, probePushRays).texels[(probeRayBase(slot) + ray) * 2u]);
 }
 
-// Returns how far the surface the raster frame draws may lie behind the hit of ray `ray` of slot
-// `slot`: the offset of the instance it hit, nonzero on a proxy level of detail.
-float probeRayOffset(uint slot, uint ray)
+// Geometric error of the proxy in x and RGB emitted by the surface hit in yzw.
+vec4 probeRaySurface(uint slot, uint ray)
 {
-    return uintBitsToFloat(prismBuffer(probeBuffers, probePushRays).texels[(probeRayBase(slot) + ray) * 2u + 1u].x);
+    return uintBitsToFloat(prismBuffer(probeBuffers, probePushRays).texels[(probeRayBase(slot) + ray) * 2u + 1u]);
 }
 
 #endif

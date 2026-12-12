@@ -914,6 +914,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.023 — Light scenes with real-time global illumination
 
+- On Khronos Emissive Strength Test, a rare ray hitting a bright cube could make a patch
+  of wall pulse during cold start. Probes now average the first-hit emission independently
+  of the faster bootstrap of light that has bounced. The existing ray payload carries the
+  emitted RGB, and eight extra RGBA16F rows per tile row store its directional history.
+  Across 160 consecutive High Vulkan frames at fixed exposure, the largest one-frame
+  darkening on five wall patches fell from 11.45 to 3.25 display codes out of 255. The
+  strongest panel averaged 165 at frames 17–32 and 163 at frames 145–160. Averaging the
+  entire signal instead left the enclosed Sponza gallery below its lighting reference.
 - On Khronos Emissive Strength Test, raising the orbit camera pulled the finest probes outside
   the scene. The same back-wall patch ranged from 57 to 168 on an 8-bit luminance scale while
   the cube itself stayed constant. Scrolling cascades now follow the nearest point of the live

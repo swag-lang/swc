@@ -58,6 +58,7 @@ void main()
     vec3     direction = probeRayDirection(probe, ray);
     TraceHit hit       = traceScene(origin, direction, ProbeMissDistance, false);
     vec4     result;
+    vec3     emission = vec3(0.0);
     if (hit.instance == TraceNone)
     {
         result = vec4(placement ? vec3(0.0) : traceEnvironmentRadiance(direction), ProbeMissDistance);
@@ -78,7 +79,8 @@ void main()
         }
         else if (s.unlit)
         {
-            result = vec4(s.baseColor, hit.t);
+            emission = s.baseColor;
+            result = vec4(emission, hit.t);
         }
         else
         {
@@ -92,7 +94,8 @@ void main()
             vec3 cached;
             vec3 indirect   = probePushCache != 0u && radianceCacheLookup(probePushCache, radianceCacheCell(s.position), cached) ? cached * TracePi : fallback;
             vec3 irradiance = probeDirectIrradiance(s) + indirect;
-            result = vec4(s.emission + probeOutgoing(s, irradiance), hit.t);
+            emission = s.emission;
+            result = vec4(emission + probeOutgoing(s, irradiance), hit.t);
         }
     }
 
@@ -101,5 +104,5 @@ void main()
     float offset = hit.instance == TraceNone ? 0.0 : traceInstanceOffset(hit.instance);
     uint  base   = (probeRayBase(slot) + ray) * 2u;
     prismBuffer(probeBuffers, probePushRays).texels[base]      = floatBitsToUint(result);
-    prismBuffer(probeBuffers, probePushRays).texels[base + 1u] = uvec4(floatBitsToUint(offset), 0u, 0u, 0u);
+    prismBuffer(probeBuffers, probePushRays).texels[base + 1u] = floatBitsToUint(vec4(offset, emission));
 }

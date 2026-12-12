@@ -194,13 +194,15 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     // Half floats: 1.5 is 0x3E00, 64 is 0x5400 and 4096 is 0x6C00.
     let irradiance = volume.atlasSize(ProbeVolume.IrradianceTexels)
     var texels: Array!{u16}
-    for pixel in irradiance.width * irradiance.height
+    let mapRows = volume.atlasTiles().rows * (ProbeVolume.IrradianceTexels + 2)
+    for pixel in irradiance.width * mapRows
     {
         let column = (pixel % irradiance.width) / (ProbeVolume.IrradianceTexels + 2)
         let value: u16 = alternateColumns and column % 2 == 0 ? 0 : 0x3E00
         texels.add([value, value, value, 0x3C00])
     }
 
+    texels.resize(irradiance.width * irradiance.height * 4)
     assume gpu.writeTexture({texture: gi.irradiance}, Swag.makeSlice(cast([*] const u8, texels.toSlice().buffer), texels.count * 2))
 
     let visibility = volume.atlasSize(ProbeVolume.VisibilityTexels)

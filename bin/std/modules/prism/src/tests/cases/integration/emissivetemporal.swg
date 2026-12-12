@@ -250,3 +250,66 @@ func emissiveWorldPatch(image: *const Pixel.Image, camera: OrbitCamera, point: V
     Swag.require(highest - lowest < 12, "orbiting the emitter changes the diffuse light on the same wall patch")
     Swag.require(emissionDelta < 5, "the emitter radiance changes with viewing elevation")
 }
+
+// Track the back wall from the first frame. Total downward excursions distinguish a
+// patch that keeps darkening and brightening from one that just gets lit gradually.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    let scene = expect Scene.load(testFixturePath("khronos/emissive-strength-test.glb"))
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fitScene(ref scene)
+    camera.distance = 16
+    camera.target = {}
+    let target = expect gpu.createTarget({width: 480, height: 320})
+    defer gpu.destroyTarget(target)
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.setQuality(.High)
+    renderer.settings.autoExposure.enabled = false
+    renderer.settings.environmentIntensity = 0
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.bloom.intensity = 0
+    expect renderer.upload(ref scene)
+
+    var previous, drops, maximum, settled, early: [5] f32
+    for frame in 160
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        let image = expect gpu.readTarget(target)
+        for panel in 5
+        {
+            let point = Vector3{cast(f32, panel) * 3 - 6, 1.38, -2}
+            let light = emissiveWorldPatch(ref image, camera, point)
+            let drop = Math.max(previous[panel] - light, 0)
+            drops[panel] += drop
+            maximum[panel] = Math.max(maximum[panel], drop)
+            previous[panel] = light
+            if frame >= 16 and frame < 32
+            {
+                early[panel] += light / 16
+            }
+            if frame >= 144
+            {
+                settled[panel] += light / 16
+            }
+        }
+    }
+
+    for panel in 5
+    {
+        Console.printf("Probe warmup panel %: dips %, peak %, early %, settled %\n", panel, drops[panel], maximum[panel], early[panel], settled[panel])
+        Swag.require(maximum[panel] < 6 and drops[panel] < 22, "a receiving panel repeatedly darkens during probe convergence")
+        Swag.require(early[panel] > 0.85 * settled[panel], "the probes take too long to light the wall")
+    }
+    Swag.require(settled[0] > 25 and settled[4] > 145, "the emitters lost their diffuse bounce")
+}

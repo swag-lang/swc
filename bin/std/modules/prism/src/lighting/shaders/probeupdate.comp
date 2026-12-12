@@ -142,17 +142,19 @@ void main()
         barrier();
     }
 
-    // A change must last two updates: an update whose rays all missed a small bright source has
-    // two halves that agree, a small noise, and lies far from the stored irradiance, but the
-    // next update does not repeat it, while a change of the light does. Each update keeps how
-    // far beyond its noise it lies in the alpha channel of every texel, and the probe forgets
-    // faster only by what both updates agree on; otherwise such misses pull the probe dark.
+    // The update that finds a change does not decide its own weight, the next one does: each
+    // update keeps how far beyond its noise it lies in the alpha channel of every texel, and the
+    // probe forgets faster by what the previous update found. A weight chosen from the sample it
+    // weighs biases the mean of a skewed signal: an update whose rays all missed a small bright
+    // source (a sun patch) agrees with itself, lies far below the history, and would pull the
+    // probe dark; one that caught the patch would pull it bright. A weight chosen before the
+    // sample is drawn leaves the mean of the probe unbiased, at the cost of one update of delay.
     vec4  total  = sharedChange[0];
     float noise  = max(total.y, ProbeNoiseFloor * max(total.z, total.w));
     float excess = total.x / max(noise, 1e-9);
     float fast   = clamp((excess - ProbeChangeStart) / (ProbeChangeFull - ProbeChangeStart), 0.0, 1.0);
     float before = updates <= 1u ? 0.0 : clamp(previous.a, 0.0, 1.0);
-    hysteresis   = mix(hysteresis, min(hysteresis, ProbeChangeHysteresis), min(fast, before));
+    hysteresis   = mix(hysteresis, min(hysteresis, ProbeChangeHysteresis), before);
     value.a      = fast;
     previous.a   = fast;
 #endif

@@ -52,19 +52,20 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Progress: the bounds of each placed mesh and of the scene, the vertex normals as lines (one
   vertex out of every so many past 65536), the wireframe (outline and creases of each primitive)
   are drawn through `Prism.DebugDraw` (std.prism.027) as retained batches written when the scene
-  shows (`viewers/model/debugviews.swg`). An emitter measures frame time and can show FPS and
-  milliseconds per frame in debug text at the bottom left. All the options of the viewer share
-  one model: the first page of the options sheet links to one page per group, each link showing
-  the state of its page (exposure, grid cell or Off, how many drawings are on): Light (environment
-  background, exposure, environment rotation), Grid (grid, cell, major cell), Overlays (bounds,
-  normals, wireframe), Performance (render quality, frame rate) and Animation when the scene
-  has clips. A new option joins the page `pageOf` names, so the first page keeps its length.
-  Every on-off option is a `ViewSwitch` with a toggle and
+  shows (`viewers/model/debugviews.swg`). The first page of the options sheet links to each group
+  and shows its settings.
+  The groups are Light (environment background, exposure, environment rotation), Grid (grid,
+  cell, major cell), Overlays (bounds, normals, wireframe, mode label, log), Performance (render
+  quality, frame rate) and Animation
+  when the scene has clips. Every on-off option is a `ViewSwitch` with a toggle and
   a Show/Hide lens command (G, B, N and W for the grid, bounds, normals and wireframe), the
-  exposure and the environment rotation are lens commands each way, and settings persist with
-  the main window. The view renders continuously, asking for the next frame as soon as one comes
-  back; the optional frame rate is measured on the render thread. The Vulkan tests of the viewer
-  run on Linux under lavapipe.
+  exposure and the environment rotation are lens commands each way, and the settings persist
+  with the main window. Debug Display gates all inspection drawings and text while remembering
+  the individual switches. The grid and frame rate are on by default. The timing line shows
+  the display cadence and Prism's measured CPU work and GPU pass time. Text uses six viewport
+  anchors. Each log holds five lines, positions the newest line nearest its anchor, and expires
+  each line independently. Model preparation and first-frame readiness use the log. The Vulkan
+  tests of the viewer run on Linux under lavapipe.
 - Next: draw the views with the palette roles of the active theme instead of fixed colors, make
   the normals and wireframe follow a playing animation, build the batches on the import worker
   for very large scenes, and add unlit base color, normals as colors and a UV checker.

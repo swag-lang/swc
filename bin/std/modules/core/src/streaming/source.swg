@@ -99,7 +99,10 @@ impl CompletionQueue
     }
 
     // Moves the completed reads into `reads`.
-    internal mtd take(reads: *Array!{*Read})
+    //
+    // The loader that owns the queue harvests it this way; so does any other owner, such as a
+    // source that reads through another source.
+    mtd take(reads: *Array!{*Read})
     {
         .mutex.lock()
         defer .mutex.unlock()

@@ -1370,9 +1370,9 @@ modern engine that the first slice must not prevent; they are not part of that s
   one blocking read per call. A read declares its stored range, its codec, its uncompressed size
   and its destination (staging memory the loader owns, or an opaque device buffer target of the
   owner), and a source says which codecs it decompresses itself; the loader decompresses the
-  rest on the CPU before the decode. The file source runs batches on a few I/O executors of its
-  own threads so no pool worker blocks; io_uring on Linux and IORING or DirectStorage on Windows
-  replace those threads behind the same interface. DirectStorage on PC (GDeflate decompressed on
+  rest on the CPU before the decode. The file source submits batches to an `io_uring` ring on
+  Linux and to I/O threads of its own elsewhere, so no pool worker blocks; the Windows I/O ring
+  replaces those threads behind the same interface. DirectStorage on PC (GDeflate decompressed on
   the GPU into a destination buffer), Xbox Velocity (DirectStorage with BCPack) and the PS5 I/O
   complex (Kraken in hardware) each become a source that accepts reads of its codec with a device
   destination; nothing above the source changes. On the GPU, a streamed texture is reallocated
@@ -1439,6 +1439,79 @@ modern engine that the first slice must not prevent; they are not part of that s
   lavapipe frame of this scene costs 0.4 to 0.7 s on the CPU, so time to full detail here is
   counted in frames: on a GPU it is the data-ready time plus two frames. The header round trip
   costs one of them (the level requests are issued by the frame that sees the header).
+- Stage 6 (Linux done): `Streaming.FileSource` takes `FileSourceOptions` (`backend`
+  `Automatic`, `Threads` or `Ring`, `threads`, `queueDepth`) and answers `backend()`. On Linux it
+  creates an `io_uring` ring of its own (raw `io_uring_setup`/`io_uring_enter`, both queues in one
+  mapping, bindings in `std/linux` `linux.io_uring.swg` and `sys.eventfd.swg`; kernel 5.6 and
+  later, checked through the reported features) driven by one I/O thread
+  (`src/streaming/filesource.linux.swg`): `submit` only queues the batch and writes an eventfd
+  whose read stays armed in the ring, so the thread sleeps in `io_uring_enter` whether it waits
+  for reads or for work; it opens the files (64 kept open, never one with a read in the ring),
+  keeps at most `queueDepth - 1` reads in flight, continues short reads and splits ranges above
+  1 GiB, fails a range that passes the end of its file, and pushes each pass of completions as
+  one batch per queue. `Automatic` falls back to the threads where the kernel or a seccomp policy
+  refuses the ring (and at compile time); `Ring` then fails every read with the reason.
+  `CompletionQueue.take` is public, for owners other than the loader. The `ISource` contract is
+  unchanged. Tests (`core` `functional/streaming/filesource.swg`, and the loader's file test)
+  run on both backends where the ring exists: ranges ending at and past the end of the file, a
+  range read in 7-byte operations, 3 000 reads of 4 to 64 KiB in one batch through a 32-entry
+  ring, 100 files read twice through an 8-entry ring, destroying the source with 500 reads in
+  flight, releasing half of 400 requests while they are read, and a refused ring.
+- Measured (stage 6, `FileSource` alone, four 32 MiB files, random aligned ranges, one batch,
+  best of 7; Linux 6.18 in a VM with a virtio disk, 4 shared cores at load 8 to 12; threads with
+  2 and 4 I/O threads against the ring). Cold cache (`POSIX_FADV_DONTNEED` before each batch):
+  8192 reads of 4 KiB take 28 to 42 ms on the ring against 98 to 497 ms on threads (3.1 to
+  3.5 us of process CPU per read against 8.4 to 14.6), 16 KiB 65 to 71 ms against 149 to
+  585 ms (6.2 to 6.5 us against 10.3 to 15.2), 2048 reads of 64 KiB 46 to 48 ms against 64 to
+  576 ms (19 to 20 us against 26 to 36), 512 of 256 KiB 38 to 59 ms against 124 to 499 ms (67
+  to 75 us against 87 to 110). One read per `submit` (a loader starting reads one at a time)
+  keeps the gap: 4 KiB cold 26 ms against 132 to 212 ms. Warm cache, the copy dominates: 4 KiB
+  costs 0.59 us of CPU per read on the ring against 0.91 to 1.10 us, larger reads the same CPU,
+  but the ring copies cached data on its one thread, so 16 to 256 KiB batches take 1.1 to 1.5
+  times the wall time of 2 to 4 threads (about 4 to 5.5 GB/s against 4.4 to 8.6). Forcing
+  worker threads for reads of 64 KiB and more (`IOSQE_ASYNC`) recovered the warm wall time
+  (256 KiB in 10 ms against 11 to 12) but cost cold CPU and latency (64 KiB cold 70 ms, 27 us
+  per read), so it is not used. FlightHelmet KTX2 streamed (`-load Streamed`, 640x480,
+  lavapipe, at load 8 to 12, 16 runs of each, 5 of them cold): no difference above the noise, first
+  frame 0.67 to 1.58 s on the ring against 0.63 to 1.19 s on threads, full detail 2.0 to 4.9 s
+  (one run 8.1 s) against 2.2 to 7.0 s; the scene reads 31.6 MB in about 45 reads, and decode
+  and lavapipe frames dominate.
+- Stage 6 remaining:
+  - Windows: the Windows 11 I/O ring (`ioringapi.h`) behind the same `FileRing` contract in
+    `filesource.win32.swg`, which today only reports that it has none (so `Automatic` uses the
+    threads). Bindings in `std/win32` (a new `ioringapi.swg`, `KernelBase.dll`):
+    `QueryIoRingCapabilities`, `CreateIoRing` (version `IORING_VERSION_3`, flags
+    `{IORING_CREATE_REQUIRED_FLAGS_NONE, IORING_CREATE_ADVISORY_FLAGS_NONE}`, submission queue of
+    `queueDepth`, completion queue twice that), `BuildIoRingReadFile` (an `IORING_HANDLE_REF` of
+    kind `IORING_REF_RAW` holding the file `HANDLE`, an `IORING_BUFFER_REF` of kind `IORING_REF_RAW`
+    holding the destination pointer, the byte count capped at `maxReadBytes`, the 64-bit offset,
+    the slot index plus one as `userData`, `IOSQE_FLAGS_NONE`), `SubmitIoRing`,
+    `PopIoRingCompletion` (an `IORING_CQE`: `UserData`, `ResultCode` as an `HRESULT`,
+    `Information` the bytes read), `SetIoRingCompletionEvent`, `CloseIoRing`; both reference
+    structs are 16 bytes passed by value, so the Win64 call passes them by hidden pointer, which
+    the Swag foreign call must be checked to do before anything runs. The thread owns two
+    auto-reset events, the ring's completion event and a wake event that `post` sets, and waits
+    on both with `WaitForMultipleObjects`; each pass takes the posted reads, opens files
+    (`CreateFileW` with `FILE_FLAG_OVERLAPPED`, shared read, kept like the Linux ones), builds
+    one entry per read up to the free slots, calls `SubmitIoRing(ring, 0, 0, null)`, pops every
+    completion, continues short reads, fails `HRESULT_FROM_WIN32(ERROR_HANDLE_EOF)` and zero-byte
+    results as outside the file, and pushes one batch per queue. `QueryIoRingCapabilities`
+    failing (Windows 10) or `IORING_OP_READ` missing from `IsIoRingOpSupported` makes
+    `FileRing.create` fail, so `Automatic` keeps the threads. It could only be type-checked here
+    (`swc sema --os windows` reaches the core sources but stops at two pre-existing JIT errors of
+    Windows math imports), so it waits for a Windows host to run the same tests on both backends.
+  - Staging memory: the loader allocates each read's staging buffer when the read starts, on the
+    thread that harvested the last completions, the ring thread included; through the loader the
+    page faults of fresh buffers (system time) cost more than the reads (warm 256 KiB reads: about
+    125 us of CPU per read through the loader against 37 us for the source alone). A staging
+    arena reused across reads, registered with the ring (`IORING_REGISTER_BUFFERS`,
+    `IORING_OP_READ_FIXED`), removes both the faults and the per-read page pinning.
+  - Direct I/O: with the cooked container's 4 KiB-aligned chunks (stage 4) and aligned staging, a
+    container read can open with `O_DIRECT` and skip the page cache copy that dominates warm
+    reads; the ring needs no change beyond the open flag and aligned destinations.
+  - Large cached reads are copied on the ring thread alone (see Measured); a second ring per
+    source, or `IOSQE_ASYNC` above a size measured on a real NVMe device, spreads them.
+  - Platform sources (DirectStorage, Velocity, PS5) when those targets exist.
 - Next, in stages that can proceed in parallel:
   2. Priorities from the frame: screen coverage and distance per streamed texture, computed by
      the culling jobs from the render world, written into the loader each frame through
@@ -1452,8 +1525,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   5. Write only the material records that changed (dirty ranges) instead of the whole table;
      the traced scene already swaps its entries (`RayScene.retexture`) but rewrites its whole
      material array.
-  6. Batched OS I/O: io_uring and Windows IORING behind `Streaming.FileSource`; platform sources
-     (DirectStorage, Velocity, PS5) when those targets exist.
+  6. Batched OS I/O: the Windows I/O ring, the staging arena and direct I/O listed under
+     "Stage 6 remaining"; platform sources (DirectStorage, Velocity, PS5) when those targets exist.
 - Draco: decode primitives on task-graph jobs.
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
   within a fixed time from its coarsest data whatever the scene size, and GPU memory stays within

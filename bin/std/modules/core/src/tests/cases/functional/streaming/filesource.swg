@@ -1,0 +1,288 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Swag
+
+// Reads of pattern files given to a file source as one batch, with their memory.
+struct RangeBatch
+{
+    reads:   Array!{Streaming.Read}
+    buffers: Array!{Array!{u8}}
+    seeds:   Array!{u64}
+}
+
+impl RangeBatch
+{
+    // Adds a read of `size` bytes at `offset` of `path`, a pattern file of `seed`.
+    mtd add(path: string, seed, offset, size: u64)
+    {
+        with var buffer: Array!{u8}
+        {
+            .resize(size)
+        }
+
+        with var read: Streaming.Read
+        {
+            .resource    = path
+            .offset      = offset
+            .size        = size
+            .outputSize  = size
+            .destination = buffer.toSlice()
+        }
+
+        .reads.add(#move read)
+        .buffers.add(#move buffer)
+        .seeds.add(seed)
+    }
+
+    // Returns the reads as one batch.
+    mtd batch()->Array!{*Streaming.Read}
+    {
+        var result: #returntype
+        for ref read in .reads
+        {
+            result.add(read)
+        }
+
+        return result
+    }
+
+    // Submits the reads to `source` and returns once each has been pushed exactly once.
+    mtd submitTo(source: Streaming.ISource)
+    {
+        var queue: Streaming.CompletionQueue
+        var batch = .batch()
+        source.submit(batch.toSlice(), ref queue)
+        let done = harvest(ref queue, batch.count)
+        var seen: HashSet!{u64}
+        for read in done
+        {
+            seen.add(cast(u64, read))
+        }
+
+        Swag.require(done.count == batch.count and seen.count == batch.count)
+    }
+
+    // Returns whether read `index` succeeded with the bytes of its pattern.
+    mtd const holds(index: u64)->bool
+    {
+        let read = .reads[index]
+        return not read.failed and holdsPattern(read.destination, .seeds[index], read.offset)
+    }
+
+    // Returns whether every read succeeded with the bytes of its pattern.
+    mtd const allHold()->bool
+    {
+        for i in .reads.count where not .holds(i)
+        {
+            return false
+        }
+
+        return true
+    }
+}
+
+// Returns whether `bytes` are those of the pattern of `seed` from `offset`.
+func holdsPattern(bytes: [..] const u8, seed, offset: u64)->bool
+{
+    for i in bytes.count where bytes[i] != patternByte(seed, offset + i)
+    {
+        return false
+    }
+
+    return true
+}
+
+// A range that ends at the end of the file is read; one that passes it, or starts after it, fails.
+#test
+{
+    let path = patternFile(1, 1000)
+    defer catch File.delete(path)
+    for backend in fileSourceBackends()
+    {
+        var files = Streaming.FileSource.create({backend: backend})
+        var batch: RangeBatch
+        batch.add(path, seed: 1, offset: 900, size: 100)
+        batch.add(path, seed: 1, offset: 900, size: 101)
+        batch.add(path, seed: 1, offset: 1200, size: 4)
+        batch.add(path, seed: 1, offset: 0, size: 1000)
+        batch.submitTo(ref files)
+        Swag.require(batch.holds(0) and batch.holds(3))
+        Swag.require(batch.reads[1].failed and batch.reads[2].failed)
+    }
+}
+
+// A range larger than one operation of the ring is read in several, each continuing the last.
+#test
+{
+    let path = patternFile(2, 10000)
+    defer catch File.delete(path)
+    for backend in fileSourceBackends()
+    {
+        var files = Streaming.FileSource.create({backend: backend, maxReadBytes: 7})
+        var batch: RangeBatch
+        batch.add(path, seed: 2, offset: 3, size: 9990)
+        batch.add(path, seed: 2, offset: 9995, size: 10)
+        batch.submitTo(ref files)
+        Swag.require(batch.holds(0) and batch.reads[1].failed)
+    }
+}
+
+// Thousands of reads of 4 KiB to 64 KiB in one batch, over a ring much smaller than the batch,
+// are each completed once with their bytes.
+#test
+{
+    var paths: Array!{String}
+    defer
+    {
+        for path in paths
+        {
+            discard catch File.delete(deref path)
+        }
+    }
+
+    const FileSize = 1024 * 1024
+    for seed in 3
+    {
+        paths.add(patternFile(seed, FileSize))
+    }
+
+    for backend in fileSourceBackends()
+    {
+        var files = Streaming.FileSource.create({backend: backend, queueDepth: 32})
+        var batch: RangeBatch
+        var random: Random.Generator
+        random.seedU32(5)
+        for 3000
+        {
+            let seed = cast(u64, random.nextU32() % 3)
+            let size = cast(u64, 4096 + random.nextU32() % (60 * 1024))
+            batch.add(paths[seed], seed, offset: cast(u64, random.nextU32()) % (FileSize - size), size: size)
+        }
+
+        batch.submitTo(ref files)
+        Swag.require(batch.allHold())
+    }
+}
+
+// More files than the source keeps open, read twice through a small ring, are each read correctly.
+#test
+{
+    var paths: Array!{String}
+    defer
+    {
+        for path in paths
+        {
+            discard catch File.delete(deref path)
+        }
+    }
+
+    for seed in 100
+    {
+        paths.add(patternFile(seed, 256))
+    }
+
+    for backend in fileSourceBackends()
+    {
+        var files = Streaming.FileSource.create({backend: backend, queueDepth: 8})
+        var batch: RangeBatch
+        for round in 2
+        {
+            for seed in paths.count
+            {
+                batch.add(paths[seed], seed, offset: round * 16, size: 128)
+            }
+        }
+
+        batch.submitTo(ref files)
+        Swag.require(batch.allHold())
+    }
+}
+
+// Destroying the source waits for the reads it was given, which are all pushed.
+#test
+{
+    let path = patternFile(4, 256 * 1024)
+    defer catch File.delete(path)
+    for backend in fileSourceBackends()
+    {
+        var batch: RangeBatch
+        for i in 500
+        {
+            batch.add(path, seed: 4, offset: i * 512, size: 512)
+        }
+
+        var queue: Streaming.CompletionQueue
+        var reads = batch.batch()
+        scope
+        {
+            var files = Streaming.FileSource.create({backend: backend, queueDepth: 16})
+            let source: Streaming.ISource = ref files
+            source.submit(reads.toSlice(), ref queue)
+        }
+
+        var done: Array!{*Streaming.Read}
+        queue.take(ref done)
+        Swag.require(done.count == reads.count and batch.allHold())
+    }
+}
+
+// Requests released while their reads are in flight deliver nothing and return their staging;
+// the others arrive with their bytes.
+#test
+{
+    let path = patternFile(5, 512 * 1024)
+    defer catch File.delete(path)
+    for backend in fileSourceBackends()
+    {
+        var files  = Streaming.FileSource.create({backend: backend})
+        var loader = Streaming.Loader.create({maxReadsInFlight: 64})
+        var requests: Array!{Streaming.Request}
+        for i in 400
+        {
+            requests.add(loader.request({source: ref files, resource: path, offset: i * 1024, size: 4096, priority: 1}))
+        }
+
+        for i in requests.count where i % 2
+        {
+            loader.release(requests[i])
+        }
+
+        while not loader.isIdle()
+        {
+            Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+        }
+
+        var delivered: Array!{Streaming.Request}
+        loader.pump(ref delivered)
+        Swag.require(delivered.count == requests.count / 2)
+        for i in requests.count where not (i % 2)
+        {
+            Swag.require(holdsPattern(loader.data(requests[i]), seed: 5, offset: i * 1024))
+            loader.release(requests[i])
+        }
+
+        Swag.require(loader.stats().stagingBytes == 0)
+    }
+}
+
+// A ring the system refuses leaves `Automatic` on threads and fails every read of `Ring`.
+#test
+{
+    let path = patternFile(6, 64)
+    defer catch File.delete(path)
+    const Refused = 1_u32 << 24
+    var automatic = Streaming.FileSource.create({queueDepth: Refused})
+    var ring      = Streaming.FileSource.create({backend: .Ring, queueDepth: Refused})
+    Swag.require(automatic.backend() == .Threads and ring.backend() == .Ring)
+
+    var read: RangeBatch
+    read.add(path, seed: 6, offset: 0, size: 64)
+    read.submitTo(ref automatic)
+    Swag.require(read.holds(0))
+
+    var refused: RangeBatch
+    refused.add(path, seed: 6, offset: 0, size: 64)
+    refused.submitTo(ref ring)
+    Swag.require(refused.reads[0].failed and Utf8.startsWith(refused.reads[0].error, "the I/O ring is unavailable"))
+}

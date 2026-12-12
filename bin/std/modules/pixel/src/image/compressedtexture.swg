@@ -250,6 +250,45 @@ impl CompressedTextureSource
         }
     }
 
+    // Encodes `image` as GPU blocks of `format`, the first row of blocks at the top of the image,
+    // as GPU APIs read them.
+    //
+    // Only BC7 is written: every block in mode 6, one line of RGBA colors fitted along the
+    // principal axis of its texels and refined by least squares, which keeps smooth color and
+    // alpha within a few codes. The image is read as RGBA8, converted first when it has another
+    // format; texels past an edge that is not a multiple of four repeat the last column or row.
+    // Block rows are encoded in parallel on the runtime pool. Another format fails with
+    // [[Core.Errors.UnsupportedFormatError]], an empty image with
+    // [[Core.Errors.InvalidFormatError]].
+    func encode(image: Image, format: CompressedTextureFormat)->CompressedTextureSource fail
+    {
+        if format != .BC7
+        {
+            fail UnsupportedFormatError{"only BC7 blocks are encoded"}
+        }
+
+        let byteCount = try compressedBlockByteCount(format, image.width, image.height)
+        var result: #returntype
+        result.format        = format
+        result.width         = image.width
+        result.height        = image.height
+        result.hasAlpha      = image.pixelFormat.hasAlpha()
+        result.alphaMode     = image.alphaMode
+        result.sourceTopDown = true
+        result.blocks.resize(byteCount)
+        if image.pixelFormat == .RGBA8
+        {
+            TextureBlocks.encodeBc7(ref image, result.blocks.toSlice())
+        }
+        else
+        {
+            let converted = image.convertedTo(.RGBA8)
+            TextureBlocks.encodeBc7(ref converted, result.blocks.toSlice())
+        }
+
+        return result
+    }
+
     // Decodes the owned blocks into an RGBA8 image, or an RGBF16 image for BC6H.
     //
     // BC4 replicates its unsigned red-channel samples to RGB and sets alpha to 255.

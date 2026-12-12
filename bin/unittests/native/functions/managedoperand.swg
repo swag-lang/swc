@@ -2,15 +2,22 @@
 
 struct Owner
 {
-    dropCount: *u32
-    copyCount: *u32
+    dropCount: maybe *u32
+    copyCount: maybe *u32
     value:     s64
 }
 
 impl Owner
 {
-    mtd opDrop() { deref .dropCount += 1 }
-    mtd opPostCopy() { deref .copyCount += 1 }
+    mtd opDrop()
+    {
+        if .value
+        {
+            deref (unwrap .dropCount) += 1
+        }
+    }
+
+    mtd opPostCopy() { deref (unwrap .copyCount) += 1 }
 }
 
 #[Swag.NoInline]
@@ -27,7 +34,7 @@ func buildOwner(dropCount, copyCount: *u32, ready: bool)->Owner fail
 #[Swag.NoInline]
 func readOwner(owner: Owner, before: u32)->s64
 {
-    Swag.require(deref owner.dropCount == before)
+    Swag.require(deref (unwrap owner.dropCount) == before)
     return owner.value
 }
 
@@ -39,9 +46,9 @@ func tryReadOwner(dropCount, copyCount: *u32, ready: bool)->s64 fail
 }
 
 #[Swag.NoInline]
-func moveOwner(owner: #fwd Owner)->Owner
+func storeOwner(destination: *Owner, owner: #fwd Owner)
 {
-    return #fwd owner
+    deref destination = #nodrop #fwd owner
 }
 
 #test
@@ -71,13 +78,13 @@ func moveOwner(owner: #fwd Owner)->Owner
     var copies: u32
     scope
     {
-        let owner = moveOwner(expect (buildOwner(ref drops, ref copies, true)))
+        var owner: Owner
+        storeOwner(ref owner, expect (buildOwner(ref drops, ref copies, true)))
         Swag.require(owner.value == 42)
         Swag.require(drops == 0 and copies == 0)
     }
     Swag.require(drops == 1 and copies == 0)
 }
-
 
 #[Swag.NoInline]
 func buildNumber(ready: bool)->s64 fail

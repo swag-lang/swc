@@ -332,4 +332,36 @@ impl Material
 
         return result
     }
+
+    // Reports whether shading reads the tangent frame of the surface.
+    //
+    // A normal texture, a clearcoat normal texture under a clearcoat layer, and anisotropy orient
+    // their values along the tangent; an unlit material reads none. A primitive drawn with such a
+    // material needs tangents, which [[Prism.Primitive.generateTangents]] provides when the source
+    // file has none.
+    mtd const readsTangentFrame()->bool
+    {
+        if .unlit
+        {
+            return false
+        }
+
+        return .texture(.Normal).isPresent() or
+               (.clearcoat.factor > 0 and .texture(.ClearcoatNormal).isPresent()) or
+               .anisotropy.strength > 0
+    }
+
+    // Returns the texture coordinate set that orients the tangent frame.
+    //
+    // It is the set of the normal texture, as glTF specifies for generated tangents, else of the
+    // clearcoat normal texture, else of the anisotropy texture, else set 0.
+    mtd const tangentTexCoord()->u32
+    {
+        for slot in [TextureSlot.Normal, TextureSlot.ClearcoatNormal, TextureSlot.Anisotropy] where .texture(slot).isPresent()
+        {
+            return .texture(slot).texCoord
+        }
+
+        return 0
+    }
 }

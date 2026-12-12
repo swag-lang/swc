@@ -17,6 +17,7 @@ Swag Scope
   --window-rect=RECT         Set the outer window rectangle in physical pixels.
   --orbit-preview            Repeat a camera path through the scene.
   --background-preview       Keep the foreground window active on Windows.
+  --profile-preview          Print frame and GPU pass timings during the camera preview.
   --freeze-model-animation   Pause the model while the preview camera moves.
   --model-debug=VIEW         Inspect the preview in one of these views
     probes, probe-state, probe-light, probe-depth, bvh, diffuse, ao,

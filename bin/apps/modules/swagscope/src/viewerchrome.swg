@@ -595,24 +595,27 @@ impl ViewerErrorView
     {
         let result  = Wnd.create!{ViewerErrorView}(parent, "scope.error")
         let metrics = result.themeMetrics()
+        let bounds  = parent.clientRect()
+        let padding = Math.min(48.0, Math.max(12.0, bounds.height * 0.08))
+        let width   = Math.min(TextWidth, Math.max(1.0, bounds.width - padding * 2))
         result.backgroundStyle = .View
         result.source = source
 
         with let stack = StackLayoutCtrl.create(result, .VerticalCenter)
         {
             .dockStyle = .Center
-            .padding   = {48, 48, 48, 48}
+            .padding   = {padding, padding, padding, padding}
             .spacing   = 8
         }
 
-        with result.summaryLabel = Label.create(stack, result.summaryText(), {0, 0, TextWidth, 0}, null, .WordWrap | .AutoHeight)
+        with result.summaryLabel = Label.create(stack, result.summaryText(), {0, 0, width, 0}, null, .WordWrap | .AutoHeight)
         {
             .layoutSpec.alignX = .Center
             .style.setFont(result.theme().createDefaultFont(metrics.defaultFontSize + 2, .SemiBold), .Regular)
             .setTextAlignment(.Center, .Center)
         }
 
-        with result.reasonLabel = Label.create(stack, reason, {0, 0, TextWidth, 0}, null, .WordWrap | .AutoHeight | .SecondaryText)
+        with result.reasonLabel = Label.create(stack, reason, {0, 0, width, 0}, null, .WordWrap | .AutoHeight | .SecondaryText)
         {
             .layoutSpec.alignX = .Center
             .style.setFont(result.theme().createDefaultFontFs(metrics.defaultFontSize - 1), .Regular)
@@ -620,7 +623,7 @@ impl ViewerErrorView
             .setTextAlignment(.Center, .Center)
         }
 
-        with result.actions = StackLayoutCtrl.create(stack, .HorizontalCenter, {0, 0, TextWidth, metrics.btnPush_Height})
+        with result.actions = StackLayoutCtrl.create(stack, .HorizontalCenter, {0, 0, width, metrics.btnPush_Height})
         {
             .layoutSpec.alignX = .Center
             .margin.y          = 16
@@ -698,7 +701,7 @@ impl ViewerErrorView
             width += child.position.width + (i ? .actions.spacing : 0)
         }
 
-        .actions.position.width  = Math.max(width, TextWidth)
+        .actions.position.width  = Math.max(width, .summaryLabel.position.width)
         .actions.preferredSize.x = .actions.position.width
         .applyLayout()
         .invalidate()

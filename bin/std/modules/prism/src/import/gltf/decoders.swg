@@ -23,9 +23,11 @@ extensions by [[Prism.Meshopt.decode]], `KHR_draco_mesh_compression` by
 [[Prism.Draco.GltfDecoder]], and `KHR_texture_basisu`, `EXT_texture_webp` and
 `MSFT_texture_dds` by [[Pixel.Image.decode]]. A registered decoder replaces the built-in one.
 
-Decoders are called with no instance behind them, from the thread that imports, so they must not
-read their own state. Registration updates a shared registry and is not synchronized with a
-concurrent import.
+Decoders are called with no instance behind them, so they must not read their own state. Buffer
+view and primitive decoders run on the thread that imports. Image decoders run in parallel jobs
+of the import, several at once, so [[Prism.Gltf.IImageDecoder.decodeImage]] must be safe to call
+concurrently. Registration updates a shared registry and is not synchronized with a concurrent
+import.
 */
 
 // Parameters of a compressed buffer view, as the meshopt extensions describe it.

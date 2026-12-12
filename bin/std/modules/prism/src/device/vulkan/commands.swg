@@ -704,7 +704,7 @@ impl VulkanEncoder
             let source = try device.buffer(command.buffer)
             let view   = TextureView{command.texture, command.level, command.face, command.layer}
             let (texture, width, height) = try device.textureView(view)
-            let bytes  = cast(u64, width) * cast(u64, height) * texture.format.bytesPerTexel()
+            let bytes  = texture.format.byteCount(width, height)
             if command.offset + bytes > source.size
             {
                 fail Errors.BadParameterError{"a copy to a texture reads past its buffer"}

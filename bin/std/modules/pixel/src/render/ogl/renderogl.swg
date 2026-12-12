@@ -2089,8 +2089,8 @@ impl RenderOgl
 
             internalFormat = GL_COMPRESSED_RGBA_BPTC_UNORM
 
-        // ASTC and ETC2 have no upload path yet; the caller decodes them.
-        case .ASTC4x4, .ETC2RGB, .ETC2RGBA:
+        // BC6H, ASTC and ETC2 have no upload path yet; the caller decodes them.
+        case .BC6HUnsigned, .BC6HSigned, .ASTC4x4, .ETC2RGB, .ETC2RGBA:
             return {}
         }
 

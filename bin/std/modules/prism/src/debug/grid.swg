@@ -94,6 +94,9 @@ const GridFadeHeights: f32 = 60
 // Pixels between the lines of a level where it has faded out.
 const GridMinSpacing: f32 = 3
 
+// Smallest spacing of the level chosen for the center of the view.
+const GridLodSpacing: f32 = 12
+
 // Most lines of one level along one axis.
 const GridMaxLines = 2048_u32
 
@@ -108,7 +111,8 @@ func writeGrid(writer: *Writer, settings: GridSettings, context: *const OverlayC
 
     // Pixels a unit spans across the view, at a view depth of one in perspective.
     let scale = pixelScale(context)
-    let cells: [3] f32 = [valid.cellSize, major, major * cast(f32, valid.majorEvery)]
+    let minor = gridCellAtZoom(valid.cellSize, valid.majorEvery, valid.height, context)
+    let cells: [3] f32 = [minor, minor * cast(f32, valid.majorEvery), minor * cast(f32, valid.majorEvery * valid.majorEvery)]
     for level in 3
     {
         let cell  = cells[level]
@@ -135,6 +139,61 @@ func writeGrid(writer: *Writer, settings: GridSettings, context: *const OverlayC
         writer.line({eye.x - radius, valid.height, 0}, {eye.x + radius, valid.height, 0}, valid.axisXColor, 1.5, style)
         writer.line({0, valid.height, eye.z - radius}, {0, valid.height, eye.z + radius}, valid.axisZColor, 1.5, style)
     }
+}
+
+// Chooses a coarser power of the configured grid when its cells would crowd the view center.
+// Each coarser level follows the same world-space grid, so zooming changes only which lines show.
+private func gridCellAtZoom(cell: f32, majorEvery: u32, plane: f32, context: *const OverlayContext)->f32
+{
+    let near = context.inverseViewProjection.transformPoint({0, 0, 1})
+    let far  = context.inverseViewProjection.transformPoint({0, 0, -1})
+    let ray  = far - near
+    if Math.abs(ray.y) < 1e-5
+    {
+        return cell
+    }
+
+    let t = (plane - near.y) / ray.y
+    if t < 0 or t > 1
+    {
+        return cell
+    }
+
+    let center = near + ray * t
+    let origin = context.viewProjection.transformVector({center.x, plane, center.z, 1})
+    let xPoint = context.viewProjection.transformVector({center.x + 1, plane, center.z, 1})
+    let zPoint = context.viewProjection.transformVector({center.x, plane, center.z + 1, 1})
+    if origin.w <= 0 or xPoint.w <= 0 or zPoint.w <= 0
+    {
+        return cell
+    }
+
+    let halfWidth  = cast(f32, context.width) * 0.5
+    let halfHeight = cast(f32, context.height) * 0.5
+    let dx = (xPoint.x / xPoint.w - origin.x / origin.w) * halfWidth
+    let dy = (xPoint.y / xPoint.w - origin.y / origin.w) * halfHeight
+    let zx = (zPoint.x / zPoint.w - origin.x / origin.w) * halfWidth
+    let zy = (zPoint.y / zPoint.w - origin.y / origin.w) * halfHeight
+    let pixelsPerUnit = Math.min(Math.sqrt(dx * dx + dy * dy), Math.sqrt(zx * zx + zy * zy))
+    if pixelsPerUnit <= 0
+    {
+        return cell
+    }
+
+    var result  = cell
+    var spacing = result * pixelsPerUnit
+    for 32
+    {
+        if spacing >= GridLodSpacing
+        {
+            break
+        }
+
+        result  *= cast(f32, majorEvery)
+        spacing *= cast(f32, majorEvery)
+    }
+
+    return result
 }
 
 // Writes the lines `cell` apart within `reach` of `eye` on the plane at `plane`, except the axes

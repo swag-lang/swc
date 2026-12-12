@@ -13,8 +13,9 @@ The source is `sponza.zip` from McGuire's Computer Graphics Archive
 - Units and axes. The OBJ is in centimeters with +Y up: positions are multiplied by `--scale`
   (0.01, meters) and the axes are kept. Texture coordinates become (u, 1 - v), since glTF puts
   the origin of an image at its top left.
-- Materials. Every material is a dielectric (metallic 0) of roughness 1: the MTL gives a
-  specular color of at most 0.1, and its specular maps are not read. `map_Kd` becomes the base
+- Materials. Stone, ceramics, cloth, foliage and iron use distinct roughness values. Authored
+  gloss and specular masks modulate roughness within the range of their material. Woven cloth
+  uses KHR_materials_sheen. The chains are iron. `map_Kd` becomes the base
   color texture, stored as JPEG. A material with `map_d` is `MASK` with a cutoff of 0.5 and
   double-sided (leaves and chains are single planes); its base color texture is an RGBA PNG whose
   alpha is the luminance of the `map_d` image. `map_bump` is a height map: it becomes a tangent
@@ -32,7 +33,7 @@ The output depends only on the source, the options and the numpy and Pillow vers
 and PNG encoders).
 
     python3 tools/prism-sponza.py --source DIR --output FILE.glb [--scale 0.01]
-        [--texture-size 512] [--normal-size 256] [--jpeg-quality 85] [--bump-strength 4]
+        [--texture-size 1024] [--normal-size 512] [--jpeg-quality 90] [--bump-strength 4]
 """
 
 import argparse
@@ -54,6 +55,19 @@ UNSIGNED_INT = 5125
 LINEAR = 9729
 LINEAR_MIPMAP_LINEAR = 9987
 REPEAT = 10497
+
+# These legacy masks describe highlights under Phong shading. Author the endpoints for each
+# surface rather than treating specular intensity as glTF metalness or inverting it directly.
+# The two roughnesses correspond to the dark and light ends of the source mask.
+SURFACE_MASKS = {
+    "floor": ("floor_gloss.png", 0.81, 0.33),
+    "bricks": ("spnza_bricks_a_spec.png", 0.92, 0.68),
+    "arch": ("sponza_arch_spec.png", 0.86, 0.53),
+    "column_a": ("sponza_column_a_spec.png", 0.90, 0.55),
+    "column_b": ("sponza_column_b_spec.png", 0.90, 0.55),
+    "column_c": ("sponza_column_c_spec.png", 0.90, 0.55),
+    "vase_round": ("vase_round_spec.png", 0.68, 0.34),
+}
 
 
 def parse_mtl(path):
@@ -213,15 +227,15 @@ def add_lighting_and_cameras(document, scale):
     meters = scale / 0.01
     extension = "KHR_lights_punctual"
     lights = [
-        {"name": "Courtyard sun", "type": "directional", "color": [1.0, 0.92, 0.78], "intensity": 4.5},
+        {"name": "Courtyard sun", "type": "directional", "color": [1.0, 0.955, 0.89], "intensity": 4.5},
         {"name": "West arcade lamp", "type": "point", "color": [1.0, 0.66, 0.40],
-         "intensity": 18 * meters ** 2, "range": 8 * meters},
+         "intensity": 11 * meters ** 2, "range": 8 * meters},
         {"name": "East arcade lamp", "type": "point", "color": [1.0, 0.79, 0.57],
          "intensity": 12 * meters ** 2, "range": 7 * meters},
     ]
-    document["extensionsUsed"] = [extension]
+    document.setdefault("extensionsUsed", []).append(extension)
     document["extensions"] = {extension: {"lights": lights}}
-    place({"name": lights[0]["name"], "rotation": orientation(-44, -80),
+    place({"name": lights[0]["name"], "rotation": orientation(-77, -72),
            "extensions": {extension: {"light": 0}}})
     for index, position in enumerate(((-7.3, 2.8, 2.9), (5.5, 2.9, -3.1)), start=1):
         place({"name": lights[index]["name"], "translation": [value * meters for value in position],
@@ -249,9 +263,29 @@ def convert(options):
 
     material_index = {}
     for material in materials:
-        entry = {"name": material["name"],
-                 "pbrMetallicRoughness": {"metallicFactor": 0.0, "roughnessFactor": 1.0}}
+        name = material["name"]
+        roughness = {"chain": 0.57, "flagpole": 0.54, "leaf": 0.64, "Material__57": 0.61,
+                     "vase": 0.67, "vase_hanging": 0.48}.get(name, 0.84)
+        entry = {"name": name, "pbrMetallicRoughness": {
+            "metallicFactor": 1.0 if name == "chain" else 0.0, "roughnessFactor": roughness}}
         pbr = entry["pbrMetallicRoughness"]
+        if name in SURFACE_MASKS:
+            path, dry, polished = SURFACE_MASKS[name]
+            mask = fit(Image.open(os.path.join(source, "textures", path)).convert("L"),
+                       options.normal_size)
+            rough = mask.point([round(255 * dry + value * (polished - dry)) for value in range(256)])
+            # A grayscale PNG reads the same value in G. The metalness factor masks its B channel.
+            pbr["metallicRoughnessTexture"] = {"index": out.texture(encode(rough, "image/png", 0), "image/png")}
+            pbr["roughnessFactor"] = 1.0
+        if name.startswith("fabric_"):
+            entry["extensions"] = {"KHR_materials_sheen": {
+                "sheenColorFactor": [0.065, 0.055, 0.045], "sheenRoughnessFactor": 0.74}}
+            pbr["baseColorFactor"] = [0.76, 0.76, 0.76, 1.0]
+            if "KHR_materials_sheen" not in out.document.setdefault("extensionsUsed", []):
+                out.document["extensionsUsed"].append("KHR_materials_sheen")
+        if name == "Material__57":
+            # The potted foliage texture was authored for the legacy scene's unscaled diffuse light.
+            pbr["baseColorFactor"] = [0.55, 0.46, 0.55, 1.0]
         diffuse = material.get("map_Kd")
         mask = material.get("map_d")
         if diffuse:
@@ -273,8 +307,9 @@ def convert(options):
             entry["alphaMode"] = "MASK"
             entry["alphaCutoff"] = 0.5
             entry["doubleSided"] = True
-        if material.get("map_bump"):
-            bump = normal_map(os.path.join(source, material["map_bump"]), options.normal_size,
+        height_map = "textures/sponza_arch_bump.png" if name == "arch" else material.get("map_bump")
+        if height_map:
+            bump = normal_map(os.path.join(source, height_map), options.normal_size,
                               options.bump_strength)
             entry["normalTexture"] = {"index": out.texture(encode(bump, "image/png", 0),
                                                            "image/png")}
@@ -323,9 +358,9 @@ def main():
     parser.add_argument("--source", required=True, help="the unzipped sponza.zip")
     parser.add_argument("--output", required=True, help="the GLB file to write")
     parser.add_argument("--scale", type=float, default=0.01, help="meters per OBJ unit")
-    parser.add_argument("--texture-size", type=int, default=512)
-    parser.add_argument("--normal-size", type=int, default=256)
-    parser.add_argument("--jpeg-quality", type=int, default=85)
+    parser.add_argument("--texture-size", type=int, default=1024)
+    parser.add_argument("--normal-size", type=int, default=512)
+    parser.add_argument("--jpeg-quality", type=int, default=90)
     parser.add_argument("--bump-strength", type=float, default=4.0)
     convert(parser.parse_args())
 

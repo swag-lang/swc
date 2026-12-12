@@ -395,3 +395,50 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
         }
     }
 }
+
+// Successive reads land in the same staging block, which outlives the requests.
+#test
+{
+    var source: Streaming.MemorySource
+    source.add("a", "first")
+    source.add("b", "other")
+    var loader = Streaming.Loader.create({manual: true})
+    let a = loader.request({source: ref source, resource: "a", size: 5})
+    loader.waitFor(a)
+    let first = loader.data(a).buffer
+    Swag.require(cast(string, loader.data(a)) == "first")
+    loader.release(a)
+    let b = loader.request({source: ref source, resource: "b", size: 5})
+    loader.waitFor(b)
+    Swag.require(cast(string, loader.data(b)) == "other" and loader.data(b).buffer == first)
+    loader.release(b)
+    Swag.require(loader.stats().stagingBytes == 0 and loader.stats().stagingCapacity == 4096)
+}
+
+// Free staging blocks are kept only within the budget left beside the data held.
+#test
+{
+    var bytes: Array!{u8}
+    bytes.resize(12 * 1024)
+    var source: Streaming.MemorySource
+    source.add("large", bytes.toSlice())
+    source.add("small", bytes.toSlice()[0 until 8 * 1024])
+    let copy = func(context: *Streaming.DecodeContext) fail
+    {
+        context.output.add(context.input)
+    }
+
+    var loader = Streaming.Loader.create({manual: true, stagingBudget: 16 * 1024})
+    let large = loader.request({source: ref source, resource: "large", size: 12 * 1024})
+    loader.waitFor(large)
+    loader.release(large)
+    Swag.require(loader.stats().stagingCapacity == 12 * 1024)
+
+    // The small read needs a block of its own class, and the large one no longer fits beside it.
+    let small = loader.request({source: ref source, resource: "small", size: 8 * 1024, decode: copy})
+    loader.waitFor(small)
+    Swag.require(loader.data(small).count == 8 * 1024)
+    Swag.require(loader.stats().stagingBytes == 8 * 1024 and loader.stats().stagingCapacity == 8 * 1024)
+    loader.release(small)
+    Swag.require(loader.stats().stagingBytes == 0 and loader.stats().stagingCapacity == 8 * 1024)
+}

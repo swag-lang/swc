@@ -132,8 +132,10 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   the stage passed.
   A third Release run of the native stage hit it once; twenty direct reruns of the same
   command passed. The report now carries the node where the Sema job stopped.
-- Next: run the stage in a loop with the DevMode compiler, which checks more invariants, and
-  reduce the next failure from the node its report names.
+  Twelve direct reruns with the Linux DevMode compiler and DevMode program configuration each
+  passed all 4385 tests in isolated output and work directories.
+- Next: keep the failing DevMode or Release run and reduce the error from the node reported by
+  the stopped Sema job.
 - Done when: the silent error is reduced to a cause and a reproducer, and fixed; or the job
   reports its origin and a long loop shows no failure.
 

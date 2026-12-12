@@ -12,83 +12,70 @@
 // (Tokuyoshi and Kaplanyan), the multiple-scattering energy of the GGX lobe on analytic lights,
 // and a specular occlusion apart from the diffuse one (Lagarde). PRISM_AMBIENT_OCCLUSION lets the
 // including stage provide `vec4 ambientOcclusion(Surface s)`, a bent normal and a visibility,
-// which a screen-space pass computes; the material's own occlusion stands alone without it.
+// which a screen-space pass computes; the material's own occlusion stands alone without it. The
+// opaque pass provides it from the screen-space ambient occlusion when the stage does not.
 
-// One material record of the material table, as Prism.MaterialRecord packs it.
-BLOCK(1, 0) uniform Material
+// One material record of the material table, as Prism.MaterialRecord packs it, followed by the
+// table entries of its maps: the texture, then the sampler, of each texture slot.
+struct MaterialRecord
 {
-    vec4 matBaseColor;              // Linear base color and opacity.
-    vec4 matEmissive;               // Emitted radiance, strength applied.
-    vec4 matSurface;                // Metallic, roughness, normal scale, occlusion strength.
-    vec4 matDielectric;             // Index of refraction, specular factor, alpha cutoff, transmission.
-    vec4 matSpecularColor;          // Specular color at normal incidence.
-    vec4 matClearcoat;              // Clearcoat factor, roughness, normal scale.
-    vec4 matSheen;                  // Sheen color, sheen roughness.
-    vec4 matVolume;                 // Thickness, attenuation distance (zero for none), dispersion.
-    vec4 matAttenuationColor;       // Color white light takes after the attenuation distance.
-    vec4 matIridescence;            // Factor, film index of refraction, thickness range in nanometers.
-    vec4 matAnisotropy;             // Strength, cosine and sine of the rotation.
-    vec4 matDiffuseTransmission;    // Diffuse transmission color, factor.
-    vec4 matTextures[38];           // Two rows per texture slot: transform rows, coordinate set in the first W.
+    vec4  baseColor;              // Linear base color and opacity.
+    vec4  emissive;               // Emitted radiance, strength applied.
+    vec4  surface;                // Metallic, roughness, normal scale, occlusion strength.
+    vec4  dielectric;             // Index of refraction, specular factor, alpha cutoff, transmission.
+    vec4  specularColor;          // Specular color at normal incidence.
+    vec4  clearcoat;              // Clearcoat factor, roughness, normal scale.
+    vec4  sheen;                  // Sheen color, sheen roughness.
+    vec4  volume;                 // Thickness, attenuation distance (zero for none), dispersion.
+    vec4  attenuationColor;       // Color white light takes after the attenuation distance.
+    vec4  iridescence;            // Factor, film index of refraction, thickness range in nanometers.
+    vec4  anisotropy;             // Strength, cosine and sine of the rotation.
+    vec4  diffuseTransmission;    // Diffuse transmission color, factor.
+    vec4  textures[38];           // Two rows per texture slot: transform rows, coordinate set in the first W.
+    uvec2 maps[19];               // Texture and sampler table entries of each texture slot.
 };
 
-#ifdef HAS_BASE_COLOR_MAP
-SAMPLER(1, 1) uniform sampler2D baseColorMap;
-#endif
-#ifdef HAS_METALLIC_ROUGHNESS_MAP
-SAMPLER(1, 2) uniform sampler2D metallicRoughnessMap;
-#endif
-#ifdef HAS_NORMAL_MAP
-SAMPLER(1, 3) uniform sampler2D normalMap;
-#endif
-#ifdef HAS_OCCLUSION_MAP
-SAMPLER(1, 4) uniform sampler2D occlusionMap;
-#endif
-#ifdef HAS_EMISSIVE_MAP
-SAMPLER(1, 5) uniform sampler2D emissiveMap;
-#endif
-#ifdef HAS_CLEARCOAT_MAP
-SAMPLER(1, 6) uniform sampler2D clearcoatMap;
-#endif
-#ifdef HAS_CLEARCOAT_ROUGHNESS_MAP
-SAMPLER(1, 7) uniform sampler2D clearcoatRoughnessMap;
-#endif
-#ifdef HAS_CLEARCOAT_NORMAL_MAP
-SAMPLER(1, 8) uniform sampler2D clearcoatNormalMap;
-#endif
-#ifdef HAS_SHEEN_COLOR_MAP
-SAMPLER(1, 9) uniform sampler2D sheenColorMap;
-#endif
-#ifdef HAS_SHEEN_ROUGHNESS_MAP
-SAMPLER(1, 10) uniform sampler2D sheenRoughnessMap;
-#endif
-#ifdef HAS_TRANSMISSION_MAP
-SAMPLER(1, 11) uniform sampler2D transmissionMap;
-#endif
-#ifdef HAS_THICKNESS_MAP
-SAMPLER(1, 12) uniform sampler2D thicknessMap;
-#endif
-#ifdef HAS_SPECULAR_MAP
-SAMPLER(1, 13) uniform sampler2D specularMap;
-#endif
-#ifdef HAS_SPECULAR_COLOR_MAP
-SAMPLER(1, 14) uniform sampler2D specularColorMap;
-#endif
-#ifdef HAS_IRIDESCENCE_MAP
-SAMPLER(1, 15) uniform sampler2D iridescenceMap;
-#endif
-#ifdef HAS_IRIDESCENCE_THICKNESS_MAP
-SAMPLER(1, 16) uniform sampler2D iridescenceThicknessMap;
-#endif
-#ifdef HAS_ANISOTROPY_MAP
-SAMPLER(1, 17) uniform sampler2D anisotropyMap;
-#endif
-#ifdef HAS_DIFFUSE_TRANSMISSION_MAP
-SAMPLER(1, 18) uniform sampler2D diffuseTransmissionMap;
-#endif
-#ifdef HAS_DIFFUSE_TRANSMISSION_COLOR_MAP
-SAMPLER(1, 19) uniform sampler2D diffuseTransmissionColorMap;
-#endif
+PRISM_BUFFER(MaterialRecords) { MaterialRecord records[]; } PRISM_BUFFER_INSTANCE(prismMaterialTables);
+
+// The record of the draw's material: its fields read as the mat* names below.
+#define MATERIAL_RECORD prismBuffer(prismMaterialTables, prismPush.materialTable).records[prismPush.materialIndex]
+#define matBaseColor           (MATERIAL_RECORD.baseColor)
+#define matEmissive            (MATERIAL_RECORD.emissive)
+#define matSurface             (MATERIAL_RECORD.surface)
+#define matDielectric          (MATERIAL_RECORD.dielectric)
+#define matSpecularColor       (MATERIAL_RECORD.specularColor)
+#define matClearcoat           (MATERIAL_RECORD.clearcoat)
+#define matSheen               (MATERIAL_RECORD.sheen)
+#define matVolume              (MATERIAL_RECORD.volume)
+#define matAttenuationColor    (MATERIAL_RECORD.attenuationColor)
+#define matIridescence         (MATERIAL_RECORD.iridescence)
+#define matAnisotropy          (MATERIAL_RECORD.anisotropy)
+#define matDiffuseTransmission (MATERIAL_RECORD.diffuseTransmission)
+#define matTextures            (MATERIAL_RECORD.textures)
+
+// The map of texture slot `slot`, read through the bindless tables.
+#define materialMap(slot) prismTexture2D(none, MATERIAL_RECORD.maps[slot].x, MATERIAL_RECORD.maps[slot].y)
+
+#define baseColorMap                materialMap(SlotBaseColor)
+#define metallicRoughnessMap        materialMap(SlotMetallicRoughness)
+#define normalMap                   materialMap(SlotNormal)
+#define occlusionMap                materialMap(SlotOcclusion)
+#define emissiveMap                 materialMap(SlotEmissive)
+#define clearcoatMap                materialMap(SlotClearcoat)
+#define clearcoatRoughnessMap       materialMap(SlotClearcoatRoughness)
+#define clearcoatNormalMap          materialMap(SlotClearcoatNormal)
+#define sheenColorMap               materialMap(SlotSheenColor)
+#define sheenRoughnessMap           materialMap(SlotSheenRoughness)
+#define transmissionMap             materialMap(SlotTransmission)
+#define thicknessMap                materialMap(SlotThickness)
+#define specularMap                 materialMap(SlotSpecular)
+#define specularColorMap            materialMap(SlotSpecularColor)
+#define iridescenceMap              materialMap(SlotIridescence)
+#define iridescenceThicknessMap     materialMap(SlotIridescenceThickness)
+#define anisotropyMap               materialMap(SlotAnisotropy)
+#define diffuseTransmissionMap      materialMap(SlotDiffuseTransmission)
+#define diffuseTransmissionColorMap materialMap(SlotDiffuseTransmissionColor)
+
 #ifdef MATERIAL_TRANSMISSION
 SAMPLER(0, 6) uniform sampler2D transmissionSource;     // Opaque scene color, mip-chained.
 #endif
@@ -142,6 +129,7 @@ struct MaterialInfo
     float specularWeight;
     float occlusion;                // Visibility of the diffuse ambient light.
     float specularOcclusion;        // Visibility of the specular ambient light.
+    float ambientVisibility;        // Ambient visibility the stage provides, one without it; apart from `occlusion`.
     vec3  bentNormal;               // Average unoccluded direction, which ambient diffuse light is read along.
     vec3  emissive;
     float clearcoatFactor;
@@ -294,6 +282,7 @@ MaterialInfo evaluateMaterial(Surface s)
     m.occlusion = 1.0 + matSurface.w * (ao - 1.0);
 #endif
     m.specularOcclusion = m.occlusion;
+    m.ambientVisibility = 1.0;
     m.bentNormal        = m.n;
 
     m.emissive = matEmissive.rgb;
@@ -500,6 +489,7 @@ float applyIorToRoughness(float roughness, float ior)
 // Scale of the draw's model transform along each of its axes.
 vec3 modelScale()
 {
+    mat4 model = drawRecord().model;
     return vec3(length(model[0].xyz), length(model[1].xyz), length(model[2].xyz));
 }
 
@@ -519,10 +509,26 @@ vec3 applyVolumeAttenuation(vec3 radiance, float distance, vec3 attenuationColor
 }
 
 #ifdef MATERIAL_TRANSMISSION
+// Levels of detail the refracted lobe spans from a smooth to a fully rough surface.
+//
+// A lobe of roughness `r` spreads over `(2^(10 r) - 1) / 2^10` of the view's mean extent beyond
+// the texel it lands on: nothing for a smooth surface, about the whole view for a rough one, and in
+// between the share the Sample Viewer's `getTransmissionSample` gives it, whose source is 1024
+// texels wide. The share does not depend on the resolution, so a surface blurs alike at every size
+// of the view; the Sample Viewer's lobe is that share of the width and of the height, this one is
+// round with the same area.
+const float TransmissionLobeLevels = 10.0;
+
+// Texels of the transmission source a lobe of `roughness` covers across, one for a smooth surface.
+float transmissionFootprint(float roughness)
+{
+    return 1.0 + viewport.z * (exp2(TransmissionLobeLevels * roughness) - 1.0) / exp2(TransmissionLobeLevels);
+}
+
 // The opaque scene seen through the surface at screen coordinates `uv`, blurred by roughness.
 vec3 transmissionSample(vec2 uv, float roughness, float ior)
 {
-    float lod = viewport.z * applyIorToRoughness(roughness, ior);
+    float lod = log2(transmissionFootprint(applyIorToRoughness(roughness, ior)));
     return textureLod(transmissionSource, uv, lod).rgb;
 }
 
@@ -565,29 +571,174 @@ float diffuseTransmissionThickness(MaterialInfo m)
     return m.thickness * (scale.x + scale.y + scale.z) / 3.0;
 }
 
+// Indirect light that reaches a surface point from beyond what the screen shows: the fallback of
+// the screen-space lighting (std.prism.023). With PRISM_PROBES, the probe volume gives it where it
+// covers the point, and the environment beyond; the environment still lights the probes through
+// their rays that miss.
+//
+// `indirectDiffuseFallback` is the radiance a white Lambertian surface of normal `n` at `position`
+// reflects: the probes' irradiance over pi. `indirectSpecularFallback` is the radiance a GGX lobe
+// of `roughness` around the reflection of `v` gathers, prefiltered as a split-sum shading
+// multiplies it: the environment's, which the volume does not trace, occluded by the ratio of the
+// irradiance the probes hold toward the reflection to the environment's, up to one; a rough lobe
+// gathers the probes' radiance instead, as wide as their irradiance.
+#ifdef PRISM_PROBES
+const vec3 ProbeLuminance = vec3(0.2126, 0.7152, 0.0722);
+#endif
+
+vec3 indirectDiffuseFallback(vec3 position, vec3 n)
+{
+    vec3 environment = iblDiffuseLight(n);
+#ifdef PRISM_PROBES
+    if (prismPush.probeVolumeIndex != 0u)
+    {
+        vec4 probes = sampleProbeIrradiance(position, n, normalize(cameraPosition.xyz - position));
+        return mix(environment, probes.rgb / Pi, probes.a);
+    }
+#endif
+    return environment;
+}
+
+vec3 indirectSpecularFallback(vec3 position, vec3 n, vec3 v, float roughness)
+{
+    vec3 environment = iblSpecularLight(n, v, roughness);
+#ifdef PRISM_PROBES
+    if (prismPush.probeVolumeIndex != 0u)
+    {
+        vec3  r        = reflect(-v, n);
+        vec4  probes   = sampleProbeIrradiance(position, r, v);
+        vec3  radiance = probes.rgb / Pi;
+        float sky      = dot(iblDiffuseLight(r), ProbeLuminance);
+        float visible  = sky > 0.0 ? clamp(dot(radiance, ProbeLuminance) / sky, 0.0, 1.0) : 1.0;
+        vec3  occluded = mix(environment * visible, radiance, smoothstep(0.5, 1.0, roughness));
+        return mix(environment, occluded, probes.a);
+    }
+#endif
+    return environment;
+}
+
+// What the screen-space passes found at the shaded pixel (std.prism.023), read in the opaque pass
+// through the one input `screenTextures` of the frame: the texture table entries of the ambient
+// occlusion, of the reflections and of the diffuse light, then a clamped sampler; zero entries
+// name what the frame does not compute.
+struct ScreenLighting
+{
+    vec4 reflection;      // Light a reflection lobe gathers from the screen, and the share of the lobe it covers.
+    vec4 indirect;        // Diffuse light gathered from the screen, and the share of the hemisphere it covers.
+    bool diffuse;         // Whether the frame computes screen-space diffuse light.
+};
+
+ScreenLighting screenLighting()
+{
+    ScreenLighting result;
+    result.reflection = vec4(0.0);
+    result.indirect   = vec4(0.0);
+    result.diffuse    = false;
+#ifdef PASS_OPAQUE
+    if (screenTextures.w != 0u)
+    {
+        vec2 uv = gl_FragCoord.xy / viewport.xy;
+        if (screenTextures.y != 0u)
+            result.reflection = textureLod(prismTexture2D(none, screenTextures.y, screenTextures.w), uv, 0.0);
+        if (screenTextures.z != 0u)
+        {
+            result.indirect = textureLod(prismTexture2D(none, screenTextures.z, screenTextures.w), uv, 0.0);
+            result.diffuse  = true;
+        }
+    }
+#endif
+    return result;
+}
+
+#if defined(PASS_OPAQUE) && !defined(PRISM_AMBIENT_OCCLUSION)
+#define PRISM_AMBIENT_OCCLUSION
+
+// The ambient occlusion of the screen-space passes (std.prism.023): the bent normal in world space
+// and the cosine-weighted visibility at the shaded pixel, or no bent normal and full visibility
+// when the frame computes none.
+vec4 ambientOcclusion(Surface s)
+{
+    if (screenTextures.x == 0u || screenTextures.w == 0u)
+        return vec4(0.0, 0.0, 0.0, 1.0);
+
+    vec4 ao = textureLod(prismTexture2D(none, screenTextures.x, screenTextures.w), gl_FragCoord.xy / viewport.xy, 0.0);
+    return vec4(dot(ao.rgb, ao.rgb) > 0.25 ? ao.rgb : vec3(0.0), ao.a);
+}
+#endif
+
+// Visibility with the light that bounces inside the occluded crevices, for a surface of diffuse
+// albedo `albedo` (Jimenez et al. 2016, fitted to ground truth).
+vec3 multiBounceVisibility(float visibility, vec3 albedo)
+{
+    vec3 a = 2.0404 * albedo - 0.3324;
+    vec3 b = -4.7951 * albedo + 0.6417;
+    vec3 c = 2.7552 * albedo + 0.6903;
+    return max(vec3(visibility), ((visibility * a + b) * visibility + c) * visibility);
+}
+
+// Share of a specular lobe that the unoccluded cone leaves visible (ground-truth specular
+// occlusion, Jimenez et al. 2016): the cone of visibility around the bent normal, of aperture
+// `asin(sqrt(visibility))`, against the cone of the lobe around the reflection `r`, whose aperture
+// follows the roughness, by the intersection of the two spherical caps (Oat and Sander 2007).
+float specularOcclusion(vec3 bentNormal, float visibility, vec3 r, float alphaRoughness)
+{
+    float cosVisible  = sqrt(clamp(1.0 - visibility, 0.0, 1.0));
+    float cosSpecular = exp2(-3.32193 * alphaRoughness * alphaRoughness);
+    float cosDistance = clamp(dot(bentNormal, r), -1.0, 1.0);
+    float r0    = acos(cosVisible);
+    float r1    = acos(cosSpecular);
+    float d     = acos(cosDistance);
+    float inner = 1.0 - max(cosVisible, cosSpecular);
+    float area;
+    if (min(r0, r1) <= max(r0, r1) - d)
+        area = inner;
+    else if (r0 + r1 <= d)
+        area = 0.0;
+    else
+    {
+        float delta = abs(r0 - r1);
+        float x     = 1.0 - clamp((d - delta) / max(r0 + r1 - delta, 1e-4), 0.0, 1.0);
+        area = x * x * (3.0 - 2.0 * x) * inner;
+    }
+
+    return clamp(area / max(1.0 - cosSpecular, 1e-4), 0.0, 1.0);
+}
+
 // Prefiltered radiance reflected around a normal bent toward the anisotropy direction, the
 // Sample Viewer's `getIBLRadianceAnisotropy`.
-vec3 iblAnisotropicLight(vec3 n, vec3 v, float roughness, float anisotropy, vec3 direction)
+vec3 iblAnisotropicLight(vec3 position, vec3 n, vec3 v, float roughness, float anisotropy, vec3 direction)
 {
     vec3  tangent    = cross(direction, v);
     vec3  normal     = cross(tangent, direction);
     float bend       = 1.0 - anisotropy * (1.0 - roughness);
     float bend4      = bend * bend * bend * bend;
     vec3  bentNormal = normalize(mix(normal, n, bend4));
-    return iblSpecularLight(bentNormal, v, roughness);
+    return indirectSpecularFallback(position, bentNormal, v, roughness);
 }
 
-// Light the environment sends toward `v` from the surface, occlusion applied: the diffuse
-// occlusion to diffuse light, read along the bent normal, the specular occlusion to reflections.
+// Light the environment, or the probes that replace it, sends toward `v` from the surface, occlusion
+// applied: the diffuse occlusion to diffuse light, read along the bent normal, the specular occlusion
+// to reflections, and in the opaque pass what the screen-space passes found.
+//
+// Composition with the screen (std.prism.023). Specular: the fallback, times the specular
+// occlusion, moves toward the screen-space reflection by the share of the lobe its hits cover.
+// Diffuse: without screen-space diffuse light, the fallback is read along the bent normal and times
+// the multiple-bounce visibility of the ambient occlusion; with it, the hits bring their light for
+// the share `h` of the hemisphere they cover, and the fallback lights the rest, times the smaller of
+// the ambient visibility and `1 - h`. Screen hits and occlusion both measure what the nearby
+// geometry hides, so taking the stricter one keeps the fallback from leaking without darkening
+// twice, and the bounce the multiple-bounce fit stands for is the light the hits bring. The
+// material's own occlusion applies to all of it.
 vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 {
     vec3  n         = m.n;
     float nv        = clamp(dot(n, v), 0.0, 1.0);
     vec3  baseColor = m.baseColor.rgb;
 
-    vec3 diffuse = iblDiffuseLight(m.bentNormal) * baseColor;
+    ScreenLighting screen = screenLighting();
+    vec3 diffuse = indirectDiffuseFallback(position, m.bentNormal) * baseColor;
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
-    vec3 scattered = iblDiffuseLight(-n) * m.diffuseTransmissionColor;
+    vec3 scattered = indirectDiffuseFallback(position, -n) * m.diffuseTransmissionColor;
 #ifdef MATERIAL_VOLUME
     scattered = applyVolumeAttenuation(scattered, diffuseTransmissionThickness(m), m.attenuationColor, m.attenuationDistance);
 #endif
@@ -596,14 +747,19 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 #ifdef MATERIAL_TRANSMISSION
     diffuse = mix(diffuse, iblVolumeRefraction(m, position, v), m.transmissionFactor);
 #endif
+    if (screen.diffuse)
+        diffuse = screen.indirect.rgb * screen.indirect.a * baseColor + diffuse * min(m.ambientVisibility, 1.0 - screen.indirect.a);
+    else if (m.ambientVisibility < 1.0)
+        diffuse *= multiBounceVisibility(m.ambientVisibility, baseColor * (1.0 - m.metallic));
     diffuse *= m.occlusion;
 
 #ifdef MATERIAL_ANISOTROPY
-    vec3 specular = iblAnisotropicLight(n, v, m.perceptualRoughness, m.anisotropyStrength, m.anisotropicB);
+    vec3 specular = iblAnisotropicLight(position, n, v, m.perceptualRoughness, m.anisotropyStrength, m.anisotropicB);
 #else
-    vec3 specular = iblSpecularLight(n, v, m.perceptualRoughness);
+    vec3 specular = indirectSpecularFallback(position, n, v, m.perceptualRoughness);
 #endif
     specular *= m.specularOcclusion;
+    specular = mix(specular, screen.reflection.rgb, screen.reflection.a);
 
     vec3 metal      = iblGgxFresnel(n, v, m.perceptualRoughness, baseColor, 1.0) * specular;
     vec3 dielectric = mix(diffuse, specular, iblGgxFresnel(n, v, m.perceptualRoughness, m.f0Dielectric, m.specularWeight));
@@ -620,7 +776,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 #endif
 #ifdef MATERIAL_CLEARCOAT
     float coatFresnel = fresnelSchlick(m.clearcoatF0, 1.0, clamp(dot(m.clearcoatNormal, v), 0.0, 1.0));
-    vec3  coat        = iblSpecularLight(m.clearcoatNormal, v, m.clearcoatRoughness) * m.specularOcclusion;
+    vec3  coat        = indirectSpecularFallback(position, m.clearcoatNormal, v, m.clearcoatRoughness) * m.specularOcclusion;
     color = mix(color, coat, m.clearcoatFactor * coatFresnel);
 #endif
     return color;
@@ -631,15 +787,29 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 // (2014), which narrows the visible cone with roughness.
 void applyOcclusion(inout MaterialInfo m, Surface s, vec3 v)
 {
-#ifdef PRISM_AMBIENT_OCCLUSION
-    vec4 ambient = ambientOcclusion(s);
-    m.occlusion *= ambient.w;
-    if (dot(ambient.xyz, ambient.xyz) > 0.0)
-        m.bentNormal = normalize(ambient.xyz);
-#endif
-    m.specularOcclusion = m.occlusion;
     float nv = clamp(dot(m.n, v), 0.0, 1.0);
     m.specularOcclusion = clamp(pow(nv + m.occlusion, exp2(-16.0 * m.alphaRoughness - 1.0)) - 1.0 + m.occlusion, 0.0, 1.0);
+#ifdef PRISM_AMBIENT_OCCLUSION
+    vec4 ambient = ambientOcclusion(s);
+    if (dot(ambient.xyz, ambient.xyz) > 0.0)
+    {
+        // A bent normal comes with a visibility cone: the specular occlusion is the share of the
+        // lobe inside it (ground-truth specular occlusion) rather than a guess from the visibility,
+        // relative to the share the open hemisphere leaves, which the prefiltered light already has.
+        vec3  r    = reflect(-v, m.n);
+        float open = specularOcclusion(m.n, 1.0, r, m.alphaRoughness);
+        m.bentNormal        = normalize(ambient.xyz);
+        m.ambientVisibility = clamp(ambient.w, 0.0, 1.0);
+        m.specularOcclusion *= clamp(specularOcclusion(m.bentNormal, m.ambientVisibility, r, m.alphaRoughness) / max(open, 1e-4), 0.0, 1.0);
+    }
+    else if (ambient.w < 1.0)
+    {
+        float visibility    = clamp(ambient.w, 0.0, 1.0);
+        float occlusion     = m.occlusion * visibility;
+        m.ambientVisibility = visibility;
+        m.specularOcclusion = clamp(pow(nv + occlusion, exp2(-16.0 * m.alphaRoughness - 1.0)) - 1.0 + occlusion, 0.0, 1.0);
+    }
+#endif
 }
 
 // What one light brings to a surface point for each lobe of the material, integrated over the

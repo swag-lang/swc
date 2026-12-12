@@ -11,6 +11,10 @@ internal const MaxPushConstantBytes = 128_u32
 // Largest bindless table, whatever the driver allows: the descriptor pool holds every entry.
 internal const MaxTableEntries = 16384_u32
 
+// Commands a submission of explicit lists holds at least before its lists translate as parallel
+// jobs: below, starting the jobs costs more than they save.
+internal const ParallelEncodeCommands = 1024_u64
+
 // Name of the Khronos validation layer.
 private const ValidationLayerName = "VK_LAYER_KHRONOS_validation"
 
@@ -37,6 +41,16 @@ struct VulkanDeviceStats
         stateMismatches:    u32     // Explicit barriers whose `before` state differs from the device's record.
         allocatedBytes:     u64     // Bytes of device memory allocated from the driver.
         usedBytes:          u64     // Bytes of that memory given to resources.
+
+        // What the translation of command lists recorded, since the device opened.
+        draws:              u64     // Draw commands.
+        pipelineBinds:      u64     // `vkCmdBindPipeline` calls.
+        vertexBufferBinds:  u64     // `vkCmdBindVertexBuffers2` calls.
+        indexBufferBinds:   u64     // `vkCmdBindIndexBuffer` calls.
+        setBinds:           u64     // `vkCmdBindDescriptorSets` calls of legacy sets.
+        setWrites:          u64     // Legacy descriptor sets allocated and written.
+        pushConstantWrites: u64     // `vkCmdPushConstants` calls.
+        parallelLists:      u64     // Lists translated as parallel jobs, each in its own command pool.
     }
 }
 
@@ -54,11 +68,14 @@ struct VulkanDeviceStats
 // [[Prism.PipelineDesc]] their bindings by name. Clip depth runs from -1 to 1, as the projections
 // of Prism produce it, and row zero of a target is its bottom row, at clip y -1.
 //
-// Memory comes from a sub-allocator of 64 MiB blocks. Each submission records every list into
-// one command buffer and signals the timeline semaphore of its queue; tickets are timeline
-// values. Explicit lists translate their barriers to synchronization2 barriers and nothing
-// else; tracked lists get the barriers the device derives from its record of resource states,
-// and leave every resource they touched in its resting state.
+// Memory comes from a sub-allocator of 64 MiB blocks. Each submission records each list into its
+// own command buffer, recording a command only for a state that changes, and signals the timeline
+// semaphore of its queue; tickets are timeline values. Explicit lists translate their barriers to
+// synchronization2 barriers and nothing else; tracked lists get the barriers the device derives
+// from its record of resource states, and leave every resource they touched in its resting state.
+// When a submission holds several lists and every one is explicit, the device first moves its
+// record through their barriers in list order, then translates the lists as parallel jobs of a
+// [[Core.Threading.TaskGraph]], each into a command buffer of its own command pool.
 struct VulkanDevice
 {
     loader:           Loader
@@ -126,6 +143,11 @@ struct VulkanDevice
     descriptorPools: Array!{VulkanDescriptorPool}
     garbage:         Array!{VulkanGarbage}
     readback:        VulkanChunk     // Host buffer of readTarget and readTexture.
+
+    // Parallel translation of the lists of one submission.
+    encodeJobs:       Threading.TaskGraph
+    encodeLock:       Swag.Mutex     // Guards what jobs share: chunks, descriptor pools, variants, pass views.
+    parallelCommands: u64            // Commands a submission holds at least to translate in parallel.
 }
 
 impl VulkanDevice
@@ -142,8 +164,9 @@ impl VulkanDevice
         let result = cast(*VulkanDevice, Memory.alloc(#sizeof(VulkanDevice), alignment: #alignof(VulkanDevice)))
         Memory.clear(result, #sizeof(VulkanDevice))
         defer #fail VulkanDevice.close(result)
-        result.options        = options
-        result.cacheDirectory = options.cacheDirectory.count ? String.from(options.cacheDirectory) : Path.combine(Env.getSpecialDirectory(.Temp), "swag-prism")
+        result.options          = options
+        result.parallelCommands = ParallelEncodeCommands
+        result.cacheDirectory   = options.cacheDirectory.count ? String.from(options.cacheDirectory) : Path.combine(Env.getSpecialDirectory(.Temp), "swag-prism")
         if options.compileShaders
         {
             catch result.loadCompiler()
@@ -739,6 +762,11 @@ internal impl VulkanDevice
         for queue in .queues
         {
             .vkd.vkDestroyCommandPool(.device, queue.pool, null)
+            for lane in queue.lanes
+            {
+                .vkd.vkDestroyCommandPool(.device, lane.pool, null)
+            }
+
             .vkd.vkDestroySemaphore(.device, queue.timeline, null)
         }
 

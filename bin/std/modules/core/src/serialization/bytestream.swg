@@ -330,6 +330,7 @@ public impl ByteStream
     }
 
     // Advances by `count` bytes, clamping at the end of the buffer.
+    #[Swag.Inline]
     mtd advance(count: u64 = 1)
     {
         let len = .length()
@@ -344,6 +345,7 @@ public impl ByteStream
     }
 
     // Sets the absolute byte position.
+    #[Swag.Inline]
     mtd setPosition(position: u64)
     {
         let len = .length()
@@ -353,5 +355,6 @@ public impl ByteStream
     }
 
     // Returns the current absolute byte position.
+    #[Swag.Inline]
     mtd const position()->u64 => .seek
 }

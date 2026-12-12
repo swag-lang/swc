@@ -11,7 +11,8 @@ struct FrameUniforms
     lightDirection:        Vector4     // Unit direction toward the headlight, in world space.
     lightColor:            Vector4     // Radiance of the headlight; black for none.
     exposure:              Vector4     // Exposure scale in X.
-    viewport:              Vector4     // Width and height of the scene color, levels of the transmission source.
+    viewport:              Vector4     // Width and height of the scene color, mean extent of the transmission source.
+    screenTextures:        [4] u32     // Screen-space occlusion, reflections and diffuse light, then a clamped sampler, in the tables; zero for none.
     emissiveLighting:      [4] u32     // Entry of the emissive radiance of each pixel, zero for none, then the width of a row.
 }
 
@@ -23,12 +24,19 @@ struct TextureMapping
     row1: Vector4     // V from U and V, plus the V offset.
 }
 
-// The parameters of one material as the shaders read them, in std140 layout.
+// The table entries of the map of one texture slot: its texture, then its sampler, zero for none.
+struct MaterialMap
+{
+    texture: u32
+    sampler: u32
+}
+
+// The parameters of one material as the shaders read them, in std430 layout.
 //
-// The renderer packs one record per material into its material table at upload. A draw reads
-// the record of its material; today the record of the bound material is copied into the
-// `Material` uniform block when the material changes, and the table becomes a storage buffer
-// indexed by a per-draw material index once the device has them, without changing the record.
+// The renderer packs one record per material into its material table, a storage buffer of the
+// bindless buffer table, at upload. A draw names the table and the record of its material in its
+// push constants ([[ForwardConstants]]), and the shaders read the maps through the texture and
+// sampler table entries of the record: a material change binds nothing.
 struct MaterialRecord
 {
     baseColor:           Vector4     // Linear base color and opacity.
@@ -44,7 +52,11 @@ struct MaterialRecord
     anisotropy:          Vector4     // Anisotropy strength, cosine and sine of its rotation.
     diffuseTransmission: Vector4     // Diffuse transmission color, then its factor in W.
     textures:            [TextureSlotCount] TextureMapping
+    maps:                [TextureSlotCount] MaterialMap     // Set by the renderer from the textures it uploaded.
+    padding:             [2] u32                            // To the 16-byte alignment of a record in an array.
 }
+
+#assert(#sizeof(MaterialRecord) % 16 == 0)
 
 impl MaterialRecord
 {
@@ -86,11 +98,27 @@ impl MaterialRecord
     }
 }
 
-// Per-draw constants of the forward shaders, in std140 layout.
-struct DrawUniforms
+// The transforms of one instance, as the forward shaders read them from the frame's draw table,
+// in std430 layout.
+struct DrawRecord
 {
     model:        Matrix4x4
     normalMatrix: Matrix4x4
+}
+
+// The push constants of a forward draw, as the prelude of the forward shaders declares them.
+//
+// Everything that changes from draw to draw is an index: the draw records nothing else, so a
+// material or instance change costs one push and no descriptor set.
+struct ForwardConstants
+{
+    lightData:     u32     // Buffer table entry of the light data, first as the light functions read it.
+    drawTable:     u32     // Buffer table entry of the frame's draw records.
+    materialTable: u32     // Buffer table entry of the material records.
+    drawIndex:     u32     // Instance whose record the draw reads.
+    materialIndex: u32     // Material whose record the draw reads.
+    probeVolume:   u32     // Buffer table entry of the constants of the probe volume, zero when shading does not read it.
+    probeData:     u32     // Buffer table entry of the data of its probes.
 }
 
 // The first vertex stream: what every primitive has.
@@ -104,14 +132,14 @@ struct Vertex
 
 // Records the draws listed in `keys` with the pipeline each draw has for one pass.
 //
-// The draws arrive sorted so that the pass binds a pipeline, a material and a vertex buffer only
-// when it changes. The depth prepass and the shadow pass bind the material only for masked draws,
-// which read the base color alpha.
+// The draws arrive sorted so that the pass binds a pipeline and a vertex buffer only when it
+// changes. Each draw pushes the indices of its instance and of its material; the shaders read
+// their records and maps through the bindless tables.
 func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList)
 {
     var pipeline  = Swag.U32.Max
-    var material  = Swag.U32.Max
     var primitive = Swag.U32.Max
+    var constants = renderer.forwardConstants()
     for key in keys
     {
         let index     = key & Renderer.DrawIndexMask
@@ -119,24 +147,16 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         let gpu       = ref renderer.primitives[item.primitive]
         let state     = renderer.drawPipelines[index]
         let depthOnly = pass == .Depth or pass == .Shadow
-        let drawn     = depthOnly ? state.depth : state.shading
+        var drawn     = depthOnly ? state.depth : state.shading
+        if pass == .GBuffer
+        {
+            drawn = state.gbuffer
+        }
+
         if drawn != pipeline
         {
             commands.setPipeline(renderer.pipelines.handle(drawn))
             pipeline = drawn
-        }
-
-        let bindsMaterial = not depthOnly or renderer.pipelines.key(drawn).alphaMode() == .Mask
-        if bindsMaterial and gpu.material != material
-        {
-            let surface = ref renderer.materials[gpu.material]
-            commands.setUniforms(ForwardPass.MaterialBinding, renderer.materialTable[gpu.material])
-            for unit in TextureSlotCount where surface.textures[unit].isValid()
-            {
-                commands.setTexture(unit, surface.textures[unit], surface.samplers[unit])
-            }
-
-            material = gpu.material
         }
 
         if item.primitive != primitive
@@ -156,7 +176,14 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
             renderer.deformation.bind(commands, world, item.instance, item.primitive, gpu.vertices)
         }
 
-        commands.setUniforms(ForwardPass.DrawBinding, DrawUniforms{world.transforms[item.instance], world.normalMatrices[item.instance]})
+        if pass == .GBuffer
+        {
+            commands.setUniforms(ScreenSpaceLighting.PreviousDrawBinding, renderer.temporal.previousTransform(world, item.instance))
+        }
+
+        constants.drawIndex     = item.instance
+        constants.materialIndex = gpu.material
+        commands.setPushConstants(constants)
         commands.drawIndexed(gpu.indexCount)
     }
 }
@@ -201,44 +228,39 @@ impl IRenderPass for DepthPrepass
 // The surface is evaluated by the functions of `shaders/material.glsl`, which take the
 // interpolated surface attributes and return radiance and do not depend on the pass: the
 // transparent pass calls them too, and a future visibility-buffer resolve will. Lighting is the
-// prefiltered environment, bound once for the pass on the units after the material maps, the
+// prefiltered environment, bound once for the pass with the light textures, the
 // headlight of the settings, and the punctual lights of the scene from the clustered light lists
 // of [[Prism.LightGrid]], with their shadows (std.prism.022).
 struct ForwardPass
 {
-    renderer: *const Renderer
-    world:    *const RenderWorld
-    frame:    FrameUniforms
-    color:    GraphResource      // Scene color it draws into.
+    renderer:       *const Renderer
+    world:          *const RenderWorld
+    frame:          FrameUniforms
+    color:          GraphResource           // Scene color it draws into.
+    screenLighting: ScreenLightingInputs    // What the screen-space passes computed, when the frame has them.
 }
 
 impl ForwardPass
 {
-    // Uniform block bindings of the forward pipelines.
+    // Uniform block bindings of the forward pipelines: what a pass binds once.
     const FrameBinding       = 0_u32
-    const MaterialBinding    = 1_u32
-    const DrawBinding        = 2_u32
-    const EnvironmentBinding = 3_u32
+    const EnvironmentBinding = 1_u32
 
-    // Texture units: material slot `n` reads unit `n`, then the environment, then the copy of
-    // the opaque scene that transmission refracts, then the textures of the light grid: the
-    // shadow atlas, the table of linearly transformed cosines and the atlas depths.
-    const EnvironmentUnit  = TextureSlotCount
-    const TransmissionUnit = TextureSlotCount + 4
-    const ShadowAtlasUnit  = TextureSlotCount + 5
+    // Texture units of what a pass binds once: the environment, then the copy of the opaque
+    // scene that transmission refracts, then the textures of the light grid: the shadow atlas,
+    // the table of linearly transformed cosines and the atlas depths. Material maps are read
+    // through the bindless tables.
+    const EnvironmentUnit  = 0_u32
+    const TransmissionUnit = 4_u32
+    const ShadowAtlasUnit  = 5_u32
 
     // Names of the uniform blocks, by binding.
-    const UniformBlocks: [4] string = ["Frame", "Material", "Draw", Environment.UniformBlockName]
+    const UniformBlocks: [2] string = ["Frame", Environment.UniformBlockName]
 
     // Names of the samplers, by texture unit.
-    const Samplers: [27] string = ["baseColorMap", "metallicRoughnessMap", "normalMap", "occlusionMap", "emissiveMap",
-                                   "clearcoatMap", "clearcoatRoughnessMap", "clearcoatNormalMap",
-                                   "sheenColorMap", "sheenRoughnessMap", "transmissionMap", "thicknessMap",
-                                   "specularMap", "specularColorMap", "iridescenceMap", "iridescenceThicknessMap",
-                                   "anisotropyMap", "diffuseTransmissionMap", "diffuseTransmissionColorMap",
-                                   "environmentSpecularMap", "environmentIrradianceMap", "environmentBrdfTable", "environmentSheenMap",
-                                   "transmissionSource",
-                                   LightGrid.SamplerNames[0], LightGrid.SamplerNames[1], LightGrid.SamplerNames[2]]
+    const Samplers: [8] string = ["environmentSpecularMap", "environmentIrradianceMap", "environmentBrdfTable", "environmentSheenMap",
+                                  "transmissionSource",
+                                  LightGrid.SamplerNames[0], LightGrid.SamplerNames[1], LightGrid.SamplerNames[2]]
 
     // Binds what every shading draw of a pass reads: frame constants, the environment and the
     // lights.
@@ -248,7 +270,8 @@ impl ForwardPass
         renderer.baker.bind(commands, unwrap renderer.environment, EnvironmentUnit, EnvironmentBinding)
         if renderer.lighting
         {
-            renderer.lightGrid.bind(commands, ShadowAtlasUnit)
+            let probes = ref renderer.globalIllumination
+            renderer.lightGrid.bind(commands, ShadowAtlasUnit, probes.probeVolumeIndex(), probes.probeDataIndex())
         }
     }
 }
@@ -258,8 +281,10 @@ impl IRenderPass for ForwardPass
     mtd impl record(graph: *const RenderGraph, commands: *CommandList)
     {
         let renderer = .renderer
+        var frame    = .frame
+        frame.screenTextures = .screenLighting.textures(graph)
         commands.resumePass(graph.target(.color))
-        ForwardPass.bindFrame(renderer, .frame, commands)
+        ForwardPass.bindFrame(renderer, frame, commands)
         recordDraws(renderer, .world, renderer.drawKeys.toSlice(), .Opaque, commands)
 
         // The environment fills the samples no surface covers, at the far plane.

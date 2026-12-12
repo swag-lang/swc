@@ -237,6 +237,12 @@ impl Renderer
         {
             let preparing = profiler.beginJob("trace scene")
             try .rayScene.prepareFrame(.device, world, frame, environment, .environmentSampling(), .clampSampler, headlight)
+            if .rayStructures.isBuilt()
+            {
+                try .rayStructures.prepareFrame(.device, ref .rayScene)
+                try .rayScene.useStructures(.device, .rayStructures.frameTop())
+            }
+
             profiler.endJob(preparing)
         }
 
@@ -277,8 +283,15 @@ impl Renderer
 
             if passes
             {
+                let top = me.rayStructures.declare(graph, ref recorders)
+                let trace = .addPass("path trace", .Compute)
+                if top.isValid()
+                {
+                    .read(trace, top)
+                }
+
                 tracer.tracePass.accumulation = accumulation
-                .write(.addPass("path trace", .Compute), accumulation)
+                .write(trace, accumulation)
                 recorders.add(ref tracer.tracePass)
             }
 

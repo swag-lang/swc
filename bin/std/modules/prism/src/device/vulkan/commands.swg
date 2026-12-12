@@ -110,6 +110,7 @@ struct VulkanUnit
     view:    VkImageView
     sampler: VkSampler
     cube:    bool
+    layout:  VkImageLayout = .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL     // Layout of the image while sampled: `GENERAL` for a storage image ([[imageLayout]]).
 }
 
 // A legacy uniform block: its range in the list's uniform data, or none.
@@ -129,6 +130,12 @@ struct VulkanVertexBinding
 }
 
 // Translates one command list into one command buffer.
+//
+// The encoder records a Vulkan command only for a state that changes: the pipeline variant, each
+// vertex buffer binding, the index buffer and the push constants are compared with what the
+// command buffer already has. Set one of a legacy pipeline is written only when a texture unit
+// or the size of a uniform block changes; a draw that only moves its uniform data rebinds the
+// same set with other dynamic offsets.
 struct VulkanEncoder
 {
     device:     *VulkanDevice
@@ -140,49 +147,161 @@ struct VulkanEncoder
     touched:    Array!{VulkanTouched}
 
     pipeline:      maybe *VulkanPipeline
+    variantOf:     maybe *VulkanPipeline                    // Pipeline whose variant `bound` is, in this pass.
     bound:         VkPipeline
     inPass:        bool
     passFormats:   VulkanPassFormats
     passSamples:   u32
     passDepth:     bool
     vertex:        [MaxEncoderSlots] VulkanVertexBinding
+    boundVertex:   [MaxEncoderSlots] VulkanVertexBinding    // Vertex buffers the command buffer has bound.
     indexBuffer:   VkBuffer
     indexOffset:   u64
     indexType:     VkIndexType
     blocks:        [VulkanLegacyBlocks] VulkanBlock
     units:         [VulkanLegacyUnits] VulkanUnit
-    legacyDirty:   bool
+    legacySet:     VkDescriptorSet                          // Set one last written, or none.
+    legacyLayout:  VkDescriptorSetLayout                    // Layout `legacySet` was written for.
+    written:       [VulkanLegacyBlocks] VulkanBlock         // Blocks as `legacySet` was written.
+    legacyStale:   bool                                     // A texture unit changed since `legacySet` was written.
+    legacyRebind:  bool                                     // Uniform offsets changed since `legacySet` was bound.
     uniformBuffer: VkBuffer
     uniformBase:   u64
     pushOffset:    u64
     pushSize:      u64
     pushDirty:     bool
+    counts:        VulkanDeviceStats                        // What this list recorded, added to the device's counters at the end.
 }
 
 const MaxEncoderSlots = 8_u32
 
 impl VulkanDevice
 {
-    // Encodes `list` into a new command buffer of `queueIndex`.
-    mtd encode(list: *const CommandList, queueIndex: u32)->VkCommandBuffer fail
+    // Returns an encoder of `list` into `commands`, a command buffer of `queueIndex`.
+    mtd encoder(list: *const CommandList, queueIndex: u32, commands: VkCommandBuffer)->VulkanEncoder
     {
-        let queue    = ref .queues[queueIndex]
-        let commands = try .beginCommands(queue)
-        defer #fail
-        {
-            discard .vkd.vkEndCommandBuffer(commands)
-            queue.idle.add(commands)
-        }
+        var result = VulkanEncoder{device: me, list: list, commands: commands, queueIndex: queueIndex, graphics: .queues[queueIndex].graphics, explicit: list.isExplicit()}
+        result.indexType = .VK_INDEX_TYPE_UINT16
+        return result
+    }
 
-        var encoder = VulkanEncoder{device: me, list: list, commands: commands, queueIndex: queueIndex, graphics: queue.graphics, explicit: list.isExplicit()}
-        encoder.indexType = .VK_INDEX_TYPE_UINT16
-        try encoder.run()
-        return commands
+    // Moves the record of resource states through the barriers of explicit `list`, as its
+    // translation will order the GPU, counting the barriers whose `before` state differs from the
+    // record; checks and marks the acceleration structures it builds. Translating an explicit list
+    // then reads and writes no record, so lists can be translated in parallel.
+    mtd recordList(list: *const CommandList) fail
+    {
+        for command in list.commands
+        {
+            switch command.kind
+            {
+            case .Barrier:
+                for barrier in list.barriersOf(command)
+                {
+                    try .recordBarrier(barrier)
+                }
+
+            case .BuildAccelerationStructure:
+                let structure = try .structure(command.structure)
+                if command.keep and (not structure.allowUpdate or not structure.built)
+                {
+                    fail Errors.BadParameterError{"an update names an acceleration structure that was not created with allowUpdate, or never built"}
+                }
+
+                structure.built = true
+
+            default:
+                break
+            }
+        }
+    }
+
+    // Moves the record through one barrier of an explicit list. A queue transfer is not counted
+    // as a mismatch: its acquisition only checks the state the release left.
+    mtd recordBarrier(barrier: Barrier) fail
+    {
+        let fromFamily = .queues[.kindQueue[cast(u32, barrier.fromQueue)]].family
+        let toFamily   = .queues[.kindQueue[cast(u32, barrier.toQueue)]].family
+        let transfer   = fromFamily != toFamily
+        switch barrier.resource
+        {
+        case .Buffer:
+            let buffer = try .buffer(barrier.buffer)
+            if buffer.state != barrier.before and not transfer
+            {
+                .counters.stateMismatches += 1
+            }
+
+            buffer.state = barrier.after
+
+        case .Texture:
+            let texture = try .texture(barrier.texture)
+            let image   = ref texture.image
+            let level   = barrier.level
+            let face    = barrier.face
+            if level >= image.levels or face >= image.faces
+            {
+                fail Errors.BadParameterError{"a barrier names a level or a face the texture does not have"}
+            }
+
+            let levels = barrier.levelCount ? Math.min(barrier.levelCount, image.levels - level) : image.levels - level
+            let faces  = barrier.faceCount ? Math.min(barrier.faceCount, image.faces - face) : image.faces - face
+            for levelIndex in level until level + levels
+            {
+                for faceIndex in face until face + faces
+                {
+                    let slot = levelIndex * image.faces + faceIndex
+                    if image.states[slot] != barrier.before and not transfer
+                    {
+                        .counters.stateMismatches += 1
+                    }
+
+                    image.states[slot] = barrier.after
+                }
+            }
+
+        case .Target:
+            let target = try .target(barrier.target)
+            let count  = barrier.aspect == .Color ? target.desc.colorCount : 1
+            for index in count
+            {
+                let image = barrier.aspect == .Color ? ref target.colors[index] : ref target.depth
+                if image.states[0] != barrier.before and not transfer
+                {
+                    .counters.stateMismatches += 1
+                }
+
+                image.states[0] = barrier.after
+            }
+
+        case .AccelerationStructure:
+            let structure = try .structure(barrier.structure)
+            if structure.state != barrier.before and not transfer
+            {
+                .counters.stateMismatches += 1
+            }
+
+            structure.state = barrier.after
+        }
+    }
+
+    // Adds what an encoder recorded to the counters of the device.
+    mtd addCounts(counts: VulkanDeviceStats)
+    {
+        let counters = ref .counters
+        counters.draws              += counts.draws
+        counters.pipelineBinds      += counts.pipelineBinds
+        counters.vertexBufferBinds  += counts.vertexBufferBinds
+        counters.indexBufferBinds   += counts.indexBufferBinds
+        counters.setBinds           += counts.setBinds
+        counters.setWrites          += counts.setWrites
+        counters.pushConstantWrites += counts.pushConstantWrites
     }
 
     // Appends to `barriers` what moves levels and faces of `image` to `after`, from the states the
-    // device recorded or from `before` when it is given; updates the record.
-    mtd transitionImage(barriers: *Array!{VkImageMemoryBarrier2}, image: *VulkanImage, level, levels, face, faces: u32, after: ResourceState, afterStages: ShaderStages, discardContent: bool, before: ResourceState, useBefore: bool = false)
+    // device recorded or from `before` when it is given; updates the record unless `record` is
+    // false.
+    mtd transitionImage(barriers: *Array!{VkImageMemoryBarrier2}, image: *VulkanImage, level, levels, face, faces: u32, after: ResourceState, afterStages: ShaderStages, discardContent: bool, before: ResourceState, useBefore: bool = false, record: bool = true)
     {
         let next = stateInfo(after, afterStages)
         for levelIndex in level until level + levels
@@ -191,7 +310,11 @@ impl VulkanDevice
             {
                 let slot  = levelIndex * image.faces + faceIndex
                 let state = useBefore ? before : image.states[slot]
-                image.states[slot] = after
+                if record
+                {
+                    image.states[slot] = after
+                }
+
                 if state == after and not after.isWrite() and not discardContent
                 {
                     continue
@@ -233,11 +356,16 @@ impl VulkanDevice
         }
     }
 
-    // Appends to `barriers` what moves `buffer` to `after`, from `before` or from the record.
-    mtd transitionBuffer(barriers: *Array!{VkBufferMemoryBarrier2}, buffer: *VulkanBuffer, after: ResourceState, afterStages: ShaderStages, before: ResourceState, useBefore: bool = false)
+    // Appends to `barriers` what moves `buffer` to `after`, from `before` or from the record;
+    // updates the record unless `record` is false.
+    mtd transitionBuffer(barriers: *Array!{VkBufferMemoryBarrier2}, buffer: *VulkanBuffer, after: ResourceState, afterStages: ShaderStages, before: ResourceState, useBefore: bool = false, record: bool = true)
     {
         let state = useBefore ? before : buffer.state
-        buffer.state = after
+        if record
+        {
+            buffer.state = after
+        }
+
         if state == after and not after.isWrite()
         {
             return
@@ -261,11 +389,16 @@ impl VulkanDevice
     }
 
     // Appends to `barriers` what moves acceleration structure `structure` to `after`, from `before`
-    // or from the record: a barrier on the buffer that holds it.
-    mtd transitionStructure(barriers: *Array!{VkBufferMemoryBarrier2}, structure: *VulkanStructure, after: ResourceState, afterStages: ShaderStages, before: ResourceState, useBefore: bool = false)
+    // or from the record: a barrier on the buffer that holds it. Updates the record unless
+    // `record` is false.
+    mtd transitionStructure(barriers: *Array!{VkBufferMemoryBarrier2}, structure: *VulkanStructure, after: ResourceState, afterStages: ShaderStages, before: ResourceState, useBefore: bool = false, record: bool = true)
     {
         let state = useBefore ? before : structure.state
-        structure.state = after
+        if record
+        {
+            structure.state = after
+        }
+
         if state == after and not after.isWrite()
         {
             return
@@ -353,6 +486,7 @@ impl VulkanEncoder
         // Uniform blocks of legacy draws read the list's data from one staged copy.
         if list.data.count
         {
+            Sync.scopedLock(ref device.encodeLock)
             let staging = try device.transient(list.data.count, 256)
             Memory.copy(staging.mapped, unwrap list.data.buffer, list.data.count)
             .uniformBuffer = staging.buffer
@@ -404,9 +538,8 @@ impl VulkanEncoder
             .inPass = false
 
         case .SetPipeline:
-            .pipeline    = try device.pipeline(command.pipeline)
-            .legacyDirty = true
-            .pushDirty   = true
+            .pipeline  = try device.pipeline(command.pipeline)
+            .pushDirty = true
 
         case .SetVertexBuffer:
             if command.slot >= MaxEncoderSlots
@@ -422,11 +555,17 @@ impl VulkanEncoder
             }
 
         case .SetIndexBuffer:
-            let buffer = try device.buffer(command.buffer)
-            .indexBuffer = buffer.buffer
-            .indexOffset = command.offset
-            .indexType   = command.indexFormat == .U16 ? .VK_INDEX_TYPE_UINT16 : .VK_INDEX_TYPE_UINT32
-            vkd.vkCmdBindIndexBuffer(.commands, .indexBuffer, .indexOffset, .indexType)
+            let buffer    = try device.buffer(command.buffer)
+            let indexType = command.indexFormat == .U16 ? VkIndexType.VK_INDEX_TYPE_UINT16 : .VK_INDEX_TYPE_UINT32
+            if buffer.buffer != .indexBuffer or command.offset != .indexOffset or indexType != .indexType
+            {
+                .indexBuffer = buffer.buffer
+                .indexOffset = command.offset
+                .indexType   = indexType
+                vkd.vkCmdBindIndexBuffer(.commands, .indexBuffer, .indexOffset, .indexType)
+                .counts.indexBufferBinds += 1
+            }
+
             if not .inPass
             {
                 try .useBuffer(command.buffer, .VertexInput)
@@ -439,7 +578,7 @@ impl VulkanEncoder
             }
 
             .blocks[command.slot] = {command.dataOffset, command.dataSize, true}
-            .legacyDirty = true
+            .legacyRebind = true
 
         case .SetTexture:
             if command.slot >= VulkanLegacyUnits
@@ -449,8 +588,7 @@ impl VulkanEncoder
 
             let texture = try device.texture(command.texture)
             let cube    = texture.image.faces == 6
-            .units[command.slot] = {texture.image.view, try device.sampler(command.sampler, cube), cube}
-            .legacyDirty         = true
+            .setUnit(command.slot, {texture.image.view, try device.sampler(command.sampler, cube), cube, texture.image.storage ? .VK_IMAGE_LAYOUT_GENERAL : .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL})
             if not .inPass
             {
                 try .useTexture(command.texture, .ShaderRead)
@@ -468,8 +606,7 @@ impl VulkanEncoder
                 fail Errors.BadParameterError{"the command list samples a target that was not created sampled"}
             }
 
-            .units[command.slot] = {target.colors[0].view, device.clampSampler, false}
-            .legacyDirty         = true
+            .setUnit(command.slot, {target.colors[0].view, device.clampSampler, false})
             if not .inPass
             {
                 try .useTarget(command.target, .Color, .ShaderRead)
@@ -477,14 +614,17 @@ impl VulkanEncoder
 
         case .Draw:
             try .prepareDraw()
+            .counts.draws += 1
             vkd.vkCmdDraw(.commands, command.count, 1, command.first, 0)
 
         case .DrawIndexed:
             try .prepareDraw()
+            .counts.draws += 1
             vkd.vkCmdDrawIndexed(.commands, command.count, 1, command.first, command.baseVertex, 0)
 
         case .DrawIndirect, .DrawIndexedIndirect:
             try .prepareDraw()
+            .counts.draws += 1
             let buffer = try device.buffer(command.buffer)
             if command.kind == .DrawIndirect
             {
@@ -627,6 +767,19 @@ impl VulkanEncoder
             try .requireOutsidePass("an acceleration structure is built inside a pass")
             try .buildStructure(command)
         }
+    }
+
+    // Binds `unit` to a texture unit; the legacy set is written again only when it changes.
+    mtd setUnit(slot: u32, unit: VulkanUnit)
+    {
+        let current = .units[slot]
+        if current.view == unit.view and current.sampler == unit.sampler and current.cube == unit.cube and current.layout == unit.layout
+        {
+            return
+        }
+
+        .units[slot]  = unit
+        .legacyStale = true
     }
 
     mtd requireOutsidePass(message: string) fail
@@ -871,15 +1024,12 @@ impl VulkanEncoder
             }
 
             let viewSlot = view.level * texture.image.faces + layer
-            if texture.passViews[viewSlot] == cast(VkImageView, 0)
-            {
-                texture.passViews[viewSlot] = try device.createView(texture.image, .VK_IMAGE_VIEW_TYPE_2D, view.level, 1, layer, 1)
-            }
+            let passView = try device.passView(texture, viewSlot, view.level, layer)
 
             with let attachment = ref colors[slot]
             {
                 .sType       = .VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
-                .imageView   = texture.passViews[viewSlot]
+                .imageView   = passView
                 .imageLayout = .VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
                 .loadOp      = .VK_ATTACHMENT_LOAD_OP_CLEAR
                 .storeOp     = .VK_ATTACHMENT_STORE_OP_STORE
@@ -931,18 +1081,14 @@ impl VulkanEncoder
             .touch(.Texture, command.texture.id)
         }
 
-        let slot = command.level * texture.image.faces + layer
-        if texture.passViews[slot] == cast(VkImageView, 0)
-        {
-            texture.passViews[slot] = try device.createView(texture.image, .VK_IMAGE_VIEW_TYPE_2D, command.level, 1, layer, 1)
-        }
+        let passView = try device.passView(texture, command.level * texture.image.faces + layer, command.level, layer)
 
         // The render area bounds the clear; the viewport and the scissor bound the draws. Rows of
         // a level go down from the first one, as clip space maps them, so the region maps directly.
         let area = VkRect2D{{cast(s32, region.x), cast(s32, region.y)}, {right - region.x, bottom - region.y}}
         with var depth: VkRenderingAttachmentInfo
         {
-            .imageView   = texture.passViews[slot]
+            .imageView   = passView
             .imageLayout = .VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL
             .loadOp      = .VK_ATTACHMENT_LOAD_OP_CLEAR
             .storeOp     = .VK_ATTACHMENT_STORE_OP_STORE
@@ -971,6 +1117,7 @@ impl VulkanEncoder
         .passSamples = samples
         .passDepth   = depth
         .bound       = cast(VkPipeline, 0)
+        .variantOf   = null
         var viewport = VkViewport{width: cast(f32, width), height: cast(f32, height), maxDepth: 1}
         var scissor  = VkRect2D{{0, 0}, {width, height}}
         .device.vkd.vkCmdSetViewport(.commands, 0, 1, ref viewport)
@@ -993,33 +1140,54 @@ impl VulkanEncoder
         }
 
         let pipeline = .pipeline
-        let variant  = try device.variant(pipeline, .passFormats, .passSamples, .passDepth)
-        if variant != .bound
+        if .variantOf != pipeline
         {
-            device.vkd.vkCmdBindPipeline(.commands, .VK_PIPELINE_BIND_POINT_GRAPHICS, variant)
-            .bound       = variant
-            .legacyDirty = true
+            let variant = try device.lockedVariant(pipeline, .passFormats, .passSamples, .passDepth)
+            if variant != .bound
+            {
+                device.vkd.vkCmdBindPipeline(.commands, .VK_PIPELINE_BIND_POINT_GRAPHICS, variant)
+                .bound = variant
+                .counts.pipelineBinds += 1
+            }
+
+            .variantOf = pipeline
         }
 
         for attribute in pipeline.attributes
         {
-            let binding = .vertex[attribute.slot]
+            let slot    = attribute.slot
+            let binding = .vertex[slot]
             if binding.buffer == cast(VkBuffer, 0)
             {
                 fail Errors.BadParameterError{"a draw reads a vertex buffer slot that has no buffer"}
             }
 
+            let bound = .boundVertex[slot]
+            if bound.buffer == binding.buffer and bound.offset == binding.offset and bound.stride == binding.stride
+            {
+                continue
+            }
+
             var offset = binding.offset
             var stride = cast(u64, binding.stride)
-            device.vkd.vkCmdBindVertexBuffers2(.commands, attribute.slot, 1, ref binding.buffer, ref offset, null, ref stride)
+            device.vkd.vkCmdBindVertexBuffers2(.commands, slot, 1, ref binding.buffer, ref offset, null, ref stride)
+            .boundVertex[slot] = binding
+            .counts.vertexBufferBinds += 1
         }
 
-        if pipeline.legacyLayout != cast(VkDescriptorSetLayout, 0) and .legacyDirty
+        if pipeline.legacyLayout != cast(VkDescriptorSetLayout, 0)
         {
-            try .bindLegacy(pipeline, .VK_PIPELINE_BIND_POINT_GRAPHICS)
+            if .legacyStale or .legacyLayout != pipeline.legacyLayout or not .legacyCurrent(pipeline)
+            {
+                try .writeLegacy(pipeline)
+            }
+
+            if .legacyRebind
+            {
+                .bindLegacy(pipeline, .VK_PIPELINE_BIND_POINT_GRAPHICS)
+            }
         }
 
-        .legacyDirty = false
         .pushConstants()
     }
 
@@ -1034,36 +1202,64 @@ impl VulkanEncoder
         let device = .device
         device.vkd.vkCmdPushConstants(.commands, device.bindless.layout, device.pushStages, 0, cast(u32, .pushSize), unwrap .list.data.buffer + .pushOffset)
         .pushDirty = false
+        .counts.pushConstantWrites += 1
     }
 
-    // Writes and binds the legacy descriptor set of `pipeline`: its uniform blocks from the list's
-    // data, its samplers from the bound units; what nothing bound reads null resources.
-    mtd bindLegacy(pipeline: *VulkanPipeline, bindPoint: VkPipelineBindPoint) fail
+    // Returns whether the legacy set last written serves `pipeline` with the current blocks: the
+    // same blocks are set, with the same sizes, and a block that is not dynamic at the same offset.
+    mtd legacyCurrent(pipeline: *VulkanPipeline)->bool
+    {
+        for binding in pipeline.legacy where binding.uniform
+        {
+            let block   = .blocks[binding.binding]
+            let written = .written[binding.binding]
+            if block.set != written.set
+            {
+                return false
+            }
+
+            if block.set and (block.size != written.size or (not binding.dynamic and block.offset != written.offset))
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Writes a new legacy descriptor set for `pipeline`: its uniform blocks from the list's data,
+    // its samplers from the bound units; what nothing bound reads null resources. A dynamic block
+    // names the start of the list's data; its offset comes when the set is bound.
+    mtd writeLegacy(pipeline: *VulkanPipeline) fail
     {
         let device = .device
-        let set    = try device.legacySet(pipeline.legacyLayout)
-        var buffers: Array!{VkDescriptorBufferInfo}
-        var images:  Array!{VkDescriptorImageInfo}
-        var writes:  Array!{VkWriteDescriptorSet}
-        buffers.reserve(pipeline.legacy.count)
-        images.reserve(pipeline.legacy.count)
+        let set    = try device.lockedLegacySet(pipeline.legacyLayout)
+        var buffers: [VulkanLegacyBlocks] VkDescriptorBufferInfo
+        var images: [VulkanLegacyUnits] VkDescriptorImageInfo
+        var writes: [VulkanLegacyBlocks + VulkanLegacyUnits] VkWriteDescriptorSet
+        var bufferCount, imageCount, writeCount: u32
         for binding in pipeline.legacy
         {
             var write = VkWriteDescriptorSet{dstSet: set, dstBinding: binding.binding, descriptorCount: 1}
             if binding.uniform
             {
                 let block = .blocks[binding.binding]
-                if block.set
+                if not block.set
                 {
-                    buffers.add(VkDescriptorBufferInfo{.uniformBuffer, .uniformBase + block.offset, block.size})
+                    buffers[bufferCount] = VkDescriptorBufferInfo{device.nullBuffer, 0, device.nullRange}
+                }
+                else if binding.dynamic
+                {
+                    buffers[bufferCount] = VkDescriptorBufferInfo{.uniformBuffer, 0, block.size}
                 }
                 else
                 {
-                    buffers.add(VkDescriptorBufferInfo{device.nullBuffer, 0, device.nullRange})
+                    buffers[bufferCount] = VkDescriptorBufferInfo{.uniformBuffer, .uniformBase + block.offset, block.size}
                 }
 
-                write.descriptorType = .VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
-                write.pBufferInfo    = buffers.buffer + buffers.count - 1
+                write.descriptorType = binding.dynamic ? .VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC : .VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+                write.pBufferInfo    = ref buffers[bufferCount]
+                bufferCount += 1
             }
             else
             {
@@ -1071,25 +1267,50 @@ impl VulkanEncoder
                 let cube = binding.dimension == .Cube
                 if unit.view != cast(VkImageView, 0) and unit.cube == cube
                 {
-                    images.add(VkDescriptorImageInfo{unit.sampler, unit.view, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL})
+                    images[imageCount] = VkDescriptorImageInfo{unit.sampler, unit.view, unit.layout}
                 }
                 else
                 {
-                    images.add(VkDescriptorImageInfo{device.repeatSampler, cube ? device.nullCube.view : device.null2D.view, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL})
+                    images[imageCount] = VkDescriptorImageInfo{device.repeatSampler, cube ? device.nullCube.view : device.null2D.view, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
                 }
 
                 write.descriptorType = .VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
-                write.pImageInfo     = images.buffer + images.count - 1
+                write.pImageInfo     = ref images[imageCount]
+                imageCount += 1
             }
 
-            writes.add(write)
+            writes[writeCount] = write
+            writeCount += 1
         }
 
-        device.vkd.vkUpdateDescriptorSets(device.device, cast(u32, writes.count), writes.buffer, 0, null)
-        device.vkd.vkCmdBindDescriptorSets(.commands, bindPoint, pipeline.layout, 1, 1, ref set, 0, null)
+        device.vkd.vkUpdateDescriptorSets(device.device, writeCount, writes.buffer, 0, null)
+        .counts.setWrites += 1
+        .legacySet    = set
+        .legacyLayout = pipeline.legacyLayout
+        .written      = .blocks
+        .legacyStale  = false
+        .legacyRebind = true
     }
 
-    // Records the barriers of one `Barrier` command.
+    // Binds the legacy set last written, with the offsets of the dynamic uniform blocks.
+    mtd bindLegacy(pipeline: *VulkanPipeline, bindPoint: VkPipelineBindPoint)
+    {
+        var offsets: [VulkanLegacyBlocks] u32
+        var count = 0_u32
+        for binding in pipeline.legacy where binding.dynamic
+        {
+            let block = .blocks[binding.binding]
+            offsets[count] = block.set ? cast(u32, .uniformBase + block.offset) : 0
+            count += 1
+        }
+
+        .device.vkd.vkCmdBindDescriptorSets(.commands, bindPoint, pipeline.layout, 1, 1, ref .legacySet, count, offsets.buffer)
+        .legacyRebind = false
+        .counts.setBinds += 1
+    }
+
+    // Records the barriers of one `Barrier` command. An explicit list leaves the record alone:
+    // [[Prism.VulkanDevice.recordList]] moved it before the translation.
     mtd barriers(barriers: [..] const Barrier) fail
     {
         let device = .device
@@ -1111,12 +1332,7 @@ impl VulkanEncoder
             {
             case .Buffer:
                 let buffer = try device.buffer(barrier.buffer)
-                if .explicit and buffer.state != barrier.before and not transfer
-                {
-                    device.counters.stateMismatches += 1
-                }
-
-                device.transitionBuffer(ref buffers, buffer, barrier.after, barrier.afterStages, barrier.before, useBefore)
+                device.transitionBuffer(ref buffers, buffer, barrier.after, barrier.afterStages, barrier.before, useBefore, not .explicit)
 
             case .Texture:
                 let texture = try device.texture(barrier.texture)
@@ -1130,18 +1346,7 @@ impl VulkanEncoder
 
                 let levels = barrier.levelCount ? Math.min(barrier.levelCount, image.levels - level) : image.levels - level
                 let faces  = barrier.faceCount ? Math.min(barrier.faceCount, image.faces - face) : image.faces - face
-                if .explicit and not transfer
-                {
-                    for levelIndex in level until level + levels
-                    {
-                        for faceIndex in face until face + faces where image.states[levelIndex * image.faces + faceIndex] != barrier.before
-                        {
-                            device.counters.stateMismatches += 1
-                        }
-                    }
-                }
-
-                device.transitionImage(ref images, image, level, levels, face, faces, barrier.after, barrier.afterStages, barrier.discardContent, barrier.before, useBefore)
+                device.transitionImage(ref images, image, level, levels, face, faces, barrier.after, barrier.afterStages, barrier.discardContent, barrier.before, useBefore, not .explicit)
 
             case .Target:
 
@@ -1151,22 +1356,12 @@ impl VulkanEncoder
                 for index in count
                 {
                     let image = barrier.aspect == .Color ? ref target.colors[index] : ref target.depth
-                    if .explicit and image.states[0] != barrier.before and not transfer
-                    {
-                        device.counters.stateMismatches += 1
-                    }
-
-                    device.transitionImage(ref images, image, 0, 1, 0, 1, barrier.after, barrier.afterStages, barrier.discardContent, barrier.before, useBefore)
+                    device.transitionImage(ref images, image, 0, 1, 0, 1, barrier.after, barrier.afterStages, barrier.discardContent, barrier.before, useBefore, not .explicit)
                 }
 
             case .AccelerationStructure:
                 let structure = try device.structure(barrier.structure)
-                if .explicit and structure.state != barrier.before and not transfer
-                {
-                    device.counters.stateMismatches += 1
-                }
-
-                device.transitionStructure(ref buffers, structure, barrier.after, barrier.afterStages, barrier.before, useBefore)
+                device.transitionStructure(ref buffers, structure, barrier.after, barrier.afterStages, barrier.before, useBefore, not .explicit)
             }
 
             // A barrier the record made unnecessary still orders the queues of a transfer.
@@ -1224,7 +1419,7 @@ impl VulkanEncoder
             .touch(.Texture, handle.id)
         }
 
-        device.recordMipmaps(.commands, image, .graphics)
+        device.recordMipmaps(.commands, image, .graphics, not .explicit)
     }
 
     // Brings every resource a tracked list moved back to its resting state.
@@ -1269,13 +1464,14 @@ const MaxPushConstantBytesEncoder = 128_u32
 impl VulkanDevice
 {
     // Records the blits that build every level of `image` from its first; every level is in
-    // `CopyDest` before and after.
-    mtd recordMipmaps(commands: VkCommandBuffer, image: *VulkanImage, graphics: bool = true)
+    // `CopyDest` before and after. Without `record`, the states come from that contract and the
+    // record is left alone.
+    mtd recordMipmaps(commands: VkCommandBuffer, image: *VulkanImage, graphics: bool = true, record: bool = true)
     {
         for level in 1 until image.levels
         {
             var toSource: Array!{VkImageMemoryBarrier2}
-            .transitionImage(ref toSource, image, level - 1, 1, 0, image.faces, .CopySource, .All, false, .Undefined)
+            .transitionImage(ref toSource, image, level - 1, 1, 0, image.faces, .CopySource, .All, false, .CopyDest, not record, record)
             .emitBarriers(commands, toSource.toSlice(), [], graphics)
 
             let width  = cast(s32, Math.max(image.width >> (level - 1), 1))
@@ -1295,9 +1491,37 @@ impl VulkanDevice
         if image.levels > 1
         {
             var toDest: Array!{VkImageMemoryBarrier2}
-            .transitionImage(ref toDest, image, 0, image.levels - 1, 0, image.faces, .CopyDest, .All, false, .Undefined)
+            .transitionImage(ref toDest, image, 0, image.levels - 1, 0, image.faces, .CopyDest, .All, false, .CopySource, not record, record)
             .emitBarriers(commands, toDest.toSlice(), [], graphics)
         }
+    }
+
+    // Returns the variant of `pipeline` for a pass of these formats, for a translation that may run
+    // beside others.
+    mtd lockedVariant(pipeline: *VulkanPipeline, colors: VulkanPassFormats, samples: u32, depth: bool)->VkPipeline fail
+    {
+        Sync.scopedLock(ref .encodeLock)
+        return try .variant(pipeline, colors, samples, depth)
+    }
+
+    // Returns a descriptor set of `layout`, for a translation that may run beside others.
+    mtd lockedLegacySet(layout: VkDescriptorSetLayout)->VkDescriptorSet fail
+    {
+        Sync.scopedLock(ref .encodeLock)
+        return try .legacySet(layout)
+    }
+
+    // Returns the view a pass draws into: level `level` and layer `layer` of `texture`, at `slot`
+    // of its pass views, created on first use.
+    mtd passView(texture: *VulkanTexture, slot, level, layer: u32)->VkImageView fail
+    {
+        Sync.scopedLock(ref .encodeLock)
+        if texture.passViews[slot] == cast(VkImageView, 0)
+        {
+            texture.passViews[slot] = try .createView(texture.image, .VK_IMAGE_VIEW_TYPE_2D, level, 1, layer, 1)
+        }
+
+        return texture.passViews[slot]
     }
 
     // Returns a descriptor set of `layout` for one legacy draw, from the pools of the submission.
@@ -1319,9 +1543,9 @@ impl VulkanDevice
             pool.full   = true
         }
 
-        let sizes: [2] VkDescriptorPoolSize = [{.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1024}, {.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4096}]
-        var poolInfo = VkDescriptorPoolCreateInfo{maxSets: 256, poolSizeCount: 2, pPoolSizes: sizes.buffer}
-        var pool:  VkDescriptorPool
+        let sizes: [3] VkDescriptorPoolSize = [{.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1024}, {.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 256}, {.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4096}]
+        var poolInfo = VkDescriptorPoolCreateInfo{maxSets: 256, poolSizeCount: 3, pPoolSizes: sizes.buffer}
+        var pool: VkDescriptorPool
         try check(.vkd.vkCreateDescriptorPool(.device, ref poolInfo, null, ref pool), "vkCreateDescriptorPool")
         .descriptorPools.add(VulkanDescriptorPool{pool: pool, active: true})
         info.descriptorPool = pool

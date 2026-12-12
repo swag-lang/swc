@@ -3,34 +3,41 @@
 
 using Core, Core.Math
 
-// What one recorded draw binds.
+// What one recorded draw binds and pushes.
 struct RecordedDraw
 {
-    pipeline:   u32         // Pipeline id.
-    vertices:   u32         // Vertex buffer id.
-    stride:     u32         // Bytes between two vertices.
-    material:   u64         // Offset of the material uniforms in the submitted data.
-    uniforms:   u64         // Offset of the per-draw uniforms in the submitted data.
-    textures:   [TextureSlotCount] u32     // Texture id bound to each material unit by its material, zero for none.
-    samplers:   [TextureSlotCount] u32     // Sampler id bound with each texture.
-    indexCount: u32                        // Indices drawn.
+    pipeline:      u32                        // Pipeline id.
+    vertices:      u32                        // Vertex buffer id.
+    stride:        u32                        // Bytes between two vertices.
+    constants:     ForwardConstants           // Push constants of the draw.
+    textures:      [TextureSlotCount] u32     // Texture id of each map of its material, zero for none; filled by `recordedDraws`.
+    samplers:      [TextureSlotCount] u32     // Sampler id read with each texture.
+    indexCount:    u32                        // Indices drawn.
 }
 
 // Byte offsets of the normal and the tangent in one vertex of the forward pipeline.
 const NormalOffset  = 12_u64
 const TangentOffset = 32_u64
 
-// Byte offsets of the base color and the normal scale in the material uniforms.
-const BaseColorOffset   = 0_u64
-const NormalScaleOffset = 40_u64
-
-// Returns the draws of the last pass of `device` into the scene color, with what each one binds.
+// Returns the draws of the last pass of `device` into the scene color, with what each one binds
+// and the maps of its material.
 func recordedDraws(device: RecordingDevice)->Array!{RecordedDraw}
 {
-    return drawsOf(device.lastPassInto(.Rgba16Float))
+    var result = drawsOf(device.lastPassInto(.Rgba16Float))
+    for ref draw in result
+    {
+        let record = materialRecord(device, draw)
+        for slot in TextureSlotCount
+        {
+            draw.textures[slot] = entryId(device, .Texture, record.maps[slot].texture)
+            draw.samplers[slot] = entryId(device, .Sampler, record.maps[slot].sampler)
+        }
+    }
+
+    return result
 }
 
-// Returns the draws of `pass`, with what each one binds.
+// Returns the draws of `pass`, with what each one binds and pushes.
 func drawsOf(pass: RecordedSubmission)->Array!{RecordedDraw}
 {
     var result: #returntype
@@ -46,18 +53,9 @@ func drawsOf(pass: RecordedSubmission)->Array!{RecordedDraw}
             draw.vertices = command.buffer.id
             draw.stride   = command.stride
 
-        case .SetUniforms where command.slot == 1:
-            // A material binds every texture it reads.
-            draw.material = command.dataOffset
-            Swag.init(draw.textures)
-            Swag.init(draw.samplers)
-
-        case .SetUniforms where command.slot == 2:
-            draw.uniforms = command.dataOffset
-
-        case .SetTexture where command.slot < TextureSlotCount:
-            draw.textures[command.slot] = command.texture.id
-            draw.samplers[command.slot] = command.sampler.id
+        case .SetPushConstants where command.dataSize == #sizeof(ForwardConstants):
+            // The light grid pushes its own, shorter constants once per pass.
+            Memory.copy(ref draw.constants, (unwrap pass.uniforms.buffer) + command.dataOffset, #sizeof(ForwardConstants))
 
         case .DrawIndexed:
             draw.indexCount = command.count
@@ -68,6 +66,25 @@ func drawsOf(pass: RecordedSubmission)->Array!{RecordedDraw}
         }
     }
 
+    return result
+}
+
+// Returns the id of the resource of entry `index` of the table of `kind`, zero for the null entry.
+func entryId(device: RecordingDevice, kind: DescriptorKind, index: u32)->u32
+{
+    return index ? device.tables[cast(u32, kind)][index].id : 0
+}
+
+// Returns the material record `draw` reads from the material table.
+func materialRecord(device: RecordingDevice, draw: RecordedDraw)->MaterialRecord
+{
+    let buffer = entryId(device, .Buffer, draw.constants.materialTable)
+    Swag.require(buffer != 0)
+    let bytes  = device.contents[buffer - 1]
+    let offset = cast(u64, draw.constants.materialIndex) * #sizeof(MaterialRecord)
+    Swag.require(offset + #sizeof(MaterialRecord) <= bytes.count)
+    var result: MaterialRecord
+    Memory.copy(ref result, (unwrap bytes.buffer) + offset, #sizeof(MaterialRecord))
     return result
 }
 
@@ -220,9 +237,8 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(mappedShader.contains("#define HAS_EMISSIVE_MAP\n") and not mappedShader.contains("#define HAS_OCCLUSION_MAP\n"))
     Swag.require(partialShader.contains("#define HAS_OCCLUSION_MAP\n") and not partialShader.contains("#define HAS_METALLIC_ROUGHNESS_MAP\n"))
 
-    let uniforms = forwardUniforms(device)
-    Swag.require(readF32(uniforms.toSlice(), draws[0].material + NormalScaleOffset) == 0.5)
-    Swag.require(readF32(uniforms.toSlice(), draws[1].material + NormalScaleOffset) == 0.7)
+    Swag.require(materialRecord(device, draws[0]).surface.z == 0.5)
+    Swag.require(materialRecord(device, draws[1]).surface.z == 0.7)
 }
 
 // A primitive without a material draws single-sided with the default white surface.
@@ -239,9 +255,8 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 
     let draws = recordedDraws(device)
     Swag.require(draws.count == 2 and draws[0].pipeline != draws[1].pipeline)
-    let uniforms = forwardUniforms(device)
-    Swag.require(readVector4(uniforms.toSlice(), draws[0].material + BaseColorOffset).isEqualEpsilon({1, 1, 1, 1}))
-    Swag.require(readVector4(uniforms.toSlice(), draws[1].material + BaseColorOffset).isEqualEpsilon({0, 1, 0, 1}))
+    Swag.require(materialRecord(device, draws[0]).baseColor.isEqualEpsilon({1, 1, 1, 1}))
+    Swag.require(materialRecord(device, draws[1]).baseColor.isEqualEpsilon({0, 1, 0, 1}))
     Swag.require(device.pipeline(draws[0].pipeline).cullMode == .Back)
     Swag.require(device.pipeline(draws[1].pipeline).cullMode == .None)
     Swag.require(device.pipeline(draws[0].pipeline).frontFace == .CounterClockwise)
@@ -278,8 +293,8 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(twice.id == plain.id)
 }
 
-// Missing normals come from the faces, given normals are kept, and tangents are computed only
-// where texture coordinates give them a direction.
+// Missing normals come from the faces, given normals are kept, and tangents are uploaded as the
+// scene holds them: generated ones where asked, none otherwise.
 #test
 {
     var scene: Scene
@@ -298,6 +313,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     let texCoords: [3] Vector2 = [{0, 1}, {1, 1}, {0, 0}]
     mapped.texCoordSets.resize(1)
     mapped.texCoordSets[0].add(texCoords)
+    Swag.require(mapped.generateTangents())
     place(ref scene, #move mapped)
 
     // A face without area leaves an arbitrary up normal.
@@ -352,15 +368,15 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     // Measured frames would add a query pool per frame in flight.
     renderer.profiler().setEnabled(false)
 
-    // The baker's four passes, three samplers and BRDF table; the output, background and copy
-    // pipelines; two samplers; the four textures of the studio environment; the empty shadow
-    // atlas, its comparison and plain samplers, and the table of linearly transformed cosines
-    // with its sampler.
-    Swag.require(device.liveCount() == 8 + 3 + 2 + 4 + 5)
+    // The baker's four passes, three samplers and BRDF table; the output, background, copy and
+    // downsampling pipelines; two samplers; the four textures of the studio environment; the
+    // empty shadow atlas, its comparison and plain samplers, and the table of linearly
+    // transformed cosines with its sampler.
+    Swag.require(device.liveCount() == 8 + 4 + 2 + 4 + 5)
 
     // The scene color, the depth and shading pipelines of the default material, then the light
-    // data.
-    let fixed = device.liveCount() + 1 + 2 + 1
+    // data, the material table and the draw table.
+    let fixed = device.liveCount() + 1 + 2 + 1 + 2
 
     var three: Scene
     for 3
@@ -398,7 +414,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     place(ref scene, triangle(NoMaterial))
     expect renderer.upload(ref scene)
     let created = device.liveCount()
-    Swag.require(created == 22 + 2 + 4)
+    Swag.require(created == 23 + 2 + 4)
 
     device.bufferQuota = 3
     var error: Swag.Error
@@ -407,8 +423,8 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(device.liveCount() == created - 4)
 
     // The scene the renderer no longer holds is not drawn, even though its world places meshes.
-    // The frame still uploads its light data.
-    device.bufferQuota = 1
+    // The frame still uploads its light data, its material table and its draw table.
+    device.bufferQuota = 3
     let gpu: IDevice = ref device
     let target       = expect gpu.createTarget({width: 8, height: 8})
     defer gpu.destroyTarget(target)
@@ -517,8 +533,22 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require((draws[0].vertices < draws[1].vertices) == firstFarther)
 }
 
+// Counts the commands of `kind` in `commands`.
+func countOf(commands: Array!{Command}, kind: CommandKind)->u32
+{
+    var result = 0_u32
+    for command in commands where command.kind == kind
+    {
+        result += 1
+    }
+
+    return result
+}
+
 // A transmissive surface reads the opaque scene behind it: a copy pass fills a mip-chained
-// texture from the scene color after the opaque passes, and the transparent pass binds it.
+// texture from the scene color after the opaque passes, and the transparent pass binds it. Each
+// level below the first is averaged from the one above by a dispatch, or by the device's blits on
+// a device without storage textures.
 #test
 {
     var scene: Scene
@@ -537,9 +567,10 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(passes.count == 5)
     Swag.require(drawsOf(passes[0]).count == 1 and drawsOf(passes[1]).count == 1)
 
+    // The 8 by 8 copy has three levels below the first.
     let copy = passes[2].commands
-    Swag.require(copy[0].kind == .BeginTexturePass and copy.back().kind == .GenerateMipmaps)
-    Swag.require(device.texture(copy[0].texture.id).mipmaps)
+    Swag.require(copy[0].kind == .BeginTexturePass and device.texture(copy[0].texture.id).mipmaps)
+    Swag.require(countOf(copy, .Dispatch) == 3 and countOf(copy, .GenerateMipmaps) == 0)
 
     var bound = false
     for command in passes[3].commands where command.kind == .SetTexture and command.texture.id == copy[0].texture.id
@@ -555,6 +586,14 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     scene.materials[1].transmission = 0
     render(ref device, ref renderer, ref scene)
     Swag.require(device.framePasses().count == 3)
+
+    scene.materials[1].transmission = 1
+    var blitting: RecordingDevice
+    blitting.featureSet.storageTextures = false
+    var blitted = expect Renderer.create(ref blitting)
+    render(ref blitting, ref blitted, ref scene)
+    let blits = blitting.framePasses()[2].commands
+    Swag.require(countOf(blits, .Dispatch) == 0 and countOf(blits, .GenerateMipmaps) == 1)
 }
 
 // Pipelines compile once per shader key: materials that differ only in their factors share one,

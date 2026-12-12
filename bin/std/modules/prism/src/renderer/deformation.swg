@@ -61,7 +61,7 @@ struct DeformUniforms
 {
     range:   [4] s32     // First joint element, joint count, first weight element, morph target count.
     layout:  [4] s32     // Vertex count, elements per vertex and target, normal and tangent element or -1.
-    buffers: [4] u32     // Buffer table entries of the frame's array and of the morph offsets.
+    buffers: [4] u32     // Buffer table entries of the frame's array, of the morph offsets, and of the previous frame's array.
 }
 
 // GPU copy of the deformation data of one primitive.
@@ -74,15 +74,21 @@ struct GpuDeformation
 }
 
 // What the renderer keeps to draw skinned and morphed primitives: the per-primitive data of the
-// uploaded scene, and the frame's joint matrices and morph weights.
+// uploaded scene, and the joint matrices and morph weights of the frame and of the frame before.
 //
 // GPU skinning reads four joints per vertex. A vertex with more influences keeps its four
-// heaviest ones, renormalized; no sample of the benchmark ladder needs more.
+// heaviest ones, renormalized; no sample of the benchmark ladder needs more. The previous frame's
+// array is what the G-buffer pass deforms a vertex with a second time, for the motion of the
+// surface; it counts only when it has the layout of the current one, so a world whose instances
+// changed since shows no deformation motion for one frame.
 struct DeformationResources
 {
-    primitives: Array!{GpuDeformation}     // Indexed like `Renderer.primitives`.
-    frame:      ElementArray               // Every instance's joint matrices and weights.
-    binding:    u32                        // Uniform block binding of `DeformUniforms`.
+    primitives:       Array!{GpuDeformation}     // Indexed like `Renderer.primitives`.
+    frame:            ElementArray               // Every instance's joint matrices and weights.
+    previous:         ElementArray               // The same, as the previous frame uploaded them.
+    frameElements:    u64                        // Elements of `frame` the last upload wrote.
+    previousElements: u64                        // Elements of `previous` the upload before wrote.
+    binding:          u32                        // Uniform block binding of `DeformUniforms`.
 }
 
 // The parts of the deformed forward pipeline that differ from the plain one, kept alive while it
@@ -199,10 +205,22 @@ impl DeformationResources
         return gpu.skin.isValid() or gpu.targetCount != 0
     }
 
-    // Copies the joint matrices and morph weights of `world` for the frame.
+    // Copies the joint matrices and morph weights of `world` for the frame, keeping those of the
+    // previous frame.
     mtd uploadFrame(device: IDevice, world: *const RenderWorld) fail
     {
-        try .frame.write(device, world.deformationData())
+        let data = world.deformationData()
+        swap(ref .frame, ref .previous)
+        .previousElements = .frameElements
+        .frameElements    = data.count
+        try .frame.write(device, data)
+    }
+
+    // Returns the buffer table entry of the joint matrices and weights of the previous frame, or of
+    // this frame's when the previous frame's do not have its layout.
+    mtd const previousDescriptor()->u32
+    {
+        return .previousElements == .frameElements and .previous.descriptor.isValid() ? .previous.descriptor.index : .frame.descriptor.index
     }
 
     // Records the bindings of a deformed draw of primitive `primitive` by instance `slot` of
@@ -219,7 +237,7 @@ impl DeformationResources
         var uniforms: DeformUniforms
         uniforms.range   = [cast(s32, range.joints), skinned ? cast(s32, world.jointCounts[slot]) : 0, cast(s32, range.weights), gpu.offsets.count ? Math.min(gpu.targetCount, cast(s32, world.weightCounts[slot])) : 0]
         uniforms.layout  = gpu.layout
-        uniforms.buffers = [.frame.descriptor.index, gpu.offsets.descriptor.index, 0, 0]
+        uniforms.buffers = [.frame.descriptor.index, gpu.offsets.descriptor.index, .previousDescriptor(), 0]
         commands.setUniforms(.binding, uniforms)
     }
 
@@ -240,6 +258,7 @@ impl DeformationResources
     {
         .release(device)
         .frame.release(device)
+        .previous.release(device)
     }
 }
 

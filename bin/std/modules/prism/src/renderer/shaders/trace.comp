@@ -1,0 +1,84 @@
+// Traces one screen-space ray per texel through the hierarchical depth: a reflection ray drawn
+// from the GGX distribution of visible normals (stochastic screen-space reflections, Stachowiak
+// 2015), or with INDIRECT_DIFFUSE a ray of the cosine-weighted hemisphere for diffuse light.
+//
+// The output stores the ray for the resolve pass, which reuses the rays of neighboring texels:
+// a hit as its texture coordinates and stored depth with 1 in A; a miss as the octahedral
+// coordinates of its direction with 0 in A; no ray (the sky, or a surface too rough for screen
+// reflections) as -1 in A.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uint  view;            // Record of the view buffer.
+    uint  depth;           // Depth of the G-buffer.
+    uint  normals;         // Normals and roughness of the G-buffer.
+    uint  hzb;             // Hierarchical depth, sampled.
+    uint  destination;     // Storage view of the rays.
+    uint  levels;          // Levels of the hierarchical depth.
+    uint  scale;           // Full-resolution texels per ray texel along each axis: 1 or 2.
+    uint  iterations;      // Most steps of one trace.
+    uvec2 size;            // Texels of the rays.
+    float maxRoughness;    // Roughest surface that traces reflections.
+    float thickness;       // Depth behind a surface still counted as a hit, relative to its depth.
+    float distance;        // Longest ray, in world units.
+} pc;
+
+// Smallest GGX alpha traced, so that densities stay within half floats in the resolve.
+const float MinAlpha = 0.005;
+
+void main()
+{
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(uvec2(cell), pc.size)))
+        return;
+
+    ScreenView view   = SCREEN_VIEW(pc.view);
+    uint       frame  = uint(view.camera.w);
+    vec2       size   = view.viewport.xy;
+    ivec2      offset = pc.scale > 1u ? ivec2(frame & 1u, (frame >> 1) & 1u) : ivec2(0);
+    ivec2      p      = min(cell * int(pc.scale) + offset, ivec2(size) - 1);
+    float      d      = fetchTexel(pc.depth, p, 0).x;
+    GBufferSample surface = readGBuffer(pc.normals, p);
+#ifndef INDIRECT_DIFFUSE
+    if (d >= 1.0 || surface.roughness > pc.maxRoughness)
+#else
+    if (d >= 1.0)
+#endif
+    {
+        imageStore(IMAGE_RGBA32F(pc.destination), cell, vec4(0.0, 0.0, 0.0, -1.0));
+        return;
+    }
+
+    vec2 uv       = texelCenter(p, size);
+    vec3 position = worldPosition(view, uv, d);
+    vec3 n        = surface.normal;
+    vec3 v        = normalize(view.camera.xyz - position);
+    mat3 frameT   = tangentFrame(n);
+    vec2 u        = sampleNoise(p, frame, 1u);
+
+#ifdef INDIRECT_DIFFUSE
+    vec3 l = frameT * sampleCosine(u);
+#else
+    float alpha = max(surface.roughness * surface.roughness, MinAlpha);
+    vec3  local = sampleVisibleNormal(transpose(frameT) * v, alpha, u);
+    vec3  l     = reflect(-v, frameT * local);
+    if (dot(l, n) <= 0.0)
+    {
+        imageStore(IMAGE_RGBA32F(pc.destination), cell, vec4(encodeOctahedral(l), 0.0, 0.0));
+        return;
+    }
+#endif
+
+    // Start a little off the surface, in proportion to its depth.
+    float depth  = linearDepth(view, d);
+    vec3  origin = position + n * (0.002 * depth);
+    vec3  start, end;
+    projectRay(view, origin, l, pc.distance, start, end);
+    TraceResult trace = traceHierarchicalDepth(view, pc.hzb, pc.depth, int(pc.levels), start, end, pc.thickness, int(pc.iterations));
+    if (trace.hit)
+        imageStore(IMAGE_RGBA32F(pc.destination), cell, vec4(trace.position, 1.0));
+    else
+        imageStore(IMAGE_RGBA32F(pc.destination), cell, vec4(encodeOctahedral(l), 0.0, 0.0));
+}

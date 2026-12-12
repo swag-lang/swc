@@ -134,6 +134,40 @@ func constantImage(radiance: Vector3)->Pixel.Image
     Swag.require(device.liveCount() == 0)
 }
 
+// The specular cube of the default settings costs less than twice its sharpest prefiltered level:
+// that level takes 256 GGX samples per texel, each rougher level, a quarter of the texels, twice
+// as many. The Sample Viewer's 1024 samples on every level cost almost three times as much.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    Prism.IDevice = ref device
+    var baker = expect Prism.EnvironmentBaker.create(gpu, {brdfTableSize: 8, brdfTableSamples: 8})
+    let environment = expect baker.bake(Pixel.Image.create(1024, 512, .RGBF32))
+    Swag.require(environment.specular.size == 256 and environment.specular.levels == 5)
+
+    // Samples taken by the draws into the specular cube, per level; the second integer of the
+    // `Filter` block of a filter pass is its sample count.
+    var perLevel: [5] u64
+    var level     = Swag.U32.Max
+    for command in device.commands
+    {
+        if command.kind == .BeginTexturePass
+        {
+            level = command.texture.id == environment.specular.texture.id ? command.level : Swag.U32.Max
+        }
+        else if command.kind == .SetUniforms and level != Swag.U32.Max
+        {
+            let size   = cast(u64, environment.specular.size >> level)
+            let config = cast([*] const s32, ref device.uniforms[command.dataOffset])
+            perLevel[level] += size * size * cast(u64, config[1])
+        }
+    }
+
+    // Six faces of 128 by 128 texels take 256 samples each.
+    Swag.require(perLevel[0] == 0 and perLevel[1] == 6 * 128 * 128 * 256)
+    Swag.require(perLevel[0] + perLevel[1] + perLevel[2] + perLevel[3] + perLevel[4] < 2 * perLevel[1])
+}
+
 // The default cube size follows the image width, and bad settings fail before any work.
 #test
 {

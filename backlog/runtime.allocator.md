@@ -96,3 +96,18 @@ replace the allocator; a similar architecture alone does not establish comparabl
   show the retained sources, account for commits exactly on a quiescent allocator, and explain
   how much `trim()` can reclaim from each source.
 - Related: runtime.allocator.001, runtime.allocator.005, runtime.allocator.007.
+
+### runtime.allocator.020 — Explain the cost of fresh 128 KiB blocks in JIT programs
+
+- Evidence: a JIT-run script (`swc run` on a `.swgs`) allocates through the compiler's
+  `runtimeAllocatorAlloc`, which is plain `mi_malloc`; the Swag runtime allocator never runs.
+  On the Linux release compiler, 8000 fresh 128 KiB `Memory.alloc` calls took 0.9 to 1.3 s
+  there, every sampled stack in `mi_page_free_list_extend` under `_mi_page_fresh`, while the
+  same loop built natively took 57 to 82 ms. Reused blocks are fast in both. A scaling
+  reproducer for the runtime allocator must therefore be built natively.
+- Next: reproduce with a C++ loop over `mi_malloc(128 * 1024)` in the compiler's mimalloc
+  configuration, and compare its page kind, free-list extension and options with upstream
+  defaults before changing either allocator.
+- Done when: fresh 128 KiB allocations in JIT programs cost no more than a page fault per
+  touched page, or the cost is explained by a documented mimalloc setting the compiler keeps.
+- Related: runtime.allocator.001.

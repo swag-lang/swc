@@ -1,0 +1,45 @@
+#version 450
+
+// Builds one level of the transmission source from the level above it, through storage images.
+//
+// Each texel is the mean of the area it covers in the level above, every texel there weighted by
+// its share of that area: a box filter that stays exact when a level's size is odd, where the
+// linear blits of `generateMipmaps` sample a fixed two by two neighborhood and skip texels (five
+// texels down to two read four of them), so the coarse levels the roughest surfaces read keep the
+// mean of the whole scene.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS { uint sourceIndex; uint destinationIndex; uint unused0; uint unused1; };
+PRISM_IMAGE(rgba16f, image2D, levels);
+
+// Length of the span from `low` to `high` that texel `index` covers.
+float overlap(int index, float low, float high)
+{
+    return max(min(high, float(index + 1)) - max(low, float(index)), 0.0);
+}
+
+void main()
+{
+    ivec2 size  = imageSize(prismImage(levels, destinationIndex));
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    if (texel.x >= size.x || texel.y >= size.y)
+        return;
+
+    ivec2 sourceSize = imageSize(prismImage(levels, sourceIndex));
+    vec2  scale      = vec2(sourceSize) / vec2(size);
+    vec2  low        = vec2(texel) * scale;
+    vec2  high       = low + scale;
+    ivec2 first      = ivec2(floor(low));
+    ivec2 last       = min(ivec2(ceil(high)) - 1, sourceSize - 1);
+
+    vec4 sum = vec4(0.0);
+    for (int y = first.y; y <= last.y; ++y)
+    {
+        float rowWeight = overlap(y, low.y, high.y);
+        for (int x = first.x; x <= last.x; ++x)
+            sum += imageLoad(prismImage(levels, sourceIndex), ivec2(x, y)) * (rowWeight * overlap(x, low.x, high.x));
+    }
+
+    imageStore(prismImage(levels, destinationIndex), texel, sum / (scale.x * scale.y));
+}

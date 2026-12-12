@@ -69,6 +69,22 @@ def selected_scenes(manifest, args):
     return scenes
 
 
+def reference_defect(manifest, scene):
+    """Returns the known defect of the pinned reference that spoils the scene's reference image, or None.
+
+    A scene names a defect of the manifest's `referenceDefects`; it applies only while the reference pins one of the
+    package versions the defect lists, so pinning a release that fixes it scores the scene again.
+    """
+    name = scene.get("referenceDefect")
+    if name is None:
+        return None
+    defect = manifest["referenceDefects"][name]
+    pinned = {package["name"]: package["version"] for package in manifest["reference"]["packages"]}
+    if pinned.get(defect["package"]) not in defect["versions"]:
+        return None
+    return {"name": name, "description": defect["description"]}
+
+
 def scene_key(scene):
     return f"{scene['name']}/{scene['variant']}"
 
@@ -553,6 +569,9 @@ def run(args, manifest):
                            "wall_s": round(time.monotonic() - started, 3)})
             if isinstance(camera, dict):
                 result["camera"] = camera
+            defect = reference_defect(manifest, scene)
+            if defect:
+                result["reference_defect"] = defect
             reference_folder = references.get(key)
             if args.cache:
                 result["reference"] = "ok" if isinstance(reference_folder, Path) else reference_folder
@@ -563,6 +582,8 @@ def run(args, manifest):
             metrics = result.get("metrics")
             if metrics:
                 status += f" flip={metrics['flip']:.4f} ssim={metrics['ssim']:.4f} iou={metrics['iou']:.4f}"
+            if defect:
+                status += f" reference-defect={defect['name']}"
             print(f"[{index}/{len(scenes)}] {key} {status}", flush=True)
 
     parity = check_parity(manifest, results)
@@ -605,9 +626,12 @@ def check_parity(manifest, results):
 
 
 def tier_summary(results):
+    """Means the image metrics over the scored scenes whose reference has no known defect, and medians the times."""
     ok = [r for r in results if r["status"] == "ok"]
-    scored = [r["metrics"] for r in results if r.get("metrics")]
-    summary = {"scenes": len(results), "ok": len(ok), "failed": len(results) - len(ok), "scored": len(scored)}
+    scored = [r["metrics"] for r in results if r.get("metrics") and not r.get("reference_defect")]
+    flagged = sum(1 for r in results if r.get("metrics") and r.get("reference_defect"))
+    summary = {"scenes": len(results), "ok": len(ok), "failed": len(results) - len(ok), "scored": len(scored),
+               "flagged": flagged}
     for metric in METRICS:
         summary[metric] = statistics.mean(m[metric] for m in scored) if scored else None
     for name in TIMES:
@@ -644,7 +668,7 @@ def write_html(manifest, report, output):
         summary = tier_summary(tier_results)
         summary_rows.append(
             f"<tr><td><a href='#{tier['name']}'>{html.escape(tier['name'])}</a></td><td>{summary['scenes']}</td>"
-            f"<td>{summary['ok']}</td><td>{summary['failed']}</td><td>{summary['scored']}</td>"
+            f"<td>{summary['ok']}</td><td>{summary['failed']}</td><td>{summary['scored']}</td><td>{summary['flagged']}</td>"
             + "".join(f"<td>{format_value(summary[m], 4 if m != 'psnr' else 2)}</td>" for m in METRICS)
             + "".join(f"<td>{format_value(summary[t] / 1000 if summary[t] is not None else None, 2)}</td>" for t in TIMES)
             + "</tr>")
@@ -664,6 +688,10 @@ def write_html(manifest, report, output):
                 failure = f"{html.escape(result['stage'])}: {html.escape(str(result['message']))}"
             if result.get("reference") not in (None, "ok"):
                 failure += f"{'<br>' if failure else ''}reference: {html.escape(str(result['reference']))}"
+            defect = result.get("reference_defect")
+            if defect:
+                failure += (f"{'<br>' if failure else ''}reference defect {html.escape(defect['name'])}, "
+                            f"left out of the tier means: {html.escape(defect['description'])}")
             extensions = ", ".join(scene["extensionsRequired"]) or ""
             used = ", ".join(e for e in scene["extensionsUsed"] if e not in scene["extensionsRequired"])
             rows.append(
@@ -683,7 +711,9 @@ def write_html(manifest, report, output):
                   "<th class='sort'>Triangles</th><th>Frame cost ms</th><th>Failure and extensions</th></tr>")
         sections.append(f"<h2 id='{tier['name']}'>{html.escape(tier['name'])}</h2><p>{html.escape(tier['description'])} "
                         f"Mean FLIP {format_value(summary['flip'], 4)}, mean SSIM {format_value(summary['ssim'], 4)}, "
-                        f"{summary['failed']} of {summary['scenes']} failed.</p>"
+                        f"{summary['failed']} of {summary['scenes']} failed"
+                        + (f", {summary['flagged']} left out of the means for a reference defect" if summary["flagged"] else "")
+                        + ".</p>"
                         f"<table class='scenes'><thead>{header}</thead><tbody>{''.join(rows)}</tbody></table>")
     reference = report.get("reference")
     if reference:
@@ -708,11 +738,12 @@ def write_html(manifest, report, output):
             f"Camera: fit to the scene bounds, yaw {camera['yaw']}, pitch {camera['pitch']}, vertical field of view "
             f"{camera['verticalFov']} degrees, unless the scene overrides it. Both images are composited over "
             f"{report['background']}. FLIP is the mean LDR FLIP error (lower is better); SSIM is on luma; IoU compares "
-            "the silhouettes. Times are medians over the scenes that rendered.</p>"
+            "the silhouettes. Image means leave out the scenes whose reference image has a known defect (Flagged). "
+            "Times are medians over the scenes that rendered.</p>"
             f"<p>{reference_text}</p><p>Camera parity, silhouette IoU of at least {manifest['parity']['minimumIoU']}: "
             + (", ".join(f"{html.escape(c['scene'])} {html.escape(c['status'])} ({c['iou']})" for c in report["parity"])
                or "not measured") + ".</p>"
-            "<table><thead><tr><th>Tier</th><th>Scenes</th><th>Rendered</th><th>Failed</th><th>Scored</th>"
+            "<table><thead><tr><th>Tier</th><th>Scenes</th><th>Rendered</th><th>Failed</th><th>Scored</th><th>Flagged</th>"
             "<th>FLIP</th><th>Covered FLIP</th><th>SSIM</th><th>PSNR</th><th>IoU</th><th>Import ms</th><th>First frame ms</th>"
             "<th>Median frame ms</th></tr></thead><tbody>" + "".join(summary_rows) + "</tbody></table>"
             + "".join(sections) +
@@ -913,7 +944,8 @@ def measure_rig(args, manifest, job, frame):
     """Renders one view of a fixture with prismbench; the frame and its brackets are written next to `frame`."""
     entry = args.corpus / scene_key(job["scene"]) / job["scene"]["entry"]
     command = [str(args.driver), str(entry), str(frame), str(args.width), str(args.height), str(args.frames),
-               *camera_arguments(job["camera"]), *rig_arguments(job, manifest["gi"]["brackets"])]
+               *camera_arguments(job["camera"]), *rig_arguments(job, manifest["gi"]["brackets"]),
+               *(getattr(args, "prism_option", None) or [])]
     try:
         process = subprocess.run(command, capture_output=True, text=True, timeout=args.timeout)
     except subprocess.TimeoutExpired:
@@ -1040,6 +1072,7 @@ def gi_run(args, manifest):
                 print(f"response {fixture['name']}/{first}->{second}/{camera['name']} indirect change error {value}")
     report = {"platform": platform.platform(), "width": args.width, "height": args.height, "frames": args.frames,
               "driver": str(args.driver), "manifest_sha256": file_sha256(MANIFEST), "gi": manifest["gi"],
+              "prism": {"arguments": args.prism_option or []},
               "spp": gi_spp(manifest, args), "results": results, "responses": responses}
     with (args.output / "results.json").open("w", encoding="utf-8") as stream:
         json.dump(report, stream, indent=2)
@@ -1124,10 +1157,14 @@ def result_key(result):
 
 
 def compare(args):
-    """Prints the scenes whose quality or time regressed from `old` to `new`; exits with 1 when any did."""
+    """Prints the scenes whose quality or time regressed from `old` to `new`; exits with 1 when any did.
+
+    The image metrics of a scene whose reference has a known defect in either result are listed as flagged, not as
+    regressions or improvements, unless `--include-reference-defects` is given; its times are compared as any other.
+    """
     old, new = (json.loads(path.read_text(encoding="utf-8")) for path in (args.old, args.new))
     before = {result_key(r): r for r in old["results"]}
-    regressions, improvements, compared = [], [], 0
+    regressions, improvements, flagged, compared = [], [], [], 0
     for result in new["results"]:
         previous = before.get(result_key(result))
         if previous is None:
@@ -1140,6 +1177,8 @@ def compare(args):
         if previous["status"] != "ok" and result["status"] == "ok":
             improvements.append(f"{name}: now renders")
         old_metrics, new_metrics = previous.get("metrics") or {}, result.get("metrics") or {}
+        defect = result.get("reference_defect") or previous.get("reference_defect")
+        excluded = defect is not None and not args.include_reference_defects
         # Higher is better for SSIM, PSNR and IoU; lower is better for FLIP and the relative errors.
         limits = {"flip": -args.flip, "flip_covered": -args.flip_covered, "ssim": args.ssim, "psnr": args.psnr,
                   "iou": args.iou, "direct_flip": -args.flip, **{key: -args.relative for key in RELATIVE_METRICS}}
@@ -1149,9 +1188,13 @@ def compare(args):
             delta = new_metrics[metric] - old_metrics[metric]
             digits = 2 if metric == "psnr" else 4
             change = f"{name}: {metric} {old_metrics[metric]:.{digits}f} -> {new_metrics[metric]:.{digits}f}"
-            if (limit > 0 and delta < -limit) or (limit < 0 and delta > -limit):
+            worse = (limit > 0 and delta < -limit) or (limit < 0 and delta > -limit)
+            better = (limit > 0 and delta > limit) or (limit < 0 and delta < limit)
+            if excluded and (worse or better):
+                flagged.append(f"{change} (reference defect {defect['name']})")
+            elif worse:
                 regressions.append(change)
-            elif (limit > 0 and delta > limit) or (limit < 0 and delta < limit):
+            elif better:
                 improvements.append(change)
         for time_name in TIMES:
             if result["status"] != "ok" or time_name not in previous or time_name not in result:
@@ -1177,7 +1220,10 @@ def compare(args):
     if args.improvements:
         for line in improvements:
             print(f"improved {line}")
-    print(f"compared {compared} scenes or views: {len(regressions)} regressions, {len(improvements)} improvements")
+    for line in flagged:
+        print(f"flagged {line}")
+    print(f"compared {compared} scenes or views: {len(regressions)} regressions, {len(improvements)} improvements, "
+          f"{len(flagged)} flagged")
     if old.get("platform") != new.get("platform") or old.get("width") != new.get("width"):
         print("note: the two results come from different platforms or image sizes; times are not comparable")
     if old.get("prism") != new.get("prism"):
@@ -1224,6 +1270,8 @@ def main():
     gi_parser.add_argument("--driver", type=Path, required=True, help="the prismbench executable")
     gi_parser.add_argument("--output", type=Path, required=True, help="directory for images and reports")
     gi_parser.add_argument("--frames", type=int, default=5, help="steady frames measured after the first")
+    gi_parser.add_argument("--prism-option", action="append",
+                           help="extra prismbench argument after the rig options, such as -gi true or -screen-space true; repeatable")
     compare_parser = commands.add_parser("compare", help="print the scenes that regressed between two results.json")
     compare_parser.add_argument("old", type=Path)
     compare_parser.add_argument("new", type=Path)
@@ -1239,6 +1287,8 @@ def main():
     compare_parser.add_argument("--time-floor", type=float, default=1.0,
                                 help="time changes below this many milliseconds are ignored")
     compare_parser.add_argument("--improvements", action="store_true", help="also print the scenes that improved")
+    compare_parser.add_argument("--include-reference-defects", action="store_true",
+                                help="judge the image metrics of scenes whose reference has a known defect as any other")
     args = parser.parse_args()
     if args.command == "compare":
         return compare(args)

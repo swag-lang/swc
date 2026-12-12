@@ -25,8 +25,10 @@ struct EnvironmentBakerOptions
 
 // Settings of one environment baked by [[Prism.EnvironmentBaker.bake]].
 //
-// The defaults are those of the Khronos glTF Sample Viewer: a 256-texel specular cube whose
-// smallest level is 16 texels, 1024 GGX samples per texel.
+// The sizes are those of the Khronos glTF Sample Viewer: a 256-texel specular cube whose smallest
+// level is 16 texels. Its 1024 GGX samples on every level are replaced by 256 samples on the
+// sharpest prefiltered level and twice as many on each rougher one, which read a finer level of
+// the radiance mip chain: closer to the converged integral, for a third of the cost.
 struct EnvironmentOptions
 {
     public
@@ -34,7 +36,7 @@ struct EnvironmentOptions
         cubeSize:            u32                            // Face size of the radiance cube; zero picks the largest power of two up to a quarter of the image width, from 16 to 1024.
         specularSize:        u32 = 256                      // Face size of the first level of the specular cube, at most `cubeSize`.
         specularLowestSize:  u32 = 16                       // Face size of the last level of the specular cube, the roughest.
-        specularSamples:     u32 = 1024                     // GGX samples per texel of the specular cube.
+        specularSamples:     u32 = 256                      // GGX samples per texel of the sharpest prefiltered level of the specular cube; each rougher level, a quarter of the texels, takes twice as many.
         irradianceSize:      u32 = 32                       // Largest face size of the radiance level projected for diffuse light.
         sheenSize:           u32 = 128                      // Face size of the first level of the sheen cube, at most `cubeSize`; its last level is `specularLowestSize`.
         sheenSamples:        u32 = 64                       // Charlie samples per texel of the sheen cube.
@@ -232,7 +234,7 @@ struct EnvironmentBaker
 
     public readonly
     {
-        brdfTable: TextureHandle     // Split-sum GGX scale and bias of F0 in red and green, sheen scale in blue and sheen albedo in alpha, by cosine along `s` and roughness along `t`.
+        brdfTable: TextureHandle     // Split-sum GGX scale and bias of F0 in red and green, sheen albedo in alpha, by cosine along `s` and roughness along `t`.
     }
 }
 
@@ -401,7 +403,10 @@ impl EnvironmentBaker
     //
     // `source` must hold its full mip chain: samples of a wide lobe read its small levels. Level
     // `i` of `n` of `destination` gets the perceptual roughness `i / (n - 1)`, its first level the
-    // mirror reflection. Each texel takes `samples` GGX samples.
+    // mirror reflection. Each texel of level one takes `samples` GGX samples, and each following
+    // level twice as many as the one before: a level has a quarter of the texels of the previous
+    // one, so every level costs half the one before and the whole cube less than twice level one,
+    // while the rough levels, whose lobes are the widest, get the most samples.
     mtd recordSpecular(commands: *CommandList, source, destination: CubeMap, samples: u32)
     {
         for level in destination.levels
@@ -409,13 +414,14 @@ impl EnvironmentBaker
             let size      = Math.max(destination.size >> level, 1)
             let roughness = destination.levels > 1 ? cast(f32, level) / cast(f32, destination.levels - 1) : 0
             let lodBias   = Math.log2(cast(f32, source.size) / cast(f32, size))
+            let count     = specularSampleCount(samples, level)
             for face in 6
             {
                 commands.beginTexturePass({destination.texture, level, face}, {})
                 commands.setPipeline(.specularPipeline)
                 commands.setTexture(0, source.texture, .cubeSampler)
                 commands.setUniforms(0,
-                                     FilterUniforms{[cast(s32, face), cast(s32, Math.max(samples, 1)), cast(s32, source.size), 0],
+                                     FilterUniforms{[cast(s32, face), cast(s32, count), cast(s32, source.size), 0],
                                                     {roughness, Math.max(lodBias, 0), cast(f32, size), Swag.F32.Max}})
                 commands.draw(3)
                 commands.endPass()
@@ -471,6 +477,20 @@ impl EnvironmentBaker
         commands.draw(3)
         commands.endPass()
         rest(commands, destination, .ColorTarget)
+    }
+
+    // Returns the GGX samples [[Prism.EnvironmentBaker.recordSpecular]] takes per texel of `level`
+    // when level one takes `samples`; the mirror level takes none.
+    func specularSampleCount(samples, level: u32)->u32
+    {
+        if level == 0
+        {
+            return 0
+        }
+
+        // The doubling stops at 2^16 samples, past which a texel gains nothing measurable.
+        let doubled = cast(u64, Math.max(samples, 1)) << Math.min(level - 1, 16)
+        return cast(u32, Math.min(doubled, cast(u64, Math.max(samples, 1_u32 << 16))))
     }
 
     // Creates a renderable cube of `levels` levels for the radiance of a probe or an environment;

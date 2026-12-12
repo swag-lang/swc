@@ -361,7 +361,7 @@ private impl Panel
     mtd readLoadingProgress()->Viewer.LoadingProgress
     {
         let snapshot = Atomic.get(ref .loadProgress)
-        let percent  = cast #bit(s32, cast(u32, snapshot))
+        let percent  = cast #bit(s32, cast(u32, snapshot & 0xFFFF_FFFF_u64))
         switch cast(u32, snapshot >> 32)
         {
         case cast(u32, Viewer.LoadingPhase.IndexingDocument):    return {phase: .IndexingDocument, percent}

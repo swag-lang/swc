@@ -69,8 +69,9 @@ impl MorphTarget
 // attributes are decoded at import. Compact GPU vertex formats are a renderer decision, made
 // when geometry is prepared for drawing or streaming, not a property of the scene.
 //
-// Missing normals are computed by the renderer from the faces, and missing tangents from the
-// faces and texture coordinates. As in glTF, the bitangent of a vertex is the
+// Missing normals are computed by the renderer from the faces. Missing tangents are generated
+// with MikkTSpace by [[Prism.Primitive.generateTangents]], which importers call for the
+// primitives whose material reads a tangent frame. As in glTF, the bitangent of a vertex is the
 // cross product of its normal and tangent, multiplied by the tangent's W.
 //
 // A skinned primitive has one or more [[Prism.SkinInfluences]] sets, and a morphed one has

@@ -77,6 +77,7 @@ using Core, Gui, Viewers
 
 private func requireSlideDiagnostic(path, key: string, kind: Viewer.FailureKind, detail: string)
 {
+    let expectedDetail = String.from(detail)
     Swag.require(File.exists(path), path)
     var host: Testing.HeadlessHost
     let window = createFramedViewerWindow(ref host, true)
@@ -89,7 +90,7 @@ private func requireSlideDiagnostic(path, key: string, kind: Viewer.FailureKind,
     let session = ref window.instances[window.activeChoiceIndex]
     let error   = expect cast(*ViewerErrorView, window.currentView)
     Swag.require(session.failureDiagnostic.kind == kind, session.failureDiagnostic.detail)
-    Swag.require(session.failureDiagnostic.detail == detail, session.failureDiagnostic.detail)
+    Swag.require(session.failureDiagnostic.detail == expectedDetail, session.failureDiagnostic.detail)
     Swag.require(error.reasonLabel.text() == session.failureDiagnostic.text())
     for alternative in error.alternativeChoices where window.choices[alternative].key == "hex"
     {
@@ -133,17 +134,19 @@ private func requireSlideDiagnostic(path, key: string, kind: Viewer.FailureKind,
 #test
 {
     let legacy = Testing.tempFilePath("scope-presentation-legacy-", ".ppt")
+    let detail = String.from(Pptx.texts().err_LegacyFormat)
     defer discard catch File.delete(legacy)
     expect File.writeAllBytes(legacy, "Legacy presentation fixture")
-    requireSlideDiagnostic(legacy, "pptx", .Unsupported, Pptx.texts().err_LegacyFormat)
+    requireSlideDiagnostic(legacy, "pptx", .Unsupported, detail)
 }
 
 // A damaged presentation still offers direct inspection of its bytes.
 #test
 {
     let damaged = odpTestPackage("<draw:page><draw:frame>")
+    let detail  = String.from(Odp.texts().err_Invalid)
     defer discard catch File.delete(damaged)
-    requireSlideDiagnostic(damaged, "odp", .InvalidContent, Odp.texts().err_Invalid)
+    requireSlideDiagnostic(damaged, "odp", .InvalidContent, detail)
 }
 
 // The explicit Draw page budget is reported separately from malformed content.
@@ -156,6 +159,7 @@ private func requireSlideDiagnostic(path, key: string, kind: Viewer.FailureKind,
     }
 
     let oversized = odgTestPackage(pages.moveToString(), rawPages: true)
+    let detail    = String.from(Odg.texts().err_TooLarge)
     defer discard catch File.delete(oversized)
-    requireSlideDiagnostic(oversized, "odg", .Limit, Odg.texts().err_TooLarge)
+    requireSlideDiagnostic(oversized, "odg", .Limit, detail)
 }

@@ -201,7 +201,7 @@ void main()
             vec2  tent    = max(1.0 - abs(delta), vec2(0.0));
             float spatial = filtered ? exp(-0.5 * dot(delta, delta)) : tent.x * tent.y + 0.01;
             vec4  other   = tileGuides[index];
-            float weight  = other.x > 0.0 ? spatial * geometricSimilarity(depth, normal, other.x, other.yzw, depthSigma, 8.0) : 0.0;
+            float weight  = other.x > 0.0 ? spatial * geometricSimilarity(depth, normal, other.x, other.yzw, depthSigma) : 0.0;
             float support = colors ? value.a * distanceWeight : 1.0;
             float moment  = colors ? weight * support : 1.0;
             m1           += moved * moment;

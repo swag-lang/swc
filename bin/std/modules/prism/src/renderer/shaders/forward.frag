@@ -3,6 +3,12 @@
 // the shaded radiance in the opaque and transparent passes. Inserted after the prelude, the BRDF
 // terms, the image-based lighting chunk and the material functions.
 
+#ifdef PASS_OPAQUE
+// The prepass owns depth and sample coverage. Reject occluded fragments before
+// running the material, including for shaders that can discard during a level fade.
+layout(early_fragment_tests) in;
+#endif
+
 VARYING(0) in vec3 worldPosition;
 VARYING(1) in vec3 worldNormal;
 VARYING(2) in vec4 worldTangent;

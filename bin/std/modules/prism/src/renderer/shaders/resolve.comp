@@ -106,7 +106,7 @@ void main()
         if (source.depth <= 0.0)
             continue;
 
-        float similarity = geometricSimilarity(depth, n, source.depth, source.normal, 0.05, 8.0);
+        float similarity = geometricSimilarity(depth, n, source.depth, source.normal, 0.05);
         if (similarity < 1e-3)
             continue;
 

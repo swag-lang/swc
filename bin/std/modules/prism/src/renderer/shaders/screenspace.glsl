@@ -205,12 +205,14 @@ SignalGuide readGuide(uint guideIndex, ivec2 cell)
 
 // Returns how alike two surfaces are, from 0 to 1, by their linear depths and normals: the
 // depth term halves, about, at a relative difference `depthSigma`, the normal term is the cosine
-// to the power `normalPower`.
-float geometricSimilarity(float depth, vec3 normal, float otherDepth, vec3 otherNormal, float depthSigma, float normalPower)
+// to the eighth power.
+float geometricSimilarity(float depth, vec3 normal, float otherDepth, vec3 otherNormal, float depthSigma)
 {
-    float depthTerm  = exp(-abs(otherDepth - depth) / (depthSigma * depth));
-    float normalTerm = pow(max(dot(normal, otherNormal), 0.0), normalPower);
-    return depthTerm * normalTerm;
+    float depthTerm = exp(-abs(otherDepth - depth) / (depthSigma * depth));
+    float cosine    = max(dot(normal, otherNormal), 0.0);
+    float squared   = cosine * cosine;
+    float fourth    = squared * squared;
+    return depthTerm * (fourth * fourth);
 }
 
 // A hash of a texel and a frame to a number from 0 to 1, after Jimenez's interleaved gradient

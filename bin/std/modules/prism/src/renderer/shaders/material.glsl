@@ -617,6 +617,10 @@ vec3 indirectDiffuseFallback(vec3 position, vec3 n)
 
 vec3 indirectSpecularFallback(vec3 position, vec3 n, vec3 v, float roughness)
 {
+    // A smooth lobe only uses the probes to attenuate the environment's reflection.
+    // If neither term brings light, there is no need to gather from the volume.
+    if (roughness <= 0.5 && environmentParams.x == 0.0)
+        return vec3(0.0);
     vec3 environment = iblSpecularLight(n, v, roughness);
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u)

@@ -60,7 +60,10 @@ using Core
 
         let corner = image.pixelColor(2, 2)
         let center = image.pixelColor(224, 160)
-        Swag.require(center.r + center.g + center.b > corner.r + corner.g + corner.b + 20)
+        let centerBrightness = cast(s32, center.r) + center.g + center.b
+        let cornerBrightness = cast(s32, corner.r) + corner.g + corner.b
+        Swag.require(centerBrightness > cornerBrightness + 20,
+                     Format.toString("%: center RGB sum %, background %", fixtures[index], centerBrightness, cornerBrightness))
 
         let output = Path.combine(Env.getSpecialDirectory(.Temp), captures[index])
         expect image.save(output.toString())

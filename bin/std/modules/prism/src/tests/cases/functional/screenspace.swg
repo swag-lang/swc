@@ -454,6 +454,19 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
         Swag.require(reads[0] == reactive and reads[2])
         // The upscaler stores the mask with the weights, without a separate image.
         Swag.require(reads[1] == (reactive and not upscaling))
+
+        if variant == 0
+        {
+            world.setTransform(world.instanceOf(0), Matrix4x4.createTranslation({100, 0, 0}))
+            for frame in 2
+            {
+                expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+                Swag.require(livePasses(ref renderer, "opaque scene copy") == 0)
+                let mask = "anti-aliasing reactive mask"
+                Swag.require(accessOf(ref renderer, resolve, mask, .StorageWrite) == null)
+                Swag.require((accessOf(ref renderer, resolve, mask, .Sampled) != null) == (frame == 0))
+            }
+        }
     }
 }
 

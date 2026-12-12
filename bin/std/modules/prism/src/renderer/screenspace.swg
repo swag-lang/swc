@@ -335,6 +335,7 @@ struct ScreenSpaceLighting
     depthCopy:            ScreenDepthCopyPass        // Depth of the G-buffer into a single-sampled scene color.
     antiAliasing:         ScreenDispatch             // Temporal anti-aliasing of the lit scene color.
     opaqueCopy:           ScreenDispatch             // Copy of the scene color before the transparent pass, for the anti-aliasing.
+    wroteMask:            bool                       // Last native resolve wrote a reactive mask.
     opaque:               GraphResource              // That copy; invalid when the frame has no transparent draw.
     gbuffer:              GraphResource              // G-buffer of the frame.
     cut:                  GraphResource              // Camera cut flag of the frame; invalid when the frame does not test it.
@@ -804,16 +805,23 @@ impl ScreenSpaceLighting
         let response = settings.antiAliasing.transparencyResponse
         let reactive = .opaque.isValid() and response > 0
         var mask: {current: GraphResource, previous: GraphResource}
-        if reactive
+        // The last transparent draw may have left the viewport. Read the
+        // previous mask once more, without producing a new one or copying color.
+        if reactive or (valid and response > 0 and .wroteMask)
         {
-            mask   = graph.createHistory("anti-aliasing reactive mask", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
-            flags |= .Reactive
+            mask = graph.createHistory("anti-aliasing reactive mask", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
+            if reactive
+            {
+                flags |= .Reactive
+            }
+
             if valid and graph.isHistoryValid(mask.previous)
             {
                 flags |= .PreviousReactive
             }
         }
 
+        .wroteMask = reactive
         let constants = ScreenAntiAliasingConstants{view: .viewDescriptor.index,
                                                     blend: Math.clamp(settings.antiAliasing.blend, 0.01, 1),
                                                     clipGamma: settings.antiAliasing.clipGamma,
@@ -847,13 +855,13 @@ impl ScreenSpaceLighting
             .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.opaque), .opaque, .Texture)
             .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.reactiveOut), mask.current, .Storage)
             graph.read(pass, .opaque)
-            if flags.has(.PreviousReactive)
-            {
-                .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.reactive), mask.previous, .Texture)
-                graph.read(pass, mask.previous)
-            }
-
             graph.write(pass, mask.current)
+        }
+
+        if flags.has(.PreviousReactive)
+        {
+            .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.reactive), mask.previous, .Texture)
+            graph.read(pass, mask.previous)
         }
 
         graph.write(pass, history.current)

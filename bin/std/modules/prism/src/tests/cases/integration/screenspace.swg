@@ -708,7 +708,7 @@ func meanLinearRed(image: Pixel.Image, at: {x: s32, y: s32})->f32
 // history, so the reactive mask of the transparent draws gives the current frame the weight where
 // it is and where it was. The reference is the box resting where it arrives for all the frames:
 // without the mask, where the moving box rested shows darker than there.
-func checkTransparentMotion(gpu: Prism.IDevice, scale: f32)
+func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false)
 {
     var scene: Prism.Scene
     scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, unlit: true})
@@ -744,10 +744,10 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32)
         for frame in 16
         {
             var x = frame < 12 ? -1.2 : -1.2 + cast(f32, frame - 11) * 0.35
-            // At reduced resolution, jump on the last frame to isolate the
+            // For a departure or an upscale, jump on the last frame to isolate the
             // previous mask. Compare to the same jitter phase without history:
             // a converged reference averages different samples of the thin bars.
-            if scale < 1
+            if scale < 1 or leaves
             {
                 x = frame == 15 ? 0.2 : -1.2
                 if variant == 0 and frame == 15
@@ -759,6 +759,11 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32)
             if variant == 0
             {
                 x = 0.2
+            }
+
+            if leaves
+            {
+                x = variant == 0 or frame == 15 ? 100 : -1.2
             }
 
             world.setTransform(moving, Matrix4x4.createTranslation({x, 0, 0}))
@@ -782,7 +787,10 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32)
     Swag.require(trail[0] > 0.3, "the bars show where the box rested")
     Swag.require(trail[1] < trail[0] * 0.95, "without the mask, the box leaves a trail")
     Swag.require(Math.abs(trail[2] - trail[0]) <= trail[0] * 0.03, "with the mask, no trail where the box rested")
-    Swag.require(Math.abs(box[2] - box[0]) <= box[0] * 0.1, "the box shows where it is")
+    if not leaves
+    {
+        Swag.require(Math.abs(box[2] - box[0]) <= box[0] * 0.1, "the box shows where it is")
+    }
 }
 
 // Check native TAA and temporal upscaling against the same stationary reference.
@@ -796,6 +804,7 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32)
     {
         checkTransparentMotion(gpu, 1)
         checkTransparentMotion(gpu, 0.75)
+        checkTransparentMotion(gpu, 1, true)
     }
 }
 

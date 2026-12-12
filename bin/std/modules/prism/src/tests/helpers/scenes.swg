@@ -93,6 +93,25 @@ func uniformEnvironment(radiance: f32)->Pixel.Image
     return result
 }
 
+// Returns the resource of the last frame of `renderer` that the live pass `pass` uses as `usage`
+// and that is named `resource`, or null.
+func accessOf(renderer: *const Renderer, pass: string, resource: string, usage: GraphUsage)->maybe *const GraphResourceEntry
+{
+    for entry in renderer.graph.passes where entry.live and entry.name == pass
+    {
+        for access in renderer.graph.accesses.toSlice()[entry.firstAccess until entry.firstAccess + entry.accessCount] where access.usage == usage
+        {
+            let used = ref renderer.graph.resources[access.resource]
+            if used.name == resource
+            {
+                return used
+            }
+        }
+    }
+
+    return null
+}
+
 // Returns how many live passes of the last frame of `renderer` are named `name`.
 func livePasses(renderer: *const Renderer, name: string)->u32
 {

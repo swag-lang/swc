@@ -42,25 +42,6 @@ func passIndex(renderer: *const Renderer, name: string)->u64
     return renderer.graph.passes.count
 }
 
-// Returns the resource of the last frame of `renderer` that the live pass `pass` uses as `usage`
-// and that is named `resource`, or null.
-func accessOf(renderer: *const Renderer, pass: string, resource: string, usage: GraphUsage)->maybe *const GraphResourceEntry
-{
-    for entry in renderer.graph.passes where entry.live and entry.name == pass
-    {
-        for access in renderer.graph.accesses.toSlice()[entry.firstAccess until entry.firstAccess + entry.accessCount] where access.usage == usage
-        {
-            let used = ref renderer.graph.resources[access.resource]
-            if used.name == resource
-            {
-                return used
-            }
-        }
-    }
-
-    return null
-}
-
 // Returns the viewport of the frame constants of the last forward pass of `device`.
 func frameViewport(device: RecordingDevice)->Vector4
 {

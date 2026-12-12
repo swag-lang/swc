@@ -185,7 +185,9 @@ float lightRangeWindow(float range, float distance)
 {
     if (range <= 0.0)
         return 1.0;
-    return clamp(1.0 - pow(distance / range, 4.0), 0.0, 1.0);
+    float ratio = distance / range;
+    float ratio2 = ratio * ratio;
+    return max(1.0 - ratio2 * ratio2, 0.0);
 }
 
 // KHR_lights_punctual: the inverse square law, windowed smoothly to zero at the range.
@@ -310,24 +312,26 @@ float lightSphereFormFactor(float sin2Sigma, float cosOmega)
     float sin2   = clamp(sin2Sigma, 0.0, 1.0);
     float cosW   = clamp(cosOmega, -1.0, 1.0);
     float sinS   = sqrt(sin2);
-    float sigma  = asin(sinS);
-    float omega  = acos(cosW);
-    float halfPi = 0.5 * LightPi;
-    if (omega >= halfPi + sigma)
+    // Compare in cosine space. Only a disk straddling the horizon needs angles.
+    if (cosW <= -sinS)
         return 0.0;
-    if (omega <= halfPi - sigma)
+    if (cosW >= sinS)
         return sin2 * cosW;
 
-    float sin2W = max(1.0 - cosW * cosW, 1e-12);
-    float cos2S = 1.0 - sin2;
-    float sin2G = min(cos2S / sin2W, 1.0);
-    float cos2G = 1.0 - sin2G;
-    float sinG  = sqrt(sin2G);
+    // Compute cos²(gamma) directly: 1 - sin²(gamma) loses the small cap of a distant sun.
+    float cos2W = cosW * cosW;
+    float sin2W = 1.0 - cos2W;
+    float cos2G = clamp((sin2 - cos2W) / sin2W, 0.0, sin2);
     float cosG  = sqrt(cos2G);
-    float gamma = asin(sinG);
-    float g     = (-2.0 * sqrt(sin2W * cos2S) + sinG) * cosG + (halfPi - gamma);
-    float h     = cosW * (cosG * sqrt(max(sin2 - cos2G, 0.0)) + sin2 * asin(min(cosG / max(sinS, 1e-6), 1.0)));
-    return max(omega < halfPi ? sin2 * cosW + (g - h) / LightPi : (g + h) / LightPi, 0.0);
+    float sinG  = sqrt((1.0 - sin2) / sin2W);
+
+    // Circular segment asin(x) - x sqrt(1 - x²), x = cos(gamma). Its leading
+    // term is cubic, so subtracting the linear terms can erase sunrise entirely.
+    float segment = cosG < 0.125
+        ? cosG * cos2G * (2.0 / 3.0 + cos2G * (0.2 + cos2G * (3.0 / 28.0)))
+        : asin(cosG) - cosG * sinG;
+    float correction = segment + cos2W * cosG * sinG - abs(cosW) * sin2 * asin(min(cosG / sinS, 1.0));
+    return sin2 * max(cosW, 0.0) + max(correction, 0.0) / LightPi;
 }
 
 // Returns the form factor of a shape of vector form factor `f`, clipped by the horizon of +Z as

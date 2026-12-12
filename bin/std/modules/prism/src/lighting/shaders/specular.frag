@@ -31,11 +31,12 @@ void main()
         return;
     }
 
+    mat3  frame  = tangentFrame(n);
     vec3  color  = vec3(0.0);
     float weight = 0.0;
     for (int i = 0; i < samples; ++i)
     {
-        vec4  h  = ggxSample(i, samples, n, roughness);
+        vec4  h  = ggxSample(i, samples, frame, roughness);
         vec3  l  = normalize(reflect(-n, h.xyz));
         float nl = dot(n, l);
         if (nl > 0.0)

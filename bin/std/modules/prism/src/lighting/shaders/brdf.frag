@@ -17,13 +17,12 @@ void main()
     float roughness = uv.y;
     int   samples   = filterConfig.y;
     vec3  v         = vec3(sqrt(1.0 - nv * nv), 0.0, nv);
-    vec3  n         = vec3(0.0, 0.0, 1.0);
 
     float a = 0.0;
     float b = 0.0;
     for (int i = 0; i < samples; ++i)
     {
-        vec3  h  = ggxSample(i, samples, n, roughness).xyz;
+        vec3  h  = ggxSample(i, samples, mat3(1.0), roughness).xyz;
         vec3  l  = normalize(reflect(-v, h));
         float nl = clamp(l.z, 0.0, 1.0);
         float nh = clamp(h.z, 0.0, 1.0);
@@ -32,7 +31,7 @@ void main()
         {
             // The visibility over the density of the sample; the 4 of the density comes out.
             float weight = 4.0 * visibilityGgx(nl, nv, roughness * roughness) * vh * nl / nh;
-            float fc     = pow(1.0 - vh, 5.0);
+            float fc     = schlickWeight(vh);
             a += (1.0 - fc) * weight;
             b += fc * weight;
         }

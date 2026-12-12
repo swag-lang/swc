@@ -4,15 +4,22 @@
 
 const float Pi = 3.14159265358979;
 
+float schlickWeight(float vh)
+{
+    float x = clamp(1.0 - vh, 0.0, 1.0);
+    float x2 = x * x;
+    return x2 * x2 * x;
+}
+
 // Schlick Fresnel between `f0` at normal incidence and `f90` at grazing incidence.
 vec3 fresnelSchlick(vec3 f0, vec3 f90, float vh)
 {
-    return f0 + (f90 - f0) * pow(clamp(1.0 - vh, 0.0, 1.0), 5.0);
+    return f0 + (f90 - f0) * schlickWeight(vh);
 }
 
 float fresnelSchlick(float f0, float f90, float vh)
 {
-    return f0 + (f90 - f0) * pow(clamp(1.0 - vh, 0.0, 1.0), 5.0);
+    return f0 + (f90 - f0) * schlickWeight(vh);
 }
 
 // A perfect mirror is a delta. Use a finite width for direct lighting only,

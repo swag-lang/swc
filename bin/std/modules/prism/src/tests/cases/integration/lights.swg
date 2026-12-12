@@ -466,6 +466,25 @@ func centerShare(gpu: IDevice, light: Light, place: Matrix4x4, camera: OrbitCame
     Swag.require(Math.abs(expect centerShare(gpu, both, up, camera) - rectGpu) < 0.008, "a two-sided rect light is darker behind")
 }
 
+// Half the sun is above the horizon. For a small angular radius r the mean positive
+// cosine over the disk is 2 r / (3 pi), from integrating its upper semicircle.
+// At the real sun's size a subtraction of nearly equal angles can lose all this light.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let sun: [1] Light = [Light{kind: .Directional, intensity: 1000, angularDiameter: Angle.fromDegrees(0.53)}]
+    let place: [1] Matrix4x4 = [Matrix4x4.createLookAt({0, 0, 0}, {1, 0, 0}, {0, 1, 0}).inverted()]
+    var scene = litGround(sun, place)
+    scene.materials[0].specular.factor = 0
+    let image = expect renderLinear(gpu, ref scene, overhead({}), shadows: false)
+    let pi = Math.ConstF32.Pi
+    let expected = sun[0].intensity * sun[0].angularDiameter.radians / (3 * pi * pi)
+    Swag.require(Math.abs(linearRed(image, 16, 16) - expected) < 0.012, "the horizon clipped the sun incorrectly")
+}
+
 // A sphere light fully above the horizon gives a diffuse surface the irradiance of a point light
 // of the same intensity at its center, and a thin tube that of the line it spans.
 #[Swag.TestTag("integration.renderer.vulkan")]

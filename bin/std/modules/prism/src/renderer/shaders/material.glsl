@@ -154,6 +154,7 @@ struct MaterialInfo
     float clearcoatF0;
     vec3  sheenColor;
     float sheenRoughness;
+    float sheenAlbedo;              // View-dependent albedo shared by all light sources.
     float transmissionFactor;
     float thickness;
     vec3  attenuationColor;
@@ -632,6 +633,13 @@ float diffuseTransmissionThickness(MaterialInfo m)
 
 // The probe volume supplies diffuse light and rough reflections where it covers the surface.
 // Coverage blends each lobe with its own environment fallback.
+vec3 probeDiffuseLight(vec3 n, vec4 probes)
+{
+    // Full probe coverage needs none of the nine environment coefficients.
+    vec3 radiance = probes.rgb / Pi;
+    return probes.a >= 1.0 ? radiance : mix(iblDiffuseLight(n), radiance, probes.a);
+}
+
 vec3 probeSpecularLight(vec3 n, vec3 v, float roughness, vec3 reflectedIrradiance, float coverage)
 {
     vec3 environment = iblSpecularLight(n, v, roughness);
@@ -832,18 +840,15 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     if (prismPush.probeVolumeIndex != 0u)
         probes = sampleProbeLobes(position, m.ng, m.bentNormal, reflect(-v, specularNormal), needsSpecular, reflected);
 #endif
-    vec3 diffuse = mix(iblDiffuseLight(m.bentNormal), probes.rgb / Pi, probes.a) * baseColor;
+    vec3 diffuse = probeDiffuseLight(m.bentNormal, probes) * baseColor;
     m.specularOcclusion = mix(m.specularOcclusion, m.materialSpecularOcclusion, probes.a);
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
-    vec3 scattered = iblDiffuseLight(-n);
+    vec4 back = vec4(0.0);
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u)
-    {
-        vec4 back = sampleProbeIrradiance(position, -m.ng, -n);
-        scattered = mix(scattered, back.rgb / Pi, back.a);
-    }
+        back = sampleProbeIrradiance(position, -m.ng, -n);
 #endif
-    scattered *= m.diffuseTransmissionColor;
+    vec3 scattered = probeDiffuseLight(-n, back) * m.diffuseTransmissionColor;
 #ifdef MATERIAL_VOLUME
     scattered = applyVolumeAttenuation(scattered, diffuseTransmissionThickness(m), m.attenuationColor, m.attenuationDistance);
 #endif
@@ -871,7 +876,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 
     vec3 color = mix(dielectric, metal, m.metallic);
 #ifdef MATERIAL_SHEEN
-    color = iblSheenLight(n, v, m.sheenRoughness) * m.sheenColor * m.specularOcclusion + color * (1.0 - maxComponent(m.sheenColor) * iblSheenAlbedo(nv, m.sheenRoughness));
+    color = iblSheenLight(n, v, m.sheenRoughness, m.sheenAlbedo) * m.sheenColor * m.specularOcclusion + color * (1.0 - maxComponent(m.sheenColor) * m.sheenAlbedo);
 #endif
 #ifdef MATERIAL_CLEARCOAT
     vec4 coatProbes = vec4(0.0);
@@ -992,7 +997,7 @@ LightIncidence punctualIncidence(MaterialInfo m, vec3 v, vec3 pointToLight, vec3
     li.irradiance = intensity * clamp(dot(m.n, li.l), 0.0, 1.0);
     vec3 h        = halfDirection(v, li.l);
     li.specular   = intensity * baseLobe(m, v, li.l, h, max(m.alphaRoughness, DirectMinAlpha));
-    li.fresnel    = pow(clamp(1.0 - dot(v, h), 0.0, 1.0), 5.0);
+    li.fresnel    = schlickWeight(dot(v, h));
     li.coat       = vec3(0.0);
 #ifdef MATERIAL_CLEARCOAT
     li.coat = intensity * coatLobe(m, v, li.l, h, max(m.clearcoatRoughness * m.clearcoatRoughness, DirectMinAlpha));
@@ -1026,7 +1031,7 @@ LightIncidence sunIncidence(MaterialInfo m, vec3 v, vec3 l, vec3 illuminance, fl
     float widened = min(alpha + 0.5 * sinRadius, 1.0);
     float energy  = alpha / widened;
     li.specular = illuminance * baseLobe(m, v, toward, h, alpha) * energy * energy;
-    li.fresnel  = pow(clamp(1.0 - dot(v, h), 0.0, 1.0), 5.0);
+    li.fresnel  = schlickWeight(dot(v, h));
     li.coat     = vec3(0.0);
 #ifdef MATERIAL_CLEARCOAT
     vec3  coatToward  = lightSunDirection(l, reflect(-v, m.clearcoatNormal), sinRadius, cosRadius);
@@ -1162,7 +1167,7 @@ vec3 shadeLight(MaterialInfo m, vec3 v, LightIncidence li)
     vec3 color = mix(dielectric, metal, m.metallic);
 #ifdef MATERIAL_SHEEN
     vec3  sheen      = li.irradiance * m.sheenColor * distributionCharlie(m.sheenRoughness, nh) * visibilitySheen(nl, nv, m.sheenRoughness);
-    float sheenTaken = maxComponent(m.sheenColor) * max(iblSheenAlbedo(nv, m.sheenRoughness), iblSheenAlbedo(nl, m.sheenRoughness));
+    float sheenTaken = maxComponent(m.sheenColor) * max(m.sheenAlbedo, iblSheenAlbedo(nl, m.sheenRoughness));
     color = sheen + color * (1.0 - sheenTaken);
 #endif
 #ifdef MATERIAL_CLEARCOAT
@@ -1177,6 +1182,9 @@ void prepareLighting(inout MaterialInfo m, vec3 v)
 {
     float nv = clamp(dot(m.n, v), 0.0, 1.0);
     m.ggxAlbedo = iblGgxAlbedo(nv, m.perceptualRoughness);
+#ifdef MATERIAL_SHEEN
+    m.sheenAlbedo = iblSheenAlbedo(nv, m.sheenRoughness);
+#endif
 #ifdef MATERIAL_IRIDESCENCE
     m.filmMetal = m.filmDielectric = vec3(0.0);
     if (m.iridescenceFactor > 0.0)

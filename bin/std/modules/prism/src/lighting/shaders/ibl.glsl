@@ -77,7 +77,7 @@ vec3 iblSpecularLight(vec3 n, vec3 v, float perceptualRoughness)
 // `albedoSheenScalingLUT`).
 float iblSheenAlbedo(float nv, float sheenRoughness)
 {
-    return texture(environmentBrdfTable, clamp(vec2(nv, sheenRoughness), 0.0, 1.0)).a;
+    return textureLod(environmentBrdfTable, clamp(vec2(nv, sheenRoughness), 0.0, 1.0), 0.0).a;
 }
 
 // Returns the prefiltered radiance a white sheen layer reflects around `n` toward `v`: the glTF
@@ -87,14 +87,19 @@ float iblSheenAlbedo(float nv, float sheenRoughness)
 // uniform environment the sheen and the layers under it reflect exactly what one layer would.
 // The Sample Viewer scales by the albedo of a Charlie lobe with Ashikhmin's visibility instead,
 // which differs from the share it removes by a quarter of the light at grazing angles.
-vec3 iblSheenLight(vec3 n, vec3 v, float sheenRoughness)
+vec3 iblSheenLight(vec3 n, vec3 v, float sheenRoughness, float albedo)
 {
     if (iblIntensity == 0.0)
         return vec3(0.0);
-    float nv         = clamp(dot(n, v), 0.0, 1.0);
     float lod        = sheenRoughness * (environmentParams.z - 1.0);
     vec3  reflection = normalize(reflect(-v, n));
-    return textureLod(environmentSheenMap, iblEnvironmentDirection(reflection), lod).rgb * iblIntensity * iblSheenAlbedo(nv, sheenRoughness);
+    return textureLod(environmentSheenMap, iblEnvironmentDirection(reflection), lod).rgb * iblIntensity * albedo;
+}
+
+vec3 iblSheenLight(vec3 n, vec3 v, float sheenRoughness)
+{
+    float nv = clamp(dot(n, v), 0.0, 1.0);
+    return iblSheenLight(n, v, sheenRoughness, iblSheenAlbedo(nv, sheenRoughness));
 }
 
 // The split-sum scale and bias depend only on the view and roughness.

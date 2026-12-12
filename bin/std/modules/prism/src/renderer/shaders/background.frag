@@ -8,7 +8,8 @@ void main()
 {
     vec2 ndc       = gl_FragCoord.xy / viewport.xy * 2.0 - 1.0;
     vec4 far       = inverseViewProjection * vec4(ndc, 1.0, 1.0);
-    vec3 direction = normalize(far.xyz / far.w - cameraPosition.xyz);
+    // A direction in homogeneous coordinates stays finite even when far.w rounds to zero.
+    vec3 direction = far.xyz - cameraPosition.xyz * far.w;
     vec3 radiance  = textureLod(environmentSpecularMap, iblEnvironmentDirection(direction), 0.0).rgb * environmentParams.x;
-    fragment = vec4(radiance * exposure.x, 1.0);
+    fragment = vec4(min(radiance * exposure.x, vec3(65504.0)), 1.0);
 }

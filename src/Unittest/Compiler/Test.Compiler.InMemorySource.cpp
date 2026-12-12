@@ -1640,6 +1640,70 @@ SWC_TEST_BEGIN(Compiler_GenericUnionDeductionRemainsStableForHistoricalRandomSee
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(Compiler_VarInitSetReceiverPreservesDestinationSymbol)
+{
+    static constexpr std::string_view SOURCE = R"(#global private
+
+struct Target
+{
+    value: s32
+}
+
+impl Target
+{
+    mtd opSet(value: s32)
+    {
+        .value = value
+    }
+}
+
+func readTarget(value: s32)->s32
+{
+    var target: Target = value
+    return target.value
+}
+)";
+
+    CommandLine command;
+    command.command  = CommandKind::Sema;
+    command.targetOs = hostTargetOs();
+    command.silent   = true;
+    CommandLineParser::refreshBuildCfg(command);
+
+    const uint64_t                    errorsBefore = Stats::getNumErrors();
+    Unittest::ScopedErrorCountRestore restoreErrors{errorsBefore};
+    CompilerInstance                  compiler(ctx.global(), command);
+    TaskContext                       context(compiler);
+    SourceFile&                       source = Unittest::addTestSource(context, "Compiler", "VarInitSetReceiver", SOURCE);
+    Command::sema(compiler);
+    if (Stats::getNumErrors() != errorsBefore)
+        return Result::Error;
+
+    const AstFunctionDecl* function = findFunctionDecl(source.ast(), "readTarget");
+    if (!function)
+        return Result::Error;
+
+    AstNodeRef declarationRef;
+    Ast::visit(source.ast(), function->nodeBodyRef, [&](AstNodeRef ref, const AstNode& node) {
+        if (node.isNot(AstNodeId::SingleVarDecl))
+            return Ast::VisitResult::Continue;
+        declarationRef = ref;
+        return Ast::VisitResult::Stop;
+    });
+    if (declarationRef.isInvalid())
+        return Result::Error;
+
+    Sema       sema(context, source.nodePayloadContext(), false);
+    const auto receiver = sema.tryGetResolvedCallArgument(declarationRef, 0);
+    if (!receiver || !receiver->passUfcsAddressAsPointer)
+        return Result::Error;
+
+    const Symbol* destination = sema.viewSymbol(declarationRef).sym();
+    if (!destination || sema.viewSymbol(receiver->argRef).sym() != destination)
+        return Result::Error;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(Compiler_TypeInfoWaitsForAnUnfinishedDependencyCycle)
 {
     const fs::path sourcePath = Unittest::makeTestSourcePath("Compiler", "TypeInfoDependencyCycle");

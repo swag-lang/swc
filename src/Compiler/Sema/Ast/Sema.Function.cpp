@@ -1039,7 +1039,7 @@ namespace
         return Result::Continue;
     }
 
-    Result checkReturnedMoveParameter(Sema& sema, AstNodeRef exprRef, TypeRef returnTypeRef)
+    Result checkReturnedMoveSource(Sema& sema, AstNodeRef exprRef, TypeRef returnTypeRef)
     {
         while (const auto* paren = sema.node(exprRef).safeCast<AstParenExpr>())
             exprRef = paren->nodeExprRef;
@@ -1048,20 +1048,26 @@ namespace
         if (!move || !isMoveTransferToken(sema.token(move->codeRef()).id))
             return Result::Continue;
 
-        const auto* symbol = sema.viewSymbol(move->nodeExprRef).sym();
-        const auto* param  = symbol ? symbol->safeCast<SymbolVariable>() : nullptr;
-        if (!param || !param->hasExtraFlag(SymbolVariableFlagsE::Parameter))
+        AstNodeRef sourceRef = move->nodeExprRef;
+        while (const auto* paren = sema.node(sourceRef).safeCast<AstParenExpr>())
+            sourceRef = paren->nodeExprRef;
+
+        const AstNode&     source     = sema.node(sourceRef);
+        const SemaNodeView sourceView = sema.viewTypeSymbol(sourceRef);
+        const auto*        symbol     = sourceView.sym();
+        const auto*        variable   = symbol ? symbol->safeCast<SymbolVariable>() : nullptr;
+        const bool         moveParam  = variable && variable->hasExtraFlag(SymbolVariableFlagsE::Parameter) && variable->type(sema.ctx()).isMoveReference();
+        const bool         global     = variable && variable->hasGlobalStorage();
+        const bool         subobject  = source.is(AstNodeId::MemberAccessExpr) || source.is(AstNodeId::AutoMemberAccessExpr) || source.is(AstNodeId::IndexExpr);
+        const bool         pointee    = source.is(AstNodeId::UnaryExpr) && sema.token(source.codeRef()).id == TokenId::KwdDeref;
+        if ((!moveParam && !global && !subobject && !pointee) || !sourceView.hasType())
             return Result::Continue;
 
-        const TypeInfo& paramType = param->type(sema.ctx());
-        if (!paramType.isMoveReference())
+        const TypeRef valueTypeRef = SemaHelpers::unwrapAliasRefType(sema.ctx(), sourceView.typeRef());
+        if (valueTypeRef != sema.typeMgr().unwrapAlias(sema.ctx(), returnTypeRef))
             return Result::Continue;
 
-        const TypeRef valueTypeRef = paramType.payloadTypeRef();
-        if (sema.typeMgr().unwrapAlias(sema.ctx(), valueTypeRef) != sema.typeMgr().unwrapAlias(sema.ctx(), returnTypeRef))
-            return Result::Continue;
-
-        // The parameter refers to a caller's object, which will still be dropped after the return.
+        // The source location still holds storage that can be observed or dropped after the transfer.
         return SemaCheck::checkMoveSourceCanReset(sema, exprRef, valueTypeRef, AstModifierFlagsE::Move);
     }
 
@@ -1100,7 +1106,7 @@ namespace
                 return Result::Error;
             }
 
-            SWC_RESULT(checkReturnedMoveParameter(sema, exprRef, returnTypeRef));
+            SWC_RESULT(checkReturnedMoveSource(sema, exprRef, returnTypeRef));
 
             SemaNodeView view = sema.viewNodeTypeConstant(exprRef);
             if (returnType.isAnyTypeInfo(sema.ctx()))

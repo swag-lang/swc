@@ -174,9 +174,9 @@ func giLinear(image: Pixel.Image, x, y: s32, channel: u32 = 0)->f32
     return code <= 0.04045 ? code / 12.92 : Math.pow((code + 0.055) / 1.055, 2.4)
 }
 
-// Fills each tile with uniform irradiance 1.5 and distances far beyond its cell: every probe in
-// state `state`, at its current place, with `updates` updates there.
-func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u32 = 2)
+// Every tile has isotropic irradiance 1.5 and clear visibility. For the orbit test the even
+// columns stay dark, so a change of spatial interpolation is visible.
+func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u32 = 2, alternateColumns = false)
 {
     let gi     = ref renderer.globalIllumination
     let volume = ref gi.volume
@@ -194,9 +194,11 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     // Half floats: 1.5 is 0x3E00, 64 is 0x5400 and 4096 is 0x6C00.
     let irradiance = volume.atlasSize(ProbeVolume.IrradianceTexels)
     var texels: Array!{u16}
-    for irradiance.width * irradiance.height
+    for pixel in irradiance.width * irradiance.height
     {
-        texels.add([0x3E00, 0x3E00, 0x3E00, 0x3C00])
+        let column = (pixel % irradiance.width) / (ProbeVolume.IrradianceTexels + 2)
+        let value: u16 = alternateColumns and column % 2 == 0 ? 0 : 0x3E00
+        texels.add([value, value, value, 0x3C00])
     }
 
     assume gpu.writeTexture({texture: gi.irradiance}, Swag.makeSlice(cast([*] const u8, texels.toSlice().buffer), texels.count * 2))
@@ -209,6 +211,44 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     }
 
     assume gpu.writeTexture({texture: gi.visibility}, Swag.makeSlice(cast([*] const u8, texels.toSlice().buffer), texels.count * 2))
+}
+
+// An isotropic probe has the same irradiance in every direction. Orbiting a rough metal at
+// constant elevation changes the reflection direction, but not the visible probes or the BRDF.
+#[Swag.TestTag("integration.renderer.vulkan.probeorbit")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var scene = blendedFloor()
+    scene.materials[0].metallic = 1
+    var renderer = expect giRenderer(gpu, [8, 8, 8], 1)
+    renderer.settings.globalIllumination.enabled = false
+    expect renderer.upload(ref scene)
+    renderer.settings.globalIllumination.enabled = true
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: GiSize, height: GiSize})
+    defer gpu.destroyTarget(target)
+    var camera = giCamera({0.5, 0, 0}, 0.6)
+    camera.pitch = Angle.fromDegrees(45)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    fillProbes(gpu, ref renderer, .Active, alternateColumns: true)
+    let center = cast(s32, GiSize / 2)
+    var reference = 0_f32
+    for step in 9
+    {
+        camera.yaw = Angle.fromDegrees(cast(f32, step) * 22.5 - 90)
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        let light = giLinear(expect gpu.readTarget(target), center, center)
+        if step == 0
+        {
+            reference = light
+        }
+
+        Swag.require(light > 0.02 and Math.abs(light - reference) < 0.006, "the orbit changed the probes lighting the same metal surface")
+    }
 }
 
 // Active probes of uniform irradiance E light a white Lambertian floor with E over pi; inactive
@@ -599,6 +639,44 @@ func probeWords(gpu: IDevice, renderer: *Renderer)->Array!{u32}
     }
 
     return result
+}
+
+// A probe in empty space reuses its placement across frames. Raising the floor to within
+// its cell invalidates that placement and the probe starts accumulating light there.
+#[Swag.TestTag("integration.renderer.vulkan.probeplacement")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let scene = redWallYard()
+    var world: RenderWorld
+    world.extract(ref scene)
+    var renderer = expect giRenderer(gpu, [8, 8, 8], 1)
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: GiSize, height: GiSize})
+    defer gpu.destroyTarget(target)
+    var camera = giCamera({}, 2)
+    let grid: [3] s32 = [-1, 3, 0]
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let index = renderer.globalIllumination.volume.indexAt(0, grid)
+    let first = probeWords(gpu, ref renderer)
+    let stamp = first[index * 12 + 8]
+    Swag.require(first[index * 12 + 3] == cast(u32, ProbeState.Inactive) and stamp != 0)
+    camera.orbit(Angle.fromDegrees(15), Angle.fromDegrees(-2))
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let orbit = probeWords(gpu, ref renderer)
+    Swag.require(orbit[index * 12 + 8] == stamp)
+
+    world.setTransform(world.instanceOf(0), Matrix4x4.createTranslation({0, 2.4, 0}))
+    for 3
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let moved = probeWords(gpu, ref renderer)
+    Swag.require(renderer.globalIllumination.volume.gridOf(index) == grid)
+    Swag.require(moved[index * 12 + 3] == cast(u32, ProbeState.Active) and moved[index * 12 + 7] >= 1)
 }
 
 // Returns what the schedule pass reads of every probe of `volume`, from the probe data `words`.

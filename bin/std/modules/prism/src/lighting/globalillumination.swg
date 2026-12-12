@@ -47,6 +47,8 @@ struct GlobalIllumination
     lightingHash:    u64               // Hash of the lights and environment of the last frame.
     lightingKnown:   bool              // Whether `lightingHash` holds a frame's lighting.
     lightingFrame:   u32               // Frame of the last edit of the lighting, zero before any.
+    placementHash:   u64               // Rigid geometry, instance transforms and material coverage used by the fixed rays.
+    placementFrame:  u32               // First frame that can supply a current placement for that geometry.
 }
 
 // The compute passes of an update of the probes, in order.
@@ -207,6 +209,7 @@ impl GlobalIllumination
         .volume          = {}
         .lightingKnown   = false
         .lightingFrame   = 0
+        .placementFrame  = 0
     }
 
     // Reports whether `device` can trace the scene's BVH and update the irradiance maps on the GPU.
@@ -327,6 +330,18 @@ impl GlobalIllumination
         let worldToEnvironment = Swag.makeSlice(cast([*] const u8, ref scene.frame.environmentRotation), #sizeof(Matrix4x4))
         let environment = Swag.makeSlice(cast([*] const u8, ref scene.frame.environment), #sizeof(Vector4))
         let geometry = Swag.makeSlice(cast([*] const u8, ref scene.revision), #sizeof(u64))
+        let instances = scene.instances.toSlice()
+        let materials = scene.materials.toSlice()
+        let instanceBytes = Swag.makeSlice(cast([*] const u8, instances.buffer), instances.count * #sizeof(TracedInstance))
+        let materialBytes = Swag.makeSlice(cast([*] const u8, materials.buffer), materials.count * #sizeof(TracedMaterial))
+        let placement = Hash.xxHash64(instanceBytes, Hash.xxHash64(materialBytes, Hash.xxHash64(geometry)))
+        if not .lightingKnown or placement != .placementHash
+        {
+            .placementHash = placement
+            .placementFrame = .volume.frame
+        }
+
+        .constants.schedule[1] = .placementFrame
         let hash = Hash.xxHash64(geometry, Hash.xxHash64(environment, Hash.xxHash64(worldToEnvironment, Hash.xxHash64(lights))))
         if .lightingKnown and hash != .lightingHash
         {

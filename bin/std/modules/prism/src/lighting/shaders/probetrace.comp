@@ -50,11 +50,13 @@ void main()
 
     uint  probe = probeOfSlot(slot);
     ivec3 grid  = probeGridOf(probe);
+    bool placement = ray < rays.y && probePushCache == 0u;
+    if (placement && probePlacementCurrent(probe, grid))
+        return;
 
     vec3     origin    = probePosition(probe, grid);
     vec3     direction = probeRayDirection(probe, ray);
     TraceHit hit       = traceScene(origin, direction, ProbeMissDistance, false);
-    bool     placement = ray < rays.y && probePushCache == 0u;
     vec4     result;
     if (hit.instance == TraceNone)
     {
@@ -85,7 +87,7 @@ void main()
             // their light twice. Past the volumes, the environment around the normal stands in for
             // the light of the probes. A cache hit supplies a local bounce gathered by another
             // probe ray; misses keep the existing probe and environment estimate.
-            vec4 probes     = sampleProbeIrradiance(s.position, s.normal);
+            vec4 probes     = sampleProbeIrradiance(s.position, s.geometric, s.normal);
             vec3 fallback   = probes.rgb * probes.a + traceEnvironmentRadiance(s.normal) * TracePi * (1.0 - probes.a);
             vec3 cached;
             vec3 indirect   = probePushCache != 0u && radianceCacheLookup(probePushCache, radianceCacheCell(s.position), cached) ? cached * TracePi : fallback;

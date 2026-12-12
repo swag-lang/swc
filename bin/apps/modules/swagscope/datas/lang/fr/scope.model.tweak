@@ -36,6 +36,14 @@ ui_QualityMedium  Moyenne
 ui_QualityHigh    Élevée
 ui_QualityUltraHigh Ultra élevée
 ui_QualitySummary % · %
+ui_RenderDiagnostics Diagnostics du rendu
+ui_ProbeState     État des sondes
+ui_ProbeStateLegend Bleu vierge, orange en cours, vert prête, rouge inactive
+ui_ProbeLight     Éclairage des sondes
+ui_ProbeIrradianceAtlas Atlas d’irradiance des sondes
+ui_ProbeVisibilityAtlas Atlas des distances des sondes
+ui_InstanceBvh    BVH logiciel des instances
+ui_InstanceBvhLegend Branches en bleu, feuilles en vert
 ui_Off            Désactivé
 ui_SwitchesOn     % actifs
 cmd_ShowEnvironmentBackground Afficher l'environnement en fond

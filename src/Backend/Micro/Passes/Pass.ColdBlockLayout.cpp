@@ -277,7 +277,10 @@ Result MicroColdBlockLayoutPass::run(MicroPassContext& context)
         }
 
         blocks.push_back(block);
-        previousRef = block.lastRef;
+        // The guard will immediately precede the next label once the block moves.
+        // In particular, an inverted conditional falls through to that label, even
+        // if the moved block ended in a trap. The next block must keep that entry.
+        previousRef = block.guardRef;
         for (it = MicroStorage::Iterator{&storage, ref}; it.current != block.lastRef; ++it)
             ++ordinal;
         ++it;

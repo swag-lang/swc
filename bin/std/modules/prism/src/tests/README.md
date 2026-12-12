@@ -133,13 +133,18 @@ The lights are authored for unit exposure and a black lighting environment.
 
 `cases/functional/gltf.sponza.swg` checks the import, including both camera poses.
 `cases/integration/sponza.swg` uses the embedded lights and cameras on Vulkan at 192×108.
-It renders the direct light and then accumulates 36 frames of probe updates for each camera. It checks
+It renders the direct light and then accumulates 72 frames of probe updates for each camera. It checks
 average display luminance in patches of the sunlit floor, the lamp-lit arch, the shaded arcade
 and the gallery floor. The lighting environment is black in both runs and screen-space diffuse
 light is off to isolate the probe contribution.
 
+The motion case uses the High preset and an atrium camera that shifts by 16 cm and turns by
+2.2 degrees. It compares frames at the same pose at rest and after movement, with the shadow
+cascades, probes and temporal anti-aliasing enabled. It measures smooth surface interiors
+to distinguish lighting flashes from subpixel coverage changes at high-contrast edges.
+
 ```powershell
-tools/std.bat test prism -bc release --test-file src/tests/cases/integration/sponza.swg --test-tag integration.renderer.vulkan --run-timeout 120
+tools/std.bat test prism -bc release --test-file src/tests/cases/integration/sponza.swg --test-tag integration.renderer.vulkan --run-timeout 240
 ```
 
 - Source: <https://casual-effects.com/g3d/data10/common/model/crytek_sponza/sponza.zip>, listed

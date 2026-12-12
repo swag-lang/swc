@@ -191,7 +191,8 @@ func debugViewScene()->Prism.Scene
 #test
 {
     var before = Viewers.Model.ViewerSettings{debugDisplayVisible: false, frameRateVisible: false,
-                                             modeVisible: true, logVisible: true, quality: .Low}
+                                             modeVisible: true, logVisible: true, quality: .Low,
+                                             renderDebugView: .ProbeState}
     var fields: Serialization.Value
     var writer: Serialization.Serializer
     expect writer.startNamed(ref fields, true)
@@ -216,6 +217,7 @@ func debugViewScene()->Prism.Scene
 
     Swag.require(not after.debugDisplayVisible and not after.frameRateVisible)
     Swag.require(after.gridVisible and after.modeVisible and after.logVisible and after.quality == .Low)
+    Swag.require(after.renderDebugView == .ProbeState)
 }
 
 // Insets and text alignment follow all six anchors as the viewport changes.

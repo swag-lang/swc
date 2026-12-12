@@ -1,5 +1,15 @@
 using Core, Core.Math
 
+// Selects Prism's built-in quality preset or keeps the individual benchmark options.
+enum BenchmarkQuality
+{
+    Custom
+    Low
+    Medium
+    High
+    UltraHigh
+}
+
 // Camera, lighting and clear color of a measure, given as options after the positional arguments.
 //
 // Without `-target`, the camera frames the bounds of the scene and turns by `-yaw` and `-pitch`
@@ -16,6 +26,7 @@ using Core, Core.Math
 struct Options
 {
     cameraIndex:          s32 = -1                           // Authored perspective camera index, or -1 to use the orbit options.
+    quality:              BenchmarkQuality = .Custom        // RenderSettings preset; overrides quality-related options.
     target:               Array!{f32}                        // Point the camera looks at, x y z.
     distance:             f32                                // Distance from the target, with `-target`.
     radius:               f32 = 1                            // Radius of the scene around the target, which places the depth range.
@@ -56,6 +67,19 @@ struct Options
     shaderCache:          String                             // Cache directory of the device in a loading measure, whose `shaders` directory is the local tier of cooked shaders; empty for its default.
     bakedShaders:         String                             // Baked shader set of the device in a loading measure; empty for its default.
     compileShaders:       bool = true                        // Whether the device of a loading measure compiles the shaders no tier holds.
+}
+
+// Applies a preset after the individual options that affect quality.
+func applyQuality(settings: *Prism.RenderSettings, quality: BenchmarkQuality)
+{
+    switch quality
+    {
+    case .Custom: return
+    case .Low:       settings.setQuality(.Low)
+    case .Medium:    settings.setQuality(.Medium)
+    case .High:      settings.setQuality(.High)
+    case .UltraHigh: settings.setQuality(.UltraHigh)
+    }
 }
 
 // Returns the cook cache settings of the renderer: they borrow the strings of `options`.
@@ -130,6 +154,7 @@ func renderSettings(options: Options)->Prism.RenderSettings
     result.screenSpace.diffuse.enabled = options.screenSpace
     result.tracedReflections.enabled   = options.tracedReflections
     result.globalIllumination = probeSettings(options)
+    applyQuality(ref result, options.quality)
     return result
 }
 
@@ -648,6 +673,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     settings.screenSpace.enabled         = options.screenSpace
     settings.screenSpace.diffuse.enabled = options.screenSpace
     settings.tracedReflections.enabled   = options.tracedReflections
+    applyQuality(ref settings, options.quality)
     renderer.settings                   = settings
 
     var world: Prism.RenderWorld

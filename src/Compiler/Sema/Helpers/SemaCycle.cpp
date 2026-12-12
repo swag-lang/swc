@@ -7,6 +7,7 @@
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/Sema/Symbol/Symbol.Impl.h"
 #include "Compiler/Sema/Symbol/Symbol.Struct.h"
+#include "Main/Command/CommandLine.h"
 #include "Main/CompilerInstance.h"
 #include "Main/Global.h"
 #include "Main/Stats.h"
@@ -19,6 +20,25 @@ SWC_BEGIN_NAMESPACE();
 
 namespace
 {
+    bool isScriptSetupRun(const Sema& sema)
+    {
+        const SourceFile* file = sema.file();
+        if (!sema.compiler().isModuleSetupMode() || !file)
+            return false;
+        if (!file->hasFlag(FileFlagsE::SetupLoaded) && !(sema.ctx().cmdLine().scriptMode && file->hasFlag(FileFlagsE::Module)))
+            return false;
+
+        for (size_t depth = 0;; ++depth)
+        {
+            const AstNodeRef parentRef = sema.visit().parentNodeRef(depth);
+            if (parentRef.isInvalid())
+                return false;
+            const AstNode& parent = sema.node(parentRef);
+            if (parent.is(AstNodeId::CompilerFunc) && sema.token(parent.codeRef()).id == TokenId::CompilerRun)
+                return true;
+        }
+    }
+
     Utf8 cyclePathString(const TaskContext& ctx, std::span<const Symbol* const> cycle)
     {
         Utf8 result;
@@ -400,6 +420,9 @@ void SemaCycle::check(TaskContext& ctx, JobClientId clientId)
                     diag.addArgument(Diagnostic::ARG_VALUE, *suggestion);
                 else if (const std::string_view swagType = swagTypeForForeignName(name); !swagType.empty())
                     diag.addArgument(Diagnostic::ARG_VALUE, swagType);
+
+                if (isScriptSetupRun(*sema))
+                    diag.addArgument("{setup-directive}", Token::toName(TokenId::CompilerRun));
             }
 
             diag.report(ctx);

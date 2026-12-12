@@ -166,6 +166,11 @@ A loaded file may state '#import' and '#load' of its own, and it may declare
 against the module's dependencies: its declarations are compiled with the regular
 sources, after every import is resolved.
 
+A top-level '#run' block in a file brought in by setup '#load' runs
+during setup, before ordinary declarations and imports are available. To use
+those declarations at compile time, put the '#run' expression in an ordinary
+declaration, such as a constant initializer.
+
 Use it when several modules must agree on the same declarations — a version
 constant, an entry-point signature, the shape of a structure crossing a library
 boundary — and none of them owns runnable code for it. Making that agreement a

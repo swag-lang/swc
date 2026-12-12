@@ -102,45 +102,6 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   report caused by the failed declaration in that fixture.
 - Related: compiler.query.001, compiler.query.003.
 
-### compiler.frontend.012 — Let a script's top-level `#run` see the script's declarations
-
-- Evidence: a top-level `#run` block in a `.swgs` script, or in a file a setup `#load` reads,
-  reports `sema_err_unknown_symbol` for a function, constant or struct of that same file,
-  declared before or after it, and for every imported module (`Core`). The same block in a
-  module's `src` file passes, as does `const V = #run f()` and a call from `#main` in the
-  script. This is the setup split, by design:
-  [filterScriptModuleSetupChild](../src/Compiler/Sema/Ast/Sema.Block.cpp) classifies every
-  top-level `#run` block of such a file as a module setup directive, so it is analyzed and
-  executed only by the separate setup compiler
-  (`CompilerInstance::captureModuleSetupSnapshot`), which skips the file's ordinary
-  declarations and runs before any import is resolved; the ordinary pass then skips the
-  block. That is how `bin/examples/scripts/flappy.swgs` sets its build configuration. It
-  contradicts the order independence the reference states with this very form
-  (`#run { functionDeclaredLater() }` in `002_003_global_declaration_order.swg`), and the
-  diagnostic gives no hint; the scripts section of `002_002_source_files.swg` and the `#load`
-  section of `002_001_workspaces_modules_and_dependencies.swg` do not mention it.
-- Next: decide how a script states its setup. Either mark setup explicitly (a dedicated setup
-  block or directive, so a plain top-level `#run` is ordinary source everywhere, migrating
-  `flappy.swgs`), or keep the rule, document it on the scripts and `#load` pages, and attach
-  a note to an unknown name inside a setup `#run` of a script or loaded file that points to
-  `#main` or a `#run` expression.
-- Done when: a script whose top-level `#run` calls a later function of the same script either
-  compiles and runs, or is rejected with a diagnostic that names the setup rule, and the
-  reference states the rule that holds; a `bin/unittests/workspace` script stage covers it.
-
-### compiler.frontend.013 — An inline call mishandles a type value passed through an aggregate argument
-
-- Evidence: with `#[Swag.Inline] func take(u: P)` and `struct P { n: s32, type: typeinfo }`,
-  the call `take(P{n: 1, type: f32})` is rejected with `sema_err_cannot_cast` ("has type 'f32',
-  but the field needs 'typeinfo'"). The untyped `take({n: 1, type: f32})` form ends in an
-  internal "Sema returned an error without a diagnostic". The same calls compile when `take` is
-  not inline. A tagged-union case argument such as `put(.SetShaderParam{param: p, type: f32})`
-  takes the same path, which is why `Painter.putCommand` is not marked `Swag.Inline`.
-- Next: find where the inline binding analyzes the cloned argument without the field's `typeinfo`
-  binding type, and give it the context that the real call pass gives.
-- Done when: both spellings compile and run for an inline and a non-inline callee, a
-  `bin/unittests/sema` case covers them, and `Painter.putCommand` can be inline again.
-
 ### compiler.frontend.014 — Purity, and the pure calls folded with it, depend on which function body finishes first
 
 - Evidence: one Release `swc` building `tools/codegen-benchmark/kernels/swag/fib.swg` six times
@@ -151,10 +112,10 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   with the order too, and `SemaInline` reads the same flag. Waiting on the callee is not a fix: a
   `SemaWaitSymSemaCompleted` cycle, as mutual recursion with constant arguments makes, is a
   reported error.
-- Next: store each body's local purity and its direct callees at completion, and resolve
-  purity over the call graph with a fixed point (cycles decided one way, not by timing), at a
-  point where every callee of the module is complete, as compiler.optimization.108 requires; then
-  fold optional pure calls there, or only once the result is final.
+- Next: use the same `fib.swg` input with DevMode `-bc release --rebuild --seed 1` and
+  `--seed 2`. The first main emits `267914296`; the second calls `Fib.fib`. Resolve local purity
+  and direct callee dependencies to a fixed point after semantic analysis, using the existing
+  write-summary finalization as a model, then fold optional calls against those final facts.
 - Done when: repeated builds of the same sources give identical executables across worker counts,
   a workspace or native case pins one deterministic outcome for `fib(42)`, a pure helper chain and
   two mutually recursive pure functions, and no valid program gains a wait-cycle error.
@@ -187,46 +148,6 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: selecting a suggestion repairs the diagnosed source span on the matching version,
   and ambiguous, stale or generated-only ranges do not produce a misleading applicable edit.
 - Related: compiler.query.003, compiler.query.004, compiler.command.002.
-
-### compiler.frontend.018 — An outer implementation hides methods on its nested type
-
-- Evidence: Linux Release `swc sema -bc release -j 1` reports `sema_err_unknown_symbol` at both
-  calls to `read` below. Removing only `impl Outer` makes `check` resolve the method.
-
-  ```swag
-  struct Outer
-  {
-      struct Nested
-      {
-          value: u32
-      }
-  }
-
-  impl Outer.Nested
-  {
-      mtd read()->u32 => .value
-  }
-
-  func check()->u32
-  {
-      var value: Outer.Nested
-      return value.read()
-  }
-
-  impl Outer
-  {
-      func check()->u32
-      {
-          var value: Nested
-          return value.read()
-      }
-  }
-  ```
-
-- Next: trace the symbol table chosen for a qualified nested `impl` when the parent type also
-  has an `impl` block.
-- Done when: both calls resolve the same method regardless of declaration order, with a focused
-  semantic regression test.
 
 ### compiler.frontend.019 — Read-only member checks crash on an implementation that is not a struct's
 

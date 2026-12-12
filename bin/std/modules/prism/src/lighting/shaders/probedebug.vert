@@ -5,9 +5,34 @@
 layout(location = 0) out vec3 debugNormal;
 layout(location = 1) flat out uint debugProbe;
 
+void drawInstanceBounds(uint vertex)
+{
+    uint node = vertex / 36u;
+    uint face = (vertex % 36u) / 6u;
+    const vec2 corners[6] = vec2[6](vec2(0, 0), vec2(1, 0), vec2(1, 1),
+                                    vec2(0, 0), vec2(1, 1), vec2(0, 1));
+    vec2 uv = corners[vertex % 6u];
+    uvec4 lo = prismBuffer(probeDebugBuffers, push.bounds).texels[node * 2u];
+    uvec4 hi = prismBuffer(probeDebugBuffers, push.bounds).texels[node * 2u + 1u];
+    uint axis = face / 2u;
+    vec3 corner = vec3(0.0);
+    corner[axis] = float(face % 2u);
+    corner[(axis + 1u) % 3u] = uv.x;
+    corner[(axis + 2u) % 3u] = uv.y;
+    debugNormal = vec3(uv, 0.0);
+    debugProbe = hi.w; // Zero for an internal node, number of instances for a leaf.
+    gl_Position = push.viewProjection * vec4(mix(uintBitsToFloat(lo.xyz), uintBitsToFloat(hi.xyz), corner), 1.0);
+}
+
 void main()
 {
-    if (push.view != 1u)
+    if (push.view == ProbeDebugInstanceBvh)
+    {
+        drawInstanceBounds(uint(gl_VertexIndex));
+        return;
+    }
+
+    if (push.view != ProbeDebugIrradiance && push.view != ProbeDebugState)
     {
         vec2 corner = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
         debugNormal = vec3(corner, 0.0);
@@ -26,7 +51,9 @@ void main()
     uint  cascade = probe / probesPerCascade();
     ivec3 grid    = probeGridOf(probe);
     bool  hidden  = cascade > 0u && probeInCascade(cascade - 1u, grid * 2);
-    if (hidden || !probeIsCurrent(probe, grid) || probeState(probe) == ProbeStateFresh)
+    bool current  = probeIsCurrent(probe, grid);
+    bool hasTile  = current && probeState(probe) != ProbeStatePending;
+    if (hidden || (push.view == ProbeDebugIrradiance && !hasTile))
     {
         gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
         debugNormal = vec3(0.0, 1.0, 0.0);

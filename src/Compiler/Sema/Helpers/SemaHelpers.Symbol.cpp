@@ -1454,13 +1454,11 @@ namespace
         const SymbolStruct& symStruct = typeInfo.payloadSymStruct();
         const SourceCodeRef codeRef{node.srcViewRef(), tokNameRef};
 
-        // A constant reached through the type itself lives in the struct's scope and needs neither
-        // its layout nor its other members. Waiting for the struct to complete there would turn a
-        // field default that names one of the struct's own constants into a dependency of the
-        // struct on itself. Anything else still waits: a field needs the layout, and a function
-        // may have overloads in an 'impl' that has not been registered yet. Until the struct is
-        // complete its fields are still being added, so that first lookup leaves out the members
-        // of 'using' fields; a name the struct declares itself outranks them anyway.
+        // Constants and nested types can be named before the containing struct completes. A
+        // default can refer to a constant in its own struct, and a qualified implementation
+        // must find its nested type before that type can finish. Fields need a complete layout,
+        // and functions may have overloads in an 'impl' that has yet to register. Leave out
+        // 'using' fields on the first lookup because the struct may still be adding them.
         const bool throughType = !sema.isValue(node.nodeLeftRef);
         if (!throughType)
             SWC_RESULT(sema.waitSemaCompleted(&symStruct, codeRef));
@@ -1472,7 +1470,7 @@ namespace
         lookUpCxt.skipUsingFieldMembers = throughType;
 
         SWC_RESULT(Match::match(sema, lookUpCxt, idRef));
-        if (throughType && (lookUpCxt.empty() || !std::ranges::all_of(lookUpCxt.symbols().span(), [](const Symbol* sym) { return sym->isConstant(); })))
+        if (throughType && (lookUpCxt.empty() || !std::ranges::all_of(lookUpCxt.symbols().span(), [](const Symbol* sym) { return sym->isConstant() || sym->isType(); })))
         {
             SWC_RESULT(sema.waitSemaCompleted(&symStruct, codeRef));
             lookUpCxt               = {};

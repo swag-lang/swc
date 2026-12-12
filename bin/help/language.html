@@ -652,6 +652,7 @@ indent-style = spaces</span></div>
 <div class="code-block"><span class="SCde"><span class="SCmp">#import</span>(<span class="SStr">"gui"</span>, location: <span class="SStr">"swag@std"</span>)
 <span class="SCmp">#load</span>(<span class="SStr">"../../shared/pluginapi.swg"</span>)</span></div>
 <p>A loaded file may state <span class="code-inline">#import</span> and <span class="code-inline">#load</span> of its own, and it may declare against the module's dependencies: its declarations are compiled with the regular sources, after every import is resolved.</p>
+<p>A top-level <span class="code-inline">#run</span> block in a file brought in by setup <span class="code-inline">#load</span> runs during setup, before ordinary declarations and imports are available. To use those declarations at compile time, put the <span class="code-inline">#run</span> expression in an ordinary declaration, such as a constant initializer.</p>
 <p>Use it when several modules must agree on the same declarations — a version constant, an entry-point signature, the shape of a structure crossing a library boundary — and none of them owns runnable code for it. Making that agreement a module instead would add an entry to the build graph and an artifact under <span class="code-inline">.output</span> to publish names that carry no code. Reach for <span class="code-inline">#import</span> as soon as the shared thing has an implementation: each loading module compiles its own copy of a loaded file, which is what makes it the wrong tool for anything but declarations.</p>
 <h3 id="_002_002_source_files_swg">Source Files</h3>
 <h3 id="_002_002_source_files_swg_Source_Files">Source Files</h3>
@@ -666,14 +667,16 @@ indent-style = spaces</span></div>
 <p>Use files and folders to group concepts for readers, then use namespaces when the qualified program name should also express that grouping.</p>
 <h3 id="_002_002_source_files_swg_Script_Files">Script Files</h3>
 <p>The <span class="code-inline">.swgs</span> extension is reserved for standalone scripts. A script is compiled as an individual input rather than discovered as part of a workspace module. Use <span class="code-inline">.swg</span> for reusable application and library code.</p>
+<p>A top-level <span class="code-inline">#run</span> block in a script runs during module setup. It sees the runtime declarations available at setup time. The compiler resolves imports and analyzes the script's ordinary declarations after setup finishes. Use <span class="code-inline">#main</span> for runtime code that uses those declarations and a <span class="code-inline">#run</span> expression in an ordinary declaration for compile-time code that uses them.</p>
 <div class="blockquote blockquote-note">
 <div class="blockquote-title-block"><span class="blockquote-title">Note</span></div>
 <p>The compiler, not the host filesystem order, determines compilation. Never rely on file names to initialize runtime state; use <span class="code-inline">#init</span> and explicit dependencies between values instead.</p>
 </div>
 <h3 id="_002_003_global_declaration_order_swg">Global Declaration Order</h3>
 <h3 id="_002_003_global_declaration_order_swg_Top-Level_Declaration_Order">Top-Level Declaration Order</h3>
-<p>The order of all <b>top-level</b> declarations in Swag does not matter. This means you can reference constants, variables, or functions before they are defined — either within the same file or across multiple files.</p>
+<p>In ordinary source, <b>top-level</b> declarations can appear in any order. You can reference constants, variables, or functions before they are defined, either within the same file or across multiple files.</p>
 <p>This flexibility is especially useful in large codebases, where logical flow or readability may benefit from organizing code independently of declaration order.</p>
+<p>A top-level <span class="code-inline">#run</span> block in a script or a file included through setup <span class="code-inline">#load</span> executes during module setup. Ordinary declarations become available after setup.</p>
 <div class="code-block"><span class="SCde"><span class="SCmt">// In this example, we declare a constant 'A' and initialize it with 'B',</span>
 <span class="SCmt">// even though 'B' has not yet been declared or defined.</span>
 <span class="SKwd">const</span> <span class="SCst">A</span> = <span class="SCst">B</span>

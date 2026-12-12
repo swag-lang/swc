@@ -46,7 +46,14 @@ namespace
         if (targetView.hasSymbol())
             return targetView.sym()->idRef();
 
-        return sema.idMgr().addIdentifier(sema.ctx(), targetView.node()->codeRef());
+        // Qualified and specialized targets have not been resolved in the declaration pass.
+        // The terminal identifier matches the name that waiters use.
+        const AstNode* target = targetView.node();
+        if (const auto* member = target->safeCast<AstMemberAccessExpr>())
+            target = &sema.node(member->nodeRightRef);
+        if (const auto* generic = target->safeCast<AstGenericArgListExpr>())
+            target = &sema.node(generic->nodeExprRef);
+        return sema.idMgr().addIdentifier(sema.ctx(), target->codeRef());
     }
 
     void registerPendingImplTarget(Sema& sema, SymbolImpl& symImpl, AstNodeRef nodeRef)
@@ -82,12 +89,8 @@ Result AstImpl::semaPostDeclChild(Sema& sema, const AstNodeRef& childRef) const
 {
     if (childRef == nodeIdentRef)
     {
-        const SemaNodeView identView{sema, nodeIdentRef, SemaNodeViewPartE::Node | SemaNodeViewPartE::Symbol};
-        IdentifierRef      idRef = IdentifierRef::invalid();
-        if (identView.hasSymbol())
-            idRef = identView.sym()->idRef();
-        else
-            idRef = sema.idMgr().addIdentifier(sema.ctx(), identView.node()->codeRef());
+        const SemaNodeView  identView{sema, nodeIdentRef, SemaNodeViewPartE::Symbol};
+        const IdentifierRef idRef = resolveImplRegistrationTargetId(sema, nodeIdentRef);
 
         auto* sym = Symbol::make<SymbolImpl>(sema.ctx(), this, tokRef(), idRef, SymbolFlagsE::Zero);
         sema.setSymbol(sema.curNodeRef(), sym);

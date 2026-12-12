@@ -24,6 +24,8 @@ PRISM_PUSH_CONSTANTS
     uint  historyValid;    // Whether the previous image holds the last frame's result.
     float blend;           // Weight of the current frame in a steady state.
     float clipGamma;       // Deviations of the neighborhood the history may stay from its mean.
+    uint  previousDepth;   // Linear depth of the previous frame.
+    float depthTolerance;
 } pc;
 
 vec4 toYCoCg(vec4 c)
@@ -73,7 +75,10 @@ void main()
     // The current neighborhood: its moments in YCoCg and coverage, its bounds, and its nearest
     // surface.
     ivec2 last    = ivec2(size) - 1;
-    vec4  current = fetchTexel(pc.color, p, 0);
+    vec2  uv      = texelCenter(p, size);
+    // Gather the current color at the unjittered output position. Without this shift,
+    // a texture edge moves with the jitter even while geometry and history are still.
+    vec4  current = sampleTexture(pc.color, view.samplers.y, uv + view.jitter.xy * 0.5, 0.0);
     vec4  m1      = vec4(0.0);
     vec4  m2      = vec4(0.0);
     vec4  low     = vec4(1e30);
@@ -101,7 +106,6 @@ void main()
     }
 
     vec4 result = current;
-    vec2 uv     = texelCenter(p, size);
     vec2 motion = fetchTexel(pc.motion, closest, 0).xy;
     if (nearest >= 1.0)
     {
@@ -111,8 +115,17 @@ void main()
         motion = uv - view.jitter.xy * 0.5 - previousCoordinates(view, world);
     }
 
+    // The resolved color history stays on the unjittered grid. Depth, written by the
+    // G-buffer, still lives on the previous frame's jittered raster grid.
     vec2 previous = uv - motion;
-    if (pc.historyValid != 0u && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
+    vec2 previousDepthUV = previousRasterUV(view, uv, motion);
+    // At a stationary silhouette, jitter intentionally samples both surfaces. A full
+    // depth rejection there would replace the accumulated edge with a new raw sample.
+    bool reprojected = any(greaterThan(abs(motion * size), vec2(0.25)));
+    if (pc.historyValid != 0u &&
+        all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))) &&
+        (!reprojected || historyDepthMatches(view, pc.previousDepth, previousDepthUV,
+                                             worldPosition(view, uv, fetchTexel(pc.depth, p, 0).x), pc.depthTolerance)))
     {
         vec4 mean      = m1 / 9.0;
         vec4 deviation = sqrt(max(m2 / 9.0 - mean * mean, vec4(0.0)));

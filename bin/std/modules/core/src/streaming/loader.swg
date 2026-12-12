@@ -1089,6 +1089,10 @@ private impl Loader
 
                     input = inflated.toSlice()
                 }
+                else if entry.read.codec != .None and not entry.read.decompressed
+                {
+                    fail Errors.UnsupportedFormatError{"the range is stored in a codec only a platform storage stack decompresses"}
+                }
 
                 context.input = input
                 if let decode = entry.decode

@@ -6,13 +6,16 @@ using Swag
 // How the bytes of a [[Core.Streaming.Read]] are stored at their source.
 //
 // A source that decompresses a codec itself, in software or in hardware, says so through
-// [[Core.Streaming.ISource.decompresses]]; the loader decompresses the others on the CPU before
-// the decode of the request. Codecs of platform storage stacks (GDeflate, Kraken, BCPack) join
-// this list with the sources that read them.
-enum Codec
+// [[Core.Streaming.ISource.decompresses]]; the loader decompresses `Zstd` on the CPU before the
+// decode of the request, and fails a read of another codec that its source did not decompress.
+// The values are those a [[Core.Streaming.PackWriter]] stores in the chunk table of a pack.
+enum Codec: u32
 {
-    None     // Stored as they are used.
-    Zstd     // One Zstandard frame.
+    None     = 0     // Stored as they are used.
+    Zstd     = 1     // One Zstandard frame.
+    GDeflate = 2     // Reserved for DirectStorage, which decompresses it on the GPU.
+    Kraken   = 3     // Reserved for the PlayStation 5 storage stack, which decompresses it in hardware.
+    BcPack   = 4     // Reserved for the Xbox storage stack, which decompresses it in hardware.
 }
 
 // Where a [[Core.Streaming.Read]] delivers its bytes.

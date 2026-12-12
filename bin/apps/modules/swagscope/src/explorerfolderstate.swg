@@ -11,6 +11,7 @@ struct ExplorerFolderState
     artwork:         ExplorerArtworkSource = .Online
     crop:            Image.SmartCropMode   = .Attention
     kind:            ExplorerKindFilter
+    additionalKinds: u32
     sortColumn:      u32
     descending:      bool
     showTileCaption: bool                  = true
@@ -36,6 +37,7 @@ impl ExplorerFolderState
             .artwork         = explorer.artworkSource
             .crop            = explorer.thumbnailCrop
             .kind            = explorer.kindFilter
+            .additionalKinds = explorer.additionalKindFilters
             .sortColumn      = explorer.sortColumn
             .descending      = explorer.descending
             .showTileCaption = explorer.showTileCaption
@@ -60,6 +62,11 @@ impl ExplorerFolderState
         explorer.artworkSource   = cast(u32, .artwork) < ExplorerArtworkSourceValues.count ? .artwork : .Online
         explorer.thumbnailCrop   = cast(u32, .crop) < ThumbnailCropModes.count ? .crop : .Attention
         explorer.kindFilter      = cast(u32, .kind) < ExplorerKindFilterValues.count ? .kind : .All
+        explorer.additionalKindFilters = .additionalKinds
+        if explorer.kindFilter != .All
+        {
+            explorer.additionalKindFilters &= ~explorer.kindFilterBit(explorer.kindFilter)
+        }
         explorer.sortColumn      = .sortColumn < ExplorerColumnValues.count and explorerColumnSortable(ExplorerColumnValues[.sortColumn]) ? .sortColumn : 0
         explorer.descending      = .descending
         explorer.showTileCaption = .showTileCaption

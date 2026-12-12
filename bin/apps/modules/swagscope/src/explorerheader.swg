@@ -256,7 +256,7 @@ impl Explorer
         .queryChip.setLabel(query)
         let before = right
         .placeChip(.queryChip, query.count != 0 and not open, ref right, leftEdge)
-        .placeChip(.kindChip, .kindFilter != .All, ref right, leftEdge)
+        .placeChip(.kindChip, .hasKindFilter(), ref right, leftEdge)
 
         // The path takes what remains and ellipsizes in it.
         let crumbRight = right < before ? right + ChipGap : right

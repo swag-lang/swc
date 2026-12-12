@@ -54,6 +54,7 @@ namespace ViewerCommands
     const Up                = "scope.explore.up"
     const Refresh           = "scope.explore.refresh"
     const ClearCaches       = "scope.explore.clearCaches"
+    const PinFolder         = "scope.explore.pinFolder"
     const EditLocation      = "scope.explore.location"
     const ChooseFolder      = "scope.explore.choose-folder"
     const CopyLocation      = "scope.explore.location.copy"
@@ -195,6 +196,7 @@ impl ViewerWindow
                          [ViewerCommands.EditLocation, ViewerCommands.ChooseFolder, ViewerCommands.CopyLocation,
                           ViewerCommands.OpenSystemFolder, ViewerCommands.RevealArchive],
                          menuSection: 1)
+            .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.PinFolder, menuSection: 1)
 
             // The explorer's own sort, kind and view menus, and the actions of what it holds,
             // stay direct controls and lens rows.
@@ -1206,6 +1208,15 @@ impl ViewerWindow
             hidden   = not exploring
             disabled = not exploring or .explorer!.clearingCaches
 
+        case ViewerCommands.PinFolder:
+            let eligible = exploring and not .explorer!.listing.isArchive and not .explorer!.listing.isFileStore
+            let pinned   = eligible and .isFolderPinned(.explorer!.listing.path)
+            name     = pinned ? texts.explore_UnpinFolder : texts.explore_PinFolder
+            icon     = .commandGlyph(.Folder)
+            hidden   = not eligible
+            checked  = pinned
+            toggle   = true
+
         case ViewerCommands.EditLocation:
             name   = texts.cmd_EditLocation
             icon   = .commandGlyph(.Edit)
@@ -1345,9 +1356,7 @@ impl ViewerWindow
                 icon    = .commandGlyph(kindFilterIcon(ExplorerKindFilterValues[index]))
                 hidden  = not exploring
                 toggle  = true
-                checked = exploring and cast(u64, .explorer!.kindFilter) == index
-                evt.renderingHint.add(.ExclusiveGroup)
-                evt.updatedFields.add(.RenderingHint)
+                checked = exploring and .explorer!.isKindFilterEnabled(ExplorerKindFilterValues[index])
             }
 
             for id, index in ViewerCommands.Boards where evt.id == id
@@ -1745,6 +1754,9 @@ impl ViewerWindow
 
         case ViewerCommands.ClearCaches:
             explorer.clearCaches()
+
+        case ViewerCommands.PinFolder:
+            .togglePinnedFolder(explorer.listing.path)
 
         case ViewerCommands.EditLocation:
             explorer.address.beginEdit()

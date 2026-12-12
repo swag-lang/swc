@@ -71,8 +71,8 @@ impl ExplorerEntry
         .children == other.children and
         .albumTrack == other.albumTrack
 
-    // Writes the attributes the file system reports as the letters of a file manager: read-only,
-    // hidden, system, archive, compressed, encrypted and link.
+    // Writes the read-only, hidden, system, archive, compressed, encrypted, link and availability
+    // attributes the file system reports.
     mtd const attributesText()->String
     {
         var result: String
@@ -110,6 +110,21 @@ impl ExplorerEntry
         if flags.has(.ReparsePoint)
         {
             result += "L"
+        }
+
+        if flags.has(.Offline) or flags.has(.RecallOnOpen) or flags.has(.RecallOnDataAccess)
+        {
+            result += "O"
+        }
+
+        if flags.has(.Pinned)
+        {
+            result += "P"
+        }
+
+        if flags.has(.Unpinned)
+        {
+            result += "U"
         }
 
         return result

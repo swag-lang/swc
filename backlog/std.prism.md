@@ -847,20 +847,34 @@ modern engine that the first slice must not prevent; they are not part of that s
   `Rg16Float`, and a sampled depth. Motion uses the previous transform of each instance slot (kept
   with its generation by the renderer's `TemporalState`, since the render world is const during a
   frame), the previous view, and for skinned and morphed draws the previous frame's joint matrices
-  and weights, which `DeformationResources` keeps in a second element array. Copying the depth of
-  a single-sampled prepass instead is left for later; the G-buffer stays independent of MSAA.
+  and weights, which `DeformationResources` keeps in a second element array. The G-buffer stays
+  independent of MSAA; a single-sampled frame draws it before the scene color and copies its depth
+  into the scene color with a full-screen pass (`shaders/depthcopy.frag`, `gl_FragDepth` from the
+  sampled 32-bit depth, bit for bit) instead of a depth prepass, so the opaque draws rasterize
+  their depth once. The G-buffer and forward vertex stages share `invariant gl_Position`, so the
+  forward pass's test for equality keeps exactly the fragments a prepass keeps; a multisampled
+  frame keeps its prepass.
 - Decision: the passes are compute passes of the render graph, one recorder type
   (`ScreenDispatch`) whose descriptors are filled from the graph during execution, each in its own
   pass so that the graph derives every barrier: the hierarchical depth (min and max, `Rg32Float`,
   first level half the next power of two, `HzbLayout`) builds one level per pass and its first
   level writes the linear depth history; GTAO (Jimenez et al. 2016: horizon search per slice,
   closed-form cosine-weighted integral, bent normal, multiple-bounce fit) at half or full
-  resolution, a 5x5 edge-aware blur and a temporal pass with min-max clamping; reflections drawn
-  from the GGX distribution of visible normals (Heitz 2018), traced through the hierarchical depth,
-  resolved at full resolution by reusing the rays of neighbors with the ratio estimator (sum of
-  f/pdf times light over sum of f/pdf, Stachowiak 2015) and Karis weighting, the light read from
-  the previous frame's lit scene at the reprojected hit, then a temporal pass clipping in YCoCg;
-  diffuse light with the same tracer and resolve over cosine rays, a blur, and the temporal pass.
+  resolution, then a temporal pass with min-max clamping whose upsample also blurs it (a Gaussian
+  of one signal texel over three by three texels, weighted by depth and normal: the blur fused into
+  the accumulation); reflections drawn from the GGX distribution of visible normals (Heitz 2018),
+  traced through the hierarchical depth, resolved at the resolution of the rays by reusing the rays
+  of neighbors with the ratio estimator (sum of f/pdf times light over sum of f/pdf, Stachowiak
+  2015) and Karis weighting, the light read from the previous frame's lit scene at the reprojected
+  hit, then a temporal pass clipping in YCoCg; diffuse light with the same tracer and resolve over
+  cosine rays, a 5x5 edge-aware blur at the ray resolution, and the temporal pass. Only the temporal
+  passes work at full resolution: they upsample from the three by three signal texels around each
+  pixel, by the bilinear tent (with a small floor, so that a matching texel further away stands in
+  where the nearest ones lie on another surface) times closeness in depth and normal. A guide of
+  each signal resolution (`shaders/guide.comp`, `Rgba32Float`: linear depth, octahedral normal and
+  roughness of the pixel each signal texel stands for this frame) replaces the G-buffer reads of
+  the resolves, the blur and the upsample, and the blur and temporal passes load their texels and
+  guides once per workgroup into shared memory.
   Histories are graph histories: linear depth, lit scene with mips (copied after the transparent
   pass), occlusion, reflections, diffuse light; a frame of another size or after a frame without
   the passes starts them over. Reflections and diffuse light start on the second frame.
@@ -877,14 +891,30 @@ modern engine that the first slice must not prevent; they are not part of that s
   normal times `min(visibility, 1 - h)`, and without it the fallback times the multiple-bounce
   visibility. Probes (worldgi) replace the fallback hooks (`indirectDiffuseFallback`,
   `indirectSpecularFallback`) and take the misses of the rays; the screen keeps what it sees.
-- Decision: `RenderSettings.screenSpace` (`ScreenSpaceSettings`) turns the passes on per frame
-  (off by default: the histories make each frame depend on the frames before it, which the tests of
-  frame equality and of exact pass lists do not expect), with occlusion, reflection, diffuse and
+- Decision: `RenderSettings.screenSpace` (`ScreenSpaceSettings`) turns the passes on per frame,
+  with occlusion, reflection, diffuse and
   temporal settings and a debug view (occlusion, bent normals, reflections, diffuse light, hit
   coverage, motion, normals, roughness) drawn over the display after the output pass. They run where
   the device has compute, storage textures, storage buffers, sampled depth and two color images; the
-  frame graph is unchanged elsewhere. A Halton jitter of the projection exists
-  (`TemporalSettings.jitter`, off) for a TAA pass that is not written.
+  frame graph is unchanged elsewhere.
+- Decision: the screen-space passes are on by default (`ScreenSpaceSettings.enabled`, occlusion and
+  reflections; diffuse light stays opt-in), decided 2026-12-12 once every test that compares frames
+  or exact pass lists sets the setting itself (56 renderer creations in the functional, integration
+  and stress suites, and the View tests through `frameEqualitySettings`), and the functional (252)
+  and Vulkan integration (76) suites passed with the default on. A program or test that compares
+  frames turns them off: the histories make each frame depend on the ones before it. The render
+  benchmark sets the setting from its options, so its direct and GI baselines are unchanged.
+- Decision: temporal anti-aliasing (`ScreenSpaceSettings.antiAliasing`, `AntiAliasingSettings`, off
+  by default) resolves the Halton jitter of the projection, which it turns on: a compute pass
+  (`shaders/taa.comp`) after the transparent pass and the lit scene copy, before post-processing,
+  reads the resolved scene color (a target declared with descriptors, multisampled or not), takes
+  the motion of the nearest surface of the three by three neighborhood (the background reprojected
+  at the far plane), reads its history (graph history "anti-aliased scene") with a Catmull-Rom
+  filter of five bilinear taps, clips it toward the neighborhood's mean in YCoCg and coverage
+  within `clipGamma` deviations and its bounds (Salvi), scales it by the exposure ratio, and blends
+  with weights divided by luminance (Karis 2014). Post-processing and the output pass read the
+  anti-aliased texture (`bindColor`). It needs the G-buffer's motion, so it runs with the
+  screen-space passes.
 - Progress: on lavapipe under the validation layer (no message), `integration/screenspace.swg`
   checks that the occlusion darkens the inner corner of a floor and a wall (debug view: visibility
   0.77 at the corner against 0.99 on the open floor) and the lit corner (189 to 121 of 255 in red)
@@ -895,7 +925,17 @@ modern engine that the first slice must not prevent; they are not part of that s
   reprojection, the previous transforms by slot and generation, the hierarchical depth sizes, the
   slice integral, the multiple-bounce fit, the specular occlusion, and the graph on the recording
   device: the passes of the first and second frames, the histories, the G-buffer target, nothing
-  without the setting or without storage textures, and the restart after a resize.
+  without the setting or without storage textures, and the restart after a resize; that every
+  pass before the histories writes at the signal resolution, that a single-sampled frame has a
+  depth copy and no prepass and a multisampled one the reverse, and that anti-aliasing jitters the
+  frame and the output reads its history, with one or four samples.
+- Progress: on lavapipe under the validation layer (no message), the depth copy shows exactly the
+  frame of the depth prepass (0 pixels differ, two materials, overlapping boxes); temporal
+  anti-aliasing of a glowing box against black, after 16 frames, gives 78 partly covered edge
+  pixels against 84 with four samples per pixel and 0 single-sampled, within 32 of 255 of the
+  four-sample value on average, and keeps the inside exact; a glowing cube resting 12 frames then
+  moving 0.35 m per frame leaves no trail where it rested and where it passed (71 of 255 with and
+  without anti-aliasing) and shows at once where it arrived (250 and 250).
 - Progress: cost of each pass on lavapipe at 320x180 (four shared cores, the last frame of twelve,
   occlusion, reflections and diffuse light at half resolution, a room of four boxes): G-buffer
   0.62 ms, hierarchical depth 1.64 ms (all levels), GTAO 1.11 ms, its blur 2.11 ms, its temporal
@@ -903,7 +943,27 @@ modern engine that the first slice must not prevent; they are not part of that s
   resolve 5.29 ms, blur 4.67 ms, temporal 2.63 ms, lit scene copy 1.29 ms; the frame's GPU median is
   44.3 ms against 4.2 ms without. lavapipe runs compute on the CPU, so these weigh the passes
   against each other, not against a GPU; the full-resolution passes (resolves, blurs, temporal
-  passes) dominate.
+  passes) dominated.
+- Progress: the same scene after the resolves, the diffuse blur and the guides moved to the ray
+  resolution and the occlusion blur into its temporal pass, 2026-12-12, measured as each pass's
+  shortest time over 40 frames after 8 of warm-up (the cost test now keeps minima, which other work
+  only lengthens), the best of two runs alternating the master build and this one on a machine at a
+  load of about 20 on four cores: G-buffer 0.83 to 0.83 ms, hierarchical depth 1.09 to 1.17, guide
+  (new) 0.25, GTAO 1.91 to 1.84, its blur 2.39 to none, its temporal pass 2.48 to 3.32, reflection
+  trace 2.54 to 2.84, resolve 5.83 to 1.80, temporal 2.59 to 4.17, diffuse trace 2.55 to 2.70,
+  resolve 21.0 to 5.17, blur 19.8 to 0.96, temporal 2.54 to 3.45, lit scene copy 0.90 to 0.92. The
+  passes that were at full resolution (resolves, blurs, temporal passes) fall from 56.6 to 18.9 ms,
+  the screen-space passes from 65.6 to 28.6 ms, the frame's best GPU time from 150 to 92 ms (10 ms
+  without the passes). The load inflates the heavy passes of the master build most (its diffuse
+  resolve and blur measured 10.7 and 4.8 ms in a quieter run), so the ratio is uncertain, not its
+  direction. The temporal passes cost more than before: nine guided taps and a shared tile.
+- Progress: the `sponza` fixture with probes and screen (`gi-run --frames 120`, `-gi` and
+  `-screen-space`), 2026-12-12, master build to this one: noon atrium FLIP 0.0745 to 0.0749, SSIM
+  0.788 to 0.789, PSNR 30.22 to 30.21 dB, Rel. 0.0881 to 0.0879, indirect rel. 0.153 to 0.152,
+  indirect energy 0.953 to 0.952; lamp atrium FLIP 0.0598 to 0.0599, SSIM 0.867 to 0.867, PSNR
+  29.94 to 29.94 dB, Rel. 0.1405 to 0.1406, indirect rel. 0.445 to 0.444, indirect energy 0.870 to
+  0.867. The master build reproduces the earlier table exactly; the screen-space change is
+  neutral in quality.
 - Progress: the `sponza` fixture with the screen-space passes on (`gi-run --prism-option=-screen-space
   --prism-option=true`, occlusion, reflections and diffuse light at their defaults, five steady
   frames), 2026-12-11, lavapipe, 640x360 against the cached 256-sample reference, four views:
@@ -1037,10 +1097,14 @@ modern engine that the first slice must not prevent; they are not part of that s
   for the rough and missed lobes; amortize the irradiance blend (a probe per workgroup with its rays
   in shared memory); measure convergence against frames and the ray budget, and lower the default
   hysteresis or prioritize fresh probes; explain the second pipeline that draws nothing.
-  Screen-space: halve the cost of the full-resolution passes (resolve at the ray resolution and
-  upsample in the temporal pass, fuse the occlusion blur into its temporal pass), a TAA pass that
-  resolves the jitter, the depth of a single-sampled prepass reused as the G-buffer depth, and turn
-  the passes on by default once the suites that compare frames set them explicitly. Render the pinned 1280x720, 1024-sample reference
+  Screen-space: run the temporal passes of occlusion, reflections and diffuse light as one pass
+  over three histories (one G-buffer read, one reprojection test), or at the signal resolution with
+  the depth- and normal-aware upsample moved into the shading; time the passes on a GPU, where
+  the shared tiles should pay, and on an idle machine for a firm ratio; give transparent surfaces
+  motion (or a reactive mask) for the anti-aliasing, and a sharpening pass after it if the
+  Catmull-Rom fetch proves soft; tell the anti-aliasing of a cut (camera jump) by the depth history
+  rather than by clipping alone; turn anti-aliasing on by default with single sampling once it is
+  judged against MSAA on Sponza. Render the pinned 1280x720, 1024-sample reference
   once on a workstation and keep its cache, and time the passes on a GPU.
 - Done when: in Sponza, moving the sun changes the bounced light in the galleries within a few
   frames, at interactive frame times on a mid-range GPU, and the image stays close to the path-

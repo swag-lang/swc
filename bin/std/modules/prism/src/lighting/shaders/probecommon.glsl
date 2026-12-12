@@ -4,9 +4,21 @@
 // The trace defines PROBE_TRACES and starts with the traced scene of `raytrace.glsl`, whose push
 // constants it shares: the probe's indices are then its pass tables.
 //
-// The ray results hold one texel per traced ray, probe after probe of the update: the radiance
-// the ray brings back, then the distance to its hit, negative for the back of a one-sided surface
-// and ProbeMissDistance for a miss.
+// The schedule pass lists the probes a frame updates in the schedule buffer, in uvec4 texels:
+//
+//     0       dispatch of the trace of the probes that trace every ray: rays / 32, probes, 1
+//     1       dispatch of the trace of the probes that trace their fixed rays only: 1, probes, 1
+//     2       dispatch of the relocation of every listed probe: groups of 32, 1, 1
+//     3       dispatch of the blends: one workgroup per probe that traces every ray, 1, 1
+//     4       first probe of each sweep of the schedule for the next frame: fresh, changed, others
+//     5       probes that trace every ray, probes that trace their fixed rays only
+//     6...    the list, four probes per texel: from the first entry, the probes that trace every
+//             ray; from the last entry back, the probes that trace their fixed rays only
+//
+// A slot names a listed probe: the probes that trace every ray first, then the others. The ray
+// results hold one texel per traced ray, slot after slot: the radiance the ray brings back, then
+// the distance to its hit, negative for the back of a one-sided surface and ProbeMissDistance for
+// a miss.
 
 #ifndef PRISM_PROBECOMMON_GLSL
 #define PRISM_PROBECOMMON_GLSL
@@ -42,17 +54,40 @@ vec4 probeSampleAtlas(uint textureIndex, uint samplerIndex, vec2 uv)
 
 const float ProbeMissDistance = 1e27;
 
-vec4 probeRayResult(uint slot, uint ray)
+const uint ProbeScheduleHeader = 6u;
+
+uint  probeScheduleBuffer()            { return probeVolumeTexel(16u).x; }
+uvec4 probeScheduleTexel(uint index)   { return prismBuffer(probeBuffers, probeScheduleBuffer()).texels[index]; }
+
+// Returns the probes of this frame that trace every ray, then those that trace their fixed rays only.
+uvec2 probeListed() { return probeScheduleTexel(5u).xy; }
+
+// Returns the list entry of slot `slot` of this frame's update, out of `probes` entries.
+uint probeEntryOfSlot(uint slot, uint probes)
 {
-    return uintBitsToFloat(prismBuffer(probeBuffers, probePushRays).texels[slot * probeVolumeTexel(1u).x + ray]);
+    uint full = probeListed().x;
+    return slot < full ? slot : probes - 1u - (slot - full);
 }
 
 // Returns the probe that slot `slot` of this frame's update names.
 uint probeOfSlot(uint slot)
 {
     uvec4 counts = probeVolumeTexel(0u);
-    uvec4 rays   = probeVolumeTexel(1u);
-    return (rays.z + slot) % (counts.x * counts.y * counts.z * counts.w);
+    uint  entry  = probeEntryOfSlot(slot, counts.x * counts.y * counts.z * counts.w);
+    return probeScheduleTexel(ProbeScheduleHeader + entry / 4u)[entry % 4u];
+}
+
+// Returns the first ray result of slot `slot`: the probes that trace every ray come first.
+uint probeRayBase(uint slot)
+{
+    uvec4 rays = probeVolumeTexel(1u);
+    uint  full = probeListed().x;
+    return slot < full ? slot * rays.x : full * rays.x + (slot - full) * rays.y;
+}
+
+vec4 probeRayResult(uint slot, uint ray)
+{
+    return uintBitsToFloat(prismBuffer(probeBuffers, probePushRays).texels[probeRayBase(slot) + ray]);
 }
 
 #endif

@@ -5,8 +5,10 @@
 // Prism.ProbeSurroundings is the CPU statement of the same rule.
 //
 // It also stamps each probe with its current grid coordinate: a probe stamped at another one
-// entered the volume since its last update, and starts again from zero offset and zero updates,
-// so that the blending passes replace its maps rather than blend them.
+// entered the volume since its last update, and starts again from zero offset, zero updates and
+// zero blends, so that the blending passes replace its maps rather than blend them. A probe that
+// traces every ray and stays active is blended this frame: it counts the blend, and keeps the
+// frames since its previous blend, by which the blends scale the hysteresis.
 
 layout(local_size_x = 32) in;
 
@@ -15,9 +17,10 @@ const float MinFrontDistance = 0.3;
 
 void main()
 {
-    uvec4 rays = probeRays();
-    uint  slot = gl_GlobalInvocationID.x;
-    if (slot >= rays.w)
+    uvec4 rays   = probeRays();
+    uvec2 listed = probeListed();
+    uint  slot   = gl_GlobalInvocationID.x;
+    if (slot >= listed.x + listed.y)
         return;
 
     uint  probe   = probeOfSlot(slot);
@@ -26,6 +29,7 @@ void main()
     bool  current = all(equal(probeStoredGrid(probe), grid));
     vec3  offset  = current ? probeOffset(probe) : vec3(0.0);
     uint  updates = current ? probeUpdates(probe) : 0u;
+    uvec4 blend   = current ? probeDataTexel(probe * ProbeDataTexels + 2u) : uvec4(0u, 0u, floatBitsToUint(0.0), 0u);
 
     uint  backfaces    = 0u;
     float nearestFront = 1e30;
@@ -86,6 +90,17 @@ void main()
     offset = clamp(offset, vec3(-0.45 * spacing), vec3(0.45 * spacing));
     uint state = !inside && nearCell ? ProbeStateActive : ProbeStateInactive;
 
-    prismBuffer(probeBuffers, probePushData).texels[probe * 2u]      = uvec4(floatBitsToUint(offset), state);
-    prismBuffer(probeBuffers, probePushData).texels[probe * 2u + 1u] = uvec4(uvec3(grid), updates + 1u);
+    // The frame of the last blend, the frames since the one before, and the blends.
+    if (slot < listed.x && state == ProbeStateActive)
+    {
+        uint frame = rays.w;
+        blend.y = blend.w > 0u ? frame - blend.x : 0u;
+        blend.x = frame;
+        blend.w += 1u;
+    }
+
+    uint base = probe * ProbeDataTexels;
+    prismBuffer(probeBuffers, probePushData).texels[base]      = uvec4(floatBitsToUint(offset), state);
+    prismBuffer(probeBuffers, probePushData).texels[base + 1u] = uvec4(uvec3(grid), updates + 1u);
+    prismBuffer(probeBuffers, probePushData).texels[base + 2u] = blend;
 }

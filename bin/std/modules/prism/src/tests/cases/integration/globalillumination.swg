@@ -117,8 +117,8 @@ func giLinear(image: Pixel.Image, x, y: s32, channel: u32 = 0)->f32
     return code <= 0.04045 ? code / 12.92 : Math.pow((code + 0.055) / 1.055, 2.4)
 }
 
-// Fills every probe of the volume of `renderer` by hand: in state `state`, updated once at its
-// current place, with the uniform irradiance 1.5 and distances far beyond the cell.
+// Fills every probe of the volume of `renderer` by hand: in state `state`, traced and blended once
+// at its current place, with the uniform irradiance 1.5 and distances far beyond the cell.
 func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
 {
     let gi     = ref renderer.globalIllumination
@@ -129,6 +129,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
         let grid = volume.gridOf(index)
         data.add([0, 0, 0, cast(u32, state)])
         data.add([cast #bit (u32, grid[0]), cast #bit (u32, grid[1]), cast #bit (u32, grid[2]), 1])
+        data.add([0, 0, 0, 1])
     }
 
     assume gpu.writeBuffer(gi.data, 0, Swag.makeSlice(cast([*] const u8, data.toSlice().buffer), data.count * 4))
@@ -435,6 +436,209 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
     Swag.require(step > 0.02, "the light the sunlit wall bounces does not reach the ground")
     Swag.require(reached + 1 <= 30, "the bounced light does not follow the sun within 30 frames")
     Swag.require(spread < 0.1 * step, "the bounced light flickers once settled")
+}
+
+// Returns the words of the probe data of the volume of `renderer`.
+func probeWords(gpu: IDevice, renderer: *Renderer)->Array!{u32}
+{
+    let gi     = ref renderer.globalIllumination
+    let floats = readFloats(gpu, gi.data, 0, cast(u64, gi.volume.probeCount()) * 12)
+    var result: #returntype
+    for value in floats
+    {
+        result.add(cast #bit (u32, value))
+    }
+
+    return result
+}
+
+// Returns what the schedule pass reads of every probe of `volume`, from the probe data `words`.
+func scheduleStatus(words: Array!{u32}, volume: ProbeVolume)->Array!{ProbeStatus}
+{
+    var result: #returntype
+    for index in volume.probeCount()
+    {
+        let base    = index * 12
+        let grid    = volume.gridOf(index)
+        var current = words[base + 7] > 0
+        for axis in 3
+        {
+            current = current and cast #bit (s32, words[base + 4 + axis]) == grid[axis]
+        }
+
+        let state: ProbeState = words[base + 3] == 1 ? .Active : (words[base + 3] == 2 ? .Inactive : .Fresh)
+        result.add(ProbeStatus{current: current, state: state, blends: words[base + 11], excess: cast #bit (f32, words[base + 10])})
+    }
+
+    return result
+}
+
+// The schedule of a frame: the cursors of its sweeps for the next frame, then the probes it listed
+// that trace every ray and those that trace their fixed rays only, and what it read of every probe.
+struct GiSchedule
+{
+    cursors: [3] u32
+    full:    Array!{u32}
+    partial: Array!{u32}
+    status:  Array!{ProbeStatus}
+}
+
+// Returns the schedule the last frame of `renderer` listed.
+func readSchedule(gpu: IDevice, renderer: *Renderer)->GiSchedule
+{
+    let gi     = ref renderer.globalIllumination
+    let probes = gi.volume.probeCount()
+    let floats = readFloats(gpu, gi.schedule, 0, 24 + cast(u64, (probes + 3) / 4) * 4)
+    var words: Array!{u32}
+    for value in floats
+    {
+        words.add(cast #bit (u32, value))
+    }
+
+    var result: GiSchedule
+    result.cursors = [words[16], words[17], words[18]]
+    for slot in words[20]
+    {
+        result.full.add(words[24 + slot])
+    }
+
+    for slot in words[21]
+    {
+        result.partial.add(words[24 + probes - 1 - slot])
+    }
+
+    return result
+}
+
+// Reports whether `a` and `b` hold the same probes, in any order.
+func sameProbes(a, b: Array!{u32})->bool
+{
+    if a.count != b.count
+    {
+        return false
+    }
+
+    for probe in a
+    {
+        if not b.contains(probe)
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
+// Renders one frame of `world` and returns the schedule it listed, checked against the CPU
+// statement of the rule from the probe data and the cursors the previous frame left.
+func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, camera: OrbitCamera, target: TargetHandle)->GiSchedule
+{
+    // Before the first frame, the volume holds nothing: every probe is fresh.
+    let prepared = renderer.globalIllumination.data.isValid()
+    var cursors: [3] u32
+    var words: Array!{u32}
+    if prepared
+    {
+        cursors = readSchedule(gpu, renderer).cursors
+        words   = probeWords(gpu, renderer)
+    }
+
+    expect renderer.render(world, camera, target, {0, 0, 0, 1})
+    if not prepared
+    {
+        words.resize(cast(u64, renderer.globalIllumination.volume.probeCount()) * 12)
+    }
+
+    // The status on the grid of the frame, which the camera may have moved.
+    var result = readSchedule(gpu, renderer)
+    result.status = scheduleStatus(words, renderer.globalIllumination.volume)
+    let expected = renderer.globalIllumination.volume.scheduled(result.status.toSlice(), cursors)
+    Swag.require(sameProbes(result.full, expected.full) and sameProbes(result.partial, expected.partial), "the GPU schedule differs from its CPU statement")
+    Swag.require(result.cursors[0] == expected.cursors[0] and result.cursors[1] == expected.cursors[1] and result.cursors[2] == expected.cursors[2])
+    return result
+}
+
+// The schedule pass lists the probes of each frame by priority within the ray budget, as the CPU
+// statement of the rule does from the same probe data. Every probe starts fresh and is served once
+// in the first round; then the inactive probes, high above the yard and under its ground, trace
+// their fixed rays only and cost those, so that a frame serves more probes than the slots of its
+// budget; and a plane of probes entering the volume as the camera moves is served first.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: GiSize, height: GiSize})
+    defer gpu.destroyTarget(target)
+
+    // 512 probes, and a budget of 64 that trace every ray.
+    const Slots = 64_u32
+    let scene    = redWallYard()
+    var renderer = expect giRenderer(gpu, [8, 8, 8], 1)
+    renderer.settings.globalIllumination.rayBudget = Slots * 64
+    expect renderer.upload(scene)
+    var world: RenderWorld
+    world.extract(scene)
+    discard world.addLight(Light{kind: .Directional, intensity: 2}, Matrix4x4.createLookAt({}, {0.3, -1, 0.2}, {0, 0, 1}).inverted())
+    var camera = giCamera({0.5, 0, 0}, 3)
+
+    // The first round: every probe is fresh.
+    var served: Array!{u32}
+    served.resize(512)
+    for 512 / Slots
+    {
+        let schedule = scheduledFrame(gpu, ref renderer, ref world, camera, target)
+        Swag.require(schedule.full.count == Slots and schedule.partial.isEmpty(), "fresh probes do not fill the budget")
+        for probe in schedule.full
+        {
+            Swag.require(not schedule.status[probe].current)
+            served[probe] += 1
+        }
+    }
+
+    for count in served
+    {
+        Swag.require(count == 1, "a fresh probe is not served once in the first round")
+    }
+
+    // Known probes: most of the yard's are inactive.
+    var inactive = 0_u64
+    for 8
+    {
+        let schedule = scheduledFrame(gpu, ref renderer, ref world, camera, target)
+        Swag.require(schedule.full.count * 64 + schedule.partial.count * ProbeVolume.FixedRays <= Slots * 64)
+        Swag.require(schedule.full.count + schedule.partial.count > Slots, "inactive probes take whole slots of the budget")
+        for probe in schedule.partial
+        {
+            Swag.require(schedule.status[probe].state == .Inactive)
+        }
+
+        inactive += schedule.partial.count
+    }
+
+    Swag.require(inactive > 0)
+
+    // One probe along X: the plane entering the volume is fresh, and served before any other.
+    camera.target.x += 1
+    let moved  = scheduledFrame(gpu, ref renderer, ref world, camera, target)
+    let volume = ref renderer.globalIllumination.volume
+    var fresh  = 0
+    for index in volume.probeCount()
+    {
+        if volume.gridOf(index)[0] == volume.origins[0][0] + 7
+        {
+            fresh += 1
+            Swag.require(not moved.status[index].current and moved.full.contains(index), "a probe entering the volume is not served first")
+        }
+    }
+
+    Swag.require(fresh == 64)
 }
 
 // A probe layout of the timed room: probes along each axis, their spacing, rays per probe.

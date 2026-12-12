@@ -85,21 +85,31 @@ func smallVolume()->ProbeVolume
     Swag.require(volume.indexAt(0, [2, 0, -6]) == Swag.U32.Max)
 }
 
-// The ray budget updates the probes in turn, each once per round.
+// Every probe active and blended at its place, none changed: each takes its turn, once per round
+// of the budget, as the schedule pass of the GPU lists them.
 #test
 {
     var volume = smallVolume()
-    Swag.require(volume.probesPerFrame == 7)
+    Swag.require(volume.rayBudget == 64 * 7)
+    var probes: Array!{ProbeStatus}
+    for volume.probeCount()
+    {
+        probes.add(ProbeStatus{current: true, state: .Active, blends: 4})
+    }
+
     var counts: Array!{u32}
     counts.resize(volume.probeCount())
-    let frames = (volume.probeCount() + 6) / 7
-    for frames
+    var cursors: [3] u32
+    for (volume.probeCount() + 6) / 7
     {
-        let batch = volume.schedule()
-        for slot in batch.count
+        let batch = volume.scheduled(probes.toSlice(), cursors)
+        Swag.require(batch.full.count == 7 and batch.partial.isEmpty())
+        for probe in batch.full
         {
-            counts[(batch.first + slot) % volume.probeCount()] += 1
+            counts[probe] += 1
         }
+
+        cursors = batch.cursors
     }
 
     for count in counts
@@ -109,6 +119,104 @@ func smallVolume()->ProbeVolume
 
     Swag.require(volume.needsLayout({probeCounts: [4, 3, 5], cascades: 2, raysPerProbe: 64, rayBudget: 64 * 7}) == false)
     Swag.require(volume.needsLayout({probeCounts: [4, 3, 5], cascades: 3, raysPerProbe: 64, rayBudget: 64 * 7}))
+    Swag.require(volume.needsLayout({probeCounts: [4, 3, 5], cascades: 2, raysPerProbe: 64, rayBudget: 64 * 8}))
+}
+
+// Fresh probes come first, then the probes whose light changed, then the others in turn, whatever
+// the turn: the fresh probes, which entered the volume or were never blended there, then the
+// changed ones, are served before any other, and the first probe the budget no longer covers is
+// where its sweep starts next.
+#test
+{
+    var volume = smallVolume()
+    var probes: Array!{ProbeStatus}
+    for volume.probeCount()
+    {
+        probes.add(ProbeStatus{current: true, state: .Active, blends: 4})
+    }
+
+    // Three probes that entered the volume, one woken up and never blended, two changed.
+    let fresh: [4] u32   = [40, 3, 100, 77]
+    let changed: [2] u32 = [90, 10]
+    probes[40].current = false
+    probes[3].current  = false
+    probes[100]        = {}
+    probes[77].blends  = 0
+    probes[90].excess  = ProbeVolume.ChangePriority
+    probes[10].excess  = 5
+    probes[11].excess  = ProbeVolume.ChangePriority * 0.9
+
+    let batch = volume.scheduled(probes.toSlice(), [50, 50, 50])
+    Swag.require(batch.full.count == 7 and batch.partial.isEmpty())
+
+    // In turn from probe 50, each sweep wrapping past the last probe.
+    let expected: [7] u32 = [77, 100, 3, 40, 90, 10, 50]
+    for probe, index in expected
+    {
+        Swag.require(batch.full[index] == probe)
+    }
+
+    for probe in fresh
+    {
+        Swag.require(probes[probe].sweep().sweep == 0)
+    }
+
+    for probe in changed
+    {
+        Swag.require(probes[probe].sweep().sweep == 1)
+    }
+
+    Swag.require(probes[11].sweep().sweep == 2)
+    Swag.require(batch.cursors[0] == 50 and batch.cursors[1] == 50 and batch.cursors[2] == 51)
+
+    // Fresh probes beyond the budget: the fresh sweep ends the schedule, and the others keep
+    // their place.
+    for index in 20 until 30
+    {
+        probes[index].current = false
+    }
+
+    let flooded = volume.scheduled(probes.toSlice(), [50, 50, 50])
+    Swag.require(flooded.full.count == 7)
+    for probe in flooded.full
+    {
+        Swag.require(probes[probe].sweep().sweep == 0)
+    }
+
+    Swag.require(flooded.cursors[0] == 24 and flooded.cursors[1] == 50 and flooded.cursors[2] == 50)
+}
+
+// Inactive probes trace their fixed rays only, and cost those rays of the budget, not the slot of
+// a probe that traces every ray: with most probes inactive, the budget still serves as many
+// active probes as with none, plus the inactive ones its rest covers.
+#test
+{
+    var volume = smallVolume()
+    var probes: Array!{ProbeStatus}
+    for index in volume.probeCount()
+    {
+        probes.add(ProbeStatus{current: true, state: index % 4 == 0 ? .Active : .Inactive, blends: 4})
+    }
+
+    let batch = volume.scheduled(probes.toSlice(), [0, 0, 0])
+    var rays  = 0_u32
+    for probe in batch.full
+    {
+        Swag.require(probes[probe].state == .Active)
+        rays += volume.raysPerProbe
+    }
+
+    for probe in batch.partial
+    {
+        Swag.require(probes[probe].state == .Inactive)
+        rays += ProbeVolume.FixedRays
+    }
+
+    // In turn from probe 0, the seven slots of 64 rays serve three active probes and the eight
+    // inactive ones among them, every ray of the budget.
+    Swag.require(batch.full.count == 3 and batch.partial.count == 8, "inactive probes take whole slots of the budget")
+    Swag.require(rays == volume.rayBudget)
+    Swag.require(batch.cursors[2] == 11)
 }
 
 // The octahedral map covers the sphere and returns every direction it encodes.
@@ -218,7 +326,7 @@ func unfold(p: Vector2)->Vector2
 
     var volume = smallVolume()
     var gpu: GpuProbeVolume
-    volume.fillConstants(ref gpu, {}, 0, 2)
+    volume.fillConstants(ref gpu, {}, 2)
     for ray in ProbeVolume.FixedRays until 64
     {
         let d        = sphericalFibonacci(ray - ProbeVolume.FixedRays, 64 - ProbeVolume.FixedRays)

@@ -288,3 +288,27 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
     Swag.require(temporal.temporal.outputValid)
     Swag.require(meanDistance(ref after, ref reference) < 2, "the locks of the bars outlive them")
 }
+
+// A moving silhouette must clear its history on the first frame that reveals the wall.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not Upscaler.supports(gpu.features())
+    {
+        return
+    }
+
+    var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25})
+    var fence = uploadFence(ref temporal)
+    discard drawFence(gpu, ref temporal, ref fence, Frames)
+    fence.hideBars()
+    fence.camera.orbit(Angle.fromDegrees(4), Angle.fromDegrees(1))
+    let uncovered = drawFence(gpu, ref temporal, ref fence, 1)
+    let settled   = drawFence(gpu, ref temporal, ref fence, Frames)
+    let difference = meanDistance(ref uncovered, ref settled)
+    Console.printf("Temporal upscale error on the first uncovered frame %\n", difference)
+    Swag.require(difference < 3, "the uncovered wall still shows the moving bars")
+}

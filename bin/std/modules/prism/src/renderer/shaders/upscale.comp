@@ -8,8 +8,8 @@
 //   by three render texels around it are read: a separable Lanczos-2 filter of their jittered
 //   positions reconstructs the current color, clamped to the four nearest texels so that its
 //   lobes do not ring, and the texels' moments in YCoCg bound what the history may hold;
-// - the motion of the nearest surface of that neighborhood moves the history, read with a
-//   Catmull-Rom filter of five bilinear taps;
+// - the center surface's motion reprojects the history, read with a Catmull-Rom filter of
+//   five bilinear taps. Previous depth and camera cuts discard history from disocclusions;
 // - the history is clipped toward the mean of the neighborhood, within `clipGamma` deviations and
 //   its bounds; a clipped history loses accumulated weight, so that what appears is taken up
 //   quickly instead of ghosting;
@@ -48,6 +48,9 @@ PRISM_PUSH_CONSTANTS
     float clipGamma;            // Deviations of the neighborhood the history may stay from its mean.
     float maxWeight;            // Most weight the history accumulates, in frames of full confidence.
     float lockDecay;            // Lifetime a lock loses each frame: the inverse of the frames of the jitter sequence.
+    uint  previousDepth;        // Linear depth of the previous render, on its jittered grid.
+    float depthTolerance;       // Relative depth difference past which the history is dropped.
+    uint  cut;                  // Camera cut flag, or zero when absent.
 } pc;
 
 // The Lanczos kernel of two lobes at `x` texels.
@@ -284,7 +287,17 @@ void main()
     float scale      = outSize.x / renderSize.x;
     float confidence = exp(-7.0 * closestOffset * scale * scale);
 
+    ivec2 centerTexel = clamp(center, ivec2(0), last);
+    float centerDepth = fetchTexel(pc.depth, centerTexel, 0).x;
+    if (centerDepth < 1.0)
+    {
+        nearest = centerDepth;
+        closest = centerTexel;
+    }
+
     vec2 motion = fetchTexel(pc.motion, closest, 0).xy;
+    bool uncovered = centerDepth >= 1.0 && nearest < 1.0 &&
+                     any(greaterThan(abs(motion * renderSize), vec2(0.25)));
     if (nearest >= 1.0)
     {
         // The background moves with the camera: reproject its point on the far plane.
@@ -295,14 +308,21 @@ void main()
     // The sample of that texel locks the output texel it lands in: its history is kept unclipped
     // while the lock lasts, about one jitter sequence after the feature was last seen there.
     vec2 sampleOffset = (vec2(center) + 0.5 - position) * outSize / renderSize;
-    bool locks        = thin && all(lessThan(abs(sampleOffset), vec2(0.5)));
+    bool locks        = thin && !uncovered && all(lessThan(abs(sampleOffset), vec2(0.5)));
 
     vec4  result   = current;
     float weight   = confidence;
     float lifetime = locks ? 1.0 : 0.0;
     float lockedAt = nucleus / max(1.0 - nucleus, 1e-4);
     vec2  previous = uv - motion;
-    if (pc.historyValid != 0u && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
+    vec2  surfaceUV = texelCenter(closest, renderSize);
+    vec2  previousDepthUV = previousRasterUV(view, surfaceUV, motion);
+    bool  moving = any(greaterThan(abs(motion * renderSize), vec2(0.25)));
+    bool  cut    = pc.cut != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.5;
+    if (pc.historyValid != 0u && !cut && !uncovered &&
+        all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))) &&
+        (!moving || historyDepthMatches(view, pc.previousDepth, previousDepthUV,
+                                       worldPosition(view, surfaceUV, nearest), pc.depthTolerance)))
     {
         // The lock moves with the surface, and its luminance, linear, with the exposure. A frame
         // whose neighborhood does not hold that luminance shortens it twice as fast: a feature
@@ -318,7 +338,7 @@ void main()
             lockedAt = lockedLuma;
         }
 
-        float lock = clamp(lifetime * 4.0, 0.0, 1.0);
+        float lock = moving && !holds ? 0.0 : clamp(lifetime * 4.0, 0.0, 1.0);
 
         vec4 mean      = m1 / 9.0;
         vec4 deviation = sqrt(max(m2 / 9.0 - mean * mean, vec4(0.0)));

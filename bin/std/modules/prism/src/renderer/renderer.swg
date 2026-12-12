@@ -1392,7 +1392,7 @@ impl Renderer
             var lit = sceneColor
             if temporalUpscaling
             {
-                lit = me.upscaler.declareTemporal(graph, ref me.screenSpace, sceneColor, outputWidth, outputHeight, me.temporal.outputValid, me.settings.screenSpace.antiAliasing.clipGamma, me.temporal.jitterPhases)
+                lit = me.upscaler.declareTemporal(graph, ref me.screenSpace, sceneColor, outputWidth, outputHeight, me.temporal.outputValid, me.settings.screenSpace, me.temporal.jitterPhases)
                 recorders.add(ref me.upscaler.upscale)
             }
             else

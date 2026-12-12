@@ -134,3 +134,13 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Done when: a panorama chosen in the viewer lights and surrounds the model, and a viewer test
   checks the background, exposure and rotation settings.
 - Related: std.prism.019
+
+### app.scope.model.010 — Check temporal lighting in the live model viewer
+
+- Evidence: a window capture at 2104×1548 showed trails behind the limbs of
+  `rigged-figure.glb` and temporally unstable shading in Crytek Sponza. Captures below the
+  High preset's pixel cap exercised a different temporal resolve and did not reveal the
+  upscaler's missing depth rejection.
+- Progress: the upscaler rejects reprojected depth disagreements and drops the moving
+  silhouette's history when it reveals the background. The native Vulkan integration
+  compares the first uncovered frame with the same view after settling.

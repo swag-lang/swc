@@ -287,12 +287,13 @@ internal impl Cache
             return result
         }
 
-        result.words = catch readWords(asset.path) orelse Array!{u32}{}
+        var error: Swag.Error
+        result.words = catch readWords(asset.path) into error orelse Array!{u32}{}
         if result.words.isEmpty()
         {
             // A result read back damaged is removed and missing.
             .store.remove(ShaderCooker, asset.key)
-            result.error = "the cooked shader is damaged"
+            result.error = Format.toString("the cooked shader is damaged (%)", error.value() ? Errors.message(error.value()) : "no SPIR-V")
             return result
         }
 

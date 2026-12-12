@@ -246,21 +246,31 @@ private struct RenderViewChoice
 {
     view: Prism.ScreenSpaceDebugView
     key: Input.Key
-    id: WndId
+    id: WndId = ""
     neutral: bool
 }
 
 private const RenderViews: [?] RenderViewChoice = [
     {.None,             .D1, "scope.model.naturalLighting"},
     {.None,             .D0, "scope.model.neutralLighting", true},
-    {.AmbientOcclusion, .D2, "scope.model.ambientOcclusion"},
-    {.IndirectDiffuse,  .D3, "scope.model.indirectDiffuse"},
-    {.Reflections,      .D4, "scope.model.reflections"},
-    {.ReflectionHits,   .D5, "scope.model.reflectionHits"},
-    {.Normals,          .D6, "scope.model.shadingNormals"},
-    {.BentNormals,      .D7, "scope.model.bentNormals"},
-    {.Roughness,        .D8, "scope.model.roughness"},
-    {.MotionVectors,    .D9, "scope.model.motionVectors"}]
+    {.AmbientOcclusion},
+    {.IndirectDiffuse},
+    {.Reflections},
+    {.ReflectionHits},
+    {.Normals},
+    {.BentNormals},
+    {.Roughness},
+    {.MotionVectors}]
+
+private func renderViewNumpadKey(key: Input.Key)->Input.Key
+{
+    switch key
+    {
+    case .D0: return .NumPad0
+    case .D1: return .NumPad1
+    default:  return .None
+    }
+}
 
 private func renderViewLabel(view: Prism.ScreenSpaceDebugView, neutral = false)->string
 {
@@ -743,8 +753,24 @@ impl ModelView
     // Opens the rendering, inspection and playback options.
     mtd showOptions()
     {
+        .createOptionsSheet().doModal(.optionsButton, autoDestroy: true)
+    }
+
+    mtd createOptionsSheet()->*OptionSheet.View
+    {
         let sheet = OptionSheet.View.create(.optionsButton, func|view = me|(page) { view.describeOptions(page) }, owner: me)
-        sheet.doModal(.optionsButton, autoDestroy: true)
+        sheet.hookOnEvent = func|view = me, sheet|(_, evt)
+        {
+            if evt is KeyEvent as key where view.applyLightingShortcut(key)
+            {
+                sheet.refresh()
+                return true
+            }
+
+            return false
+        }
+
+        return sheet
     }
 
     mtd describeOptions(page: *OptionSheet.Page)
@@ -882,7 +908,7 @@ impl ModelView
             let view      = entry.view
             let neutral   = entry.neutral
             let available = .canShowRenderView(view)
-            let shortcut = .keyShortcutName(entry.id, Input.formatKeyShortcut(.None, entry.key))
+            let shortcut  = entry.key == .None ? String{} : .keyShortcutName(entry.id, Input.formatKeyShortcut(.None, entry.key))
             page.addChoice(renderViewLabel(view, neutral),
                            selected == view and .showsNeutralLighting() == neutral,
                            func|owner = me, view, neutral|() { owner.setRenderView(view, neutral) },
@@ -906,6 +932,32 @@ impl ModelView
         .timing.clear()
         .gridChanged()
         catch .app().saveState()
+    }
+
+    mtd applyLightingShortcut(evt: *const KeyEvent)->bool
+    {
+        if evt.kind != .Pressed or (evt.modifiers != .None and evt.modifiers != .Shift)
+        {
+            return false
+        }
+
+        // The digits on layouts such as AZERTY are typed with Shift. The keypad also has its own keys.
+        for choice in RenderViews where choice.key != .None
+        {
+            let digit  = evt.key == choice.key
+            let numpad = evt.modifiers == .None and evt.key == renderViewNumpadKey(choice.key)
+            if digit or numpad
+            {
+                let fallback = Input.formatKeyShortcut(.None, choice.key)
+                if .keyShortcutName(choice.id, fallback) == fallback
+                {
+                    .setRenderView(choice.view, choice.neutral)
+                    return true
+                }
+            }
+        }
+
+        return false
     }
 
     mtd describeRenderEngines(page: *OptionSheet.Page)
@@ -1117,9 +1169,12 @@ impl ModelView
         {
             let view    = choice.view
             let neutral = choice.neutral
-            entries.add(renderViewLabel(view, neutral), .Options, func|owner = me, view, neutral|() { owner.setRenderView(view, neutral) },
-                        checked: selected == view and .showsNeutralLighting() == neutral, disabled: not .canShowRenderView(view),
-                        defaultKey: {key: choice.key}, bindId: choice.id)
+            if let entry = entries.add(renderViewLabel(view, neutral), .Options, func|owner = me, view, neutral|() { owner.setRenderView(view, neutral) },
+                                       checked: selected == view and .showsNeutralLighting() == neutral, disabled: not .canShowRenderView(view),
+                                       defaultKey: {key: choice.key}, bindId: choice.id)
+            {
+                entry.alternateDefaultKey = {key: renderViewNumpadKey(choice.key)}
+            }
         }
 
         entries.add(strings.cmd_UseRaster, .Options, func|view = me|() { view.setRenderMode(.Raster) },
@@ -1239,16 +1294,9 @@ impl IWnd for ModelView
 
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
-        evt.accepted = false
-        if evt.kind != .Pressed or evt.modifiers != .None or evt.key == .None
+        evt.accepted = .applyLightingShortcut(evt)
+        if evt.accepted or evt.kind != .Pressed or evt.modifiers != .None or evt.key == .None
         {
-            return
-        }
-
-        for choice in RenderViews where choice.key == evt.key and .canShowRenderView(choice.view)
-        {
-            .setRenderView(choice.view, choice.neutral)
-            evt.accepted = true
             return
         }
 

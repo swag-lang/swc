@@ -414,13 +414,10 @@ backends are the supported architecture. Refresh measurements before using them 
   and `earlyReadParams` no longer depends on how far other bodies had progressed.
   `tools/parallel-determinism.py` (workspace stage) rebuilds a library and its consumer three
   times and compares every artifact. With the DevMode compiler, three `gui` rebuilds then differ
-  only in `pixel`; the faster Release compiler still shows four classes. The eight instances of
-  `rotate!{Count}` nested in `blake2sRounds!{Packed}` (`core/src/crypto/blake2s.swg`) still swap
-  order: neither `rotate` nor its generic root has an enclosing function through `ownerSymMap`.
-  The root's saved lexical scopes do contain `blake2sRounds` with the distinct `Packed` values.
-  `writesFields` of `render_cpu.update_texture`
-  in `pixel.swg` changes between one field and the whole context, and `read_utf8_chunk` in `core`
-  changes size (2120 or 2136 bytes); both follow summaries read before they are final.
+  only in `pixel`. Release builds still vary in `writesFields` of
+  `render_cpu.update_texture` in `pixel.swg` (one field or the whole context) and in the size
+  of `read_utf8_chunk` in `core` (2120 or 2136 bytes). Both follow summaries read before they
+  are final.
 - Evidence: a runtime safety location in `#ast`-generated code now points to the source that
   generated it. Adding checked divisions to the workspace determinism case made the old compiler's
   shared library and static archive differ on its second build. With the new locations, twelve
@@ -429,8 +426,12 @@ backends are the supported architecture. Refresh measurements before using them 
 - Evidence: parallel `pixel` rebuilds can keep the same function order and still emit different
   `.text` bytes in `RenderCpu.tryDrawStrokeIntervalBand`, `RenderCpu.drawScanFillBand`,
   `RenderCpu.rasterScanFill`, the EXR scanline worker closure, and `Exr.decodePizHuffman`.
-- Next: trace the first differing pass in those Pixel functions. Use the saved lexical scopes
-  as an input to native ordering for nested generic instances, and trace which consumers observe
+- Evidence: in `tools/parallel-determinism.py`, changing from one to two workers can still
+  change the ELF shared library and consumer while the provider's static archive matches.
+  A variant with an explicit inline between `specialized` and `adjust` also varies with four
+  workers on both the reference and the current compiler.
+- Next: compare the provider's function lists before building the shared and static libraries.
+  Trace the first differing pass in the Pixel functions and identify which consumers observe
   incomplete write summaries. Recheck the reported debug line-table variation with `--debug`.
 - Done when: repeated parallel `gui` rebuilds produce byte-identical artifacts under both
   compiler executables.

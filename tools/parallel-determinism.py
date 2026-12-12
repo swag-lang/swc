@@ -9,7 +9,8 @@ order they reach them, so the scheduling differs from one build to the next. Eac
 rebuilds both modules from scratch and snapshots the output; every round must write the same
 bytes. Per-worker '.swgsrc' dumps follow scheduling by design, and the artifact manifest records
 read times, so neither is compared. A division in each generated function exercises the source
-location embedded in runtime safety checks.
+location embedded in runtime safety checks. Local generic functions specialized under two
+instances of the same enclosing generic exercise native symbol ordering.
 """
 
 import argparse
@@ -41,10 +42,24 @@ def generate(workspace):
           'struct Cell!{T}\n{\n    value: T\n}\n\n'
           'impl Cell\n{\n    func doubled(me)->T => .value + .value\n}\n\n'
           'func twice!{T}(value: T)->T\n{\n    let cell: Cell!{T} = {value: value}\n    return cell.doubled()\n}\n\n'
-          '#ast "func generatedScale!{T}(value: T, factor: T)->T => (value ^ factor) | factor"\n')
+          '#ast "func generatedScale!{T}(value: T, factor: T)->T => (value ^ factor) | factor"\n\n'
+          '#[Swag.NoInline]\n'
+          'func specialized!{Packed: bool}(value: s64)->s64\n{\n'
+          '    #[Swag.NoInline]\n'
+          '    func adjust!{Bias: s64}(number: s64)->s64\n    {\n'
+          '        #static if Packed\n        {\n'
+          '            return (number ^ 17) + Bias\n'
+          '        }\n'
+          '        else\n        {\n'
+          '            return (number ^ 31) + Bias\n'
+          '        }\n'
+          '    }\n\n'
+          '    return adjust!{2}(value) + adjust!{7}(value)\n'
+          '}\n')
     types = ['s8', 's16', 's32', 's64', 'u8', 'u16', 'u32', 'u64']
     for part in range(PARTS):
         kind = types[part % len(types)]
+        packed = 'true' if part % 2 else 'false'
         write(provider / 'src' / f'part{part}.swg',
               f'#ast "func generated{part}(x: s64)->s64 => ({part} + 64) / (x + 1)"\n'
               f'#ast "const Label{part} = \\"label-{part}\\""\n\n'
@@ -53,7 +68,7 @@ def generate(workspace):
               f'    var total = generated{part}(x) + cast(s64, twice(cast({kind}, {part % 50})))\n'
               f'    total += cast(s64, generatedScale(cast({kind}, x % 8), cast({kind}, 2)))\n'
               f'    total += cast(s64, Table{part}[x % 8]) + cast(s64, Label{part}.count)\n'
-              f'    return total\n}}\n')
+              f'    return total + specialized!{{{packed}}}(x)\n}}\n')
 
     consumer = workspace / 'modules' / CONSUMER
     write(consumer / 'module.swg', f'#import("{PROVIDER}", link: "shared-library")\n'

@@ -168,7 +168,7 @@ vec2 materialTexCoord(Surface s, int slot)
 {
     vec4 row0 = matTextures[slot * 2];
     vec2 uv   = s.texCoords[clamp(int(row0.w), 0, 3)];
-#ifdef MATERIAL_TEXTURE_TRANSFORM
+#if defined(MATERIAL_TEXTURE_TRANSFORM) || defined(FALLBACK_MATERIAL)
     vec4 row1 = matTextures[slot * 2 + 1];
     uv = vec2(dot(row0.xy, uv) + row0.z, dot(row1.xy, uv) + row1.z);
 #endif
@@ -181,6 +181,9 @@ vec4 evaluateBaseColor(Surface s)
     vec4 color = matBaseColor;
 #ifdef HAS_BASE_COLOR_MAP
     color *= materialTexture(baseColorMap, materialTexCoord(s, SlotBaseColor));
+#elif defined(FALLBACK_MATERIAL)
+    if (MATERIAL_RECORD.maps[SlotBaseColor].x != 0u)
+        color *= materialTexture(baseColorMap, materialTexCoord(s, SlotBaseColor));
 #endif
 #ifdef HAS_VERTEX_COLOR
     color *= s.color;

@@ -91,7 +91,11 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     Swag.require(mode.rows[1].label.text == strings.ui_NeutralLighting and not mode.rows[1].checked)
     Swag.require(mode.rows[1].shortcut.text == Input.formatKeyShortcut(.None, .D0))
     Swag.require(mode.rows[2].label.text == strings.ui_AmbientOcclusion)
-    Swag.require(mode.rows[2].shortcut.text == Input.formatKeyShortcut(.None, .D2))
+    for row in mode.rows.toSlice()[2 until mode.rows.count]
+    {
+        Swag.require(row.shortcut.isEmpty(), row.label.text)
+    }
+
     Swag.require(mode.rows[2].disabled == not view.canShowRenderView(.AmbientOcclusion))
 
     var light: OptionSheet.Page
@@ -150,7 +154,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
         discard catch File.delete(stateFile)
     }
 
-    let sheet = OptionSheet.View.create(view.optionsButton, func|view|(page) { view.describeOptions(page) }, owner: view)
+    let sheet = view.createOptionsSheet()
     var driven: bool
     host.app.sigFrame += func|sheet, view, host = ref host, window, driven = ref driven|(_)
     {
@@ -174,6 +178,10 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
         sheet.back()
         Swag.require(sheet.activateRow(labels.ui_RenderMode))
         sheet.afterChoice = .Stay
+        host.keyPress(.D0, .Shift)
+        Swag.require(view.showsNeutralLighting() and sheet.page.rows[1].checked)
+        host.keyPress(.NumPad1)
+        Swag.require(not view.showsNeutralLighting() and sheet.page.rows[0].checked)
         Swag.require(sheet.activateRow(labels.ui_NeutralLighting) and view.showsNeutralLighting())
         Swag.require(sheet.page.rows[1].checked and not sheet.page.rows[0].checked)
         if view.canShowRenderView(.AmbientOcclusion)
@@ -222,7 +230,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     }
 }
 
-// Letters operate the HUD and inspection drawings, and number keys choose an actual render view.
+// The two lighting shortcuts work from the viewport or its chrome, with either set of digits.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -233,7 +241,17 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     var host: Testing.HeadlessHost
     let window = openFramedViewerWindow(ref host, scopeTestFixturePath("glb/scene.glb"), false)
     let view = assume cast(*Viewers.Model.ModelView, window.currentView)
+    view.optionsButton.setFocus()
+    host.keyPress(.D0, .Shift)
+    Swag.require(view.showsNeutralLighting())
+    host.keyPress(.D1, .Shift)
+    Swag.require(not view.showsNeutralLighting())
+
     window.viewerFocusTarget()?.setFocus()
+    host.keyPress(.NumPad0)
+    Swag.require(view.showsNeutralLighting())
+    host.keyPress(.NumPad1)
+    Swag.require(not view.showsNeutralLighting())
 
     host.keyPress(.G)
     Swag.require(not view.gridSettings().visible)
@@ -257,7 +275,14 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
         return
     }
 
-    host.keyPress(.D2)
+    for key in [Input.Key.D2, .D3, .D4, .D5, .D6, .D7, .D8, .D9]
+    {
+        host.keyPress(key)
+        Swag.require(view.renderView() == .None)
+    }
+
+    let strings = Viewers.Model.texts()
+    discard runModelLensRow(ref host, view, strings.ui_AmbientOcclusion)
     Swag.require(view.renderView() == .AmbientOcclusion)
     let ao = Viewers.Model.renderSettings(false, .Raster, view.renderView())
     Swag.require(ao.screenSpace.debugView == .AmbientOcclusion and ao.screenSpace.occlusion.enabled)
@@ -279,7 +304,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     Swag.require(not stats.gpuTimed or stats.passMs("screen-space debug view") > 0)
     Swag.require(prismView.frameFailure().isEmpty())
 
-    host.keyPress(.D4)
+    discard runModelLensRow(ref host, view, strings.ui_Reflections)
     Swag.require(view.renderView() == .Reflections)
     let reflections = Viewers.Model.renderSettings(false, .Raster, view.renderView())
     Swag.require(reflections.screenSpace.reflections.enabled)

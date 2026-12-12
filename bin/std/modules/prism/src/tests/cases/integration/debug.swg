@@ -116,6 +116,22 @@ func gridOcclusionScene()->Scene
                      "the infinite grid axis is clipped before reaching the visible ground")
     }
 
+    var labels: DebugDraw.Overlay
+    let labelOverlay: IRenderOverlay = ref labels
+    defer labelOverlay.release(gpu)
+    let (labelX, labelY) = pixelOf(camera, {-6, 0, 0})
+    let labelFrame = labels.begin()
+    var labelWriter = labelFrame.writer()
+    labelWriter.screenText(cast(f32, labelX - 1), cast(f32, labelY - 1), "I", {background: {0.25, 0, 0.5, 1}})
+    labels.publish()
+
+    let labeled: [2] IRenderOverlay = [labelOverlay, drawn]
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, labeled)
+    let withLabel = expect gpu.readTarget(target)
+    let box = withLabel.pixelColor(labelX, labelY)
+    Swag.require(Math.abs(cast(s32, box.r) - 64) <= 1 and box.g == 0 and Math.abs(cast(s32, box.b) - 128) <= 1,
+                 "the screen label background is not composed over the grid in display color")
+
     // At this zoom, the ground point is still inside the camera frustum but beyond its finite
     // far plane. The infinite grid must remain visible there, while scene geometry stays depth
     // tested as above.

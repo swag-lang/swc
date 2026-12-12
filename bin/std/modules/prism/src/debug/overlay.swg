@@ -74,6 +74,7 @@ struct Overlay
     active:    Array!{IEmitter}     // Emitters of the frame being declared.
     slots:     [FrameRing.MaxFramesInFlight] UploadSlot
     drawer:    DrawRecorder
+    screenDrawer: ScreenDrawRecorder
     culler:    CullRecorder
     cull:      bool     // Whether the frame being declared culls its blocks.
     font:      FontResources
@@ -339,6 +340,7 @@ impl IRenderOverlay for Overlay
         .culler.dispatches.clear()
         .drawer.sources.add(DrawSource{slot.records.index, slot.styles.index, .layout.groups, 0})
         .culler.dispatches.add(CullDispatch{slot.bounds.index, blocks, 0})
+        var screenBlocks = .layout.screenBlockCount()
         if not cull
         {
             writeArgs(ref .layout, ranges, args)
@@ -347,6 +349,7 @@ impl IRenderOverlay for Overlay
         var base = blocks
         for batch in .drawn where batch.blockCount()
         {
+            screenBlocks += batch.layout.screenBlockCount()
             .drawer.sources.add(DrawSource{batch.records.index, batch.styles.index, batch.layout.groups, base})
             .culler.dispatches.add(CullDispatch{batch.bounds.index, batch.blockCount(), base})
             if not cull
@@ -416,13 +419,18 @@ impl IRenderOverlay for Overlay
             graph.use(pass, output, .StorageWrite)
         }
 
-        let pass = graph.addDraw("debug draw", ref .drawer)
-        graph.use(pass, buffer, .StorageRead)
-        graph.use(pass, cull ? output : buffer, .IndirectArgument)
-        graph.use(pass, shapes, .StorageRead)
-        for one in stored
+        let arguments = cull ? output : buffer
+        if screenBlocks < argBlocks
         {
-            graph.use(pass, one, .StorageRead)
+            let pass = graph.addDraw("debug draw", ref .drawer)
+            useDrawBuffers(graph, pass, buffer, arguments, shapes, stored.toSlice())
+        }
+
+        if screenBlocks
+        {
+            .screenDrawer.draw = ref .drawer
+            let pass = graph.addScreenDraw("debug draw screen", ref .screenDrawer)
+            useDrawBuffers(graph, pass, buffer, arguments, shapes, stored.toSlice())
         }
     }
 
@@ -479,7 +487,7 @@ impl IRenderOverlay for Overlay
         .removed.clear()
         .dropping.clear()
         .drawn.clear()
-        for i in GroupCount
+        for i in SceneGroupCount
         {
             .drawer.pipelines[i] = {}
         }
@@ -503,7 +511,7 @@ struct DrawPush
 {
     viewProjection: Matrix4x4
     eye:            Vector4     // Camera position, view depth where segments are clipped.
-    viewport:       Vector4     // Width, height, alpha scale, inverse exposure.
+    viewport:       Vector4     // Width, height, alpha scale, color scale for the target.
     records:        u32         // Buffer descriptor of the records.
     styles:         u32         // Buffer descriptor of the block styles.
     edges:          u32         // Buffer descriptor of the edges of the shapes.
@@ -534,7 +542,9 @@ const DepthPipelines: [3] DepthPipeline = [.Test, .Front, .Hidden]
 #[Swag.NoDoc]
 const KindCount = 6_u32
 #[Swag.NoDoc]
-const GroupCount = KindCount * 3
+const SceneGroupCount = KindCount * 3
+#[Swag.NoDoc]
+const GroupCount = SceneGroupCount + KindCount
 
 // Kinds in the order they draw: faces first, under the lines and points, then rectangles, and
 // glyphs last, over the backgrounds of text.
@@ -617,7 +627,7 @@ struct DrawSource
 #[Swag.NoDoc]
 struct DrawRecorder
 {
-    pipelines:  [GroupCount] PipelineHandle     // By kind, then by depth pipeline.
+    pipelines:  [SceneGroupCount] PipelineHandle     // By kind, then by depth pipeline.
     sources:    Array!{DrawSource}     // The frame, then the batches drawn.
     buffer:     BufferHandle
     argsOffset: u64
@@ -660,17 +670,55 @@ impl IOverlayRecorder for DrawRecorder
     }
 }
 
+#[Swag.NoDoc]
+struct ScreenDrawRecorder
+{
+    draw: maybe *const DrawRecorder
+}
+
+impl IOverlayRecorder for ScreenDrawRecorder
+{
+    mtd impl record(commands: *CommandList)
+    {
+        let draws = unwrap .draw
+        for drawn in DrawOrder
+        {
+            let kind = cast(u32, drawn)
+            for source in draws.sources
+            {
+                let group = source.groups[SceneGroupCount + kind]
+                if group.count
+                {
+                    draws.draw(commands, kind, .Front, source, group, 1, screen: true)
+                }
+            }
+        }
+    }
+}
+
 private impl DrawRecorder
 {
-    mtd draw(commands: *CommandList, kind: u32, pipeline: DepthPipeline, source: DrawSource, group: DrawGroup, alpha: f32)
+    mtd const draw(commands: *CommandList, kind: u32, pipeline: DepthPipeline, source: DrawSource, group: DrawGroup, alpha: f32, screen = false)
     {
         var push = .push
         push.viewport.z = alpha
+        push.viewport.w = screen ? 1 : push.viewport.w
         push.records    = source.records
         push.styles     = source.styles
         commands.setPipeline(.pipelines[kind * 3 + cast(u32, pipeline)])
         commands.setPushConstants(push)
         commands.drawIndirect(.buffer, .argsOffset + cast(u64, source.argsBase + group.start) * UploadSlot.StyleBytes, group.count)
+    }
+}
+
+private func useDrawBuffers(graph: *OverlayGraph, pass: OverlayPass, records, arguments, shapes: OverlayBuffer, batches: [..] const OverlayBuffer)
+{
+    graph.use(pass, records, .StorageRead)
+    graph.use(pass, arguments, .IndirectArgument)
+    graph.use(pass, shapes, .StorageRead)
+    for batch in batches
+    {
+        graph.use(pass, batch, .StorageRead)
     }
 }
 

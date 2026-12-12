@@ -612,3 +612,16 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   return storage).
 - Done when: a native and a JIT test in `bin/unittests` return mixed tuple literals from
   expression and block bodies with every field intact.
+
+### compiler.codegen.037 — Release owned temporary arguments after borrowed calls
+
+- Evidence: In a native Release Core probe with a dedicated allocator, 100 calls to
+  `record.addField(1, Serialization.Value.fromBytes([42_u8, 11]))` retain 100 byte buffers after
+  the records leave scope. Discarding the same factory result directly or transferring it with
+  `addFieldMove` retains none. A direct `reader.initialize(expect FileStore.itemPath(root, id))`
+  also retains one allocation per call. Binding the returned path before passing it releases the
+  allocation. The SCC writer now transfers ownership when the record consumes the value.
+- Next: Reduce both call shapes to a native compiler regression using an owning struct with
+  observable destruction. Trace temporary cleanup after the by-value borrow and the conversion
+  to a string view.
+- Done when: both calls destroy the temporary exactly once on success and failure.

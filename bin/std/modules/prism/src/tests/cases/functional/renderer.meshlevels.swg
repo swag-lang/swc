@@ -1,0 +1,184 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// Returns the primitive of a unit icosphere subdivided `levels` times, with its normals.
+func spherePrimitive(levels: u32)->Primitive
+{
+    let sphere = icosphere(levels)
+    var result: Primitive
+    result.positions = sphere.positions
+    result.normals   = sphere.positions
+    result.indices   = sphere.indices
+    return result
+}
+
+// Returns the streamed primitive `index` of the renderer.
+func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap renderer.meshStreaming).meshes[index]
+
+// The cook of a primitive keeps level zero as imported, then coarser levels of about half the
+// triangles each, whose errors grow within the bound of the cook; every level is the geometry
+// the renderer writes, over its own vertices, and the descriptor lists them coarsest first.
+#test
+{
+    let primitive = spherePrimitive(4)
+    let cooked    = MeshCook.cook(ref primitive)
+    Swag.require(cooked.levels.count >= 5 and cooked.levels.count <= MeshCook.MaxLevels)
+    let level0 = expect geometryOf(cooked.levels[0].toSlice())
+    Swag.require(level0.view.indices == primitive.indices.toSlice() and level0.view.vertices.count == primitive.positions.count)
+
+    let bound = primitive.bounds().radius() * MeshCook.MaxRelativeError
+    for index in 1 until cooked.levels.count
+    {
+        let info     = cooked.infos[index]
+        let previous = cooked.infos[index - 1]
+        let geometry = expect geometryOf(cooked.levels[index].toSlice())
+        Swag.require(cast(f32, info.indexCount) <= previous.indexCount * MeshCook.LevelShare and info.indexCount * 4 >= previous.indexCount)
+        Swag.require(info.error >= previous.error and info.error <= bound)
+        Swag.require(info.bytes == cooked.levels[index].count and geometry.view.indices.count == info.indexCount)
+        Swag.require(geometry.view.vertices.count < previous.indexCount)
+        for vertex in geometry.view.indices
+        {
+            Swag.require(vertex < geometry.view.vertices.count)
+        }
+    }
+
+    // The descriptor lists the levels coarsest first, as the parts of the pack.
+    let descriptor = MeshCook.descriptorOf(cooked)
+    let listed     = MeshCook.levelsOf(descriptor.toSlice())
+    Swag.require(listed.count == cooked.levels.count)
+    for index in listed.count
+    {
+        let info = cooked.infos[cooked.infos.count - 1 - index]
+        Swag.require(listed[index].bytes == info.bytes and listed[index].indexCount == info.indexCount and listed[index].error == info.error)
+    }
+
+    Swag.require(MeshCook.levelsOf(descriptor.toSlice()[0 until descriptor.count - 1]).count == 0)
+
+    // Cooking the same primitive again gives the same bytes.
+    let again = MeshCook.cook(ref primitive)
+    for index in cooked.levels.count
+    {
+        Swag.require(again.levels[index].toSlice() == cooked.levels[index].toSlice(), "the cook is not deterministic")
+    }
+}
+
+// A primitive is cooked once: the first renderer reads it whole, cooks its levels and writes
+// them all. A second renderer reads the index of the pack, then only the levels the screen needs:
+// the coarsest from afar, drawing its triangles alone, then each finer one as the camera comes
+// close, until the frame draws level zero. With no error allowed, the finest level is read.
+#test
+{
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = writeSpheresDocument(ref files, 1, 4)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var near: OrbitCamera
+    near.fit(scene.bounds())
+    var far = near
+    far.distance    = 2000
+    far.sceneRadius = 2000
+
+    let fullTriangles = cast(u64, icosphere(4).indices.count / 3)
+    var levelCount    = 0_u32
+    scope
+    {
+        var renderer = expect Renderer.create(ref device, {cacheDirectory: directory})
+        renderer.settings.screenSpace.enabled = false
+        expect renderer.upload(ref scene)
+        drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1)
+        let stats = renderer.meshStreamingStats()
+        Swag.require(stats.cooked == 1 and stats.levels >= 4 and stats.residentLevels == stats.levels)
+        levelCount = stats.levels
+        Swag.require(File.exists(streamedMesh(ref renderer, 0).cook.path(directory).toString()))
+
+        // Every level is resident: from afar the coarsest one is drawn, close by a finer one, and
+        // level zero where no error is allowed.
+        expect renderer.render(ref world, far, target, {0, 0, 0, 1})
+        let coarsest = streamedMesh(ref renderer, 0).levels.back().indexCount / 3
+        Swag.require(renderer.meshStreamingStats().drawnTriangles == coarsest)
+        expect renderer.render(ref world, near, target, {0, 0, 0, 1})
+        Swag.require(renderer.meshStreamingStats().drawnTriangles > coarsest)
+        renderer.setMeshLevelError(0)
+        expect renderer.render(ref world, near, target, {0, 0, 0, 1})
+        Swag.require(renderer.meshStreamingStats().drawnTriangles == fullTriangles)
+    }
+
+    var renderer = expect Renderer.create(ref device, {cacheDirectory: directory})
+    renderer.settings.screenSpace.enabled = false
+    expect renderer.upload(ref scene)
+    drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1)
+    var stats    = renderer.meshStreamingStats()
+    let streamed = streamedMesh(ref renderer, 0)
+    let coarsest = streamed.levels.back().indexCount / 3
+    Swag.require(stats.cooked == 1 and stats.levels == levelCount and stats.residentLevels == 1)
+    Swag.require(stats.drawnTriangles == coarsest and stats.loader.bytesRead < streamed.levels[0].part.size)
+
+    // Closer, finer levels: each frame draws its finest resident level within the error allowed.
+    var previous = cast(u64, coarsest)
+    var camera   = far
+    for 10
+    {
+        camera.distance    *= 0.5
+        camera.sceneRadius = camera.distance
+        drawMeshesUntil(ref renderer, ref world, camera, target, func(_: *Renderer)->bool => true)
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        stats = renderer.meshStreamingStats()
+        Swag.require(stats.drawnTriangles >= previous, "a closer view drew fewer triangles")
+        previous = stats.drawnTriangles
+    }
+
+    Swag.require(stats.residentLevels > 1)
+    renderer.setMeshLevelError(0)
+    drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
+    expect renderer.render(ref world, far, target, {0, 0, 0, 1})
+    Swag.require(renderer.meshStreamingStats().drawnTriangles == fullTriangles)
+}
+
+// The frame measures the share of the screen each streamed primitive covers and the pixels its
+// local units cover: the primitive the camera sees loads before the one behind it, and the
+// priority its caller gives scales its need.
+#test
+{
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 2, 2)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    expect renderer.upload(ref scene)
+
+    // The camera looks at the first sphere along -Z; the second is far to its side.
+    var camera: OrbitCamera
+    camera.target      = {0, 0, 0}
+    camera.distance    = 4
+    camera.sceneRadius = 20
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let streaming = unwrap renderer.meshStreaming
+    let seen      = streamedMesh(ref renderer, 0)
+    let unseen    = streamedMesh(ref renderer, 1)
+    Swag.require(seen.seen and seen.coverage > 0 and seen.scale > 0)
+    Swag.require(not unseen.seen and unseen.coverage == 0)
+    Swag.require(streaming.coarsePriority(seen) > streaming.coarsePriority(unseen))
+
+    renderer.setMeshPriority(1, 4)
+    Swag.require(Math.abs(streaming.need(unseen) - (MeshStreaming.UnseenNeed + 2)) < 1e-5)
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 2)
+    Swag.require(renderer.meshStreamingStats().failed == 0)
+}

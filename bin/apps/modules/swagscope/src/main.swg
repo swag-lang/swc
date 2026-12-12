@@ -91,7 +91,7 @@ private func registerViewerFileTypes(registry: *const ViewerPluginRegistry)
     g_App.setStatePath(Path.combine(Env.getSpecialDirectory(.UserAppData), "Swag", "scope", "settings.scc"))
     registerAppStrings(ref g_App.resources)
 
-    let surface = try g_App.createSurface(80, 50, ViewerWindow.MinWidth, 680, SurfaceFlags.StandardWindow, surfaceId: SurfaceId)
+    let surface = try g_App.createSurface(80, 50, ViewerWindow.MinWidth, 680, SurfaceFlags.StandardWindow | .DirectPresentation, surfaceId: SurfaceId)
     g_App.theme.setDark()
     g_App.notifyThemeChanged()
     surface.setTitle(ProductName)

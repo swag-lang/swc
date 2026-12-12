@@ -699,9 +699,11 @@ private impl PackIndex
 //
 // The resource of a read is the name of a resource of the pack, its range counts bytes of that
 // resource once decompressed, and its codec is `None`. Each batch becomes one batch of reads of
-// the inner source, one read per range of consecutive chunks; as they complete, each chunk is
-// checked against its hash and decompressed into the destination of its read, chunk by chunk,
-// on the thread that completes it. A read fails when its resource or range is not in the pack, a
+// the inner source, one read per range of consecutive chunks, into page-aligned staging memory the
+// source keeps from one read to the next; as they complete, each chunk is checked against its hash
+// and decompressed into the destination of its read, chunk by chunk, on the thread that completes
+// it. Chunks start on [[Core.Streaming.Pack.Alignment]] boundaries, so an inner source that reads
+// past the page cache can read them (see [[Core.Streaming.FileSourceOptions.direct]]). A read fails when its resource or range is not in the pack, a
 // chunk is damaged, or its codec is one the CPU does not decompress (the codecs a platform
 // storage stack decompresses in hardware).
 //
@@ -715,6 +717,13 @@ struct PackSource
     inner:    maybe ISource
     queue:    CompletionQueue
     inFlight: AtomicValue!{u32}     // Reads given to the inner source and not yet completed.
+
+    // Memory of the chunk reads, guarded by `mutex`: free blocks are kept up to the most bytes
+    // that were in flight at once.
+    mutex:         Mutex
+    staging:       StagingArena
+    stagingBytes:  u64
+    stagingPeak:   u64
 }
 
 // One read of a [[Core.Streaming.PackSource]] and the read of its chunks.
@@ -727,7 +736,7 @@ struct PackRead
     completions: maybe *CompletionQueue
     firstChunk:  u32
     lastChunk:   u32
-    buffer:      Array!{u8}
+    block:       StagingBlock
 }
 
 impl PackSource
@@ -840,14 +849,14 @@ impl ISource for PackSource
             job.completions = completions
             job.firstChunk  = first
             job.lastChunk   = last
-            job.buffer.resize(end - start)
+            job.block       = .takeStaging(end - start)
             with job.stored
             {
                 .resource    = String.from(me.path)
                 .offset      = start
                 .size        = end - start
                 .outputSize  = end - start
-                .destination = job.buffer.toSlice()
+                .destination = job.block.bytes(job.block.capacity)
                 .owner       = cast(*void, job)
             }
 
@@ -865,6 +874,27 @@ impl ISource for PackSource
 
 private impl PackSource
 {
+    // Returns a staging block for a span of `size` bytes.
+    mtd takeStaging(size: u64)->StagingBlock
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        let block = .staging.take(size)
+        .stagingBytes += block.capacity
+        .stagingPeak   = Math.max(.stagingPeak, .stagingBytes)
+        return block
+    }
+
+    // Returns the staging block of a completed span.
+    mtd giveStaging(block: StagingBlock)
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        .stagingBytes -= block.capacity
+        .staging.give(block)
+        .staging.trim(.stagingPeak - .stagingBytes)
+    }
+
     // Decompresses the chunk reads the inner source completed into their reads, and returns
     // those to their loaders.
     mtd complete()
@@ -889,6 +919,7 @@ private impl PackSource
 
             let outers: [1] *Read = [outer]
             let completions = unwrap job.completions
+            .giveStaging(job.block)
             Memory.delete(job)
             discard .inFlight.sub(1)
             completions.push(outers)
@@ -906,7 +937,7 @@ private impl PackSource
         for chunk in job.firstChunk to job.lastChunk
         {
             let entry  = .index.chunks[chunk]
-            let bytes  = job.buffer.toSlice()[entry.fileOffset - span until entry.fileOffset - span + entry.storedSize]
+            let bytes  = job.block.bytes(job.stored.size)[entry.fileOffset - span until entry.fileOffset - span + entry.storedSize]
             if Hash.xxHash64(bytes) != entry.hash
             {
                 fail Errors.InvalidFormatError{"a pack chunk is damaged"}

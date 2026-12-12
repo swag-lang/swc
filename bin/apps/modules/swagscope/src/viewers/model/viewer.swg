@@ -234,10 +234,9 @@ private func nearestStep!{T}(values: [..] const T, value: T)->u32
 A 3D scene shown as its own picture, after `scope.model`.
 
 The file is imported in the background, then the scene is rendered by `Prism` on a thread of its
-own and the window only shows the frames that come back, at the density of the display. Like a
-rendering engine, the window asks for the next frame as soon as one comes back, every frame
-interval, whether or not anything changed, so what moves by itself keeps moving and the frame
-rate reads true. Dragging turns the camera around the scene and the wheel brings it closer.
+own. The window shows each completed image at the density of the display and asks for the next
+one, keeping animations and the frame rate display current. Dragging turns the camera around
+the scene and the wheel brings it closer.
 */
 struct ModelView
 {
@@ -258,7 +257,9 @@ struct ModelView
     failure:       Viewer.FailureDiagnostic
     camera:        Prism.OrbitCamera
     texture:       Texture
-    poll:          maybe *Timer     // Ticks every frame interval: collects what came back and asks for the next frame.
+    sharedTextures: [2] Texture
+    sharedSlot:    u32             // Texture held by OpenGL until its replacement arrives.
+    framesRegistered: bool         // Whether the window participates in the application frame clock.
     frameWidth:    u32
     frameHeight:   u32
     framesShown:   u64             // Frames that came back and were shown.
@@ -290,7 +291,7 @@ impl ModelView
     // Opens the render thread and starts importing the file in the background.
     func create(host: Viewer.Host)->*ModelView fail
     {
-        let view = try Prism.View.open()
+        let view = try Prism.View.open(sharedFrames: host.contentParent().app().renderer.needsNativeWindow())
         defer #fail Prism.View.close(view)
         let grid = Memory.new!{Prism.DebugDraw.Grid}()
         defer #fail Memory.delete(grid)
@@ -344,18 +345,14 @@ impl ModelView
     // Returns the line the host shows about this file.
     mtd identity()->String => Format.toString(texts().ui_Identity, .triangleCount, .meshCount, .nodeCount)
 
-    // Interval between two frames asked for.
-    const FrameInterval: Time.Duration = 16_ms
-
-    // Asks the render thread for a frame of the current size and camera, and starts the ticks
-    // that collect it and ask for the next ones.
+    // Asks the render thread for a frame and joins the application frame clock on first use.
     mtd requestFrame()
     {
         let rect    = .clientRect()
         let density = .surface ? .surface.dpiScale : 1
         let width   = cast(u32, Math.round(rect.width * density))
         let height  = cast(u32, Math.round(rect.height * density))
-        if .load.isPending() or width < 1 or height < 1
+        if .inFlight or .load.isPending() or width < 1 or height < 1
         {
             return
         }
@@ -368,9 +365,10 @@ impl ModelView
         .view.request(.camera, width, height, background)
         .stale    = false
         .inFlight = true
-        if not .poll
+        if not .framesRegistered
         {
-            .poll = .addTimer(FrameInterval)
+            .app().registerFrameEvent(me)
+            .framesRegistered = true
         }
     }
 
@@ -408,24 +406,78 @@ impl ModelView
         .requestFrame()
     }
 
-    // Uploads the newest rendered frame, if one came back.
+    // Presents the newest frame through a shared texture, or uploads a CPU frame when needed.
     mtd collectFrame()->bool
     {
-        let frame = .view!.takeFrame()
+        let shared = .view!.takeSharedFrame()
+        if shared.slot
+        {
+            catch
+            {
+                try .showSharedFrame(shared)
+                return true
+            }
+            {
+                .view.useCpuFrames()
+                .clearSharedTextures()
+                .inFlight = false
+            }
+        }
+
+        let frame = .view.takeFrame()
         if frame.width == 0
         {
             return false
         }
 
-        if .texture.isValid()
+        let renderer = .app().renderer
+        if not .texture.isValid() or .texture.width != frame.width or .texture.height != frame.height or
+           not renderer.updateTexture(.texture, frame.pixels.storage())
         {
-            .app().renderer.removeTexture(ref .texture)
+            renderer.removeTexture(ref .texture)
+            .texture = renderer.addImage(frame)
         }
-
-        .texture     = .app().renderer.addImage(frame)
         .frameWidth  = cast(u32, frame.width)
         .frameHeight = cast(u32, frame.height)
         return true
+    }
+
+    mtd showSharedFrame(frame: Prism.SharedViewFrame) fail
+    {
+        let renderer = .app().renderer
+        let upcoming = ref .sharedTextures[frame.slot - 1]
+        if frame.image.memoryHandle
+        {
+            renderer.removeTexture(upcoming)
+            deref upcoming = try renderer.importExternalImage(frame.image)
+        }
+
+        try renderer.acquireExternalImage(deref upcoming, hold: true)
+        defer #fail catch renderer.releaseExternalImage(deref upcoming)
+        if .sharedSlot
+        {
+            try renderer.releaseExternalImage(.sharedTextures[.sharedSlot - 1])
+            .view!.releaseSharedFrame(.sharedSlot)
+        }
+
+        .sharedSlot = frame.slot
+        .frameWidth = cast(u32, upcoming.width)
+        .frameHeight = cast(u32, upcoming.height)
+    }
+
+    mtd clearSharedTextures()
+    {
+        let renderer = .app().renderer
+        if .sharedSlot
+        {
+            catch renderer.releaseExternalImage(.sharedTextures[.sharedSlot - 1])
+            .sharedSlot = 0
+        }
+
+        for ref texture in .sharedTextures
+        {
+            renderer.removeTexture(texture)
+        }
     }
 
     // Returns the grid the render thread draws: the persisted settings, with a cell that
@@ -671,12 +723,12 @@ impl IWnd for ModelView
 {
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
-        .stopTimer(ref .poll)
         if .texture.isValid()
         {
             .app().renderer.removeTexture(ref .texture)
         }
 
+        .clearSharedTextures()
         if let view = .view
         {
             Prism.View.close(view)
@@ -724,9 +776,10 @@ impl IWnd for ModelView
         .invalidate()
     }
 
-    mtd impl onTimerEvent(evt: *TimerEvent)
+    mtd impl onFrameEvent(_: *FrameEvent)
     {
-        if evt.timer == .poll
+        if .framesRegistered and .isVisible() and .surface and not .surface.isMinimized and
+           (not .surface.isHidden or not .app().renderer.needsNativeWindow())
         {
             .tickFrame()
         }
@@ -739,10 +792,11 @@ impl IWnd for ModelView
             .requestFrame()
         }
 
-        if .texture.isValid()
+        let texture = .sharedSlot ? .sharedTextures[.sharedSlot - 1] : .texture
+        if texture.isValid()
         {
             // Until the frame of a new size arrives, the previous one is stretched over the window.
-            evt.paintContext.painter.drawTexture(.clientRect(), .texture)
+            evt.paintContext.painter.drawTexture(.clientRect(), texture)
         }
     }
 

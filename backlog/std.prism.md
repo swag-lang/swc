@@ -36,22 +36,19 @@ follows these rules even while the engine is small:
 - Every phase is measured: a frame reports the time of its jobs and passes, and a change to a hot
   path is kept only if it wins in a measurement.
 
-The first goal is narrow: Swag Scope opens a simple glTF scene and shows it, rendered by
-`prism` through its Vulkan backend. The proof of concept reads each frame back and hands it to
-`std/gui` as an image; std.prism.004 removes that copy. The viewer side is
-tracked in [app.scope.model.md](app.scope.model.md). Entries after std.prism.008 describe the
-modern engine that the first slice must not prevent; they are not part of that slice.
+Swag Scope opens a glTF scene rendered by Prism through Vulkan. Compatible OpenGL drivers
+present its targets through shared GPU memory. The CPU image path serves other drivers and
+headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.model.md).
+Entries after std.prism.008 describe the modern engine that the first slice must not prevent.
 
-### std.prism.004 — Hand rendered frames to `std/gui` without a CPU copy
+### std.prism.004 — Validate GPU presentation on Linux
 
-- Evidence: `Prism.View` renders on its own thread with its own Vulkan device, then reads each
-  frame back into a `Pixel.Image` that the GUI uploads again. `std/gui` draws with OpenGL and has
-  no control that shows an externally rendered GPU texture.
-- Next: specify the smallest generic surface contract in `std/gui` (acquire the latest ready
-  frame, release it, resize) so that `gui` never depends on `prism`, then publish the view's color
-  image through it with the external memory and semaphore sharing of std.prism.010.
-- Done when: Swag Scope shows a `prism` scene on Windows and Linux with no readback in the frame
-  path, and the interface stays responsive while it renders.
+- Evidence: Scope alternates two `Prism.View` targets imported by OpenGL. The Windows main
+  window swaps its own OpenGL back buffer, so the model and the composed frame stay on the GPU.
+  The Linux path uses opaque file descriptors and the existing OpenGL window back buffer.
+- Next: run the sharing integration test with `SWAG_TEST_REQUIRE_GPU_SHARING=1` on a Linux driver
+  that exposes external memory and semaphore file descriptors, then open a glTF in Scope.
+- Done when: Scope presents on Linux with no readback on a compatible driver.
 - Related: std.prism.010, app.scope.model.001
 
 ### std.prism.006 — Complete glTF 2.0 import
@@ -131,35 +128,28 @@ modern engine that the first slice must not prevent; they are not part of that s
 
 ### std.prism.009 — Schedule the frame as one graph of CPU jobs and GPU passes
 
-- Evidence: `Prism.Renderer.render` runs a small render graph (`src/renderer/rendergraph.swg`,
-  internal): each frame declares transient and imported targets, then passes in order with the
-  targets they read and write. Execution drops passes whose output reaches no imported target,
-  gives transient targets physical targets from a pool kept between frames (two resources whose
-  lifetimes do not overlap share one; a target unused for three frames is destroyed), records each
-  live pass into its own `Prism.CommandList` through an internal `IRenderPass`, and submits the
-  lists in order. Today's frame is forward (multisampled RGBA16F scene color and depth), optional
-  caller overlays (`Prism.IRenderOverlay`, whose passes resume the same color and depth), then output
-  (tone map into the caller's target). Culling, sorting and recording still run on the calling
-  thread, except culling, which runs as `parallel for` batches above 32 768 instance slots, and
-  `Prism.View` still runs on a raw `Threading.Thread`. The graph now records live passes as
-  `Core.Threading.TaskGraph` jobs and emits barriers and resource states (std.prism.029).
-- Next: run each pass's recording as a job of `Core.Threading.TaskGraph` (std.core.064), with
-  culling and sorting as jobs before them and submission pinned to the device thread, a
-  `Swag.Executor` replacing the thread of `Prism.View`. Derive barriers and layout transitions
-  from the declared accesses once a backend needs them (std.prism.010), with a barrier command in
-  the device contract. Add the shadow pass of std.prism.022 as a pass writing a depth target that
-  the forward pass reads, which needs depth-only targets in `Prism.TargetDesc`.
+- Evidence: `Prism.Renderer.render` declares resources and passes in execution order. The graph
+  drops passes whose writes reach neither imported resources nor histories, pools transient
+  resources, derives barriers from declared accesses, and records live passes and split draw lists
+  in parallel through `Core.Threading.TaskGraph`. Large frames also sort the opaque, transparent
+  and shadow keys independently once the device thread has resolved pipelines and assigned draw
+  indices. Pass declaration, resource compilation and submission still run in order.
+- Next: put CPU preparation and GPU recording in one task graph with submission pinned to the
+  device thread. `Prism.View` still runs on a `Threading.Thread`.
+- The built-in passes use the graphics queue. The pool reuses lifetimes in declaration order,
+  and the first use of a resource assumes the queue of that pass. Moving compute to a separate
+  queue requires dependencies for pool reuse, histories across frames and graphics uploads.
+  Compare the resulting overlap on a device with independent queues.
 - Done when: the forward renderer and a shadow pass run as such a graph, adding a pass needs no
   manual barrier or lifetime code, and CPU recording time falls as workers are added.
 - Related: std.prism.014, std.prism.015, std.prism.022, std.prism.027, std.core.064
 
-### std.prism.010 — Share the Vulkan frames of Prism with the OpenGL GUI
+### std.prism.010 — Share the Vulkan frames of Prism with the OpenGL GUI (done)
 
-- Evidence: `Prism.VulkanDevice` is the one backend of Prism (std.prism.030), while `std/gui`
-  draws with OpenGL. The bindings already hold the external memory and semaphore extensions.
-- Next: export the color image of a target and a semaphore from the Vulkan device, import them in
-  the GUI renderer through `GL_EXT_memory_object` and `GL_EXT_semaphore`, and show the image.
-- Done when: Scope shows the Vulkan result without a CPU copy.
+- Outcome: Prism exports dedicated color allocations and two binary semaphores per slot. Pixel
+  imports them on a matching OpenGL driver and GPU and releases each image after its last draw.
+  Scope uses shared images whenever both APIs support the exchange and retains CPU frames for
+  incompatible drivers. The native integration test checks repeat draws and resize.
 - Related: std.prism.004
 
 ### std.prism.011 — Add a Direct3D 12 device backend
@@ -1823,6 +1813,47 @@ modern engine that the first slice must not prevent; they are not part of that s
   frame 0.67 to 1.58 s on the ring against 0.63 to 1.19 s on threads, full detail 2.0 to 4.9 s
   (one run 8.1 s) against 2.2 to 7.0 s; the scene reads 31.6 MB in about 45 reads, and decode
   and lavapipe frames dominate.
+- Stage 6 staging (done): the loader's reads land in a `StagingArena`
+  (`std/core` `src/streaming/staging.swg`): page-aligned blocks in size classes (whole pages up to
+  16 KiB, then four classes per doubling, so at most a quarter is wasted), kept on a free list per
+  class once used, and trimmed largest first so that free blocks never exceed the budget left
+  beside the bytes held; `LoaderStats.stagingCapacity` reports them. Sources receive the whole
+  block (a `Read.destination` may now be larger than its bytes). A range with nothing to decode or
+  inflate is ready as it lands and is delivered from its block, without a task on the pool; a
+  Zstandard range inflates into a block. `PackSource` reads its chunk spans into an arena of its
+  own, kept up to the most bytes it had in flight. `FileSourceOptions.direct` makes the Linux ring
+  read a range that starts on a 4 KiB boundary into memory aligned the same way (pack chunks and
+  loader blocks qualify) through a second descriptor switched to `O_DIRECT`, rounded up to whole
+  blocks; an unaligned range, a read cut short off a block boundary, and a file system that
+  refuses direct reads go through the page cache. The loader's overshoot for dependency chains
+  (a request linked by a dependency starting beyond the budget when nothing is in flight) fired
+  whatever held the budget, so an owner holding delivered data made the loader read one more range
+  each time it went idle (full-resolution Sponza held 385 MB of staging against 256 MiB): it now
+  starts only if it fits beside the data not held for a pending dependent. Tests: size classes,
+  block reuse and trimming, reads landing in the same block, free blocks bounded by the budget,
+  the overshoot held back by owner data, direct reads of aligned, end-of-file, unaligned and
+  failing ranges on both backends, a pack read through a direct source.
+- Measured (stage 6 staging, the loader with 64 reads in flight and a 64 MiB budget over four
+  32 MiB files, random aligned ranges, requests released as delivered, one loader kept across
+  7 timed batches; same VM at load 5 to 8, before and after alternately, ranges per read over
+  both backends). Warm, no decode: 4 KiB 5.2 to 31 us of CPU per read before, 1.7 to 2.6 after;
+  64 KiB 20 to 41 against 8.5 to 11; 256 KiB 89 to 153 against 28 to 36 (the source alone takes
+  37), 36 to 62 ms against 9 to 18 ms for 512 reads; 1 MiB 367 to 485 against 116 to 151. Page
+  faults per read fall from 9 to 24 (256 KiB) and 99 (1 MiB) to about one or none, and context
+  switches per read from up to 3.9 to none. With a decode that touches each page: 256 KiB 68 to 89
+  against 36 to 50, 1 MiB 418 to 454 against 139 to 212. Direct reads on the ring, cold
+  (`POSIX_FADV_DONTNEED` before each batch): CPU per read 4.4 against 2.5 us (4 KiB), 19 against
+  6.3 (64 KiB), 60 against 14 (256 KiB), 288 against 63 (1 MiB), wall 25 against 17 ms for 4096
+  reads of 4 KiB but 48 against 69 (64 KiB), 37 against 51 (256 KiB) and 38 against 82 ms
+  (1 MiB) on this virtio disk; warm they read the device every time (2.3 to 9 times the wall time).
+  FlightHelmet KTX2 streamed, 6 runs of each warm and cold at load 6 to 8: no difference above
+  the noise (first frame 0.65 to 1.13 s against 0.67 to 1.18 s, full detail 2.5 to 5.0 s against
+  2.6 to 6.1 s); decode and lavapipe frames dominate. Sponza with its images as RGBA8 KTX2 at full
+  resolution (69 images, 363 MB of files, which no longer count against the import limit, see
+  Next) streams from inside the atrium through a 24-frame turn: unlimited, 380 MB resident and
+  385 MB read with at most 268.4 MB of staging (256 MiB budget); under 64 MiB, at most 67.02 MB
+  resident (budget 67.11 MB), 11 levels evicted, 126 MB read, full detail at frame 5; under
+  24 MiB, at most 25.08 MB, 42 MB read, full detail at frame 4.
 - Stage 6 remaining:
   - Windows: the Windows 11 I/O ring (`ioringapi.h`) behind the same `FileRing` contract in
     `filesource.win32.swg`, which today only reports that it has none (so `Automatic` uses the
@@ -1847,18 +1878,77 @@ modern engine that the first slice must not prevent; they are not part of that s
     `FileRing.create` fail, so `Automatic` keeps the threads. It could only be type-checked here
     (`swc sema --os windows` reaches the core sources but stops at two pre-existing JIT errors of
     Windows math imports), so it waits for a Windows host to run the same tests on both backends.
-  - Staging memory: the loader allocates each read's staging buffer when the read starts, on the
-    thread that harvested the last completions, the ring thread included; through the loader the
-    page faults of fresh buffers (system time) cost more than the reads (warm 256 KiB reads: about
-    125 us of CPU per read through the loader against 37 us for the source alone). A staging
-    arena reused across reads, registered with the ring (`IORING_REGISTER_BUFFERS`,
-    `IORING_OP_READ_FIXED`), removes both the faults and the per-read page pinning.
-  - Direct I/O: with the cooked container's 4 KiB-aligned chunks (stage 4) and aligned staging, a
-    container read can open with `O_DIRECT` and skip the page cache copy that dominates warm
-    reads; the ring needs no change beyond the open flag and aligned destinations.
+  - Fixed buffers: the staging arenas are not registered with the ring (`IORING_REGISTER_BUFFERS`,
+    `IORING_OP_READ_FIXED`). A read through the page cache pins nothing, so registration only
+    saves the per-read page pinning of direct reads, which already cost 4 to 5 times less CPU than
+    cached ones (Measured, stage 6 staging). Registering needs a contract between the memory owner
+    and the source (a sparse table updated with `IORING_REGISTER_BUFFERS_UPDATE` as blocks are
+    allocated and before they are freed, since a registration keeps the old pages); measure it on
+    a real NVMe device with direct reads on before adding it.
+  - Direct reads by default: `FileSourceOptions.direct` is off everywhere, Prism included, because
+    on this VM's virtio disk direct reads of 64 KiB and more take 1.4 to 2.1 times the wall time
+    of cold cached reads and every warm read goes to the device. Measure the cooked pack streamed
+    with it on a real NVMe device, cold, before turning it on for packs.
+  - Decodes: each decode is a task of its own on the runtime pool, about 5 us of CPU and up to a
+    context switch per small read (4 KiB reads with a trivial decode: 7 us per read against 2 us
+    without one); batching the decodes of small ranges into one task would remove most of it.
   - Large cached reads are copied on the ring thread alone (see Measured); a second ring per
     source, or `IOSQE_ASYNC` above a size measured on a real NVMe device, spreads them.
   - Platform sources (DirectStorage, Velocity, PS5) when those targets exist.
+- Stage 7 (done): generated levels of detail and mesh priorities from the frame.
+  `Scene.MeshSimplifier` (`src/scene/simplifier.swg`) reduces an indexed mesh by quadric edge
+  collapse, meshopt-style: area-weighted plane quadrics per position, candidates sorted by error,
+  passes of independent collapses (no shared triangle) cheapest first, a collapse refused when it
+  turns a triangle over or breaks the link condition, so a closed oriented surface stays closed
+  and oriented. Borders and edges of more than two triangles are locked; a position held by two
+  vertices (an attribute seam) moves only along its seam, both vertices at once, each onto the
+  vertex of its own side, and a position held by more is locked. It reports the largest error
+  it accepted, and stops at a target index count or an error bound. `MeshCook`
+  (`src/renderer/meshcook.swg`) cooks each deferred primitive into its own `Core.Streaming` pack
+  (`mesh-<key>.swagpack` in the cache directory, keyed by the primitive's recipe, ranges and the
+  size and time of its files, section `MeshBuffers`): level 0 as imported, then up to seven
+  coarser levels that halve the triangles under an error of at most half the box radius, each
+  kept only below 85% of the previous one and above 16 triangles; a descriptor gives each level's
+  bytes, index count and error, and the parts are stored coarsest first. `MeshStreaming` reads
+  the descriptor, then the levels coarsest first, a finer level waiting until the next coarser
+  one is resident; a pack that fails to read is deleted and cooked again, and a primitive that
+  cannot be cooked streams whole as before. Each level is its own vertex, extra and index
+  buffers. The streaming-demand job, now before the draw sort, measures every draw of a streamed
+  primitive in the camera's kept list (screen scale of a unit of object space at its box's
+  nearest point, coverage of its box) and the sort draws the coarsest resident level whose error
+  times that scale stays within `setMeshLevelError` pixels (one by default), so the finest level
+  the screen asks for when it is resident and the best resident one otherwise; shadows draw the
+  same level. Coverage sets each primitive's priority, and each level's priority follows how
+  much the screen wants it; unseen primitives fall behind and paused ones last. `MSFT_lod` is not
+  mapped: no corpus scene uses it. Headless tests check the simplifier (a closed icosphere
+  halved five times keeps Euler characteristic 2, orientation and its deviation within twice
+  the reported error, deterministically; a flat grid with a seam collapses with no error, its
+  border kept and its seam coarsened on both sides alike) and the cook and stream (levels
+  coarsest first, cooked once and read warm, the far view holding fewer levels, priorities of
+  seen against unseen primitives); a Vulkan test on lavapipe streams cold and warm, holds fewer
+  levels from afar, and at a level error of zero draws the synchronous upload pixel for pixel,
+  with no validation message.
+- Measured (stage 7, prismbench `-load Streamed -defer-meshes true`, 640x360 on lavapipe, 4
+  shared cores at a load of about 5, one run each, so within roughly 30%; textures cooked;
+  `-far-factor` moves the camera that many times farther; GPU memory is the resident level
+  buffers): Sponza (103 primitives, 395 levels): first frame 0.11 to 0.14 s warm (0.81 s before
+  levels), meshes resident 0.79 to 0.92 s (0.86 s), full detail 1.43 to 1.70 s (1.55 s); mesh
+  cook 1.1 s extra in the cold run. Triangles drawn per frame 222,097 at level error zero (every
+  level 0), 70,753 to 76,671 at the default view, 42,249 at four times the distance and 39,927
+  at sixteen; resident geometry 21.7 MB at level error zero (24.8 MB every level), 7.4 to 8.0 MB
+  at the default view, 3.5 MB and 3.1 MB from afar; read 8.5 MB warm (10.2 MB before levels).
+  Before seams could move, Sponza's coarsest levels stayed at 93,311 triangles from afar.
+  ABeautifulGame GLB (15 primitives, 89 levels): first frame 2.26 to 2.44 s warm (2.35 s
+  before), meshes 2.74 to 2.93 s (2.61 s), full 3.13 to 3.31 s (3.31 s); cold 2.53 s first, 6.29
+  s meshes, so about 3.4 s of cook. Triangles drawn 1,499,072 at level error zero, 145,166 at
+  the default view, 114,466 at four times and 87,774 at sixteen; resident geometry 62.5 MB at
+  level error zero and every level, 14.1 MB at the default view, 11.0 MB and 7.4 MB from afar;
+  read 14.1 MB warm (24.0 MB before).
+- Stage 7 remaining: the levels are discrete, so a level change pops; resident levels finer
+  than the screen asks for are never released (mesh levels do not count against the GPU memory
+  budget of stage 2 yet, and need the same eviction); the cook runs at first sight on the
+  loader workers, one primitive at a time; the cook keeps every attribute of a vertex, so seams
+  of normals on hard edges keep their vertices doubled at every level.
 - Next, in stages that can proceed in parallel:
   2b. GPU feedback: the demand measured from boxes assumes the texture spans its primitive's
      coordinates evenly and that every visible draw shows its nearest point; a feedback buffer
@@ -1874,19 +1964,13 @@ modern engine that the first slice must not prevent; they are not part of that s
      the measure a part of the culling jobs once scenes reach thousands of streamed draws (it is
      one pass over the camera's kept draws now), and keep the candidates for eviction in a heap
      instead of a scan per dropped level.
-  3. Generated levels of detail, coarsest first (decision under stage 3), streamed with the
-     cooked container; mesh priorities from the frame: the image demand job of stage 2 already
-     walks the camera's kept draws with their world boxes, so it can also give each streamed
-     primitive its screen coverage, set on its range and compose requests (today every mesh has
-     the caller's priority and arrives in upload order); GLB bytes given in memory through a
-     `MemorySource`, and `Scene.load` reading only the JSON chunk of a GLB when deferring instead
-     of the whole file.
-  6. Batched OS I/O: the Windows I/O ring, the staging arena and direct I/O listed under
+  3. Levels of detail and mesh priorities landed as stage 7 (see its remaining items). Still
+     open: GLB bytes given in memory through a `MemorySource`, and `Scene.load` reading only the
+     JSON chunk of a GLB when deferring instead of the whole file.
+  6. Batched OS I/O: the Windows I/O ring, fixed buffers and direct reads by default listed under
      "Stage 6 remaining"; platform sources (DirectStorage, Velocity, PS5) when those targets exist.
-  Import: `ImportOptions.maxInputBytes` (256 MiB) counts the size of image files even when
-  `deferImageFiles` leaves them to the renderer, so a streamed scene cannot hold more texture
-  data than an import reads; count deferred files against a limit of their own (or none: the
-  renderer's budget bounds what is resident).
+  Import: image files that `deferImageFiles` leaves to the renderer no longer count against
+  `ImportOptions.maxInputBytes`; the renderer's streaming budgets bound what they hold.
 - Draco: deferred primitives decode on loader workers (stage 3); the synchronous import still
   decodes them one after another on the importing thread.
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
@@ -2022,6 +2106,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   builds an overlay declares no pass and pays nothing; deleting `src/debug/` and its tests
   leaves the module compiling. The namespace is not `Debug`, which would hide `Core.Debug` in
   generic code instantiated inside the module.
+- Outcome: screen draws are declared alongside scene overlays, then run after tone mapping and
+  screen-space debug views. The first screen draw keeps the display color and clears its depth.
+  Debug records positioned in screen pixels use that phase, including text from retained batches.
+  World-space debug draws still use the depth of the opaque scene.
 - Decision: the debug path targets the explicit device contract and Vulkan only. Its shaders are
   Vulkan GLSL 4.50 (push constants, the bindless buffer table at set 0 binding 2,
   `gl_VertexIndex`); a device without native bindless tables, storage buffers and indirect draws

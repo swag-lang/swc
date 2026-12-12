@@ -542,6 +542,54 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require((draws[0].vertices < draws[1].vertices) == firstFarther)
 }
 
+// Sorting opaque, blended and shadow draws as separate jobs keeps the order of every list.
+#[Swag.TestTag("stress")]
+#test
+{
+    var scene: Scene
+    scene.materials.add(Material{})
+    scene.materials.add(Material{alphaMode: .Blend})
+    place(ref scene, triangle(0))
+    place(ref scene, triangle(1))
+    for index in 8192
+    {
+        let depth = cast(f32, 8192 - index) / 8192
+        scene.nodes.add(Node{mesh: cast(u32, index & 1), translation: {0, 0, depth}})
+        scene.roots.add(cast(u32, scene.nodes.count - 1))
+    }
+
+    scene.lights.add(Light{kind: .Directional, intensity: 3})
+    scene.nodes.add(Node{light: 0, rotation: Quaternion.fromAxisAngle({1, 0, 0}, -Math.ConstF32.Pi / 4)})
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+
+    var device: RecordingDevice
+    var renderer = studioRenderer(ref device)
+    renderer.settings.screenSpace.enabled = false
+    render(ref device, ref renderer, ref scene)
+
+    func requireSorted(keys: [..] const u64)
+    {
+        for i in 1 until keys.count
+        {
+            Swag.require(keys[i - 1] <= keys[i])
+        }
+    }
+
+    Swag.require(renderer.drawKeys.count == 4097 and renderer.transparentKeys.count == 4097)
+    requireSorted(renderer.drawKeys.toSlice())
+    requireSorted(renderer.transparentKeys.toSlice())
+
+    var casters = 0_u64
+    for index in renderer.shadows.viewCount
+    {
+        let keys = renderer.shadows.views[index].keys.toSlice()
+        requireSorted(keys)
+        casters += keys.count
+    }
+
+    Swag.require(casters > 0)
+}
+
 // Counts the commands of `kind` in `commands`.
 func countOf(commands: Array!{Command}, kind: CommandKind)->u32
 {

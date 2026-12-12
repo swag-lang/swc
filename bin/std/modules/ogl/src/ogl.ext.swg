@@ -609,9 +609,14 @@ const GL_EXT_memory_object = 1
 const GL_EXT_semaphore     = 1
 const GL_DEDICATED_MEMORY_OBJECT_EXT = 0x9581
 const GL_LAYOUT_GENERAL_EXT          = 0x958D
+const GL_NUM_DEVICE_UUIDS_EXT        = 0x9596
+const GL_DEVICE_UUID_EXT             = 0x9597
+const GL_DRIVER_UUID_EXT             = 0x9598
 
 #[Extension, Swag.PlaceHolder]
 {
+    func glGetUnsignedBytevEXT(pname: GLenum, data: maybe *GLubyte)
+    func glGetUnsignedBytei_vEXT(target: GLenum, index: GLuint, data: maybe *GLubyte)
     func glCreateMemoryObjectsEXT(count: GLsizei, memoryObjects: maybe *GLuint)
     func glDeleteMemoryObjectsEXT(count: GLsizei, memoryObjects: maybe *const GLuint)
     func glMemoryObjectParameterivEXT(memoryObject: GLuint, pname: GLenum, params: maybe *const GLint)

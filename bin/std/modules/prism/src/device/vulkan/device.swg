@@ -100,6 +100,7 @@ struct VulkanDevice
     timestampPeriod:  f64
     deviceAddress:    bool
     storageImages:    bool       // Storage images in the tables: `storageTextures`.
+    externalImages:   bool       // Platform memory and semaphore exports are available.
     rayQuery:         bool       // Acceleration structures and ray queries: `rayQuery`.
     blockFormats:     [3] bool   // Sampled BC, ASTC 4x4 and ETC2 textures: `bcTextures`, `astcTextures`, `etc2Textures`.
     scratchAlignment: u64        // Alignment of the scratch memory of acceleration structure builds.
@@ -552,16 +553,31 @@ internal impl VulkanDevice
         }
         .maxAnisotropy = supported.samplerAnisotropy ? properties.limits.maxSamplerAnisotropy : 1
 
-        var enabled: [4] maybe [*] const u8 = [VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME.buffer,
-                                               VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME.buffer,
-                                               VK_KHR_RAY_QUERY_EXTENSION_NAME.buffer,
-                                               VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME.buffer]
+        var enabled: Array!{maybe [*] const u8}
+        enabled.add(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME.buffer)
+        if .rayQuery
+        {
+            enabled.add(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME.buffer)
+            enabled.add(VK_KHR_RAY_QUERY_EXTENSION_NAME.buffer)
+            enabled.add(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME.buffer)
+        }
+
+        #static if #os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux
+        {
+            .externalImages = hasExtension(extensions, ExternalMemoryExtension) and
+                              hasExtension(extensions, ExternalSemaphoreExtension)
+            if .externalImages
+            {
+                enabled.add(ExternalMemoryExtension.buffer)
+                enabled.add(ExternalSemaphoreExtension.buffer)
+            }
+        }
         with var info: VkDeviceCreateInfo
         {
             .pNext = ref features
             .queueCreateInfoCount    = queueCount
             .pQueueCreateInfos       = queueInfos.buffer
-            .enabledExtensionCount   = me.rayQuery ? 4 : 1
+            .enabledExtensionCount   = cast(u32, enabled.count)
             .ppEnabledExtensionNames = enabled.buffer
         }
 

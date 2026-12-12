@@ -643,9 +643,16 @@ private impl Surface
         var winFlags = 0_u32
         winFlags |= WS_POPUP | WS_CLIPCHILDREN
 
-        // A layered window receives premultiplied pixels from a fixed offscreen OpenGL
-        // drawable. Resizing the HWND then leaves the driver's drawable allocations alone.
-        var winFlagsEx = WS_EX_LAYERED
+        // The visibility of a layered window is driven by its premultiplied bitmap. An opaque
+        // window can keep that content on the GPU and swap the native drawable instead.
+        if result.directPresentation and flags.has(.Resizable)
+        {
+            // DWM uses the resize frame to classify a custom title bar for rounded corners.
+            // WM_NCCALCSIZE still makes the full rectangle the client area.
+            winFlags |= WS_THICKFRAME
+        }
+
+        var winFlagsEx = result.directPresentation ? 0_u32 : WS_EX_LAYERED
         if flags & .ToolWindow
         {
             winFlagsEx |= WS_EX_TOOLWINDOW
@@ -716,8 +723,9 @@ impl Surface
 
     private mtd presentDiscretePlacement(bounds: RECT)
     {
-        // A layered update can reenter WM_NCCALCSIZE. The enclosing placement owns the frame.
-        if .presentingPlacement or not .canPresentPlacement()
+        // The direct drawable gets its new size when USER32 commits the placement. Layered
+        // windows can publish the proposed size before that point, together with the pixels.
+        if .directPresentation or .presentingPlacement or not .canPresentPlacement()
         {
             return
         }
@@ -909,6 +917,12 @@ impl Surface
 
     internal mtd presentNativeTarget(target: *const Pixel.RenderTarget, paintedRect: Math.Rectangle, tinted: bool)->bool fail
     {
+        if .directPresentation
+        {
+            let ogl = assume cast(*Pixel.RenderOgl, .app.renderer)
+            return try ogl.blitRenderTargetToWindow(target, .rc.width, .rc.height)
+        }
+
         let rect = try .presentationRect(paintedRect, tinted)
         if rect.isEmpty()
         {
@@ -1072,7 +1086,7 @@ impl Surface
         return (cast(u64, .presentationHeight - dirty.bottom) * cast(u64, .presentationWidth) + cast(u64, dirty.left)) * 4
     }
 
-    internal mtd frameOpacity()->f32 => .opacity
+    internal mtd frameOpacity()->f32 => .directPresentation ? 1 : .opacity
 
     private mtd applyNativeDwmStyle()
     {
@@ -1083,11 +1097,9 @@ impl Surface
         var transitionsForcedDisabled = TRUE
         discard DwmSetWindowAttribute(.hWnd, DWMWA_TRANSITIONS_FORCEDISABLED, cast(LPCVOID, ref transitionsForcedDisabled), #sizeof(transitionsForcedDisabled))
 
-        // The corner belongs to the theme, which stamps it into the alpha channel the compositor
-        // reads. Letting the platform round the window rectangle on top of that cut the corner
-        // twice: the transparent margin the drop shadow is cast into is part of that rectangle,
-        // so the system arc sliced through the shadow instead of following the body.
-        var cornerPreference = DWMWCP_DONOTROUND
+        // DWM rounds the opaque drawable. The layered window keeps its themed alpha and shadow
+        // margin, which DWM rounding would cut into.
+        var cornerPreference = .directPresentation and not .isMaximized ? DWMWCP_ROUND : DWMWCP_DONOTROUND
         discard DwmSetWindowAttribute(.hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, cast(LPCVOID, ref cornerPreference), #sizeof(cornerPreference))
 
         var borderColor = DWMWA_COLOR_NONE
@@ -1546,8 +1558,7 @@ impl Surface
         .invalidate()
         .wnd.applyLayout(.size())
 
-        // Publish the first complete bitmap while the window is hidden. First paint can
-        // initialize fonts and glyphs, so keep that work outside the visible transition.
+        // Paint before showing the window so font and glyph setup stays out of the transition.
         .paint()
 
         if not .app.renderer.needsNativeWindow()

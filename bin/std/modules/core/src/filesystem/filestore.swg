@@ -290,24 +290,12 @@ private func encodeReferenceStore(references: [..] const Reference,
     storeWriteU32(ref bytes, ReferenceStoreVersion)
     storeWriteU32(ref bytes, cast(u32, capacity))
     storeWriteU32(ref bytes, Hash.Crc32.compute(bytes.toSlice()))
-    for slot in capacity
+    bytes.resize(ReferenceStoreHeaderSize + capacity * ReferencePairSize)
+    for reference in references
     {
-        let reference = findBySlot(references, slot)
-        if reference
-        {
-            bytes.add(try encodeReferenceSlot(reference, 1, ReferenceSlotActive).toSlice())
-            for ReferenceSlotSize
-            {
-                bytes.add(0_u8)
-            }
-        }
-        else
-        {
-            for ReferencePairSize
-            {
-                bytes.add(0_u8)
-            }
-        }
+        let slot = try encodeReferenceSlot(reference, 1, ReferenceSlotActive)
+        let offset = ReferenceStoreHeaderSize + reference.slotIndex * ReferencePairSize
+        Swag.memcpy(ref bytes[offset], ref slot[0], ReferenceSlotSize)
     }
 
     return bytes
@@ -351,7 +339,8 @@ private func decodeReferenceStore(bytes: [..] const u8)->DecodedReferenceStore f
 
         if not first.valid and not second.valid
         {
-            if first.present or second.present
+            // The first publication of an empty slot can tear. Its unused copy is still zero.
+            if first.present and second.present
             {
                 fail InvalidFormatError{"File Store reference slot copies are both corrupt"}
             }
@@ -402,16 +391,6 @@ private func decodeReferenceStore(bytes: [..] const u8)->DecodedReferenceStore f
     }
 
     return result
-}
-
-private func findBySlot(references: [..] const Reference, slot: u64)->maybe *const Reference
-{
-    for reference in references where reference.slotIndex == slot
-    {
-        return reference
-    }
-
-    return null
 }
 
 // Describes an item summary stored in the catalogue.
@@ -547,7 +526,7 @@ private func storeEncodeUserInfo(info: *const UserInfo)->Array!{u8} fail
     var tags = Serialization.Value.array()
     for tag in info.tags
     {
-        try tags.append(Serialization.Value.fromText(tag.toString()))
+        try tags.appendMove(Serialization.Value.fromText(tag.toString()))
     }
     try storeAddField(ref record, 4, #move tags)
     try storeAddField(ref record, 5, Serialization.Value.fromBytes(info.indexData.toSlice()))
@@ -563,7 +542,7 @@ private func storeEncodeUserInfo(info: *const UserInfo)->Array!{u8} fail
         try storeAddField(ref item, 5, Serialization.Value.fromU64(property.unsignedValue))
         try storeAddField(ref item, 6, Serialization.Value.fromF64(property.floatValue))
         try storeAddField(ref item, 7, Serialization.Value.fromBool(property.booleanValue))
-        try properties.append(#move item)
+        try properties.appendMove(#move item)
     }
     try storeAddField(ref record, 6, #move properties)
     try storeAddField(ref record, 7, Serialization.Value.fromBool(info.isFolder))
@@ -594,33 +573,33 @@ private func storeDecodeUserInfo(bytes: [..] const u8)->UserInfo fail
     result.name = try storeRequiredField(ref record, 2).asText()
     result.indexData = try storeRequiredField(ref record, 5).asBytes()
     result.isFolder = try storeRequiredField(ref record, 7).asBool()
-    let tags = try storeRequiredField(ref record, 4)
-    for index in tags.count()
+    let tags = try storeRequiredField(ref record, 4).arrayItems()
+    for ref tag in tags
     {
-        let tag = try tags.item(index)
-        result.tags.add(try tag.asText())
+        var text = try tag.asText()
+        result.tags.add(#move text)
     }
-    let properties = try storeRequiredField(ref record, 6)
-    for index in properties.count()
+
+    let properties = try storeRequiredField(ref record, 6).arrayItems()
+    for ref item in properties
     {
-        let item = try properties.item(index)
         if try item.getTypeId() != storeId(IndexedPropertyTypeId)
         {
             fail InvalidFormatError{"File Store indexed property has an invalid type"}
         }
         var property: IndexedProperty
-        property.name = try storeRequiredField(ref item, 1).asText()
-        let kind = try storeRequiredField(ref item, 2).asU64()
+        property.name = try storeRequiredField(item, 1).asText()
+        let kind = try storeRequiredField(item, 2).asU64()
         if kind > Swag.U8.Max
         {
             fail InvalidFormatError{"File Store indexed property kind is out of range"}
         }
         property.kind = cast(u8, kind)
-        property.textValue = try storeRequiredField(ref item, 3).asText()
-        property.signedValue = try storeRequiredField(ref item, 4).asS64()
-        property.unsignedValue = try storeRequiredField(ref item, 5).asU64()
-        property.floatValue = try storeRequiredField(ref item, 6).asF64()
-        property.booleanValue = try storeRequiredField(ref item, 7).asBool()
+        property.textValue = try storeRequiredField(item, 3).asText()
+        property.signedValue = try storeRequiredField(item, 4).asS64()
+        property.unsignedValue = try storeRequiredField(item, 5).asU64()
+        property.floatValue = try storeRequiredField(item, 6).asF64()
+        property.booleanValue = try storeRequiredField(item, 7).asBool()
         result.properties.add(property)
     }
     return result
@@ -753,6 +732,8 @@ impl Writer
     }
 
     // Writes the item atomically at its deterministic sharded path.
+    //
+    // The writer retains its payloads and references for subsequent edits and saves.
     mtd save(root: string)->Guid128 fail
     {
         if not .initialized
@@ -763,6 +744,7 @@ impl Writer
         try validateInfo(ref .info)
         let path = try itemPath(root, .info.id)
         try Directory.create(Path.directoryName(path) orelse "", recurse: true)
+        var generation = 1_u64
         if File.exists(path)
         {
             var existing: Scc.Reader
@@ -777,10 +759,12 @@ impl Writer
                 fail OverflowError{"SCC generation is exhausted"}
             }
 
-            .writer.setIdentity(.info.id, existing.generation() + 1)
-            existing.close()
+            generation = existing.generation() + 1
         }
+        .writer.setIdentity(.info.id, generation)
 
+        // Metadata is derived for this save. Keep only the caller's payloads in the writer.
+        defer .writer.truncateChunks(.payloadIds.count)
         var userOptions: Scc.ChunkOptions
         userOptions.typeId = storeId(UserInfoTypeId)
         userOptions.roleId = storeId(UserInfoRoleId)
@@ -862,8 +846,9 @@ impl Reader
         }
 
         var userBytes = try .reader.readChunk(user.id)
-        .info = try storeDecodeUserInfo(userBytes.toSlice())
-        try validateInfo(ref .info)
+        var info = try storeDecodeUserInfo(userBytes.toSlice())
+        try validateInfo(ref info)
+        .info = #move info
         if .info.id != .reader.id()
         {
             fail InvalidFormatError{"File Store item identity does not match its SCC identity"}

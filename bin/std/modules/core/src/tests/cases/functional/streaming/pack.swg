@@ -252,11 +252,15 @@ func parses(bytes: [..] const u8)->bool
 
     let index = expect Streaming.PackIndex.load(path)
     Swag.require(index.key == 3)
-    var files = Streaming.FileSource.create({threads: 1})
-    var source: Streaming.PackSource
-    source.open(index, path, ref files)
-    let bytes  = expect source.readResource("texture")
-    Swag.require(bytes.toSlice() == expected(pack.levels.toSlice()[4 to], 0, 400_000).toSlice())
+    for backend in fileSourceBackends()
+    {
+        // Pack chunks are aligned for reads past the page cache.
+        var files = Streaming.FileSource.create({backend: backend, threads: 1, direct: true})
+        var source: Streaming.PackSource
+        source.open(index, path, ref files)
+        let bytes = expect source.readResource("texture")
+        Swag.require(bytes.toSlice() == expected(pack.levels.toSlice()[4 to], 0, 400_000).toSlice())
+    }
 }
 
 // A read of a codec only a platform storage stack decompresses fails on the CPU.

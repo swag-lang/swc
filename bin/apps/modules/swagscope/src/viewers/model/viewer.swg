@@ -16,7 +16,6 @@ func viewerPlugin()->Viewer.Plugin
         .iconIndex    = cast(s32, ViewerIcons.Model)
         .create       = ref createViewer
         .options      = ref addViewerOptions
-        .edgeToEdge   = true
         .smokeFixture = "glb/scene.glb"
         .addSelectors(".gltf;.glb")
     }

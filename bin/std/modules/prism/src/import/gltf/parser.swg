@@ -738,6 +738,7 @@ impl Parser
             var bytes:    [..] const u8 = ""
             var file:     String
             var fileSize: u64
+            var modified: Time.DateTime
             if not image.uri.isEmpty() and not Utf8.startsWith(image.uri, "data:")
             {
                 let element = Format.toString("image %", index)
@@ -754,6 +755,7 @@ impl Parser
 
                 .loadedBytes += info.size
                 fileSize = info.size
+                modified = info.lastWriteTime
             }
             else if not image.uri.isEmpty()
             {
@@ -776,7 +778,7 @@ impl Parser
             // A file a registered decoder does not read is left to the renderer that streams it.
             if .options.deferImageFiles and not file.isEmpty() and .imageDecodings[index] != .Decoder
             {
-                .imageFiles[index] = ImageFile{#move file, 0, fileSize}
+                .imageFiles[index] = ImageFile{#move file, 0, fileSize, modified}
                 continue
             }
 

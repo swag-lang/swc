@@ -318,3 +318,117 @@ func requireSameFrame(a, b: Pixel.Image)
     expect renderer.upload(ref decoded)
     requireSameFrame(streamed, drawFrame(gpu, ref renderer, ref decoded, target))
 }
+
+// Writes a PNG of `width` by `height` texels of smooth gradients crossed by a checker, and
+// returns its path.
+func writeCookFile(directory: string, width, height: s32)->String
+{
+    var image  = Pixel.Image.create(width, height, .RGBA8)
+    let texels = image.pixels.storage()
+    for y in height
+    {
+        for x in width
+        {
+            let index = cast(u64, y * width + x) * 4
+            texels[index]     = cast(u8, (x * 255) / (width - 1))
+            texels[index + 1] = cast(u8, (y * 255) / (height - 1))
+            texels[index + 2] = (x / 16 + y / 16) % 2 ? 220 : 30
+            texels[index + 3] = 255
+        }
+    }
+
+    let path = Path.combine(directory, "cooked-source.png")
+    expect Directory.create(directory, true)
+    discard expect File.writeAllBytes(path.toString(), expect image.encode("cooked-source.png"))
+    return path
+}
+
+// Returns a textured square whose image streams from the file at `path`.
+func streamedSquare(path: string)->Prism.Scene
+{
+    var result = texturedSquare({})
+    let info   = expect File.info(path)
+    result.images.add(Pixel.Image{})
+    result.imageFiles.add(Prism.ImageFile{String.from(path), 0, info.size, info.lastWriteTime})
+    return result
+}
+
+// A PNG streamed by a renderer with a cache directory is cooked once, on a worker, into a pack of
+// its levels in the block format the device samples, and drawn whole; a second renderer streams
+// the pack by level, tail first, one change a frame, to the same final frame, which equals the
+// one drawn from the cooked blocks uploaded at once. A damaged pack is cooked again.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let directory = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-cooked-%{X016}", Guid64.random().value))
+    defer catch Directory.delete(directory, true)
+    let path   = writeCookFile(directory, 300, 200)
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+
+    // The first renderer cooks the PNG and draws its cooked levels at once.
+    var cold: Pixel.Image
+    var packPath: String
+    scope
+    {
+        var renderer = expect Prism.Renderer.create(gpu, {cacheDirectory: directory})
+        var scene    = streamedSquare(path)
+        expect renderer.upload(ref scene)
+        packPath = renderer.imageStreaming!.cookPath(ref renderer.imageStreaming.images[0])
+        cold = drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1)
+        Swag.require(renderer.imageStreamingStats().changes == 1 and File.exists(packPath))
+    }
+
+    // The levels are those of the cook, smallest first, in BC7 where the device samples it.
+    let blocks = gpu.features().samplesFormat(.Bc7) and gpu.features().samplesFormat(.Bc7Srgb)
+    let index  = expect Streaming.PackIndex.load(packPath)
+    let texture = index.find("texture")
+    Swag.require(index.producer == cookedProducer() and index.partCount(texture) == 9)
+    let cook   = TextureCook.create(true, streamedSquare(path).imageFiles[0], blocks, true, false)
+    Swag.require(index.key == cook.key)
+    let source = expect Pixel.Image.decode((expect File.readAllBytes(path.toString())).toSlice())
+    let cooked = expect cook.cook(source)
+    Swag.require(cooked.format == (blocks ? Prism.TextureFormat.Bc7 : .Rgba8) and cooked.levels.count == 9)
+
+    // The second renderer streams the pack: the tail (levels 2 to 8), then levels 1 and 0.
+    var renderer = expect Prism.Renderer.create(gpu, {cacheDirectory: directory})
+    renderer.setImageUploadBudget(1)
+    var scene = streamedSquare(path)
+    expect renderer.upload(ref scene)
+    discard drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.drawable == 1)
+    Swag.require(renderer.imageStreamingStats().changes == 1)
+    let warm  = drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1)
+    let stats = renderer.imageStreamingStats()
+    Swag.require(stats.changes == 3 and stats.failed == 0)
+    requireSameFrame(cold, warm)
+
+    // The same blocks, uploaded with the scene.
+    if blocks
+    {
+        var uploaded = texturedSquare({})
+        uploaded.images.add(source)
+        var copy = Prism.CompressedImage{format: .Bc7, width: 300, height: 200, levels: 9}
+        for level in cooked.levels
+        {
+            copy.blocks.add(level.toSlice())
+        }
+
+        uploaded.compressedImages.add(#move copy)
+        expect renderer.upload(ref uploaded)
+        requireSameFrame(warm, drawFrame(gpu, ref renderer, ref uploaded, target))
+    }
+
+    // A damaged pack reads as a miss: the image is cooked again, whole, to the same frame.
+    var bytes = expect File.readAllBytes(packPath.toString())
+    bytes[index.chunk(0).fileOffset + 10] ^= 0x20
+    discard expect File.writeAllBytes(packPath.toString(), bytes.toSlice())
+    var damaged = streamedSquare(path)
+    expect renderer.upload(ref damaged)
+    renderer.setImageUploadBudget(64 * 1024 * 1024)
+    let again = drawUntil(gpu, ref renderer, ref damaged, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1 or stats.failed == 1)
+    Swag.require(renderer.imageStreamingStats().failed == 0)
+    requireSameFrame(cold, again)
+}

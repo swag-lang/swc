@@ -63,9 +63,10 @@ struct ImageFile
 {
     public
     {
-        path:   String     // File holding the encoded image; empty when the image was decoded at import.
-        offset: u64        // First byte of the encoded image in the file.
-        size:   u64        // Bytes of the encoded image.
+        path:     String                 // File holding the encoded image; empty when the image was decoded at import.
+        offset:   u64                    // First byte of the encoded image in the file.
+        size:     u64                    // Bytes of the encoded image.
+        modified: Core.Time.DateTime     // When the file was last written; with the path and size, it identifies the cooked copy of the image.
     }
 }
 

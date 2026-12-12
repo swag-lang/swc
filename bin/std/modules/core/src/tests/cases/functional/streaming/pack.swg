@@ -122,7 +122,8 @@ func parses(bytes: [..] const u8)->bool
 
     var memory: Streaming.MemorySource
     memory.add("pack", pack.bytes.toSlice())
-    var source = Streaming.PackSource.create(index, "pack", ref memory)
+    var source: Streaming.PackSource
+    source.open(index, "pack", ref memory)
     for level, i in pack.levels
     {
         let range = index.part(texture, cast(u32, i))
@@ -162,7 +163,8 @@ func parses(bytes: [..] const u8)->bool
 
     var memory: Streaming.MemorySource
     memory.add("pack", pack.bytes.toSlice())
-    var source = Streaming.PackSource.create(index, "pack", ref memory)
+    var source: Streaming.PackSource
+    source.open(index, "pack", ref memory)
     let chunk  = cast(u64, Streaming.Pack.ChunkSize)
     let base   = index.part(texture, 4).offset
     let cases: [6] {offset: u64, size: u64} = [
@@ -197,7 +199,8 @@ func parses(bytes: [..] const u8)->bool
     damaged[last.fileOffset + 100] ^= 0x10
     var memory: Streaming.MemorySource
     memory.add("pack", damaged.toSlice())
-    var source = Streaming.PackSource.create(index, "pack", ref memory)
+    var source: Streaming.PackSource
+    source.open(index, "pack", ref memory)
     let size   = index.resourceSize(texture)
     Swag.require(not loadRange(ref source, "texture", size - 10, 10).ok)
     Swag.require(loadRange(ref source, "texture", 0, 100).ok)
@@ -206,7 +209,8 @@ func parses(bytes: [..] const u8)->bool
     cut.add(pack.bytes.toSlice()[0 until last.fileOffset + 10])
     var cutMemory: Streaming.MemorySource
     cutMemory.add("pack", cut.toSlice())
-    var cutSource = Streaming.PackSource.create(index, "pack", ref cutMemory)
+    var cutSource: Streaming.PackSource
+    cutSource.open(index, "pack", ref cutMemory)
     Swag.require(not loadRange(ref cutSource, "texture", size - 10, 10).ok)
     var cutFailure: Swag.Error
     discard catch cutSource.readResource("texture") into cutFailure
@@ -249,7 +253,8 @@ func parses(bytes: [..] const u8)->bool
     let index = expect Streaming.PackIndex.load(path)
     Swag.require(index.key == 3)
     var files = Streaming.FileSource.create(1)
-    var source = Streaming.PackSource.create(index, path, ref files)
+    var source: Streaming.PackSource
+    source.open(index, path, ref files)
     let bytes  = expect source.readResource("texture")
     Swag.require(bytes.toSlice() == expected(pack.levels.toSlice()[4 to], 0, 400_000).toSlice())
 }

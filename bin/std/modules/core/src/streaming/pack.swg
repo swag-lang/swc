@@ -29,7 +29,8 @@ let bytes = writer.finish()
 
 var memory: Streaming.MemorySource
 memory.add("pack", bytes.toSlice())
-var source = Streaming.PackSource.create(expect Streaming.PackIndex.parse(bytes.toSlice()), "pack", ref memory)
+var source: Streaming.PackSource
+source.open(expect Streaming.PackIndex.parse(bytes.toSlice()), "pack", ref memory)
 let level = expect source.readResource("texture")
 Swag.assert(cast(string, level.toSlice()) == "smalllarger level")
 ```
@@ -704,14 +705,14 @@ private impl PackIndex
 // chunk is damaged, or its codec is one the CPU does not decompress (the codecs a platform
 // storage stack decompresses in hardware).
 //
-// The source must not move once it has been given a read, and must outlive its reads: dropping
-// it waits for them.
+// A source is opened in place, must not move once it has been given a read, and must outlive its
+// reads: dropping it waits for them.
 #[Swag.NoCopy]
 struct PackSource
 {
     index:    PackIndex
     path:     String
-    inner:    ISource
+    inner:    maybe ISource
     queue:    CompletionQueue
     inFlight: AtomicValue!{u32}     // Reads given to the inner source and not yet completed.
 }
@@ -731,12 +732,13 @@ struct PackRead
 
 impl PackSource
 {
-    // Creates a source of the pack whose index is `index`, stored in resource `path` of `inner`.
-    //
-    // `inner` must outlive the source.
-    func create(index: PackIndex, path: string, inner: ISource)->PackSource
+    // Serves the pack whose index is `index`, stored in resource `path` of `inner`, which must
+    // outlive the source. Opens a source that has not been given a read yet.
+    mtd open(index: PackIndex, path: string, inner: ISource)
     {
-        return {index: index, path: String.from(path), inner: inner}
+        .index = index
+        .path  = String.from(path)
+        .inner = inner
     }
 
     // Waits for the reads given to the inner source.
@@ -856,7 +858,7 @@ impl ISource for PackSource
         if batch.count
         {
             discard .inFlight.add(cast(u32, batch.count))
-            .inner.submit(batch.toSlice(), ref .queue)
+            .inner!.submit(batch.toSlice(), ref .queue)
         }
     }
 }

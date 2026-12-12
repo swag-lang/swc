@@ -280,11 +280,9 @@ impl IDevice for VulkanDevice
         {
             fail Errors.BadParameterError{"texture pixels do not match the texture size"}
         }
-        var usage  = VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT | .VK_IMAGE_USAGE_TRANSFER_DST_BIT
-        if not compressed
-        {
-            usage |= .VK_IMAGE_USAGE_TRANSFER_SRC_BIT
-        }
+        // Every texture is a copy source: a streamed texture, compressed or not, gains levels by
+        // copying the ones it holds into a larger allocation (`copyTextureLevels`).
+        var usage  = VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT | .VK_IMAGE_USAGE_TRANSFER_DST_BIT | .VK_IMAGE_USAGE_TRANSFER_SRC_BIT
         if desc.renderable
         {
             usage |= depth ? .VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT

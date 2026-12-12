@@ -47,8 +47,8 @@ struct RendererOptions
 {
     public
     {
-        cacheDirectory: string = ""       // Directory where baked environments and the BRDF table are kept between runs; empty for `swag-prism/environments` under the temporary directory, which a test run does not use.
-        diskCache:      bool = true       // Whether baked environments are kept on disk at all.
+        cacheDirectory: string = ""       // Directory where baked environments, the BRDF table and cooked textures are kept between runs; empty for `swag-prism/cache` under the temporary directory, which a test run does not use.
+        diskCache:      bool = true       // Whether baked environments and cooked textures are kept on disk at all.
     }
 }
 
@@ -249,8 +249,8 @@ impl Renderer
         return result
     }
 
-    // Returns the directory where a renderer created with `options` keeps baked environments,
-    // empty for none.
+    // Returns the directory where a renderer created with `options` keeps baked environments and
+    // cooked textures, empty for none.
     internal func environmentCacheDirectory(options: RendererOptions)->String
     {
         if not options.diskCache
@@ -269,7 +269,7 @@ impl Renderer
             return ""
         }
 
-        return Path.combine(Env.getSpecialDirectory(.Temp), "swag-prism", "environments")
+        return Path.combine(Env.getSpecialDirectory(.Temp), "swag-prism", "cache")
     }
 
     mtd opDrop()

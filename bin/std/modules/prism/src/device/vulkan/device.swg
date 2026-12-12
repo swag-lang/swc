@@ -540,7 +540,8 @@ internal impl VulkanDevice
             {
                 var formatProperties: VkFormatProperties
                 .vki.vkGetPhysicalDeviceFormatProperties(.physical, vulkanFormat(format), ref formatProperties)
-                let wanted = VkFormatFeatureFlagBits.VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | .VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | .VK_FORMAT_FEATURE_TRANSFER_DST_BIT
+                let wanted = VkFormatFeatureFlagBits.VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | .VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | .VK_FORMAT_FEATURE_TRANSFER_DST_BIT |
+                             .VK_FORMAT_FEATURE_TRANSFER_SRC_BIT
                 usable = usable and (formatProperties.optimalTilingFeatures & wanted) == wanted
             }
 

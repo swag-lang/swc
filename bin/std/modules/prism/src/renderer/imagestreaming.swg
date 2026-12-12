@@ -50,6 +50,34 @@ internal struct StreamedLevels
     levels: u32               // Levels held; zero for one image whose chain the device builds.
 }
 
+// Where the levels of a streamed texture lie in what it is read from, largest first: a KTX2
+// file, or the texture resource of a cooked pack.
+internal struct LevelIndex
+{
+    width:      u32     // Width of level zero, in texels.
+    height:     u32     // Height of level zero, in texels.
+    levelCount: u32
+    ranges:     Array!{Pixel.Ktx2LevelRange}
+}
+
+internal impl LevelIndex
+{
+    func fromKtx2(levels: Pixel.Ktx2Levels)->LevelIndex
+    {
+        var result = LevelIndex{levels.width, levels.height, levels.levelCount}
+        for level in levels.levelCount
+        {
+            result.ranges.add(levels.range(level))
+        }
+
+        return result
+    }
+
+    mtd const range(level: u32)->Pixel.Ktx2LevelRange => .ranges[level]
+    mtd const levelWidth(level: u32)->u32 => Math.max(.width >> level, 1)
+    mtd const levelHeight(level: u32)->u32 => Math.max(.height >> level, 1)
+}
+
 // One image of the scene the renderer streams.
 internal struct StreamedImage
 {
@@ -62,10 +90,12 @@ internal struct StreamedImage
     greenUse:  bool
     head:      Streaming.Request              // Header, level index and metadata, held while levels load.
     whole:     Streaming.Request              // The whole file, for images that do not stream by level.
-    levels:    Pixel.Ktx2Levels               // Level index, once the header is read.
+    levels:    LevelIndex                     // Level index, once the header is read.
     tailFirst: u32                            // Largest level of the tail, read as one request.
     resident:  u32                            // First resident level; `levels.levelCount` before the tail.
     requests:  Array!{Streaming.Request}      // Request of each level not yet resident; the tail's at `tailFirst`.
+    cook:      TextureCook                    // How an image without levels is cooked; no path for a KTX2 file.
+    pack:      maybe *Streaming.PackSource    // The cooked pack its levels are read from.
 }
 
 // Reads the images of a scene that the importer left in their files, and holds them until the
@@ -79,6 +109,7 @@ internal struct ImageStreaming
     sampled:     u64
     compression: TextureCompression
     changes:     u64
+    directory:   String                      // Where images without levels are cooked; empty for none.
 }
 
 internal impl ImageStreaming
@@ -92,9 +123,10 @@ internal impl ImageStreaming
     // Priority added to the tails and the headers, above every finer level.
     const TailPriority = 32_f32
 
-    func create(features: DeviceFeatures)->*ImageStreaming
+    func create(features: DeviceFeatures, directory: string)->*ImageStreaming
     {
         let result = Memory.new!{ImageStreaming}()
+        result.directory = String.from(directory)
         result.source = Streaming.FileSource.create(2)
         result.loader = Streaming.Loader.create({maxReadsInFlight: 32})
         result.compression = features.preferredTextureCompression()
@@ -111,6 +143,10 @@ internal impl ImageStreaming
     mtd opDrop()
     {
         .clear()
+
+        // A cooking decode reads the directory until it ends.
+        let loader = ref .loader
+        Swag.helpUntil(func|loader|()->bool => loader.isIdle())
     }
 
     // Releases every request; the images stop where they are.
@@ -121,6 +157,7 @@ internal impl ImageStreaming
             .stop(image)
             .loader.release(image.head)
             image.head = {}
+            Memory.delete(image.pack)
         }
 
         .images.clear()
@@ -154,21 +191,30 @@ internal impl ImageStreaming
         image.colorUse = colorUse
         image.dataUse  = dataUse
         image.greenUse = greenUse
+        if not isKtx2(image)
+        {
+            let bc7    = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7))) != 0
+            let srgb   = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7Srgb))) != 0
+            image.cook = TextureCook.create(.directory.count != 0, file, bc7 and (srgb or not colorUse), colorUse, dataUse)
+        }
+
         .begin(image)
     }
 
     // Requests what an image reads first: the start of a KTX2 file, or the whole of another.
     mtd begin(image: *StreamedImage)
     {
-        if Utf8.endsWith(image.path, ".ktx2", .Latin1NoCase) and image.size > Pixel.Ktx2Levels.HeaderSize
+        if isKtx2(image)
         {
             image.stage = .Header
             .requestHead(image, Math.min(image.size, HeadBytes))
             return
         }
 
-        .requestWhole(image)
+        .beginCooked(image)
     }
+
+    func isKtx2(image: *const StreamedImage)->bool => Utf8.endsWith(image.path, ".ktx2", .Latin1NoCase) and image.size > Pixel.Ktx2Levels.HeaderSize
 
     mtd requestHead(image: *StreamedImage, size: u64)
     {
@@ -179,9 +225,20 @@ internal impl ImageStreaming
     mtd requestWhole(image: *StreamedImage)
     {
         image.stage = .Whole
-        let decode  = func(context: *Streaming.DecodeContext) fail
+        var decode: func||(*Streaming.DecodeContext) fail = func(context: *Streaming.DecodeContext) fail
         {
             try decodeWhole(context)
+        }
+
+        if image.cook.enabled
+        {
+            // The directory lives in the streaming state, which waits for every decode.
+            let cook      = image.cook
+            let directory = ref .directory
+            decode = func|cook, directory|(context: *Streaming.DecodeContext) fail
+            {
+                try decodeCooked(context, cook, directory.toString())
+            }
         }
 
         image.whole = .loader.request({source: ref .source, resource: image.path.toString(), size: image.size, priority: image.priority + TailPriority, decode: decode})
@@ -192,6 +249,12 @@ internal impl ImageStreaming
     // level.
     mtd readHeader(image: *StreamedImage)
     {
+        if image.cook.enabled
+        {
+            .readCookedHeader(image)
+            return
+        }
+
         var levels: Pixel.Ktx2Levels
         let needed = parseHeader(.loader.data(image.head), image.size, ref levels)
         if needed == Swag.U64.Max
@@ -208,6 +271,12 @@ internal impl ImageStreaming
             return
         }
 
+        .startLevels(image, LevelIndex.fromKtx2(levels))
+    }
+
+    // Requests the levels of an image whose level index is read.
+    mtd startLevels(image: *StreamedImage, levels: LevelIndex)
+    {
         // The tail is every level no larger than `TailSize`, or the smallest level alone.
         image.tailFirst = levels.levelCount - 1
         for level in levels.levelCount
@@ -220,7 +289,7 @@ internal impl ImageStreaming
         }
 
         image.resident = levels.levelCount
-        image.levels   = #move levels
+        image.levels   = levels
         image.requests.resize(image.levels.levelCount)
         image.stage = .Levels
         .requestLevels(image)
@@ -275,6 +344,11 @@ internal impl ImageStreaming
     // Requests `count` levels of an image from `first` down, read as one range.
     mtd requestRange(image: *StreamedImage, first, count: u32, after: [..] const Streaming.Request)->Streaming.Request
     {
+        if image.pack
+        {
+            return .requestCookedRange(image, first, count, after)
+        }
+
         let low  = image.levels.range(first + count - 1).offset
         let high = image.levels.range(first).offset + image.levels.range(first).size
         let job  = LevelDecode{first, count, .sampled, .compression, image.colorUse, image.greenUse}
@@ -552,7 +626,7 @@ internal impl Renderer
         {
             if not .imageStreaming
             {
-                .imageStreaming = ImageStreaming.create(.device.features())
+                .imageStreaming = ImageStreaming.create(.device.features(), .baker.cache.directory)
             }
 
             for pass in 2
@@ -606,7 +680,7 @@ internal impl Renderer
                 case .Ready:
                     streaming.readHeader(image)
                 case .Failed, .Released:
-                    image.stage = .Failed
+                    streaming.headerFailed(image)
                 default:
                     break
                 }
@@ -658,8 +732,7 @@ internal impl Renderer
                 // The levels ready before the failure still go up; the image stops there.
                 if parts.isEmpty()
                 {
-                    streaming.stop(image)
-                    image.stage = .Failed
+                    streaming.levelsFailed(image)
                     return
                 }
 

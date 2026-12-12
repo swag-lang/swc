@@ -3302,6 +3302,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: `RenderQuality` now varies multisampling, shadow budgets, screen-space steps and
   resolution, and diffuse probe ray budgets. The forward shader and the remaining screen-space
   compute passes still shade at full rate; precision and subgroup work are not selected by quality.
+  At 640x360 High on lavapipe, sharing the GGX table lookup across lights, specializing the single
+  UV set and a punctual-light shader did not consistently reduce frame time on both Sponza cameras.
 - Next: benchmark Sponza at each preset and identify the remaining pixel cost per tier. Then test
   one device-gated shading-rate, 16-bit or subgroup optimization at the quality levels where its
   visual tradeoff fits; retain a full-rate comparison for each affected preset and track shader

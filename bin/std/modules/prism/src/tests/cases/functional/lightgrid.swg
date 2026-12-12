@@ -51,6 +51,41 @@ func scatteredLights(count: u32)->RenderWorld
     }
 }
 
+// A stationary frame reuses the device copy. A change to light intensity replaces only
+// the light records, and a fresh buffer receives the whole grid even with identical inputs.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var world: RenderWorld
+    let sun = world.addLight(Light{kind: .Directional, intensity: 1}, Matrix4x4.createIdentity())
+    var grid: LightGrid
+    defer grid.release(gpu)
+    grid.build(ref world, gridView())
+    expect grid.upload(gpu)
+    let initial = device.bufferWrites.back()
+    let count   = device.bufferWrites.count
+    Swag.require(initial.buffer == grid.buffer.id and initial.offset == 0)
+
+    grid.build(ref world, gridView())
+    expect grid.upload(gpu)
+    Swag.require(device.bufferWrites.count == count)
+
+    world.setLight(sun, Light{kind: .Directional, intensity: 4})
+    grid.build(ref world, gridView())
+    expect grid.upload(gpu)
+    let changed = device.bufferWrites.back()
+    Swag.require(device.bufferWrites.count == count + 1 and changed.buffer == initial.buffer)
+    Swag.require(changed.offset == LightGrid.HeaderTexels * 16 and changed.size == LightGrid.LightTexels * 16)
+    expect grid.upload(gpu)
+    Swag.require(device.bufferWrites.count == count + 1)
+
+    grid.release(gpu)
+    expect grid.upload(gpu)
+    let recreated = device.bufferWrites.back()
+    Swag.require(recreated.buffer != initial.buffer and recreated.offset == 0 and recreated.size == initial.size)
+}
+
 // A point a light reaches finds that light in the cluster the shaders compute for it.
 #test
 {

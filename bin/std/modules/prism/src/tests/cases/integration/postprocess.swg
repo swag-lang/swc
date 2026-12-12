@@ -76,12 +76,20 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     graph.write(graph.addPass("paint"), scene)
     recorders.add(ref painter)
 
-    output = {pipeline: renderer.toneMapPipeline, sceneColor: scene, display: shown}
+    var lit = scene
+    if settings.resolution.sharpness > 0
+    {
+        expect renderer.upscaler.prepare(gpu, cast(string, PostProcess.FullScreenShader))
+        lit = renderer.upscaler.declareSharpen(graph, scene, size, size, settings.resolution.sharpness)
+        recorders.add(ref renderer.upscaler.sharpen)
+    }
+
+    output = {pipeline: renderer.toneMapPipeline, sceneColor: lit, display: shown}
     output.uniforms.toneMapper = cast(s32, ToneMapper.Clamp)
-    renderer.post.declare(graph, scene, settings, ref output, ref recorders)
+    renderer.post.declare(graph, lit, settings, ref output, ref recorders)
 
     let mapped = graph.addPass("output")
-    graph.read(mapped, scene)
+    graph.read(mapped, lit)
     if output.bloom.isValid()
     {
         graph.read(mapped, output.bloom)
@@ -275,7 +283,9 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
 
     var settings: RenderSettings
     settings.bloom = {intensity: 1, levels: 6}
-    let paint = PaintPass{pipeline: pipeline, uniforms: {outside: {2, 0.25, 0.5, 1}}}
+    // A flat field must also survive sharpening at radiances above 1000.
+    settings.resolution.sharpness = 1
+    let paint = PaintPass{pipeline: pipeline, uniforms: {outside: {4096, 0.25, 0.5, 1}}}
     showPainted(gpu, ref renderer, ref graph, display, paint, settings, 67)
 
     let post = ref renderer.post
@@ -283,7 +293,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     let summed = readFloats(gpu, post.chain, cast(u64, post.bloomOffset) * #sizeof(Vector4), 33 * 33 * 4)
     for i in 33 * 33
     {
-        Swag.require(Math.abs(summed[i * 4] - 12) < 0.001)
+        Swag.require(Math.abs(summed[i * 4] / 4096 - 6) < 0.001)
         Swag.require(Math.abs(summed[i * 4 + 1] - 1.5) < 0.001)
         Swag.require(Math.abs(summed[i * 4 + 2] - 3) < 0.001)
     }

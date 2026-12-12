@@ -690,11 +690,13 @@ func meanLinearRed(image: Pixel.Image, at: {x: s32, y: s32})->f32
     Swag.require(Math.abs(box[2] - box[0]) <= box[0] * 0.1, "the box shows where it is")
 }
 
-// A camera cut drops the history of the anti-aliasing at once: after twelve frames of a grey
-// wall, the camera jumps through it to a fine checker further away, which reprojects onto the
-// wall in the previous frame. The depth history tells the cut, and the first frame after it shows
-// the checker at full contrast, where the clipping alone keeps the grey wherever the checker's
-// neighborhood spans it.
+// A camera cut drops the history of the anti-aliasing at once. After twelve frames of a grey
+// wall, either the camera jumps through it to a fine checker further away, which reprojects onto
+// the wall in the previous frame, or, under a still camera, the scene changes to one without the
+// wall. The first frame after either shows the checker as a frame without history does, drawn
+// with the same jitter. The jump moves most pixels, whose depth test drops their history; the
+// change of scene moves none, and only the cut, told from the depth history, drops it, where the
+// clipping alone keeps the grey wherever the checker's neighborhood spans it.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -710,7 +712,6 @@ func meanLinearRed(image: Pixel.Image, at: {x: s32, y: s32})->f32
     scene.materials.add(Prism.Material{baseColor: {0.4, 0.4, 0.4, 1}, unlit: true})
     scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, unlit: true})
     scene.materials.add(Prism.Material{baseColor: {0, 0, 0, 1}, unlit: true})
-    let wall: [1] ScreenTestBox = [{{-8, -8, -4.1}, {8, 8, -4}}]
     let back: [1] ScreenTestBox = [{{-8, -8, -10.3}, {8, 8, -10.2}}]
     var cells: Array!{ScreenTestBox}
     for j in 30
@@ -723,11 +724,20 @@ func meanLinearRed(image: Pixel.Image, at: {x: s32, y: s32})->f32
         }
     }
 
-    addBoxes(ref scene, wall, 0)
     addBoxes(ref scene, cells.toSlice(), 1)
     addBoxes(ref scene, back, 2)
-    var world: Prism.RenderWorld
-    world.extract(ref scene)
+    var checker: Prism.RenderWorld
+    checker.extract(ref scene)
+
+    // The wall stands before the camera of the jump, then before the still camera.
+    let walls: [2] [1] ScreenTestBox = [[{{-8, -8, -4.1}, {8, 8, -4}}], [{{-8, -8, -7.1}, {8, 8, -7}}]]
+    var worlds: [2] Prism.RenderWorld
+    for i in 2
+    {
+        addBoxes(ref scene, walls[i], 0)
+        worlds[i].extract(ref scene)
+        scene.roots.removeBack()
+    }
 
     var before: Prism.OrbitCamera
     before.target      = {0, 0, -10}
@@ -736,27 +746,41 @@ func meanLinearRed(image: Pixel.Image, at: {x: s32, y: s32})->f32
     var after = before
     after.distance = 4
 
-    var images: [2] Pixel.Image
-    for variant in 2
+    // The reference draws its twelve frames at another size, which leaves it no history.
+    let names: [2] string = ["jump", "change of scene"]
+    for test in 2
     {
-        var renderer = antiAliasingRenderer(gpu, ref scene, variant == 1)
-        let target   = expect gpu.createTarget({width: 96, height: 64})
-        defer gpu.destroyTarget(target)
-        for variant == 1 ? 12 : 0
+        var images: [2] Pixel.Image
+        for variant in 2
         {
-            expect renderer.render(ref world, before, target, {0, 0, 0, 1})
+            var renderer = antiAliasingRenderer(gpu, ref scene, true)
+            let target   = expect gpu.createTarget({width: 96, height: 64})
+            defer gpu.destroyTarget(target)
+            let other    = expect gpu.createTarget({width: 48, height: 32})
+            defer gpu.destroyTarget(other)
+            for 12
+            {
+                expect renderer.render(ref worlds[test], test == 0 ? before : after, variant == 1 ? target : other, {0, 0, 0, 1})
+            }
+
+            if test == 0
+            {
+                expect renderer.render(ref worlds[0], after, target, {0, 0, 0, 1})
+            }
+            else
+            {
+                expect renderer.render(ref checker, after, target, {0, 0, 0, 1})
+            }
+            images[variant] = expect gpu.readTarget(target)
         }
 
-        expect renderer.render(ref world, after, target, {0, 0, 0, 1})
-        images[variant] = expect gpu.readTarget(target)
+        let reference = redMoments(images[0], {24, 16}, {72, 48})
+        let cut       = redMoments(images[1], {24, 16}, {72, 48})
+        Console.printf("camera cut, %: checker red % (deviation %) without history, % (deviation %) after the cut\n", names[test], reference.mean, reference.deviation, cut.mean, cut.deviation)
+        Swag.require(reference.deviation > 60, "the checker shows")
+        Swag.require(cut.deviation >= reference.deviation * 0.95, "the frame after the cut keeps nothing of the wall")
+        Swag.require(Math.abs(cut.mean - reference.mean) <= 5, "the frame after the cut shows the checker")
     }
-
-    let reference = redMoments(images[0], {24, 16}, {72, 48})
-    let cut       = redMoments(images[1], {24, 16}, {72, 48})
-    Console.printf("camera cut: checker red % (deviation %) without history, % (deviation %) after the cut\n", reference.mean, reference.deviation, cut.mean, cut.deviation)
-    Swag.require(reference.deviation > 80, "the checker shows")
-    Swag.require(cut.deviation >= reference.deviation * 0.9, "the frame after the cut keeps nothing of the wall")
-    Swag.require(Math.abs(cut.mean - reference.mean) <= 20, "the frame after the cut shows the checker")
 }
 
 // Returns the standard deviation of the linear red of the pixels of `image` from `low` to `high`,

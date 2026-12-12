@@ -1109,6 +1109,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   graph tests check that the cut pass runs from the second frame and that the anti-aliasing reads
   its flag, and that the opaque copy and the reactive mask exist only with transparent draws and a
   positive response.
+  After the merge of master's anti-aliasing (the current frame read at its unjittered position,
+  the history of moving pixels dropped by depth), the same day: the box leaves a trail without the
+  mask (0.620 against 0.703) and none with it (0.708), and shows as at rest (0.103 and 0.103,
+  0.131 without the mask). The depth test of the moving pixels now drops the wall at the jump by
+  itself, so the cut test compares with a frame without history drawn with the same jitter
+  (equal, deviation 88), and adds a change of scene under a still camera, which moves no pixel:
+  there only the cut drops the wall (deviation 88, as without history; 32 with the cut flag
+  forced off). The cut pass costs 0.05 ms at 320x180 on lavapipe.
 - Progress: sharpness of the anti-aliasing, 2026-12-12, lavapipe: white bars six pixels apart,
   standard deviation of linear red over the middle of the frame after 24 frames: 0.430 with one
   sample, 0.396 with four, 0.399 resolved and still, 0.353 resolved while moving a third of a pixel
@@ -1118,6 +1126,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   (`integration/screenspace.swg`, moving contrast at least 80 % of still). It found a bias instead:
   the weights divided by luminance darken the partly covered pixels of a bright edge, which
   converge to 52 and 81 of 255 at a still edge of a glowing box where four samples give 120.
+  With master's anti-aliasing the resolved bars keep 0.378 still and 0.376 moving (99 %): reading
+  the current frame at the unjittered position costs a little of the still contrast and makes the
+  motion cost nothing, so the decision stands.
 - Decision: anti-aliasing stays off by default, and four samples per pixel stay the default
   (2026-12-12), judged on the `sponza` fixture with probes and screen (`gi-run --frames 120`, `-gi`
   and `-screen-space`, 640x360 against the cached 256-sample reference, lavapipe, a machine at a
@@ -1145,6 +1156,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   reference views is not taken; the tests that compare frames need no change. The master build
   and this one give the same four-sample frames (noon atrium FLIP 0.0761, lamp atrium 0.0601, every
   score equal): the camera cut and the reactive mask leave the screen-space lighting as it was.
+  The traced reflections denoise through the shared temporal pass, so a camera cut resets
+  their accumulation as it resets occlusion, reflections and diffuse light.
 - Progress: the `sponza` fixture with the screen-space passes on (`gi-run --prism-option=-screen-space
   --prism-option=true`, occlusion, reflections and diffuse light at their defaults, five steady
   frames), 2026-12-11, lavapipe, 640x360 against the cached 256-sample reference, four views:
@@ -1514,7 +1527,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   resolution with the upsample moved into the shading. Find the light the anti-aliasing loses on
   Sponza (the weights divided by luminance, half of it in the arcade, and the clipping of sub-pixel
   highlights), also the bias of those weights at bright edges, then judge it against four samples
-  again for the default; reset the traced reflections' accumulation on a camera cut as well.
+  again for the default, with the anti-aliasing of master since 2026-12-12 (the current frame
+  read at its unjittered position, moving pixels rejected by depth), which the table above
+  predates.
   Render the pinned 1280x720, 1024-sample reference once on a workstation and keep its cache.
 - Done when: in Sponza, moving the sun changes the bounced light in the galleries within a few
   frames, at interactive frame times on a mid-range GPU, and the image stays close to the path-

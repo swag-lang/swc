@@ -205,6 +205,27 @@ modern engine that the first slice must not prevent; they are not part of that s
   command buffer from a command pool per worker. The device state the encoder mutates must first
   become per job: transient memory and descriptor pools per worker, and the resource state record
   updated by explicit barriers in list order before or after the parallel part.
+- Outcome (parallel translation): when every list of a submission is explicit and together they
+  hold at least 1024 commands, `VulkanDevice.submit` first moves the resource state record
+  through their barriers in list order (`recordList`, which also counts `stateMismatches` and
+  checks acceleration structure updates), then translates each list as a job of a device-owned
+  `Threading.TaskGraph` into a command buffer of its own lane, a command pool per list index of a
+  queue. Translating an explicit list now reads and writes no record; mipmap blits take their
+  states from the `CopyDest` contract. What jobs still share (transient chunks, legacy descriptor
+  pools, pipeline variants, pass views) sits behind one device mutex, taken only on a miss or a
+  legacy set. Counters merge after the jobs join; `stats().parallelLists` counts lists translated
+  in parallel. Smaller submissions and those with a tracked list translate in order, as before.
+  Guarded in `tests/cases/integration/encoding.swg`: four explicit lists that each sample the
+  target of the list before translate in parallel with no state mismatch, and a renderer frame
+  forced parallel records the same draws, set writes and push constants as in order.
+- Evidence (parallel translation): Release `prismbench`, 640x360, lavapipe, 4 shared cores at a
+  load average of 10 to 12 from other sessions. NodePerformanceTest `submit` median 57 to 75 ms
+  in order against 44 to 56 ms in parallel across alternating runs; Sponza and DamagedHelmet stay
+  under the threshold (0.25 to 0.3 ms and 0.08 to 0.12 ms, noise). Images are bit-identical.
+  The gain is bounded by the largest list: the shadow and forward passes of NodePerformanceTest
+  each hold about 10 000 draws in one list.
+- Next: split a large pass into several lists recorded by parallel jobs (ranges of the draw
+  list), so translation spreads over more than the few heavy passes; measure on an idle machine.
 - Related: std.prism.009, std.prism.012, std.prism.015
 
 ### std.prism.015 — Render from an extracted render world

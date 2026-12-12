@@ -914,21 +914,82 @@ impl IDevice for VulkanDevice
     {
         try .flushUploads()
         let queueIndex = .kindQueue[cast(u32, desc.queue)]
+        let queue      = ref .queues[queueIndex]
         var buffers: Array!{VkCommandBuffer}
+        var lanes:   Array!{u32}
         defer #fail
         {
-            for buffer in buffers
+            for buffer, index in buffers
             {
-                .queues[queueIndex].idle.add(buffer)
+                .recycle(queue, buffer, lanes[index])
             }
         }
 
+        // Explicit lists read and write no record while they are translated, so several of them
+        // translate in parallel, each into a command buffer of its own lane, once they hold enough
+        // commands to pay for the jobs. A tracked list moves the record as it goes, so a
+        // submission that holds one translates in order.
+        var inParallel = desc.lists.count > 1
+        var commands   = 0_u64
         for list in desc.lists
         {
-            buffers.add(try .encode(list, queueIndex))
+            inParallel = inParallel and list.isExplicit()
+            commands += list.commands.count
         }
 
-        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits)
+        inParallel = inParallel and commands >= .parallelCommands
+
+        if not inParallel
+        {
+            for list in desc.lists
+            {
+                buffers.add(try .beginCommands(queue))
+                lanes.add(0)
+                var encoder = .encoder(list, queueIndex, buffers.back())
+                if encoder.explicit
+                {
+                    try .recordList(list)
+                }
+
+                try encoder.run()
+                .addCounts(encoder.counts)
+            }
+        }
+        else
+        {
+            for list, index in desc.lists
+            {
+                try .recordList(list)
+                buffers.add(try .beginCommands(queue, cast(u32, index)))
+                lanes.add(cast(u32, index))
+            }
+
+            var counts: Array!{VulkanDeviceStats}
+            counts.resize(desc.lists.count)
+            .encodeJobs.reset()
+            let device = me
+            for list, index in desc.lists
+            {
+                let commands = buffers[index]
+                let counted  = ref counts[index]
+                discard .encodeJobs.add(func|device, list, queueIndex, commands, counted|(_) fail
+                {
+                    var encoder = device.encoder(list, queueIndex, commands)
+                    try encoder.run()
+                    deref counted = encoder.counts
+                })
+            }
+
+            try .encodeJobs.run()
+            for counted in counts
+            {
+                .addCounts(counted)
+            }
+
+            .counters.parallelLists += desc.lists.count
+        }
+
+        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits, lanes.toSlice())
         .collect(false)
         return {desc.queue, value}
     }

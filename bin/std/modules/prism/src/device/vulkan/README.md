@@ -135,7 +135,11 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
 
 - `submit`: each list of one submission is recorded into its own primary command buffer; they
   are submitted together with `vkQueueSubmit2`, timeline waits for `desc.waits` and a signal of
-  the next value.
+  the next value. When every list is explicit and they hold at least `ParallelEncodeCommands`
+  commands, the record of states first follows their barriers in list order (`recordList`), then
+  each list is translated by a job of the device task graph into a command buffer of its own
+  lane: one command pool per list index of a queue. The transient chunks, the legacy descriptor
+  pools, pipeline variants and pass views are shared under `encodeLock`.
 - The encoder records a command only for a state that changes: the pipeline variant, each vertex
   buffer binding, the index buffer, the legacy set and the push constants are compared with what
   the command buffer has. `stats()` counts draws, binds and set writes, so tests check the

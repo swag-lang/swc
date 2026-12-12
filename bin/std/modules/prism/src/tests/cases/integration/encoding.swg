@@ -144,6 +144,8 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     result.setBinds           = after.setBinds - before.setBinds
     result.setWrites          = after.setWrites - before.setWrites
     result.pushConstantWrites = after.pushConstantWrites - before.pushConstantWrites
+    result.parallelLists      = after.parallelLists - before.parallelLists
+    result.stateMismatches    = after.stateMismatches - before.stateMismatches
     return result
 }
 
@@ -167,4 +169,114 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     Swag.require(large.indexBufferBinds == small.indexBufferBinds)
     Swag.require(large.setBinds == small.setBinds)
     Swag.require(large.pushConstantWrites - small.pushConstantWrites == large.draws - small.draws)
+
+    Swag.require(small.stateMismatches == 0 and large.stateMismatches == 0)
+}
+
+// The render graph states its barriers, so the lists of a frame translate in parallel once they
+// hold enough commands, and the frame is the frame of a translation in order.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+
+    let scene  = cubeGrid(16)
+    let serial = steadyFrame(device, scene)
+    Swag.require(serial.parallelLists == 0)
+    device.parallelCommands = 0
+    let jobs     = steadyFrame(device, scene)
+    Swag.require(jobs.parallelLists > 1 and jobs.stateMismatches == 0)
+    Swag.require(jobs.draws == serial.draws and jobs.setWrites == serial.setWrites)
+    Swag.require(jobs.pushConstantWrites == serial.pushConstantWrites)
+}
+
+// Explicit lists of one submission translate as parallel jobs, while the record of states
+// follows their barriers in list order: each list samples the target the list before it drew,
+// through barriers whose `before` states only that order makes right.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    device.parallelCommands = 0
+
+    let corners: [8] f32 = [-1, -1, 1, -1, 1, 1, -1, 1]
+    let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
+    let white: [4] u8    = [255, 255, 255, 255]
+    let vertices = expect gpu.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
+    let index    = expect gpu.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
+    let texture  = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, white)
+
+    let attributes: [1] VertexAttribute = [{location: 0, format: .Float2, slot: 0}]
+    let blocks:     [2] string          = ["Shift", "Paint"]
+    let samplers:   [1] string          = ["image"]
+    let pipeline = expect gpu.createPipeline({shaders: {CellVertex, CellFragment},
+                                              attributes: attributes,
+                                              uniformBlocks: blocks,
+                                              samplers: samplers,
+                                              cullMode: .None})
+
+    // List zero paints its target lime; each later list copies the target before it.
+    const Lists = 4
+    var targets: [Lists] TargetHandle
+    var lists:   [Lists] CommandList
+    var slice:   Array!{*const CommandList}
+    for list in Lists
+    {
+        targets[list] = expect gpu.createTarget({width: 8, height: 8, sampled: true})
+    }
+
+    for list in Lists
+    {
+        let commands = ref lists[list]
+        commands.declareExplicit()
+        if list
+        {
+            commands.barrier(Barrier.ofTarget(targets[list - 1], .Color, .ColorTarget, .ShaderRead))
+        }
+
+        commands.beginPass(targets[list], {0, 0, 0, 1})
+        commands.setPipeline(pipeline)
+        commands.setVertexBuffer(0, vertices, 8)
+        commands.setIndexBuffer(index, .U32)
+        if list
+        {
+            commands.setTexture(0, targets[list - 1])
+        }
+        else
+        {
+            commands.setTexture(0, texture)
+        }
+
+        commands.setUniforms(0, Vector4{0, 0, 0, 0})
+        commands.setUniforms(1, list ? Vector4{1, 1, 1, 1} : Vector4{0, 1, 0, 1})
+        commands.drawIndexed(6)
+        commands.endPass()
+        if list
+        {
+            commands.barrier(Barrier.ofTarget(targets[list - 1], .Color, .ShaderRead, .ColorTarget))
+        }
+
+        slice.add(commands)
+    }
+
+    let before = device.stats()
+    discard expect gpu.submit(SubmitDesc{lists: slice.toSlice()})
+    let after = device.stats()
+    Swag.require(after.parallelLists - before.parallelLists == Lists)
+    Swag.require(after.stateMismatches == before.stateMismatches)
+    Swag.require(after.draws - before.draws == Lists)
+    Swag.require(after.validationMessages == before.validationMessages)
+    for list in Lists
+    {
+        Swag.require((expect gpu.readTarget(targets[list])).pixelColor(4, 4).argb == Pixel.Argb.Lime)
+        gpu.destroyTarget(targets[list])
+    }
+
+    gpu.destroyPipeline(pipeline)
+    gpu.destroyTexture(texture)
+    gpu.destroyBuffer(index)
+    gpu.destroyBuffer(vertices)
 }

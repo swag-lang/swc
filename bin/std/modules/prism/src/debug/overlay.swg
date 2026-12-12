@@ -324,7 +324,10 @@ impl IRenderOverlay for Overlay
 
         let blocks = frame.blockCount()
         let slot   = ref .slots[context.frameSlot]
-        let cull   = .cull and .cullable
+        // A compute dispatch and a separate indirect-argument buffer cost more than testing a
+        // handful of blocks directly, and consume another bindless buffer descriptor per slot.
+        // Keep GPU culling for overlays large enough to benefit from it.
+        let cull   = .cull and .cullable and argBlocks >= 8
         try slot.reserve(device, blocks, cull ? 0 : argBlocks)
         stats.bytes += packFrame(frame, ref .layout, slot.data.buffer, slot.data.buffer + slot.stylesOffset(), slot.data.buffer + slot.boundsOffset())
 

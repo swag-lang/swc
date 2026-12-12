@@ -277,10 +277,9 @@ func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, wi
 
 // The first frame with screen-space lighting draws the G-buffer, the first level of the
 // hierarchical depth with the linear depth, the guide of the half-resolution signals, the ambient
-// occlusion and the temporal pass into its history, whose upsample blurs it, and copies the lit
-// scene; reflections, every level of the hierarchical depth and the test of a camera cut start on
-// the second frame, which finds that copy, and diffuse light when asked, all three signals
-// accumulated by one temporal pass. Only the histories work at full resolution.
+// occlusion and its history, whose upsample blurs it, and copies the lit scene; reflections,
+// every level of the hierarchical depth and the test of a camera cut start on the second frame,
+// which finds that copy, and diffuse light when asked. Only the histories work at full resolution.
 // The recording device checks the state of every resource each pass reads or writes.
 #test
 {
@@ -295,7 +294,7 @@ func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, wi
     Swag.require(livePasses(ref renderer, "ambient occlusion") == 1)
     Swag.require(livePasses(ref renderer, "half-resolution signal guide") == 1)
     Swag.require(livePasses(ref renderer, "ambient occlusion blur") == 0)
-    Swag.require(livePasses(ref renderer, "screen-space temporal") == 1)
+    Swag.require(livePasses(ref renderer, "ambient occlusion history") == 1)
     Swag.require(livePasses(ref renderer, "camera cut") == 0)
     Swag.require(livePasses(ref renderer, "lit scene copy") == 1)
     Swag.require(livePasses(ref renderer, "reflection trace") == 0)
@@ -317,10 +316,11 @@ func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, wi
     Swag.require(renderer.temporal.valid)
     Swag.require(livePasses(ref renderer, "reflection trace") == 1)
     Swag.require(livePasses(ref renderer, "reflection resolve") == 1)
+    Swag.require(livePasses(ref renderer, "reflections") == 1)
     Swag.require(livePasses(ref renderer, "hierarchical depth") == HzbLayout.of(32, 24).levels)
     Swag.require(livePasses(ref renderer, "diffuse trace") == 1)
     Swag.require(livePasses(ref renderer, "diffuse blur") == 1)
-    Swag.require(livePasses(ref renderer, "screen-space temporal") == 1)
+    Swag.require(livePasses(ref renderer, "indirect diffuse") == 1)
     Swag.require(livePasses(ref renderer, "camera cut") == 1)
     Swag.require(livePasses(ref renderer, "half-resolution signal guide") == 1)
     Swag.require(renderer.graph.historyCount() == 5)

@@ -315,13 +315,13 @@ func renderFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const P
     camera.pitch       = Angle.fromDegrees(25)
     camera.sceneRadius = 5
 
-    const Names: [13] string = ["g-buffer", "hierarchical depth", "half-resolution signal guide", "camera cut", "ambient occlusion",
-                                "reflection trace", "reflection resolve", "diffuse trace", "diffuse resolve", "diffuse blur",
-                                "screen-space temporal", "lit scene copy", "forward"]
+    const Names: [15] string = ["g-buffer", "hierarchical depth", "half-resolution signal guide", "camera cut", "ambient occlusion", "ambient occlusion history",
+                                "reflection trace", "reflection resolve", "reflections", "diffuse trace", "diffuse resolve", "diffuse blur",
+                                "indirect diffuse", "lit scene copy", "forward"]
     const WarmUp = 8
     const Frames = 48
     var gpuMs: [2] f64
-    var best:  [13] f64
+    var best:  [15] f64
     for enabled in 2
     {
         var renderer = expect Prism.Renderer.create(gpu)
@@ -757,4 +757,82 @@ func meanLinearRed(image: Pixel.Image, at: {x: s32, y: s32})->f32
     Swag.require(reference.deviation > 80, "the checker shows")
     Swag.require(cut.deviation >= reference.deviation * 0.9, "the frame after the cut keeps nothing of the wall")
     Swag.require(Math.abs(cut.mean - reference.mean) <= 20, "the frame after the cut shows the checker")
+}
+
+// Returns the standard deviation of the linear red of the pixels of `image` from `low` to `high`,
+// excluded: the contrast a pattern keeps.
+func linearContrast(image: Pixel.Image, low, high: {x: s32, y: s32})->f32
+{
+    var sum     = 0_f32
+    var squares = 0_f32
+    var count   = 0_f32
+    for y in low.y until high.y
+    {
+        for x in low.x until high.x
+        {
+            let c   = cast(f32, image.pixelColor(x, y).r) / 255
+            let red = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
+            sum     += red
+            squares += red * red
+            count   += 1
+        }
+    }
+
+    let mean = sum / count
+    return Math.sqrt(Math.max(squares / count - mean * mean, 0))
+}
+
+// The sharpness of temporal anti-aliasing: the contrast of white bars six pixels apart, still and
+// moving by a third of a pixel per frame, against one and four samples per pixel. The Catmull-Rom
+// fetch of the history keeps the moving bars about as sharp as the still ones.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, unlit: true})
+    var bars: Array!{ScreenTestBox}
+    for i in 24
+    {
+        let x = -3.6 + cast(f32, i) * 0.3
+        bars.add({{x, -2, -0.1}, {x + 0.15, 2, 0}})
+    }
+
+    addBoxes(ref scene, bars.toSlice(), 0)
+    var camera: Prism.OrbitCamera
+    camera.distance    = 4
+    camera.sceneRadius = 4
+
+    // One sample, four samples, anti-aliasing still, then moving: 64 pixels span 3.31 meters at
+    // the bars' distance.
+    const Frames = 24
+    var contrast: [4] f32
+    for variant in 4
+    {
+        var renderer = antiAliasingRenderer(gpu, ref scene, variant >= 2, variant == 1 ? 4 : 1)
+        var world: Prism.RenderWorld
+        world.extract(ref scene)
+        let moving = world.instanceOf(0)
+        let target = expect gpu.createTarget({width: 96, height: 64})
+        defer gpu.destroyTarget(target)
+        for frame in Frames
+        {
+            let x = variant == 3 ? cast(f32, frame) * (3.31 / 64 / 3) : 0
+            world.setTransform(moving, Matrix4x4.createTranslation({x, 0, 0}))
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        let image = expect gpu.readTarget(target)
+        contrast[variant] = linearContrast(image, {16, 16}, {80, 48})
+    }
+
+    Console.printf("anti-aliasing sharpness: bar contrast % with one sample, % with four, % resolved still, % moving\n", contrast[0], contrast[1], contrast[2], contrast[3])
+    Swag.require(contrast[3] >= contrast[2] * 0.8, "the moving bars keep most of their contrast")
 }

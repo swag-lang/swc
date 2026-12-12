@@ -42,7 +42,7 @@ private func pdfRc4(input: [..] const u8, key: [..] const u8)->Array!{u8}
         let swap = state[i]
         state[i]       = state[j]
         state[j]       = swap
-        result[offset] = input[offset] ^ state[(state[i] + state[j]) & 255]
+        result[offset] = input[offset] ^ state[(cast(u32, state[i]) + cast(u32, state[j])) & 255]
     }
 
     return result
@@ -281,10 +281,10 @@ impl PdfParser
         var fileKeyInput: Array!{u8}
         fileKeyInput.add(PasswordPadding)
         fileKeyInput.add(owner)
-        let permission = cast(u32, .integer(.dict(dictionary, "P")))
+        let permission = cast #bit(u32, cast(s32, .integer(.dict(dictionary, "P"))))
         for i in 4
         {
-            fileKeyInput.add(cast(u8, permission >> (i * 8)))
+            fileKeyInput.add(cast(u8, (permission >> (i * 8)) & 0xFF))
         }
 
         fileKeyInput.add(cast([..] const u8, id))

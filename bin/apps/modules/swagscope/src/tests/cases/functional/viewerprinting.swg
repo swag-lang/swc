@@ -139,6 +139,17 @@ func requirePrintPreviewRange(host: *Testing.HeadlessHost)
     Swag.require(previewed)
 }
 
+func selectPdfPrintDestination(host: *Testing.HeadlessHost)
+{
+    host.app.sigFrame += func|host|(_)
+    {
+        if not host.setModalComboSelection("gui.print.destination", 0)
+        {
+            return
+        }
+    }
+}
+
 // Page boundaries follow absolute file offsets and include the short final row.
 #test
 {
@@ -372,11 +383,14 @@ func requirePrintPreviewRange(host: *Testing.HeadlessHost)
 
     let sourceName = unwrap Path.fileName(path)
     let fileName   = Format.toString("%.pdf", unwrap Path.fileNameWithoutExtension(sourceName))
-    let target     = Path.combine(Env.getSpecialDirectory(.UserDocuments), fileName)
+    let target     = Path.combine(Env.getSpecialDirectory(.Temp), fileName)
+    discard catch File.delete(target)
     defer discard catch File.delete(target)
-    host.clickModalButtonWhenShown(Dialog.BtnOk, maxFrames: 600)
-    host.withModalEdit(Gui.strings().print_Range, "2")
+    selectPdfPrintDestination(ref host)
+    host.clickModalButtonWhenShown("gui.print.preview", maxFrames: 600)
     host.thenClickModalButton(Dialog.BtnOk)
+    host.withModalEdit(Gui.strings().print_Range, "2")
+    host.thenAcceptModalFileDialog(target)
     host.shortcut(.P, .Control)
     host.pump()
     Swag.require(host.autoHandled, host.autoFailure)
@@ -414,11 +428,14 @@ func requirePrintPreviewRange(host: *Testing.HeadlessHost)
 
     let sourceName = unwrap Path.fileName(path)
     let fileName   = Format.toString("%.pdf", unwrap Path.fileNameWithoutExtension(sourceName))
-    let target     = Path.combine(Env.getSpecialDirectory(.UserDocuments), fileName)
+    let target     = Path.combine(Env.getSpecialDirectory(.Temp), fileName)
+    discard catch File.delete(target)
     defer discard catch File.delete(target)
-    host.clickModalButtonWhenShown(Dialog.BtnOk, maxFrames: 600)
-    host.withModalEdit(Gui.strings().print_Range, "2")
+    selectPdfPrintDestination(ref host)
+    host.clickModalButtonWhenShown("gui.print.preview", maxFrames: 600)
     host.thenClickModalButton(Dialog.BtnOk)
+    host.withModalEdit(Gui.strings().print_Range, "2")
+    host.thenAcceptModalFileDialog(target)
 
     const Replacement = #raw "{\rtf1\ansi Replacement text on one page.}"
     discard expect File.writeAllText(path, Replacement)

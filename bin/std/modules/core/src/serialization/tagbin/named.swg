@@ -143,8 +143,9 @@ internal func encodeNamedValue(data: [*] const u8, dataType: typeinfo, depth: u6
         var result    = Value.map()
         for field in structure.fields where not namedFieldSkipped(field)
         {
+            var key   = try Value.fromText(wireFieldKey(field))
             var value = try encodeNamedValue(data + field.offset, unwrap field.pointedType(), depth + 1, substitute)
-            try result.addEntryMove(try Value.fromText(wireFieldKey(field)), #move value)
+            try result.addEntryMove(#move key, #move value)
         }
 
         return result

@@ -359,6 +359,8 @@ impl Decoder
                                blocks == .BC3 or
                                blocks == .BC4 or
                                blocks == .BC5 or
+                               blocks == .BC6HUnsigned or
+                               blocks == .BC6HSigned or
                                blocks == .BC7 or
                                blocks == .ETC2RGB or
                                blocks == .ETC2RGBA or
@@ -429,7 +431,9 @@ impl Decoder
                 var compressedFormat: CompressedTextureFormat
                 switch #complete blocks
                 {
-                case .None, .BC6HUnsigned, .BC6HSigned, .UASTC: unreachable
+                case .None, .UASTC: unreachable
+                case .BC6HUnsigned: compressedFormat = .BC6HUnsigned
+                case .BC6HSigned:   compressedFormat = .BC6HSigned
                 case .BC1:      compressedFormat = .BC1
                 case .BC2:      compressedFormat = .BC2
                 case .BC3:      compressedFormat = .BC3

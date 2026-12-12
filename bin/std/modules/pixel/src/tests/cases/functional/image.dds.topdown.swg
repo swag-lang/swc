@@ -62,3 +62,38 @@ func topDownDds(fourCc: u32, width, height: u32, blocks: [..] const u8)->Array!{
     var source = expect reader.readCompressedTexture(0)
     Swag.require(source.isTopDown() and source.turnTopDown())
 }
+
+// BC6H blocks, unsigned and signed, come out of a DX10 DDS as stored and top-down, since they
+// cannot turn; they decode to the same RGB half floats as the image reader gives.
+#test
+{
+    const Block: [16] u8 = [0x03, 0xD0, 0x9B, 0x66, 0x31, 0xFC, 0xC7, 0x92,
+                            0x5D, 0x28, 0xF3, 0xBE, 0x89, 0x54, 0x1F, 0xEA]
+    for variant in 2_u32
+    {
+        var blocks: Array!{u8}
+        for block in 4
+        {
+            blocks.add(Block)
+            blocks[block * 16 + 2] = cast #wrap(u8, Block[2] + block * 53)
+        }
+
+        var file = topDownDds(0x30315844, 8, 8, blocks.toSlice())
+        let dx10: [5] u32 = [95 + variant, 3, 0, 1, 0]
+        var bytes: Array!{u8}
+        bytes.add(file.toSlice()[until 128])
+        bytes.add(Swag.makeSlice(cast([*] const u8, dx10.buffer), 20))
+        bytes.add(blocks.toSlice())
+
+        var reader = expect ImageReader.decode("hdr.dds", bytes.toSlice())
+        var source = expect reader.readCompressedTexture(0)
+        Swag.require(source.format == (variant ? CompressedTextureFormat.BC6HSigned : .BC6HUnsigned))
+        Swag.require(source.isTopDown() and source.turnTopDown() and not source.isSrgb and not source.hasAlpha)
+        Swag.require(Slice.equals(source.data(), blocks.toSlice()))
+
+        let decoded = expect source.decode()
+        let frame   = expect reader.read(0)
+        Swag.require(decoded.pixelFormat == .RGBF16 and frame.pixelFormat == .RGBF16)
+        Swag.require(Slice.equals(decoded.pixels.toSlice(), frame.pixels.toSlice()))
+    }
+}

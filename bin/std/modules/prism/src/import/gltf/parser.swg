@@ -133,6 +133,7 @@ struct Parser
     indexCount:        u64
     instanceCount:     u64
     sceneNodes:        Array!{u32}               // Index in the scene of each document node, or `Missing` when not imported.
+    imageDecodes:      ImageDecodes              // Image decoding jobs, running while the rest of the document imports.
 }
 
 impl Parser
@@ -148,7 +149,7 @@ impl Parser
 
         result.samplers = try .importSamplers()
         try .selectImageSources()
-        result.images    = try .importImages(ref result.compressedImages)
+        try .startImages()
         result.textures  = try .importTextures()
         result.materials = try .importMaterials()
         result.lights    = try .importLights()
@@ -163,6 +164,7 @@ impl Parser
         try .importNodes(ref result)
         result.skins      = try .importSkins(ref result)
         result.animations = try .importAnimations(ref result)
+        result.images     = try .imageDecodes.finish(ref result.compressedImages)
         return result
     }
 
@@ -207,6 +209,23 @@ impl Parser
         }
     }
 
+    // Returns the full name of the file next to the document that `uri`, read by `element`, names.
+    mtd filePath(uri: string, element: string)->String fail
+    {
+        let path = try percentDecode(uri)
+        if not isLocalFile(path)
+        {
+            fail unsupportedError("glTF % refers to \"%\", which is not a file next to the document", element, uri)
+        }
+
+        if not .baseDirectory
+        {
+            fail unsupportedError("glTF % refers to the external file \"%\", but the document has no directory", element, uri)
+        }
+
+        return Path.combine(.baseDirectory, path)
+    }
+
     // Returns the bytes `uri` names: a base64 data URI or a file next to the document.
     mtd loadUri(uri: string, element: string)->[..] const u8 fail
     {
@@ -240,18 +259,7 @@ impl Parser
         }
         else
         {
-            let path = try percentDecode(uri)
-            if not isLocalFile(path)
-            {
-                fail unsupportedError("glTF % refers to \"%\", which is not a file next to the document", element, uri)
-            }
-
-            if not .baseDirectory
-            {
-                fail unsupportedError("glTF % refers to the external file \"%\", but the document has no directory", element, uri)
-            }
-
-            let fullName = Path.combine(.baseDirectory, path)
+            let fullName = try .filePath(uri, element)
             bytes = catch File.readAllBytes(fullName, remaining) as e
             {
                 if e is Errors.OverflowError
@@ -700,10 +708,10 @@ impl Parser
         }
     }
 
-    mtd importImages(compressed: *Array!{CompressedImage})->Array!{Pixel.Image} fail
+    // Finds the bytes of every image, then starts reading and decoding them as jobs of
+    // `imageDecodes`.
+    mtd startImages() fail
     {
-        var result: #returntype
-        compressed.resize(.document.images.count)
         with var imageOptions: Pixel.DecodeOptions
         {
             .maxInputBytes   = me.options.maxInputBytes
@@ -711,16 +719,37 @@ impl Parser
             .maxDecodedBytes = me.options.maxImageBytes
         }
 
+        .imageDecodes.setup(.document.images.count, imageOptions, me.options.textureCompression)
         for image, index in .document.images
         {
             if .imageDecodings[index] == .Skipped
             {
-                result.add({})
                 continue
             }
 
-            var bytes: [..] const u8 = ""
-            if not image.uri.isEmpty()
+            // An image file is read by its decoding job; its size counts against the input
+            // limit before any job starts.
+            var bytes:    [..] const u8 = ""
+            var file:     String
+            var fileSize: u64
+            if not image.uri.isEmpty() and not Utf8.startsWith(image.uri, "data:")
+            {
+                let element = Format.toString("image %", index)
+                file = try .filePath(image.uri, element)
+                let info = catch File.info(file) as e
+                {
+                    fail invalidError("glTF % cannot read \"%\": %", element, image.uri, Errors.message(e))
+                }
+
+                if info.size > .options.maxInputBytes - .loadedBytes
+                {
+                    fail limitError("glTF input exceeds the limit of % bytes", .options.maxInputBytes)
+                }
+
+                .loadedBytes += info.size
+                fileSize = info.size
+            }
+            else if not image.uri.isEmpty()
             {
                 bytes = try .loadUri(image.uri, Format.toString("image %", index))
             }
@@ -738,29 +767,16 @@ impl Parser
                 fail invalidError("glTF image % has neither a URI nor a buffer view", index)
             }
 
-            var decoded: Pixel.Image
+            var decoder: maybe IImageDecoder
             if .imageDecodings[index] == .Decoder
             {
-                let decoder = unwrap DecoderRegistry.imageDecoder(ImageExtensionNames[.imageExtensions[index]])
-                decoded = catch decoder.decodeImage(bytes, image.mimeType, imageOptions) as e
-                {
-                    fail invalidError("glTF image % cannot be decoded: %", index, Errors.message(e))
-                }
-            }
-            else
-            {
-                decoded = catch Pixel.Image.decode(bytes, imageOptions) as e
-                {
-                    fail invalidError("glTF image % cannot be decoded: %", index, Errors.message(e))
-                }
-
-                compressed[index] = blockImage(bytes, me.options.textureCompression, imageOptions)
+                decoder = unwrap DecoderRegistry.imageDecoder(ImageExtensionNames[.imageExtensions[index]])
             }
 
-            result.add(#move decoded)
+            .imageDecodes.assign(index, image.uri, bytes, file, fileSize, decoder, image.mimeType)
         }
 
-        return result
+        .imageDecodes.start()
     }
 
     mtd importTextures()->Array!{Texture} fail
@@ -1705,6 +1721,8 @@ func blockImage(bytes: [..] const u8, compression: TextureCompression, options: 
         case .BC3:      levelFormat = .Bc3
         case .BC4:      levelFormat = .Bc4
         case .BC5:      levelFormat = .Bc5
+        case .BC6HUnsigned: levelFormat = .Bc6hUfloat
+        case .BC6HSigned:   levelFormat = .Bc6hSfloat
         case .BC7:      levelFormat = .Bc7
         case .ASTC4x4:  levelFormat = .Astc4x4
         case .ETC2RGB:  levelFormat = .Etc2Rgb

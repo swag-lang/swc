@@ -26,20 +26,20 @@ struct ShaderKey
 impl ShaderKey
 {
     // Layout of the key, from the least significant bit.
-    const TextureMaskBits  = 19_u64      // One bit per Prism.TextureSlot that reads a texture.
-    const FeatureShift     = 19_u64      // Prism.MaterialFeatures, 12 bits.
-    const FeatureBits      = 12_u64
-    const AlphaShift       = 31_u64      // Prism.AlphaMode, 2 bits.
-    const VertexColorBit   = 1_u64 << 33 // The primitive has COLOR_0.
-    const TexCoordShift    = 34_u64      // Texture coordinate sets beyond the first, 2 bits.
-    const DoubleSidedBit   = 1_u64 << 36 // Back faces are drawn and lit from their side.
-    const MirroredBit      = 1_u64 << 37 // Front faces wind clockwise on screen.
-    const MultisampleBit   = 1_u64 << 38 // The scene color has several samples: masks use alpha to coverage.
-    const DeformedBit      = 1_u64 << 39 // The instance skins or morphs the primitive: kept in every pass.
-    const PassShift        = 40_u64      // ShadingPass, 3 bits.
-    const FlatNormalBit    = 1_u64 << 43 // The primitive has no normals: it is shaded with the normal of each triangle.
-    const ProbesBit        = 1_u64 << 44 // The shading reads the probe volume of global illumination.
-    const LevelFadeBit     = 1_u64 << 45 // The primitive draws levels of detail, crossfaded by a dither its draws push.
+    const TextureMaskBits = cast(u64, TextureSlotCount)
+    const FeatureShift    = TextureMaskBits     // Prism.MaterialFeatures, 12 bits.
+    const FeatureBits     = 12_u64
+    const AlphaShift      = FeatureShift + FeatureBits     // Prism.AlphaMode, 2 bits.
+    const VertexColorBit  = 1_u64 << 34     // The primitive has COLOR_0.
+    const TexCoordShift   = 35_u64          // Texture coordinate sets beyond the first, 2 bits.
+    const DoubleSidedBit  = 1_u64 << 37     // Back faces are drawn and lit from their side.
+    const MirroredBit     = 1_u64 << 38     // Front faces wind clockwise on screen.
+    const MultisampleBit  = 1_u64 << 39     // The scene color has several samples: masks use alpha to coverage.
+    const DeformedBit     = 1_u64 << 40     // The instance skins or morphs the primitive: kept in every pass.
+    const PassShift       = 41_u64          // ShadingPass, 3 bits.
+    const FlatNormalBit   = 1_u64 << 44     // The primitive has no normals: it is shaded with the normal of each triangle.
+    const ProbesBit       = 1_u64 << 45     // The shading reads the probe volume of global illumination.
+    const LevelFadeBit    = 1_u64 << 46     // The primitive draws levels of detail, crossfaded by a dither its draws push.
 
     // Bits that come from the primitive's vertex streams.
     const PrimitiveMask = VertexColorBit | (3_u64 << TexCoordShift)
@@ -55,7 +55,7 @@ impl ShaderKey
         var features = material.features()
         if features & .Unlit
         {
-            // An unlit surface reads its base color alone, through its texture transform.
+            // An unlit surface reads its base color and opacity through their texture transforms.
             features &= .Unlit | .TextureTransform
         }
 
@@ -84,8 +84,8 @@ impl ShaderKey
             if alpha == cast(u64, AlphaMode.Mask)
             {
                 let transform = cast(u64, MaterialFeatures.TextureTransform) << FeatureShift
-                let baseColor = 1_u64 << cast(u64, TextureSlot.BaseColor)
-                bits &= baseColor | transform | (3_u64 << AlphaShift) | PrimitiveMask | CoverageMask
+                let alphaMaps = (1_u64 << cast(u64, TextureSlot.BaseColor)) | (1_u64 << cast(u64, TextureSlot.Opacity))
+                bits &= alphaMaps | transform | (3_u64 << AlphaShift) | PrimitiveMask | CoverageMask
                 if multisample and pass == .Depth
                 {
                     bits |= MultisampleBit
@@ -136,8 +136,8 @@ impl ShaderKey
     // Returns the neutral permutation of the pass of this key: the code of its pass, alpha mode,
     // deformation, flat normals, coverage (the crossfade of levels of detail included, so that
     // the depth prepass and the shading discard the same pixels) and the vertex inputs used for
-    // base color and alpha coverage. It reads the base color map from the material record when
-    // present.
+    // base color and alpha coverage. It reads the base color and opacity maps from the material
+    // record when present.
     //
     // A draw whose own permutation is not cooked yet draws with it: its pipeline state still
     // comes from the full key, and it reads a subset of the same inputs. The set of neutral

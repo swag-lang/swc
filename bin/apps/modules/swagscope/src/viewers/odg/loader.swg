@@ -15,5 +15,5 @@ private func loadDrawing(fileName: string, textPreview: bool)->Pptx.Presentation
 
 func load(fileName: string)->Pptx.Presentation fail => try loadDrawing(fileName, textPreview: false)
 
-// Reads first-page labels through the same parser as the complete drawing.
+// Reads a bounded first page through the same parser as the complete drawing.
 func loadPreviewDrawing(fileName: string)->Pptx.Presentation fail => try loadDrawing(fileName, textPreview: true)

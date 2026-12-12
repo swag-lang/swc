@@ -31,8 +31,8 @@ struct MaterialRecord
     vec4  iridescence;            // Factor, film index of refraction, thickness range in nanometers.
     vec4  anisotropy;             // Strength, cosine and sine of the rotation.
     vec4  diffuseTransmission;    // Diffuse transmission color, factor.
-    vec4  textures[38];           // Two rows per texture slot: transform rows, coordinate set in the first W.
-    uvec2 maps[19];               // Texture and sampler table entries of each texture slot.
+    vec4  textures[40];           // Two rows per texture slot: transform rows, coordinate set in the first W.
+    uvec2 maps[20];               // Texture and sampler table entries of each texture slot.
 };
 
 PRISM_BUFFER(MaterialRecords) { MaterialRecord records[]; } PRISM_BUFFER_INSTANCE(prismMaterialTables);
@@ -79,6 +79,7 @@ PRISM_BUFFER(MaterialRecords) { MaterialRecord records[]; } PRISM_BUFFER_INSTANC
 #define anisotropyMap               materialMap(SlotAnisotropy)
 #define diffuseTransmissionMap      materialMap(SlotDiffuseTransmission)
 #define diffuseTransmissionColorMap materialMap(SlotDiffuseTransmissionColor)
+#define opacityMap                  materialMap(SlotOpacity)
 
 #ifdef MATERIAL_TRANSMISSION
 SAMPLER(0, 6) uniform sampler2D transmissionSource;     // Opaque scene color, mip-chained.
@@ -104,6 +105,7 @@ const int SlotIridescenceThickness     = 15;
 const int SlotAnisotropy               = 16;
 const int SlotDiffuseTransmission      = 17;
 const int SlotDiffuseTransmissionColor = 18;
+const int SlotOpacity                  = 19;
 
 // The attributes of a surface point, interpolated by the rasterizer or rebuilt from a visibility buffer.
 struct Surface
@@ -175,7 +177,7 @@ vec2 materialTexCoord(Surface s, int slot)
     return uv;
 }
 
-// Returns the base color and opacity at `s`: factor, map and vertex color.
+// Returns the base color and opacity at `s` from the factors, maps and vertex color.
 vec4 evaluateBaseColor(Surface s)
 {
     vec4 color = matBaseColor;
@@ -184,6 +186,12 @@ vec4 evaluateBaseColor(Surface s)
 #elif defined(FALLBACK_MATERIAL)
     if (MATERIAL_RECORD.maps[SlotBaseColor].x != 0u)
         color *= materialTexture(baseColorMap, materialTexCoord(s, SlotBaseColor));
+#endif
+#ifdef HAS_OPACITY_MAP
+    color.a *= materialTexture(opacityMap, materialTexCoord(s, SlotOpacity)).r;
+#elif defined(FALLBACK_MATERIAL)
+    if (MATERIAL_RECORD.maps[SlotOpacity].x != 0u)
+        color.a *= materialTexture(opacityMap, materialTexCoord(s, SlotOpacity)).r;
 #endif
 #ifdef HAS_VERTEX_COLOR
     color *= s.color;

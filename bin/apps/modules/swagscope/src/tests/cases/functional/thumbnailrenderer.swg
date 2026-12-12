@@ -108,14 +108,27 @@ private func thumbnailFixture(name: string)->String => scopeTestFixturePath(name
     Swag.require(image.isValid() and image.width == 256 and image.height == 320)
 }
 
-// Every registered reader produces a bounded Explorer thumbnail from its smoke fixture.
+// A malformed model follows the widget's decoder-error route to its file icon.
 #test
 {
-    // Every shipped reader must yield a real image or a neutral file card, never a byte map.
+    let fileName = Testing.tempFilePath("scope-broken-model-thumbnail-", ".glb")
+    defer discard catch File.delete(fileName)
+    expect File.writeAllBytes(fileName, [0x67_u8, 0x6C_u8, 0x54_u8, 0x46_u8, 2_u8, 0_u8])
+
+    var service: ThumbnailService
+    var error:   Swag.Error
+    let image = catch service.render(fileName) into error orelse {}
+    Swag.require(error.value() != null and not image.isValid())
+}
+
+// Readers that do not need a graphics device each yield a bounded image or neutral file card.
+#test
+{
+    // The model callback is exercised by the Vulkan thumbnail integration test.
     let registry = createViewerPluginRegistry()
     var service: ThumbnailService
     var checked  = 0_u64
-    for ref plugin in registry.plugins where plugin.smokeFixture.count
+    for ref plugin in registry.plugins where plugin.key != "model" and plugin.smokeFixture.count
     {
         let file  = thumbnailFixture(plugin.smokeFixture)
         let image = expect service.render(file)
@@ -123,7 +136,7 @@ private func thumbnailFixture(name: string)->String => scopeTestFixturePath(name
         checked += 1
     }
 
-    Swag.require(checked == registry.plugins.count)
+    Swag.require(checked + 1 == registry.plugins.count)
 }
 
 // Large text documents contribute only the bounded source prefix to a thumbnail.

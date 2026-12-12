@@ -813,7 +813,11 @@ private impl Reader
             }
         }
 
-        if not isPath and not .textPreview and not paths.isEmpty()
+        if .textPreview and not paths.isEmpty()
+        {
+            result.omittedImages = 1
+        }
+        else if not isPath and not paths.isEmpty()
         {
             result.picture = true
             result.html.clear()
@@ -889,8 +893,14 @@ private impl Reader
             page.background = paint.fill
         }
 
-        if not paint.fillBitmap or .textPreview
+        if not paint.fillBitmap
         {
+            return
+        }
+
+        if .textPreview
+        {
+            page.omittedImages += 1
             return
         }
 
@@ -1260,7 +1270,7 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
                 var page = try reader.page(content[pageAt until scan.offset], backdrop: ref background)
                 if master
                 {
-                    if not textPreview and paint.showMaster != .Off
+                    if paint.showMaster != .Off
                     {
                         let inherited = try reader.page(master.value.source, true)
                         page.shapes.insertAt(0, inherited.shapes.toSlice())

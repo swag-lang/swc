@@ -202,6 +202,47 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     Swag.require(loader.stats().stagingBytes == 0 and loader.isIdle())
 }
 
+// A request of zero bytes reads nothing: it decodes once the requests it depends on are ready,
+// composing their data, and one released before them never decodes. One that only depends on
+// ready requests decodes at once.
+#test
+{
+    var source: FakeSource
+    source.add("first", "12")
+    source.add("second", "34")
+    var loader = Streaming.Loader.create({manual: true})
+    let first  = loader.request({source: ref source, resource: "first", size: 2})
+    let second = loader.request({source: ref source, resource: "second", size: 2})
+    let joined = func(context: *Streaming.DecodeContext)
+    {
+        for index in context.dependencyCount()
+        {
+            context.output.add(context.dependency(index))
+        }
+    }
+
+    var after: [2] Streaming.Request = [second, first]
+    let composed  = loader.request({after: after, decode: joined})
+    let cancelled = loader.request({after: after, decode: joined})
+    Swag.require(loader.state(composed) == .Waiting)
+    loader.release(cancelled)
+    discard pumped(ref loader)
+    source.flush()
+    let delivered = pumped(ref loader)
+    Swag.require(delivered.count == 3)
+    Swag.require(cast(string, loader.data(composed)) == "3412")
+    Swag.require(source.submitted.count == 2 and loader.stats().cancelled == 1)
+
+    let again = loader.request({after: after, decode: joined})
+    discard pumped(ref loader)
+    Swag.require(cast(string, loader.data(again)) == "3412")
+    loader.release(first)
+    loader.release(second)
+    loader.release(composed)
+    loader.release(again)
+    Swag.require(loader.stats().stagingBytes == 0 and loader.isIdle())
+}
+
 // A failure reaches the requests that depend on the failed one, and a failing decode fails its
 // request.
 #test

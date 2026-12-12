@@ -1,5 +1,8 @@
 // Short screen-space depth rays approximate the near-field shadow a shadow map can miss.
 
+// Visibility and positive receiver depth, used for bilateral upsampling.
+PRISM_IMAGE(rg16f, image2D, contactMask);
+
 layout(local_size_x = 8, local_size_y = 8) in;
 
 PRISM_PUSH_CONSTANTS
@@ -31,34 +34,38 @@ void main()
     float depth = fetchTexel(pc.depth, p, 0).x;
     if (depth >= 1.0)
     {
-        imageStore(IMAGE_RGBA16F(pc.destination), cell, vec4(1.0, 0.0, 0.0, 1.0));
+        imageStore(prismImage(contactMask, pc.destination), cell, vec4(1.0, 0.0, 0.0, 1.0));
         return;
     }
 
-    vec2 uv = texelCenter(p, view.viewport.xy);
-    vec3 origin = viewPosition(view, uv, depth);
-    float receiverDepth = -origin.z;
+    float receiverDepth = linearDepth(view, depth);
     vec3 towardLight = normalize(mat3(view.view) * vec3(pc.directionX, pc.directionY, pc.directionZ));
 
-    // Offset from the surface so the first sample cannot mistake its own depth for a blocker.
-    origin += towardLight * pc.thickness * 2.0;
-    float stepLength = pc.maxDistance / float(pc.samples);
+    // Project the ray relative to its starting pixel. The numerator is
+    // constant along the ray and the perspective divide uses its new depth.
+    vec2 center = vec2(p) + 0.5;
+    vec2 ndc = center * (2.0 / view.viewport.xy) - 1.0 - view.jitter.xy;
+    vec2 travel = (towardLight.xy * view.projection.xy + ndc * towardLight.z) * (0.5 * view.viewport.xy);
+    float start = min(pc.thickness * 2.0, pc.maxDistance * 0.5);
+    float stepLength = (pc.maxDistance - start) / float(pc.samples);
     float slab = 2.0 * pc.thickness + abs(towardLight.z) * stepLength;
     float visibility = 1.0;
     for (uint step = 0u; step < pc.samples; ++step)
     {
-        float distance = stepLength * (float(step) + 1.0);
-        vec3 ray = origin + towardLight * distance;
-        float rayDepth = -ray.z;
+        float distance = start + stepLength * (float(step) + 1.0);
+        float rayDepth = receiverDepth - towardLight.z * distance;
         if (rayDepth <= 0.0)
             break;
 
-        vec2 ndc = ray.xy * view.projection.xy / rayDepth + view.jitter.xy;
-        vec2 rayUv = ndc * 0.5 + 0.5;
-        if (any(lessThan(rayUv, vec2(0.0))) || any(greaterThanEqual(rayUv, vec2(1.0))))
+        vec2 pixel = center + travel * (distance / rayDepth);
+        if (any(lessThan(pixel, vec2(0.0))) || any(greaterThanEqual(pixel, view.viewport.xy)))
             break;
 
-        ivec2 q = ivec2(rayUv * view.viewport.xy);
+        // A ray receding from the eye can otherwise count its own texel.
+        ivec2 q = ivec2(pixel);
+        if (all(equal(q, p)))
+            continue;
+
         float sceneDepth = fetchTexel(pc.depth, q, 0).x;
         if (sceneDepth >= 1.0)
             continue;
@@ -74,5 +81,5 @@ void main()
             break;
     }
 
-    imageStore(IMAGE_RGBA16F(pc.destination), cell, vec4(visibility, receiverDepth, 0.0, 1.0));
+    imageStore(prismImage(contactMask, pc.destination), cell, vec4(visibility, receiverDepth, 0.0, 1.0));
 }

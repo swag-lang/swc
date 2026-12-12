@@ -361,17 +361,22 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     camera.distance    = 3
     camera.pitch       = Angle.fromDegrees(25)
     camera.sceneRadius = 2
-    let target = expect gpu.createTarget({width: 64, height: 48})
+    let target = expect gpu.createTarget({width: 65, height: 49})
     defer gpu.destroyTarget(target)
+    renderer.settings.contactShadows.strength = 0
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-
-    var passes = 0
-    for pass in renderer.graph.passes where pass.name == "contact shadows" and pass.live
+    Swag.require(not renderer.contactShadows.prepared)
+    renderer.settings.contactShadows.strength = 0.7
+    for resolution in [ScreenSpaceResolution.Half, .Full]
     {
-        passes += 1
+        renderer.settings.contactShadows.resolution = resolution
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        Swag.require(livePasses(ref renderer, "contact shadows") == 1)
+        let mask = accessOf(ref renderer, "forward", "contact shadows", .Sampled)
+        Swag.require(mask != null and mask.textureDesc.format == .Rg16Float)
+        Swag.require(mask.textureDesc.width == (resolution == .Half ? 33 : 65))
+        Swag.require(mask.textureDesc.height == (resolution == .Half ? 25 : 49))
     }
-
-    Swag.require(passes == 1)
 }
 
 // Every screen-space pass of a frame is timed on the GPU, and the test prints what each costs,

@@ -736,6 +736,55 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     Swag.require(end[2] > 4 * end[0] and end[2] > end[1], "the light did not follow the pose at its end")
 }
 
+// Only the screen-space ray can reach this nearby blocker. A short ray
+// stops before its edge, while a longer one sees it at both resolutions.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    let sun: [1] Light       = [Light{kind: .Directional, intensity: 2}]
+    let place: [1] Matrix4x4 = [Matrix4x4.createLookAt({}, {2, -1, 0}, {0, 1, 0}).inverted()]
+    var scene = litGround(sun, place)
+    scene.meshes[0].primitives.add(square(0.45, 0.18))
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.samples = 1
+    renderer.settings.shadows.enabled = false
+    renderer.settings.environmentIntensity = 0
+    renderer.settings.toneMapper = .Clamp
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.occlusion.enabled = false
+    renderer.settings.screenSpace.reflections.enabled = false
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    const Size = 129_u32
+    let camera = overhead({})
+    let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    let (x, y) = pixelOf(projection, {0.375, 0, 0}, Size)
+    let (openX, openY) = pixelOf(projection, {-0.6, 0, 0}, Size)
+    let target = expect gpu.createTarget({width: Size, height: Size})
+    defer gpu.destroyTarget(target)
+    for resolution in [ScreenSpaceResolution.Half, .Full]
+    {
+        renderer.settings.contactShadows = {resolution: resolution, samples: 12, maxDistance: 0.1}
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        let shortRay = expect gpu.readTarget(target)
+        renderer.settings.contactShadows.maxDistance = 0.5
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        let longRay = expect gpu.readTarget(target)
+        let lit = linearRed(shortRay, x, y)
+        Swag.require(lit > 0.1 and Math.abs(linearRed(longRay, x, y) / lit - 0.3) < 0.04)
+        Swag.require(Math.abs(linearRed(longRay, openX, openY) - linearRed(shortRay, openX, openY)) < 0.005)
+    }
+}
+
 // A local light seen at a grazing angle projects the ground onto a cube
 // side. Neither a wide PCF nor a blocker search may count that same plane.
 #[Swag.TestTag("integration.renderer.vulkan")]

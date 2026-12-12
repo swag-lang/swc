@@ -1045,8 +1045,9 @@ impl Renderer
 
         var contactDirection = Vector3{}
         var contactDirectionalSlot = Swag.U32.Max
-        var contactBrightness = -1_f32
-        if .lighting and not neutral and .settings.contactShadows.enabled
+        var contactBrightness = 0_f32
+        if screenSpace and .lighting and .settings.contactShadows.enabled and
+           .settings.contactShadows.strength > 0 and .settings.contactShadows.maxDistance > 0
         {
             for gpuIndex, slot in .lightGrid.directional
             {
@@ -1061,7 +1062,7 @@ impl Renderer
                 }
             }
 
-            if screenSpace and contactDirectionalSlot != Swag.U32.Max
+            if contactDirectionalSlot != Swag.U32.Max
             {
                 try .contactShadows.prepare(.device)
             }

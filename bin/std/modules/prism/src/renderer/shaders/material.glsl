@@ -694,22 +694,26 @@ float contactShadowVisibility(SceneLight light, float receiverDepth)
     {
         uint map = contactShadows.x;
         ivec2 size = textureSize(prismTextures2D[nonuniformEXT(map)], 0);
-        vec2 scale = ceil(viewport.xy / vec2(size));
-        vec2 position = (gl_FragCoord.xy - 0.5) / scale;
-        ivec2 first = ivec2(floor(position));
-        vec2 fraction = fract(position);
+        ivec2 pixel = ivec2(gl_FragCoord.xy);
         float tolerance = max(0.02, receiverDepth * 0.02);
+        if (all(equal(size, ivec2(viewport.xy))))
+        {
+            vec2 value = texelFetch(prismTextures2D[nonuniformEXT(map)], pixel, 0).rg;
+            return abs(value.y - receiverDepth) < tolerance ? value.x : 1.0;
+        }
+
+        // Half resolution samples even pixels. Odd coordinates lie halfway
+        // between neighbors, so all nonzero tent weights cancel on normalization.
+        ivec2 first = pixel / 2;
+        ivec2 last = min((pixel + 1) / 2, size - 1);
         float visibility = 0.0;
         float total = 0.0;
-        for (int y = 0; y <= 1; ++y)
+        for (int y = first.y; y <= last.y; ++y)
         {
-            for (int x = 0; x <= 1; ++x)
+            for (int x = first.x; x <= last.x; ++x)
             {
-                ivec2 sampleTexel = clamp(first + ivec2(x, y), ivec2(0), size - 1);
-                vec2 value = texelFetch(prismTextures2D[nonuniformEXT(map)], sampleTexel, 0).rg;
-                vec2 tent = mix(1.0 - fraction, fraction, vec2(x, y));
-                float depthWeight = max(1.0 - abs(value.y - receiverDepth) / tolerance, 0.0);
-                float weight = tent.x * tent.y * depthWeight;
+                vec2 value = texelFetch(prismTextures2D[nonuniformEXT(map)], ivec2(x, y), 0).rg;
+                float weight = max(1.0 - abs(value.y - receiverDepth) / tolerance, 0.0);
                 visibility += value.x * weight;
                 total += weight;
             }

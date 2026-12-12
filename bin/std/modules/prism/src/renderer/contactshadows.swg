@@ -71,7 +71,7 @@ impl ScreenContactShadows
 
         let scale = settings.resolution == .Half ? 2_u32 : 1_u32
         let size = {width: Math.max((width + scale - 1) / scale, 1), height: Math.max((height + scale - 1) / scale, 1)}
-        let visibility = graph.createTexture("contact shadows", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let visibility = graph.createTexture("contact shadows", {width: size.width, height: size.height, format: .Rg16Float, mipmaps: false, storage: true})
         let constants = ContactShadowConstants{view: viewIndex,
                                                reserved: 0,
                                                size: [size.width, size.height],

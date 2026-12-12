@@ -976,7 +976,7 @@ impl Renderer
             let jitter = probeDebug == .None and (.settings.screenSpace.temporal.jitter or antiAliasing or temporalUpscaling)
             frame.viewProjection        = .temporal.begin(frame.viewProjection, width, height, outputWidth, outputHeight, .settings.exposure.scale, jitter)
             frame.inverseViewProjection = frame.viewProjection.inverted()
-            try .screenSpace.prepare(.device, cast(string, FullScreenShader))
+            try .screenSpace.prepare(.device)
             try .screenSpace.writeView(.device, ref .temporal, frame.viewProjection, camera.viewMatrix(), camera.projectionMatrix(aspect), eye)
         }
         else
@@ -1101,7 +1101,7 @@ impl Renderer
         let opaqueCopy = (antiAliasing or temporalUpscaling) and .transparentKeys.count and .settings.screenSpace.antiAliasing.transparencyResponse > 0
         if screenSpace
         {
-            try .screenSpace.prepareEffects(.device, .settings.screenSpace, antiAliasing, reflects, opaqueCopy)
+            try .screenSpace.prepareEffects(.device, cast(string, FullScreenShader), ref .settings, antiAliasing, reflects, opaqueCopy)
         }
 
         // Sharpening and output overlays run at the resolved size.

@@ -408,30 +408,15 @@ impl ScreenSpaceLighting
     }
 
     // Compiles the common pipelines and creates the samplers and the view buffer, once.
-    mtd prepare(device: IDevice, fullScreenVertex: string) fail
+    mtd prepare(device: IDevice) fail
     {
         if .prepared
         {
             return
         }
 
-        .hzbPipeline   = try compute(device, cast(string, HzbSource))
-        .cutPipeline   = try compute(device, cast(string, CutSource))
-        .guidePipeline = try compute(device, cast(string, GuideSource))
-
-        let debugText = source(cast(string, DebugSource))
-        .debugPipeline = try device.createPipeline({shaders: {fullScreenVertex, debugText},
-                                                    cullMode: .None,
-                                                    depthTest: false,
-                                                    pushConstantBytes: cast(u32, #sizeof(ScreenDebugConstants))})
-
-        let depthCopyText = source(cast(string, DepthCopySource))
-        .depthCopyPipeline = try device.createPipeline({shaders: {fullScreenVertex, depthCopyText},
-                                                        cullMode: .None,
-                                                        depthCompare: .Always,
-                                                        colorWrite: false,
-                                                        attachments: {color: .Rgba16Float, samples: 1},
-                                                        pushConstantBytes: 4})
+        .hzbPipeline = try compute(device, cast(string, HzbSource))
+        .cutPipeline = try compute(device, cast(string, CutSource))
 
         .nearestSampler = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, magFilter: .Nearest, minFilter: .Nearest, mipFilter: .Nearest})
         .linearSampler  = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge})
@@ -444,7 +429,7 @@ impl ScreenSpaceLighting
 
     // Cache each optional pipeline independently. Hardware reflections share the
     // temporal resolve even when screen-space rays are disabled.
-    mtd prepareEffects(device: IDevice, settings: ScreenSpaceSettings, antiAliasing, reflects, opaqueCopy: bool) fail
+    mtd prepareEffects(device: IDevice, fullScreenVertex: string, frame: *const RenderSettings, antiAliasing, reflects, opaqueCopy: bool) fail
     {
         func ensure(device: IDevice, pipeline: *PipelineHandle, body: string, defines: string = "") fail
         {
@@ -452,6 +437,32 @@ impl ScreenSpaceLighting
             {
                 deref pipeline = try ScreenSpaceLighting.compute(device, body, defines)
             }
+        }
+
+        let settings = ref frame.screenSpace
+        if settings.debugView != .None and not .debugPipeline.id
+        {
+            let debugText = source(cast(string, DebugSource))
+            .debugPipeline = try device.createPipeline({shaders: {fullScreenVertex, debugText},
+                                                        cullMode: .None,
+                                                        depthTest: false,
+                                                        pushConstantBytes: cast(u32, #sizeof(ScreenDebugConstants))})
+        }
+
+        if frame.samples <= 1 and not .depthCopyPipeline.id
+        {
+            let depthCopyText = source(cast(string, DepthCopySource))
+            .depthCopyPipeline = try device.createPipeline({shaders: {fullScreenVertex, depthCopyText},
+                                                            cullMode: .None,
+                                                            depthCompare: .Always,
+                                                            colorWrite: false,
+                                                            attachments: {color: .Rgba16Float, samples: 1},
+                                                            pushConstantBytes: 4})
+        }
+
+        if reflects or settings.occlusion.enabled or settings.reflections.enabled or settings.diffuse.enabled
+        {
+            try ensure(device, ref .guidePipeline, cast(string, GuideSource))
         }
 
         if antiAliasing
@@ -514,7 +525,7 @@ impl ScreenSpaceLighting
 
         device.destroyPipeline(.hzbPipeline)
         device.destroyPipeline(.cutPipeline)
-        device.destroyPipeline(.guidePipeline)
+        releaseOptional(device, ref .guidePipeline)
         releaseOptional(device, ref .gtaoPipeline)
         releaseOptional(device, ref .opaqueCopyPipeline)
         releaseOptional(device, ref .antiAliasingPipeline)
@@ -529,8 +540,8 @@ impl ScreenSpaceLighting
             releaseOptional(device, ref .resolvePipelines[i])
         }
 
-        device.destroyPipeline(.debugPipeline)
-        device.destroyPipeline(.depthCopyPipeline)
+        releaseOptional(device, ref .debugPipeline)
+        releaseOptional(device, ref .depthCopyPipeline)
         device.destroyDescriptor(.nearest)
         device.destroyDescriptor(.linear)
         device.destroyDescriptor(.viewDescriptor)

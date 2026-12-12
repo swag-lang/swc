@@ -811,7 +811,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     diffuse = mix(diffuse, iblVolumeRefraction(m, position, v), m.transmissionFactor);
 #endif
     if (screen.diffuse)
-        diffuse = screen.indirect.rgb * screen.indirect.a * baseColor + diffuse * min(m.ambientVisibility, 1.0 - screen.indirect.a);
+        diffuse = screen.indirect.rgb * baseColor + diffuse * min(m.ambientVisibility, 1.0 - screen.indirect.a);
     else if (m.ambientVisibility < 1.0)
         diffuse *= multiBounceVisibility(m.ambientVisibility, baseColor * (1.0 - m.metallic));
     diffuse *= m.occlusion;
@@ -822,7 +822,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     vec3 specular = indirectSpecularFallback(position, n, v, m.perceptualRoughness);
 #endif
     specular *= m.specularOcclusion;
-    specular = mix(specular, screen.reflection.rgb, screen.reflection.a);
+    specular = screen.reflection.rgb + specular * (1.0 - screen.reflection.a);
 
     vec3 metal      = iblGgxFresnel(n, v, m.perceptualRoughness, baseColor, 1.0) * specular;
     vec3 dielectric = mix(diffuse, specular, iblGgxFresnel(n, v, m.perceptualRoughness, m.f0Dielectric, m.specularWeight));

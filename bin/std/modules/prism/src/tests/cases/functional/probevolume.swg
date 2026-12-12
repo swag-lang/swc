@@ -36,6 +36,22 @@ func smallVolume()->ProbeVolume
     return result
 }
 
+// Compact axes keep their probes even when the eye moves along an axis that needs scrolling.
+#test
+{
+    var volume = smallVolume()
+    let bounds = Bounds{min: {-12, 0, -0.5}, max: {12, 0, 0.5}}
+    volume.follow({1, 2, 8}, bounds)
+    let before = volume.origins
+    volume.follow({5, 6, 12}, bounds)
+    for cascade in volume.cascadeCount
+    {
+        Swag.require(volume.origins[cascade][0] > before[cascade][0])
+        Swag.require(volume.origins[cascade][1] == before[cascade][1])
+        Swag.require(volume.origins[cascade][2] == before[cascade][2])
+    }
+}
+
 // Every probe has one storage slot, one grid coordinate inside its cascade and one atlas tile.
 #test
 {

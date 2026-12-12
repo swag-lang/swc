@@ -84,7 +84,7 @@ void main()
     vec3  v        = normalize(view.camera.xyz - position);
     mat3  frameT   = tangentFrame(n);
     float alpha    = max(surface.roughness * surface.roughness, TracedMinAlpha);
-    vec3  local    = sampleVisibleNormal(transpose(frameT) * v, alpha, sampleNoise(p, frame, 7u));
+    vec3  local    = sampleVisibleNormal(transpose(frameT) * v, alpha, sampleNoise(cell, frame, 7u));
     vec3  l        = reflect(-v, frameT * local);
     if (dot(l, n) <= 0.0)
     {

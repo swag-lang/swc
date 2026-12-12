@@ -35,7 +35,8 @@ shared vec4 sharedChange[TEXELS * TEXELS];
 const vec3  ProbeLuminance        = vec3(0.2126, 0.7152, 0.0722);
 const float ProbeNoiseFloor       = 0.02;     // Smallest noise an update is judged against, relative to the luminance of the probe.
 const float ProbeChangeHysteresis = 0.3;      // Least hysteresis after an edit of the lighting.
-const uint  ProbeRampPower        = 3u;       // A new probe weighs its update of rank k by k to this power.
+const uint  ProbeRampPower        = 3u;       // Early updates emphasize the new indirect bounces.
+const uint  ProbeBootstrapUpdates = 12u;
 #endif
 
 #ifdef PROBE_IRRADIANCE
@@ -60,8 +61,6 @@ void main()
     uint  local   = gl_LocalInvocationIndex;
     uint  blended = rays.x - rays.y;
     float spacing = probeCascadeSpacing(probe / probesPerCascade()).x;
-#ifdef PROBE_IRRADIANCE
-#endif
     for (uint index = local; index < blended; index += TEXELS * TEXELS)
     {
         uint ray    = rays.y + index;
@@ -71,10 +70,10 @@ void main()
         // luminance, for the estimate of the noise of the update.
         vec3  radiance = result.w < 0.0 ? vec3(0.0) : result.rgb;
         float odd      = float(index & 1u);
-        sharedDirections[index] = vec4(probeRayDirection(ray), odd);
+        sharedDirections[index] = vec4(probeRayDirection(probe, ray), odd);
         sharedResults[index]    = vec4(radiance, dot(radiance, ProbeLuminance) * odd);
 #else
-        sharedDirections[index] = vec4(probeRayDirection(ray), 0.0);
+        sharedDirections[index] = vec4(probeRayDirection(probe, ray), 0.0);
         // Distances stop at the cell's diagonal, past which no point reads this probe.
         float distance = min(abs(result.w), spacing * 1.75);
         sharedResults[index] = vec4(distance, distance * distance, 0.0, 0.0);
@@ -118,13 +117,18 @@ void main()
     uint  updates    = max(probeUpdates(probe), 1u);
     float hysteresis = pow(probeParams().x, float(max(probePeriod(probe), 1u)));
 #ifdef PROBE_IRRADIANCE
-    // A new probe weighs its updates by the cube of their rank rather than equally: the early
-    // updates read probes that do not hold the further bounces yet, and their weight fades as
-    // the bounces arrive. An edit of the lighting restarts a plain mean from the first update
+    // Give new bounces more weight during bootstrap. Once they have propagated, a running
+    // mean makes individual noisy batches count less. Start it with the effective sample
+    // count of the bootstrap so the blend stays continuous at the changeover.
+    // An edit of the lighting restarts a plain mean from the first update
     // after it, never below ProbeChangeHysteresis, which a light animated every frame then keeps:
     // the probe forgets the old light at once, and its noise falls as the updates since the edit
     // grow.
-    hysteresis = min(hysteresis, 1.0 - float(ProbeRampPower + 1u) / float(updates + ProbeRampPower));
+    float bootstrapWeight = float(ProbeRampPower + 1u) / float(ProbeBootstrapUpdates + ProbeRampPower);
+    float sampleWeight = updates <= ProbeBootstrapUpdates ?
+                         float(ProbeRampPower + 1u) / float(updates + ProbeRampPower) :
+                         1.0 / (1.0 / bootstrapWeight + float(updates - ProbeBootstrapUpdates));
+    hysteresis = min(hysteresis, 1.0 - sampleWeight);
     uint relit = max(probeRelit(probe), 1u);
     if (relit < updates)
         hysteresis = min(hysteresis, max(1.0 - 1.0 / float(relit), ProbeChangeHysteresis));

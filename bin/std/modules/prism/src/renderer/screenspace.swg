@@ -99,16 +99,10 @@ func temporalHistoryBlend(blend: f32, length: u32, confidence: f32)->f32
     return Math.clamp(Math.max(blend, 1 / samples), 0, 1)
 }
 
-// Returns the spatial support between two traced samples with similar hit distances.
+// Returns radiance support between hits. A missing distance does not restrict its neighbor.
 func temporalHitDistanceSupport(center, other: f32)->f32
 {
-    let centerHit = center > 0
-    if centerHit != (other > 0)
-    {
-        return 0
-    }
-
-    if not centerHit
+    if center <= 0 or other <= 0
     {
         return 1
     }
@@ -357,7 +351,7 @@ impl ScreenSpaceLighting
 
     // Formats of the G-buffer: octahedral normal and roughness, then motion.
     const NormalFormat = TextureFormat.Rgb10A2
-    const MotionFormat = TextureFormat.Rg16Float
+    const MotionFormat = TextureFormat.Rgba16Float
 
     private const CommonSource    = #include("shaders/screenspace.glsl")
     private const HzbSource       = #include("shaders/hzb.comp")

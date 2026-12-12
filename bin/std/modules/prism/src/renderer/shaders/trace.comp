@@ -56,7 +56,7 @@ void main()
     vec3 n        = surface.normal;
     vec3 v        = normalize(view.camera.xyz - position);
     mat3 frameT   = tangentFrame(n);
-    vec2 u        = sampleNoise(p, frame, 1u);
+    vec2 u        = sampleNoise(cell, frame, 1u);
 
 #ifdef INDIRECT_DIFFUSE
     vec3 l = frameT * sampleCosine(u);

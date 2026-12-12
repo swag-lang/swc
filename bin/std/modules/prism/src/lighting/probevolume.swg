@@ -18,7 +18,8 @@ enum ProbeDebugView
 // Diffuse indirect light comes from volumes of irradiance probes around the camera, after Dynamic
 // Diffuse Global Illumination (Majercik et al., 2019 and 2021). Each cascade is a grid of
 // `probeCounts` probes spaced `probeSpacing` apart, the next cascade twice as far apart, centered
-// on the camera and scrolled by whole probes as it moves. A frame traces `raysPerProbe` rays from
+// on the scene on axes where it fits, or scrolled by whole probes along larger axes as the
+// camera moves. A frame traces `raysPerProbe` rays from
 // as many probes as `rayBudget` allows against the ray tracing scene: first the probes that just
 // entered the volume, then those whose light changed, then the others in turn; a probe in open
 // space or inside a wall traces only the few fixed rays that tell when it wakes up, and costs only
@@ -129,12 +130,15 @@ internal impl ProbeVolume
         }
     }
 
-    // Follows `eye` in whole cells. A margin either side of a cell border keeps a small
-    // back-and-forth motion from repeatedly evicting the two planes of probes at the ends.
+    // Pins each axis that can cover `bounds` with a full interpolation cell on both ends.
+    // Other axes follow `eye` in whole cells, with hysteresis around each cell boundary.
     #[Swag.Discardable]
-    mtd follow(eye: Vector3)->u32
+    mtd follow(eye: Vector3, bounds: Bounds = {})->u32
     {
         var result = 0_u32
+        let bounded = not bounds.isEmpty()
+        let low:  [3] f32 = [bounds.min.x, bounds.min.y, bounds.min.z]
+        let high: [3] f32 = [bounds.max.x, bounds.max.y, bounds.max.z]
         for cascade in .cascadeCount
         {
             let spacing = .spacing[cascade]
@@ -148,6 +152,16 @@ internal impl ProbeVolume
                 if .placed
                 {
                     origin = Math.clamp(previous, Math.floorS32(center - 0.25) - half, Math.floorS32(center + 0.25) - half)
+                }
+
+                if bounded
+                {
+                    let first = Math.ceilS32(high[axis] / spacing) - cast(s32, .counts[axis]) + 2
+                    let last  = Math.floorS32(low[axis] / spacing) - 1
+                    if first <= last
+                    {
+                        origin = first + (last - first) / 2
+                    }
                 }
 
                 result = Math.max(result, cast(u32, Math.abs(origin - previous)))

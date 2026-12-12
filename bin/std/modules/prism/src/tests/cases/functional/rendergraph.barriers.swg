@@ -161,6 +161,54 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
     Swag.require(device.stateOf(particles.id) == .AnyRead)
 }
 
+// Independent graphics work can start while compute is still running. Its transient storage
+// must remain distinct from storage compute can still be writing, even across frames.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let desc = BufferDesc{size: 256, usage: .Storage}
+    let result = expect gpu.createBuffer(desc, [])
+    defer gpu.destroyBuffer(result)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    var empty: BarrierPass
+    let recorders: [4] IRenderPass = [ref empty, ref empty, ref empty, ref empty]
+    for 2
+    {
+        let signal = expect gpu.createBuffer(desc, [])
+        defer gpu.destroyBuffer(signal)
+        graph.begin()
+        let scratch = graph.createBuffer("compute scratch", desc)
+        let tiles   = graph.createBuffer("graphics tiles", desc)
+        let ready   = graph.importBuffer("compute result", signal)
+        let output  = graph.importBuffer("output", result)
+        let prepare = graph.addPass("prepare", .Compute, .Compute)
+        graph.write(prepare, scratch)
+        let finish = graph.addPass("finish", .Compute, .Compute)
+        graph.read(finish, scratch)
+        graph.write(finish, ready)
+        let independent = graph.addPass("tiles", .Compute)
+        graph.write(independent, tiles)
+        let combine = graph.addPass("combine", .Compute)
+        graph.read(combine, tiles)
+        graph.read(combine, ready)
+        graph.write(combine, output)
+        let first = device.batches.count
+        expect graph.execute(gpu, recorders)
+
+        Swag.require(graph.buffer(scratch).id != graph.buffer(tiles).id and graph.pooledCount() == 2)
+        Swag.require(device.batches.count == first + 3)
+        let compute = device.batches[first]
+        let independentBatch = device.batches[first + 1]
+        let dependentBatch = device.batches[first + 2]
+        Swag.require(compute.queue == .Compute and compute.count == 2)
+        Swag.require(independentBatch.queue == .Graphics and independentBatch.count == 1 and independentBatch.waits.isEmpty())
+        Swag.require(dependentBatch.queue == .Graphics and dependentBatch.count == 1 and dependentBatch.waits.count == 1)
+        Swag.require(dependentBatch.waits[0].queue == .Compute and dependentBatch.waits[0].value == compute.ticket.value)
+    }
+}
+
 // Compute passes on a device with only a graphics queue share one submission with draws.
 #test
 {

@@ -210,6 +210,7 @@ struct Renderer
     measuredFrame:      u64                      // Profiler frame whose time the render scale last took.
     lighting:           bool                     // Whether the device reads the light grid: frames shade punctual lights.
     lightGrid:          LightGrid                // Lights of the current frame, by cluster.
+    retainShadowAtlas:  bool                     // A View owns the world and invalidates the atlas whenever it poses it.
     shadows:            ShadowMaps               // Shadow views of the current frame and their atlas.
     globalIllumination: GlobalIllumination       // Probe volume of the diffuse indirect light (std.prism.023).
     probeBounds:        Bounds                   // Bounds used to keep probes anchored during camera motion.
@@ -879,6 +880,7 @@ impl Renderer
     // ready, within [[Prism.Renderer.setImageUploadBudget]].
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
+        defer #fail .shadows.retainedViews = 0
         try .pumpImages()
         try .pumpMeshes()
 
@@ -990,6 +992,19 @@ impl Renderer
         try .uploadTables(world)
         profiler.endJob(drawing)
 
+        // A mask samples its base color and opacity at the frame's texture bias. Streaming
+        // can also replace caster geometry or texture levels independently of the world's pose.
+        let mipBias = temporalUpscaling ? Math.log2(cast(f32, width) / outputWidth) : 0
+        let streamingImages = .imageStreaming and .imageStreaming.images.count != 0
+        let streamingMeshes = .meshStreaming and .meshStreaming.meshes.count != 0
+        let retainShadows = .retainShadowAtlas and not streamingImages and not streamingMeshes
+        if not retainShadows or mipBias != .shadows.mipBias
+        {
+            .shadows.retainedViews = 0
+        }
+
+        .shadows.mipBias = mipBias
+
         // A world with punctual lights is lit by them alone; the headlight stands in for them in
         // a world without any.
         var shadowViews = 0_u64
@@ -1071,7 +1086,6 @@ impl Renderer
         }
 
         // Temporal upscaling samples the material textures at the levels of the output size.
-        let mipBias = temporalUpscaling ? Math.log2(cast(f32, width) / outputWidth) : 0
         frame.viewport = {cast(f32, width), cast(f32, height), transmits ? Math.sqrt(.transmissionSize.x * .transmissionSize.y) : 0, mipBias}
 
         // The frame takes the slot of the oldest frame in flight, once the GPU has finished it.
@@ -1123,7 +1137,7 @@ impl Renderer
         // read the atlas they draw. The passes borrow this frame's locals, so their lists live in
         // the frame.
         var shadowPasses: Array!{ShadowPass}
-        for index in shadowViews
+        for index in shadowViews where not .shadows.views[index].retained
         {
             var shadowFrame = frame
             shadowFrame.viewProjection = .shadows.views[index].viewProjection
@@ -1142,11 +1156,20 @@ impl Renderer
             let sceneColor = .createTarget("scene color", sceneColorDesc, antiAliasing or upscaling)
             let display    = .importTarget("display", target)
 
-            // Shadows: each view draws its casters into its tile of the atlas.
+            // Refresh the tiles that need drawing before the shading passes sample the atlas.
             var atlas: GraphResource
             if shadowViews
             {
-                atlas = .importTexture("shadow atlas", me.shadows.atlas)
+                // On a partial redraw, keep the tiles the previous frame left shader-readable.
+                if shadowPasses.count < shadowViews
+                {
+                    atlas = .importTexture("shadow atlas", me.shadows.atlas, .ShaderRead)
+                }
+                else
+                {
+                    atlas = .importTexture("shadow atlas", me.shadows.atlas)
+                }
+
                 for ref pass in shadowPasses
                 {
                     pass.atlas = atlas
@@ -1470,6 +1493,7 @@ impl Renderer
 
         .graph.profiler = profiler
         try .graph.execute(.device, shadowRecorders.toSlice())
+        .shadows.retainedViews = retainShadows ? shadowViews : 0
         for ticket in .graph.submissions()
         {
             .frames.track(ticket)
@@ -1958,6 +1982,11 @@ private impl Renderer
     mtd addShadowDraws(world: *const RenderWorld, view: *ShadowView) fail
     {
         view.keys.clear()
+        if view.retained
+        {
+            return
+        }
+
         for item in view.items where item.primitive < .primitives.count and .primitives[item.primitive].indexCount
         {
             let gpu = ref .primitives[item.primitive]

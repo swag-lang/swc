@@ -34,6 +34,8 @@ PRISM_PUSH_CONSTANTS
     uint materialTable;      // Buffer table entry of the material records.
     uint drawIndex;          // Record of the draw in the draw table.
     uint materialIndex;      // Record of the draw's material in the material table.
+    uint probeVolumeIndex;   // Constants of the probe volume, zero when shading does not read it (probes.glsl).
+    uint probeDataIndex;     // Data of its probes.
 } prismPush;
 #define PRISM_PUSH_DECLARED 1
 

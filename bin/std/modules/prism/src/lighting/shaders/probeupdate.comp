@@ -1,0 +1,110 @@
+// Blends the rays of the probes this frame updates into their maps, one workgroup per probe and
+// one invocation per texel of its map: with PROBE_IRRADIANCE the irradiance of the 8 by 8
+// octahedral map, with PROBE_VISIBILITY the mean and mean square distance of the 16 by 16 map.
+// Each invocation also writes the border texels that repeat its texel, so bilinear filtering
+// across the edges of a map reads the texels the sphere puts there.
+//
+// The new value keeps `hysteresis` of the previous one, less for a probe updated few times at its
+// place, so a probe that just entered the volume converges in a few updates, and less when the
+// irradiance changes a lot, so that light changes show within a few frames (RTXGI).
+
+#ifdef PROBE_IRRADIANCE
+#define TEXELS 8u
+#else
+#define TEXELS 16u
+#endif
+
+layout(local_size_x = TEXELS, local_size_y = TEXELS) in;
+
+// The rays of the probe, gathered once per workgroup: direction, then radiance and distance.
+shared vec4 sharedDirections[256];
+shared vec4 sharedResults[256];
+
+#ifdef PROBE_IRRADIANCE
+PRISM_IMAGE(rgba16f, image2D, probeMaps);
+#else
+PRISM_IMAGE(rg16f, image2D, probeMaps);
+#endif
+#define STORE(pixel, value) imageStore(prismImage(probeMaps, probePushTarget), ivec2(pixel), value)
+#define LOAD(pixel) imageLoad(prismImage(probeMaps, probePushTarget), ivec2(pixel))
+
+void main()
+{
+    uvec4 rays  = probeRays();
+    uint  slot  = gl_WorkGroupID.x;
+    uint  probe = probeOfSlot(slot);
+    uint  local = gl_LocalInvocationIndex;
+    for (uint ray = local; ray < rays.x; ray += TEXELS * TEXELS)
+    {
+        sharedDirections[ray] = vec4(probeRayDirection(ray), 0.0);
+        sharedResults[ray]    = probeRayResult(slot, ray);
+    }
+
+    barrier();
+
+    // The relocation pass of this frame stamped the probe; an inactive one keeps its maps.
+    if (probeState(probe) == ProbeStateInactive)
+        return;
+
+    uvec2 texel     = gl_LocalInvocationID.xy;
+    vec3  direction = probeOctDecode((vec2(texel) + 0.5) / float(TEXELS) * 2.0 - 1.0);
+    float spacing   = probeCascadeSpacing(probe / probesPerCascade()).x;
+
+    vec4  sum    = vec4(0.0);
+    float weight = 0.0;
+    for (uint ray = rays.y; ray < rays.x; ray++)
+    {
+        vec4  result = sharedResults[ray];
+        float cosine = max(dot(direction, sharedDirections[ray].xyz), 0.0);
+#ifdef PROBE_IRRADIANCE
+        // A probe facing a back face sees no light that way.
+        vec3 radiance = result.w < 0.0 ? vec3(0.0) : result.rgb;
+        sum    += vec4(radiance * cosine, 0.0);
+        weight += cosine;
+#else
+        // A sharp lobe keeps the distances of one direction apart from the others; distances
+        // stop at the cell's diagonal, past which no point reads this probe.
+        float lobe     = pow(cosine, 50.0);
+        float distance = min(abs(result.w), spacing * 1.75);
+        sum    += vec4(distance, distance * distance, 0.0, 0.0) * lobe;
+        weight += lobe;
+#endif
+    }
+
+    if (weight <= 1e-6)
+        return;
+
+#ifdef PROBE_IRRADIANCE
+    // The cosine-weighted mean of the radiance, times pi, is the irradiance.
+    vec4 value = vec4(sum.rgb * (ProbePi / weight), 1.0);
+#else
+    vec4 value = vec4(sum.rg / weight, 0.0, 1.0);
+#endif
+
+    uvec2 origin     = probeTileOrigin(probe, TEXELS);
+    uint  updates    = probeUpdates(probe);
+    float hysteresis = min(probeParams().x, 1.0 - 1.0 / float(max(updates, 1u)));
+    vec4  previous   = LOAD(origin + texel);
+#ifdef PROBE_IRRADIANCE
+    vec3  change   = abs(value.rgb - previous.rgb);
+    float largest  = max(max(previous.r, previous.g), max(previous.b, 1e-3));
+    if (max(max(change.r, change.g), change.b) > 0.25 * largest)
+        hysteresis = max(hysteresis - 0.75, 0.0);
+#endif
+    value = mix(value, previous, hysteresis);
+    STORE(origin + texel, value);
+
+    // Border texels that repeat this one: an edge folds onto itself, mirrored, a corner onto the
+    // opposite corner.
+    int  last  = int(TEXELS) - 1;
+    ivec2 t    = ivec2(texel);
+    ivec2 base = ivec2(origin);
+    if (t.x == 0)    STORE(base + ivec2(-1, last - t.y), value);
+    if (t.x == last) STORE(base + ivec2(int(TEXELS), last - t.y), value);
+    if (t.y == 0)    STORE(base + ivec2(last - t.x, -1), value);
+    if (t.y == last) STORE(base + ivec2(last - t.x, int(TEXELS)), value);
+    if (t.x == 0 && t.y == 0)       STORE(base + ivec2(int(TEXELS), int(TEXELS)), value);
+    if (t.x == last && t.y == 0)    STORE(base + ivec2(-1, int(TEXELS)), value);
+    if (t.x == 0 && t.y == last)    STORE(base + ivec2(int(TEXELS), -1), value);
+    if (t.x == last && t.y == last) STORE(base + ivec2(-1, -1), value);
+}

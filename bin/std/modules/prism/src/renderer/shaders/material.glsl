@@ -572,20 +572,49 @@ float diffuseTransmissionThickness(MaterialInfo m)
 }
 
 // Indirect light that reaches a surface point from beyond what the screen shows: the fallback of
-// the screen-space lighting (std.prism.023). Today it is the environment; world-space probes
-// replace these two bodies and nothing else.
+// the screen-space lighting (std.prism.023). With PRISM_PROBES, the probe volume gives it where it
+// covers the point, and the environment beyond; the environment still lights the probes through
+// their rays that miss.
 //
 // `indirectDiffuseFallback` is the radiance a white Lambertian surface of normal `n` at `position`
-// reflects; `indirectSpecularFallback` is the radiance a GGX lobe of `roughness` around the
-// reflection of `v` gathers, prefiltered as a split-sum shading multiplies it.
+// reflects: the probes' irradiance over pi. `indirectSpecularFallback` is the radiance a GGX lobe
+// of `roughness` around the reflection of `v` gathers, prefiltered as a split-sum shading
+// multiplies it: the environment's, which the volume does not trace, occluded by the ratio of the
+// irradiance the probes hold toward the reflection to the environment's, up to one; a rough lobe
+// gathers the probes' radiance instead, as wide as their irradiance.
+#ifdef PRISM_PROBES
+const vec3 ProbeLuminance = vec3(0.2126, 0.7152, 0.0722);
+#endif
+
 vec3 indirectDiffuseFallback(vec3 position, vec3 n)
 {
-    return iblDiffuseLight(n);
+    vec3 environment = iblDiffuseLight(n);
+#ifdef PRISM_PROBES
+    if (prismPush.probeVolumeIndex != 0u)
+    {
+        vec4 probes = sampleProbeIrradiance(position, n, normalize(cameraPosition.xyz - position));
+        return mix(environment, probes.rgb / Pi, probes.a);
+    }
+#endif
+    return environment;
 }
 
 vec3 indirectSpecularFallback(vec3 position, vec3 n, vec3 v, float roughness)
 {
-    return iblSpecularLight(n, v, roughness);
+    vec3 environment = iblSpecularLight(n, v, roughness);
+#ifdef PRISM_PROBES
+    if (prismPush.probeVolumeIndex != 0u)
+    {
+        vec3  r        = reflect(-v, n);
+        vec4  probes   = sampleProbeIrradiance(position, r, v);
+        vec3  radiance = probes.rgb / Pi;
+        float sky      = dot(iblDiffuseLight(r), ProbeLuminance);
+        float visible  = sky > 0.0 ? clamp(dot(radiance, ProbeLuminance) / sky, 0.0, 1.0) : 1.0;
+        vec3  occluded = mix(environment * visible, radiance, smoothstep(0.5, 1.0, roughness));
+        return mix(environment, occluded, probes.a);
+    }
+#endif
+    return environment;
 }
 
 // What the screen-space passes found at the shaded pixel (std.prism.023), read in the opaque pass

@@ -4,9 +4,11 @@
 //
 // The scene is two levels of bounding volume hierarchies in storage buffers: one per primitive
 // over its triangles in object space, built at upload, and one over the instances of the world,
-// rebuilt when the world changes. `traceClosest` and `traceAny` walk them with a stack; once the
-// device has ray queries, they become calls of rayQueryEXT over acceleration structures built
-// from the same per-primitive and per-instance tables, and nothing else here changes.
+// rebuilt when the world changes. `traceClosest` and `traceAny` walk them with a stack. On a
+// device with ray queries, Prism.RayTracingScene builds a bottom level acceleration structure per
+// primitive from the same vertices and triangle records, in record order, and a top level whose
+// custom indices are the instance records; the frame constants then name its top level, and both
+// functions trace it with rayQueryEXT, returning the same hits. Nothing else here changes.
 
 PRISM_PUSH_CONSTANTS
 {
@@ -26,6 +28,7 @@ struct TraceFrameData
     vec4  cameraPosition;          // Exposure scale in W.
     vec4  environment;             // Intensity, then the bits of the cube entry and its sampler entry.
     uvec4 counts;                  // Emissive triangles, punctual lights, environment grid width and height.
+    uvec4 structures;              // Top level acceleration structure of the instances, zero for none.
 };
 
 PRISM_BUFFER(TraceNodes) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceNodeBuffers);
@@ -296,14 +299,70 @@ TraceHit traceScene(vec3 origin, vec3 direction, float tMax, bool anyHit)
     return hit;
 }
 
+#ifdef PRISM_RAY_QUERY
+PRISM_ACCELERATION_STRUCTURES(traceStructures);
+
+// Reports whether the candidate triangle of `query` is masked out at its texture coordinates.
+bool traceCandidateRejected(rayQueryEXT query)
+{
+    uint  instance  = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
+    uvec4 info      = floatBitsToUint(traceInstance(instance * 7u + 6u));
+    uvec4 primitive = tracePrimitive(info.x);
+    uvec4 tri       = traceTriangleRecord(primitive.y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false)));
+    vec2  w         = rayQueryGetIntersectionBarycentricsEXT(query, false);
+    vec2  uv        = traceVertexUv(tri.x) * (1.0 - w.x - w.y) + traceVertexUv(tri.y) * w.x + traceVertexUv(tri.z) * w.y;
+    return traceAlphaRejects(primitive.z, uv);
+}
+
+// Traces the top level of the frame: masked primitives are not opaque, so their candidates are
+// tested here; the others are committed by the traversal.
+TraceHit traceHardware(vec3 origin, vec3 direction, float tMax, bool anyHit)
+{
+    TraceHit hit;
+    hit.t            = tMax;
+    hit.instance     = TraceNone;
+    hit.triangle     = 0u;
+    hit.barycentrics = vec2(0.0);
+
+    // The software walk takes unnormalized directions with parameters along them; so does this.
+    rayQueryEXT query;
+    uint flags = anyHit ? gl_RayFlagsTerminateOnFirstHitEXT : gl_RayFlagsNoneEXT;
+    rayQueryInitializeEXT(query, traceStructures[traceFrame.structures.x], flags, 0xFFu, origin, 0.0, direction, tMax);
+    while (rayQueryProceedEXT(query))
+    {
+        if (!traceCandidateRejected(query))
+            rayQueryConfirmIntersectionEXT(query);
+    }
+
+    if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT)
+        return hit;
+
+    uint instance    = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
+    uvec4 info       = floatBitsToUint(traceInstance(instance * 7u + 6u));
+    hit.t            = rayQueryGetIntersectionTEXT(query, true);
+    hit.instance     = instance;
+    hit.triangle     = tracePrimitive(info.x).y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, true));
+    hit.barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
+    return hit;
+}
+#endif
+
 TraceHit traceClosest(vec3 origin, vec3 direction, float tMax)
 {
+#ifdef PRISM_RAY_QUERY
+    if (traceFrame.structures.x != 0u)
+        return traceHardware(origin, direction, tMax, false);
+#endif
     return traceScene(origin, direction, tMax, false);
 }
 
 // Reports whether anything lies between `origin` and `origin + direction * tMax`.
 bool traceAny(vec3 origin, vec3 direction, float tMax)
 {
+#ifdef PRISM_RAY_QUERY
+    if (traceFrame.structures.x != 0u)
+        return traceHardware(origin, direction, tMax, true).instance != TraceNone;
+#endif
     return traceScene(origin, direction, tMax, true).instance != TraceNone;
 }
 

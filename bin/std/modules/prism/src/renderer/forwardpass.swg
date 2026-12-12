@@ -117,6 +117,8 @@ struct ForwardConstants
     materialTable: u32     // Buffer table entry of the material records.
     drawIndex:     u32     // Instance whose record the draw reads.
     materialIndex: u32     // Material whose record the draw reads.
+    probeVolume:   u32     // Buffer table entry of the constants of the probe volume, zero when shading does not read it.
+    probeData:     u32     // Buffer table entry of the data of its probes.
 }
 
 // The first vertex stream: what every primitive has.
@@ -268,7 +270,8 @@ impl ForwardPass
         renderer.baker.bind(commands, unwrap renderer.environment, EnvironmentUnit, EnvironmentBinding)
         if renderer.lighting
         {
-            renderer.lightGrid.bind(commands, ShadowAtlasUnit)
+            let probes = ref renderer.globalIllumination
+            renderer.lightGrid.bind(commands, ShadowAtlasUnit, probes.probeVolumeIndex(), probes.probeDataIndex())
         }
     }
 }

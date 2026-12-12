@@ -177,7 +177,10 @@ namespace
             return true;
 
         const TypeInfo& type = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), resultTypeRef);
-        if (!type.isStructOrAggregateStruct() && !type.isArray() && !type.isAggregateArray() && !type.isInterface() && !type.isAny())
+        // A dynamic descriptor can retain the operand's storage after conversion.
+        if (type.isAny() || type.isInterface())
+            return true;
+        if (!type.isStructOrAggregateStruct() && !type.isArray() && !type.isAggregateArray())
             return false;
 
         // A view can be stored in a field or array element before the outer
@@ -187,7 +190,8 @@ namespace
             const AstNodeRef ref = codeGen.visit().parentNodeRef(up);
             if (ref.isInvalid() || ref == rootRef)
                 return false;
-            if (isTemporaryBorrowView(codeGen, codeGen.viewType(ref).typeRef()))
+            const TypeRef storedTypeRef = codeGen.sema().viewStored(ref, SemaNodeViewPartE::Type).typeRef();
+            if (isTemporaryBorrowView(codeGen, storedTypeRef) || isTemporaryBorrowView(codeGen, codeGen.viewType(ref).typeRef()))
                 return true;
         }
     }

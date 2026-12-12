@@ -631,8 +631,8 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   live storage through the cast, and `managedoperand.swg` checks the transfer and its failure
   path. Borrowed operands cross `try` when it returns a view consumed in the expression.
   A stored or returned pointer, string, or slice keeps its existing lifetime until semantic
-  analysis can track the borrow. The same applies to a view stored inside a record or array.
-  This preserves the JPEG encoder aliases and TagBin codec.
+  analysis can track the borrow. The same applies to views in records, arrays and dynamic
+  descriptors. This preserves the JPEG encoder aliases and TagBin codec.
 - Next: replay the remaining owning-struct fixture from `c7344a2a45` and trace ownership of
   stored views and operands evaluated under `catch`.
 - Done when: both reduced calls destroy the temporary exactly once on success and failure,

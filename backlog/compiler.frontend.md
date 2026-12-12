@@ -102,32 +102,6 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   report caused by the failed declaration in that fixture.
 - Related: compiler.query.001, compiler.query.003.
 
-### compiler.frontend.012 — Let a script's top-level `#run` see the script's declarations
-
-- Evidence: a top-level `#run` block in a `.swgs` script, or in a file a setup `#load` reads,
-  reports `sema_err_unknown_symbol` for a function, constant or struct of that same file,
-  declared before or after it, and for every imported module (`Core`). The same block in a
-  module's `src` file passes, as does `const V = #run f()` and a call from `#main` in the
-  script. This is the setup split, by design:
-  [filterScriptModuleSetupChild](../src/Compiler/Sema/Ast/Sema.Block.cpp) classifies every
-  top-level `#run` block of such a file as a module setup directive, so it is analyzed and
-  executed only by the separate setup compiler
-  (`CompilerInstance::captureModuleSetupSnapshot`), which skips the file's ordinary
-  declarations and runs before any import is resolved; the ordinary pass then skips the
-  block. That is how `bin/examples/scripts/flappy.swgs` sets its build configuration. It
-  contradicts the order independence the reference states with this very form
-  (`#run { functionDeclaredLater() }` in `002_003_global_declaration_order.swg`), and the
-  diagnostic gives no hint; the scripts section of `002_002_source_files.swg` and the `#load`
-  section of `002_001_workspaces_modules_and_dependencies.swg` do not mention it.
-- Next: decide how a script states its setup. Either mark setup explicitly (a dedicated setup
-  block or directive, so a plain top-level `#run` is ordinary source everywhere, migrating
-  `flappy.swgs`), or keep the rule, document it on the scripts and `#load` pages, and attach
-  a note to an unknown name inside a setup `#run` of a script or loaded file that points to
-  `#main` or a `#run` expression.
-- Done when: a script whose top-level `#run` calls a later function of the same script either
-  compiles and runs, or is rejected with a diagnostic that names the setup rule, and the
-  reference states the rule that holds; a `bin/unittests/workspace` script stage covers it.
-
 ### compiler.frontend.014 — Purity, and the pure calls folded with it, depend on which function body finishes first
 
 - Evidence: one Release `swc` building `tools/codegen-benchmark/kernels/swag/fib.swg` six times

@@ -56,6 +56,26 @@ vec3 emissiveLight(vec3 position)
 }
 #endif
 
+#ifdef LEVEL_FADE
+// Keeps the pixels of this draw's share of a crossfade between two levels of detail
+// (std.prism.024): both levels are drawn, and an 8 by 8 ordered dither, fixed on the screen,
+// gives each pixel to one of them, the incoming one where its threshold is below the fade.
+// Every pass of the camera discards the same pixels, so the prepass depth and the shading agree.
+void clipLevelFade()
+{
+    float fade = prismPush.levelFade;
+    if (fade == 0.0)
+        return;
+
+    uvec2 p         = uvec2(gl_FragCoord.xy) & 7u;
+    uint  xy        = p.x ^ p.y;
+    uint  rank      = ((xy & 1u) << 5) | ((p.y & 1u) << 4) | ((xy & 2u) << 2) | ((p.y & 2u) << 1) | ((xy & 4u) >> 1) | ((p.y & 4u) >> 2);
+    float threshold = (float(rank) + 0.5) / 64.0;
+    if (fade > 0.0 ? threshold >= fade : threshold < -fade)
+        discard;
+}
+#endif
+
 Surface interpolatedSurface()
 {
     Surface s;
@@ -93,6 +113,9 @@ Surface interpolatedSurface()
 
 void main()
 {
+#ifdef LEVEL_FADE
+    clipLevelFade();
+#endif
     Surface s = interpolatedSurface();
 #if defined(PASS_GBUFFER)
     // The shading normal and perceptual roughness of the surface, and how far it moved on screen

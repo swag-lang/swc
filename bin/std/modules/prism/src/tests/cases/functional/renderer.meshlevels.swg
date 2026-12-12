@@ -65,9 +65,11 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
 }
 
 // A primitive is cooked once: the first renderer reads it whole, cooks its levels and writes
-// them all. A second renderer reads the index of the pack, then only the levels the screen needs:
-// the coarsest from afar, drawing its triangles alone, then each finer one as the camera comes
-// close, until the frame draws level zero. With no error allowed, the finest level is read.
+// those the view needs, the coarsest from afar, then reads the others from the pack it wrote as
+// the camera comes close. A second renderer reads the index of the pack, then only the levels
+// the screen needs: the coarsest from afar, drawing its triangles alone, then each finer one as
+// the camera comes close, until the frame draws level zero. With no error allowed, the finest
+// level is read. Levels switch at once here, without a crossfade.
 #test
 {
     var files     = documentFiles()
@@ -94,27 +96,31 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
     {
         var renderer = expect Renderer.create(ref device, {cook: {directory: directory, racyWindow: 0}})
         renderer.settings.screenSpace.enabled = false
+        renderer.setMeshLevelFade(0)
         expect renderer.upload(ref scene)
         drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1)
         let stats = renderer.meshStreamingStats()
-        Swag.require(stats.cooked == 1 and stats.levels >= 4 and stats.residentLevels == stats.levels)
+        Swag.require(stats.cooked == 1 and stats.levels >= 4 and stats.residentLevels < stats.levels)
         levelCount = stats.levels
         Swag.require(File.exists(renderer.cookCache!.localPath(MeshCook.cooker(), streamedMesh(ref renderer, 0).cook.key)))
 
-        // Every level is resident: from afar the coarsest one is drawn, close by a finer one, and
+        // From afar the coarsest level is drawn, close by a finer one read from the pack, and
         // level zero where no error is allowed.
         expect renderer.render(ref world, far, target, {0, 0, 0, 1})
         let coarsest = streamedMesh(ref renderer, 0).levels.back().indexCount / 3
         Swag.require(renderer.meshStreamingStats().drawnTriangles == coarsest)
+        drawMeshesUntil(ref renderer, ref world, near, target, func(_: *Renderer)->bool => true)
         expect renderer.render(ref world, near, target, {0, 0, 0, 1})
         Swag.require(renderer.meshStreamingStats().drawnTriangles > coarsest)
         renderer.setMeshLevelError(0)
+        drawMeshesUntil(ref renderer, ref world, near, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
         expect renderer.render(ref world, near, target, {0, 0, 0, 1})
         Swag.require(renderer.meshStreamingStats().drawnTriangles == fullTriangles)
     }
 
     var renderer = expect Renderer.create(ref device, {cook: {directory: directory, racyWindow: 0}})
     renderer.settings.screenSpace.enabled = false
+    renderer.setMeshLevelFade(0)
     expect renderer.upload(ref scene)
     drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1)
     var stats    = renderer.meshStreamingStats()

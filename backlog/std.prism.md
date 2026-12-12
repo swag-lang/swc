@@ -1434,6 +1434,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: in Sponza, moving the sun changes the bounced light in the galleries within a few
   frames, at interactive frame times on a mid-range GPU, and the image stays close to the path-
   traced reference.
+- Next (geometry): the traced scene takes a fixed proxy level of detail per streamed primitive,
+  decided and measured in std.prism.024 (stage 8); streamed primitives are absent from it today.
 - Related: std.prism.019, std.prism.022, std.prism.012
 
 ### std.prism.024 — Stream resources by priority, with mipmaps and levels of detail
@@ -2006,11 +2008,105 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the default view, 114,466 at four times and 87,774 at sixteen; resident geometry 62.5 MB at
   level error zero and every level, 14.1 MB at the default view, 11.0 MB and 7.4 MB from afar;
   read 14.1 MB warm (24.0 MB before).
-- Stage 7 remaining: the levels are discrete, so a level change pops; resident levels finer
-  than the screen asks for are never released (mesh levels do not count against the GPU memory
-  budget of stage 2 yet, and need the same eviction); the cook runs at first sight on the
-  loader workers, one primitive at a time; the cook keeps every attribute of a vertex, so seams
-  of normals on hard edges keep their vertices doubled at every level.
+- Stage 8 (done): crossfades between levels, a mesh memory budget, and shadow casters with their
+  own levels. Crossfade: a draw whose level changes draws both levels for
+  `setMeshLevelFade(duration, unit)` (a quarter of a second by default, or a count of frames) in
+  the same pass, through complementary masks of an 8x8 Bayer dither of the screen position:
+  the push constant `ForwardConstants.levelFade` holds the incoming share (positive for the
+  incoming draw, negated for the outgoing one, zero outside a fade), and `forward.frag`
+  discards against the rank of its pixel. The dither depends on the screen pixel alone, so it is
+  stable from frame to frame, and the two masks cover every pixel exactly once, so the depth
+  prepass (where the clip runs too, under the same key) and the `EQUAL` shading pass agree and
+  temporal anti-aliasing integrates the dither into a blend. One shader-key bit
+  (`ShaderKey.LevelFadeBit`, only on primitives with levels, cleared for shadow pipelines) adds
+  `LEVEL_FADE`: no other permutation, no descriptor and no state change; the incoming draw is
+  appended after the compaction of the camera's list and sorted with it, so the parallel
+  recording and split passes need nothing new. `LevelFades` (`src/renderer/levelfade.swg`) keeps
+  the level each draw shows, per instance and primitive, starts, reverses or continues a fade,
+  forgets the draws a frame no longer draws, and switches at once when the level it showed was
+  released. Hysteresis (`setMeshLevelHysteresis`, 0.25 by default): a finer level is taken at
+  once, a coarser one only when its error covers at most three quarters of the allowed pixels,
+  so a camera at a boundary does not alternate. Budget: `setMeshMemoryBudget` (512 MiB by
+  default), separate from the image budget of stage 2: the two have different measures of need
+  (screen error against texel density), one budget would let a texture-heavy view evict
+  geometry the silhouette needs, and an engine keeps them apart the same way (a texture pool
+  and a geometry streaming pool). The plan follows stage 2: the bytes of the primitives drawn
+  whole and of every coarsest level are fixed (never evicted, so the floor of the budget is
+  their sum); the finer levels of every primitive are taken in order of need (the error of the
+  next coarser level against what the screen and the shadows allow, on a log scale, resident
+  levels with a bonus of one), each primitive's levels contiguous, until the budget is spent.
+  A seen primitive releases the levels finer than both what it drew and what it wants
+  (`released`); over budget, the least needed finest level goes first (`evicted`), unseen
+  primitives keeping theirs until the bytes are needed; a level dropped is read again from its
+  pack when the plan takes it back (the pack is reopened at its descriptor). Cooked deliveries
+  write the coarsest level and the finer ones only while the plan wants them.
+  `meshStreamingStats` reports `shadowTriangles`, `fading`, `evicted`, `released` and
+  `memoryBudget`.
+- Decision (geometry of shadows): each shadow view chooses a caster's level from its own
+  projection, the size of its texels at the point of the caster's box nearest the light, with
+  the camera's rule (`setMeshShadowLevelError`, one texel by default) and no camera input, so a
+  caster's level changes only when its cascade or the light changes; the choice is the coarsest
+  resident level within the error, without hysteresis state (an orthographic cascade's texel
+  size does not move with the camera, so there is nothing to oscillate). Shadows switch levels
+  without a crossfade: a dithered caster in a depth map gives a dithered shadow that filtering
+  turns into a partial shadow for the length of the fade, and doubles the shadow draws, for a
+  change that happens only when a cascade or the light moves. The mismatch between a coarse
+  caster and the finer receiver is handled by moving the caster away from the light by its
+  level's error times the instance's largest scale (`ForwardConstants.casterOffset`, applied in
+  `forward.vert` for the shadow pass along the view's depth axis), not by a global bias: a level
+  of error `e` lies within `e` of the surface, so the offset removes the self-shadowing and costs
+  no light leak on full-detail casters, whose error is zero. The levels shadows ask for stream
+  with the camera's (the need is the larger of the two).
+- Decision (geometry of global illumination, next step): the traced scene uses a fixed proxy
+  level per primitive, the coarsest whose error stays below half the spacing of the finest probe
+  cascade (half by default, as `ProbeOcclusionReach`; a new option of the global illumination
+  settings), always resident and
+  counted as a fixed cost of the mesh budget. A primitive enters the traced scene when its proxy
+  is resident, by an incremental rebuild of the top level batched over frames (never one per
+  frame); ray origins are offset by the proxy's error, as casters are. Probes integrate over
+  their spacing, so finer geometry than that changes nothing they can resolve, and a fixed level
+  keeps the traced scene and the probes' history stable (no flicker from camera-driven levels).
+  Traced reflections keep the same proxy: a reflection of a coarse level is visible on a mirror,
+  but a second, camera-driven traced level would rebuild the hierarchy whenever the camera
+  moves; mirror-like surfaces keep the screen-space reflection, which sees the drawn level, and
+  a finer reflection level is a later option for the hardware path, whose instance rebuilds
+  are cheap. Today the traced scene is built from the CPU positions at upload, so a primitive
+  that streams (`deferMeshBuffers`) is missing from it entirely: the proxy level is what lets
+  streamed scenes have global illumination at all.
+- Measured (stage 8, prismbench `-load Streamed -defer-meshes true`, Sponza, 640x360 on lavapipe,
+  4 shared cores at a load near 5, one run each, warm cook cache): orbit of 24 frames with the
+  default budget held 8.09 MB at most (194 of 395 levels); under budgets of 6, 4 and 3 MiB it
+  held 6.28, 4.18 and 3.15 MB at most (154, 112 and 103 levels; 66,852, 50,567 and 39,927
+  triangles drawn against 75,294), the 3 MiB run at the floor of its coarsest levels
+  (3,147,540 bytes, 1,812 over, as the plan keeps them). A level change of eight times the level
+  error with the camera still: without a fade one frame changes a pixel by up to 87 codes and the
+  mean of an 8x8 block by up to 18.1; with a fade of eight frames the pixels change by the same
+  amount (each pixel switches once) but the block means by at most 6.9, 40 draws drawing twice at
+  most; with the default quarter second (one to two frames at lavapipe speed) 14.5. Frames during
+  a fade took a median of 242 ms against 187 ms still (lavapipe, within the noise of the shared
+  cores), the cost being the doubled draws of the fading primitives. Released levels: 80 when
+  the error was raised. Sun shadows (`-sun 0.3 1 0.2`): shadow casters 262,267 triangles at a
+  shadow error of zero (24.8 MB resident, every level), 162,245 at one texel (16.1 MB, 329
+  levels) and 66,757 at four (8.0 MB); shadow pass median 73.6, 62.7 and 11.4 ms; the frames at
+  zero and one texel differ by more than 16 codes on 0.06 % of the pixels. Global illumination
+  is not measured: the traced scene holds no streamed primitive. A proxy level would trace
+  between 39,927 triangles (every coarsest level) and 75,294 (the default view's levels) against
+  222,097 at full detail; at about 16 bytes of triangle, 26 of vertex and up to 64 of nodes per
+  triangle that is 4 to 8 MB of hierarchy against about 23 MB.
+- Stage 8 tests: headless (`functional/renderer.levelfade.swg`) check the hysteresis of the
+  level choice, a fade's progress, reversal, eviction and forgetting, a duration of zero, and
+  the plan: need order, eviction of the least needed finest level, release of unneeded fine
+  levels, unseen primitives kept; `renderer.meshlevels.swg` holds fewer levels from afar and
+  reads finer ones near. On lavapipe with no validation message (`integration/meshstreaming.swg`):
+  the middle frame of a four-frame fade takes each pixel from one level or the other with both
+  present, and the last equals the frame of the new level drawn alone; three spheres visited in
+  turn under a budget of the coarsest levels plus a quarter keep the resident bytes within it on
+  every frame, evict, and draw at the end the frame of an unlimited renderer; a sunlit wave
+  field cast by its coarsest level darkens 5,466 of 16,384 pixels of the fine frame without the
+  caster offset, and none with it.
+- Stage 8 remaining: the GI proxy above; the cook runs at first sight on the loader workers,
+  one primitive at a time; the cook keeps every attribute of a vertex, so seams of normals on
+  hard edges keep their vertices doubled at every level; frame costs of the fade on a GPU.
 - Next, in stages that can proceed in parallel:
   2b. GPU feedback: the demand measured from boxes assumes the texture spans its primitive's
      coordinates evenly and that every visible draw shows its nearest point; a feedback buffer

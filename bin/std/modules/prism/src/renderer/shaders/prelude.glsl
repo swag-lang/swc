@@ -37,6 +37,8 @@ PRISM_PUSH_CONSTANTS
     uint materialIndex;      // Record of the draw's material in the material table.
     uint probeVolumeIndex;   // Constants of the probe volume, zero when shading does not read it (probes.glsl).
     uint probeDataIndex;     // Data of its probes.
+    float levelFade;         // Crossfade of a level of detail: share of pixels drawn, negative for the complement, zero for all (forward.frag).
+    float casterOffset;      // World distance a shadow caster moves away from the light (forward.vert).
 } prismPush;
 #define PRISM_PUSH_DECLARED 1
 

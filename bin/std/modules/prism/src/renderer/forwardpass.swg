@@ -120,6 +120,8 @@ struct ForwardConstants
     materialIndex: u32     // Material whose record the draw reads.
     probeVolume:   u32     // Buffer table entry of the constants of the probe volume, zero when shading does not read it.
     probeData:     u32     // Buffer table entry of the data of its probes.
+    levelFade:     f32     // Crossfade of a level of detail: positive, the share of pixels the incoming level draws; negative, that the outgoing one leaves; zero, every pixel.
+    casterOffset:  f32     // World distance a shadow caster moves away from the light: the error of the level it draws.
 }
 
 // The first vertex stream: what every primitive has.
@@ -200,6 +202,8 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
 
         constants.drawIndex     = item.instance
         constants.materialIndex = gpu.material
+        constants.levelFade     = state.fade
+        constants.casterOffset  = state.casterOffset
         commands.setPushConstants(constants)
         commands.drawIndexed(indexCount)
     }

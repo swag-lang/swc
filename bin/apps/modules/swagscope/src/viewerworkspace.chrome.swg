@@ -362,7 +362,7 @@ impl SceneTabs
         menu.addItems([TabCommands.New, TabCommands.NewGrid, TabCommands.OpenFile, TabCommands.OpenFolder])
         menu.addSeparator()
         menu.addItems([TabCommands.Close, TabCommands.CloseOthers, TabCommands.CloseAll])
-        let chosen = menu.doModal(position, autoDestroy: true, dispatchCommand: false) orelse ""
+        let chosen = menu.doModal(position, .AnchorBottomCenter, autoDestroy: true, dispatchCommand: false) orelse ""
         switch chosen
         {
         case TabCommands.Close:

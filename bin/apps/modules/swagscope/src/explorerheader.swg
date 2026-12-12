@@ -141,6 +141,7 @@ impl Explorer
         let exploring = .window.isExploring()
         let open      = .filterOpen and exploring
         let query     = .filter.text()
+        .refreshPinnedFolderButton()
         .extractAll.show(.listing.isArchive)
         .modeMenu.show()
         let modeIcon = .window.explorerModeIcon(.mode)
@@ -264,6 +265,16 @@ impl Explorer
         .address.refreshPath()
         .address.show()
         .layoutFoot()
+    }
+
+    mtd refreshPinnedFolderButton()
+    {
+        let eligible = .window.isExploring() and not .listing.isArchive and not .listing.isFileStore
+        let pinned   = eligible and .window.isFolderPinned(.listing.path)
+        let texts    = appStrings()
+        .pinFolder.show(eligible)
+        .pinFolder.setIcon(.theme().icon(pinned ? .StarFilled : .Star, themeRowIconSize(.themeMetrics())))
+        .pinFolder.toolTip = pinned ? texts.explore_UnpinFolder : texts.explore_PinFolder
     }
 
     // Stands `chip` at the end of the room left to the path when it is wanted and fits.

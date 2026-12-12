@@ -560,7 +560,11 @@ impl ViewerHome
     }
 
     // Returns the ground of chip `index`, without asking where the line of chips starts.
-    private mtd placeWidth(index: u64)->f32 => Math.round(PlaceInset * 2 + PlaceGlyph + 8 + Painter.measureString(.placeName(index), .theme().createDefaultFont(FontSize)).width)
+    private mtd placeWidth(index: u64)->f32
+    {
+        let pinAction = .places[index].pinned ? .themeMetrics().control_InspectorHeight + 2 : 0
+        return Math.round(PlaceInset * 2 + PlaceGlyph + 8 + Painter.measureString(.placeName(index), .theme().createDefaultFont(FontSize)).width + pinAction)
+    }
 
     // Returns the width of the chips that fit in `room`, the gaps between them included.
     private mtd placesWidth(room: f32)->f32
@@ -730,6 +734,7 @@ impl ViewerHome
         if .hoveredPlace < .places.count and .places[.hoveredPlace].pinned
         {
             .removeButton.toolTip = appStrings().home_RemovePinnedFolder
+            .removeButton.setIcon(.theme().icon(.Star, themeRowIconSize(.themeMetrics())))
             .removeButton.setPosition(.placeRemoveRect(.hoveredPlace))
             .removeButton.show()
             return
@@ -742,6 +747,7 @@ impl ViewerHome
         }
 
         .removeButton.toolTip = appStrings().home_RemoveRecent
+        .removeButton.setIcon(.theme().icon(.Remove, themeRowIconSize(.themeMetrics())))
         .removeButton.setPosition(.removeRect(.hovered))
         .removeButton.show()
     }

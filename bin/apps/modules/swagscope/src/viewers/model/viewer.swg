@@ -31,7 +31,7 @@ struct ViewerSettings
 {
     #[Properties.Category("Rendering"), Properties.Name("Render Mode")]
     displayView: Prism.ScreenSpaceDebugView = .None
-    #[Properties.Category("Rendering"), Properties.Name("Neutral Lighting")]
+    #[Properties.Hidden]
     neutralLighting: bool
     #[Properties.Category("Performance"), Properties.Name("Render Engine")]
     renderMode: Prism.RenderMode = .Raster
@@ -869,7 +869,10 @@ impl ModelView
         return .renderMode() == .Raster and not .showsNeutralLighting() and .canShowRenderView(view) ? view : .None
     }
 
-    mtd showsNeutralLighting()->bool => .renderMode() == .Raster and g_ViewerSettings.neutralLighting
+    mtd showsNeutralLighting()->bool
+    {
+        return .renderMode() == .Raster and g_ViewerSettings.neutralLighting and g_ViewerSettings.displayView == .None
+    }
 
     mtd describeRenderViews(page: *OptionSheet.Page)
     {

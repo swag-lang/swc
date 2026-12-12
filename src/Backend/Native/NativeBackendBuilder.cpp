@@ -22,6 +22,7 @@
 #include "Compiler/Sema/Constant/ConstantStorageLayout.h"
 #include "Compiler/Sema/Core/Sema.h"
 #include "Compiler/Sema/Core/SemaJob.h"
+#include "Compiler/Sema/Core/SemaScope.h"
 #include "Compiler/Sema/Helpers/SemaRuntime.h"
 #include "Compiler/Sema/Helpers/SemaSpecOp.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
@@ -121,12 +122,27 @@ namespace
         }
     }
 
+    const SymbolFunction* nativeLexicalParent(const SymbolFunction& function)
+    {
+        if (const SymbolFunction* parent = function.parentLexicalFunction())
+            return parent;
+
+        // A local generic declaration may live only in a SemaScope. Its saved scopes
+        // recover the enclosing instance independently of which call instantiated it.
+        for (const SemaLexicalScope& scope : function.genericRootOrSelf()->genericLexicalScopes())
+        {
+            if (const SymbolFunction* parent = SymbolOwnerFunction::nearest(scope.symMap))
+                return parent;
+        }
+        return nullptr;
+    }
+
     // A symbol nested in a generic function is cloned with each instance of it, and its own
     // name, type and arguments are the same in every one of them.
     void appendEnclosingGenericInstances(Utf8& key, const TaskContext& ctx, const SymbolFunction* parent)
     {
         SmallVector<GenericInstanceKey> args;
-        for (; parent; parent = parent->parentLexicalFunction())
+        for (; parent; parent = nativeLexicalParent(*parent))
         {
             args.clear();
             if (!parent->tryGetGenericInstanceArgs(ctx, args))
@@ -161,7 +177,7 @@ namespace
             appendGenericInstanceArgs(key, ctx, args);
         }
 
-        appendEnclosingGenericInstances(key, ctx, symbol.parentLexicalFunction());
+        appendEnclosingGenericInstances(key, ctx, nativeLexicalParent(symbol));
         return key;
     }
 

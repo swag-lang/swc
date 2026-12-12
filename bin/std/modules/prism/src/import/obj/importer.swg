@@ -21,6 +21,8 @@ private struct MaterialEntry
 {
     name:  String
     index: u32
+    maps:  Array!{MaterialMap}
+    hasEmissiveColor: bool
 }
 
 private struct Builder
@@ -40,8 +42,115 @@ private struct Builder
     options:         ImportOptions
 }
 
-private const MaxFaceVertices = 256_u64
-private const MaxMaterials    = 4096_u64
+private impl MaterialEntry
+{
+    mtd setMap(map: #move MaterialMap)
+    {
+        for ref current in .maps where current.slot == map.slot and current.height == map.height
+        {
+            deref current = #move map
+            return
+        }
+
+        .maps.add(#move map)
+    }
+}
+
+private impl Builder
+{
+    // Resolve only the maps used by primitives with texture coordinates.
+    mtd loadMaps(baseDirectory: string)
+    {
+        var textured:   Array!{bool}
+        var untextured: Array!{bool}
+        textured.resize(.materials.count)
+        untextured.resize(.materials.count)
+        for primitive in .mesh.primitives where primitive.material != NoMaterial
+        {
+            if not primitive.texCoords().count
+            {
+                untextured[primitive.material] = true
+            }
+            else
+            {
+                textured[primitive.material] = true
+            }
+        }
+
+        var mappedIndices: Array!{u32}
+        mappedIndices.resize(.materials.count)
+        var images: MapImages
+        images.options     = .options
+        images.loadedBytes = .loadedBytes
+        for entry, index in .materials
+        {
+            mappedIndices[index] = cast(u32, index)
+            if not textured[index] or Swag.isCancelled()
+            {
+                continue
+            }
+
+            var material = .scene.materials[index]
+            for map in entry.maps where not map.height
+            {
+                let texture = images.load(ref .scene, baseDirectory, map)
+                if texture.isPresent()
+                {
+                    material.setTexture(map.slot, texture)
+                    if map.slot == .Normal
+                    {
+                        material.normalScale = map.normalScale
+                    }
+                    else if map.slot == .Opacity
+                    {
+                        material.alphaMode = .Blend
+                    }
+                    else if map.slot == .Emissive and not entry.hasEmissiveColor
+                    {
+                        material.emissive = {1, 1, 1}
+                    }
+                }
+            }
+
+            if not material.textures[cast(u32, TextureSlot.Normal)].isPresent()
+            {
+                for map in entry.maps where map.height
+                {
+                    let texture = images.load(ref .scene, baseDirectory, map)
+                    if texture.isPresent()
+                    {
+                        material.setTexture(.Normal, texture)
+                        material.normalScale = map.normalScale
+                    }
+                }
+            }
+
+            if not material.textureMask()
+            {
+                continue
+            }
+
+            if untextured[index]
+            {
+                // Faces without UVs keep the original scalar material.
+                mappedIndices[index] = cast(u32, .scene.materials.count)
+                .scene.materials.add(#move material)
+            }
+            else
+            {
+                .scene.materials[index] = #move material
+            }
+        }
+
+        for ref primitive in .mesh.primitives where primitive.material != NoMaterial and primitive.texCoords().count
+        {
+            primitive.material = mappedIndices[primitive.material]
+        }
+    }
+}
+
+private const MaxFaceVertices      = 256_u64
+private const MaxMaterials         = 4096_u64
 private const MaxMaterialNameBytes = 4096_u64
 
 private func invalidError(format: string, values: ...)->Errors.InvalidFormatError
@@ -56,7 +165,7 @@ private func limitError(format: string, values: ...)->Errors.OverflowError
 private func isSpace(value: u8)->bool => value == ' ' or value == '\t' or value == '\r'
 
 // Returns the next token and the byte after it. A comment ends the line.
-private func nextToken(line: string, offset: u64)->{value: string, next: u64}
+func nextToken(line: string, offset: u64)->{value: string, next: u64}
 {
     var start = offset
     while start < line.count and isSpace(line[start])
@@ -78,7 +187,7 @@ private func nextToken(line: string, offset: u64)->{value: string, next: u64}
     return {line[start until end], end}
 }
 
-private func lineRemainder(line: string, offset: u64)->string
+func lineRemainder(line: string, offset: u64)->string
 {
     var end = offset
     while end < line.count and line[end] != '#'
@@ -465,7 +574,7 @@ private func addFace(builder: *Builder, face: [..] const Corner, positions: [..]
     builder.outputIndices  = newIndices
 }
 
-private func isLocalFile(path: string)->bool
+private func isLocalFile(path: string, allowParent = false)->bool
 {
     if path.count == 0 or path[0] == '/' or path[0] == '\\'
     {
@@ -483,7 +592,7 @@ private func isLocalFile(path: string)->bool
 
         if atEnd or path[index] == '/' or path[index] == '\\'
         {
-            if path[segmentStart until index] == ".."
+            if not allowParent and path[segmentStart until index] == ".."
             {
                 return false
             }
@@ -510,7 +619,7 @@ private func materialPath(uri: string, baseDirectory: maybe string)->String fail
     return Path.combine(baseDirectory, uri)
 }
 
-private func parseMaterialLibrary(builder: *Builder, bytes: [..] const u8, path: string) fail
+private func parseMaterialLibrary(builder: *Builder, bytes: [..] const u8, path, relativeDirectory: string) fail
 {
     if not Utf8.isValid(bytes)
     {
@@ -522,6 +631,7 @@ private func parseMaterialLibrary(builder: *Builder, bytes: [..] const u8, path:
     {
         offset = 3
     }
+
     var lineNumber = 1_u64
     var currentMaterial: u32 = Swag.U32.Max
     while offset < bytes.count
@@ -538,9 +648,9 @@ private func parseMaterialLibrary(builder: *Builder, bytes: [..] const u8, path:
             lineEnd -= 1
         }
 
-        let line = cast(string, bytes[offset until lineEnd])
+        let line      = cast(string, bytes[offset until lineEnd])
         let directive = nextToken(line, 0)
-        var cursor = directive.next
+        var cursor    = directive.next
         switch directive.value
         {
         case "newmtl":
@@ -551,15 +661,16 @@ private func parseMaterialLibrary(builder: *Builder, bytes: [..] const u8, path:
             }
 
             currentMaterial = try addMaterial(builder, name)
+
         case "Kd", "Ks", "Ke":
             if currentMaterial == Swag.U32.Max
             {
                 fail invalidError("MTL file \"%\" line % defines a color before newmtl", path, lineNumber)
             }
 
-            let red   = try readFloat(line, ref cursor, lineNumber, directive.value)
-            let green = try readFloat(line, ref cursor, lineNumber, directive.value)
-            let blue  = try readFloat(line, ref cursor, lineNumber, directive.value)
+            let red      = try readFloat(line, ref cursor, lineNumber, directive.value)
+            let green    = try readFloat(line, ref cursor, lineNumber, directive.value)
+            let blue     = try readFloat(line, ref cursor, lineNumber, directive.value)
             let material = ref builder.scene.materials[currentMaterial]
             if directive.value == "Kd"
             {
@@ -574,14 +685,16 @@ private func parseMaterialLibrary(builder: *Builder, bytes: [..] const u8, path:
             else
             {
                 material.emissive = {red, green, blue}
+                builder.materials[currentMaterial].hasEmissiveColor = true
             }
+
         case "Ns", "Ni", "d", "Tr":
             if currentMaterial == Swag.U32.Max
             {
                 fail invalidError("MTL file \"%\" line % defines a value before newmtl", path, lineNumber)
             }
 
-            let value = try readFloat(line, ref cursor, lineNumber, directive.value)
+            let value    = try readFloat(line, ref cursor, lineNumber, directive.value)
             let material = ref builder.scene.materials[currentMaterial]
             switch directive.value
             {
@@ -590,19 +703,24 @@ private func parseMaterialLibrary(builder: *Builder, bytes: [..] const u8, path:
                 {
                     fail invalidError("MTL file \"%\" line % has a negative shininess", path, lineNumber)
                 }
+
                 material.roughness = Math.sqrt(2 / (value + 2))
+
             case "Ni":
                 if value <= 0
                 {
                     fail invalidError("MTL file \"%\" line % has a non-positive index of refraction", path, lineNumber)
                 }
+
                 material.ior = value
+
             case "d":
                 material.baseColor.w = Math.clamp(value, 0, 1)
                 if material.baseColor.w < 1
                 {
                     material.alphaMode = .Blend
                 }
+
             default:
                 material.baseColor.w = 1 - Math.clamp(value, 0, 1)
                 if material.baseColor.w < 1
@@ -610,9 +728,18 @@ private func parseMaterialLibrary(builder: *Builder, bytes: [..] const u8, path:
                     material.alphaMode = .Blend
                 }
             }
+
+        case "map_Kd", "map_Ks", "map_Ke", "map_d", "norm", "map_Kn", "bump", "map_bump", "map_Bump":
+            if currentMaterial != Swag.U32.Max
+            {
+                var map = MaterialMap.parse(directive.value, line, cursor, relativeDirectory)
+                if not map.path.isEmpty()
+                {
+                    builder.materials[currentMaterial].setMap(#move map)
+                }
+            }
+
         default:
-            // Illumination models, ambient colors and texture maps do not fit the Prism material
-            // contract yet; their geometry and scalar material fields remain usable.
             break
         }
 
@@ -621,7 +748,7 @@ private func parseMaterialLibrary(builder: *Builder, bytes: [..] const u8, path:
             break
         }
 
-        offset = end + 1
+        offset     = end + 1
         lineNumber += 1
     }
 }
@@ -633,6 +760,7 @@ private func loadMaterialLibraries(builder: *Builder, bytes: [..] const u8, base
     {
         offset = 3
     }
+
     var lineNumber = 1_u64
     while offset < bytes.count
     {
@@ -648,12 +776,12 @@ private func loadMaterialLibraries(builder: *Builder, bytes: [..] const u8, base
             lineEnd -= 1
         }
 
-        let line = cast(string, bytes[offset until lineEnd])
+        let line      = cast(string, bytes[offset until lineEnd])
         let directive = nextToken(line, 0)
         if directive.value == "mtllib"
         {
             var cursor = directive.next
-            var token = nextToken(line, cursor)
+            var token  = nextToken(line, cursor)
             if token.value.count == 0
             {
                 fail invalidError("OBJ line % has an empty material library declaration", lineNumber)
@@ -661,9 +789,11 @@ private func loadMaterialLibraries(builder: *Builder, bytes: [..] const u8, base
 
             while token.value.count > 0
             {
-                let path = try materialPath(token.value, baseDirectory)
+                var libraryName = String.from(token.value)
+                libraryName.replace('\\', "/")
+                let path      = try materialPath(libraryName, baseDirectory)
                 let remaining = builder.options.maxInputBytes - builder.loadedBytes
-                let library = catch File.readAllBytes(path, remaining) as e
+                let library   = catch File.readAllBytes(path, remaining) as e
                 {
                     fail invalidError("OBJ material library \"%\" could not be read: %", token.value, Errors.message(e))
                 }
@@ -674,9 +804,9 @@ private func loadMaterialLibraries(builder: *Builder, bytes: [..] const u8, base
                     fail limitError("OBJ input exceeds the limit of % bytes", builder.options.maxInputBytes)
                 }
 
-                try parseMaterialLibrary(builder, library.toSlice(), path)
+                try parseMaterialLibrary(builder, library.toSlice(), path, Path.directoryName(libraryName) orelse "")
                 cursor = token.next
-                token = nextToken(line, cursor)
+                token  = nextToken(line, cursor)
             }
         }
 
@@ -685,7 +815,7 @@ private func loadMaterialLibraries(builder: *Builder, bytes: [..] const u8, base
             break
         }
 
-        offset = end + 1
+        offset     = end + 1
         lineNumber += 1
     }
 }
@@ -754,7 +884,8 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
             let u = try readFloat(line, ref cursor, lineNumber, "texture U")
             let next = nextToken(line, cursor)
             let v = next.value.count == 0 ? 0_f32 : try parseFloat(next.value, lineNumber, "texture V")
-            texCoords.add({u, v})
+            // OBJ measures V from the bottom. Prism's texture coordinates start at the top.
+            texCoords.add({u, 1 - v})
         case "vn":
             if normals.count >= options.maxVertices
             {
@@ -823,13 +954,37 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
         fail limitError("OBJ scene exceeds the limit of % nodes", options.maxNodes)
     }
 
+    if baseDirectory and not Swag.isCancelled()
+    {
+        for entry in builder.materials where not entry.maps.isEmpty()
+        {
+            builder.loadMaps(baseDirectory)
+            break
+        }
+    }
+
     builder.scene.meshes.add(#move builder.mesh)
     builder.scene.nodes.add(Node{mesh: 0})
     builder.scene.roots.add(0)
+    if not builder.scene.textures.isEmpty()
+    {
+        builder.scene.generateTangents()
+        var vertices = 0_u64
+        for primitive in builder.scene.meshes[0].primitives
+        {
+            vertices += primitive.positions.count
+        }
+
+        if vertices > options.maxVertices
+        {
+            fail limitError("OBJ tangents exceed the limit of % output vertices", options.maxVertices)
+        }
+    }
+
     return #move builder.scene
 }
 
-// Imports a Wavefront OBJ geometry file, with MTL scalar and color material properties.
+// Imports Wavefront OBJ geometry and its MTL materials.
 struct Importer {}
 
 impl ISceneImporter for Importer

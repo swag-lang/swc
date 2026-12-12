@@ -54,7 +54,6 @@ struct MaterialRecord
     diffuseTransmission: Vector4     // Diffuse transmission color, then its factor in W.
     textures:            [TextureSlotCount] TextureMapping
     maps:                [TextureSlotCount] MaterialMap     // Set by the renderer from the textures it uploaded.
-    padding:             [2] u32                            // To the 16-byte alignment of a record in an array.
 }
 
 #assert(#sizeof(MaterialRecord) % 16 == 0)

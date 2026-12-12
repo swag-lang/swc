@@ -75,26 +75,22 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   them with one theme per scenario.
 - Related: app.scope.model.001, std.prism.008
 
-### app.scope.model.005 — Open OBJ, STL, and PLY models
+### app.scope.model.005 — Open STL and PLY models
 
-- Evidence: OBJ imports polygon geometry and MTL color and scalar properties. Texture maps,
-  STL, and PLY are still unsupported; these formats are common for scans, 3D printing, and
-  exchange, and appear in folders next to glTF files.
-- Next: read MTL texture maps, then register `prism` importers for ASCII and binary STL and PLY,
-  including point clouds. The model viewer derives its selectors from the registered formats.
-- Done when: published fixtures of each format open with correct geometry, materials where the
-  format has them, and counts in the inspector.
+- Evidence: STL and PLY are common for scans, 3D printing, and exchange and still need importers.
+- Next: register Prism importers for ASCII and binary STL and PLY, including point clouds. The
+  model viewer derives selectors from the registered formats.
+- Done when: published STL and PLY fixtures open with correct geometry, materials where present,
+  and counts in the inspector.
 - Related: app.scope.model.001, app.scope.model.003, std.prism.006
 
-### app.scope.model.006 — Show model thumbnails in the Explorer
+### app.scope.model.006 — Qualify Explorer thumbnails for STL and PLY
 
-- Evidence: Explorer thumbnails cover images, documents, fonts, and video, but a 3D file shows a
-  generic icon.
-- Next: render a framed thumbnail of a model through the thumbnail service with the headless
-  `prism` path, within the existing thumbnail time and memory limits.
-- Done when: glTF, OBJ, STL, and PLY fixtures get thumbnails that match the viewer's default
-  framing, and a malformed file falls back to the generic icon.
-- Related: app.scope.model.001, std.prism.008
+- Evidence: model thumbnails use the Prism importers. STL and PLY still need registered importers.
+- Next: qualify the thumbnail callback with STL and PLY fixtures as their importers land.
+- Done when: STL and PLY fixtures get bounded thumbnails using the viewer's default framing,
+  and malformed files fall back to their file icons.
+- Related: app.scope.model.005, std.prism.008
 
 ### app.scope.model.007 — Play glTF animations
 

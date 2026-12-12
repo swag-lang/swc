@@ -76,13 +76,15 @@ view and Esc returns to the grid. Text and Code use Ctrl+Shift+W to wrap long li
 Initial enumeration, metadata, archive extraction and thumbnail decoding run asynchronously.
 Changing the sort reorders the current listing and keeps its preview cache. Lists and thumbnail
 grids render only their visible rows. Background jobs produce previews through the viewer
-registry, reusing a renderer in each job. Image, Video, Comic,
-PDF and Sound supply decoded content previews; MP3 and FLAC use local cover art when available
-and otherwise try a waveform. Textual formats use a bounded source sample. Other formats show
-neutral file facts instead of patterns made from binary bytes. Thumbnail work does not play media
-or persist reader preferences.
+registry. Image, Video, Comic, PDF, Sound and 3D models supply decoded content previews.
+Model thumbnails use the reader's initial framing and Prism's studio lighting and material shading.
+OpenDocument drawings and presentations can show their first page with authored shapes and text.
+MP3 and FLAC use local cover art when available and otherwise try a waveform. Textual previews
+use a bounded source sample. Other formats show a card with file facts. Thumbnail work does not
+play media or persist reader preferences.
 Obsolete requests are cancelled, and at most 128 thumbnails are retained in the renderer. A
-decoder failure leaves the file's type icon available for opening it normally.
+decoder failure leaves the file's type icon available for opening it normally. Visible previews
+are restored automatically after a graphics device reset.
 
 ## Integrated viewer registry
 

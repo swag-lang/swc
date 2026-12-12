@@ -22,14 +22,20 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail
     }
 
     var viewport: Math.Point
-    let page  = catch loadPreviewSlide(fileName, ref viewport) { return {} }
-    var image = catch renderAuthoredPreview(ref page, viewport, maxSide) orelse {}
+    let page = catch loadPreviewSlide(fileName, ref viewport) { return {} }
+    return try renderSlideThumbnail(ref page, viewport, "PPTX", maxSide)
+}
+
+// Draws a bounded page using its authored layout when the preview model contains it.
+func renderSlideThumbnail(page: *const SlidePage, viewport: Math.Point, format: string, maxSide: u32)->Image fail
+{
+    var image = catch renderAuthoredPreview(page, viewport, maxSide) orelse {}
     if image.isValid()
     {
         return #move image
     }
 
-    return try renderPreviewSlide(ref page, "PPTX", maxSide)
+    return try renderPreviewSlide(page, format, maxSide)
 }
 
 // The fixed HTML renderer uses the same authored slide geometry as the document view, with a
@@ -76,7 +82,7 @@ private func renderAuthoredPreview(page: *const SlidePage, viewport: Math.Point,
 }
 
 // Projects the slide reader's text in shape order when a bounded canvas is not available.
-func renderPreviewSlide(page: *const SlidePage, format: string, maxSide: u32)->Image fail
+private func renderPreviewSlide(page: *const SlidePage, format: string, maxSide: u32)->Image fail
 {
     if not maxSide or Swag.isCancelled()
     {

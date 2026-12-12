@@ -35,5 +35,5 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
         return {}
     }
 
-    return try Pptx.renderPreviewSlide(ref presentation.slides[0], "ODP", maxSide)
+    return try Pptx.renderSlideThumbnail(ref presentation.slides[0], {presentation.width, presentation.height}, "ODP", maxSide)
 }

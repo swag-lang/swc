@@ -29,10 +29,19 @@ try frame.save("model.png")
 ```
 
 [[Prism.Scene.load]] picks an importer from the file content, then from its extension. glTF 2.0
-(`.gltf`, `.glb`) and Wavefront OBJ (`.obj`) are built in. OBJ imports polygon geometry, normals,
-texture coordinates and MTL color and scalar properties from libraries beside the document; it
-skips texture maps, object and group names, and smoothing groups. [[Prism.Scene.registerImporter]]
-adds a format the same way `std/pixel` adds an image codec.
+(`.gltf`, `.glb`) and Wavefront OBJ (`.obj`) are built in. [[Prism.Scene.registerImporter]] adds a
+format the same way `std/pixel` adds an image codec.
+
+OBJ imports polygon geometry, normals, texture coordinates, and MTL materials. Prism converts OBJ
+texture coordinates to its top-origin convention. MTL supports diffuse (`map_Kd`), specular color
+(`map_Ks`), emissive (`map_Ke`), opacity (`map_d`), tangent-space normal (`norm` or `map_Kn`),
+and height (`bump` or `map_bump`) maps. Each map can set scale (`-s`), offset (`-o`), and
+wrapping (`-clamp`). Opacity multiplies the material's dissolve and the diffuse texture's alpha
+in raster passes. Opacity and height read luminance by default, or a channel selected by
+`-imfchan` (`r`, `g`, `b`, `m` for alpha, or `l` for luminance). A height map is converted to
+tangent-space normals when there is no available normal map. Both accept strength (`-bm`).
+Texture paths are relative to the MTL library and stay within the model directory. Missing or
+unreadable maps leave the material's color and scalar factors available.
 
 ## Animate a scene
 

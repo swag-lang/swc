@@ -36,5 +36,5 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
     }
 
     let format = Path.lowercaseExtension(fileName) == ".fodg" ? "FODG" : "ODG"
-    return try Pptx.renderPreviewSlide(ref drawing.slides[0], format, maxSide)
+    return try Pptx.renderSlideThumbnail(ref drawing.slides[0], {drawing.width, drawing.height}, format, maxSide)
 }

@@ -147,6 +147,14 @@ func whiteFurnace()->Pixel.Image
         var shown = square(Prism.Material{baseColor: {1, 1, 1, 0.4}, unlit: true, alphaMode: .Mask, alphaCutoff: 0.3})
         let kept  = (expect drawn(gpu, ref renderer, ref shown)).pixelColor(32, 32)
         Swag.require(channelDistance(kept, reference) <= 1)
+
+        // A separate linear map contributes to the same coverage test in shading and depth.
+        var mapped = square(Prism.Material{unlit: true, alphaMode: .Mask, alphaCutoff: 0.5})
+        addRedGreenTexture(ref mapped)
+        mapped.materials[0].setTexture(.Opacity, {texture: 0})
+        let coverage = expect drawn(gpu, ref renderer, ref mapped)
+        Swag.require(channelDistance(coverage.pixelColor(22, 32), reference) <= 1)
+        Swag.require(coverage.pixelColor(42, 32).argb == Pixel.Argb.Black)
     }
 }
 

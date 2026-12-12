@@ -79,7 +79,8 @@ public struct ImportOptions
         // Whether images stored in files of their own are left undecoded, their place recorded in
         // [[Prism.Scene.imageFiles]] and their entry of [[Prism.Scene.images]] left empty, so that
         // [[Prism.Renderer.upload]] streams them. Images inside the document or decoded by a
-        // registered decoder are still decoded.
+        // registered decoder are still decoded, as are MTL maps that need channel extraction
+        // or conversion from height to normals.
         deferImageFiles: bool
 
         // Whether the geometry of primitives stored in files is left there, so that

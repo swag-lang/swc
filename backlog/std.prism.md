@@ -591,7 +591,7 @@ modern engine that the first slice must not prevent; they are not part of that s
   damaged one, is baked again and replaced through a temporary file renamed over it. A cached
   environment costs a file read and an upload on the renderer's thread, bit-identical to the bake
   (Vulkan tests compare every texel). `Prism.RendererOptions` puts the cache under
-  `swag-prism/environments` in the temporary directory, beside the device's SPIR-V and pipeline
+  `swag-prism/cache` in the temporary directory, beside the device's SPIR-V and pipeline
   caches; a test run keeps none unless it names a directory. The renderer bakes the studio at the
   first frame without an environment, not in `Renderer.create`. Measured on lavapipe with
   DamagedHelmet at 640 by 360 under Cannon_Exterior (`prismbench -environment`, quiet machine,
@@ -1584,8 +1584,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   output size and codec (none or Zstandard now; GDeflate, Kraken or BCPack written by a platform
   cooker), so any range is read and decompressed chunk by chunk by a CPU or a hardware path.
   Texture levels are stored smallest first in the device's block format, so a streamed texture
-  reads its tail and each level as a byte range exactly as from KTX2. Migration of the
-  environment cache (`src/lighting/environmentcache.swg`, landed): its `.prismibl` files of kind
+  reads its tail and each level as a byte range exactly as from KTX2 (stage 4, done). Migration of the
+  environment cache (`src/lighting/environmentcache.swg`, done in stage 4): its `.prismibl` files of kind
   `Environment` and `BrdfTable` become environment and BRDF sections of this container under the
   same key, which already hashes the device and the filter shaders; `EnvironmentCache` keeps its
   read and write contract and reads its payload through the container's reader (an `ISource`),
@@ -1668,6 +1668,78 @@ modern engine that the first slice must not prevent; they are not part of that s
   MB resident and 99.5 MB read; under 24 MiB, at most 25.08 MB (budget 25.17 MB) over every frame,
   12 levels evicted and read again as the walls come into view, 42.6 MB read; the 65 visible
   images hold their planned levels at frame 3 in both.
+- Stage 4 (done): the cooked container is `Core.Streaming`'s pack (`std/core`
+  `src/streaming/pack.swg`), not a Prism type: it depends only on core (files, Zstandard,
+  xxHash64), it is the storage counterpart of `ISource`, and any consumer that derives data
+  from sources (audio, GUI thumbnails) can cook into it; section kinds are `u32` tags the
+  producer defines, and Prism names its own (`CookedSection`: texture, mesh buffers,
+  environment, BRDF table, in `src/renderer/cooked.swg`). Format 1: a 64-byte header (magic
+  `SWAGPACK`, version, index size, producer, key, table counts, xxHash64 of the index), then the
+  section table sorted by kind, the resource table (name, opaque descriptor bytes, parts as
+  ranges, chunk span, size), the parts, the chunk table (file offset, stored size, output size,
+  codec, xxHash64 of the stored bytes) and the strings; then the chunks, each at most 64 KiB of
+  output on a 4 KiB boundary, Zstandard where it is smaller and stored otherwise. A part that
+  does not fit the open chunk starts a new one, so a level is never split across more chunks
+  than its size needs. `Streaming.Codec` gains `GDeflate`, `Kraken` and `BcPack` as reserved
+  values; the loader fails a read in a codec neither it nor its source decompresses.
+  `PackWriter` builds a pack in memory and saves it through a temporary file and a rename;
+  `PackIndex` checks the version (a newer one is `UnsupportedFormatError`), every table bound
+  and the index hash; `PackSource` is an `ISource` over another source (normally a
+  `FileSource`): each read becomes one inner read of the chunks it spans, and its completion
+  checks each chunk's hash and decompresses chunk by chunk into the destination, partial chunks
+  through a scratch buffer; `readResource` reads a whole resource synchronously for caches.
+  The producer identity of Prism's packs hashes the layout version and the compiler build
+  (`cookedProducer`); the key is the caller's. The environment cache now writes one pack per
+  bake (environment or BRDF section, same key, same `.prismibl` names, same `EnvironmentCache`
+  contract); an old `PRISMIBL` file, a damaged chunk, a cut file, another version or another
+  producer is a miss, and the next bake rewrites the file once. `std/pixel` gained a BC7 encoder
+  (`TextureBlocks.encodeBc7`, mode 6 with a principal-axis fit refined by least squares,
+  p-bits forced for opaque and transparent blocks so alpha stays exact, rows in parallel;
+  `CompressedTextureSource.encode`): a 67x33 gradient within 36 dB. PNG and JPEG streamed by a
+  renderer with a cache directory (`RendererOptions.cacheDirectory`, now
+  `swag-prism/cache` under the temporary directory) are cooked once (`src/renderer/texturecook.swg`):
+  the whole file is decoded on a loader worker, its chain built by 2x2 boxes (in linear light
+  for images only read as color), encoded to BC7 where the device samples it and RGBA8
+  otherwise, written smallest level first as one texture resource of a pack
+  `texture-<key>.swagpack` whose descriptor gives format and size, and uploaded whole that
+  first time. The key hashes the path, the byte range, the file size and modification time
+  (`ImageFile.modified`, which the glTF importer fills), the format and the filtering. Later
+  runs read the first 4 KiB of the pack, check producer, key, descriptor and part sizes, and
+  hand a `LevelIndex` to the same path as KTX2 (tail, then each finer level, under stage 2's
+  priorities, budget and eviction); a missing or unusable pack cooks again, and a pack whose
+  levels fail to read is deleted and cooked again. Fixes found on the way: compressed Vulkan
+  textures are now created as copy sources (and block formats are reported only when
+  `TRANSFER_SRC` is supported), since a streamed BC7 texture copies its resident levels into
+  the next allocation; the thread backend of `FileSource` kept one completion queue per lane,
+  so two owners posting before a drain sent the first's reads to the second's queue; and the
+  runtime's `helpUntil` before the pool started computed an underflowed home list (a devmode
+  panic). Tests: `core` `functional/streaming/pack.swg` (round trip through the loader, chunk
+  layout and reads across chunk boundaries, damaged chunk, cut pack, damaged index, newer
+  version, short prefix, not a pack, file save and replace, reserved codec) and the two-queue
+  `FileSource` test on both backends; `pixel` `image.blocks.bc7encode.swg`; `prism`
+  `functional/environmentcache.swg` (warm path, old file rewritten once, misses) and the
+  environment cache integration tests; a Vulkan test (`integration/streaming.swg`) cooks a
+  300x200 PNG once, checks the pack, streams it by level in a second renderer (three changes)
+  to the same final frame as the cold one and as the cooked blocks uploaded at once, and cooks
+  a damaged pack again, with no validation message.
+- Measured (stage 4, prismbench `-load Streamed`, FlightHelmet glTF with its 15 PNG textures,
+  640x480 on lavapipe, 4 shared cores, environment cache warm, three runs each): cold (no
+  texture packs) first frame 0.89 to 1.05 s, data ready 8.8 to 9.8 s and full detail 9.4 to
+  11.5 s (12 to 14 frames), the cost being the BC7 encode of 15 images, 12 of them 2048x2048
+  (earlier runs at a higher load: 12.9 to 13.7 s data ready); the packs take 47.3 MB against
+  45.2 MB of PNG. Warm: first frame 0.99 to 1.06 s, every level read and decompressed by then
+  (71.4 MB of levels), the visible levels at 1.01 to 1.09 s and full detail at frame 2, 1.68 to
+  1.80 s, the same with an unlimited upload budget; decoding the PNG at import (`Decoded`)
+  gives its single frame at 1.24 s. The warm frame equals the cold one pixel for pixel and is
+  within 52.5 dB PSNR of the `Decoded` frame (BC7 against RGBA8).
+- Stage 4 remaining: the cook runs only the mode 6 encoder (one subset), so it is slow and
+  loses quality on blocks with two colour clusters; modes 1, 3 and 7 and a faster fit would
+  help both. Devices without BC7 (ASTC, ETC2) cook RGBA8, four times larger, until Pixel has
+  those encoders. The chunk hash and the Zstandard decompression run on the I/O completion
+  thread (the ring thread on Linux), serialising them; they belong on the loader's decode
+  workers. The key trusts path, size and modification time rather than the content, and
+  nothing prunes packs that no source uses any more. The mesh buffers section is defined but
+  unused until stage 3.
 - Stage 6 (Linux done): `Streaming.FileSource` takes `FileSourceOptions` (`backend`
   `Automatic`, `Threads` or `Ring`, `threads`, `queueDepth`) and answers `backend()`. On Linux it
   creates an `io_uring` ring of its own (raw `io_uring_setup`/`io_uring_enter`, both queues in one
@@ -1758,9 +1830,6 @@ modern engine that the first slice must not prevent; they are not part of that s
      instead of a scan per dropped level.
   3. Mesh buffers and levels of detail through the loader, coarsest first, with meshopt and
      Draco decoding as decode functions on workers.
-  4. The cooked container (writer, reader as an `ISource`, chunked Zstandard) and the migration
-     of the environment cache into it; PNG and JPEG then cook once into it and stream by level
-     (until then they arrive whole and count against the budget as fixed bytes).
   6. Batched OS I/O: the Windows I/O ring, the staging arena and direct I/O listed under
      "Stage 6 remaining"; platform sources (DirectStorage, Velocity, PS5) when those targets exist.
   Import: `ImportOptions.maxInputBytes` (256 MiB) counts the size of image files even when

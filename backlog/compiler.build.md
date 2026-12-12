@@ -426,12 +426,11 @@ backends are the supported architecture. Refresh measurements before using them 
 - Evidence: parallel `pixel` rebuilds can keep the same function order and still emit different
   `.text` bytes in `RenderCpu.tryDrawStrokeIntervalBand`, `RenderCpu.drawScanFillBand`,
   `RenderCpu.rasterScanFill`, the EXR scanline worker closure, and `Exr.decodePizHuffman`.
-- Evidence: in `tools/parallel-determinism.py`, changing from one to two workers can still
-  change the ELF shared library and consumer while the provider's static archive matches.
-  A variant with an explicit inline between `specialized` and `adjust` also varies with four
-  workers on both the reference and the current compiler.
-- Next: compare the provider's function lists before building the shared and static libraries.
-  Trace the first differing pass in the Pixel functions and identify which consumers observe
+- Evidence: a variant of the workspace case with an explicit inline between `specialized` and
+  `adjust` varies across repeated builds with four workers.
+- Progress: indexed native link partitions derive from the function count, so worker count
+  no longer changes function placement. The workspace case compares parallel and serial builds.
+- Next: trace the first differing pass in the Pixel functions and identify which consumers observe
   incomplete write summaries. Recheck the reported debug line-table variation with `--debug`.
 - Done when: repeated parallel `gui` rebuilds produce byte-identical artifacts under both
   compiler executables.

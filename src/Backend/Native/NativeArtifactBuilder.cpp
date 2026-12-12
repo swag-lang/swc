@@ -853,11 +853,11 @@ Result NativeArtifactBuilder::partitionObjects() const
 
     const size_t functionCount = std::ranges::count_if(builder_->functionInfos, [](const NativeFunctionInfo& info) { return !info.cacheHit; });
 
-    uint32_t maxJobs = builder_->ctx().cmdLine().numCores;
-    if (!maxJobs)
-        maxJobs = std::max<uint32_t>(1, builder_->ctx().global().jobMgr().numWorkers());
-    if (!maxJobs)
-        maxJobs = 1;
+    // The linker places the partitions in index order. Size them by the input so that
+    // changing the worker count only changes which workers fill them.
+    constexpr size_t functionsPerPartition = 128;
+    constexpr size_t maxCodePartitions     = 32;
+    const size_t     codePartitions        = std::clamp(functionCount / functionsPerPartition, size_t{1}, maxCodePartitions);
 
     // Static dependencies already expose their functions and read-only allocations separately.
     // Give the executable the same granularity so its own copies of an imported declaration,
@@ -866,8 +866,7 @@ Result NativeArtifactBuilder::partitionObjects() const
     const bool              splitRData = compiler.buildCfg().backendKind == Runtime::BuildCfgBackendKind::Executable &&
                             !compiler.buildCfg().backend.debugInfo && compiler.hasImportedStaticLinkInputs();
     // Object 0 keeps the writable data and the startup code, which leaves it out of folding.
-    const size_t   jobLimit    = splitRData ? functionCount + 1 : std::min<size_t>(functionCount, maxJobs);
-    const uint32_t numJobs     = std::max<uint32_t>(1, static_cast<uint32_t>(jobLimit));
+    const uint32_t numJobs     = static_cast<uint32_t>(splitRData ? functionCount + 1 : codePartitions);
     const auto     objectCount = numJobs + (splitRData ? static_cast<uint32_t>(builder_->rdataAllocations.size()) : 0);
     builder_->objectDescriptions.resize(objectCount);
 

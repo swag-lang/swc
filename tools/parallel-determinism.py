@@ -1,13 +1,14 @@
 """Check that parallel builds of one workspace write the same artifacts.
 
-Usage: parallel-determinism.py <compiler> <root> [--build-cfg <cfg>] [--workers <count>] [--rounds <count>]
+Usage: parallel-determinism.py <compiler> <root> [--build-cfg <cfg>] [--workers <count>] [--rounds <count>] [--compare-serial]
 
 The script generates, under <root>, a workspace whose shared library spreads '#ast' sections,
 generic instances and constants over many files, and an executable that imports it. Workers
 append each '#ast' section to their own generated-source dump and intern constants in the
 order they reach them, so the scheduling differs from one build to the next. Each round
 rebuilds both modules from scratch and snapshots the output; every round must write the same
-bytes. Per-worker '.swgsrc' dumps follow scheduling by design, and the artifact manifest records
+bytes. With --compare-serial, the last round also changes the worker count to one.
+Per-worker '.swgsrc' dumps follow scheduling by design, and the artifact manifest records
 read times, so neither is compared. A division in each generated function exercises the source
 location embedded in runtime safety checks. Local generic functions specialized under two
 instances of the same enclosing generic exercise native symbol ordering.
@@ -112,15 +113,19 @@ def main():
     parser.add_argument('--build-cfg', default='devmode')
     parser.add_argument('--workers', type=int, default=6)
     parser.add_argument('--rounds', type=int, default=3)
+    parser.add_argument('--compare-serial', action='store_true',
+                        help='Use one worker in the last round to check layout across worker counts')
     args = parser.parse_args()
+    if args.compare_serial and (args.rounds < 2 or args.workers < 2):
+        parser.error('--compare-serial needs at least two rounds and two workers')
 
     workspace = args.root.resolve() / 'parallel-determinism'
     generate(workspace)
-    options = ['--build-cfg', args.build_cfg, '--num-cores', str(args.workers)]
 
     first = None
-    for round in range(args.rounds):
-        build(args.compiler, workspace, options)
+    for round_index in range(args.rounds):
+        workers = 1 if args.compare_serial and round_index == args.rounds - 1 else args.workers
+        build(args.compiler, workspace, ['--build-cfg', args.build_cfg, '--num-cores', str(workers)])
         files = snapshot(workspace / '.output')
         if not any(name.endswith(('.so', '.dll')) for name in files):
             fail('the build wrote no shared library')
@@ -129,7 +134,7 @@ def main():
             continue
         changed = sorted(name for name in first.keys() | files.keys() if first.get(name) != files.get(name))
         if changed:
-            fail(f'build {round} differs from build 0 in {len(changed)} files: {", ".join(changed)}')
+            fail(f'build {round_index} with {workers} workers differs from build 0 in {len(changed)} files: {", ".join(changed)}')
     print(f'parallel-determinism: {args.rounds} builds wrote the same {len(first)} files', flush=True)
 
 

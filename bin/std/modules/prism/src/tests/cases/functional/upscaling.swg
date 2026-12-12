@@ -1,0 +1,355 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// An overlay that draws one pass at each stage after the scene: into the output color after the
+// upscale, and into the display after the output pass.
+struct LateOverlay
+{
+    context: OverlayContext
+}
+
+impl IRenderOverlay for LateOverlay
+{
+    mtd impl declare(_: IDevice, context: *const OverlayContext, graph: *OverlayGraph) fail
+    {
+        .context = deref context
+        discard graph.addOutputDraw("output marker", me)
+        discard graph.addScreenDraw("hud", me)
+    }
+
+    mtd impl release(_: IDevice) {}
+}
+
+impl IOverlayRecorder for LateOverlay
+{
+    mtd impl record(commands: *CommandList)
+    {
+        commands.draw(3)
+    }
+}
+
+// Returns the index of the live pass of the last frame of `renderer` named `name`, or the count
+// of passes when none is.
+func passIndex(renderer: *const Renderer, name: string)->u64
+{
+    for pass, index in renderer.graph.passes where pass.live and pass.name == name
+    {
+        return index
+    }
+
+    return renderer.graph.passes.count
+}
+
+// Returns the resource of the last frame of `renderer` that the live pass `pass` uses as `usage`
+// and that is named `resource`, or null.
+func accessOf(renderer: *const Renderer, pass: string, resource: string, usage: GraphUsage)->maybe *const GraphResourceEntry
+{
+    for entry in renderer.graph.passes where entry.live and entry.name == pass
+    {
+        for access in renderer.graph.accesses.toSlice()[entry.firstAccess until entry.firstAccess + entry.accessCount] where access.usage == usage
+        {
+            let used = ref renderer.graph.resources[access.resource]
+            if used.name == resource
+            {
+                return used
+            }
+        }
+    }
+
+    return null
+}
+
+// Returns the viewport of the frame constants of the last forward pass of `device`.
+func frameViewport(device: RecordingDevice)->Vector4
+{
+    let uniforms = device.lastPassInto(.Rgba16Float).uniforms
+    Swag.require(uniforms.count >= #sizeof(FrameUniforms))
+    var result: Vector4
+    Memory.copy(ref result, (unwrap uniforms.buffer) + #offsetof(FrameUniforms.viewport), #sizeof(Vector4))
+    return result
+}
+
+// Resolution settings that allow every scale from 0.25 to 1, with dynamic resolution on.
+func dynamicSettings(targetMs: f32)->ResolutionSettings
+{
+    return {maxScale: 1, minScale: 0.25, dynamic: true, targetMs: targetMs}
+}
+
+// The controller starts at the largest scale, ignores the frames in flight after a change, drops
+// at once to the step that fits a frame over budget, and climbs back one step at a time once
+// frames have room for it.
+#test
+{
+    let settings = dynamicSettings(10)
+    var control: DynamicResolution
+    Swag.require(control.scale == 1)
+
+    // At scale one, frames twice the budget: the pixels must halve, a scale under 0.71.
+    for DynamicResolution.SettleFrames
+    {
+        Swag.require(not control.update(20, settings))
+    }
+
+    Swag.require(control.update(20, settings))
+    Swag.require(control.scale == 0.7, "the scale fits the pixels of the budget, on its steps")
+
+    // The frames measured before the change reached the GPU say nothing of the new scale.
+    for DynamicResolution.SettleFrames
+    {
+        Swag.require(not control.update(40, settings) and control.scale == 0.7)
+    }
+
+    // Frames well within the budget raise the scale one step, after a while.
+    for DynamicResolution.RaiseFrames - 1
+    {
+        Swag.require(not control.update(4, settings))
+    }
+
+    Swag.require(control.update(4, settings) and Math.isEqualEpsilon(control.scale, 0.75, 1e-5))
+
+    // Frames that would leave no room once raised keep the scale where it is.
+    for DynamicResolution.SettleFrames
+    {
+        discard control.update(9.5, settings)
+    }
+
+    for DynamicResolution.RaiseFrames * 2
+    {
+        Swag.require(not control.update(9.5, settings))
+    }
+
+    Swag.require(Math.isEqualEpsilon(control.scale, 0.75, 1e-5))
+}
+
+// The scale stays within the bounds of the settings, its steps counting down from the largest
+// scale, and does not move without dynamic resolution.
+#test
+{
+    var settings = dynamicSettings(10)
+    settings.maxScale = 0.8
+    settings.minScale = 0.625
+    var control: DynamicResolution
+    Swag.require(control.update(0, settings) and control.scale == 0.8, "a scale above the bounds comes down to them at once")
+    Swag.require(Math.isEqualEpsilon(DynamicResolution.snapped(0.63, settings), 0.65, 1e-5))
+    Swag.require(DynamicResolution.snapped(0.1, settings) == 0.5 and DynamicResolution.snapped(2, settings) == 0.8)
+
+    // A frame far over the budget stops at the smallest scale.
+    for DynamicResolution.SettleFrames
+    {
+        discard control.update(100, settings)
+    }
+
+    Swag.require(control.update(100, settings) and control.scale == 0.5)
+
+    settings.dynamic = false
+    control.reset(0.62, settings)
+    for 100
+    {
+        Swag.require(not control.update(1, settings))
+    }
+
+    Swag.require(Math.isEqualEpsilon(control.scale, 0.6, 1e-5))
+}
+
+// The largest render size is a number of pixels: a target larger than it renders below its own
+// size, a smaller one at it, and zero lifts the limit.
+#test
+{
+    var settings: ResolutionSettings
+    Swag.require(Math.isEqualEpsilon(settings.forTarget(3840, 2160).maxScale, 2.0 / 3.0, 1e-5))
+    Swag.require(settings.forTarget(1920, 1080).maxScale == 1 and settings.forTarget(2560, 1440).maxScale == 1)
+
+    settings.maxScale = 0.5
+    Swag.require(settings.forTarget(3840, 2160).maxScale == 0.5, "the share of the target's size lowers the budget's further")
+
+    settings.maxScale  = 1
+    settings.maxPixels = 16
+    Swag.require(settings.forTarget(3840, 2160).maxScale == ResolutionSettings.MinScale, "the render scale stays at or above its floor")
+
+    settings.maxPixels = 0
+    Swag.require(settings.forTarget(7680, 4320).maxScale == 1)
+}
+
+// The render size follows the render scale, which the quality presets bound by a number of pixels
+// and the renderer's own request moves; the output size is the target's.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu)
+    Swag.require(renderer.renderScale() == 1)
+    let full = renderer.renderSize(640, 360)
+    Swag.require(full.width == 640 and full.height == 360)
+
+    renderer.settings.setQuality(.Medium)
+    renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+    Swag.require(renderer.renderScale() == 1)
+    let small = renderer.renderSize(640, 360)
+    Swag.require(small.width == 640 and small.height == 360, "a target within the budget renders at its own size")
+    let large = renderer.renderSize(3840, 2160)
+    Swag.require(large.width == 1280 and large.height == 720, "a larger target renders at the budget")
+
+    renderer.setRenderScale(0.8)
+    let reduced = renderer.renderSize(640, 360)
+    Swag.require(reduced.width == 512 and reduced.height == 288)
+
+    // A request below the settings' bounds stops at them; zero follows the settings again.
+    renderer.setRenderScale(0.1)
+    Swag.require(renderer.renderScale() == 0.67)
+    renderer.setRenderScale(0)
+    renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+    Swag.require(renderer.renderScale() == 1)
+
+    // Every target keeps at least one pixel each way.
+    renderer.settings.resolution = {maxScale: 0.25, minScale: 0.25}
+    let tiny = renderer.renderSize(1, 2)
+    Swag.require(tiny.width == 1 and tiny.height == 1)
+}
+
+// A device without storage textures renders at the target's size whatever the settings.
+#test
+{
+    var device: RecordingDevice
+    device.featureSet.storageTextures = false
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.resolution.maxScale = 0.5
+    let size = renderer.renderSize(64, 48)
+    Swag.require(renderer.renderScale() == 1 and size.width == 64 and size.height == 48)
+}
+
+// A frame rendered at half the target's size draws its scene passes at that size, jittered over
+// the phases of the upscale; the temporal upscaler resolves the jitter in place of the
+// anti-aliasing, into a history at the output size, and the sharpening draws the result into the
+// output color that the output pass reads. The second frame reads the history.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled              = true
+    renderer.settings.screenSpace.antiAliasing.enabled = true
+    renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25, sharpness: 0.5}
+    renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+
+    Swag.require(livePasses(ref renderer, "temporal upscale") == 1 and livePasses(ref renderer, "anti-aliasing") == 0)
+    Swag.require(renderer.temporal.width == 32 and renderer.temporal.height == 24)
+    Swag.require(renderer.temporal.outputWidth == 64 and renderer.temporal.outputHeight == 48)
+    Swag.require(renderer.temporal.jitterPhases == 32 and (renderer.temporal.jitter.x != 0 or renderer.temporal.jitter.y != 0))
+
+    let gbuffer = accessOf(ref renderer, "g-buffer", "g-buffer", .ColorTarget)
+    Swag.require(gbuffer != null and gbuffer.desc.width == 32 and gbuffer.desc.height == 24)
+    let upscaled = accessOf(ref renderer, "temporal upscale", "upscaled scene", .StorageWrite)
+    Swag.require(upscaled != null and upscaled.textureDesc.width == 64 and upscaled.textureDesc.height == 48)
+    Swag.require(accessOf(ref renderer, "temporal upscale", "upscale weights", .StorageWrite) != null)
+    Swag.require(accessOf(ref renderer, "temporal upscale", "upscaled scene", .Sampled) == null, "the first frame has no history")
+
+    let output = accessOf(ref renderer, "output", "output color", .Sampled)
+    Swag.require(output != null and output.desc.width == 64 and output.desc.height == 48)
+    Swag.require(passIndex(ref renderer, "temporal upscale") < passIndex(ref renderer, "sharpen"))
+    Swag.require(passIndex(ref renderer, "sharpen") < passIndex(ref renderer, "output"))
+
+    renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+    Swag.require(accessOf(ref renderer, "temporal upscale", "upscaled scene", .Sampled) != null, "the second frame reads the history")
+}
+
+// A change of the render scale between frames resizes the scene passes and starts their
+// histories over, but the upscaler's history, at the output size, carries on.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.resolution          = {maxScale: 1, minScale: 0.25}
+    renderer.setRenderScale(0.5)
+    renderScreenSpace(ref device, ref renderer, 2, 64, 48)
+    Swag.require(renderer.temporal.valid and renderer.temporal.width == 32)
+
+    renderer.setRenderScale(0.75)
+    renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+    Swag.require(renderer.temporal.width == 48 and renderer.temporal.height == 36)
+    Swag.require(not renderer.temporal.valid and renderer.temporal.outputValid)
+    Swag.require(accessOf(ref renderer, "temporal upscale", "upscaled scene", .Sampled) != null)
+
+    // At the target's size, the frame is not upscaled.
+    renderer.setRenderScale(1)
+    renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+    Swag.require(livePasses(ref renderer, "temporal upscale") == 0 and renderer.temporal.width == 64)
+}
+
+// Without the screen-space passes, which hold the motion of the frame, or when asked, the frame
+// is upscaled spatially; anti-aliasing then resolves the jitter at the render size first.
+#test
+{
+    for variant in 2
+    {
+        var device: RecordingDevice
+        let gpu: IDevice = ref device
+        var renderer = expect Renderer.create(gpu)
+        renderer.settings.screenSpace.enabled              = variant == 1
+        renderer.settings.screenSpace.antiAliasing.enabled = variant == 1
+        renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25, upscaling: .Spatial}
+        renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+        Swag.require(livePasses(ref renderer, "spatial upscale") == 1 and livePasses(ref renderer, "temporal upscale") == 0)
+        Swag.require(livePasses(ref renderer, "anti-aliasing") == variant)
+        Swag.require(livePasses(ref renderer, "sharpen") == 0, "a sharpness of zero leaves the upscaled image as it is")
+        let upscaled = accessOf(ref renderer, "output", "upscaled scene", .Sampled)
+        Swag.require(upscaled != null and upscaled.textureDesc.width == 64 and upscaled.textureDesc.height == 48)
+    }
+}
+
+// The passes after the upscale work at the output size: output overlays draw into the output
+// color after the sharpening and before the output pass, screen overlays into the display after
+// it, and the overlays learn both sizes.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.resolution          = {maxScale: 0.5, minScale: 0.25}
+    let scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 64, height: 48})
+    defer gpu.destroyTarget(target)
+
+    var stages:   LateOverlay
+    let overlays: [1] IRenderOverlay = [ref stages]
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    Swag.require(stages.context.width == 32 and stages.context.height == 24)
+    Swag.require(stages.context.outputWidth == 64 and stages.context.outputHeight == 48)
+
+    let marker = accessOf(ref renderer, "output marker", "output color", .ColorTarget)
+    Swag.require(marker != null and marker.desc.width == 64 and marker.desc.samples == 1)
+    Swag.require(accessOf(ref renderer, "hud", "display", .ColorTarget) != null)
+    Swag.require(passIndex(ref renderer, "sharpen") < passIndex(ref renderer, "output marker"))
+    Swag.require(passIndex(ref renderer, "output marker") < passIndex(ref renderer, "output"))
+    Swag.require(passIndex(ref renderer, "output") < passIndex(ref renderer, "hud"))
+}
+
+// Temporal upscaling biases the levels of the material maps by the logarithm of the render
+// scale; a frame at the target's size does not.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.resolution          = {maxScale: 0.5, minScale: 0.25}
+    renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+    let viewport = frameViewport(device)
+    Swag.require(viewport.x == 32 and viewport.y == 24 and Math.isEqualEpsilon(viewport.w, -1, 1e-6))
+
+    renderer.settings.resolution.maxScale = 1
+    renderer.setRenderScale(1)
+    renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+    let native = frameViewport(device)
+    Swag.require(native.x == 64 and native.w == 0)
+}

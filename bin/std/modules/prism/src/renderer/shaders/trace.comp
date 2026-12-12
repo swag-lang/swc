@@ -78,7 +78,20 @@ void main()
     projectRay(view, origin, l, pc.distance, start, end);
     TraceResult trace = traceHierarchicalDepth(view, pc.hzb, pc.depth, int(pc.levels), start, end, pc.thickness, int(pc.iterations));
     if (trace.hit)
-        imageStore(IMAGE_RGBA32F(pc.destination), cell, vec4(trace.position, 1.0));
-    else
-        imageStore(IMAGE_RGBA32F(pc.destination), cell, vec4(encodeOctahedral(l), 0.0, 0.0));
+    {
+        ivec2 hitTexel = clamp(ivec2(trace.position.xy * size), ivec2(0), ivec2(size) - 1);
+        float hitDepth = fetchTexel(pc.depth, hitTexel, 0).x;
+        vec3 hitPosition = worldPosition(view, trace.position.xy, hitDepth);
+        vec3 separation = hitPosition - position;
+        // The intersection tolerance can stop at a neighboring texel of the receiver. Its
+        // actual surface must be above the receiver's tangent plane to contribute radiance.
+        if (hitDepth < 1.0 && dot(separation, n) > 0.001 * depth &&
+            dot(separation, separation) <= pc.distance * pc.distance)
+        {
+            imageStore(IMAGE_RGBA32F(pc.destination), cell, vec4(trace.position.xy, hitDepth, 1.0));
+            return;
+        }
+    }
+
+    imageStore(IMAGE_RGBA32F(pc.destination), cell, vec4(encodeOctahedral(l), 0.0, 0.0));
 }

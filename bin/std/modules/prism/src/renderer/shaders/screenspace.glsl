@@ -381,6 +381,11 @@ TraceResult traceHierarchicalDepth(ScreenView view, uint hzbIndex, uint depthInd
 
         if (level < 0)
         {
+            // Descending to the finest texel can advance to its depth plane past the end
+            // of the finite ray. Recheck before treating that plane as a hit.
+            if (t > 1.0)
+                return result;
+
             // On the finest texel: a hit when the ray is behind the surface by less than its
             // thickness, else continue past the texel.
             position         = origin + direction * t;

@@ -120,14 +120,16 @@ struct AntiAliasingSettings
 // The techniques run on a device with compute, storage textures, sampled depth and several color
 // images per target; elsewhere, and while `enabled` is false, frames are lit by the environment
 // alone, as without them. They work at one sample per pixel whatever the samples of the scene
-// color, and every multisampled pixel reads the result of its pixel. They are off by default:
-// their histories make each frame depend on the frames before it, and reflections and diffuse
-// light start on the second frame drawn with them.
+// color, and every multisampled pixel reads the result of its pixel; a single-sampled frame takes
+// the depth of their G-buffer instead of drawing a depth prepass. They are on by default, with
+// occlusion and reflections: their histories make each frame depend on the frames before it, and
+// reflections and diffuse light start on the second frame drawn with them, so a program or a test
+// that compares frames turns them off.
 struct ScreenSpaceSettings
 {
     public
     {
-        enabled:      bool                            // Whether frames compute the screen-space lighting at all, where the device can; off by default.
+        enabled:      bool = true                     // Whether frames compute the screen-space lighting at all, where the device can.
         occlusion:    AmbientOcclusionSettings
         reflections:  ReflectionSettings
         diffuse:      IndirectDiffuseSettings

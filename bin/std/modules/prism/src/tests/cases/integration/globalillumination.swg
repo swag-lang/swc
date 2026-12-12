@@ -92,6 +92,7 @@ func giCamera(target: Vector3 = {}, distance: f32 = 5)->OrbitCamera
 func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
 {
     var result = try Renderer.create(gpu)
+    result.settings.screenSpace.enabled = false
     result.settings.toneMapper           = .Clamp
     result.settings.environmentIntensity = 0
     with ref result.settings.globalIllumination

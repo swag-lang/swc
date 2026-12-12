@@ -190,6 +190,7 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     var device: RecordingDevice
     let gpu: IDevice = ref device
     var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)

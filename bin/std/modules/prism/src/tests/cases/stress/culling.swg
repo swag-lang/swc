@@ -59,6 +59,7 @@ func gridScene()->Scene
 
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
     renderer.cull(ref world, planes)
     Swag.require(renderer.drawItems.count == sequential.count)
     for item, index in sequential

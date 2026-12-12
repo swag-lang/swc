@@ -41,6 +41,7 @@ func outOfView()->Scene
 
     var scene    = outOfView()
     var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     renderer.settings.toneMapper = .Clamp
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -92,6 +93,7 @@ func outOfView()->Scene
 
     var scene    = outOfView()
     var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     renderer.settings.toneMapper = .Clamp
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -144,6 +146,7 @@ func outOfView()->Scene
 
     var scene    = outOfView()
     var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     renderer.settings.toneMapper = .Clamp
     expect renderer.upload(ref scene)
     var world: RenderWorld

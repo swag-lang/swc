@@ -222,32 +222,32 @@ impl ScreenLightingInputs
 #[Swag.NoCopy]
 struct ScreenSpaceLighting
 {
-    prepared:         bool
-    hzbPipeline:      PipelineHandle
-    gtaoPipeline:     PipelineHandle
-    bilateralPipeline: PipelineHandle
-    temporalPipeline: PipelineHandle
-    guidePipeline:    PipelineHandle
-    tracePipelines:   [2] PipelineHandle     // Reflections, then diffuse light.
-    resolvePipelines: [2] PipelineHandle
-    debugPipeline:    PipelineHandle
-    depthCopyPipeline: PipelineHandle
+    prepared:             bool
+    hzbPipeline:          PipelineHandle
+    gtaoPipeline:         PipelineHandle
+    bilateralPipeline:    PipelineHandle
+    temporalPipeline:     PipelineHandle
+    guidePipeline:        PipelineHandle
+    tracePipelines:       [2] PipelineHandle         // Reflections, then diffuse light.
+    resolvePipelines:     [2] PipelineHandle
+    debugPipeline:        PipelineHandle
+    depthCopyPipeline:    PipelineHandle
     antiAliasingPipeline: PipelineHandle
-    nearestSampler:   SamplerHandle
-    linearSampler:    SamplerHandle
-    nearest:          Descriptor
-    linear:           Descriptor
-    views:            BufferHandle           // The view record of the frame.
-    viewDescriptor:   Descriptor
-    dispatches:       Array!{ScreenDispatch} // Compute passes of the frame, in order, kept between frames.
-    litCopy:          TransmissionCopyPass   // Copy of the lit scene into its history.
-    debugPass:        ScreenDebugPass
-    depthCopy:        ScreenDepthCopyPass    // Depth of the G-buffer into a single-sampled scene color.
-    antiAliasing:     ScreenDispatch         // Temporal anti-aliasing of the lit scene color.
-    gbuffer:          GraphResource          // G-buffer of the frame.
-    lit:              GraphResource          // Current image of the lit history.
-    history:          {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
-    guides:           [2] GraphResource      // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
+    nearestSampler:       SamplerHandle
+    linearSampler:        SamplerHandle
+    nearest:              Descriptor
+    linear:               Descriptor
+    views:                BufferHandle               // The view record of the frame.
+    viewDescriptor:       Descriptor
+    dispatches:           Array!{ScreenDispatch}     // Compute passes of the frame, in order, kept between frames.
+    litCopy:              TransmissionCopyPass       // Copy of the lit scene into its history.
+    debugPass:            ScreenDebugPass
+    depthCopy:            ScreenDepthCopyPass        // Depth of the G-buffer into a single-sampled scene color.
+    antiAliasing:         ScreenDispatch             // Temporal anti-aliasing of the lit scene color.
+    gbuffer:              GraphResource              // G-buffer of the frame.
+    lit:                  GraphResource              // Current image of the lit history.
+    history:              {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
+    guides:               [2] GraphResource          // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
 }
 
 impl ScreenSpaceLighting

@@ -31,9 +31,9 @@ shared vec4 sharedChange[TEXELS * TEXELS];
 
 const vec3  ProbeLuminance        = vec3(0.2126, 0.7152, 0.0722);
 const float ProbeNoiseFloor       = 0.02;     // Smallest noise an update is judged against, relative to the luminance of the probe.
-const float ProbeChangeStart      = 1.5;      // Ratio of the change to the noise where the probe starts to forget faster.
-const float ProbeChangeFull       = 3.0;      // Ratio where it keeps at most ProbeChangeHysteresis.
-const float ProbeChangeHysteresis = 0.5;      // Hysteresis of a probe whose light changed.
+const float ProbeChangeStart      = 1.25;     // Ratio of the change to the noise where the probe starts to forget faster.
+const float ProbeChangeFull       = 2.0;      // Ratio where it keeps at most ProbeChangeHysteresis.
+const float ProbeChangeHysteresis = 0.3;      // Hysteresis of a probe whose light changed.
 #endif
 
 #ifdef PROBE_IRRADIANCE
@@ -142,11 +142,19 @@ void main()
         barrier();
     }
 
+    // A change must last two updates: an update whose rays all missed a small bright source has
+    // two halves that agree, a small noise, and lies far from the stored irradiance, but the
+    // next update does not repeat it, while a change of the light does. Each update keeps how
+    // far beyond its noise it lies in the alpha channel of every texel, and the probe forgets
+    // faster only by what both updates agree on; otherwise such misses pull the probe dark.
     vec4  total  = sharedChange[0];
     float noise  = max(total.y, ProbeNoiseFloor * max(total.z, total.w));
     float excess = total.x / max(noise, 1e-9);
     float fast   = clamp((excess - ProbeChangeStart) / (ProbeChangeFull - ProbeChangeStart), 0.0, 1.0);
-    hysteresis   = mix(hysteresis, min(hysteresis, ProbeChangeHysteresis), fast);
+    float before = updates <= 1u ? 0.0 : clamp(previous.a, 0.0, 1.0);
+    hysteresis   = mix(hysteresis, min(hysteresis, ProbeChangeHysteresis), min(fast, before));
+    value.a      = fast;
+    previous.a   = fast;
 #endif
 
     value = mix(value, previous, hysteresis);

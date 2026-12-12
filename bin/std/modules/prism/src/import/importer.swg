@@ -75,6 +75,12 @@ public struct ImportOptions
         // [[Prism.DeviceFeatures.preferredTextureCompression]] of the device that will draw the
         // scene; `None` keeps only the decoded images.
         textureCompression: TextureCompression = .None
+
+        // Whether images stored in files of their own are left undecoded, their place recorded in
+        // [[Prism.Scene.imageFiles]] and their entry of [[Prism.Scene.images]] left empty, so that
+        // [[Prism.Renderer.upload]] streams them. Images inside the document or decoded by a
+        // registered decoder are still decoded.
+        deferImageFiles: bool
     }
 }
 

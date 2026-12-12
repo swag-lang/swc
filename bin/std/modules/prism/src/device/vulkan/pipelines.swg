@@ -775,7 +775,7 @@ impl VulkanDevice
 
         if .tableNext[table] >= .tableSize
         {
-            fail Swag.SystemError{"the bindless table is full"}
+            fail Swag.SystemError{Errors.mkString(Format.toString("the bindless table % is full (% entries, % free)", kind, .tableNext[table], .tableFree[table].count))}
         }
 
         let result = .tableNext[table]

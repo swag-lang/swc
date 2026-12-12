@@ -63,6 +63,7 @@ using Core, Core.Math
     scene.nodes.add(Node{mesh: 0})
     scene.roots.add(0)
     var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -154,6 +155,7 @@ using Core, Core.Math
     scene.nodes.add(Node{mesh: 0})
     scene.roots.add(0)
     var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -237,6 +239,7 @@ using Core, Core.Math
     scene.nodes.add(Node{mesh: 0})
     scene.roots.add(0)
     var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)

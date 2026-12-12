@@ -105,12 +105,14 @@ struct RecordedStructure
 // One command list submitted to a [[RecordingDevice]].
 struct RecordedSubmission
 {
-    commands: Array!{Prism.Command}       // Recorded commands, without the barriers and queries.
-    uniforms: Array!{u8}                  // Uniform data the commands point into.
-    barriers: Array!{RecordedBarrier}     // Recorded barriers, in order.
-    queries:  Array!{RecordedQuery}       // Recorded query commands, in order.
-    explicit: bool                        // Whether the list stated its own barriers.
-    queue:    Prism.QueueKind             // Queue the list ran on.
+    commands:  Array!{Prism.Command}       // Recorded commands, without the barriers and queries.
+    uniforms:  Array!{u8}                  // Uniform data the commands point into.
+    barriers:  Array!{RecordedBarrier}     // Recorded barriers, in order.
+    queries:   Array!{RecordedQuery}       // Recorded query commands, in order.
+    explicit:  bool                        // Whether the list stated its own barriers.
+    resumed:   bool                        // Whether its first pass continues a pass of the list before.
+    suspended: bool                        // Whether the list after continues its last pass.
+    queue:     Prism.QueueKind             // Queue the list ran on.
 }
 
 // One barrier of a [[RecordedSubmission]].
@@ -556,7 +558,8 @@ impl RecordingDevice
         }
 
         Swag.require(not pass.isValid(), "a list ends inside a pass")
-        .submissions.add(RecordedSubmission{commands: .commands, uniforms: .uniforms, barriers: #move barriers, queries: #move recorded, explicit: explicit, queue: queue})
+        .submissions.add(RecordedSubmission{commands: .commands, uniforms: .uniforms, barriers: #move barriers, queries: #move recorded, explicit: explicit,
+                                            resumed: list.isResumed(), suspended: list.isSuspended(), queue: queue})
     }
 
     // Makes a buffer read by an acceleration structure build meet its state; ignores no buffer.
@@ -986,8 +989,12 @@ impl Prism.IDevice for RecordingDevice
             batch.waits.add(wait)
         }
 
-        for list in desc.lists
+        for list, index in desc.lists
         {
+            let resumable = index + 1 < desc.lists.count and desc.lists[index + 1].isResumed()
+            Swag.require(list.isSuspended() == resumable, "a suspended list is not followed by a resumed one in its submission")
+            Swag.require(not list.isResumed() or index > 0, "a resumed list starts its submission")
+            Swag.require(list.isExplicit() or (not list.isResumed() and not list.isSuspended()), "a list that suspends or resumes a pass is not explicit")
             .record(list, desc.queue)
         }
 
@@ -1070,6 +1077,19 @@ impl Prism.IDevice for RecordingDevice
         let (width, height) = .viewSize(view)
         Swag.require(pixels.count == .texture(view.texture.id).format.byteCount(width, height), "written pixels do not match the level")
         .writes.add(view)
+    }
+
+    mtd impl copyTextureLevels(source: Prism.TextureHandle, sourceLevel: u32, target: Prism.TextureHandle, targetLevel: u32, count: u32) fail
+    {
+        let from = .texture(source.id)
+        let dest = .texture(target.id)
+        Swag.require(from.format == dest.format and from.dimension == dest.dimension, "copied levels belong to textures of one format")
+        for level in count
+        {
+            let (fromWidth, fromHeight) = .viewSize({source, sourceLevel + level, 0, 0})
+            let (toWidth, toHeight)     = .viewSize({target, targetLevel + level, 0, 0})
+            Swag.require(fromWidth == toWidth and fromHeight == toHeight, "a copied level has the same size in both textures")
+        }
     }
 
     mtd impl readTexture(view: Prism.TextureView)->Pixel.Image fail

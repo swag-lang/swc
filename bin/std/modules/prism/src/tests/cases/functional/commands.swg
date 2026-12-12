@@ -48,6 +48,7 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
 {
     let gpu: Prism.IDevice = device
     var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     expect renderer.upload(scene)
     var world: Prism.RenderWorld
     world.extract(scene)

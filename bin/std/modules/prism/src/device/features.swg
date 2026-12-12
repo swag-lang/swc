@@ -12,6 +12,7 @@ struct DeviceFeatures
     public
     {
         name:                              string = ""     // Backend and driver, for diagnostics.
+        identity:                          string = ""     // Backend, adapter and driver version, the same in every run on one machine: keys what is cached from the results of the device.
         compute:                           bool            // Compute pipelines and dispatches.
         storageBuffers:                    bool            // Buffers that shaders read and write, and their descriptors.
         indirect:                          bool            // Indirect draws and dispatches.

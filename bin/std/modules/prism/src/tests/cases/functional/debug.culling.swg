@@ -63,6 +63,11 @@ using Core, Core.Math
     Swag.require(packing.ranges[DebugDraw.Shape.Plane.id].firstEdge == packing.ranges[DebugDraw.Shape.Disc.id].firstEdge + packing.ranges[DebugDraw.Shape.Disc.id].edgeCount)
 }
 
+// Blocks of boxes in the batch, enough for the overlay to cull them on the GPU rather than draw
+// them directly, and the boxes that fill them: a box takes two records of a block.
+const CulledBlocks = 8_u32
+const CulledShapes = CulledBlocks * 128
+
 // Renders one frame of `overlay` with a frame of a line and a batch of boxes, and returns the
 // commands of its submissions.
 func renderOnce(device: *RecordingDevice, overlay: *DebugDraw.Overlay)->Array!{Command}
@@ -81,6 +86,7 @@ func renderOnce(device: *RecordingDevice, overlay: *DebugDraw.Overlay)->Array!{C
 
     let gpu: IDevice = device
     var renderer     = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -92,7 +98,7 @@ func renderOnce(device: *RecordingDevice, overlay: *DebugDraw.Overlay)->Array!{C
     var built: DebugDraw.Frame
     built.reset({})
     var writer = built.writer()
-    for i in 200
+    for i in CulledShapes
     {
         writer.shape(DebugDraw.Shape.Box, Matrix4x4.createTranslation({cast(f32, i), 0, 0}), {1, 1, 1, 1})
     }
@@ -152,15 +158,15 @@ func renderOnce(device: *RecordingDevice, overlay: *DebugDraw.Overlay)->Array!{C
         }
     }
 
-    // The frame's line and the batch's two blocks of boxes.
+    // The frame's line and the batch's blocks of boxes.
     Swag.require(dispatches == 2 and draws == 2 and dispatchedBeforeDraw)
     let culler = overlay.culler
     Swag.require(culler.dispatches.count == 2)
     Swag.require(culler.dispatches[0].count == 1 and culler.dispatches[0].first == 0)
-    Swag.require(culler.dispatches[1].count == 2 and culler.dispatches[1].first == 1)
+    Swag.require(culler.dispatches[1].count == CulledBlocks and culler.dispatches[1].first == 1)
     Swag.require(culler.push.ranges == overlay.library.table.index and culler.push.shapes == DebugDraw.BuiltinShapes)
     let stats = overlay.stats()
-    Swag.require(stats.lines == 1 and stats.wires == 200 and stats.batches == 1)
+    Swag.require(stats.lines == 1 and stats.wires == CulledShapes and stats.batches == 1)
 
     // The frame's block bounds sit in the upload: flags, shape and records, then its box.
     var slot: *DebugDraw.UploadSlot = ref overlay.slots[0]

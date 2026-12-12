@@ -142,5 +142,6 @@ struct RenderSettings
         mode:                 RenderMode = .Raster        // Rasterized frames, or the path traced reference; set before uploading the scene.
         pathTracing:          PathTracing                 // Paths of the path traced mode.
         emissiveLights:       bool                        // Whether emissive surfaces light the opaque surfaces of the raster frame, through shadow rays; set before uploading the scene.
+        drawsPerList:         u32 = 2048                  // Fewest draws a part of a pass records when a pass of many draws is recorded and translated in parallel parts; zero records every pass whole.
     }
 }

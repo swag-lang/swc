@@ -182,7 +182,10 @@ costs time, so keep it for a correctness pass and measure times without it.
 
 `prismbench` prints, besides the times `run.py` compares, `device_us` (opening the device and the
 renderer), `environment_us` (decoding and baking the panorama, in a frame of its own before the
-scene), and the scene's light, animation and posed clip counts.
+scene), and the scene's light, animation and posed clip counts. The renderer keeps what it bakes
+in its disk cache (`swag-prism/environments` under the temporary directory, see
+`Prism.RendererOptions`): after the first run, `environment_us` and `device_us` measure reading
+the panorama's cubes and the BRDF table back. Delete that directory to measure a bake.
 
 ## Metrics
 
@@ -298,8 +301,11 @@ direct frames leave out, and `--prism-option=-traced-reflections --prism-option=
 reflections traced through the scene to them; `--prism-option=-gi --prism-option=true` runs
 them with Prism's probe volume, which the direct frames leave out too. The volume converges over
 frames: give it `--frames 120`, as the probes of Sponza's three default cascades update in turn.
-`compare` reads GI results too, with `--relative` (0.02) bounding the rise of the relative errors
-and of the response error.
+The prismbench options `-before-sun x y z` and `-before-frames n` first render `n` frames with the
+sun toward `x y z`, so that the measured frames show how the bounced light follows a move of the
+sun; `-gi-hysteresis` and `-gi-budget` override the volume's hysteresis and ray budget. `compare`
+reads GI results too, with `--relative` (0.02) bounding the rise of the relative errors and of
+the response error.
 
 On four shared cores, 640x360 at 256 samples per pixel takes three to nine minutes per view for the
 full and direct images; the pinned 1280x720 at 1024 samples takes sixteen times as long, about an

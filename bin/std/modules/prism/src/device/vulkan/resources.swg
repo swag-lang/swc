@@ -265,6 +265,7 @@ struct VulkanGarbage
     queryPool:   VkQueryPool
     tableKind:   u32     // One more than the table of a released descriptor index.
     tableIndex:  u32
+    afterUploads: bool   // Released while upload commands that may use it were recorded: retires once they are submitted.
 }
 
 // Returns the Vulkan format of a texture format.
@@ -627,7 +628,8 @@ impl VulkanDevice
     mtd discardLater(garbage: #move VulkanGarbage)
     {
         var item = garbage
-        item.retirement = .retirement()
+        item.retirement   = .retirement()
+        item.afterUploads = .uploads != cast(VkCommandBuffer, 0)
         .garbage.add(#move item)
     }
 
@@ -638,7 +640,7 @@ impl VulkanDevice
         var index = 0_u64
         while index < .garbage.count
         {
-            if not all and not .isRetired(.garbage[index].retirement)
+            if not all and (.garbage[index].afterUploads or not .isRetired(.garbage[index].retirement))
             {
                 index += 1
                 continue
@@ -777,18 +779,25 @@ impl VulkanDevice
         return .uploads
     }
 
-    // Returns a command buffer of `queue` from the pool of `lane`, begun for one submission. The
-    // pool of a lane is created on first use.
-    mtd beginCommands(queue: *VulkanQueue, lane: u32 = 0)->VkCommandBuffer fail
+    // Creates the command pools of the lanes of `queue` below `count` that do not exist yet. Lane
+    // zero is the queue's own pool.
+    mtd createLanes(queue: *VulkanQueue, count: u32) fail
     {
-        while lane > queue.lanes.count
+        while count > queue.lanes.count + 1
         {
             var poolInfo = VkCommandPoolCreateInfo{flags: .VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, queueFamilyIndex: queue.family}
             var pool: VkCommandPool
             try check(.vkd.vkCreateCommandPool(.device, ref poolInfo, null, ref pool), "vkCreateCommandPool")
             queue.lanes.add(VulkanLane{pool: pool})
         }
+    }
 
+    // Returns a command buffer of `queue` from the pool of `lane`, begun for one submission. The
+    // pool of a lane is created on first use; jobs that begin buffers of distinct lanes at the
+    // same time find their pools created by [[VulkanDevice.createLanes]].
+    mtd beginCommands(queue: *VulkanQueue, lane: u32 = 0)->VkCommandBuffer fail
+    {
+        try .createLanes(queue, lane + 1)
         let idle = lane ? ref queue.lanes[lane - 1].idle : ref queue.idle
         let pool = lane ? queue.lanes[lane - 1].pool : queue.pool
         var result: VkCommandBuffer
@@ -832,6 +841,14 @@ impl VulkanDevice
         let commands = .uploads
         .uploads = cast(VkCommandBuffer, 0)
         discard try .submitCommands(0, [commands], [])
+
+        // What was released while the uploads were recorded retires with them.
+        let retirement = .retirement()
+        for ref item in .garbage where item.afterUploads
+        {
+            item.retirement   = retirement
+            item.afterUploads = false
+        }
     }
 
     // Submits command buffers to a queue after its waits, and signals its next timeline value.
@@ -839,19 +856,25 @@ impl VulkanDevice
     {
         let queue = ref .queues[queueIndex]
         var buffers: Array!{VkCommandBufferSubmitInfo}
-        for buffer in commands
+        for buffer, index in commands
         {
-            // Every submission ends with its writes visible to the host, for readbacks.
-            with var toHost: VkMemoryBarrier2
+            // Every submission ends with its writes visible to the host, for readbacks. The barrier
+            // waits for every earlier command of the queue, so the last buffer alone records it,
+            // and nothing comes between the parts of a pass split over several buffers.
+            if index + 1 == commands.count
             {
-                .srcStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
-                .srcAccessMask = .VK_ACCESS_2_MEMORY_WRITE_BIT
-                .dstStageMask  = .VK_PIPELINE_STAGE_2_HOST_BIT
-                .dstAccessMask = .VK_ACCESS_2_HOST_READ_BIT
+                with var toHost: VkMemoryBarrier2
+                {
+                    .srcStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                    .srcAccessMask = .VK_ACCESS_2_MEMORY_WRITE_BIT
+                    .dstStageMask  = .VK_PIPELINE_STAGE_2_HOST_BIT
+                    .dstAccessMask = .VK_ACCESS_2_HOST_READ_BIT
+                }
+
+                var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref toHost}
+                .vkd.vkCmdPipelineBarrier2(buffer, ref dependency)
             }
 
-            var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref toHost}
-            .vkd.vkCmdPipelineBarrier2(buffer, ref dependency)
             try check(.vkd.vkEndCommandBuffer(buffer), "vkEndCommandBuffer")
             buffers.add(VkCommandBufferSubmitInfo{commandBuffer: buffer})
         }

@@ -1,0 +1,1253 @@
+#global public
+#global namespace Streaming
+
+using Swag
+
+/*
+Loads byte ranges of resources asynchronously, by priority, and hands them back ready to use.
+
+A request names a range of a resource on an [[Core.Streaming.ISource]], a priority, the
+requests it depends on, and an optional decode function that turns the bytes read into the bytes
+its owner uses, such as the GPU blocks of one texture level. The loader reads the most urgent
+requests first, a bounded number at a time and within a staging memory budget, gives the reads to
+their source in batches, decompresses what the source did not, decodes on the runtime pool at
+`Background` priority, and delivers the results through [[Core.Streaming.Loader.pump]], on the
+thread that calls it, typically once per frame. Nothing waits: between two pumps, each stage
+starts on the thread that finished the previous one.
+
+Each call to [[Core.Streaming.Loader.request]] returns a handle that its holder releases with
+[[Core.Streaming.Loader.release]]. Requests with the same nonzero `key` share one load: each
+holder gets its own handle, the load runs at the highest priority of its holders, and it is
+cancelled once every holder has released it. A cancelled load stops at the end of the stage it is
+in, frees its memory, and is never delivered. A request that depends on others decodes once they
+are ready, reads their results, and fails when one of them fails.
+
+```swag
+var source: Streaming.MemorySource
+source.add("greeting", "hello")
+var loader = Streaming.Loader.create({manual: true})
+let request = loader.request({source: ref source, resource: "greeting", size: 5})
+var delivered: Array!{Streaming.Request}
+loader.pump(ref delivered)
+Swag.assert(loader.state(request) == .Ready and cast(string, loader.data(request)) == "hello")
+loader.release(request)
+```
+*/
+#[Swag.NoCopy]
+struct Loader
+{
+    options:      LoaderOptions
+    mutex:        Mutex
+    completions:  CompletionQueue
+    entries:      Array!{*LoadEntry}       // Every entry ever allocated; their addresses never change.
+    freeEntries:  Array!{*LoadEntry}       // Entries ready for reuse.
+    retiring:     Array!{*LoadEntry}       // Freed entries whose decode unit may still read as pending.
+    tickets:      Array!{Ticket}           // Handles, indexed by `Request.index - 1`.
+    freeTickets:  Array!{u32}
+    keys:         HashTable!{u64, *LoadEntry}
+    readQueue:    Array!{*LoadEntry}       // Heap of the queued entries, most urgent first.
+    decodeQueue:  Array!{*LoadEntry}       // Heap of the entries ready to decode, most urgent first.
+    delivery:     Array!{Request}          // Handles to deliver at the next pump.
+    sequence:     u64                      // Order of creation, which breaks priority ties.
+    readsInFlight:   u32
+    decodesInFlight: u32
+    closing:      bool
+    statistics:   LoaderStats
+}
+
+// Limits of a [[Core.Streaming.Loader]].
+struct LoaderOptions
+{
+    public
+    {
+        maxReadsInFlight:   u32  = 16                     // Reads given to sources and not yet harvested.
+        maxDecodesInFlight: u32                           // Decodes running at once; zero for one per processor.
+        stagingBudget:      u64  = 256 * 1024 * 1024      // Bytes of read and decoded data the loader holds before it stops starting reads.
+        manual:             bool                          // Whether requests advance only inside `pump`, decodes included, for deterministic tests.
+    }
+}
+
+// Names one holder's claim on a load of a [[Core.Streaming.Loader]]; the zero value names none.
+//
+// A handle stays valid until its holder releases it; afterwards its generation no longer matches
+// and every query answers as for a released request.
+struct Request
+{
+    index:      u32
+    generation: u32
+}
+
+impl Request
+{
+    // Returns whether the handle was returned by a request; it may have been released since.
+    mtd const isValid()->bool => .index != 0
+
+    // Returns whether both handles name the same claim.
+    mtd const opEquals(other: Request)->bool => .index == other.index and .generation == other.generation
+}
+
+// Where a request is in its life.
+enum RequestState
+{
+    Released     // The handle was released, or never named a request.
+    Queued       // Waiting for its read to start.
+    Reading      // Its read is with the source.
+    Waiting      // Read, waiting for the requests it depends on.
+    Decoding     // Decompressed and decoded on a worker.
+    Ready        // Its data can be used, until the handle is released.
+    Failed       // It could not be read or decoded; [[Core.Streaming.Loader.error]] says why.
+}
+
+// Describes a request given to [[Core.Streaming.Loader.request]].
+struct RequestDesc
+{
+    public
+    {
+        source:     ISource                     // Where the bytes are read.
+        resource:   string                      // Name of the resource in the source.
+        offset:     u64                         // First byte of the stored range.
+        size:       u64                         // Stored bytes of the range; at least one.
+        codec:      Codec = .None               // Storage of the range.
+        outputSize: u64                         // Bytes once decompressed; ignored when `codec` is `None`.
+        priority:   f32                         // Urgency: higher reads and decodes first.
+        key:        u64                         // Identity shared by identical requests, which then load once; zero for none.
+        after:      [..] const Request = []     // Requests whose data the decode reads; they must be ready first.
+        decode:     maybe func||(*DecodeContext) fail     // Turns the bytes read into the data delivered; null delivers them as read.
+    }
+}
+
+// What a decode function reads and writes.
+//
+// The function runs on a worker. It reads `input` and the data of the requests it depends on,
+// and fills `output`, which becomes the data of the request. A long decode can return early when
+// [[Core.Streaming.DecodeContext.isCancelled]] answers true.
+struct DecodeContext
+{
+    public
+    {
+        input:  [..] const u8 = ""   // The bytes read, decompressed.
+        output: Array!{u8}           // The data delivered; empty until the function fills it.
+    }
+
+    dependencies: Array!{[..] const u8}
+    entry:        maybe *LoadEntry
+}
+
+impl DecodeContext
+{
+    // Returns the data of the `index`-th request of `RequestDesc.after`.
+    mtd const dependency(index: u64)->[..] const u8 => .dependencies[index]
+
+    // Returns the number of requests the request depends on.
+    mtd const dependencyCount()->u64 => .dependencies.count
+
+    // Returns whether every holder released the request: its result will be discarded.
+    mtd const isCancelled()->bool => (unwrap .entry).cancelled.isRaised()
+}
+
+// Counters of a [[Core.Streaming.Loader]], as [[Core.Streaming.Loader.stats]] reports them.
+struct LoaderStats
+{
+    public
+    {
+        queued:           u32     // Loads waiting for their read.
+        reading:          u32     // Reads with a source.
+        waiting:          u32     // Loads read and waiting for their dependencies or a decode slot.
+        decoding:         u32     // Decodes running.
+        ready:            u32     // Loads ready or failed, held by their requests.
+        stagingBytes:     u64     // Bytes of read and decoded data held now.
+        peakStagingBytes: u64     // Most bytes held at once.
+        bytesRead:        u64     // Stored bytes read since creation.
+        completed:        u64     // Loads that became ready.
+        failed:           u64     // Loads that failed.
+        cancelled:        u64     // Loads released before they became ready.
+        coalesced:        u64     // Requests that joined a load already requested.
+        batches:          u64     // Batches of reads given to sources.
+    }
+}
+
+// One load, shared by the handles of its holders.
+#[Swag.NoDoc]
+#[Swag.NoCopy]
+struct LoadEntry
+{
+    read:         Read
+    work:         Work
+    source:       maybe ISource
+    decode:       maybe func||(*DecodeContext) fail
+    key:          u64
+    generation:   u32
+    state:        RequestState
+    priority:     f32                     // Highest priority of its tickets.
+    sequence:     u64
+    heapIndex:    u64
+    cancelled:    AtomicFlag              // Raised once no holder remains.
+    live:         bool
+    failOnRead:   bool                    // A dependency failed while the read was with the source.
+    buffer:       Array!{u8}              // Bytes read.
+    output:       Array!{u8}              // Data delivered.
+    charged:      u64                     // Staging bytes charged to the budget.
+    error:        String
+    tickets:      Array!{u32}             // Tickets that hold this entry.
+    dependencies: Array!{u32}             // Internal tickets on the entries this one depends on.
+    dependents:   Array!{*LoadEntry}
+}
+
+// One holder's claim on an entry.
+#[Swag.NoDoc]
+struct Ticket
+{
+    entry:      maybe *LoadEntry
+    generation: u32
+    priority:   f32
+    byDependent: bool      // Held by a dependent entry rather than by a caller.
+    delivered:  bool
+}
+
+impl Loader
+{
+    // Creates a loader with `options`.
+    func create(options: LoaderOptions = {})->Loader
+    {
+        var result: #returntype
+        result.options = options
+        if not result.options.maxDecodesInFlight
+        {
+            result.options.maxDecodesInFlight = Math.max(Hardware.processorCount(), 1)
+        }
+
+        result.options.maxReadsInFlight = Math.max(result.options.maxReadsInFlight, 1)
+        return result
+    }
+
+    // Waits for every read and decode in flight, then frees every load.
+    //
+    // Sources must complete the reads they were given, and outlive the loader; the handles still
+    // held become invalid.
+    mtd opDrop()
+    {
+        .closing = true
+        for
+        {
+            .harvest()
+            if .isQuiet()
+            {
+                break
+            }
+
+            let loader = me
+            helpUntil(func|loader|()->bool => loader.hasCompletions() or loader.isQuiet())
+        }
+
+        // A source may still be returning from the push that completed its last read.
+        let queue = ref .completions
+        helpUntil(func|queue|()->bool => queue.active.load() == 0)
+        for entry in .retiring
+        {
+            entry.work.wait()
+        }
+
+        for entry in .entries
+        {
+            entry.work.wait()
+            Memory.delete(entry)
+        }
+    }
+
+    // Starts loading what `desc` describes and returns the caller's handle on it.
+    //
+    // A request with the `key` of a load that is not released joins it instead: its priority
+    // raises the load's, and it is delivered at the next pump when the load is already ready or
+    // failed. A request whose dependency was released fails.
+    mtd request(desc: RequestDesc)->Request
+    {
+        Swag.assert(desc.size > 0, "a request reads at least one byte")
+        var batch: Array!{*Read}
+        var result: Request
+        scope
+        {
+            .mutex.lock()
+            defer .mutex.unlock()
+            result = .addRequest(desc)
+            .advance(ref batch)
+        }
+
+        .submit(batch)
+        return result
+    }
+
+    // Releases the caller's handle.
+    //
+    // When it was the last handle on its load, the load is cancelled: a queued load is dropped at
+    // once, a read or decode in flight finishes, then its memory is freed and nothing is
+    // delivered, and a ready load frees its data. Releasing a released handle does nothing.
+    mtd release(request: Request)
+    {
+        var batch: Array!{*Read}
+        scope
+        {
+            .mutex.lock()
+            defer .mutex.unlock()
+            .dropTicket(request)
+            .advance(ref batch)
+        }
+
+        .submit(batch)
+    }
+
+    // Changes the priority of the caller's handle; the load takes the highest priority of its
+    // holders and of the requests that depend on it.
+    //
+    // A queued load moves in the read order, and a load waiting to decode in the decode order.
+    mtd setPriority(request: Request, priority: f32)
+    {
+        var batch: Array!{*Read}
+        scope
+        {
+            .mutex.lock()
+            defer .mutex.unlock()
+            let ticket = .ticketOf(request)
+            if not ticket
+            {
+                return
+            }
+
+            ticket.priority = priority
+            .updatePriority(unwrap ticket.entry)
+            .advance(ref batch)
+        }
+
+        .submit(batch)
+    }
+
+    // Returns where the load of a handle is.
+    mtd state(request: Request)->RequestState
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        let entry = .entryOf(request)
+        return entry ? entry.state : .Released
+    }
+
+    // Returns the data of a ready load, empty otherwise. It stays valid until the handle is
+    // released.
+    mtd data(request: Request)->[..] const u8
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        let entry = .entryOf(request)
+        if not entry or entry.state != .Ready
+        {
+            return ""
+        }
+
+        return entry.output.toSlice()
+    }
+
+    // Returns why a load failed, empty otherwise. It stays valid until the handle is released.
+    mtd error(request: Request)->string
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        let entry = .entryOf(request)
+        return entry ? entry.error.toString() : ""
+    }
+
+    // Returns the counters of the loader.
+    mtd stats()->LoaderStats
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        return .statistics
+    }
+
+    // Returns whether no load is queued, read or decoded: every request is ready, failed or
+    // released.
+    mtd isIdle()->bool
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        return .readQueue.isEmpty() and .readsInFlight == 0 and .decodesInFlight == 0 and .statistics.waiting == 0
+    }
+
+    // Advances the loads and appends to `delivered` every handle whose load became ready or
+    // failed since the last pump, most urgent first.
+    //
+    // This is the only place loads are delivered, on the thread of the caller. In manual mode it is
+    // also the only place they advance: it harvests the completed reads, runs the decodes on the
+    // calling thread and starts the next reads.
+    mtd pump(delivered: *Array!{Request})
+    {
+        if .options.manual
+        {
+            .harvest()
+            .runDecodes()
+        }
+
+        var batch: Array!{*Read}
+        scope
+        {
+            .mutex.lock()
+            defer .mutex.unlock()
+            .startReads(ref batch)
+            var ready: Array!{Request}
+            for request in .delivery
+            {
+                let ticket = .ticketOf(request)
+                if ticket and not ticket.delivered
+                {
+                    ticket.delivered = true
+                    ready.add(request)
+                }
+            }
+
+            .delivery.clear()
+            let tickets = ref .tickets
+            ready.sort(func|tickets|(x, y: Request)->s32
+            {
+                let a = (deref tickets)[x.index - 1].priority
+                let b = (deref tickets)[y.index - 1].priority
+                return a != b ? (a > b ? -1 : 1) : x.index <=> y.index
+            })
+            delivered.add(ready.toSlice())
+        }
+
+        .submit(batch)
+    }
+
+    // Waits until the load of a handle is ready or failed, helping the runtime pool meanwhile.
+    //
+    // For callers that need a resource now, such as a thumbnail or a test. The load is still
+    // delivered by the next pump. In manual mode it pumps, appending nothing, until then.
+    mtd waitFor(request: Request)
+    {
+        let loader = me
+        let done   = func|loader, request|()->bool
+        {
+            let state = loader.state(request)
+            return state == .Ready or state == .Failed or state == .Released
+        }
+
+        if .options.manual
+        {
+            while not done()
+            {
+                .harvest()
+                .runDecodes()
+                var batch: Array!{*Read}
+                scope
+                {
+                    .mutex.lock()
+                    defer .mutex.unlock()
+                    .startReads(ref batch)
+                }
+
+                .submit(batch)
+                if not done()
+                {
+                    helpUntil(func|loader|()->bool => loader.hasCompletions())
+                }
+            }
+
+            return
+        }
+
+        helpUntil(done)
+    }
+}
+
+private impl Loader
+{
+    // Starts the reads the limits allow, unless the loader advances only when pumped.
+    mtd advance(batch: *Array!{*Read})
+    {
+        if not .options.manual
+        {
+            .startReads(batch)
+        }
+    }
+
+    // Joins the load of the same key, or creates one; the lock is held.
+    mtd addRequest(desc: RequestDesc)->Request
+    {
+        if desc.key
+        {
+            if let found = .keys.tryFind(desc.key)
+            {
+                let entry = found.value
+                .statistics.coalesced += 1
+                let result = .addTicket(entry, desc.priority, false)
+                if entry.state == .Ready or entry.state == .Failed
+                {
+                    .delivery.add(result)
+                }
+
+                .updatePriority(entry)
+                return result
+            }
+        }
+
+        let entry = .newEntry()
+        entry.source          = desc.source
+        entry.decode          = desc.decode
+        entry.key             = desc.key
+        entry.state           = .Queued
+        entry.priority        = desc.priority
+        entry.sequence        = .sequence
+        entry.read.resource   = String.from(desc.resource)
+        entry.read.offset     = desc.offset
+        entry.read.size       = desc.size
+        entry.read.codec      = desc.codec
+        entry.read.outputSize = desc.codec == .None ? desc.size : desc.outputSize
+        .sequence += 1
+        if desc.key
+        {
+            .keys.add(desc.key, entry)
+        }
+
+        let result = .addTicket(entry, desc.priority, false)
+        var broken = false
+        for dependency in desc.after
+        {
+            let slot   = .reserveTicket()
+            let target = .entryOf(dependency)
+            if not target
+            {
+                .freeTickets.add(slot)
+                broken = true
+                continue
+            }
+
+            let ticket = .bindTicket(slot, target, desc.priority, true)
+            entry.dependencies.add(ticket.index)
+            target.dependents.add(entry)
+            if target.state == .Failed
+            {
+                broken = true
+            }
+
+            .updatePriority(target)
+        }
+
+        .statistics.queued += 1
+        .pushHeap(ref .readQueue, entry)
+        if broken
+        {
+            .failEntry(entry, "a request it depends on failed or was released")
+        }
+
+        return result
+    }
+
+    mtd const isQuiet()->bool => .readsInFlight == 0 and .decodesInFlight == 0
+
+    mtd hasCompletions()->bool
+    {
+        .completions.mutex.lock()
+        defer .completions.mutex.unlock()
+        return not .completions.reads.isEmpty()
+    }
+
+    // Returns an unused entry, reusing a freed one whose decode unit has finished.
+    mtd newEntry()->*LoadEntry
+    {
+        var index = 0_u64
+        while index < .retiring.count
+        {
+            if .retiring[index].work.isPending()
+            {
+                index += 1
+                continue
+            }
+
+            .freeEntries.add(.retiring[index])
+            .retiring.removeAt(index)
+        }
+
+        var entry: *LoadEntry
+        if .freeEntries.count
+        {
+            entry = .freeEntries.popBack()
+        }
+        else
+        {
+            entry = Memory.new!{LoadEntry}()
+            .entries.add(entry)
+            if .entries.count == 1
+            {
+                // The queue wakes the loader on the pushing thread, unless the loader is manual.
+                let loader = me
+                if not .options.manual
+                {
+                    .completions.notify = func|loader|() { loader.harvest() }
+                }
+            }
+        }
+
+        entry.live = true
+        entry.cancelled.reset()
+        entry.read.owner = cast(*void, entry)
+        return entry
+    }
+
+    mtd addTicket(entry: *LoadEntry, priority: f32, byDependent: bool)->Request
+    {
+        let index = .reserveTicket()
+        return .bindTicket(index, entry, priority, byDependent)
+    }
+
+    // Takes an unused ticket slot.
+    mtd reserveTicket()->u32
+    {
+        if .freeTickets.count
+        {
+            return .freeTickets.popBack()
+        }
+
+        .tickets.add(Ticket{})
+        return cast(u32, .tickets.count)
+    }
+
+    // Makes the ticket slot `index` a claim on `entry`.
+    mtd bindTicket(index: u32, entry: *LoadEntry, priority: f32, byDependent: bool)->Request
+    {
+        with let ticket = ref .tickets[index - 1]
+        {
+            .entry       = entry
+            .priority    = priority
+            .byDependent = byDependent
+            .delivered   = false
+            .generation += 1
+        }
+
+        entry.tickets.add(index)
+        return {index, .tickets[index - 1].generation}
+    }
+
+    mtd ticketOf(request: Request)->maybe *Ticket
+    {
+        if not request.index or request.index > .tickets.count
+        {
+            return null
+        }
+
+        let ticket = ref .tickets[request.index - 1]
+        if ticket.generation != request.generation or not ticket.entry
+        {
+            return null
+        }
+
+        return ticket
+    }
+
+    mtd entryOf(request: Request)->maybe *LoadEntry
+    {
+        let ticket = .ticketOf(request)
+        return ticket ? ticket.entry : null
+    }
+
+    // Removes a ticket from its entry, cancelling the entry when it was the last one.
+    mtd dropTicket(request: Request)
+    {
+        let ticket = .ticketOf(request)
+        if not ticket
+        {
+            return
+        }
+
+        let entry = unwrap ticket.entry
+        ticket.entry = null
+        .freeTickets.add(request.index)
+        for held, position in entry.tickets where held == request.index
+        {
+            entry.tickets.removeAt(position)
+            break
+        }
+
+        if entry.tickets.count
+        {
+            .updatePriority(entry)
+            return
+        }
+
+        .cancelEntry(entry)
+    }
+
+    // Drops an entry no ticket holds: at once when no stage of it is in flight, else at the end
+    // of that stage.
+    mtd cancelEntry(entry: *LoadEntry)
+    {
+        discard entry.cancelled.raise()
+        if entry.key
+        {
+            .keys.remove(entry.key)
+            entry.key = 0
+        }
+
+        switch entry.state
+        {
+        case .Queued:
+            .removeHeap(ref .readQueue, entry)
+            .statistics.queued -= 1
+            .statistics.cancelled += 1
+            .freeEntry(entry)
+        case .Waiting:
+            if entry.heapIndex != Swag.U64.Max
+            {
+                .removeHeap(ref .decodeQueue, entry)
+            }
+
+            .statistics.waiting -= 1
+            .statistics.cancelled += 1
+            .freeEntry(entry)
+        case .Ready, .Failed:
+            .statistics.ready -= 1
+            .freeEntry(entry)
+        default:
+            // Reading or decoding: the end of the stage frees it.
+            break
+        }
+    }
+
+    // Frees the memory of an entry and its claims on its dependencies, and recycles it.
+    mtd freeEntry(entry: *LoadEntry)
+    {
+        .chargeStaging(entry, 0)
+        entry.buffer.free()
+        entry.output.free()
+        entry.read.resource.clear()
+        entry.read.destination = entry.buffer.toSlice()
+        entry.read.decompressed = false
+        entry.read.failed = false
+        entry.read.error.clear()
+        entry.error.clear()
+        entry.failOnRead = false
+        entry.decode = null
+        entry.source = null
+        entry.dependents.clear()
+        let dependencies = #move entry.dependencies
+        entry.live = false
+        entry.generation += 1
+        .retiring.add(entry)
+        for index in dependencies
+        {
+            let ticket = ref .tickets[index - 1]
+            if ticket.entry
+            {
+                let target = ticket.entry
+                for dependent, position in target.dependents where dependent == entry
+                {
+                    target.dependents.removeAt(position)
+                    break
+                }
+
+                .dropTicket({index, ticket.generation})
+            }
+        }
+    }
+
+    // Sets the staging bytes an entry holds to `bytes`.
+    mtd chargeStaging(entry: *LoadEntry, bytes: u64)
+    {
+        .statistics.stagingBytes = .statistics.stagingBytes - entry.charged + bytes
+        entry.charged = bytes
+        .statistics.peakStagingBytes = Math.max(.statistics.peakStagingBytes, .statistics.stagingBytes)
+    }
+
+    // Recomputes the priority of an entry from its tickets, and passes it to its dependencies.
+    mtd updatePriority(entry: *LoadEntry)
+    {
+        var priority = Swag.F32.Min
+        for index in entry.tickets
+        {
+            priority = Math.max(priority, .tickets[index - 1].priority)
+        }
+
+        if priority == entry.priority
+        {
+            return
+        }
+
+        entry.priority = priority
+        if entry.state == .Queued
+        {
+            .fixHeap(ref .readQueue, entry)
+        }
+        else if entry.state == .Waiting and entry.heapIndex != Swag.U64.Max
+        {
+            .fixHeap(ref .decodeQueue, entry)
+        }
+
+        for index in entry.dependencies
+        {
+            let ticket = ref .tickets[index - 1]
+            if ticket.entry
+            {
+                ticket.priority = priority
+                .updatePriority(ticket.entry)
+            }
+        }
+    }
+
+    // Fails an entry and the entries that depend on it.
+    mtd failEntry(entry: *LoadEntry, message: string)
+    {
+        switch entry.state
+        {
+        case .Queued:
+            .removeHeap(ref .readQueue, entry)
+            .statistics.queued -= 1
+        case .Waiting:
+            if entry.heapIndex != Swag.U64.Max
+            {
+                .removeHeap(ref .decodeQueue, entry)
+            }
+
+            .statistics.waiting -= 1
+        case .Reading:
+            entry.failOnRead = true
+            if entry.error.isEmpty()
+            {
+                entry.error = String.from(message)
+            }
+
+            return
+        default:
+            return
+        }
+
+        .finishFailed(entry, message)
+    }
+
+    // Records the failure of an entry no stage of which is in flight.
+    mtd finishFailed(entry: *LoadEntry, message: string)
+    {
+        if entry.error.isEmpty()
+        {
+            entry.error = String.from(message)
+        }
+
+        entry.state = .Failed
+        entry.buffer.free()
+        entry.output.free()
+        .chargeStaging(entry, 0)
+        .statistics.failed += 1
+        .statistics.ready += 1
+        .deliver(entry)
+        let dependents = entry.dependents
+        for dependent in dependents
+        {
+            .failEntry(dependent, "a request it depends on failed")
+        }
+    }
+
+    // Queues the delivery of every caller's ticket of an entry.
+    mtd deliver(entry: *LoadEntry)
+    {
+        for index in entry.tickets where not .tickets[index - 1].byDependent
+        {
+            .delivery.add({index, .tickets[index - 1].generation})
+        }
+    }
+
+    // Returns whether every dependency of an entry is ready.
+    mtd const dependenciesReady(entry: *LoadEntry)->bool
+    {
+        for index in entry.dependencies
+        {
+            let target = .tickets[index - 1].entry
+            if not target or target.state != .Ready
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Takes the queued entries that fit the limits, most urgent first, into a batch of reads.
+    mtd startReads(batch: *Array!{*Read})
+    {
+        if .closing
+        {
+            return
+        }
+
+        while .readQueue.count and .readsInFlight < .options.maxReadsInFlight
+        {
+            let entry = .readQueue[0]
+            if .statistics.stagingBytes and .statistics.stagingBytes + entry.read.size > .options.stagingBudget
+            {
+                break
+            }
+
+            .startRead(entry, batch)
+        }
+
+        // Data that only dependent requests hold cannot be released by any owner: when nothing is
+        // in flight to free memory, a request linked by a dependency starts beyond the budget, so
+        // that the chain completes and releases what it holds.
+        if .readQueue.count and .readsInFlight == 0 and .decodesInFlight == 0 and .statistics.stagingBytes
+        {
+            var chosen: maybe *LoadEntry
+            for entry in .readQueue where entry.dependents.count or (entry.dependencies.count and .dependenciesReady(entry))
+            {
+                if not chosen or isBefore(entry, chosen)
+                {
+                    chosen = entry
+                }
+            }
+
+            if chosen
+            {
+                .startRead(chosen, batch)
+            }
+        }
+    }
+
+    // Moves a queued entry to the reading state and adds its read to a batch.
+    mtd startRead(entry: *LoadEntry, batch: *Array!{*Read})
+    {
+        .removeHeap(ref .readQueue, entry)
+        let source   = unwrap entry.source
+        let received = entry.read.codec != .None and source.decompresses(entry.read.codec) ? entry.read.outputSize : entry.read.size
+        entry.buffer.resize(received)
+        entry.read.destination = entry.buffer.toSlice()
+        .chargeStaging(entry, received)
+        entry.state = .Reading
+        .statistics.queued  -= 1
+        .statistics.reading += 1
+        .readsInFlight      += 1
+        batch.add(ref entry.read)
+    }
+
+    // Gives a batch of reads to their sources, outside the lock, one batch per source.
+    mtd submit(batch: Array!{*Read})
+    {
+        if not batch.count
+        {
+            return
+        }
+
+        var remaining = batch
+        while remaining.count
+        {
+            let source = unwrap (cast(*LoadEntry, unwrap remaining[0].owner)).source
+            var group: Array!{*Read}
+            var others: Array!{*Read}
+            for read in remaining
+            {
+                if (cast(*LoadEntry, unwrap read.owner)).source == source
+                {
+                    group.add(read)
+                }
+                else
+                {
+                    others.add(read)
+                }
+            }
+
+            scope
+            {
+                .mutex.lock()
+                defer .mutex.unlock()
+                .statistics.batches += 1
+            }
+
+            source.submit(group.toSlice(), ref .completions)
+            remaining = #move others
+        }
+    }
+
+    // Takes the completed reads and moves their entries to the next stage.
+    mtd harvest()
+    {
+        var reads: Array!{*Read}
+        .completions.take(ref reads)
+        var batch: Array!{*Read}
+        scope
+        {
+            .mutex.lock()
+            defer .mutex.unlock()
+            for read in reads
+            {
+                let entry = cast(*LoadEntry, unwrap read.owner)
+                .readsInFlight      -= 1
+                .statistics.reading -= 1
+                .statistics.bytesRead += read.size
+                if entry.cancelled.isRaised()
+                {
+                    .statistics.cancelled += 1
+                    .freeEntry(entry)
+                    continue
+                }
+
+                if read.failed or entry.failOnRead
+                {
+                    entry.state = .Waiting
+                    .statistics.waiting += 1
+                    .failEntry(entry, read.failed ? read.error.toString() : entry.error.toString())
+                    continue
+                }
+
+                entry.state      = .Waiting
+                entry.heapIndex  = Swag.U64.Max
+                .statistics.waiting += 1
+                if .dependenciesReady(entry)
+                {
+                    .pushHeap(ref .decodeQueue, entry)
+                }
+            }
+
+            .startDecodes()
+            .startReads(ref batch)
+        }
+
+        .submit(batch)
+    }
+
+    // Starts the decodes the limit allows, most urgent first, on the runtime pool.
+    mtd startDecodes()
+    {
+        if .options.manual or .closing
+        {
+            return
+        }
+
+        while .decodeQueue.count and .decodesInFlight < .options.maxDecodesInFlight
+        {
+            let entry = .takeDecode()
+            let loader = me
+            entry.work.submit(func|loader, entry|() { loader.decodeEntry(entry) }, .Background)
+        }
+    }
+
+    // Moves the most urgent entry ready to decode to the decoding state.
+    mtd takeDecode()->*LoadEntry
+    {
+        let entry = .decodeQueue[0]
+        .removeHeap(ref .decodeQueue, entry)
+        entry.state = .Decoding
+        .statistics.waiting  -= 1
+        .statistics.decoding += 1
+        .decodesInFlight     += 1
+        return entry
+    }
+
+    // Runs every pending decode on the calling thread, for the manual mode.
+    mtd runDecodes()
+    {
+        for
+        {
+            var entry: *LoadEntry
+            scope
+            {
+                .mutex.lock()
+                defer .mutex.unlock()
+                if not .decodeQueue.count
+                {
+                    return
+                }
+
+                entry = .takeDecode()
+            }
+
+            .decodeEntry(entry)
+        }
+    }
+
+    // Decompresses and decodes an entry, then records its outcome.
+    mtd decodeEntry(entry: *LoadEntry)
+    {
+        var inflated: Array!{u8}
+        var context:  DecodeContext
+        context.entry = entry
+        var failure: String
+        if not entry.cancelled.isRaised()
+        {
+            scope
+            {
+                .mutex.lock()
+                defer .mutex.unlock()
+                for index in entry.dependencies
+                {
+                    context.dependencies.add((unwrap .tickets[index - 1].entry).output.toSlice())
+                }
+            }
+
+            var input = entry.buffer.toSlice()
+            var error: Swag.Error
+            catch
+            {
+                if entry.read.codec == .Zstd and not entry.read.decompressed
+                {
+                    inflated = try Compress.Zstd.decompress(input, entry.read.outputSize)
+                    if inflated.count != entry.read.outputSize
+                    {
+                        fail Errors.InvalidFormatError{"the decompressed range does not have its declared size"}
+                    }
+
+                    input = inflated.toSlice()
+                }
+
+                context.input = input
+                if let decode = entry.decode
+                {
+                    try decode(ref context)
+                }
+                else if inflated.count
+                {
+                    context.output = #move inflated
+                }
+                else
+                {
+                    context.output = #move entry.buffer
+                }
+            } into error
+            if not error.isEmpty()
+            {
+                failure = String.from(Errors.message(error.value()))
+            }
+        }
+
+        var batch: Array!{*Read}
+        scope
+        {
+            .mutex.lock()
+            defer .mutex.unlock()
+            .decodesInFlight     -= 1
+            .statistics.decoding -= 1
+            if entry.cancelled.isRaised()
+            {
+                .statistics.cancelled += 1
+                .freeEntry(entry)
+            }
+            else if not failure.isEmpty()
+            {
+                .finishFailed(entry, failure)
+            }
+            else
+            {
+                entry.buffer.free()
+                entry.output = #move context.output
+                .chargeStaging(entry, entry.output.count)
+                entry.state = .Ready
+                .statistics.ready     += 1
+                .statistics.completed += 1
+                .deliver(entry)
+                for dependent in entry.dependents where dependent.state == .Waiting and dependent.heapIndex == Swag.U64.Max and .dependenciesReady(dependent)
+                {
+                    .pushHeap(ref .decodeQueue, dependent)
+                }
+
+                // The data of the dependencies is no longer needed by this entry.
+                let dependencies = #move entry.dependencies
+                for index in dependencies
+                {
+                    let ticket = ref .tickets[index - 1]
+                    if ticket.entry
+                    {
+                        let target = ticket.entry
+                        for dependent, position in target.dependents where dependent == entry
+                        {
+                            target.dependents.removeAt(position)
+                            break
+                        }
+
+                        .dropTicket({index, ticket.generation})
+                    }
+                }
+            }
+
+            .startDecodes()
+            .startReads(ref batch)
+        }
+
+        .submit(batch)
+    }
+
+    // Returns whether `a` is more urgent than `b`.
+    func isBefore(a, b: *LoadEntry)->bool => a.priority != b.priority ? a.priority > b.priority : a.sequence < b.sequence
+
+    mtd pushHeap(heap: *Array!{*LoadEntry}, entry: *LoadEntry)
+    {
+        entry.heapIndex = heap.count
+        heap.add(entry)
+        .siftUp(heap, entry.heapIndex)
+    }
+
+    mtd removeHeap(heap: *Array!{*LoadEntry}, entry: *LoadEntry)
+    {
+        let index = entry.heapIndex
+        let last  = heap.popBack()
+        entry.heapIndex = Swag.U64.Max
+        if last == entry
+        {
+            return
+        }
+
+        (deref heap)[index] = last
+        last.heapIndex     = index
+        .siftUp(heap, index)
+        .siftDown(heap, last.heapIndex)
+    }
+
+    mtd fixHeap(heap: *Array!{*LoadEntry}, entry: *LoadEntry)
+    {
+        .siftUp(heap, entry.heapIndex)
+        .siftDown(heap, entry.heapIndex)
+    }
+
+    mtd siftUp(heap: *Array!{*LoadEntry}, start: u64)
+    {
+        var index = start
+        while index
+        {
+            let parent = (index - 1) / 2
+            if not isBefore((deref heap)[index], (deref heap)[parent])
+            {
+                break
+            }
+
+            .swapHeap(heap, index, parent)
+            index = parent
+        }
+    }
+
+    mtd siftDown(heap: *Array!{*LoadEntry}, start: u64)
+    {
+        var index = start
+        for
+        {
+            var best  = index
+            let left  = index * 2 + 1
+            let right = left + 1
+            if left < heap.count and isBefore((deref heap)[left], (deref heap)[best])
+            {
+                best = left
+            }
+
+            if right < heap.count and isBefore((deref heap)[right], (deref heap)[best])
+            {
+                best = right
+            }
+
+            if best == index
+            {
+                break
+            }
+
+            .swapHeap(heap, index, best)
+            index = best
+        }
+    }
+
+    mtd swapHeap(heap: *Array!{*LoadEntry}, a, b: u64)
+    {
+        let first = (deref heap)[a]
+        (deref heap)[a] = (deref heap)[b]
+        (deref heap)[b] = first
+        (deref heap)[a].heapIndex = a
+        (deref heap)[b].heapIndex = b
+    }
+}

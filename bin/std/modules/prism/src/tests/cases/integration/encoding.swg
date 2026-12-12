@@ -123,6 +123,7 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
 {
     let gpu: Prism.IDevice = device
     var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     expect renderer.upload(scene)
     var world: Prism.RenderWorld
     world.extract(scene)
@@ -279,4 +280,228 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     gpu.destroyTexture(texture)
     gpu.destroyBuffer(index)
     gpu.destroyBuffer(vertices)
+}
+
+// Records `draws` overlapping draws of one pass over `target`, from draw `first`: draw `d` covers
+// cell `d % 16` of the four by four grid in a color of its own, so a later draw of a cell hides
+// an earlier one, and only the order of the draws decides the image.
+func recordCells(commands: *CommandList, target: TargetHandle, pipeline: PipelineHandle, vertices, index: BufferHandle, texture: TextureHandle, first, count: u32)
+{
+    commands.beginPass(target, {0, 0, 0.5, 1})
+    commands.setPipeline(pipeline)
+    commands.setVertexBuffer(0, vertices, 8)
+    commands.setIndexBuffer(index, .U32)
+    commands.setTexture(0, texture)
+    for draw in first until first + count
+    {
+        let cell = draw % 16
+        commands.setUniforms(0, Vector4{cast(f32, cell % 4) * 0.5, cast(f32, cell / 4) * 0.5, 0, 0})
+        commands.setUniforms(1, Vector4{cast(f32, draw % 3) * 0.5, cast(f32, draw % 5) * 0.25, cast(f32, draw % 7) / 6, 1})
+        commands.drawIndexed(6)
+    }
+
+    commands.endPass()
+}
+
+// Reports whether two images hold the same bytes.
+func sameImage(a, b: Pixel.Image)->bool
+{
+    return a.width == b.width and
+           a.height == b.height and
+           a.pixels.count == b.pixels.count and
+           Memory.compare(a.pixels.storage(), b.pixels.storage(), a.pixels.count) == 0
+}
+
+// A pass split over several lists of one submission runs as one pass: the clear happens once,
+// the multisampled target resolves once, and the draws keep their order, in order and as
+// parallel jobs, with nothing for the validation layer to report.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    let corners: [8] f32 = [-1, -1, -0.5, -1, -0.5, -0.5, -1, -0.5]
+    let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
+    let white: [4] u8    = [255, 255, 255, 255]
+    let vertices = expect gpu.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
+    let index    = expect gpu.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
+    let texture  = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, white)
+    let target   = expect gpu.createTarget({width: 32, height: 32, samples: 4})
+
+    let attributes: [1] VertexAttribute = [{location: 0, format: .Float2, slot: 0}]
+    let blocks:     [2] string          = ["Shift", "Paint"]
+    let samplers:   [1] string          = ["image"]
+    let pipeline = expect gpu.createPipeline({shaders: {CellVertex, CellFragment},
+                                              attributes: attributes,
+                                              uniformBlocks: blocks,
+                                              samplers: samplers,
+                                              cullMode: .None,
+                                              depthWrite: false})
+
+    // The whole pass in one list.
+    const Draws = 60_u32
+    var whole: CommandList
+    whole.declareExplicit()
+    recordCells(ref whole, target, pipeline, vertices, index, texture, 0, Draws)
+    expect gpu.submit(ref whole)
+    let expected = expect gpu.readTarget(target)
+
+    // The same pass in four parts, translated in order, then in parallel.
+    const Parts = 4_u32
+    var parts:    [Parts] CommandList
+    var pointers: Array!{*const CommandList}
+    for part in Parts
+    {
+        let commands = ref parts[part]
+        commands.declareExplicit()
+        if part
+        {
+            commands.declareResumed()
+        }
+
+        if part + 1 < Parts
+        {
+            commands.declareSuspended()
+        }
+
+        recordCells(commands, target, pipeline, vertices, index, texture, part * (Draws / Parts), Draws / Parts)
+        pointers.add(commands)
+    }
+
+    for inJobs in 2
+    {
+        device.parallelCommands = inJobs ? 0 : Swag.U64.Max
+        let before = device.stats()
+        discard expect gpu.submit(SubmitDesc{lists: pointers.toSlice()})
+        let after = device.stats()
+        Swag.require(after.parallelLists - before.parallelLists == (inJobs ? Parts : 0))
+        Swag.require(after.draws - before.draws == Draws)
+        Swag.require(after.validationMessages == before.validationMessages)
+        Swag.require(sameImage(expect gpu.readTarget(target), expected))
+    }
+
+    gpu.destroyPipeline(pipeline)
+    gpu.destroyTarget(target)
+    gpu.destroyTexture(texture)
+    gpu.destroyBuffer(index)
+    gpu.destroyBuffer(vertices)
+}
+
+// The device refuses a split pass whose parts do not meet: a suspended list with no resumed list
+// after it, a resumed list that starts its submission, a tracked part, and a command that would
+// run between two parts.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let target = expect gpu.createTarget({width: 8, height: 8})
+    defer gpu.destroyTarget(target)
+
+    func message(gpu: IDevice, lists: [..] *const CommandList)->String
+    {
+        var error: Swag.Error
+        discard catch gpu.submit(SubmitDesc{lists: lists}) into error
+        return Errors.message(error.value())
+    }
+
+    var suspended, resumed, tracked: CommandList
+    suspended.declareExplicit()
+    suspended.declareSuspended()
+    suspended.beginPass(target, {0, 0, 0, 1})
+    suspended.endPass()
+    resumed.declareExplicit()
+    resumed.declareResumed()
+    resumed.beginPass(target, {0, 0, 0, 1})
+    resumed.endPass()
+    tracked.declareSuspended()
+    tracked.beginPass(target, {0, 0, 0, 1})
+    tracked.endPass()
+
+    let alone: [1] *const CommandList = [ref suspended]
+    Swag.require(message(gpu, alone) == "a suspended command list is not followed by a resumed one in its submission")
+    let first: [1] *const CommandList = [ref resumed]
+    Swag.require(message(gpu, first) == "a resumed command list starts its submission")
+    let untracked: [2] *const CommandList = [ref tracked, ref resumed]
+    Swag.require(message(gpu, untracked) == "a command list that suspends or resumes a pass is not explicit")
+
+    suspended.barrier(Barrier.ofTarget(target, .Color, .ColorTarget, .ColorTarget))
+    let between: [2] *const CommandList = [ref suspended, ref resumed]
+    Swag.require(message(gpu, between) == "a command runs between the parts of a split pass")
+}
+
+// Adds a sun to `scene` and a blended cube above each of its first `count` cubes, so that its
+// frames draw shadows, opaque, and transparent surfaces.
+func litAndBlended(scene: *Prism.Scene, count: u32)
+{
+    scene.materials.add(Prism.Material{alphaMode: .Blend, baseColor: {0.1, 0.3, 0.9, 0.5}})
+    var mesh: Prism.Mesh
+    var primitive = scene.meshes[0].primitives[0]
+    primitive.material = 1
+    mesh.primitives.add(#move primitive)
+    scene.meshes.add(#move mesh)
+    for index in count
+    {
+        let below = scene.nodes[index].translation
+        scene.nodes.add(Prism.Node{translation: {below.x, below.y, 1.5}, mesh: 1})
+        scene.roots.add(cast(u32, scene.nodes.count - 1))
+    }
+
+    scene.lights.add(Prism.Light{kind: .Directional, intensity: 3})
+    scene.nodes.add(Prism.Node{light: 0, rotation: Quaternion.fromAxisAngle({1, 0, 0}, -Math.ConstF32.Pi / 4)})
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+}
+
+// Returns the device counters and the image of one steady frame of `scene`, recording passes of
+// many draws in parts of `drawsPerList` draws, translated as parallel jobs.
+func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPerList: u32)->{stats: Prism.VulkanDeviceStats, image: Pixel.Image}
+{
+    let gpu: Prism.IDevice = device
+    device.parallelCommands = 0
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.background   = .Environment
+    renderer.settings.drawsPerList = drawsPerList
+    expect renderer.upload(scene)
+    var world: Prism.RenderWorld
+    world.extract(scene)
+
+    var camera: Prism.OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+
+    let before = device.stats()
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let after = device.stats()
+    var result: #returntype
+    result.stats.draws              = after.draws - before.draws
+    result.stats.parallelLists      = after.parallelLists - before.parallelLists
+    result.stats.stateMismatches    = after.stateMismatches - before.stateMismatches
+    result.stats.validationMessages = after.validationMessages - before.validationMessages
+    result.image                    = expect gpu.readTarget(target)
+    return result
+}
+
+// A frame whose shadow, depth, forward and transparent passes are split into parts of a few
+// draws gives the image of the frame that records each pass whole, bit for bit, with the same
+// draws and barriers, many more lists translated in parallel, and nothing for the validation layer
+// to report.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+
+    var scene = cubeGrid(64)
+    litAndBlended(ref scene, 16)
+    let whole = splitFrame(device, ref scene, 0)
+    let split = splitFrame(device, ref scene, 7)
+    Swag.require(whole.stats.draws > 64 * 3 and split.stats.draws == whole.stats.draws)
+    Swag.require(split.stats.parallelLists >= whole.stats.parallelLists + 3 * (64 / 7 - 1))
+    Swag.require(split.stats.stateMismatches == whole.stats.stateMismatches and split.stats.validationMessages == 0)
+    Swag.require(sameImage(split.image, whole.image))
 }

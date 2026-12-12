@@ -91,3 +91,118 @@ const FetchFragment = """
         }
     }
 }
+
+// Returns a 16 by 16 DDS file of pseudo-random blocks: legacy under `fourCc` with alpha pixels,
+// or DX10 when `dxgi` is set.
+func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
+{
+    var header: [32] u32
+    header[0]  = 0x20534444
+    header[1]  = 124
+    header[2]  = 0x00081007
+    header[3]  = 16
+    header[4]  = 16
+    header[5]  = cast(u32, blockSize * 16)
+    header[19] = 32
+    header[20] = 5
+    header[21] = dxgi ? 0x30315844 : fourCc
+    header[27] = 0x1000
+
+    var result: #returntype
+    result.add(Swag.makeSlice(cast([*] const u8, header.buffer), 128))
+    if dxgi
+    {
+        let dx10: [5] u32 = [dxgi, 3, 0, 1, 0]
+        result.add(Swag.makeSlice(cast([*] const u8, dx10.buffer), 20))
+    }
+
+    var state = 0x9E3779B9_u32
+    for blockSize * 16
+    {
+        state = state * 1664525 + 1013904223
+        result.add(cast(u8, state >> 24))
+    }
+
+    return result
+}
+
+// Each BC1 to BC6H format the device samples reads, texel for texel, what Pixel decodes from the
+// same blocks. BC4 reads as red alone, and BC6H as the same half floats.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.Safety(.Overflow, false)]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let features = gpu.features()
+
+    let samplerNames: [1] string = ["image"]
+    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, FetchFragment}, samplers: samplerNames, cullMode: .None, depthTest: false})
+    defer gpu.destroyPipeline(pipeline)
+    let output = expect gpu.createTexture({width: 16, height: 16, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
+    defer gpu.destroyTexture(output)
+
+    const Formats: [7] TextureFormat = [.Bc1, .Bc2, .Bc3, .Bc4, .Bc5, .Bc6hUfloat, .Bc6hSfloat]
+    const Codes:   [7] u32 = [0x31545844, 0x33545844, 0x35545844, 0x31495441, 0x32495441, 0, 0]
+    const Dxgi:    [7] u32 = [0, 0, 0, 0, 0, 95, 96]
+    for index in 7
+    {
+        let format = Formats[index]
+        if not features.samplesFormat(format)
+        {
+            continue
+        }
+
+        let file   = blocksDds(Codes[index], format.bytesPerBlock(), Dxgi[index])
+        let reader = expect Pixel.ImageReader.decode("blocks.dds", file.toSlice())
+        var source = expect reader.readCompressedTexture(0)
+        Swag.require(source.turnTopDown())
+        let texture = expect gpu.createTexture({width: 16, height: 16, format: format, mipmaps: false}, source.data())
+        defer gpu.destroyTexture(texture)
+
+        var commands: CommandList
+        commands.beginTexturePass({output}, {})
+        commands.setPipeline(pipeline)
+        commands.setTexture(0, texture)
+        commands.draw(3)
+        commands.endPass()
+        expect gpu.submit(ref commands)
+        let actual   = expect gpu.readTexture({output})
+        let expected = expect source.decode()
+
+        if format == .Bc6hUfloat or format == .Bc6hSfloat
+        {
+            let decoded = expected.convertedTo(.RGBAF32)
+            Swag.require(actual.pixelFormat == .RGBAF32 and decoded.pixelFormat == .RGBAF32)
+            let a = assume cast([*] const f32, actual.pixels.buffer)
+            let e = assume cast([*] const f32, decoded.pixels.buffer)
+            for i in 16 * 16
+            {
+                Swag.require(a[i * 4] == e[i * 4] and a[i * 4 + 1] == e[i * 4 + 1] and a[i * 4 + 2] == e[i * 4 + 2], "BC6H texel differs from its decoded image")
+            }
+
+            continue
+        }
+
+        // Decoders round the interpolated values of BC3 alpha, BC4 and BC5 differently: Pixel
+        // truncates as bcdec does, a driver may round either way, up to two levels apart.
+        let colors = actual.convertedTo(.RGBA8)
+        for y in 16
+        {
+            for x in 16
+            {
+                let a = colors.pixelColor(x, y)
+                let e = expected.pixelColor(x, y)
+                Swag.require(Math.abs(cast(s32, a.r) - e.r) <= 2, "BC texel differs from its decoded image")
+                if format == .Bc4
+                {
+                    Swag.require(a.g == 0 and a.b == 0 and a.a == 255)
+                    continue
+                }
+
+                Swag.require(Math.abs(cast(s32, a.g) - e.g) <= 2 and Math.abs(cast(s32, a.b) - e.b) <= 2 and Math.abs(cast(s32, a.a) - e.a) <= 2, "BC texel differs from its decoded image")
+            }
+        }
+    }
+}

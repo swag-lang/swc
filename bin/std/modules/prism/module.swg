@@ -54,7 +54,9 @@ file decoded by [[Pixel.Image]], into an [[Prism.Environment]] for image-based l
 specular cube by roughness, spherical harmonics for diffuse light, and a split-sum BRDF table.
 Shaders evaluate it with [[Prism.Environment.glslSource]], after the Khronos glTF Sample Viewer.
 The renderer lights every scene this way: with a procedural neutral studio by default, or with
-the image given to [[Prism.Renderer.setEnvironment]]. Its materials follow the Sample Viewer
+the image given to [[Prism.Renderer.setEnvironment]]. Baked environments are kept on disk, keyed
+by their image, their options, the device and the filter shaders, so that a later run uploads
+them instead of baking them again ([[Prism.RendererOptions]]). Its materials follow the Sample Viewer
 too, from the metallic-roughness core to every ratified `KHR_materials_*` extension, and each
 combination of features compiles its own shaders on first use.
 

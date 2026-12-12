@@ -42,6 +42,16 @@ private struct CachedEnvironment
     sampling:    Array!{AliasEntry}     // Alias table that the traced passes choose its directions with.
 }
 
+// Settings of a [[Prism.Renderer]], fixed when it is created.
+struct RendererOptions
+{
+    public
+    {
+        cacheDirectory: string = ""       // Directory where baked environments and the BRDF table are kept between runs; empty for `swag-prism/environments` under the temporary directory, which a test run does not use.
+        diskCache:      bool = true       // Whether baked environments are kept on disk at all.
+    }
+}
+
 // Draws a [[Prism.RenderWorld]] through an [[Prism.IDevice]], with physically based shading.
 //
 // The renderer borrows the device, which must outlive it. [[Prism.Renderer.upload]] copies the
@@ -55,7 +65,9 @@ private struct CachedEnvironment
 // each texture with its coordinate set, `KHR_texture_transform` and glTF sampler, vertex colors,
 // the three alpha modes, and double-sided lighting. Surfaces are lit by an environment
 // prefiltered for image-based lighting: [[Prism.Renderer.setEnvironment]] bakes one from an HDR
-// image, and the renderer starts with a neutral studio ([[Prism.Environment.studioImage]]).
+// image, and the first frame that has none bakes a neutral studio ([[Prism.Environment.studioImage]]).
+// Baked environments are kept on disk ([[Prism.RendererOptions]]), so that a later run reads them
+// back instead of baking them again.
 // On a device with storage buffers, the world's punctual lights are assigned to clusters of the
 // view by a [[Prism.LightGrid]] and shaded with their shadows ([[Prism.ShadowSettings]]); a world
 // with lights is lit by them instead of the headlight.
@@ -91,7 +103,7 @@ struct Renderer
     defaultSampler:     SamplerHandle            // Trilinear and repeating, for textures without a glTF sampler.
     clampSampler:       SamplerHandle            // Trilinear and clamped, for the transmission copy.
     baker:              EnvironmentBaker
-    environment:        maybe *Environment       // Environment of following frames, one of `environments`; set by `create`.
+    environment:        maybe *Environment       // Environment of following frames, one of `environments`; the studio when the first frame finds none.
     environments:       Array!{CachedEnvironment}
     transmissionCopy:   TextureHandle            // Copy of the opaque scene that transmission refracts.
     transmissionSize:   Vector2
@@ -110,7 +122,7 @@ struct Renderer
     materialBuffer:     ElementArray             // `materialTable` on the GPU, read by the forward shaders.
     materialsChanged:   bool                     // Whether `materialBuffer` must be written again.
     drawTable:          ElementArray             // Each instance's `DrawRecord` for the frame.
-    drawRecords:        Array!{DrawRecord}       // Staging of `drawTable`, kept between frames.
+    drawRecords:        Array!{DrawRecord}       // Staging of `drawTable`, as last uploaded, kept between frames.
     multisample:        bool                     // Whether the resolved pipelines of `primitives` assume several samples.
     deformation:        DeformationResources     // Skinning and morphing data of the primitives and of the frame.
     graph:              RenderGraph
@@ -131,6 +143,8 @@ struct Renderer
     screenSpace:        ScreenSpaceLighting      // Screen-space lighting, where the device runs it.
     screenSpaceFrame:   bool                     // Whether the current frame runs the screen-space passes.
     tracedReflections:  TracedReflections        // Reflections traced through `rayStructures`, beside the screen-space ones.
+    imageStreaming:     maybe *ImageStreaming    // Images streamed from their files, created by the first upload that has one.
+    imageUploadBudget:  u64 = 64 * 1024 * 1024   // Bytes of streamed image levels a frame writes, beyond its first change.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
     drawItems:       Array!{DrawItem}            // Draws the camera sees, then the casters of each shadow view.
@@ -179,10 +193,15 @@ impl Renderer
     // samples prefilter it without visible error, at a fraction of the Sample Viewer's cost.
     internal const StudioOptions = EnvironmentOptions{cubeSize: 128, specularSize: 128, specularLowestSize: 4, specularSamples: 128, sheenSize: 64, sheenSamples: 64}
 
-    // Creates a renderer on `device`: compiles its fixed passes and bakes the studio environment.
-    func create(device: IDevice)->Renderer fail
+    // Creates a renderer on `device`: compiles its fixed passes and prepares the BRDF table of its
+    // environments.
+    //
+    // Bakes no environment: the first frame without one, set by [[Prism.Renderer.setEnvironment]],
+    // bakes the studio.
+    func create(device: IDevice, options: RendererOptions = {})->Renderer fail
     {
-        var result = Renderer{device: device, baker: try EnvironmentBaker.create(device), frames: FrameRing.create(2), frameProfiler: FrameProfiler.create()}
+        let cacheDirectory = environmentCacheDirectory(options)
+        var result         = Renderer{device: device, baker: try EnvironmentBaker.create(device, {cacheDirectory: cacheDirectory}), frames: FrameRing.create(2), frameProfiler: FrameProfiler.create()}
         result.lighting = device.features().storageBuffers
 
         let output = PipelineDesc{shaders: {cast(string, FullScreenShader), cast(string, ToneMapShader)},
@@ -227,9 +246,31 @@ impl Renderer
             try result.lightGrid.prepare(device)
         }
 
-        try result.setEnvironment(Environment.studioImage(), StudioOptions)
         result.release()
         return result
+    }
+
+    // Returns the directory where a renderer created with `options` keeps baked environments,
+    // empty for none.
+    internal func environmentCacheDirectory(options: RendererOptions)->String
+    {
+        if not options.diskCache
+        {
+            return ""
+        }
+
+        if options.cacheDirectory.count
+        {
+            return String.from(options.cacheDirectory)
+        }
+
+        // A test computes what it checks, whatever an earlier run left behind.
+        if Env.hasArgument("swag.test")
+        {
+            return ""
+        }
+
+        return Path.combine(Env.getSpecialDirectory(.Temp), "swag-prism", "environments")
     }
 
     mtd opDrop()
@@ -269,6 +310,11 @@ impl Renderer
         {
             Memory.delete(cached.environment)
         }
+
+        if .imageStreaming
+        {
+            Memory.delete(.imageStreaming)
+        }
     }
 
     // Lights following frames with the environment of an equirectangular radiance image.
@@ -307,6 +353,11 @@ impl Renderer
     // Releases the GPU copy of the uploaded scene.
     mtd release()
     {
+        if .imageStreaming
+        {
+            .imageStreaming.clear()
+        }
+
         for primitive in .primitives
         {
             .device.destroyBuffer(primitive.vertices)
@@ -372,6 +423,13 @@ impl Renderer
     // full mip chain, or with the levels of its [[Prism.Scene.compressedImages]] blocks when the
     // device samples their format. The scene is not retained: draw it with a [[Prism.RenderWorld]] extracted
     // from the same scene.
+    //
+    // Images the importer left in their files ([[Prism.Scene.imageFiles]]) are streamed instead:
+    // each is drawn with a neutral texel until the smallest levels of its file arrive, then gains
+    // its finer levels over the following frames, level zero last, read and decoded in the
+    // background ([[Prism.Renderer.imageStreamingStats]], [[Prism.Renderer.setImagePriority]]).
+    // KTX2 files stream by level, as blocks the device samples when it can; other files arrive
+    // whole, with a mip chain the device builds.
     mtd upload(scene: *const Scene) fail
     {
         .release()
@@ -463,6 +521,9 @@ impl Renderer
                 .dataEntries[index]  = try .device.createTextureDescriptor(.dataTextures[index])
             }
         }
+
+        // Images the importer left in their files stream in over the following frames.
+        try .startStreaming(scene, colorUse.toSlice(), dataUse.toSlice(), greenUse.toSlice())
 
         // Scene materials keep their index; the default material moves after them.
         .materials.clear()
@@ -556,11 +617,23 @@ impl Renderer
     // unless the settings show the environment there. The image fills the whole target, whose
     // aspect ratio the projection follows. Each overlay declares its passes after the opaque
     // scene, in order; see [[Prism.IRenderOverlay]]. In [[Prism.RenderMode.PathTraced]], the
-    // frame adds paths to the average of the path tracer instead, and overlays are not drawn.
+    // frame adds paths to the average of the path tracer instead, and overlays are not drawn. The
+    // first frame without an environment bakes the studio ([[Prism.Environment.studioImage]]).
     // Fails when an overlay fails, when a pipeline the frame needs does not compile, or when the
     // device fails.
+    //
+    // A frame first raises the resident levels of the streamed images whose next levels are
+    // ready, within [[Prism.Renderer.setImageUploadBudget]].
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
+        try .pumpImages()
+
+        // Only a frame lit by the studio pays for it, the first time.
+        if not .environment
+        {
+            try .setEnvironment(Environment.studioImage(), StudioOptions)
+        }
+
         if .settings.mode == .PathTraced and .rayScene.uploaded
         {
             try .renderPathTraced(world, camera, target, background)
@@ -597,7 +670,7 @@ impl Renderer
         .screenSpaceFrame = screenSpace
         if screenSpace
         {
-            frame.viewProjection        = .temporal.begin(frame.viewProjection, targetDesc.width, targetDesc.height, .settings.exposure.scale, .settings.screenSpace.temporal.jitter)
+            frame.viewProjection        = .temporal.begin(frame.viewProjection, targetDesc.width, targetDesc.height, .settings.exposure.scale, .settings.screenSpace.temporal.jitter or .settings.screenSpace.antiAliasing.enabled)
             frame.inverseViewProjection = frame.viewProjection.inverted()
             try .screenSpace.prepare(.device, cast(string, FullScreenShader))
             try .screenSpace.writeView(.device, ref .temporal, frame.viewProjection, camera.viewMatrix(), camera.projectionMatrix(aspect), eye)
@@ -730,7 +803,9 @@ impl Renderer
         with let graph = ref .graph
         {
             .begin()
-            let sceneColor = .createTarget("scene color", sceneColorDesc)
+            .itemsPerList = me.settings.drawsPerList
+            let antiAliasing = screenSpace and me.settings.screenSpace.antiAliasing.enabled
+            let sceneColor   = .createTarget("scene color", sceneColorDesc, antiAliasing)
             let display    = .importTarget("display", target)
 
             // Shadows: each view draws its casters into its tile of the atlas.
@@ -741,7 +816,9 @@ impl Renderer
                 for ref pass in shadowPasses
                 {
                     pass.atlas = atlas
-                    .use(.addPass("shadow"), atlas, .DepthTarget)
+                    let shadow = .addPass("shadow")
+                    .use(shadow, atlas, .DepthTarget)
+                    .splitPass(shadow, pass.itemCount())
                     shadowRecorders.add(pass)
                 }
             }
@@ -792,20 +869,40 @@ impl Renderer
                 recorders.add(ref lighting.pass)
             }
 
-            // Opaque: visibility first, then shading of what stays visible.
-            depthPass.color = sceneColor
-            .write(.addPass("depth prepass"), sceneColor)
-            recorders.add(ref depthPass)
-
-            // Screen-space lighting (std.prism.023): the G-buffer, then the passes that read it,
-            // whose results the forward pass shades with.
+            // Screen-space lighting (std.prism.023) draws the G-buffer of the opaque and masked
+            // draws first.
+            var gbuffer: GraphResource
             if screenSpace
             {
-                let gbuffer = .createTarget("g-buffer", ScreenSpaceLighting.gbufferDesc(targetDesc.width, targetDesc.height), true)
+                gbuffer = .createTarget("g-buffer", ScreenSpaceLighting.gbufferDesc(targetDesc.width, targetDesc.height), true)
                 gbufferPass.gbuffer = gbuffer
-                .write(.addPass("g-buffer"), gbuffer)
+                let gbufferWrite = .addPass("g-buffer")
+                .write(gbufferWrite, gbuffer)
+                .splitPass(gbufferWrite, gbufferPass.itemCount())
                 recorders.add(ref gbufferPass)
-                forwardPass.screenLighting = me.screenSpace.declare(ref me.graph, me.settings.screenSpace, gbuffer, targetDesc.width, targetDesc.height, me.temporal.valid)
+            }
+
+            // Opaque: visibility first, then shading of what stays visible. A single-sampled scene
+            // color takes the depth the G-buffer drew instead of drawing it again.
+            if gbuffer.isValid() and sceneColorDesc.samples == 1
+            {
+                recorders.add(me.screenSpace.declareDepthCopy(graph, gbuffer, sceneColor))
+            }
+            else
+            {
+                depthPass.color = sceneColor
+                let prepass = .addPass("depth prepass")
+                .write(prepass, sceneColor)
+                .splitPass(prepass, depthPass.itemCount())
+                recorders.add(ref depthPass)
+            }
+
+            // Then the screen-space passes that read the G-buffer, whose results the forward pass
+            // shades with.
+            if screenSpace
+            {
+                let screenSettings = me.globalIllumination.active ? nearFieldSettings(me.settings.screenSpace, me.settings.globalIllumination.probeSpacing) : me.settings.screenSpace
+                forwardPass.screenLighting = me.screenSpace.declare(ref me.graph, screenSettings, gbuffer, targetDesc.width, targetDesc.height, me.temporal.valid)
                 for ref dispatch in me.screenSpace.dispatches
                 {
                     recorders.add(dispatch)
@@ -869,6 +966,7 @@ impl Renderer
             }
 
             .write(shaded, sceneColor)
+            .splitPass(shaded, forwardPass.itemCount())
             recorders.add(ref forwardPass)
 
             // The debug view of the probe volume the settings ask for (std.prism.023).
@@ -922,6 +1020,7 @@ impl Renderer
                 }
 
                 .write(blended, sceneColor)
+                .splitPass(blended, transparentPass.itemCount())
                 recorders.add(ref transparentPass)
             }
 
@@ -933,16 +1032,24 @@ impl Renderer
                 recorders.add(litCopy)
             }
 
+            // Temporal anti-aliasing resolves the jitter of the lit scene, before post-processing.
+            var lit = sceneColor
+            if antiAliasing
+            {
+                lit = me.screenSpace.declareAntiAliasing(graph, me.settings.screenSpace.antiAliasing, sceneColor, targetDesc.width, targetDesc.height, me.temporal.valid)
+                recorders.add(ref me.screenSpace.antiAliasing)
+            }
+
             // Post-processing: bloom and metered exposure over the linear scene color.
             if me.postProcessing
             {
-                me.post.declare(graph, sceneColor, me.settings, ref outputPass, ref recorders)
+                me.post.declare(graph, lit, me.settings, ref outputPass, ref recorders)
             }
 
-            outputPass.sceneColor = sceneColor
+            outputPass.sceneColor = lit
             outputPass.display    = display
             let output = .addPass("output")
-            .read(output, sceneColor)
+            .read(output, lit)
             if outputPass.bloom.isValid()
             {
                 .read(output, outputPass.bloom)
@@ -1027,8 +1134,9 @@ private impl Renderer
         .materialsChanged = true
     }
 
-    // Writes the material table when it changed, and the draw record of every instance of
-    // `world` into the frame's draw table.
+    // Writes the material table when it changed, and the draw records of the instances of `world`
+    // that changed into the frame's draw table: one range, from the first changed record to the
+    // last, so a frame that moves a few instances uploads a few records.
     mtd uploadTables(world: *const RenderWorld) fail
     {
         if .materialsChanged
@@ -1044,13 +1152,40 @@ private impl Renderer
             return
         }
 
+        // Records past the previous count are new; the others change when their transform does.
+        let uploaded = .drawRecords.count
         .drawRecords.resize(count)
+        var first = count
+        var last  = 0_u64
         for index in count
         {
-            .drawRecords[index] = DrawRecord{world.transforms[index], world.normalMatrices[index]}
+            let record = DrawRecord{world.transforms[index], world.normalMatrices[index]}
+            let target = ref .drawRecords[index]
+            if index < uploaded and Memory.compare(target, ref record, #sizeof(DrawRecord)) == 0
+            {
+                continue
+            }
+
+            deref target = record
+            first        = Math.min(first, index)
+            last         = index
         }
 
-        try .drawTable.write(.device, Swag.makeSlice(cast([*] const Vector4, cast([*] const u8, .drawRecords.buffer)), count * #sizeof(DrawRecord) / #sizeof(Vector4)))
+        if first == count
+        {
+            return
+        }
+
+        // A table that grows is written whole, into new storage.
+        const PerRecord = #sizeof(DrawRecord) / #sizeof(Vector4)
+        let records     = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .drawRecords.storage())), count * PerRecord)
+        if count * PerRecord > .drawTable.count
+        {
+            try .drawTable.write(.device, records)
+            return
+        }
+
+        try .drawTable.writeAt(.device, first * PerRecord, records[first * PerRecord until (last + 1) * PerRecord])
     }
 
     // Returns what the passes read for `material`.
@@ -1609,7 +1744,7 @@ private func orderedBits(value: f32)->u32
 }
 
 // Reports whether texture slot `slot` holds sRGB color, read through an sRGB texture.
-private func isColorSlot(slot: u64)->bool
+internal func isColorSlot(slot: u64)->bool
 {
     const ColorSlots = (1_u64 << cast(u64, TextureSlot.BaseColor)) |
                        (1_u64 << cast(u64, TextureSlot.Emissive)) |

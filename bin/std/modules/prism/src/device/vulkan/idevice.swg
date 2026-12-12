@@ -417,6 +417,54 @@ impl IDevice for VulkanDevice
         .emitBarriers(commands, barriers.toSlice(), [])
     }
 
+    mtd impl copyTextureLevels(source: TextureHandle, sourceLevel: u32, target: TextureHandle, targetLevel: u32, count: u32) fail
+    {
+        let from = try .texture(source)
+        let dest = try .texture(target)
+        let fits = from.format == dest.format and
+                   from.dimension == dest.dimension and
+                   from.image.faces == dest.image.faces and
+                   sourceLevel + count <= from.image.levels and
+                   targetLevel + count <= dest.image.levels and
+                   source.id != target.id
+        if not fits
+        {
+            fail Errors.BadParameterError{"the copied levels do not match between the two textures"}
+        }
+
+        var regions: Array!{VkImageCopy}
+        for level in count
+        {
+            let width  = Math.max(from.image.width >> (sourceLevel + level), 1)
+            let height = Math.max(from.image.height >> (sourceLevel + level), 1)
+            let depth  = Math.max(from.image.depth >> (sourceLevel + level), 1)
+            if width != Math.max(dest.image.width >> (targetLevel + level), 1) or height != Math.max(dest.image.height >> (targetLevel + level), 1)
+            {
+                fail Errors.BadParameterError{"a copied level does not have the same size in both textures"}
+            }
+
+            with var region: VkImageCopy
+            {
+                .srcSubresource = {aspectMask: from.image.aspect, mipLevel: sourceLevel + level, baseArrayLayer: 0, layerCount: from.image.faces}
+                .dstSubresource = {aspectMask: dest.image.aspect, mipLevel: targetLevel + level, baseArrayLayer: 0, layerCount: dest.image.faces}
+                .extent         = {width, height, depth}
+            }
+
+            regions.add(region)
+        }
+
+        let commands = try .uploadCommands()
+        var barriers: Array!{VkImageMemoryBarrier2}
+        .transitionImage(ref barriers, ref from.image, sourceLevel, count, 0, from.image.faces, .CopySource, .All, false, .Undefined)
+        .transitionImage(ref barriers, ref dest.image, targetLevel, count, 0, dest.image.faces, .CopyDest, .All, true, .Undefined)
+        .emitBarriers(commands, barriers.toSlice(), [])
+        .vkd.vkCmdCopyImage(commands, from.image.image, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dest.image.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, cast(u32, regions.count), regions.buffer)
+        barriers.clear()
+        .transitionImage(ref barriers, ref from.image, sourceLevel, count, 0, from.image.faces, .ShaderRead, .All, false, .Undefined)
+        .transitionImage(ref barriers, ref dest.image, targetLevel, count, 0, dest.image.faces, .ShaderRead, .All, false, .Undefined)
+        .emitBarriers(commands, barriers.toSlice(), [])
+    }
+
     mtd impl readTexture(view: TextureView)->Pixel.Image fail
     {
         let (texture, width, height) = try .textureView(view)
@@ -954,6 +1002,22 @@ impl IDevice for VulkanDevice
 
     mtd impl submit(desc: SubmitDesc)->SubmitTicket fail
     {
+        // The parts of a split pass run as one pass: a suspended list is followed by the list that
+        // resumes it, within the submission.
+        for list, index in desc.lists
+        {
+            let resumable = index + 1 < desc.lists.count and desc.lists[index + 1].isResumed()
+            if list.isSuspended() != resumable
+            {
+                fail Errors.BadParameterError{"a suspended command list is not followed by a resumed one in its submission"}
+            }
+
+            if list.isResumed() and not index
+            {
+                fail Errors.BadParameterError{"a resumed command list starts its submission"}
+            }
+        }
+
         try .flushUploads()
         let queueIndex = .kindQueue[cast(u32, desc.queue)]
         let queue      = ref .queues[queueIndex]
@@ -961,7 +1025,7 @@ impl IDevice for VulkanDevice
         var lanes:   Array!{u32}
         defer #fail
         {
-            for buffer, index in buffers
+            for buffer, index in buffers where buffer != cast(VkCommandBuffer, 0)
             {
                 .recycle(queue, buffer, lanes[index])
             }
@@ -999,12 +1063,16 @@ impl IDevice for VulkanDevice
         }
         else
         {
+            // Each job resets and begins the command buffer of its own lane: on some drivers,
+            // resetting a buffer that held a large list costs as much as a part of its translation.
+            try .createLanes(queue, cast(u32, desc.lists.count))
             for list, index in desc.lists
             {
                 try .recordList(list)
-                buffers.add(try .beginCommands(queue, cast(u32, index)))
                 lanes.add(cast(u32, index))
             }
+
+            buffers.resize(desc.lists.count)
 
             var counts: Array!{VulkanDeviceStats}
             counts.resize(desc.lists.count)
@@ -1012,11 +1080,13 @@ impl IDevice for VulkanDevice
             let device = me
             for list, index in desc.lists
             {
-                let commands = buffers[index]
+                let commands = ref buffers[index]
                 let counted  = ref counts[index]
-                discard .encodeJobs.add(func|device, list, queueIndex, commands, counted|(_) fail
+                let lane     = cast(u32, index)
+                discard .encodeJobs.add(func|device, queue, lane, list, queueIndex, commands, counted|(_) fail
                 {
-                    var encoder = device.encoder(list, queueIndex, commands)
+                    deref commands = try device.beginCommands(queue, lane)
+                    var encoder = device.encoder(list, queueIndex, deref commands)
                     try encoder.run()
                     deref counted = encoder.counts
                 })

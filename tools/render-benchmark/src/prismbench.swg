@@ -9,7 +9,9 @@ using Core, Core.Math
 // rotation, the exposure and tone mapper, no headlight, and the pose of the first animation frame.
 //
 // `-sky` selects a lighting rig instead: a constant sky, a sun and point lights, in photometric
-// units, under the exposure `-exposure`. See [[measureRig]].
+// units, under the exposure `-exposure`. See [[measureRig]]. `-before-sun` and `-before-frames`
+// first render the rig with the sun elsewhere, so that the measured frames show how the light
+// follows a change of the sun.
 struct Options
 {
     target:               Array!{f32}                        // Point the camera looks at, x y z.
@@ -35,6 +37,22 @@ struct Options
     points:               Array!{f32}                        // Point lights: position x y z, then intensity r g b in candela, per light.
     stops:                Array!{f32}                        // Exposure offsets, in stops, of the linear frames saved by a rig.
     gi:                   bool                               // Whether a rig lights with Prism's probe volume, where the device traces rays.
+    giHysteresis:         f32 = -1                           // Hysteresis of the probe volume; negative for Prism's default.
+    giBudget:             u32                                // Rays the probe volume traces per frame; zero for Prism's default.
+    beforeSun:            Array!{f32}                        // Direction toward the sun x y z of the frames before the change, with `-before-frames`.
+    beforeFrames:         u32                                // Frames rendered with the sun along `-before-sun` before the measured ones.
+    load:                 Loading = .Measure                 // How the scene's images reach the GPU in a loading measure.
+    uploadBudget:         u32                                // MiB of streamed levels a frame writes in a loading measure; zero for the renderer's default.
+}
+
+// What `-load` measures: the time from the start of the import to the first frame and to the
+// first frame with every image at full detail, through the renderer.
+enum Loading
+{
+    Measure     // No loading measure: the frames of the scene through a view.
+    Decoded     // Images decoded at import; the device builds their levels.
+    Blocks      // Images transcoded at import to the block format of the device, every level uploaded.
+    Streamed    // Image files streamed by the renderer after the upload, by level for KTX2.
 }
 
 // Pose of a measured scene.
@@ -270,6 +288,88 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
                     " animations=", animations, " posed_clips=", posed)
 }
 
+// Measures how long `path` takes to load as `options.load` says: from the start of the import to
+// the end of the first frame, read back, and to the end of the first frame drawn with every image
+// at full detail. Decoded and block images are at full detail in the first frame; streamed ones
+// reach it over the following frames, drawn back to back, and `data_ready_us` tells when the
+// loader had read and decoded every level. The last frame is saved to `output`.
+func measureLoading(path, output: string, width, height: u32, options: Options, stage: *string) fail
+{
+    var watch: Time.Stopwatch
+    watch.start()
+
+    deref stage = "device"
+    let device = try Prism.openDevice()
+    defer Prism.closeDevice(device)
+    let target = try device.createTarget({width: width, height: height})
+    defer device.destroyTarget(target)
+    var renderer = try Prism.Renderer.create(device)
+    renderer.settings = renderSettings(options)
+    if options.uploadBudget
+    {
+        renderer.setImageUploadBudget(cast(u64, options.uploadBudget) * 1024 * 1024)
+    }
+
+    let opened = watch.elapsedMicroseconds()
+
+    deref stage = "import"
+    watch.restart()
+    var importOptions: Prism.ImportOptions
+    importOptions.deferImageFiles = options.load == .Streamed
+    if options.load == .Blocks
+    {
+        importOptions.textureCompression = device.features().preferredTextureCompression()
+    }
+
+    var scene = try Prism.Scene.load(path, importOptions)
+    let imported = watch.elapsedMicroseconds()
+    let camera   = try placeCamera(scene, options)
+    var world: Prism.RenderWorld
+    world.extract(scene)
+
+    deref stage = "upload"
+    try renderer.upload(scene)
+    let uploaded = watch.elapsedMicroseconds()
+
+    deref stage = "first frame"
+    let background = Vector4{0.05, 0.05, 0.06, 1}
+    var image = try renderFrame(device, ref renderer, world, camera, target, background)
+    let first = watch.elapsedMicroseconds()
+
+    deref stage = "full detail"
+    var frames = 1_u64
+    var ready  = first
+    var loaded = false
+    for
+    {
+        let stats = renderer.imageStreamingStats()
+        if not loaded and stats.loader.queued + stats.loader.reading + stats.loader.waiting + stats.loader.decoding == 0
+        {
+            ready  = watch.elapsedMicroseconds()
+            loaded = true
+        }
+
+        if stats.complete + stats.failed == stats.images
+        {
+            break
+        }
+
+        try renderer.render(world, camera, target, background)
+        frames += 1
+    }
+
+    image = try device.readTarget(target)
+    let full  = frames > 1 ? watch.elapsedMicroseconds() : first
+    let stats = renderer.imageStreamingStats()
+
+    deref stage = "save"
+    try image.save(output)
+    Console.println("ok load=", options.load, " device_us=", opened, " import_us=", imported, " upload_us=", uploaded,
+                    " first_frame_us=", first, " data_ready_us=", frames > 1 ? ready : first, " full_detail_us=", full, " frames_to_full=", frames,
+                    " streamed=", stats.images, " failed=", stats.failed, " changes=", stats.changes,
+                    " bytes_read=", stats.loader.bytesRead, " peak_staging=", stats.loader.peakStagingBytes)
+}
+
 // Returns a transform that places a light at `position`, shining along `direction`.
 //
 // A light shines along the -Z axis of its transform; with row vectors, the third row is that axis.
@@ -312,9 +412,11 @@ func constantSky(radiance: Vector3)->Pixel.Image
     return result
 }
 
-// Adds the sun and the point lights of `options` to `world`.
-func addRigLights(world: *Prism.RenderWorld, options: Options) fail
+// Adds the sun and the point lights of `options` to `world`, and returns the sun's handle, zero
+// without a sun.
+func addRigLights(world: *Prism.RenderWorld, options: Options)->Prism.LightHandle fail
 {
+    var result: Prism.LightHandle
     if options.sun.count != 0 and options.sun.count != 6
     {
         fail Errors.BadParameterError{"-sun needs a direction x y z and an illuminance r g b"}
@@ -329,7 +431,7 @@ func addRigLights(world: *Prism.RenderWorld, options: Options) fail
     {
         let toward = Vector3{options.sun[0], options.sun[1], options.sun[2]}
         let color  = Vector3{options.sun[3], options.sun[4], options.sun[5]}
-        discard world.addLight({kind: .Directional, color: color, intensity: 1}, lightTransform({}, toward * -1))
+        result = world.addLight({kind: .Directional, color: color, intensity: 1}, lightTransform({}, toward * -1))
     }
 
     for light in options.points.count / 6
@@ -340,6 +442,8 @@ func addRigLights(world: *Prism.RenderWorld, options: Options) fail
         let color    = Vector3{values[first + 3], values[first + 4], values[first + 5]}
         discard world.addLight({kind: .Point, color: color, intensity: 1}, lightTransform(position, {0, -1, 0}))
     }
+
+    return result
 }
 
 // Renders one frame of `world` into `target` and reads it back.
@@ -396,6 +500,16 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     settings.exposure                   = {options.exposure}
     settings.background                 = .Environment
     settings.globalIllumination.enabled = options.gi
+    if options.giHysteresis >= 0
+    {
+        settings.globalIllumination.hysteresis = options.giHysteresis
+    }
+
+    if options.giBudget
+    {
+        settings.globalIllumination.rayBudget = options.giBudget
+    }
+
     settings.screenSpace.enabled         = options.screenSpace
     settings.screenSpace.diffuse.enabled = options.screenSpace
     settings.tracedReflections.enabled   = options.tracedReflections
@@ -403,7 +517,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
 
     var world: Prism.RenderWorld
     world.extract(scene)
-    try addRigLights(ref world, options)
+    let sun = try addRigLights(ref world, options)
     try renderer.upload(scene)
     let opened = watch.elapsedMicroseconds()
     let background = Vector4{0, 0, 0, 0}
@@ -413,6 +527,24 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     watch.restart()
     var image = try renderFrame(device, ref renderer, world, camera, target, background)
     let first = watch.elapsedMicroseconds()
+
+    // The sun before the change, then the rig's: the first light of the rig is its sun.
+    if options.beforeFrames
+    {
+        deref stage = "frames before"
+        if options.beforeSun.count != 3 or not sun.isValid()
+        {
+            fail Errors.BadParameterError{"-before-frames needs -before-sun x y z and a rig with a sun"}
+        }
+
+        world.setLightTransform(sun, lightTransform({}, Vector3{options.beforeSun[0], options.beforeSun[1], options.beforeSun[2]} * -1))
+        for options.beforeFrames
+        {
+            image = try renderFrame(device, ref renderer, world, camera, target, background)
+        }
+
+        world.setLightTransform(sun, lightTransform({}, Vector3{options.sun[0], options.sun[1], options.sun[2]} * -1))
+    }
 
     deref stage = "frames"
     var samples: Array!{u64}
@@ -479,7 +611,11 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     var outcome: Swag.Error
     catch
     {
-        if options.sky.isEmpty()
+        if options.load != .Measure
+        {
+            try measureLoading(args[0], args[1], width, height, options, ref stage)
+        }
+        else if options.sky.isEmpty()
         {
             try measureScene(args[0], args[1], width, height, frames, options, ref stage)
         }

@@ -34,6 +34,7 @@ func offsetCube()->Prism.Scene
 func renderFixed(gpu: Prism.IDevice, scene: *const Prism.Scene)->Pixel.Image fail
 {
     var renderer = try Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     try renderer.upload(scene)
     var world: Prism.RenderWorld
     world.extract(scene)
@@ -147,6 +148,7 @@ func compare(a, b: Pixel.Image)->{difference: s32, covered: u32}
     let scene    = expect Prism.Scene.load(testFixturePath("khronos/fox.glb"))
     let rig      = Prism.AnimationRig.create(ref scene)
     var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
     var world: Prism.RenderWorld
     world.extract(ref scene)

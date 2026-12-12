@@ -34,7 +34,7 @@ struct PaintPass
 
 impl IRenderPass for PaintPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         commands.beginPass(graph.target(.color), {})
         commands.setPipeline(.pipeline)
@@ -110,6 +110,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     let gpu: IDevice = device
 
     var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     let display  = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(display)
     var graph: RenderGraph
@@ -172,6 +173,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     let gpu: IDevice = device
 
     var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     let display  = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(display)
     var graph: RenderGraph

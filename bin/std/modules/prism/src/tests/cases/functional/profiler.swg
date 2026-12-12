@@ -14,7 +14,7 @@ struct ClearingPass
 
 impl IRenderPass for ClearingPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         commands.beginPass(graph.target(.resource), {0, 0, 0, 0})
         commands.endPass()
@@ -256,6 +256,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
 {
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
     let scene    = triangleScene()
     renderFrames(ref device, ref renderer, ref scene, 2)
 
@@ -298,6 +299,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     var device: RecordingDevice
     device.featureSet.timestamps = false
     var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
     let scene    = triangleScene()
     renderFrames(ref device, ref renderer, ref scene, 1)
 

@@ -1,0 +1,169 @@
+#global public
+
+using Core, Core.Errors
+
+// The level index of a 2D KTX2 texture, read from the start of its file, so that its levels can
+// be read and decoded one at a time, as byte ranges.
+//
+// A KTX2 file holds a header, a level index, a data format descriptor, key/value data and the
+// global data of its supercompression, then its levels, smallest first. A streaming loader reads
+// the first [[Pixel.Ktx2Levels.HeaderSize]] bytes, then the [[Pixel.Ktx2Levels.indexSize]] bytes
+// the index needs, parses them, reads the `metadataSize` bytes of metadata every level decode
+// needs, and then each level by its [[Pixel.Ktx2Levels.range]]: the tail of small levels first,
+// level zero last. Only textures of one image per level are supported: no array layers, cube
+// faces or depth slices.
+struct Ktx2Levels
+{
+    public readonly
+    {
+        width:        u32     // Width of level zero, in texels.
+        height:       u32     // Height of level zero, in texels.
+        levelCount:   u32     // Levels in the file.
+        metadataSize: u64     // Bytes from the start of the file that every level decode reads.
+    }
+
+    ranges: Array!{Ktx2LevelRange}
+}
+
+// Where one level of a KTX2 file is stored.
+struct Ktx2LevelRange
+{
+    public
+    {
+        offset: u64     // First byte of the level in the file.
+        size:   u64     // Stored bytes of the level, supercompressed or not.
+    }
+}
+
+impl Ktx2Levels
+{
+    // Bytes at the start of a KTX2 file that hold its header and the count of its levels.
+    const HeaderSize = 80_u64
+
+    // Returns how many bytes from the start of the file hold the level index, given at least its
+    // first [[Pixel.Ktx2Levels.HeaderSize]] bytes.
+    //
+    // Fails when `prefix` is shorter or is not a KTX2 header.
+    func indexSize(prefix: [..] const u8)->u64 fail
+    {
+        try checkHeader(prefix)
+        return HeaderSize + cast(u64, Math.max(Ktx2.readU32(prefix.buffer + 40), 1_u32)) * 24
+    }
+
+    // Parses the level index from a prefix of a KTX2 file holding at least
+    // [[Pixel.Ktx2Levels.indexSize]] bytes.
+    //
+    // Fails when the header is malformed, when the texture has array layers, cube faces or depth
+    // slices, or when a level lies before the end of the metadata.
+    func parse(prefix: [..] const u8)->Ktx2Levels fail
+    {
+        let needed = try indexSize(prefix)
+        if prefix.count < needed
+        {
+            fail InvalidFormatError{"KTX2 level index is truncated"}
+        }
+
+        let bytes = prefix.buffer
+        if Ktx2.readU32(bytes + 28) > 1 or Ktx2.readU32(bytes + 32) > 1 or Ktx2.readU32(bytes + 36) != 1
+        {
+            fail UnsupportedFormatError{"only KTX2 textures of one 2D image per level stream by level"}
+        }
+
+        var result: #returntype
+        result.width      = Ktx2.readU32(bytes + 20)
+        result.height     = Math.max(Ktx2.readU32(bytes + 24), 1_u32)
+        result.levelCount = Math.max(Ktx2.readU32(bytes + 40), 1_u32)
+        if not result.width or result.levelCount > 32
+        {
+            fail InvalidFormatError{"KTX2 dimensions or level count are invalid"}
+        }
+
+        // The metadata ends where the last of its sections ends.
+        var metadata = needed
+        metadata = Math.max(metadata, cast(u64, Ktx2.readU32(bytes + 48)) + Ktx2.readU32(bytes + 52))
+        metadata = Math.max(metadata, cast(u64, Ktx2.readU32(bytes + 56)) + Ktx2.readU32(bytes + 60))
+        let globalOffset = Ktx2.readU64(bytes + 64)
+        let globalLength = Ktx2.readU64(bytes + 72)
+        if globalLength
+        {
+            metadata = Math.max(metadata, globalOffset + globalLength)
+        }
+
+        result.metadataSize = metadata
+        for level in result.levelCount
+        {
+            let entry = bytes + HeaderSize + cast(u64, level) * 24
+            let range = Ktx2LevelRange{Ktx2.readU64(entry), Ktx2.readU64(entry + 8)}
+            if range.offset < metadata or not range.size
+            {
+                fail InvalidFormatError{"a KTX2 level overlaps the metadata or is empty"}
+            }
+
+            result.ranges.add(range)
+        }
+
+        return result
+    }
+
+    // Returns where `level` is stored.
+    mtd const range(level: u32)->Ktx2LevelRange => .ranges[level]
+
+    // Returns the width of `level`, in texels.
+    mtd const levelWidth(level: u32)->u32 => Math.max(.width >> level, 1)
+
+    // Returns the height of `level`, in texels.
+    mtd const levelHeight(level: u32)->u32 => Math.max(.height >> level, 1)
+
+    // Decodes `level` from the metadata of the file and the stored bytes of the level.
+    //
+    // `metadata` holds the first `metadataSize` bytes of the file, `bytes` the range of the level.
+    // The image is decoded as [[Pixel.Image.decode]] decodes the level of a whole file.
+    mtd const decodeLevel(metadata: [..] const u8, level: u32, bytes: [..] const u8, options: DecodeOptions = {})->Image fail
+    {
+        try .checkLevel(metadata, level, bytes)
+        var decoder: Ktx2.Decoder
+        return try decoder.decodeImage(metadata, options, level, levelData: bytes)
+    }
+
+    // Reads `level` as GPU blocks, transcoding Basis Universal data to
+    // [[Pixel.DecodeOptions.transcodeTarget]], from the metadata of the file and the stored bytes
+    // of the level.
+    //
+    // Fails when the level holds texels rather than blocks or Basis Universal data.
+    mtd const readCompressedLevel(metadata: [..] const u8, level: u32, bytes: [..] const u8, options: DecodeOptions = {})->CompressedTextureSource fail
+    {
+        try .checkLevel(metadata, level, bytes)
+        var result: #returntype
+        var ready = false
+        let frame = ImageFrameInfo{kind: .Texture, width: cast(s32, .levelWidth(level)), height: cast(s32, .levelHeight(level)), level: level}
+        var decoder: Ktx2.Decoder
+        discard try decoder.decodeImage(metadata, options, level, 0, ref result, ref ready, ref frame, bytes)
+        if not ready
+        {
+            fail UnsupportedFormatError{"the KTX2 level holds no GPU blocks"}
+        }
+
+        return result
+    }
+
+    private mtd const checkLevel(metadata: [..] const u8, level: u32, bytes: [..] const u8) fail
+    {
+        if level >= .levelCount or metadata.count < .metadataSize or bytes.count != .ranges[level].size
+        {
+            fail BadParameterError{"the KTX2 level or its bytes do not match the index"}
+        }
+    }
+
+    private func checkHeader(prefix: [..] const u8) fail
+    {
+        if prefix.count < HeaderSize
+        {
+            fail InvalidFormatError{"KTX2 header is truncated"}
+        }
+
+        for i in Ktx2.Identifier.count where prefix[i] != Ktx2.Identifier[i]
+        {
+            fail InvalidFormatError{"KTX2 identifier is invalid"}
+        }
+    }
+}

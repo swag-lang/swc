@@ -68,7 +68,7 @@ struct ProbePass
 
 impl IRenderPass for ProbePass
 {
-    mtd impl record(_: *const RenderGraph, commands: *CommandList)
+    mtd impl record(_: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         let probes = unwrap .probes
         let volume = ref probes.volume

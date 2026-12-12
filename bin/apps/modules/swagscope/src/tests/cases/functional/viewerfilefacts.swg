@@ -40,6 +40,9 @@ using Core, Gui
     Swag.require(Clipboard.getString() == "1537 B")
     host.keyPress(.Down)
     host.keyPress(.C, .Control)
+    Swag.require(Clipboard.getString() == "1537")
+    host.keyPress(.Down)
+    host.keyPress(.C, .Control)
     Swag.require(Clipboard.getString() == ViewerFileFacts.timeText(facts.modified))
 
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.CopyFileFacts).hidden)

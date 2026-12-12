@@ -98,8 +98,9 @@ void main()
         float signN             = sign(dot(orthoDirection, projectedNormal));
         float cosN              = clamp(dot(projectedNormal, v) / max(projectedLength, 1e-6), 0.0, 1.0);
         float angleN            = signN * fastAcos(cosN);
-        float lowHorizon0       = cos(angleN + HalfPi);
-        float lowHorizon1       = cos(angleN - HalfPi);
+        float sinN              = sin(angleN);
+        float lowHorizon0       = -sinN;
+        float lowHorizon1       = sinN;
         float horizon0          = lowHorizon0;
         float horizon1          = lowHorizon1;
 
@@ -116,9 +117,12 @@ void main()
                     continue;
 
                 float sampleDepth = fetchTexel(pc.depth, q, 0).x;
+                if (sampleDepth >= 1.0)
+                    continue;
+
                 vec3  sampleDelta = viewPosition(view, texelCenter(q, size), sampleDepth) - origin;
                 float distance    = length(sampleDelta);
-                float cosHorizon  = dot(sampleDelta / max(distance, 1e-6), v);
+                float cosHorizon  = dot(sampleDelta, v) / max(distance, 1e-6);
                 float weight      = clamp(distance * falloffMul + falloffAdd, 0.0, 1.0);
                 if (side == 0)
                     horizon0 = max(horizon0, mix(lowHorizon0, cosHorizon, weight));
@@ -133,7 +137,6 @@ void main()
         float h1 = fastAcos(horizon0);
         h0 = angleN + clamp(h0 - angleN, -HalfPi, HalfPi);
         h1 = angleN + clamp(h1 - angleN, -HalfPi, HalfPi);
-        float sinN = sin(angleN);
         float arc0 = (cosN + 2.0 * h0 * sinN - cos(2.0 * h0 - angleN)) * 0.25;
         float arc1 = (cosN + 2.0 * h1 * sinN - cos(2.0 * h1 - angleN)) * 0.25;
         visibility += projectedLength * (arc0 + arc1);

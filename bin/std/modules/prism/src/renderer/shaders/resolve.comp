@@ -87,7 +87,7 @@ void main()
     float coneTan = alpha;
 #endif
 
-    float angle   = interleavedGradientNoise(vec2(cell), frame) * 2.0 * Pi;
+    float angle   = pc.samples > 1u ? interleavedGradientNoise(vec2(cell), frame) * 2.0 * Pi : 0.0;
     mat2  rotate  = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
     ivec2 rayLast = ivec2(pc.raySize) - 1;
 
@@ -98,21 +98,26 @@ void main()
     float total     = 0.0;     // Weights of every ray.
     for (uint k = 0u; k < pc.samples; ++k)
     {
-        ivec2 other = clamp(cell + ivec2(round(rotate * Pattern[k] * pc.spread)), ivec2(0), rayLast);
+        // The first ray belongs to this surface. Reject off-screen neighbors
+        // instead of counting clamped border rays multiple times.
+        ivec2 other = cell + ivec2(round(rotate * Pattern[k] * pc.spread));
+        if (any(lessThan(other, ivec2(0))) || any(greaterThan(other, rayLast)))
+            continue;
+
         vec4  ray   = fetchTexel(pc.rays, other, 0);
         if (ray.w < 0.0)
             continue;
 
         // The texel that drew the ray, and how alike it is to this one.
-        SignalGuide source = readGuide(pc.guide, other);
+        SignalGuide source = k == 0u ? surface : readGuide(pc.guide, other);
         if (source.depth <= 0.0)
             continue;
 
-        float similarity = geometricSimilarity(depth, n, source.depth, source.normal, 0.05);
+        float similarity = k == 0u ? 1.0 : geometricSimilarity(depth, n, source.depth, source.normal, 0.05);
         if (similarity < 1e-3)
             continue;
 
-        vec3 sourcePosition = worldFromLinearDepth(view, texelCenter(signalPixel(view, other, pc.scale, offset), size), source.depth);
+        vec3 sourcePosition = k == 0u ? position : worldFromLinearDepth(view, texelCenter(signalPixel(view, other, pc.scale, offset), size), source.depth);
         bool hit            = ray.w > 0.5;
         vec3 hitPosition    = hit ? worldPosition(view, ray.xy, ray.z) : vec3(0.0);
         vec3 sourceL        = hit ? normalize(hitPosition - sourcePosition) : decodeOctahedral(ray.xy);
@@ -151,21 +156,25 @@ void main()
             probes = fetchTexel(pc.hitLight, other, 0);
 #endif
 
-        ivec2 hitTexel = clamp(ivec2(ray.xy * size), ivec2(0), last);
-        vec3  hitMotion = fetchTexel(pc.motion, hitTexel, 0).xyz;
-        vec2  previous = previousRasterUV(view, ray.xy, hitMotion.xy);
         float support = probes.a;
         vec3 light = probes.rgb * (support / Pi);
-        if (support < 1.0 && historyDepthMatches(view, pc.previousDepth, previous, exp2(hitMotion.z), pc.depthTolerance))
+        float distanceToHit = length(hitPosition - position);
+        if (support < 1.0)
         {
-            float historyShare = (1.0 - support) * borderFade(previous, 0.05);
-            // Project the cone at the hit. Even a ray along the view axis has a
-            // finite footprint there, though its endpoints coincide on the screen.
-            float focalPixels = abs(view.projection.y) * size.y * 0.5;
-            float footprint = length(hitPosition - position) * coneTan * focalPixels / max(exp2(hitMotion.z), 1e-4);
-            float lod = log2(max(footprint, 1.0));
-            light += sampleTexture(pc.lit, view.samplers.y, previous, lod).rgb * (historyShare / max(view.exposure.y, 1e-8));
-            support += historyShare;
+            ivec2 hitTexel = clamp(ivec2(ray.xy * size), ivec2(0), last);
+            vec3 hitMotion = fetchTexel(pc.motion, hitTexel, 0).xyz;
+            vec2 previous = previousRasterUV(view, ray.xy, hitMotion.xy);
+            float expectedDepth = exp2(hitMotion.z);
+            if (historyDepthMatches(view, pc.previousDepth, previous, expectedDepth, pc.depthTolerance))
+            {
+                float historyShare = (1.0 - support) * borderFade(previous, 0.05);
+                // Even a ray along the view axis has a finite footprint at the hit.
+                float focalPixels = abs(view.projection.y) * size.y * 0.5;
+                float footprint = distanceToHit * coneTan * focalPixels / max(expectedDepth, 1e-4);
+                float lod = log2(max(footprint, 1.0));
+                light += sampleTexture(pc.lit, view.samplers.y, previous, lod).rgb * (historyShare / max(view.exposure.y, 1e-8));
+                support += historyShare;
+            }
         }
 
         if (support <= 0.0)
@@ -178,7 +187,7 @@ void main()
         float tame      = 1.0 / (1.0 + luminance);
         radiance  += light * weight * fade * tame;
         hitWeight += weight * fade * tame;
-        hitDistance += length(hitPosition - position) * weight * fade * tame;
+        hitDistance += distanceToHit * weight * fade * tame;
         covered   += weight * fade;
     }
 

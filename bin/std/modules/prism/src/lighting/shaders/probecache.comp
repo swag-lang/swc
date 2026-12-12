@@ -31,6 +31,6 @@ void main()
         return;
 
     vec3 origin = probePosition(probe, grid);
-    vec3 point  = origin + probeRayDirection(rayIndex) * result.w;
+    vec3 point  = origin + probeRayDirection(probe, rayIndex) * result.w;
     radianceCacheUpdate(probePushCache, radianceCacheCell(point), result.rgb);
 }

@@ -299,10 +299,10 @@ impl GlobalIllumination
         .passes = [{me, .Schedule}, {me, .Trace}, {me, .Cache}, {me, .Relocate}, {me, .Irradiance}, {me, .Visibility}]
     }
 
-    // Centers the cascades on `eye` and counts the frame.
-    mtd beginFrame(settings: GlobalIlluminationSettings, eye: Vector3)
+    // Places the cascades using the scene bounds and eye, then counts the frame.
+    mtd beginFrame(settings: GlobalIlluminationSettings, eye: Vector3, bounds: Bounds = {})
     {
-        .volume.follow(eye)
+        .volume.follow(eye, bounds)
         .volume.frame += 1
         .volume.fillConstants(ref .constants, settings, .volume.frame)
         .constants.atlases  = [.irradianceEntry.index, .visibilityEntry.index, .samplerEntry.index, .dataEntry.index]

@@ -285,6 +285,7 @@ struct ViewerWorkspace
     saveAfterRestore:    bool
     startupFiles:        Array!{String}
     orbitPreview:        bool
+    startupWindow:       Math.Rectangle
     startupLayout:       SceneLayout
     switchOrder:         Array!{u64}
     switchCursor:        u64

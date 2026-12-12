@@ -432,6 +432,8 @@ struct ModelView
     authoredView:   bool
     previewProbes:  Prism.ProbeDebugView
     previewScreen:  Prism.ScreenSpaceDebugView
+    previewDirect:  bool
+    previewUnshadowed: bool
 }
 
 // A repeatable camera path for comparing live recordings. Translation is relative to the
@@ -519,6 +521,8 @@ impl ModelView
             case "--model-debug=ao":            result.previewScreen = .AmbientOcclusion
             case "--model-debug=reflections":   result.previewScreen = .Reflections
             case "--model-debug=motion":        result.previewScreen = .MotionVectors
+            case "--model-debug=direct":        result.previewDirect = true
+            case "--model-debug=unshadowed":    result.previewUnshadowed = true
             }
         }
 
@@ -568,6 +572,20 @@ impl ModelView
         var result = renderSettings(.hasSceneLights, .Raster, .previewScreen)
         result.neutralLighting = false
         result.globalIllumination.debugView = .previewProbes
+        if .previewDirect
+        {
+            result.globalIllumination.enabled       = false
+            result.screenSpace.diffuse.enabled      = false
+            result.screenSpace.occlusion.enabled    = false
+            result.screenSpace.reflections.enabled  = false
+        }
+
+        if .previewUnshadowed
+        {
+            result.shadows.enabled        = false
+            result.contactShadows.enabled = false
+        }
+
         return result
     }
 
@@ -613,6 +631,7 @@ impl ModelView
                 if .orbitPreview
                 {
                     .orbitClock.start()
+                    Console.println("Swag Scope preview ready")
                 }
 
                 .views.display.post(.BottomRight, texts().log_ModelReady)
@@ -629,6 +648,11 @@ impl ModelView
             {
                 .inFlight = false
                 .preparing = false
+                if .orbitPreview
+                {
+                    Console.printf("Swag Scope preview failed: %\n", reason)
+                }
+
                 .services.failed(me, reason)
                 return
             }

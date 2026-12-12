@@ -17,6 +17,7 @@ struct ScreenFrameSource
     oldBitmap:          HGDIOBJ
     pixels:             maybe *void
     accelerated:        maybe *Screen.Source
+    windowSource:       maybe *WindowFrameSource
     triedAccelerated:   bool
     acceleratedX:       s32
     acceleratedY:       s32
@@ -35,7 +36,7 @@ struct ScreenFrameSource
 
 impl ScreenFrameSource
 {
-    func create(drawCursor: bool, x, y, width, height: s32)->ScreenFrameSource fail
+    func create(drawCursor: bool, x, y, width, height: s32, window: u64 = 0)->ScreenFrameSource fail
     {
         if width <= 0 or height <= 0 or width > 0x7FFFFFFF_s32 / 4
         {
@@ -48,6 +49,15 @@ impl ScreenFrameSource
         result.width      = width
         result.height     = height
         result.drawCursor = drawCursor
+        if window
+        {
+            let source = try WindowFrameSource.open(window, drawCursor)
+            result.width  = source.size.width
+            result.height = source.size.height
+            result.windowSource = Memory.new!{WindowFrameSource}()
+            deref result.windowSource = #move source
+        }
+
         return result
     }
 
@@ -128,11 +138,21 @@ impl ScreenFrameSource
         return true
     }
 
-    mtd opDrop() => .closeNative()
+    mtd opDrop()
+    {
+        Memory.delete(.windowSource)
+        .closeNative()
+    }
 
     // Writes bottom-up BGRA8 into `target`, retaining both pixel and GDI storage.
     mtd grabInto(target: *Image, copyUnchanged: bool = true) fail
     {
+        if .windowSource
+        {
+            .fresh = try .windowSource.grab(target, .width, .height)
+            return
+        }
+
         .fresh = true
         #static if #command == Swag.CompilerCommand.Test
         {

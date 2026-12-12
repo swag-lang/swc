@@ -750,7 +750,14 @@ impl IWnd for ViewerWindow
         catch .app().loadState()
         .applyTheme(.themeIndex)
         .applyLanguage()
-        .surface?.constrainPositionToScreen(topLeft: true, margin: 10)
+        if .workspace and not .workspace.startupWindow.isEmpty()
+        {
+            .surface?.showNormalAt(.workspace.startupWindow)
+        }
+        else
+        {
+            .surface?.constrainPositionToScreen(topLeft: true, margin: 10)
+        }
         .refreshHome()
         evt.accepted = true
     }

@@ -295,7 +295,9 @@ void main()
         closest = centerTexel;
     }
 
-    vec2 motion = fetchTexel(pc.motion, closest, 0).xy;
+    vec3 motionDepth = fetchTexel(pc.motion, closest, 0).xyz;
+    vec2 motion = motionDepth.xy;
+    float expectedDepth = exp2(motionDepth.z);
     bool uncovered = centerDepth >= 1.0 && nearest < 1.0 &&
                      any(greaterThan(abs(motion * renderSize), vec2(0.25)));
     if (nearest >= 1.0)
@@ -303,6 +305,7 @@ void main()
         // The background moves with the camera: reproject its point on the far plane.
         vec3 world = worldPosition(view, jittered, 1.0);
         motion = uv - previousCoordinates(view, world);
+        expectedDepth = previousDepth(view, world);
     }
 
     // The sample of that texel locks the output texel it lands in: its history is kept unclipped
@@ -319,10 +322,9 @@ void main()
     vec2  previousDepthUV = previousRasterUV(view, surfaceUV, motion);
     bool  moving = any(greaterThan(abs(motion * renderSize), vec2(0.25)));
     bool  cut    = pc.cut != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.5;
-    if (pc.historyValid != 0u && !cut && !uncovered &&
+    if (pc.historyValid != 0u && !cut && !uncovered && expectedDepth > 0.0 &&
         all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))) &&
-        (!moving || historyDepthMatches(view, pc.previousDepth, previousDepthUV,
-                                       worldPosition(view, surfaceUV, nearest), pc.depthTolerance)))
+        (!moving || historyDepthMatches(view, pc.previousDepth, previousDepthUV, expectedDepth, pc.depthTolerance)))
     {
         // The lock moves with the surface, and its luminance, linear, with the exposure. A frame
         // whose neighborhood does not hold that luminance shortens it twice as fast: a feature

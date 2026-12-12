@@ -148,7 +148,7 @@ impl Parser
 
         result.samplers = try .importSamplers()
         try .selectImageSources()
-        result.images    = try .importImages()
+        result.images    = try .importImages(ref result.compressedImages)
         result.textures  = try .importTextures()
         result.materials = try .importMaterials()
         result.lights    = try .importLights()
@@ -700,9 +700,10 @@ impl Parser
         }
     }
 
-    mtd importImages()->Array!{Pixel.Image} fail
+    mtd importImages(compressed: *Array!{CompressedImage})->Array!{Pixel.Image} fail
     {
         var result: #returntype
+        compressed.resize(.document.images.count)
         with var imageOptions: Pixel.DecodeOptions
         {
             .maxInputBytes   = me.options.maxInputBytes
@@ -752,6 +753,8 @@ impl Parser
                 {
                     fail invalidError("glTF image % cannot be decoded: %", index, Errors.message(e))
                 }
+
+                compressed[index] = transcodedImage(bytes, me.options.textureCompression, imageOptions)
             }
 
             result.add(#move decoded)
@@ -1646,4 +1649,70 @@ private func vector4(values: Array!{f32}, fallback: Vector4, user, property: str
     case 4:  return {values[0], values[1], values[2], values[3]}
     default: fail invalidError("glTF % % needs 4 numbers", user, property)
     }
+}
+
+// Returns the blocks of a KTX2 2D texture in `compression`, every level of the file, or an empty
+// copy when the image is no such texture or cannot give those blocks: its decoded image serves.
+func transcodedImage(bytes: [..] const u8, compression: TextureCompression, options: Pixel.DecodeOptions)->CompressedImage
+{
+    const Ktx2Identifier: [12] u8 = [0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]
+    var result: #returntype
+    if compression == .None or bytes.count < 12 or Memory.compare(bytes.buffer, Ktx2Identifier.buffer, 12) != 0
+    {
+        return result
+    }
+
+    var readOptions = options
+    switch compression
+    {
+    case .Bc7:     readOptions.transcodeTarget = .BC7
+    case .Astc4x4: readOptions.transcodeTarget = .ASTC4x4
+    default:       readOptions.transcodeTarget = .ETC2
+    }
+
+    let reader = catch Pixel.ImageReader.decode("image.ktx2", bytes, readOptions) { return {}; }
+    var blocks: Array!{u8}
+    var format = TextureFormat.Bc7
+    for frame, level in reader.info.frames
+    {
+        // Only the levels of one 2D image, each half the size of the one before.
+        let width  = Math.max(cast(u32, reader.info.frames[0].width) >> cast(u32, level), 1)
+        let height = Math.max(cast(u32, reader.info.frames[0].height) >> cast(u32, level), 1)
+        if frame.level != level or frame.layer or frame.face or frame.depthSlice or cast(u32, frame.width) != width or cast(u32, frame.height) != height
+        {
+            return {}
+        }
+
+        let source = catch reader.readCompressedTexture(cast(u32, level)) { return {}; }
+        var levelFormat: TextureFormat
+        switch source.format
+        {
+        case .BC7:      levelFormat = .Bc7
+        case .ASTC4x4:  levelFormat = .Astc4x4
+        case .ETC2RGB:  levelFormat = .Etc2Rgb
+        case .ETC2RGBA: levelFormat = .Etc2Rgba
+        default:        return {}
+        }
+
+        let wanted = compression == .Bc7 ? levelFormat == .Bc7 : (compression == .Astc4x4 ? levelFormat == .Astc4x4 : levelFormat == .Etc2Rgb or levelFormat == .Etc2Rgba)
+        if not wanted or not source.isTopDown() or (level and levelFormat != format)
+        {
+            return {}
+        }
+
+        format = levelFormat
+        blocks.add(source.data())
+    }
+
+    if not blocks.count
+    {
+        return {}
+    }
+
+    result.format = format
+    result.width  = cast(u32, reader.info.frames[0].width)
+    result.height = cast(u32, reader.info.frames[0].height)
+    result.levels = cast(u32, reader.info.frames.count)
+    result.blocks = #move blocks
+    return result
 }

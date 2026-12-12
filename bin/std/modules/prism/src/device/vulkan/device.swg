@@ -100,6 +100,7 @@ struct VulkanDevice
     deviceAddress:    bool
     storageImages:    bool       // Storage images in the tables: `storageTextures`.
     rayQuery:         bool       // Acceleration structures and ray queries: `rayQuery`.
+    blockFormats:     [3] bool   // Sampled BC7, ASTC 4x4 and ETC2 textures: `bc7Textures`, `astcTextures`, `etc2Textures`.
     scratchAlignment: u64        // Alignment of the scratch memory of acceleration structure builds.
     prelude:          String     // Version line and prelude inserted in every stage, for the features of the device.
 
@@ -506,6 +507,26 @@ internal impl VulkanDevice
         features.features.fragmentStoresAndAtomics          = supported.fragmentStoresAndAtomics
         features.features.vertexPipelineStoresAndAtomics    = supported.vertexPipelineStoresAndAtomics
         features.features.shaderStorageImageExtendedFormats = .storageImages ? VK_TRUE : VK_FALSE
+        features.features.textureCompressionBC              = supported.textureCompressionBC
+        features.features.textureCompressionASTC_LDR        = supported.textureCompressionASTC_LDR
+        features.features.textureCompressionETC2            = supported.textureCompressionETC2
+
+        // A block format counts when its feature is on and both encodings sample with filtering.
+        let blockFeatures: [3] VkBool32 = [supported.textureCompressionBC, supported.textureCompressionASTC_LDR, supported.textureCompressionETC2]
+        let blockFormats: [3, 2] TextureFormat = [[.Bc7, .Bc7Srgb], [.Astc4x4, .Astc4x4Srgb], [.Etc2Rgba, .Etc2RgbaSrgb]]
+        for family in 3
+        {
+            var usable = blockFeatures[family] != 0
+            for format in blockFormats[family]
+            {
+                var formatProperties: VkFormatProperties
+                .vki.vkGetPhysicalDeviceFormatProperties(.physical, vulkanFormat(format), ref formatProperties)
+                let wanted = VkFormatFeatureFlagBits.VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | .VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | .VK_FORMAT_FEATURE_TRANSFER_DST_BIT
+                usable = usable and (formatProperties.optimalTilingFeatures & wanted) == wanted
+            }
+
+            .blockFormats[family] = usable
+        }
         .maxAnisotropy = supported.samplerAnisotropy ? properties.limits.maxSamplerAnisotropy : 1
 
         var enabled: [4] maybe [*] const u8 = [VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME.buffer,
@@ -657,6 +678,9 @@ internal impl VulkanDevice
             .rayQuery                          = me.rayQuery
             .maxBindlessStorageTextures        = me.storageImages ? me.tableSize : 0
             .maxBindlessAccelerationStructures = me.rayQuery ? me.tableSize : 0
+            .bc7Textures                       = me.blockFormats[0]
+            .astcTextures                      = me.blockFormats[1]
+            .etc2Textures                      = me.blockFormats[2]
         }
     }
 

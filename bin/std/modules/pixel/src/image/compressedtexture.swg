@@ -106,6 +106,11 @@ impl CompressedTextureSource
     // The view remains valid while this source stays alive and unchanged.
     mtd const data()->[..] const u8 => .blocks.toSlice()
 
+    // Reports whether the first row of blocks holds the top of the image, as GPU APIs that place
+    // texture coordinate zero at the top expect. Otherwise it holds the bottom, as [[Pixel.Image]]
+    // rows do.
+    mtd const isTopDown()->bool => .sourceTopDown
+
     internal mtd const retainedCapacity()->u64 => .blocks.capacity
 
     internal mtd initialize(format: CompressedTextureFormat, frame: ImageFrameInfo, isSrgb, hasAlpha: bool, alphaMode: AlphaMode, sourceTopDown: bool, data: [..] const u8) fail

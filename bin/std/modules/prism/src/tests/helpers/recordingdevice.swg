@@ -84,10 +84,19 @@ struct RecordingDevice
     samplers:       Array!{Prism.SamplerDesc}     // Every created sampler, in creation order.
     samplerIds:     Array!{u32}                   // Id of each created sampler, indexed like `samplers`.
     writes:         Array!{Prism.TextureView}     // Every texture view written, in order.
+    bufferWrites:   Array!{RecordedBufferWrite}   // Every range of device memory written, in order.
     targetsCreated: u32                           // Number of targets created.
     bufferQuota:    u32 = Swag.U32.Max            // Buffers created before creation starts to fail.
     structures:     Array!{RecordedStructure}     // Every created acceleration structure, in creation order.
     builds:         u32                           // Acceleration structure builds and updates recorded.
+}
+
+// One range of a buffer written by `writeBuffer` on a [[RecordingDevice]].
+struct RecordedBufferWrite
+{
+    buffer: u32     // Id of the buffer.
+    offset: u64     // First byte written.
+    size:   u64     // Bytes written.
 }
 
 // One acceleration structure created by a [[RecordingDevice]].
@@ -783,6 +792,7 @@ impl Prism.IDevice for RecordingDevice
         }
 
         Memory.copy((unwrap bytes.buffer) + offset, data.buffer, data.count)
+        .bufferWrites.add(RecordedBufferWrite{buffer.id, offset, data.count})
     }
 
     mtd impl invalidateBuffer(buffer: Prism.BufferHandle, offset, size: u64) fail

@@ -120,7 +120,7 @@ struct Renderer
     dataEntries:        Array!{Descriptor}       // Texture table entry of each of `dataTextures`.
     defaultEntry:       Descriptor               // Sampler table entry of `defaultSampler`.
     materialBuffer:     ElementArray             // `materialTable` on the GPU, read by the forward shaders.
-    materialsChanged:   bool                     // Whether `materialBuffer` must be written again.
+    materialsDirty:     DirtyRecords             // Records of `materialTable` that `materialBuffer` does not hold yet.
     drawTable:          ElementArray             // Each instance's `DrawRecord` for the frame.
     drawRecords:        Array!{DrawRecord}       // Staging of `drawTable`, as last uploaded, kept between frames.
     multisample:        bool                     // Whether the resolved pipelines of `primitives` assume several samples.
@@ -144,6 +144,7 @@ struct Renderer
     screenSpaceFrame:   bool                     // Whether the current frame runs the screen-space passes.
     imageStreaming:     maybe *ImageStreaming    // Images streamed from their files, created by the first upload that has one.
     imageUploadBudget:  u64 = 64 * 1024 * 1024   // Bytes of streamed image levels a frame writes, beyond its first change.
+    imageMemoryBudget:  u64 = 1024 * 1024 * 1024 // Bytes of GPU memory the streamed images hold.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
     drawItems:       Array!{DrawItem}            // Draws the camera sees, then the casters of each shadow view.
@@ -410,7 +411,7 @@ impl Renderer
         .materialTable.clear()
         .materials.add(.gpuMaterial(null, {}))
         .materialTable.add(MaterialRecord.from({}))
-        .materialsChanged = true
+        .materialsDirty.markAll()
     }
 
     // Copies the geometry, images, samplers and materials of `scene` to the GPU, replacing the
@@ -425,7 +426,9 @@ impl Renderer
     // Images the importer left in their files ([[Prism.Scene.imageFiles]]) are streamed instead:
     // each is drawn with a neutral texel until the smallest levels of its file arrive, then gains
     // its finer levels over the following frames, level zero last, read and decoded in the
-    // background ([[Prism.Renderer.imageStreamingStats]], [[Prism.Renderer.setImagePriority]]).
+    // background, those the frames show most magnified first, within a budget of GPU memory
+    // ([[Prism.Renderer.imageStreamingStats]], [[Prism.Renderer.setImagePriority]],
+    // [[Prism.Renderer.setImageMemoryBudget]]).
     // KTX2 files stream by level, as blocks the device samples when it can; other files arrive
     // whole, with a mip chain the device builds.
     mtd upload(scene: *const Scene) fail
@@ -688,6 +691,14 @@ impl Renderer
         let sorting = profiler.beginJob("sort")
         try .sortDraws(world, eye, forward)
         profiler.endJob(sorting)
+
+        // What the streamed images need, for the next frame's plan.
+        if .imageStreaming
+        {
+            let measuring = profiler.beginJob("image demand")
+            .measureImageDemand(world, camera, targetDesc.width, targetDesc.height)
+            profiler.endJob(measuring)
+        }
 
         let deforming = profiler.beginJob("deformation upload")
         try .deformation.uploadFrame(.device, world)
@@ -1109,20 +1120,15 @@ private impl Renderer
         record.maps = gpu.maps
         .materials.add(gpu)
         .materialTable.add(record)
-        .materialsChanged = true
+        .materialsDirty.markAll()
     }
 
-    // Writes the material table when it changed, and the draw records of the instances of `world`
+    // Writes the records of the material table that changed, and the draw records of the instances of `world`
     // that changed into the frame's draw table: one range, from the first changed record to the
     // last, so a frame that moves a few instances uploads a few records.
     mtd uploadTables(world: *const RenderWorld) fail
     {
-        if .materialsChanged
-        {
-            let records = .materialTable.toSlice()
-            try .materialBuffer.write(.device, Swag.makeSlice(cast([*] const Vector4, cast([*] const u8, records.buffer)), records.count * #sizeof(MaterialRecord) / #sizeof(Vector4)))
-            .materialsChanged = false
-        }
+        try .materialsDirty.write(.device, ref .materialBuffer, elementsOf(.materialTable.toSlice()), #sizeof(MaterialRecord) / #sizeof(Vector4))
 
         let count = world.transforms.count
         if not count
@@ -1689,7 +1695,7 @@ private impl Renderer
 }
 
 // Returns bits of `value` that sort as the value does, negative values included.
-private func orderedBits(value: f32)->u32
+internal func orderedBits(value: f32)->u32
 {
     let bits = cast #bit (u32, value)
     return (bits & 0x8000_0000) ? ~bits : bits | 0x8000_0000

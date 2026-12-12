@@ -421,6 +421,7 @@ struct RayScene
     triangleArray:   ElementArray
     primitiveArray:  ElementArray
     materialArray:   ElementArray
+    materialsDirty:  DirtyRecords     // Entries of `materials` that `materialArray` does not hold yet.
     tlasNodeArray:   ElementArray
     instanceArray:   ElementArray
     lightArray:      ElementArray
@@ -470,6 +471,7 @@ impl RayScene
         .triangleArray.release(device)
         .primitiveArray.release(device)
         .materialArray.release(device)
+        .materialsDirty = {}
         .tlasNodeArray.release(device)
         .instanceArray.release(device)
         .lightArray.release(device)
@@ -688,7 +690,7 @@ impl RayScene
 internal impl RayScene
 {
     // Makes the traced materials that read `old` read `texture` instead, once a streamed image
-    // moved its levels to a new texture.
+    // moved its levels to a new texture; `writeMaterials` then writes the entries that changed.
     mtd retexture(device: IDevice, old, texture: TextureHandle) fail
     {
         var found = Swag.U64.Max
@@ -707,16 +709,22 @@ internal impl RayScene
         let previous   = .descriptors[found]
         .descriptors[found] = descriptor
         .described[found]   = cast(u64, texture.id)
-        for ref material in .materials
+        for ref material, index in .materials
         {
             for i in 4 where material.textures[i] == previous.index
             {
                 material.textures[i] = descriptor.index
+                .materialsDirty.mark(index)
             }
         }
 
         device.destroyDescriptor(previous)
-        try .materialArray.write(device, elementsOf(.materials.toSlice()))
+    }
+
+    // Writes the materials that changed since the last write, each run of them in one write.
+    mtd writeMaterials(device: IDevice) fail
+    {
+        try .materialsDirty.write(device, ref .materialArray, elementsOf(.materials.toSlice()), #sizeof(TracedMaterial) / #sizeof(Vector4))
     }
 }
 

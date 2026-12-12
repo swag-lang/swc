@@ -2610,13 +2610,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 - Evidence: the scene passes render at a render size bounded by a pixel budget per quality level,
   moved by dynamic resolution, and the temporal upscaler (`upscale.comp`) brings them to the
-  output size before sharpening, post-processing and the screen overlays. On a fence of bars a few
-  render texels wide at half size it stays within 5 of 255 of the native frame where the spatial
-  upscale is near 18; bars under one render texel still come out dotted.
-- Next: keep sub-texel features through locks (as FSR 2 does) instead of the static widening of
-  the clip box, reject disoccluded history by depth, add reactive and transparency masks for the
-  transparent pass and animated textures, and measure the cost of the lighting passes against the
-  render size on Sponza.
+  output size before sharpening, post-processing and the screen overlays. Thin features lock their
+  output texels as in FSR 2. Against a frame supersampled twice, a fence of bars a few render
+  texels wide at half size stays within 6 of 255 where the spatial upscale is near 19, and bars
+  under one render texel within 4 where it is near 10; slanted thin bars still zigzag by one
+  output texel where both neighbors of the line take locks.
+- Next: keep one lock per thin line across its width (the locks of a texel's horizontal or
+  vertical neighbors with the same luminance could yield to the nearest sample), reject
+  disoccluded history by depth, add reactive and transparency masks for the transparent pass and
+  animated textures, and measure the cost of the lighting passes against the render size on
+  Sponza.
 - Done when: Sponza rendered at 67 % of 1280x720 and upscaled stays within an agreed FLIP of the
   native frame, thin geometry does not shimmer under a moving camera, and the frame cost of the
   lighting passes falls with the render resolution.
@@ -2782,3 +2785,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: a smoke and fire test scene renders lit by the scene's lights and probes, casts no
   temporal ghosting, and costs in proportion to its particles.
 - Related: std.prism.028, std.prism.032
+
+### std.prism.048 — Hide the meshes of invisible nodes
+
+- Evidence: `Node.visible` says it hides the node and its subtree, but `RenderWorld.placeNode`
+  uses the visibility only for lights: a mesh of a hidden node is still placed and drawn. The
+  upscaling integration moves its bars out of view instead of hiding them.
+- Next: skip or free the placements of a node that is not shown when the world is extracted or
+  animated, so that showing it again places it back, and cover it with a functional test of the
+  world's instances.
+- Done when: a scene node marked invisible draws nothing, and showing it again draws it where it
+  was.
+- Related: std.prism.034

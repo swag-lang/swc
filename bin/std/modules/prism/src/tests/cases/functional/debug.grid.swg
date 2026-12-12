@@ -25,6 +25,7 @@ func gridContext(height: f32)->OverlayContext
     var camera: OrbitCamera
     camera.pitch    = Angle.fromDegrees(30)
     camera.distance = height * 2
+    camera.sceneRadius = height * 2
     var result: OverlayContext
     result.viewProjection        = camera.viewMatrix().multiplied(camera.projectionMatrix(800.0 / 600.0))
     result.inverseViewProjection = result.viewProjection.inverted()
@@ -43,6 +44,39 @@ func gridLines(settings: DebugDraw.GridSettings, context: *const OverlayContext,
     var writer = frame.writer()
     DebugDraw.writeGrid(ref writer, settings, context)
     return frame.recordCount()
+}
+
+// Returns the nearest non-axis grid line to the world origin.
+func nearestGridLine(frame: *const DebugDraw.Frame)->f32
+{
+    var result = 1e30_f32
+    for i in frame.blockCount()
+    {
+        let block = frame.block(i)
+        for j in block.used
+        {
+            let record = block.records[j]
+            if record.a.x == record.b.x
+            {
+                let offset = Math.abs(record.a.x)
+                if offset > 1e-4
+                {
+                    result = Math.min(result, offset)
+                }
+            }
+
+            if record.a.z == record.b.z
+            {
+                let offset = Math.abs(record.a.z)
+                if offset > 1e-4
+                {
+                    result = Math.min(result, offset)
+                }
+            }
+        }
+    }
+
+    return result
 }
 
 // The grid writes lines on its plane, the finer levels fading out nearer than the coarser ones,
@@ -96,6 +130,7 @@ func gridLines(settings: DebugDraw.GridSettings, context: *const OverlayContext,
     discard gridLines(settings, ref high, ref farFrame)
     var reach, farReach: f32
     discard gridLines(settings, ref near, ref frame)
+    Swag.require(nearestGridLine(ref farFrame) > nearestGridLine(ref frame))
     for i in frame.blockCount()
     {
         reach = Math.max(reach, frame.block(i).style.fadeDistance)

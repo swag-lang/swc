@@ -1415,16 +1415,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   arguments of the indirect dispatches of the trace (twice: the probes that trace every ray, then
   the fixed-ray ones), the relocation and the two blends; ray results are packed by slot, so the
   ray buffer holds the budget. The probe data grew to three texels: the frame of the last blend, the
-  frames since the one before, the last excess, and the blends at the place (the traces count apart,
-  so a probe traced inactive no longer ramps as if blended). `ProbeVolume.scheduled` is the CPU
+  frames since the one before, and the last excess. After the merge with master's pending state,
+  the fresh sweep also lists pending probes (moved, or woken from their fixed rays, waiting for a
+  complete ray set), and master's update count, which restarts whenever a probe leaves the active
+  state, replaces the branch's separate blend count. `ProbeVolume.scheduled` is the CPU
   statement of the rule.
 - Decision: the hysteresis is per frame. `GlobalIlluminationSettings.hysteresis` (now 0.995) is
   raised to the frames since the probe's previous blend, 0.970 for a probe updated every sixth
   frame, so the history lasts as long whatever the budget and the priority give a probe; a volume
   updated whole each frame keeps 0.995 per update. The variance-guided floor of 0.3 stays per
-  update.
+  update, beside master's relighting window (0.3 for every blend for twice the frames a lighting
+  edit takes to reach every probe), whose length now comes from the ray budget over the rays per
+  probe.
 - Decision: the cold start weighs a new probe's irradiance updates by the cube of their rank
-  (`min(h, 1 - 4 / (blends + 3))`) rather than equally: the early updates read probes that do not
+  (`min(h, 1 - 4 / (updates + 3))`) rather than equally: the early updates read probes that do not
   hold the further bounces yet, and the plain mean kept them, a bias decaying as one over the
   updates; with weights of power a it decays as one over the updates to the a + 1. A model of the
   bounce iteration (an update brings `e + rho * stored`) after 12 updates: rho 0.5, mean 0.84 of

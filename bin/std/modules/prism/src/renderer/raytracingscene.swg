@@ -19,8 +19,8 @@ struct RayPlacement
 // added to the first record of its primitive, is the record the software walk would find. A
 // masked primitive is not opaque, so that its candidates are tested against their alpha. The top
 // level holds one instance per instance record of the frame, in the order of the records, with
-// the record as its custom index. It is rebuilt, for fast builds, whenever the scene prepares a
-// frame, since instances come and go. [[RayScene.useStructures]] then names it in the frame
+// the record as its custom index. Changes to the instance table or to the bottom levels force
+// a rebuild. [[RayScene.useStructures]] then names it in the frame
 // constants, and `traceClosest` and `traceAny` trace it instead of walking the hierarchies.
 //
 // A streamed primitive's proxy level of detail ([[RayScene.stage]]) gets a bottom level of its
@@ -39,8 +39,8 @@ struct RayTracingScene
     bottoms:        Array!{AccelerationStructureHandle}    // One per primitive, invalid for a primitive without triangles.
     proxyInputs:    Array!{RayProxyInputs}                 // Positions and indices of each primitive traced through a proxy; invalid for the others.
     building:       Array!{u32}                            // Primitives whose bottom levels the next frame builds.
-    recording:      Array!{u32}                            // Primitives whose bottom levels the frame being recorded builds.
     placements:     Array!{RayPlacement}                   // Instances of the top level of the frame.
+    instanceRevision: u64                                 // Instance table these placements represent.
     instanceBuffer: BufferHandle                           // An AccelerationInstance per placement.
     top:            AccelerationStructureHandle
     topEntry:       Descriptor                             // The top level in the acceleration structure table.
@@ -71,7 +71,7 @@ impl IRenderPass for RayTracingScenePass
         let scene = unwrap .scene
         if .bottoms
         {
-            for primitive in scene.recording
+            for primitive in scene.building
             {
                 commands.buildAccelerationStructure(scene.bottoms[primitive])
             }
@@ -116,7 +116,6 @@ impl RayTracingScene
         .bottoms.clear()
         .proxyInputs.clear()
         .building.clear()
-        .recording.clear()
         .releaseTop(device)
         device.destroyBuffer(.positions)
         device.destroyBuffer(.indices)
@@ -212,6 +211,7 @@ impl RayTracingScene
                                                      opaque: not masked}]
         .bottoms[primitive] = try device.createAccelerationStructure({level: .Bottom, geometries: geometries})
         .building.add(primitive)
+        .placements.clear()     // The new bottom replaces a masked placeholder.
     }
 
     // Destroys the bottom level of primitive `primitive` and the copy of its geometry, when it
@@ -224,6 +224,7 @@ impl RayTracingScene
             return
         }
 
+        .placements.clear()     // Even a masked placeholder may refer to this bottom.
         device.destroyAccelerationStructure(.bottoms[primitive])
         device.destroyBuffer(inputs.positions)
         device.destroyBuffer(inputs.indices)
@@ -242,7 +243,13 @@ impl RayTracingScene
     mtd prepareFrame(device: IDevice, scene: *const RayScene) fail
     {
         Swag.assert(.isBuilt(), "build the ray tracing scene before preparing a frame")
+        if .placements.count and .instanceRevision == scene.instanceRevision
+        {
+            return
+        }
+
         .placements.clear()
+        defer #fail .placements.clear()
         .rebuild = false
 
         // A primitive without triangles is placed by an instance that hits nothing: a mask of
@@ -304,12 +311,12 @@ impl RayTracingScene
         }
 
         try device.writeBuffer(.instanceBuffer, 0, Swag.makeSlice(cast([*] const u8, placed.toSlice().buffer), placed.count * #sizeof(AccelerationInstance)))
+        .instanceRevision = scene.instanceRevision
         .rebuild = true
     }
 
-    // Adds to `graph` the passes that build the bottom levels not built yet and, when a frame was
-    // prepared since the last build, the top level, and their recorders to `recorders`. Returns
-    // the top level when the graph builds it, for the passes that trace it, invalid otherwise.
+    // Adds pending builds to the graph and imports the top level even when it is reused, so
+    // tracing passes still declare their reads. An empty scene has no top level.
     mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass})->GraphResource
     {
         var bottoms: Array!{GraphResource}
@@ -333,18 +340,21 @@ impl RayTracingScene
                 graph.write(pass, bottoms[bottoms.count - 1])
             }
 
-            .recording  = #move .building
-            .building   = {}
             .bottomsPass = RayTracingScenePass{scene: me, bottoms: true}
             recorders.add(ref .bottomsPass)
         }
 
-        if not .rebuild
+        if .frameTop() == 0
         {
             return {}
         }
 
-        let top       = graph.importAccelerationStructure("top level", .top)
+        let top = graph.importAccelerationStructure("top level", .top)
+        if not .rebuild
+        {
+            return top
+        }
+
         let instances = graph.importBuffer("ray instances", .instanceBuffer)
         let pass      = graph.addPass("ray scene top", .Compute, .Compute)
         for bottom in bottoms
@@ -356,8 +366,14 @@ impl RayTracingScene
         graph.write(pass, top)
         .topPass = RayTracingScenePass{scene: me, bottoms: false}
         recorders.add(ref .topPass)
-        .rebuild = false
         return top
+    }
+
+    // Only a successful submission consumes the builds. A failed or skipped frame retries them.
+    mtd submitted()
+    {
+        .building.clear()
+        .rebuild = false
     }
 
     // Destroys the top level and the buffer of its instances.

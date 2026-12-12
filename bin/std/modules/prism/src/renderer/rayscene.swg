@@ -179,7 +179,8 @@ func boxArea(box: Bounds)->f32
 // of `nodes`, so several hierarchies can share one array.
 func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, order: *Array!{u32})->u32
 {
-    const Bins = 12_u64
+    const Bins   = 12_u64
+    const Splits = Bins - 1
 
     struct Task
     {
@@ -190,6 +191,7 @@ func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, orde
     }
 
     order.clear()
+    order.reserve(Math.max(boxes.count, 1))
     for index in boxes.count
     {
         order.add(cast(u32, index))
@@ -205,21 +207,25 @@ func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, orde
     {
         pending -= 1
         let task = tasks[pending]
+        let count = task.end - task.start
+        let leaf  = count <= BvhLeafItems or task.depth >= BvhMaxDepth
         var bounds, centers: Bounds
         for i in task.start until task.end
         {
             let box = boxes[order[i]]
             bounds.add(box)
-            centers.add(box.center())
+            if not leaf
+            {
+                centers.add(box.center())
+            }
         }
 
-        let count = task.end - task.start
-        let node  = ref nodes[task.node]
+        let node = ref nodes[task.node]
         node.lo    = bounds.isEmpty() ? Vector3{1, 1, 1} : bounds.min
         node.hi    = bounds.isEmpty() ? Vector3{-1, -1, -1} : bounds.max
         node.first = base + cast(u32, task.start)
         node.count = cast(u32, count)
-        if count <= BvhLeafItems or task.depth >= BvhMaxDepth
+        if leaf
         {
             continue
         }
@@ -256,11 +262,11 @@ func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, orde
             }
 
             // Cost of each split after bin `k`: area times items on each side.
-            var leftAreas:  [Bins] f32
-            var leftCounts: [Bins] u64
+            var leftAreas:  [Splits] f32
+            var leftCounts: [Splits] u64
             var running:    Bounds
             var seen        = 0_u64
-            for k in Bins
+            for k in Splits
             {
                 running.add(binBoxes[k])
                 seen += binCounts[k]
@@ -272,7 +278,7 @@ func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, orde
             var bestBin  = Bins
             var right:   Bounds
             var rightCount = 0_u64
-            for k in reversed(Bins - 1)
+            for k in reversed(Splits)
             {
                 right.add(binBoxes[k + 1])
                 rightCount += binCounts[k + 1]
@@ -417,7 +423,7 @@ func environmentTable(image: Pixel.Image, width, height: u32)->Array!{AliasEntry
 // The shaders traverse two levels of bounding volume hierarchies in software
 // (`shaders/raytrace.glsl`): one per primitive over its triangles in object space, built on the
 // CPU once at upload with the surface area heuristic, and one over the instances of the world,
-// rebuilt on the CPU for every traced frame from the world's boxes. The same split, a bottom
+// rebuilt when the instance records or world boxes change. The same split, a bottom
 // level per primitive and a top level of instances with a per-instance table, is the one ray
 // queries over acceleration structures will use: only the traversal changes.
 //
@@ -477,6 +483,7 @@ struct RayScene
     instances:     Array!{TracedInstance}
     instanceBoxes: Array!{Bounds}
     instanceOrder: Array!{u32}
+    instanceRevision: u64                    // Changes when the instance records or their leaf order may have changed.
     ordered:       Array!{TracedInstance}     // `instances` in the order of the leaves of `tlasNodes`.
     lights:        Array!{EmissiveTriangle}
     lightWeights:  Array!{f32}
@@ -551,6 +558,10 @@ impl RayScene
         .materialArray.release(device)
         .materialsDirty = {}
         .tlasNodeArray.release(device)
+        .tlasNodes.clear()
+        .instanceBoxes.clear()
+        .instances.clear()
+        .ordered.clear()
         .instanceArray.release(device)
         .lightArray.release(device)
         .lightTableArray.release(device)
@@ -678,8 +689,10 @@ impl RayScene
     {
         Swag.assert(.uploaded, "upload a scene before tracing it")
         .frame = frame
-        .instances.clear()
-        .instanceBoxes.clear()
+        // Camera and light changes alone leave the top level and instance table intact.
+        // Compare both inputs exactly: a rotation can preserve the box but change the hit.
+        var changed = .tlasNodes.isEmpty()
+        var count   = 0_u64
         .lights.clear()
         .lightWeights.clear()
         for slot in world.slotCount()
@@ -709,23 +722,48 @@ impl RayScene
                     .addLights(cast(u32, primitive), transform)
                 }
 
-                .instances.add(instance)
-                .instanceBoxes.add(world.primitiveBoxes[primitive].transformed(transform).toBounds())
+                let box = world.primitiveBoxes[primitive].transformed(transform).toBounds()
+                if count == .instances.count
+                {
+                    .instances.add(instance)
+                    .instanceBoxes.add(box)
+                    changed = true
+                }
+                else if changed or Memory.compare(ref .instances[count], ref instance, #sizeof(TracedInstance)) != 0 or
+                        Memory.compare(ref .instanceBoxes[count], ref box, #sizeof(Bounds)) != 0
+                {
+                    .instances[count]     = instance
+                    .instanceBoxes[count] = box
+                    changed = true
+                }
+
+                count += 1
             }
         }
 
-        .tlasNodes.clear()
-        discard buildBvh(.instanceBoxes.toSlice(), 0, ref .tlasNodes, ref .instanceOrder)
-        .ordered.clear()
-        for index in .instanceOrder
+        if changed or count != .instances.count
         {
-            .ordered.add(.instances[index])
-        }
+            .instances.resize(count)
+            .instanceBoxes.resize(count)
+            .tlasNodes.clear()
+            discard buildBvh(.instanceBoxes.toSlice(), 0, ref .tlasNodes, ref .instanceOrder)
+            .ordered.clear()
+            .ordered.reserve(Math.max(count, 1))
+            for index in .instanceOrder
+            {
+                .ordered.add(.instances[index])
+            }
 
-        if .ordered.isEmpty()
-        {
-            .tlasNodes[0] = BvhNode{lo: {1, 1, 1}, hi: {-1, -1, -1}}
-            .ordered.add(TracedInstance{})
+            if .ordered.isEmpty()
+            {
+                .ordered.add(TracedInstance{})
+            }
+
+            // A failed upload must retry before the next frame can reuse this hierarchy.
+            defer #fail .tlasNodes.clear()
+            try .tlasNodeArray.write(device, elementsOf(.tlasNodes.toSlice()))
+            try .instanceArray.write(device, elementsOf(.ordered.toSlice()))
+            .instanceRevision += 1
         }
 
         // Punctual lights as the world places them.
@@ -758,8 +796,6 @@ impl RayScene
         .frame.environment = {environment.intensity, cast #bit (f32, .environmentCube.index), cast #bit (f32, .environmentSampler.index), 0}
         .frame.counts[2]   = EnvironmentWidth
         .frame.counts[3]   = EnvironmentHeight
-        try .tlasNodeArray.write(device, elementsOf(.tlasNodes.toSlice()))
-        try .instanceArray.write(device, elementsOf(.ordered.toSlice()))
         try .lightArray.write(device, elementsOf(.lights.toSlice()))
         try .lightTableArray.write(device, elementsOf(.lightTable.entries.toSlice()))
         try .punctualArray.write(device, elementsOf(.punctual.toSlice()))

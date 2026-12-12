@@ -348,6 +348,11 @@ impl Renderer
 
         .graph.profiler = profiler
         try .graph.execute(.device, recorders.toSlice())
+        if passes
+        {
+            .rayStructures.submitted()
+        }
+
         for ticket in .graph.submissions()
         {
             .frames.track(ticket)

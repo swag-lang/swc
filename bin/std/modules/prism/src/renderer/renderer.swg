@@ -1235,8 +1235,7 @@ impl Renderer
                 }
             }
 
-            // The traced scene: its acceleration structures, when the frame builds them, for the
-            // passes that trace it.
+            // Import the traced scene and schedule any pending acceleration structure builds.
             var top: GraphResource
             if emissive or reflects
             {
@@ -1557,6 +1556,11 @@ impl Renderer
 
         .graph.profiler = profiler
         try .graph.execute(.device, recorders.toSlice())
+        if emissive or reflects
+        {
+            .rayStructures.submitted()
+        }
+
         .shadows.retainedViews = retainShadows ? shadowViews : 0
         for ticket in .graph.submissions()
         {

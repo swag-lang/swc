@@ -17,7 +17,7 @@ func tracedPasses(renderer: *const Renderer, name: string)->u32
 
 // Uploads a scene of one unit cube to `renderer` and renders `frames` frames of it on the
 // recording device into a 32 by 24 target.
-func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32)
+func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32, mirrorLast: bool = false)
 {
     let gpu:       IDevice = device
     var scene:     Scene
@@ -44,8 +44,14 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     camera.fit(scene.bounds())
     let target = expect gpu.createTarget({width: 32, height: 24})
     defer gpu.destroyTarget(target)
-    for frames
+    for frame in frames
     {
+        if mirrorLast and frame + 1 == frames
+        {
+            scene.nodes[0].scale = {-1, 1, 1}
+            world.refresh(ref scene, [0_u32])
+        }
+
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
 }
@@ -63,6 +69,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     renderer.settings.tracedReflections.enabled = true
     renderTracedCube(ref device, ref renderer, 1)
 
+    Swag.require(tracedPasses(ref renderer, "ray scene top") == 1)
     Swag.require(tracedPasses(ref renderer, "traced reflection trace") == 1)
     Swag.require(tracedPasses(ref renderer, "traced reflection resolve") == 1)
     Swag.require(tracedPasses(ref renderer, "traced reflections") == 1)
@@ -92,10 +99,53 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     Swag.require(indexOf(order, "traced reflection composition") < indexOf(order, "forward"))
 
     renderTracedCube(ref device, ref renderer, 2)
+    Swag.require(tracedPasses(ref renderer, "ray scene top") == 0, "the static cube reuses its top level")
     Swag.require(tracedPasses(ref renderer, "reflections") == 1)
     Swag.require(tracedPasses(ref renderer, "traced reflections") == 1)
     Swag.require(tracedPasses(ref renderer, "traced reflection composition") == 1)
     Swag.require(renderer.graph.historyCount() == 8)
+
+    // Mirroring the cube preserves its box but changes its transform.
+    renderTracedCube(ref device, ref renderer, 2, true)
+    Swag.require(tracedPasses(ref renderer, "ray scene top") == 1, "an instance transform invalidates the top level")
+    Swag.require(renderer.rayScene.ordered[0].toWorld[0].x == -1)
+}
+
+// An abandoned graph must not consume pending builds. The next graph builds both levels,
+// and a third graph can import the top level without adding any passes.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled       = true
+    renderer.settings.tracedReflections.enabled = true
+    renderTracedCube(ref device, ref renderer, 1)
+
+    var structures: RayTracingScene
+    defer structures.release(gpu)
+    expect structures.build(gpu, ref renderer.rayScene)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    var recorders: Array!{IRenderPass}
+    let before = device.builds
+    for attempt in 3
+    {
+        graph.begin()
+        recorders.clear()
+        expect structures.prepareFrame(gpu, ref renderer.rayScene)
+        let top = structures.declare(ref graph, ref recorders)
+        Swag.require(top.isValid() and graph.accelerationStructure(top).id == structures.top.id)
+        Swag.require(recorders.count == (attempt < 2 ? 2 : 0))
+        if attempt == 0
+        {
+            continue
+        }
+
+        expect graph.execute(gpu, recorders.toSlice())
+        structures.submitted()
+        Swag.require(device.builds == before + 2)
+    }
 }
 
 // Probe and reflection updates share the persistent radiance cache with graph-ordered writes.

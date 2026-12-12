@@ -188,8 +188,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     }
 
     var scene = glossyFloorScene()
-    const Names: [5] string = ["ray scene top", "traced reflection trace", "traced reflection resolve", "traced reflections",
-                                "traced reflection composition"]
+    const Names: [4] string = ["traced reflection trace", "traced reflection resolve", "traced reflections", "traced reflection composition"]
     var gpuMs: [2] f64
     for traced in 2
     {
@@ -211,6 +210,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
         gpuMs[traced] = stats.recentGpu.median
         if traced
         {
+            Swag.require(stats.passMs("ray scene top") == 0, "a static floor reuses its top level")
             for name in Names
             {
                 let ms = stats.passMs(name)

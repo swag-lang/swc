@@ -63,7 +63,7 @@ struct TracedReflectionTrace
 
 impl IRenderPass for TracedReflectionTrace
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         var constants = .constants
         constants.passTables[1] = graph.depthDescriptor(.gbuffer).index

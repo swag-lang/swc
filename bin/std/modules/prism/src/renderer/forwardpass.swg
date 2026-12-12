@@ -10,7 +10,7 @@ struct FrameUniforms
     cameraPosition:        Vector4
     lightDirection:        Vector4     // Unit direction toward the headlight, in world space.
     lightColor:            Vector4     // Radiance of the headlight; black for none.
-    exposure:              Vector4     // Exposure scale in X.
+    exposure:              Vector4     // Exposure scale in X, neutral-lighting flag in Y.
     viewport:              Vector4     // Width and height of the scene color, mean extent of the transmission source, level bias of the material maps.
     screenTextures:        [4] u32     // Screen-space occlusion, reflections and diffuse light, then a clamped sampler, in the tables; zero for none.
     contactShadows:        [4] u32     // Contact visibility texture, directional-light slot, then unused words.

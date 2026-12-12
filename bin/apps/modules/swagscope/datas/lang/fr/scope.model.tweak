@@ -29,6 +29,7 @@ cmd_HideWireframe Masquer le fil de fer
 ui_Play           Lecture
 ui_RenderMode     Mode de rendu
 ui_NaturalLighting Éclairage naturel
+ui_NeutralLighting Éclairage neutre
 ui_AmbientOcclusion Occlusion ambiante (AO)
 ui_IndirectDiffuse Éclairage diffus indirect
 ui_Reflections    Reflets en espace écran

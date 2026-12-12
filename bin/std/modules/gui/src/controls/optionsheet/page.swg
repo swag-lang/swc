@@ -30,6 +30,7 @@ struct Row
         kind:        RowKind            // What the row shows and does.
         label:       RichString         // Wording of the row.
         value:       RichString         // Current value of a link or a stepper, written after the label.
+        shortcut:    RichString         // Keyboard shortcut, aligned to the trailing edge when present.
         detail:      RichString         // Second line under the wording of a choice, or empty.
         icon:        Icon               // Glyph before a link, action or toggle, or after a choice; invalid for none.
         checked:     bool               // Whether a choice is the value in force, or a toggle is on.
@@ -139,7 +140,8 @@ impl Page
     // the channels and rate of a sound track. `icon` is written after the wording, for a value a
     // glyph already names elsewhere in the interface. `note` is written right after the wording
     // in a quieter ink, such as the language of a track; it is part of the row label.
-    mtd addChoice(label: string, checked: bool, choose: func||(), detail: maybe string = null, icon: Icon = {}, disabled = false, note: maybe string = null)
+    // `shortcut` names the key binding in the trailing column.
+    mtd addChoice(label: string, checked: bool, choose: func||(), detail: maybe string = null, icon: Icon = {}, disabled = false, note: maybe string = null, shortcut: maybe string = null)
     {
         with var row: Row
         {
@@ -147,6 +149,7 @@ impl Page
             .label.set(label)
             .label.append(note, {paletteIndex: 2})
             .detail.set(detail orelse "")
+            .shortcut.set(shortcut orelse "")
             .icon     = icon
             .checked  = checked
             .disabled = disabled
@@ -158,13 +161,14 @@ impl Page
 
     // Adds an on/off setting and calls `toggle` with the requested state.
     //
-    // An optional `icon` appears before the label.
-    mtd addToggle(label: string, on: bool, toggle: func||(bool), disabled = false, icon: Icon = {})
+    // An optional `icon` appears before the label. `shortcut` names the key binding beside the switch.
+    mtd addToggle(label: string, on: bool, toggle: func||(bool), disabled = false, icon: Icon = {}, shortcut: maybe string = null)
     {
         with var row: Row
         {
             .kind = .Toggle
             .label.set(label)
+            .shortcut.set(shortcut orelse "")
             .checked  = on
             .icon     = icon
             .disabled = disabled
@@ -246,6 +250,11 @@ impl Page
 
         let row = .rows.backPtr()
         row.critical = state.updatedFields.has(.RenderingHint) and state.renderingHint.has(.Critical)
+        if state.updatedFields.has(.Shortcut)
+        {
+            row.shortcut.set(state.shortcut)
+        }
+
         if state.updatedFields.has(.Icon)
         {
             row.icon = state.icon

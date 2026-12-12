@@ -26,6 +26,7 @@ struct Texts
     ui_ClipNumber:                 string = "Clip %"     // Clip without a name, with its position from 1.
     ui_RenderMode:                 string = "Render Mode"
     ui_NaturalLighting:            string = "Natural Lighting"
+    ui_NeutralLighting:            string = "Neutral Lighting"
     ui_AmbientOcclusion:           string = "Ambient Occlusion (AO)"
     ui_IndirectDiffuse:             string = "Indirect Diffuse Lighting"
     ui_Reflections:                 string = "Screen-Space Reflections"

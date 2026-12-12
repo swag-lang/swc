@@ -2168,10 +2168,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `Overlay`, with recording-device tests for packing, blocks, budgets, rewinds, eight parallel
   writers, the declared pass and its indirect arguments. A stress test writes 4 million lines
   with 8 writers in 119 ms on 4 cores (first frame, blocks allocated), keeps the 3 million the
-  budget allows, and draws them in one indirect draw. `DebugDraw.Grid` is now an emitter: per
-  level (minor, major, coarser), the lines within the distance where they stay 3 pixels apart,
-  each  level fading out over its own distance, the colored axes through the whole grid; Swag
-  Scope adds it to a `DebugDraw.Overlay`.
+  budget allows, and draws them in one indirect draw. `DebugDraw.Grid` is a separate overlay
+  that filters lines on the infinite plane and crossfades grid levels. Three ground strips keep
+  the grid visible across the scene depth limits and let the GPU test depth before shading.
 - Progress: text. `Writer.text` and `screenText` with `TextStyle` (size, color, background color,
   padding, horizontal and vertical alignment on the anchor, pixel offset, several lines),
   `Writer.rect` and `screenRect`, and `DebugDraw.measureText`. Tests cover the font atlas, the
@@ -2213,6 +2212,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   deferred destruction, and batches drawn with no frame. A stress test fills a batch of 4
   million lines with 8 writers: the frame that uploads it takes 81 ms on the recording device,
   the next ones 0.4 ms and 250 KB of indirect arguments.
+- Evidence: the retained batch integration in `src/tests/cases/integration/debug.swg` can exhaust
+  a 16-entry Vulkan buffer table with one visible batch. Compare the descriptor lifetimes of the
+  batch's persistent storage with the allocations made for its frame slots.
 - Decision: blocks are culled on the GPU. Each block keeps, as it is written, the box around the
   anchors of its records (or the origins of its shapes), how far its records reach on screen in
   pixels, and the largest scale of its shapes; the shape buffer carries each shape's radius. A

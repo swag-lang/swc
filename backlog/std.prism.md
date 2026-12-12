@@ -1439,14 +1439,59 @@ modern engine that the first slice must not prevent; they are not part of that s
   lavapipe frame of this scene costs 0.4 to 0.7 s on the CPU, so time to full detail here is
   counted in frames: on a GPU it is the data-ready time plus two frames. The header round trip
   costs one of them (the level requests are issued by the frame that sees the header).
+- Stage 3 (done): `ImportOptions.deferMeshBuffers` leaves the geometry of primitives stored in
+  buffer files, or in the binary chunk of a GLB read by `Scene.load`, in its file: the primitive
+  keeps its material and the box of its position accessor, and `Primitive.deferred`
+  (`src/scene/primitivefile.swg`) records its byte ranges, merged per primitive across gaps of
+  up to 64 KiB, each with its meshopt encoding, and a recipe: the primitive's accessors and views
+  remapped into a small glTF document (`src/import/gltf/deferral.swg`) that a worker decodes with
+  the importer's own geometry path (`Parser.importGeometry`), Draco included, so the result is the
+  synchronous import's, tangent generation included. The parser now reads buffers and views
+  lazily when deferring. `Renderer.upload` streams such primitives
+  (`src/renderer/meshstreaming.swg`): one loader request per range, keyed by an xxHash64 of its
+  place and encoding so shared ranges read once, meshopt views decoded by the range's decode
+  function, then a request of zero bytes (new in `Core.Streaming`: it reads nothing and decodes
+  once its dependencies are ready) that decodes the primitive and builds its vertex streams on
+  the worker; each frame writes the ready primitives within `setMeshUploadBudget` (64 MiB by
+  default, at least one a frame), and a primitive not resident is not drawn or shadowed.
+  `setMeshPriority` (zero pauses a mesh) and `meshStreamingStats` are its controls. Skinned and
+  morphed primitives, sparse accessors, data URIs, positions without a box and GLB bytes given in
+  memory stay synchronous; the ray-traced scene (probe volumes, path tracing, emissive lights)
+  is built at upload and sees only the primitives resident then. Headless tests check the merged
+  ranges, the decoded geometry against the synchronous import (plain, meshopt, Draco, GLB chunk,
+  tangents) and the cases left synchronous; a Vulkan test on lavapipe checks the paused frame,
+  one primitive a frame under a budget of one byte, and the final frame equal to the synchronous
+  upload pixel for pixel, with no validation message.
+- Measured (prismbench `-load ... -defer-meshes`, 640x360 on lavapipe, 4 cores shared at a load
+  of about 10, one run each, so within roughly 30%; times from the start of the import, without
+  then with deferred meshes; full detail is every image and primitive resident):
+  Sponza (103 primitives, 10.2 MB read), images decoded at import: first frame 2.50 to 1.74 s,
+  full 2.50 to 2.66 s; images streamed: first frame 1.33 to 0.18 s, full 3.68 to 2.58 s (meshes
+  resident at 1.48 s). Sponza through gltfpack `-cc` (meshopt, 25 primitives, 1.9 MB): decoded
+  images 4.35 to 1.63 s first, 4.35 to 2.36 s full; streamed images 1.20 to 0.15 s first, 3.34
+  to 2.63 s full. ABeautifulGame GLB (15 primitives, 24 MB of geometry; its JPEGs are in the GLB
+  and still decode at import): first frame 5.75 to 2.84 s, full 5.75 to 3.99 s. Its ETC1S and
+  Draco GLB: import 1.65 to 0.64 s, first frame 4.96 to 3.16 s, full 4.96 to 5.58 s (frame 3).
+  CarConcept KTX2 and Draco (109 primitives): first frame 2.32 to 0.11 s, full 3.58 to 3.26 s.
+  Avocado Draco (one primitive): first frame 0.21 to 0.13 s, full unchanged at 0.77 s. Without
+  geometry the first frame also skips pipeline compilation, which moves to the frames that
+  receive the primitives.
+- Decision (levels of detail): no scene of the corpus carries `MSFT_lod` (none of its glTF
+  documents names the extension), so source levels have nothing to stream yet. Generated levels
+  are the next step and belong with the cooked container: simplify each primitive meshopt-style
+  (edge collapse under a quadric error, attribute seams and borders locked, an error bound per
+  level) at cook time, store the levels coarsest first, stream the coarsest with the box and draw
+  the finest resident level the screen error asks for; `MSFT_lod` then maps onto the same levels.
 - Next, in stages that can proceed in parallel:
   2. Priorities from the frame: screen coverage and distance per streamed texture, computed by
      the culling jobs from the render world, written into the loader each frame through
      `setImagePriority`; later a GPU feedback buffer of the level each texture was sampled at.
      With them, the GPU budget and eviction (drop the finest level of the lowest priority
      texture, never its tail), which stage 1 does not have yet.
-  3. Mesh buffers and levels of detail through the loader, coarsest first, with meshopt and
-     Draco decoding as decode functions on workers.
+  3. Generated levels of detail, coarsest first (decision above), streamed with the cooked
+     container; mesh priorities from the frame as in stage 2; GLB bytes given in memory through
+     a `MemorySource`, and `Scene.load` reading only the JSON chunk of a GLB when deferring
+     instead of the whole file.
   4. The cooked container (writer, reader as an `ISource`, chunked Zstandard) and the migration
      of the environment cache into it; PNG and JPEG then cook once into it and stream by level.
   5. Write only the material records that changed (dirty ranges) instead of the whole table;
@@ -1454,7 +1499,8 @@ modern engine that the first slice must not prevent; they are not part of that s
      material array.
   6. Batched OS I/O: io_uring and Windows IORING behind `Streaming.FileSource`; platform sources
      (DirectStorage, Velocity, PS5) when those targets exist.
-- Draco: decode primitives on task-graph jobs.
+- Draco: deferred primitives decode on loader workers (stage 3); the synchronous import still
+  decodes them one after another on the importing thread.
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
   within a fixed time from its coarsest data whatever the scene size, and GPU memory stays within
   the configured budget while the camera moves through Sponza.

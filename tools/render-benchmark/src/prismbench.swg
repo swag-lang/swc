@@ -39,6 +39,7 @@ struct Options
     gi:                   bool                               // Whether a rig lights with Prism's probe volume, where the device traces rays.
     giHysteresis:         f32 = -1                           // Hysteresis of the probe volume; negative for Prism's default.
     giBudget:             u32                                // Rays the probe volume traces per frame; zero for Prism's default.
+    pathTraced:           u32                                // Paths per pixel of a rig's full frames, traced by Prism's path tracer rather than rasterized; zero for the raster frames.
     beforeSun:            Array!{f32}                        // Direction toward the sun x y z of the frames before the change, with `-before-frames`.
     beforeFrames:         u32                                // Frames rendered with the sun along `-before-sun` before the measured ones.
     load:                 Loading = .Measure                 // How the scene's images reach the GPU in a loading measure.
@@ -566,6 +567,17 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     settings.screenSpace.enabled         = options.screenSpace
     settings.screenSpace.diffuse.enabled = options.screenSpace
     settings.tracedReflections.enabled   = options.tracedReflections
+
+    // Each exposure of the brackets starts the path tracer's average again: every full frame
+    // traces all its paths at once, and the bounces match the reference's path length.
+    if options.pathTraced
+    {
+        settings.mode                        = .PathTraced
+        settings.pathTracing.samplesPerFrame = options.pathTraced
+        settings.pathTracing.maxSamples      = options.pathTraced
+        settings.pathTracing.bounces         = 11
+    }
+
     renderer.settings                   = settings
 
     var world: Prism.RenderWorld
@@ -625,6 +637,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
             // The direct light has no bounce: the probe volume and the light of the screen are off.
             settings.globalIllumination.enabled = false
             settings.screenSpace.enabled        = false
+            settings.mode                       = .Raster
             settings.toneMapper = .PbrNeutral
             settings.exposure   = {options.exposure}
             renderer.settings   = settings

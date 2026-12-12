@@ -3,6 +3,20 @@
 
 using Core, Core.Math
 
+// Rejected reprojections restart their sample count; accepted history saturates, and its blend
+// keeps the configured steady-state weight as a floor.
+#test
+{
+    Swag.require(temporalHistoryLength(20, false) == 1)
+    Swag.require(temporalHistoryLength(1, true) == 2)
+    Swag.require(temporalHistoryLength(31, true) == 32)
+    Swag.require(temporalHistoryLength(32, true) == 32)
+    Swag.require(temporalHistoryBlend(0.1, 1, 1) == 1)
+    Swag.require(temporalHistoryBlend(0.1, 4, 1) == 0.25)
+    Swag.require(temporalHistoryBlend(0.1, 4, 0.5) == 0.5)
+    Swag.require(temporalHistoryBlend(0.1, 32, 1) == 0.1)
+}
+
 // Returns the world to clip transform of a camera at `eye` looking at the origin.
 func viewProjectionAt(eye: Vector3)->Matrix4x4
 {
@@ -297,7 +311,7 @@ func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, wi
     Swag.require(livePasses(ref renderer, "ambient occlusion history") == 1)
     Swag.require(livePasses(ref renderer, "lit scene copy") == 1)
     Swag.require(livePasses(ref renderer, "reflection trace") == 0)
-    Swag.require(renderer.graph.historyCount() == 3)
+    Swag.require(renderer.graph.historyCount() == 4)
     Swag.require(renderer.temporal.finished and not renderer.temporal.valid)
 
     var gbuffers = 0
@@ -318,10 +332,10 @@ func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, wi
     Swag.require(livePasses(ref renderer, "reflections") == 1)
     Swag.require(livePasses(ref renderer, "hierarchical depth") == HzbLayout.of(32, 24).levels)
     Swag.require(livePasses(ref renderer, "diffuse trace") == 1)
-    Swag.require(livePasses(ref renderer, "diffuse blur") == 1)
+    Swag.require(livePasses(ref renderer, "diffuse blur") == 0)
     Swag.require(livePasses(ref renderer, "indirect diffuse") == 1)
     Swag.require(livePasses(ref renderer, "half-resolution signal guide") == 1)
-    Swag.require(renderer.graph.historyCount() == 5)
+    Swag.require(renderer.graph.historyCount() == 8)
 
     // Every pass before the histories works at the resolution of its signal.
     for pass in renderer.graph.passes where pass.live and pass.kind == .Compute

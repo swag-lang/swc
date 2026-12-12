@@ -6,7 +6,7 @@ using Core, Core.Math
 struct RadianceCacheCell
 {
     position: [3] s32
-    radiance: Vector3
+    radiance: [3] u32
     samples:  u32
     occupied: bool
 }
@@ -21,6 +21,7 @@ internal impl RadianceCacheCell
 {
     const ProbeLimit  = 16_u32
     const SampleLimit = 4096_u32
+    const RadianceScale = 256.0
 
     // Converts a world position to a half-meter cell, matching the cache shader.
     func at(position: Vector3)->[3] s32
@@ -38,6 +39,14 @@ internal impl RadianceCacheCell
         value *= 2246822519_u32
         value ^= value >> 13
         return value
+    }
+
+    // Quantizes nonnegative radiance to the shader's fixed-point cache representation.
+    func quantize(radiance: Vector3)->[3] u32
+    {
+        return [cast(u32, Math.round(Math.clamp(radiance.x, 0, 64) * RadianceScale)),
+                cast(u32, Math.round(Math.clamp(radiance.y, 0, 64) * RadianceScale)),
+                cast(u32, Math.round(Math.clamp(radiance.z, 0, 64) * RadianceScale))]
     }
 }
 
@@ -62,7 +71,7 @@ internal impl RadianceCacheModel
             if not cell.occupied
             {
                 cell.position = position
-                cell.radiance = radiance
+                cell.radiance = RadianceCacheCell.quantize(radiance)
                 cell.samples  = 1
                 cell.occupied = true
                 return true
@@ -72,11 +81,21 @@ internal impl RadianceCacheModel
             {
                 if cell.samples >= RadianceCacheCell.SampleLimit
                 {
+                    for channel in 3
+                    {
+                        cell.radiance[channel] /= 2
+                    }
+
                     cell.samples /= 2
                 }
 
-                cell.radiance += (radiance - cell.radiance) / cast(f32, cell.samples + 1)
-                cell.samples  += 1
+                let sample = RadianceCacheCell.quantize(radiance)
+                for channel in 3
+                {
+                    cell.radiance[channel] += sample[channel]
+                }
+
+                cell.samples += 1
                 return true
             }
         }
@@ -99,7 +118,8 @@ internal impl RadianceCacheModel
 
             if cell.position == position
             {
-                deref result = cell.radiance
+                deref result = Vector3{cast(f32, cell.radiance[0]), cast(f32, cell.radiance[1]), cast(f32, cell.radiance[2])} /
+                               (RadianceCacheCell.RadianceScale * cast(f32, cell.samples))
                 return true
             }
         }

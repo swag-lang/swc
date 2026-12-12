@@ -114,6 +114,7 @@ struct ProbeResources
     irradiance: GraphResource
     visibility: GraphResource
     data:       GraphResource
+    cache:      GraphResource
 }
 
 impl GlobalIllumination
@@ -322,23 +323,30 @@ impl GlobalIllumination
         result.visibility = graph.importTexture("probe distances", .visibility, .ShaderRead)
         result.data       = graph.importBuffer("probe data", .data)
         let rays          = graph.importBuffer("probe rays", .rays)
+        if .cache.buffer.isValid()
+        {
+            result.cache = graph.importBuffer("probe radiance cache", .cache.buffer)
+        }
 
         .trace = trace
         let traced = graph.addPass("probe trace", .Compute)
         graph.read(traced, result.irradiance)
         graph.read(traced, result.visibility)
         graph.read(traced, result.data)
+        if result.cache.isValid()
+        {
+            graph.read(traced, result.cache)
+        }
+
         graph.write(traced, rays)
         recorders.add(ref .passes[cast(u32, ProbeStage.Trace)])
 
-        if .cache.buffer.isValid()
+        if result.cache.isValid()
         {
-            let cache  = graph.importBuffer("probe radiance cache", .cache.buffer)
-            graph.read(traced, cache)
             let cached = graph.addPass("probe radiance cache", .Compute)
             graph.read(cached, rays)
             graph.read(cached, result.data)
-            graph.write(cached, cache)
+            graph.write(cached, result.cache)
             recorders.add(ref .passes[cast(u32, ProbeStage.Cache)])
         }
 
@@ -368,6 +376,10 @@ impl GlobalIllumination
         result.irradiance = graph.importTexture("probe irradiance", .irradiance, .ShaderRead)
         result.visibility = graph.importTexture("probe distances", .visibility, .ShaderRead)
         result.data       = graph.importBuffer("probe data", .data)
+        if .cache.buffer.isValid()
+        {
+            result.cache = graph.importBuffer("probe radiance cache", .cache.buffer)
+        }
         return result
     }
 

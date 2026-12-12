@@ -1052,7 +1052,7 @@ impl Renderer
 
             // Global illumination (std.prism.023): the probes the frame updates are traced,
             // relocated and blended; shading reads the volume.
-            var probes: ProbeResources
+            var probes = ProbeResources{}
             if me.globalIllumination.active
             {
                 if traces
@@ -1133,10 +1133,16 @@ impl Renderer
             // into the reflection input of the shading.
             if reflects
             {
+                var cache = probes.cache
+                if not cache.isValid() and me.globalIllumination.cache.buffer.isValid()
+                {
+                    cache = graph.importBuffer("probe radiance cache", me.globalIllumination.cache.buffer)
+                }
+
                 with forwardPass.screenLighting
                 {
                     .reflections = me.tracedReflections.declare(graph, ref me.screenSpace, me.settings.screenSpace, .reflections, me.rayScene.constants(), top, probes,
-                                                                me.globalIllumination.probeVolumeIndex(), targetDesc.width, targetDesc.height, me.temporal.valid)
+                                                                me.globalIllumination.probeVolumeIndex(), cache, targetDesc.width, targetDesc.height, me.temporal.valid)
                 }
 
                 recorders.add(ref me.tracedReflections.trace)

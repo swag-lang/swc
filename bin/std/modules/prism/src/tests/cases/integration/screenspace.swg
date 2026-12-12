@@ -315,13 +315,13 @@ func renderFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const P
     camera.pitch       = Angle.fromDegrees(25)
     camera.sceneRadius = 5
 
-    const Names: [14] string = ["g-buffer", "hierarchical depth", "half-resolution signal guide", "ambient occlusion", "ambient occlusion history",
-                                "reflection trace", "reflection resolve", "reflections", "diffuse trace", "diffuse resolve", "diffuse blur",
+    const Names: [13] string = ["g-buffer", "hierarchical depth", "half-resolution signal guide", "ambient occlusion", "ambient occlusion history",
+                                "reflection trace", "reflection resolve", "reflections", "diffuse trace", "diffuse resolve",
                                 "indirect diffuse", "lit scene copy", "forward"]
     const WarmUp = 8
     const Frames = 48
     var gpuMs: [2] f64
-    var best:  [14] f64
+    var best:  [13] f64
     for enabled in 2
     {
         var renderer = expect Prism.Renderer.create(gpu)

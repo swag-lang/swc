@@ -1161,7 +1161,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   environment panoramas are still baked from decoded images.
   A recording test checks the contract, the import of the FlightHelmet lenses KTX2 to each target
   and the fallback; an integration test (`integration/compressedtextures.swg`) draws each format
-  the device samples and compares it with the CPU decode within 1, and has not yet run on a GPU.
+  the device samples and compares it with the CPU decode: the transcoded lenses texture within 1,
+  BC1 to BC5 within 2 (BC3 alpha, BC4 and BC5 interpolation rounds differently across decoders),
+  BC6H exactly. It passes on lavapipe (Mesa 25.2, Linux) for BC7 and BC1 to BC6H under the
+  validation layer; lavapipe has no ASTC or ETC2, which still wait for a GPU.
   Pixel's OpenGL renderer uploads BC1 to BC7 blocks directly, BC6H included as RGB half floats:
   blocks that cannot turn bottom-up go up top-down, and the base shader flips their vertical
   texture coordinate while readback reverses their rows. It keeps decoding ETC2 and ASTC on the

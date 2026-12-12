@@ -58,6 +58,13 @@ root, render its first authored camera after 48 steady frames:
 Use camera index 1 for the upper gallery. A zero environment intensity leaves the fixture's
 sun and point lights as the sources of both direct and indirect light.
 
+For a quality sweep, repeat the same command with `-quality Low`, `-quality Medium`,
+`-quality High` and `-quality UltraHigh`. The preset applies after the individual quality options
+and controls the render budgets, including probe rays, shadows and screen-space work. Omit
+`-quality` (or use `-quality Custom`) to keep the individual options as written. Keep the camera,
+resolution, lighting and frame count fixed when comparing times; compare each preset's image with
+its own full-rate frame when evaluating a shading optimization.
+
 Repeat `--tier name` or `--scene name` to select scenes. `--width`, `--height` and `--frames`
 set the frame size and the number of steady frames measured after the first. `run` first renders
 the reference images missing from the cache, then measures Prism scene by scene; without

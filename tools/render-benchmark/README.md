@@ -336,8 +336,11 @@ sun toward `x y z`, so that the measured frames show how the bounced light follo
 sun; `-gi-hysteresis` and `-gi-budget` override the volume's hysteresis (per frame) and ray
 budget. `-path-traced n` traces the full frames with Prism's own path tracer, `n` paths per pixel
 for each bracket, and keeps the direct frames rasterized, which scores Prism's traced scene and
-lights against the reference. `compare` reads GI results too, with `--relative` (0.02) bounding the rise of the relative errors and of
-the response error.
+lights against the reference. `compare` reads GI results too, with `--relative` (0.02) bounding
+the rise of the relative errors and of the response error. `-probe-ray-queries true` builds
+acceleration structures at upload for the GI probe rays, then disables traced reflections before
+rendering; compare it with the same run without the option to isolate software BVH traversal
+from ray queries on a capable device.
 
 On four shared cores, 640x360 at 256 samples per pixel takes three to nine minutes per view for the
 full and direct images; the pinned 1280x720 at 1024 samples takes sixteen times as long, about an

@@ -892,11 +892,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   replace the isotropic lobe of anisotropic surfaces under area lights with an anisotropic LTC;
   add textured rect lights (prefiltered emission image) for screens and windows. Where the device
   has ray queries, trace the sun's shadow through the shared traced scene (std.prism.023), with
-  the penumbra of its 0.53 degree disk and no cascade seams, and add screen-space contact shadows
-  for the detail the shadow maps miss. Trace the shadows of area lights the same way where PCSS
-  only approximates their penumbra. Without ray queries, replace the sun's cascades by virtual
-  shadow maps (a sparse page table of 16K by 16K texels, pages drawn when the view first needs
-  them and cached while nothing moves).
+  the penumbra of its 0.53 degree disk and no cascade seams; measure and tune the screen-space
+  contact-shadow pass against the lighting-tier and Sponza scenes. Trace the shadows of area lights
+  the same way where PCSS only approximates their penumbra. Without ray queries, replace the sun's
+  cascades by virtual shadow maps (a sparse page table of 16K by 16K texels, pages drawn when the
+  view first needs them and cached while nothing moves).
 - Done when: every lighting-tier scene and Sponza under a sun render their shadows on Vulkan
   without acne or swimming as the camera moves, and a scene with ten thousand point lights stays
   within frame budget with the clusters built on the GPU.
@@ -2714,10 +2714,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   clipped the sky and the sunlit floor nearly white and flattened the contrast between sun and
   shade: one global exposure over a histogram average cannot hold a sunlit court and shaded
   arcades at once.
-- Next: meter exposure with center and highlight weighting, then add local tone mapping
-  (exposure fusion of a few exposures through a Laplacian pyramid, or a bilateral grid) before the
-  AgX curve, and a color grading lookup table after it. Judge it on the noon and afternoon Sponza
-  views with exposure compensation fixed.
+- Next: add local tone mapping (exposure fusion of a few exposures through a Laplacian pyramid, or
+  a bilateral grid) before the AgX curve, and a color grading lookup table after it. Keep the
+  exposure compensation fixed while judging the noon and afternoon Sponza views; preserve highlight
+  detail and shadow contrast without halos along the arches.
 - Done when: the noon atrium keeps detail in the sky, the sunlit floor and the arcades in one
   frame without manual compensation, and the local operator does not halo along the arches.
 - Related: std.prism.023, std.prism.031
@@ -2726,13 +2726,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 - Evidence: the scene passes render at a render size bounded by a pixel budget per quality level,
   moved by dynamic resolution, and the temporal upscaler (`upscale.comp`) brings them to the
-  output size before sharpening, post-processing and the screen overlays. On a fence of bars a few
-  render texels wide at half size it stays within 5 of 255 of the native frame where the spatial
-  upscale is near 18; bars under one render texel still come out dotted.
-- Next: keep sub-texel features through locks (as FSR 2 does) instead of the static widening of
-  the clip box, reject disoccluded history by depth, add reactive and transparency masks for the
-  transparent pass and animated textures, and measure the cost of the lighting passes against the
-  render size on Sponza.
+  output size before sharpening, post-processing and the screen overlays. Thin features lock their
+  output texels as in FSR 2. Against a frame supersampled twice, a fence of bars a few render
+  texels wide at half size stays within 6 of 255 where the spatial upscale is near 19, and bars
+  under one render texel within 4 where it is near 10; slanted thin bars still zigzag by one
+  output texel where both neighbors of the line take locks.
+- Next: keep one lock per thin line across its width (the locks of a texel's horizontal or
+  vertical neighbors with the same luminance could yield to the nearest sample), reject
+  disoccluded history by depth, add reactive and transparency masks for the transparent pass and
+  animated textures, and measure the cost of the lighting passes against the render size on
+  Sponza.
 - Done when: Sponza rendered at 67 % of 1280x720 and upscaled stays within an agreed FLIP of the
   native frame, thin geometry does not shimmer under a moving camera, and the frame cost of the
   lighting passes falls with the render resolution.
@@ -2770,16 +2773,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 ### std.prism.037 — Light scenes with global illumination on devices without ray queries
 
 - Evidence: `RayScene` and the trace shader already provide software BVH traversal, and probes now
-  use it when `rayQuery` is absent; the renderer's functional test covers probe tracing with that
-  feature disabled. Vulkan lavapipe 25.0.7 on this machine exposes `VK_KHR_ray_query`, so its
+  use it when `rayQuery` is absent; a Vulkan integration test compares the Cornell probe result
+  through software BVH traversal and ray queries on lavapipe. It verifies the software run has no
+  built structures, both runs trace probes, and their center floor luminance differs by less than
+  0.05 after eight frames. Vulkan lavapipe 25.0.7 on this machine exposes `VK_KHR_ray_query`, so its
   640x360 noon arcade run measures the ray-query path: lowering the probe budget from 131072 to
   16384 changes median frame time from 633 ms to 530 ms, but indirect relative error rises from
-  1.058 to 5.128 after 120 frames. This does not measure the software-BVH path on a ray-query-free
-  device. Traced reflections still require ray queries; there is no scene reflection capture or
-  offline probe bake.
-- Next: compare lower probe-ray budgets on a ray-query-free device with the ray-query path on
-  Sponza, then add parallax-corrected reflection captures and offline-baked probes for static
-  scenes.
+  1.058 to 5.128 after 120 frames. A GI-only Sponza comparison at 131072 rays per frame gives the
+  same indirect relative error (1.281) for software BVH and ray queries after 120 frames; median
+  frame time is 491 ms and 459 ms respectively. The Cornell integration comparison also passes.
+  These runs exercise software traversal but do not measure it on a ray-query-free device. Traced
+  reflections still require ray queries; there is no scene reflection capture or offline probe bake.
+- Next: measure the software path on a ray-query-free device, then compare lower probe-ray budgets
+  there with the ray-query path. Add parallax-corrected reflection captures and offline-baked probes
+  for static scenes.
 - Done when: Sponza with ray queries turned off keeps the probes' bounce within an agreed error
   of the ray-query path, at a cost a device without ray tracing affords.
 - Related: std.prism.023, std.prism.031
@@ -2790,17 +2797,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   traced reflections now use it too, followed by their own composition pass. The temporal pass
   tracks per-pixel history length and adapts its blend to the depth/normal support of the current
   neighborhood, while keeping reflection coverage in its own alpha channel. Diffuse now uses the
-  same edge-aware upsample filter. On lavapipe Sponza noon arcade at 640x360, 32 spp and 120
-  steady frames, this change moves indirect relative error from 1.057 to 1.058; frame median moves
-  from 590 ms to 633 ms and first-frame time from 7.56 s to 1.78 s. The image scores are within
-  the path tracer's 0.225 reference noise, and the steady-frame cost did not improve in this run.
-  This is one CPU Vulkan view, not a mid-range GPU measurement. The shared denoiser still lacks a
-  hit-distance kernel, persistent confidence, mean-preserving anti-firefly handling, and a
-  variance-guided spatial pass.
-- Next: demodulate diffuse and specular, guide a shared spatial kernel by hit distance, add
-  persistent confidence, mean-preserving anti-firefly handling and a variance-guided spatial pass,
-  then feed screen and traced signals through that denoiser. Add traced shadows and traced ambient
-  occlusion after validating Sponza scores and total pass cost across views.
+  same edge-aware upsample filter. The shared spatial filter receives R32F hit-distance sidecars
+  from screen and traced resolves and rejects neighbors with different hit distances.
+  On lavapipe Sponza noon arcade at 640x360, 32 spp and 120 steady frames with traced reflections,
+  FLIP changes from 0.17794 to 0.17786, indirect relative error from 0.799 to 0.802, and frame
+  median from 712 ms to 685 ms; the path tracer's reference noise is 0.225. The comparison reports
+  no regressions under its configured thresholds. This is one CPU Vulkan view, not a mid-range GPU
+  measurement. The shared denoiser still lacks persistent confidence, mean-preserving anti-firefly
+  handling and a variance-guided spatial pass. An experiment that weighted the temporal clipping
+  moments by the spatial, depth, normal and hit-distance supports raised indirect relative error
+  from 0.802 to 0.890 on the same view, so it was reverted.
+- Next: investigate a variance-guided spatial pass against the shared denoiser's baseline on both
+  arcade and gallery views before adding persistent confidence and mean-preserving anti-firefly
+  handling. Add traced shadows and traced ambient occlusion after validating Sponza scores and total
+  pass cost across views.
 - Done when: the screen and traced signals share one denoiser, Sponza's scores are no worse than
   with the separate filters, and the passes cost less in total.
 - Related: std.prism.023, std.prism.031
@@ -2914,3 +2924,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: a smoke and fire test scene renders lit by the scene's lights and probes, casts no
   temporal ghosting, and costs in proportion to its particles.
 - Related: std.prism.028, std.prism.032
+
+### std.prism.048 — Hide the meshes of invisible nodes
+
+- Evidence: `Node.visible` says it hides the node and its subtree, but `RenderWorld.placeNode`
+  uses the visibility only for lights: a mesh of a hidden node is still placed and drawn. The
+  upscaling integration moves its bars out of view instead of hiding them.
+- Next: skip or free the placements of a node that is not shown when the world is extracted or
+  animated, so that showing it again places it back, and cover it with a functional test of the
+  world's instances.
+- Done when: a scene node marked invisible draws nothing, and showing it again draws it where it
+  was.
+- Related: std.prism.034

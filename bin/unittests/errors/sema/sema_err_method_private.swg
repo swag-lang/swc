@@ -21,3 +21,11 @@
         discard .secret()     // swc-expected-error {{sema_err_method_private}}
     }
 }
+
+#test
+{
+    var s: AccessSafe
+    Swag.require(AccessColor.code(AccessColor.Red) == 7)
+    Swag.require(AccessColor.keyOf(s) == 5)
+}
+

@@ -320,13 +320,20 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
 
     // Renders the room glowing with `glow` for `frames` frames, from 1.5 meters above its floor,
     // with the screen-space lighting when `screen`.
-    func renderRoom(gpu: IDevice, target: TargetHandle, glow: f32, frames: u32, screen = false)->Pixel.Image fail
+    func renderRoom(gpu: IDevice, target: TargetHandle, glow: f32, frames: u32, screen = false, hardwareBvh = false)->Pixel.Image fail
     {
         let scene    = cornellRoom(glow)
         var renderer = try giRenderer(gpu, [5, 6, 5], 0.5)
+        renderer.settings.mode                         = .Raster
+        renderer.settings.emissiveLights               = false
         renderer.settings.screenSpace.enabled         = screen
         renderer.settings.screenSpace.diffuse.enabled = screen
+        renderer.settings.tracedReflections.enabled   = hardwareBvh
         try renderer.upload(scene)
+        Swag.require(renderer.rayStructures.isBuilt() == hardwareBvh, "GI scene builds structures only for the hardware traversal case")
+        // Build hardware structures at upload, then disable their only non-GI consumer. The GI
+        // probe pass now compares ray queries with software traversal under the same settings.
+        renderer.settings.tracedReflections.enabled = false
         var world: RenderWorld
         world.extract(scene)
         let camera = giCamera({0, 0, 0}, 1.5)
@@ -336,6 +343,15 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
         }
 
         Swag.require(renderer.rayScene.instances.count == 6)
+        Swag.require((renderer.rayScene.frame.structures[0] != 0) == hardwareBvh,
+                     "probe GI follows the selected BVH traversal path")
+        var tracedProbes = false
+        for pass in renderer.graph.passes where pass.live and pass.name == "probe trace"
+        {
+            tracedProbes = true
+        }
+
+        Swag.require(tracedProbes, "the software BVH path updates probes through the probe trace pass")
         return try gpu.readTarget(target)
     }
 
@@ -346,6 +362,12 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     let lit   = expect renderRoom(gpu, target, 0.5, 8)
     let floor = giLinear(lit, center, center)
     Swag.require(floor > 0.1, "the glowing ceiling does not light the floor through the probes")
+    if gpu.features().rayQuery
+    {
+        let hardwareLit = expect renderRoom(gpu, target, 0.5, 8, hardwareBvh: true)
+        let hardwareFloor = giLinear(hardwareLit, center, center)
+        Swag.require(Math.abs(hardwareFloor - floor) < 0.05, "software BVH probe lighting diverges from ray-query lighting")
+    }
 
     // The floor beside each colored wall takes its color: one side redder than green, the other
     // greener than red. The image's X axis runs along the world's X or against it, whatever the

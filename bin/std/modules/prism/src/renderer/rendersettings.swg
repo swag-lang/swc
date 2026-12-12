@@ -62,9 +62,11 @@ struct BloomSettings
 
 // Exposure metered from the frame itself, as the eye or a camera adapts to the light of a scene.
 //
-// A histogram of the luminance of the frame, from 2^-16 to 2^16 times the exposed value, is
-// averaged in log space between two percentiles, which ignores the darkest and brightest parts;
-// the average is mapped to the exposure that [[Prism.Exposure.fromEv100]] gives for its EV100,
+// A center- and highlight-weighted histogram of the luminance of the frame, from 2^-16 to 2^16
+// times the exposed value, is averaged in log space between two weighted percentiles, which ignore
+// the darkest and brightest parts. Center weighting favors the subject, and highlight weighting
+// protects bright areas from clipping.
+// The average is mapped to the exposure that [[Prism.Exposure.fromEv100]] gives for its EV100,
 // clamped and compensated, then approached at `adaptationSpeed`. The manual
 // [[Prism.RenderSettings.exposure]] still scales radiance before it is stored, so it should stay
 // within a few stops of the result. Off by default: frames of a still scene do not depend on the
@@ -175,7 +177,7 @@ enum RenderMode
 // unsupported sample counts.
 enum RenderQuality
 {
-    Low         // At most 960 by 540 pixels, single-sampled, with reduced-cost indirect lighting.
+    Low         // At most 960 by 540 pixels, single-sampled, without contact shadows, screen-space AO or reflections.
     Medium      // At most 1280 by 720 pixels, reduced screen-space and shadow work at half resolution.
     High        // At most 1920 by 1080 pixels, full standard raster quality.
     UltraHigh   // At most 2560 by 1440 pixels, more samples, full-resolution screen-space effects and larger shadow budgets.
@@ -227,6 +229,7 @@ struct RenderSettings
         shadows:              ShadowSettings              // Shadows of the scene's punctual lights.
         globalIllumination:   GlobalIlluminationSettings  // Diffuse indirect light from ray-traced probe volumes.
         screenSpace:          ScreenSpaceSettings         // Ambient occlusion, reflections and diffuse light from the screen (std.prism.023).
+        contactShadows:       ContactShadowSettings       // Short screen-space shadows for the brightest directional scene light.
         tracedReflections:    TracedReflectionSettings    // Glossy reflections traced through the scene, beside the screen-space ones (std.prism.023).
         resolution:           ResolutionSettings          // Render size below the target's, and how the frame is upscaled to it.
         bloom:                BloomSettings               // Glow around light brighter than the display.
@@ -240,12 +243,13 @@ struct RenderSettings
 
 impl RenderSettings
 {
-    // Sets the rendering budgets of `quality` while preserving exposure and background.
+    // Sets the rendering and post-processing budgets of `quality` while preserving exposure and background.
     //
     // The preset sets the largest render size, in pixels, and the share of it dynamic resolution
     // may lower it to, without turning dynamic resolution on, and the sharpening of the upscaled
     // frame. A target smaller than the largest render size renders at its own size.
-    // All presets enable probe and screen-space diffuse global illumination on supported devices.
+    // All presets enable probe and screen-space diffuse global illumination, subtle bloom at 0.025 and metered
+    // exposure; all but Low enable contact shadows.
     // Use this before uploading the scene so the renderer can build its traced geometry.
     // Callers may override individual fields afterwards when a scene needs a different tradeoff.
     // Devices clamp multisampling to a supported count.
@@ -260,6 +264,11 @@ impl RenderSettings
         .screenSpace.diffuse.resolution = .Half
         .screenSpace.diffuse.iterations = 32
         .resolution.sharpness = 0.25
+        .bloom.intensity = 0.025
+        .autoExposure.enabled = true
+        .contactShadows.enabled = quality != .Low
+        .contactShadows.resolution = quality == .UltraHigh ? .Full : .Half
+        .contactShadows.samples = 8
 
         switch quality
         {
@@ -290,6 +299,7 @@ impl RenderSettings
             .shadows.maxPenumbra     = 8
             .globalIllumination.rayBudget = 32768
             .screenSpace.diffuse.samples = 2
+            .contactShadows.samples = 6
             .screenSpace.occlusion.resolution   = .Half
             .screenSpace.occlusion.slices       = 1
             .screenSpace.occlusion.steps        = 4
@@ -346,6 +356,7 @@ impl RenderSettings
             .screenSpace.reflections.resolution = .Full
             .screenSpace.reflections.iterations = 96
             .screenSpace.reflections.samples    = 8
+            .contactShadows.samples             = 12
             .screenSpace.antiAliasing.enabled   = true
             .screenSpace.antiAliasing.clipGamma = 0.8
         }

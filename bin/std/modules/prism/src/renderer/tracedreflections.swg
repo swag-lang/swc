@@ -28,6 +28,7 @@ struct TracedReflectionResolveConstants
     rays:        u32
     radiance:    u32
     destination: u32
+    hitDistance: u32
 }
 
 // Push constants of `shaders/tracedreflections.compose.comp`.
@@ -245,24 +246,27 @@ impl TracedReflections
 
         // Their light at every texel.
         let resolved = graph.createTexture("traced reflection resolve", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let hitDistance = graph.createTexture("traced reflection hit distance", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
         var resolve  = ScreenDispatch.of(.resolvePipeline, TracedReflectionResolveConstants{view: view, parameters: parameters}, width, height)
         resolve.bind(#offsetof(TracedReflectionResolveConstants.depth), gbuffer, .Depth)
         resolve.bind(#offsetof(TracedReflectionResolveConstants.normals), gbuffer, .Color, 0)
         resolve.bind(#offsetof(TracedReflectionResolveConstants.rays), rays, .Texture)
         resolve.bind(#offsetof(TracedReflectionResolveConstants.radiance), radiance, .Texture)
         resolve.bind(#offsetof(TracedReflectionResolveConstants.destination), resolved, .Storage)
+        resolve.bind(#offsetof(TracedReflectionResolveConstants.hitDistance), hitDistance, .Storage)
         let resolving = graph.addPass("traced reflection resolve", .Compute)
         graph.read(resolving, gbuffer)
         graph.use(resolving, gbuffer, .DepthRead)
         graph.read(resolving, rays)
         graph.read(resolving, radiance)
         graph.write(resolving, resolved)
+        graph.write(resolving, hitDistance)
         .dispatches.add(resolve)
 
         // The shared temporal pass denoises traced reflections; composition stays specific to
         // this signal because it combines traced and screen-space reflection coverage.
         let denoised = screen.declareTemporal(graph, settings, "traced reflections", "traced reflections history length", resolved,
-                                              {width: width, height: height, scale: 1}, width, height, .Colors,
+                                              hitDistance, {width: width, height: height, scale: 1}, width, height, .Colors,
                                               screen.previousDepth, historyValid and screen.previousDepthValid,
                                               ref .dispatches)
         let composed = graph.createTexture("composed reflections", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})

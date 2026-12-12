@@ -20,6 +20,7 @@ PRISM_PUSH_CONSTANTS
     uint rays;           // Rays of the trace, sampled.
     uint radiance;       // Light of the rays, sampled.
     uint destination;    // Storage view of the result.
+    uint hitDistance;    // Storage view of the weighted mean distance to the chosen hits.
 } pc;
 
 // Offsets of the reused rays, in a disk, before the rotation of each texel.
@@ -40,6 +41,7 @@ void main()
     if (d >= 1.0 || surface.roughness > parameters.maxRoughness)
     {
         imageStore(IMAGE_RGBA16F(pc.destination), p, vec4(0.0));
+        imageStore(IMAGE_R32F(pc.hitDistance), p, vec4(0.0));
         return;
     }
 
@@ -64,6 +66,10 @@ void main()
     float allWeight = 0.0;
     vec3  missed    = vec3(0.0);
     float missedWeight = 0.0;
+    float allDistance = 0.0;
+    float allDistanceWeight = 0.0;
+    float missedDistance = 0.0;
+    float missedDistanceWeight = 0.0;
     for (uint k = 0u; k < parameters.samples; ++k)
     {
         ivec2 cell = clamp(center + ivec2(round(rotate * Pattern[k] * parameters.spread)), ivec2(0), rayLast);
@@ -101,18 +107,31 @@ void main()
         float weight = similarity * value / density * tame;
         all       += light.rgb * weight;
         allWeight += weight;
+        float distance = hit ? length(ray.xyz - position) : parameters.distance;
+        allDistance += distance * weight;
+        allDistanceWeight += weight;
         if (light.a > 0.5)
         {
             missed       += light.rgb * weight;
             missedWeight += weight;
+            missedDistance += distance * weight;
+            missedDistanceWeight += weight;
         }
     }
 
     vec4 result = vec4(0.0);
+    float resultDistance = 0.0;
     if (missedWeight > 0.0)
+    {
         result = vec4(missed / missedWeight, 1.0);
+        resultDistance = missedDistance / missedDistanceWeight;
+    }
     else if (allWeight > 0.0)
+    {
         result = vec4(all / allWeight, 1.0);
+        resultDistance = allDistance / allDistanceWeight;
+    }
 
     imageStore(IMAGE_RGBA16F(pc.destination), p, result);
+    imageStore(IMAGE_R32F(pc.hitDistance), p, vec4(resultDistance));
 }

@@ -71,7 +71,7 @@ struct ScreenDispatch
 {
     pipeline:     PipelineHandle
     constants:    [20] u32
-    bindings:     [10] ScreenBinding
+    bindings:     [12] ScreenBinding
     bindingCount: u32
     groupsX:      u32
     groupsY:      u32
@@ -95,7 +95,7 @@ impl ScreenDispatch
     // Fills word `offset / 4` with the descriptor `kind` of `resource` when the pass records.
     mtd bind(offset: u64, resource: GraphResource, kind: ScreenBindingKind, index: u32 = 0)
     {
-        Swag.assert(.bindingCount < 10)
+        Swag.assert(.bindingCount < 12)
         .bindings[.bindingCount] = {cast(u32, offset / 4), resource, kind, index}
         .bindingCount += 1
     }

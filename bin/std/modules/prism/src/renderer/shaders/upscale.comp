@@ -13,14 +13,19 @@
 // - the history is clipped toward the mean of the neighborhood, within `clipGamma` deviations and
 //   its bounds; a clipped history loses accumulated weight, so that what appears is taken up
 //   quickly instead of ghosting;
+// - a thin feature, a render texel brighter or darker than its neighborhood that no quadrant of
+//   it matches, locks the output texel its sample lands in, as FSR 2 does: while the lock lasts,
+//   about one jitter sequence after the feature was last seen there, the texel keeps its history
+//   unclipped, so that a detail the samples of most frames miss stays whole;
 // - the current color enters with the confidence of the nearest sample, which falls with its
 //   distance from the texel center in output texels, against the weight the history accumulated,
 //   capped by `maxWeight` and lowered by fast motion, which blurs a resampled history. Both enter
 //   with weights that divide by luminance, so that a bright sample does not flicker.
 //
-// The accumulated weight is kept in a second history. The scene color holds pre-exposed linear
-// radiance premultiplied by its coverage; the history follows a change of exposure by its ratio.
-// Background texels, which the G-buffer gives no motion, move with the camera at the far plane.
+// The accumulated weight and the lock, its remaining lifetime and its luminance, are kept in a
+// second history. The scene color holds pre-exposed linear radiance premultiplied by its coverage;
+// the history follows a change of exposure by its ratio. Background texels, which the G-buffer
+// gives no motion, move with the camera at the far plane.
 //
 // Spatial (`SPATIAL`): a separable Lanczos-2 filter of the four by four render texels around the
 // output texel center, clamped to the four nearest, on one frame alone.
@@ -34,14 +39,15 @@ PRISM_PUSH_CONSTANTS
     uint  depth;                // Depth of the G-buffer.
     uint  motion;               // Motion of the G-buffer: current minus previous texture coordinates.
     uint  history;              // Previous image of the color history, sampled.
-    uint  weights;              // Previous image of the weight history, sampled.
+    uint  weights;              // Previous image of the weight and lock history, sampled.
     uint  destination;          // Storage view of the current image of the color history.
-    uint  weightDestination;    // Storage view of the current image of the weight history.
+    uint  weightDestination;    // Storage view of the current image of the weight and lock history.
     uint  historyValid;         // Whether the previous images hold the last frame's result.
     uint  outputWidth;
     uint  outputHeight;
     float clipGamma;            // Deviations of the neighborhood the history may stay from its mean.
     float maxWeight;            // Most weight the history accumulates, in frames of full confidence.
+    float lockDecay;            // Lifetime a lock loses each frame: the inverse of the frames of the jitter sequence.
 } pc;
 
 // The Lanczos kernel of two lobes at `x` texels.
@@ -120,6 +126,31 @@ float luminance(vec3 c)
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 
+// The luminance `l` as a lock compares it, compressed so that its ratios mean alike in dark and
+// bright light.
+float compressLuma(float l)
+{
+    return l / (1.0 + l);
+}
+
+float lockLuma(vec3 c)
+{
+    return compressLuma(luminance(c));
+}
+
+// Ratio of two lock lumas at least one: one when they are equal.
+float lumaRatio(float a, float b)
+{
+    return (max(a, b) + 1e-3) / (min(a, b) + 1e-3);
+}
+
+// Lock lumas whose ratio is under this are alike.
+const float SimilarRatio = 1.05;
+
+// The texels of each two by two quadrant of the three by three neighborhood, as bits of its
+// texels in rows: upper left, upper right, lower left, lower right.
+const uint Quadrants[4] = uint[4](0x1Bu, 0x36u, 0xD8u, 0x1B0u);
+
 // Samples the history at `uv` with a Catmull-Rom filter, as five bilinear taps (Jimenez 2016):
 // the corners of the four by four footprint, whose weights are smallest, are left out.
 vec4 sampleCatmullRom(ScreenView view, vec2 uv, vec2 size)
@@ -175,6 +206,7 @@ void main()
     vec4  nearLow  = vec4(1e30);
     vec4  nearHigh = vec4(-1e30);
     float closestOffset = 1e30;
+    float lumas[9];
     ivec2 closest  = clamp(center, ivec2(0), last);
     float nearest  = 2.0;
     for (int y = -1; y <= 1; ++y)
@@ -195,6 +227,7 @@ void main()
             }
 
             closestOffset = min(closestOffset, dot(offset, offset));
+            lumas[(y + 1) * 3 + x + 1] = lockLuma(value.rgb);
 
             vec4 ycocg = toYCoCg(value);
             m1  += ycocg;
@@ -213,10 +246,43 @@ void main()
 
     vec4 current = clamp(sum / max(total, 1e-5), nearLow, nearHigh);
 
+    // A thin feature, as FSR 2 finds it: the render texel under the sample position is a ridge of
+    // luminance, brighter or darker than every neighbor unlike it, and no two by two quadrant
+    // around it is alike throughout. Such a texel stands for a detail finer than the render
+    // size, which the next samples may miss.
+    float nucleus   = lumas[4];
+    float lumaLow   = nucleus;
+    float lumaHigh  = nucleus;
+    float otherLow  = 1e30;
+    float otherHigh = -1e30;
+    uint  alike     = 1u << 4;
+    for (int i = 0; i < 9; ++i)
+    {
+        lumaLow  = min(lumaLow, lumas[i]);
+        lumaHigh = max(lumaHigh, lumas[i]);
+        if (i == 4)
+            continue;
+        if (lumaRatio(lumas[i], nucleus) < SimilarRatio)
+        {
+            alike |= 1u << i;
+        }
+        else
+        {
+            otherLow  = min(otherLow, lumas[i]);
+            otherHigh = max(otherHigh, lumas[i]);
+        }
+    }
+
+    bool thin = nucleus > otherHigh || nucleus < otherLow;
+    for (int i = 0; i < 4; ++i)
+    {
+        thin = thin && (alike & Quadrants[i]) != Quadrants[i];
+    }
+
     // How close the nearest render sample came to this texel center, in output texels: one sample
-    // on the center is a full frame of evidence, one a quarter texel away about half of it.
+    // on the center is a full frame of evidence, one a third of a texel away about half of it.
     float scale      = outSize.x / renderSize.x;
-    float confidence = exp(-10.0 * closestOffset * scale * scale);
+    float confidence = exp(-7.0 * closestOffset * scale * scale);
 
     vec2 motion = fetchTexel(pc.motion, closest, 0).xy;
     if (nearest >= 1.0)
@@ -226,36 +292,53 @@ void main()
         motion = uv - previousCoordinates(view, world);
     }
 
+    // The sample of that texel locks the output texel it lands in: its history is kept unclipped
+    // while the lock lasts, about one jitter sequence after the feature was last seen there.
+    vec2 sampleOffset = (vec2(center) + 0.5 - position) * outSize / renderSize;
+    bool locks        = thin && all(lessThan(abs(sampleOffset), vec2(0.5)));
+
     vec4  result   = current;
     float weight   = confidence;
+    float lifetime = locks ? 1.0 : 0.0;
+    float lockedAt = nucleus / max(1.0 - nucleus, 1e-4);
     vec2  previous = uv - motion;
     if (pc.historyValid != 0u && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
     {
+        // The lock moves with the surface, and its luminance, linear, with the exposure. A frame
+        // whose neighborhood does not hold that luminance shortens it twice as fast: a feature
+        // finer than a render texel is missed by many frames' samples, but one that moved away
+        // or whose light changed releases its texels within half a jitter sequence.
+        vec4  previousLock = fetchTexel(pc.weights, clamp(ivec2(previous * outSize), ivec2(0), ivec2(outSize) - 1), 0);
+        float lockedLuma   = previousLock.z * view.exposure.z;
+        float compressed   = compressLuma(lockedLuma);
+        bool  holds        = compressed * SimilarRatio + 1e-3 >= lumaLow && compressed <= lumaHigh * SimilarRatio + 1e-3;
+        if (!locks)
+        {
+            lifetime = max(previousLock.y - pc.lockDecay * (holds ? 1.0 : 2.0), 0.0);
+            lockedAt = lockedLuma;
+        }
+
+        float lock = clamp(lifetime * 4.0, 0.0, 1.0);
+
         vec4 mean      = m1 / 9.0;
         vec4 deviation = sqrt(max(m2 / 9.0 - mean * mean, vec4(0.0)));
         vec4 history   = max(sampleCatmullRom(view, previous, outSize), vec4(0.0));
         history.rgb   *= view.exposure.z;
 
         // Clip toward the mean, within the deviations and the bounds of the neighborhood; a
-        // history far outside them shows what the scene no longer does, and loses its weight.
-        // Where no render sample came near this texel, the neighborhood describes it coarsely:
-        // a detail finer than a render texel may lie between this frame's samples, so the
-        // deviations widen by up to the upscale factor, which keeps thin features in the history.
-        // A texel that does not move keeps a history its own samples built: the box widens
-        // further, up to four times, as its motion falls under a quarter of an output texel. What
-        // changes in place, such as light, still enters with the share of the current frame.
+        // history far outside them shows what the scene no longer does, and loses its weight. A
+        // locked texel keeps its history as it was.
         float speed   = length(motion * outSize);
-        float gamma   = pc.clipGamma * mix(max(scale, 1.0), 1.0, confidence);
-        float relax   = mix(4.0, 1.0, clamp(speed * 4.0, 0.0, 1.0));
-        vec4  boxLow  = max(low, mean - deviation * gamma);
-        vec4  boxHigh = min(high, mean + deviation * gamma);
+        vec4  boxLow  = max(low, mean - deviation * pc.clipGamma);
+        vec4  boxHigh = min(high, mean + deviation * pc.clipGamma);
         vec4  middle  = (boxLow + boxHigh) * 0.5;
-        vec4  extent  = max((boxHigh - boxLow) * 0.5 * relax, vec4(1e-5));
+        vec4  extent  = max((boxHigh - boxLow) * 0.5, vec4(1e-5));
         vec4  offset  = toYCoCg(history) - middle;
         vec4  units   = abs(offset / extent);
         float worst   = max(max(units.x, units.y), max(units.z, units.w));
         vec4  clipped = worst > 1.0 ? middle + offset / worst : middle + offset;
-        history = max(fromYCoCg(clipped), vec4(0.0));
+        history = mix(max(fromYCoCg(clipped), vec4(0.0)), history, lock);
+        worst   = mix(worst, 1.0, lock);
 
         // Fast motion resamples the history every frame, which blurs it: it keeps less.
         float capacity    = max(pc.maxWeight / (1.0 + speed * 0.125), 1.0);
@@ -272,7 +355,7 @@ void main()
     }
 
     imageStore(IMAGE_RGBA16F(pc.destination), p, result);
-    imageStore(IMAGE_R32F(pc.weightDestination), p, vec4(weight, 0.0, 0.0, 0.0));
+    imageStore(IMAGE_RGBA16F(pc.weightDestination), p, vec4(weight, lifetime, lockedAt, 0.0));
 }
 
 #endif

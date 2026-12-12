@@ -663,6 +663,18 @@ ScreenLighting screenLighting()
     return result;
 }
 
+#ifdef PRISM_LIGHTS
+// Applies the contact mask only to the directional light whose rays were traced.
+float contactShadowVisibility(SceneLight light)
+{
+#ifdef PASS_OPAQUE
+    if (contactShadows.x != 0u && light.kind == LightDirectional && light.directionalSlot == contactShadows.y)
+        return textureLod(prismTexture2D(none, contactShadows.x, screenTextures.w), gl_FragCoord.xy / viewport.xy, 0.0).r;
+#endif
+    return 1.0;
+}
+#endif
+
 #if defined(PASS_OPAQUE) && !defined(PRISM_AMBIENT_OCCLUSION)
 #define PRISM_AMBIENT_OCCLUSION
 
@@ -1114,7 +1126,7 @@ vec4 shadeSurface(Surface s)
         SceneLight     light    = lightListLight(lights, i);
         LightIncidence incident = lightIncidence(m, v, s.position, light);
         if (incident.reaches)
-            color += shadeLight(m, v, incident) * lightShadow(light, s.position, m.ng, lights.viewDepth, gl_FragCoord.xy);
+            color += shadeLight(m, v, incident) * lightShadow(light, s.position, m.ng, lights.viewDepth, gl_FragCoord.xy) * contactShadowVisibility(light);
     }
 #endif
     color += shadeEmission(m, v);

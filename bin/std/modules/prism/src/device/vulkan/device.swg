@@ -91,6 +91,7 @@ struct VulkanDevice
     kindQueue:        [3] u32     // Queue index of each queue kind.
     caps:             DeviceFeatures
     name:             String
+    identity:         String
     counters:         VulkanDeviceStats
     options:          VulkanDeviceOptions
     cacheDirectory:   String
@@ -385,7 +386,8 @@ internal impl VulkanDevice
         .vki.vkGetPhysicalDeviceProperties(.physical, ref properties)
         .limits = properties.limits
         .timestampPeriod = cast(f64, properties.limits.timestampPeriod)
-        .name   = Format.toString("Vulkan %.% (%)", apiVersionMajor(properties.apiVersion), apiVersionMinor(properties.apiVersion), toString(properties.deviceName))
+        .name     = Format.toString("Vulkan %.% (%)", apiVersionMajor(properties.apiVersion), apiVersionMinor(properties.apiVersion), toString(properties.deviceName))
+        .identity = Format.toString("Vulkan %:%:% %", properties.vendorID, properties.deviceID, properties.driverVersion, toString(properties.deviceName))
 
         var familyCount: u32
         .vki.vkGetPhysicalDeviceQueueFamilyProperties(.physical, ref familyCount, null)
@@ -638,6 +640,7 @@ internal impl VulkanDevice
         with ref .caps
         {
             .name                              = me.name
+            .identity                          = me.identity
             .compute                           = true
             .storageBuffers                    = true
             .indirect                          = true

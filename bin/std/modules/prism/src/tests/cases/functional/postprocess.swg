@@ -50,3 +50,18 @@ using Core, Core.Math
     Swag.require(Math.abs(once - (1 - (1 - twice) * (1 - twice))) < 0.0001)
     Swag.require(PostProcess.adaptation(1, 0) == 1)
 }
+
+// Metering alone keeps the source but needs no bloom storage. Enabling bloom
+// on the same odd-sized frame allocates exactly one copy of each level.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var post = expect PostProcess.create(gpu)
+    defer post.release(gpu)
+    expect post.prepare(gpu, 67, 55, {}, {enabled: true})
+    Swag.require(post.levels.count == 1 and not post.chain.isValid())
+    expect post.prepare(gpu, 67, 55, {intensity: 0.025, levels: 4}, {enabled: true})
+    Swag.require(post.bloomOffset == 16 * 13 + 8 * 6 + 4 * 3)
+    Swag.require(post.chainTexels == post.bloomOffset + 33 * 27)
+}

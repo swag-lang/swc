@@ -55,23 +55,22 @@ func paintPipeline(gpu: IDevice)->PipelineHandle
                                       attachments: {color: .Rgba16Float, samples: 1}})
 }
 
-// Paints a 64 by 64 scene color, runs the post-processing `settings` asks for and the output
+// Paints a square scene color, runs the post-processing `settings` asks for and the output
 // pass with the clamp curve into `display`, as a frame of the renderer does.
-func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display: TargetHandle, paint: PaintPass, settings: RenderSettings)
+func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display: TargetHandle, paint: PaintPass, settings: RenderSettings, size: u32 = 64)
 {
-    const Size = 64_u32
     if not renderer.post.isCreated()
     {
         renderer.post = expect PostProcess.create(gpu)
     }
 
-    expect renderer.post.prepare(gpu, Size, Size, settings.bloom, settings.autoExposure)
+    expect renderer.post.prepare(gpu, size, size, settings.bloom, settings.autoExposure)
 
     var painter = paint
     var output:    ToneMapPass
     var recorders: Array!{IRenderPass}
     graph.begin()
-    let scene = graph.createTarget("scene", {width: Size, height: Size, format: .Rgba16Float, sampled: true})
+    let scene = graph.createTarget("scene", {width: size, height: size, format: .Rgba16Float, sampled: true})
     let shown = graph.importTarget("display", display)
     painter.color = scene
     graph.write(graph.addPass("paint"), scene)
@@ -131,9 +130,10 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
 
     let post = ref renderer.post
     Swag.require(post.levels.count == 4 and post.levels[3].width == 4)
+    Swag.require(post.chainTexels == 32 * 32 + 16 * 16 + 8 * 8 + 4 * 4)
     let level        = post.levels[0]
     let texels       = cast(u64, level.width) * level.height
-    let summed       = readFloats(gpu, post.chain, cast(u64, post.upsampled[0]) * #sizeof(Vector4), texels * 4)
+    let summed       = readFloats(gpu, post.chain, cast(u64, post.bloomOffset) * #sizeof(Vector4), texels * 4)
     var average: f64 = 0
     for index in texels
     {
@@ -255,4 +255,36 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     showPainted(gpu, ref renderer, ref graph, display, split, settings)
     let remetered = requireMetered(gpu, ref renderer, settings.autoExposure)
     Swag.require(Math.abs(remetered - splitScale) < 0.0001)
+}
+
+// A constant HDR frame stays constant through odd levels, partial workgroups
+// and clamped edges, including when a single coarsest texel lights the frame.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var renderer     = expect Renderer.create(gpu)
+    let display      = expect gpu.createTarget({width: 67, height: 67})
+    defer gpu.destroyTarget(display)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    let pipeline = paintPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+
+    var settings: RenderSettings
+    settings.bloom = {intensity: 1, levels: 6}
+    let paint = PaintPass{pipeline: pipeline, uniforms: {outside: {2, 0.25, 0.5, 1}}}
+    showPainted(gpu, ref renderer, ref graph, display, paint, settings, 67)
+
+    let post = ref renderer.post
+    Swag.require(post.levels.count == 6 and post.levels.back().width == 1)
+    let summed = readFloats(gpu, post.chain, cast(u64, post.bloomOffset) * #sizeof(Vector4), 33 * 33 * 4)
+    for i in 33 * 33
+    {
+        Swag.require(Math.abs(summed[i * 4] - 12) < 0.001)
+        Swag.require(Math.abs(summed[i * 4 + 1] - 1.5) < 0.001)
+        Swag.require(Math.abs(summed[i * 4 + 2] - 3) < 0.001)
+    }
 }

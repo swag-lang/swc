@@ -65,15 +65,15 @@ struct PostProcess
     histogramPipeline:  PipelineHandle
     localPipeline:      PipelineHandle
     resolvePipeline:    PipelineHandle
-    sampler:            SamplerHandle     // Nearest sampler the compute shaders fetch through.
+    sampler:            SamplerHandle     // Linear sampler for the bloom boxes. Metering uses texelFetch.
     samplerEntry:       Descriptor
     source:             TextureHandle     // Half-resolution scene color.
     sourceEntry:        Descriptor
-    chain:              BufferHandle     // Downsampled levels from 1, then upsampled levels from 0.
+    chain:              BufferHandle     // Levels 1 through the coarsest, then the result at level zero.
     chainEntry:         Descriptor
     chainTexels:        u64     // Texels `chain` holds.
     levels:             Array!{BloomLevel}
-    upsampled:          Array!{u32}      // First texel of each upsampled level, from 0 to the one before the last.
+    bloomOffset:        u32     // First texel of the final result.
     histogram:          BufferHandle     // 64 bin counts, cleared by the resolve.
     histogramEntry:     Descriptor
     exposure:           BufferHandle     // EV100, exposure scale and the global log-luminance average.
@@ -147,7 +147,7 @@ impl PostProcess
         result.resolvePipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, ResolveShader)},
                                                                    pushConstantBytes: cast(u32, #sizeof(ExposureConstants))})
 
-        result.sampler      = try device.createSampler({magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge})
+        result.sampler      = try device.createSampler({magFilter: .Linear, minFilter: .Linear, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge})
         result.samplerEntry = try device.createSamplerDescriptor(result.sampler)
 
         var bins: [HistogramBins] u32
@@ -221,20 +221,16 @@ impl PostProcess
             .sourceEntry = try device.createTextureDescriptor(.source)
         }
 
-        bloomLevels(width, height, Math.max(bloom.levels, 1), ref .levels)
-
-        // Upsampled levels follow the downsampled ones, the same size as each but the last.
-        .upsampled.clear()
+        // Metering alone needs only the half-resolution source. The bloom ascent adds
+        // each blurred level to the finer one in place. Only level zero lives outside
+        // the buffer and needs a separate destination.
+        bloomLevels(width, height, bloom.intensity > 0 ? bloom.levels : 1, ref .levels)
         var texels = 0_u64
-        for index in 1 until .levels.count
+        if .levels.count > 1
         {
-            texels += cast(u64, .levels[index].width) * .levels[index].height
-        }
-
-        for index in 0 until .levels.count - 1
-        {
-            .upsampled.add(cast(u32, texels))
-            texels += cast(u64, .levels[index].width) * .levels[index].height
+            let last = .levels.back()
+            .bloomOffset = last.offset + last.width * last.height
+            texels       = .bloomOffset + cast(u64, sourceWidth) * sourceHeight
         }
 
         if texels > .chainTexels
@@ -301,7 +297,7 @@ impl PostProcess
                           chain: chain,
                           tables: [.chainEntry.index, .sourceEntry.index, .samplerEntry.index],
                           levels: .levels.toSlice(),
-                          upsampled: .upsampled.toSlice()}
+                          bloomOffset: .bloomOffset}
             let blurred = graph.addPass("bloom", .Compute)
             graph.read(blurred, source)
             graph.write(blurred, chain)
@@ -310,7 +306,7 @@ impl PostProcess
             output.bloom                 = chain
             output.uniforms.bloomLevels  = cast(s32, .levels.count)
             output.uniforms.resources[0] = .chainEntry.index
-            output.uniforms.resources[1] = .upsampled[0]
+            output.uniforms.resources[1] = .bloomOffset
             output.uniforms.post         = {settings.bloom.intensity, cast(f32, .levels[0].width), cast(f32, .levels[0].height), 0}
         }
 
@@ -504,11 +500,11 @@ impl IRenderPass for PostSourcePass
 // Runs the downsamples, then the upsamples, of the bloom chain.
 struct BloomPass
 {
-    pipeline:  PipelineHandle
-    chain:     GraphResource
-    tables:    [3] u32     // Chain buffer, source texture and sampler entries.
-    levels:    [..] const BloomLevel = []
-    upsampled: [..] const u32        = []     // First texel of each upsampled level.
+    pipeline:    PipelineHandle
+    chain:       GraphResource
+    tables:      [3] u32     // Chain buffer, source texture and sampler entries.
+    levels:      [..] const BloomLevel = []
+    bloomOffset: u32
 }
 
 impl IRenderPass for BloomPass
@@ -518,12 +514,17 @@ impl IRenderPass for BloomPass
         let chain = graph.buffer(.chain)
         let last  = .levels.count - 1
 
-        func step(commands: *CommandList, chain: BufferHandle, constants: BloomConstants, written: BloomLevel)
+        func step(commands: *CommandList, chain: BufferHandle, constants: BloomConstants, written: BloomLevel, more: bool)
         {
             commands.setPushConstants(constants)
             commands.dispatch((written.width + 7) / 8, (written.height + 7) / 8)
 
-            // The next step reads what this one wrote.
+            // The graph supplies the final transition to the output pass.
+            if not more
+            {
+                return
+            }
+
             var barrier = Barrier.ofBuffer(chain, .ShaderWrite, .ShaderWrite)
             barrier.beforeStages = .Compute
             barrier.afterStages  = .Compute
@@ -539,19 +540,19 @@ impl IRenderPass for BloomPass
             let written = .levels[index]
             constants.sizes   = [cast(s32, read.width), cast(s32, read.height), cast(s32, written.width), cast(s32, written.height)]
             constants.offsets = [read.offset, written.offset, 0, 0]
-            step(commands, chain, constants, written)
+            step(commands, chain, constants, written, true)
         }
 
         // The coarsest level is its own upsampled result; each finer one adds the coarser one.
         constants.tables[3] = 1
         for index in reversed(last)
         {
-            let coarser = .levels[index + 1]
-            let read    = index + 1 == last ? coarser.offset : .upsampled[index + 1]
-            let written = BloomLevel{.levels[index].width, .levels[index].height, .upsampled[index]}
+            let coarser     = .levels[index + 1]
+            let written     = .levels[index]
+            let destination = index == 0 ? .bloomOffset : written.offset
             constants.sizes   = [cast(s32, coarser.width), cast(s32, coarser.height), cast(s32, written.width), cast(s32, written.height)]
-            constants.offsets = [read, written.offset, .levels[index].offset, 0]
-            step(commands, chain, constants, written)
+            constants.offsets = [coarser.offset, destination, written.offset, 0]
+            step(commands, chain, constants, written, index != 0)
         }
     }
 }

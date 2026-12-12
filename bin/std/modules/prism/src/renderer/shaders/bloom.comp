@@ -9,7 +9,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 PRISM_PUSH_CONSTANTS
 {
-    uvec4 tables;      // Chain buffer, source texture and nearest sampler entries; 0 downsample, 1 upsample.
+    uvec4 tables;      // Chain buffer, source texture and linear sampler entries; 0 downsample, 1 upsample.
     ivec4 sizes;       // Width and height of the level read, then of the level written.
     uvec4 offsets;     // First texel of the level read, of the level written, and of the level added.
 };
@@ -27,21 +27,13 @@ vec3 fetchLevel(uint offset, ivec2 size, ivec2 texel)
     return prismBuffer(bloomChains, tables.x).texels[offset + uint(texel.y * size.x + texel.x)].rgb;
 }
 
-// Bilinear sample at `position`, in texels of the level, texel centers at half integers.
-vec3 sampleLevel(uint offset, ivec2 size, vec2 position)
-{
-    vec2 p      = position - 0.5;
-    ivec2 base  = ivec2(floor(p));
-    vec2 f      = p - vec2(base);
-    vec3 top    = mix(fetchLevel(offset, size, base), fetchLevel(offset, size, base + ivec2(1, 0)), f.x);
-    vec3 bottom = mix(fetchLevel(offset, size, base + ivec2(0, 1)), fetchLevel(offset, size, base + ivec2(1, 1)), f.x);
-    return mix(top, bottom, f.y);
-}
-
 // Average of the 2x2 texels around the texel corner `corner`.
 vec3 box(ivec2 corner)
 {
     ivec2 size = sizes.xy;
+    if (offsets.x == SourceTexture)
+        return textureLod(prismTexture2D(none, tables.y, tables.z), vec2(corner) / vec2(size), 0.0).rgb;
+
     return (fetchLevel(offsets.x, size, corner + ivec2(-1, -1)) + fetchLevel(offsets.x, size, corner + ivec2(0, -1)) +
             fetchLevel(offsets.x, size, corner + ivec2(-1, 0)) + fetchLevel(offsets.x, size, corner)) * 0.25;
 }
@@ -56,16 +48,34 @@ vec3 downsample(ivec2 texel)
     return result;
 }
 
+// Fold the three bilinear taps of one tent axis into the weights of the three
+// distinct source texels they cover. The step is at most half a source texel,
+// including for odd output sizes. The center weight preserves a constant image.
+vec3 tentWeights(float delta, float stepSize)
+{
+    vec2 d = vec2(-delta, delta);
+    vec2 sides = (max(d - stepSize, 0.0) + 2.0 * max(d, 0.0) + max(d + stepSize, 0.0)) * 0.25;
+    return vec3(sides.x, 1.0 - sides.x - sides.y, sides.y);
+}
+
 vec3 upsample(ivec2 texel)
 {
     vec2 scale  = vec2(sizes.xy) / vec2(sizes.zw);
     vec2 center = (vec2(texel) + 0.5) * scale;
-    vec3 tent   = sampleLevel(offsets.x, sizes.xy, center) * 4.0;
-    tent += (sampleLevel(offsets.x, sizes.xy, center + vec2(-scale.x, 0.0)) + sampleLevel(offsets.x, sizes.xy, center + vec2(scale.x, 0.0)) +
-             sampleLevel(offsets.x, sizes.xy, center + vec2(0.0, -scale.y)) + sampleLevel(offsets.x, sizes.xy, center + vec2(0.0, scale.y))) * 2.0;
-    tent += sampleLevel(offsets.x, sizes.xy, center + vec2(-scale.x, -scale.y)) + sampleLevel(offsets.x, sizes.xy, center + vec2(scale.x, -scale.y)) +
-            sampleLevel(offsets.x, sizes.xy, center + vec2(-scale.x, scale.y)) + sampleLevel(offsets.x, sizes.xy, center + vec2(scale.x, scale.y));
-    return tent / 16.0 + fetchLevel(offsets.z, sizes.zw, texel);
+    ivec2 base  = ivec2(floor(center));
+    vec2 delta  = center - vec2(base) - 0.5;
+    vec3 wx     = tentWeights(delta.x, scale.x);
+    vec3 wy     = tentWeights(delta.y, scale.y);
+    vec3 tent   = vec3(0.0);
+    for (int y = 0; y < 3; ++y)
+    {
+        vec3 row = vec3(0.0);
+        for (int x = 0; x < 3; ++x)
+            row += fetchLevel(offsets.x, sizes.xy, base + ivec2(x - 1, y - 1)) * wx[x];
+        tent += row * wy[y];
+    }
+
+    return tent + fetchLevel(offsets.z, sizes.zw, texel);
 }
 
 void main()

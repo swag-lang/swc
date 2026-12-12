@@ -10,23 +10,22 @@ uniform sampler2D sceneColor;
 
 out vec4 fragment;
 
-// Average of the 2x2 texels around the texel corner `corner`, clamped to the image.
-vec3 box(ivec2 corner)
+// A linear sample at a texel corner averages the surrounding four texels.
+// Clamp explicitly since the scene may be a repeating texture or a clamped target.
+vec3 box(vec2 corner)
 {
-    ivec2 last = textureSize(sceneColor, 0) - 1;
-    vec3 sum = texelFetch(sceneColor, clamp(corner + ivec2(-1, -1), ivec2(0), last), 0).rgb;
-    sum += texelFetch(sceneColor, clamp(corner + ivec2(0, -1), ivec2(0), last), 0).rgb;
-    sum += texelFetch(sceneColor, clamp(corner + ivec2(-1, 0), ivec2(0), last), 0).rgb;
-    sum += texelFetch(sceneColor, clamp(corner, ivec2(0), last), 0).rgb;
-    return sum * 0.25;
+    vec2 size = vec2(textureSize(sceneColor, 0));
+    vec2 uv = clamp(corner, vec2(0.5), size - 0.5) / size;
+    return textureLod(sceneColor, uv, 0.0).rgb;
 }
 
 void main()
 {
-    ivec2 c = ivec2(gl_FragCoord.xy) * 2 + 1;
+    vec2 size = vec2(textureSize(sceneColor, 0));
+    vec2 c = gl_FragCoord.xy * (size / max(floor(size * 0.5), vec2(1.0)));
     vec3 result = box(c) * 0.125;
-    result += (box(c + ivec2(-2, -2)) + box(c + ivec2(2, -2)) + box(c + ivec2(-2, 2)) + box(c + ivec2(2, 2))) * 0.03125;
-    result += (box(c + ivec2(0, -2)) + box(c + ivec2(-2, 0)) + box(c + ivec2(2, 0)) + box(c + ivec2(0, 2))) * 0.0625;
-    result += (box(c + ivec2(-1, -1)) + box(c + ivec2(1, -1)) + box(c + ivec2(-1, 1)) + box(c + ivec2(1, 1))) * 0.125;
+    result += (box(c + vec2(-2, -2)) + box(c + vec2(2, -2)) + box(c + vec2(-2, 2)) + box(c + vec2(2, 2))) * 0.03125;
+    result += (box(c + vec2(0, -2)) + box(c + vec2(-2, 0)) + box(c + vec2(2, 0)) + box(c + vec2(0, 2))) * 0.0625;
+    result += (box(c + vec2(-1, -1)) + box(c + vec2(1, -1)) + box(c + vec2(-1, 1)) + box(c + vec2(1, 1))) * 0.125;
     fragment = vec4(max(result, vec3(0.0)), 1.0);
 }

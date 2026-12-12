@@ -60,17 +60,13 @@ func emptyThread(_: *const Threading.Thread) {}
     expect thread.init(ref emptyThread)
     expect thread.start()
 
-    var finished = false
-    for 10_000
+    var elapsed: Time.Stopwatch
+    elapsed.start()
+    while not (expect thread.waitFor(0_ms))
     {
-        if expect thread.waitFor(Time.Duration.fromMilliseconds(0))
-        {
-            finished = true
-            break
-        }
-
+        Swag.require(elapsed.elapsedMilliseconds() < 5_000)
         Threading.Thread.yield()
     }
 
-    Swag.require(finished)
+    Swag.require(not thread.isValid())
 }

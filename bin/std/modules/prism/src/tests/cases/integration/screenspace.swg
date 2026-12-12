@@ -286,9 +286,53 @@ func renderFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const P
     Swag.require(Math.abs(cast(s32, still.r) - 128) <= 3 and Math.abs(cast(s32, still.g) - 128) <= 3, "the floor does not move")
 }
 
+// The contact-shadow pass reads the G-buffer and feeds the selected directional light in the
+// forward pass through a sampled graph resource.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {0.8, 0.8, 0.8, 1}})
+    let boxes: [1] ScreenTestBox = [{{-1, -0.2, -1}, {1, 0, 1}}]
+    addBoxes(ref scene, boxes, 0)
+
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.contactShadows.enabled = true
+    expect renderer.upload(ref scene)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    discard world.addLight(Prism.Light{kind: .Directional, intensity: 3}, Matrix4x4.createIdentity())
+
+    var camera: Prism.OrbitCamera
+    camera.target      = {0, 0, 0}
+    camera.distance    = 3
+    camera.pitch       = Angle.fromDegrees(25)
+    camera.sceneRadius = 2
+    let target = expect gpu.createTarget({width: 64, height: 48})
+    defer gpu.destroyTarget(target)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+
+    var passes = 0
+    for pass in renderer.graph.passes where pass.name == "contact shadows" and pass.live
+    {
+        passes += 1
+    }
+
+    Swag.require(passes == 1)
+}
+
 // Every screen-space pass of a frame is timed on the GPU, and the test prints what each costs,
-// with ambient occlusion, reflections and diffuse light at half resolution, against the same
-// frames without them. Each pass keeps its shortest time over the frames after a warm-up, and
+// with ambient occlusion, reflections, diffuse light and contact shadows at half resolution,
+// against the same frames without them. Each pass keeps its shortest time after a warm-up, and
 // the frame its shortest GPU time, which other work on a shared machine only lengthens.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -308,6 +352,9 @@ func renderFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const P
     let cube: [1] ScreenTestBox = [{{-0.4, 0.6, -0.4}, {0.4, 1.4, 0.4}}]
     addBoxes(ref scene, room, 0)
     addBoxes(ref scene, cube, 1)
+    scene.lights.add(Prism.Light{kind: .Directional, intensity: 3})
+    scene.nodes.add(Prism.Node{light: 0, rotation: Quaternion.fromAxisAngle({1, 0, 0}, -Math.ConstF32.Pi / 4)})
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
 
     var camera: Prism.OrbitCamera
     camera.target      = {0, 0.5, 0}
@@ -316,8 +363,8 @@ func renderFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const P
     camera.sceneRadius = 5
 
     const Names: [15] string = ["g-buffer", "hierarchical depth", "half-resolution signal guide", "camera cut", "ambient occlusion", "ambient occlusion history",
-                                "reflection trace", "reflection resolve", "reflections", "diffuse trace", "diffuse resolve", "diffuse blur",
-                                "indirect diffuse", "lit scene copy", "forward"]
+                                "reflection trace", "reflection resolve", "reflections", "diffuse trace", "diffuse resolve",
+                                "indirect diffuse", "contact shadows", "lit scene copy", "forward"]
     const WarmUp = 8
     const Frames = 48
     var gpuMs: [2] f64

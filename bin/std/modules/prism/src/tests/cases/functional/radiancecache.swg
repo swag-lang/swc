@@ -59,3 +59,20 @@ using Core, Core.Math
     Swag.require(cache.lookup(cell, ref found))
     Swag.require(found.isEqualEpsilon({2 + 2.0 / 2049, 2 + 2.0 / 2049, 2 + 2.0 / 2049}, 1e-5))
 }
+
+// The CPU model follows the shader's fixed-point quantization and radiance clamp.
+#test
+{
+    var cache: RadianceCacheModel
+    cache.init(2)
+    let cell = [-1, 2, 3]
+    Swag.require(cache.update(cell, {0.001, 64, 70}))
+
+    var found: Vector3
+    Swag.require(cache.lookup(cell, ref found))
+    Swag.require(found == Vector3{0, 64, 64})
+
+    Swag.require(cache.update(cell, {0.01, 0, 0}))
+    Swag.require(cache.lookup(cell, ref found))
+    Swag.require(found.isEqualEpsilon({3.0 / 512, 32, 32}, 1e-6))
+}

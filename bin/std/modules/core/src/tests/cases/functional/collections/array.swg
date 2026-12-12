@@ -597,6 +597,14 @@ func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
 
     Swag.require(assertConstArrayBorrows(ref values) == 212)
 
+    let readOnly: *const Array!{s32} = ref values
+    let middle = readOnly[1 until 3]
+    let tail   = readOnly[2 to]
+    #assert(#typeof(middle) == [..] const s32)
+    #assert(#typeof(tail) == [..] const s32)
+    Swag.require(Slice.equals(middle, [20, 30]))
+    Swag.require(Slice.equals(tail, [30, 40]))
+
     var reverseIndex = Swag.U64.Max
     for value, index in values.reversed()
     {

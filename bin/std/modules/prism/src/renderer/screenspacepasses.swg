@@ -70,8 +70,8 @@ struct ScreenBinding
 struct ScreenDispatch
 {
     pipeline:     PipelineHandle
-    constants:    [16] u32
-    bindings:     [10] ScreenBinding
+    constants:    [24] u32
+    bindings:     [12] ScreenBinding
     bindingCount: u32
     groupsX:      u32
     groupsY:      u32
@@ -80,7 +80,7 @@ struct ScreenDispatch
 impl ScreenDispatch
 {
     // Bytes of push constants of every screen-space compute pipeline.
-    const PushConstantBytes = 64_u32
+    const PushConstantBytes = 96_u32
 
     // Returns a dispatch of `pipeline` over `width` by `height` texels, with the push constants
     // `constants`, in groups of eight by eight.
@@ -95,7 +95,7 @@ impl ScreenDispatch
     // Fills word `offset / 4` with the descriptor `kind` of `resource` when the pass records.
     mtd bind(offset: u64, resource: GraphResource, kind: ScreenBindingKind, index: u32 = 0)
     {
-        Swag.assert(.bindingCount < 10)
+        Swag.assert(.bindingCount < 12)
         .bindings[.bindingCount] = {cast(u32, offset / 4), resource, kind, index}
         .bindingCount += 1
     }

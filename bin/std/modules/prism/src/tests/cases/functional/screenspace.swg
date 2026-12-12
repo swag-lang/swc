@@ -3,6 +3,24 @@
 
 using Core, Core.Math
 
+// Rejected reprojections restart their sample count; accepted history saturates, and its blend
+// keeps the configured steady-state weight as a floor.
+#test
+{
+    Swag.require(temporalHistoryLength(20, false) == 1)
+    Swag.require(temporalHistoryLength(1, true) == 2)
+    Swag.require(temporalHistoryLength(31, true) == 32)
+    Swag.require(temporalHistoryLength(32, true) == 32)
+    Swag.require(temporalHistoryBlend(0.1, 1, 1) == 1)
+    Swag.require(temporalHistoryBlend(0.1, 4, 1) == 0.25)
+    Swag.require(temporalHistoryBlend(0.1, 4, 0.5) == 0.5)
+    Swag.require(temporalHistoryBlend(0.1, 32, 1) == 0.1)
+    Swag.require(temporalHitDistanceSupport(0, 0) == 1)
+    Swag.require(temporalHitDistanceSupport(0, 4) == 0)
+    Swag.require(temporalHitDistanceSupport(4, 4) == 1)
+    Swag.require(temporalHitDistanceSupport(1, 2) < 0.001)
+}
+
 // Returns the world to clip transform of a camera at `eye` looking at the origin.
 func viewProjectionAt(eye: Vector3)->Matrix4x4
 {
@@ -79,10 +97,10 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     }
 
     var state: TemporalState
-    let drawn = state.begin(viewProjection, 64, 64, 1, false)
+    let drawn = state.begin(viewProjection, 64, 64, 64, 64, 1, false)
     requireMatrix(drawn, viewProjection, 0)
     Swag.require(state.jitter.x == 0 and state.jitter.y == 0)
-    let jittered = state.begin(viewProjection, 64, 64, 1, true)
+    let jittered = state.begin(viewProjection, 64, 64, 64, 64, 1, true)
     Swag.require(state.jitter.x != 0 and state.jitter.y != 0)
     requireMatrix(jittered, TemporalState.jittered(viewProjection, state.jitter))
 }
@@ -95,13 +113,13 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     var state: TemporalState
     let first  = viewProjectionAt({0, 1, 5})
     let second = viewProjectionAt({0.5, 1, 5})
-    discard state.begin(first, 320, 180, 1, false)
+    discard state.begin(first, 320, 180, 320, 180, 1, false)
     Swag.require(not state.valid)
     requireMatrix(state.previousViewProjection, first, 0)
     state.finish(ref world)
 
-    discard state.begin(second, 320, 180, 0.5, false)
-    Swag.require(state.valid)
+    discard state.begin(second, 320, 180, 320, 180, 0.5, false)
+    Swag.require(state.valid and state.outputValid)
     requireMatrix(state.previousViewProjection, first, 0)
     Swag.require(state.previousExposure == 1 and state.exposure == 0.5)
 
@@ -112,13 +130,45 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     Swag.require(Math.isEqualEpsilon(back.x / back.w, then.x, 1e-4))
     Swag.require(Math.isEqualEpsilon(back.y / back.w, then.y, 1e-4))
 
-    // A frame of another size starts over.
+    // A frame of another render size starts the histories of that size over; one of the same
+    // output size keeps the previous view for the upscaler's history.
     state.finish(ref world)
-    discard state.begin(second, 640, 360, 1, false)
-    Swag.require(not state.valid)
+    discard state.begin(first, 160, 90, 320, 180, 1, false)
+    Swag.require(not state.valid and state.outputValid)
+    requireMatrix(state.previousViewProjection, second, 0)
+
+    // A frame of another output size starts over.
+    state.finish(ref world)
+    discard state.begin(second, 640, 360, 640, 360, 1, false)
+    Swag.require(not state.valid and not state.outputValid)
     state.reset()
-    discard state.begin(second, 640, 360, 1, false)
-    Swag.require(not state.valid)
+    discard state.begin(second, 640, 360, 640, 360, 1, false)
+    Swag.require(not state.valid and not state.outputValid)
+}
+
+// An upscaled frame runs eight jitter phases per output pixel, so that each output pixel still
+// receives samples near its center; a frame at its output size runs eight.
+#test
+{
+    Swag.require(TemporalState.jitterPhasesOf(640, 360, 640, 360) == TemporalState.JitterPhases)
+    Swag.require(TemporalState.jitterPhasesOf(320, 180, 640, 360) == 32)
+    Swag.require(TemporalState.jitterPhasesOf(1, 1, 4096, 4096) == TemporalState.MaxJitterPhases)
+
+    var world: RenderWorld
+    var state: TemporalState
+    discard state.begin(viewProjectionAt({0, 0, 5}), 320, 180, 640, 360, 1, true)
+    Swag.require(state.jitterPhases == 32)
+    let first = state.jitter
+    for 31
+    {
+        state.finish(ref world)
+        discard state.begin(viewProjectionAt({0, 0, 5}), 320, 180, 640, 360, 1, true)
+        Swag.require(state.jitter.x != first.x or state.jitter.y != first.y)
+    }
+
+    state.finish(ref world)
+    discard state.begin(viewProjectionAt({0, 0, 5}), 320, 180, 640, 360, 1, true)
+    Swag.require(state.jitter.x == first.x and state.jitter.y == first.y)
 }
 
 // An instance's previous transform is the one the last finished frame saw in its slot, unless
@@ -130,12 +180,12 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     let start = Matrix4x4.createTranslation({1, 0, 0})
     let moved = Matrix4x4.createTranslation({2, 0, 0})
     let first = world.add(0, start)
-    discard state.begin(viewProjectionAt({0, 0, 5}), 8, 8, 1, false)
+    discard state.begin(viewProjectionAt({0, 0, 5}), 8, 8, 8, 8, 1, false)
     requireMatrix(state.previousTransform(ref world, first.slot), start, 0)
     state.finish(ref world)
 
     world.setTransform(first, moved)
-    discard state.begin(viewProjectionAt({0, 0, 5}), 8, 8, 1, false)
+    discard state.begin(viewProjectionAt({0, 0, 5}), 8, 8, 8, 8, 1, false)
     requireMatrix(state.previousTransform(ref world, first.slot), start, 0)
     requireMatrix(world.transforms[first.slot], moved, 0)
     state.finish(ref world)
@@ -144,7 +194,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     world.remove(first)
     let second = world.add(0, Matrix4x4.createTranslation({0, 5, 0}))
     Swag.require(second.slot == first.slot)
-    discard state.begin(viewProjectionAt({0, 0, 5}), 8, 8, 1, false)
+    discard state.begin(viewProjectionAt({0, 0, 5}), 8, 8, 8, 8, 1, false)
     requireMatrix(state.previousTransform(ref world, second.slot), world.transforms[second.slot], 0)
 
     // A slot past the previous frame's is new too.
@@ -222,59 +272,6 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     Swag.require(wide > narrow and narrow >= 0 and wide <= 1)
 }
 
-// Returns how many live passes of the last frame of `renderer` are named `name`.
-func livePasses(renderer: *const Renderer, name: string)->u32
-{
-    var result = 0_u32
-    for pass in renderer.graph.passes where pass.live and pass.name == name
-    {
-        result += 1
-    }
-
-    return result
-}
-
-// Returns a scene of one unit cube.
-func screenCube()->Scene
-{
-    var result:    #returntype
-    var primitive: Primitive
-    for corner in 8
-    {
-        primitive.positions.add({(corner & 1) ? 0.5 : -0.5, (corner & 2) ? 0.5 : -0.5, (corner & 4) ? 0.5 : -0.5})
-    }
-
-    let faces: [36] u32 = [0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4,
-                           2, 6, 7, 2, 7, 3, 0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5]
-    primitive.indices.add(faces)
-    var mesh: Mesh
-    mesh.primitives.add(#move primitive)
-    result.meshes.add(#move mesh)
-    result.materials.add(Material{baseColor: {0.8, 0.8, 0.8, 1}})
-    result.nodes.add(Node{mesh: 0})
-    result.roots.add(0)
-    return result
-}
-
-// Renders `frames` frames of a cube on the recording device into a `width` by `height` target
-// with `settings`, and returns the renderer.
-func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, width, height: u32)
-{
-    let gpu: IDevice = device
-    let scene = screenCube()
-    expect renderer.upload(ref scene)
-    var world: RenderWorld
-    world.extract(ref scene)
-    var camera: OrbitCamera
-    camera.fit(scene.bounds())
-    let target = expect gpu.createTarget({width: width, height: height})
-    defer gpu.destroyTarget(target)
-    for frames
-    {
-        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    }
-}
-
 // The first frame with screen-space lighting draws the G-buffer, the first level of the
 // hierarchical depth with the linear depth, the guide of the half-resolution signals, the ambient
 // occlusion and its history, whose upsample blurs it, and copies the lit scene; reflections,
@@ -298,7 +295,7 @@ func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, wi
     Swag.require(livePasses(ref renderer, "camera cut") == 0)
     Swag.require(livePasses(ref renderer, "lit scene copy") == 1)
     Swag.require(livePasses(ref renderer, "reflection trace") == 0)
-    Swag.require(renderer.graph.historyCount() == 3)
+    Swag.require(renderer.graph.historyCount() == 4)
     Swag.require(renderer.temporal.finished and not renderer.temporal.valid)
 
     var gbuffers = 0
@@ -319,11 +316,11 @@ func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, wi
     Swag.require(livePasses(ref renderer, "reflections") == 1)
     Swag.require(livePasses(ref renderer, "hierarchical depth") == HzbLayout.of(32, 24).levels)
     Swag.require(livePasses(ref renderer, "diffuse trace") == 1)
-    Swag.require(livePasses(ref renderer, "diffuse blur") == 1)
+    Swag.require(livePasses(ref renderer, "diffuse blur") == 0)
     Swag.require(livePasses(ref renderer, "indirect diffuse") == 1)
     Swag.require(livePasses(ref renderer, "camera cut") == 1)
     Swag.require(livePasses(ref renderer, "half-resolution signal guide") == 1)
-    Swag.require(renderer.graph.historyCount() == 5)
+    Swag.require(renderer.graph.historyCount() == 8)
 
     // Every pass before the histories works at the resolution of its signal, apart from the
     // hierarchical depth and the one-texel cut flag.

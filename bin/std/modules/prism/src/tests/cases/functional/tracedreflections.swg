@@ -67,7 +67,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     Swag.require(tracedPasses(ref renderer, "traced reflection resolve") == 1)
     Swag.require(tracedPasses(ref renderer, "traced reflections") == 1)
     Swag.require(tracedPasses(ref renderer, "reflection trace") == 0)
-    Swag.require(renderer.graph.historyCount() == 4)
+    Swag.require(renderer.graph.historyCount() == 6)
 
     var order: Array!{string}
     for pass in renderer.graph.passes where pass.live
@@ -95,7 +95,65 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     Swag.require(tracedPasses(ref renderer, "reflections") == 1)
     Swag.require(tracedPasses(ref renderer, "traced reflections") == 1)
     Swag.require(tracedPasses(ref renderer, "traced reflection composition") == 1)
-    Swag.require(renderer.graph.historyCount() == 5)
+    Swag.require(renderer.graph.historyCount() == 8)
+}
+
+// Probe and reflection updates share the persistent radiance cache with graph-ordered writes.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.tracedReflections.enabled = true
+    renderer.settings.globalIllumination.enabled = true
+    renderer.settings.globalIllumination.useRadianceCache = true
+    renderTracedCube(ref device, ref renderer, 1)
+
+    var cacheWriters: Array!{string}
+    for pass in renderer.graph.passes where pass.live
+    {
+        for access in renderer.graph.accesses[pass.firstAccess until pass.firstAccess + pass.accessCount]
+        {
+            if access.usage == .StorageWrite and renderer.graph.resources[access.resource].name == "probe radiance cache"
+            {
+                cacheWriters.add(pass.name)
+            }
+        }
+    }
+
+    Swag.require(cacheWriters.contains("probe radiance cache"))
+    Swag.require(cacheWriters.contains("traced reflection trace"))
+
+    var cacheOrdered = false
+    let cacheBuffer = renderer.globalIllumination.cache.buffer
+    for pass, i in renderer.graph.passes where pass.live and pass.name == "traced reflection trace"
+    {
+        for barrier in renderer.graph.barriersBefore({cast(u32, i + 1)}) where barrier.resource == .Buffer and barrier.buffer.id == cacheBuffer.id
+        {
+            cacheOrdered = barrier.before == .ShaderWrite and barrier.after == .ShaderWrite
+        }
+    }
+
+    Swag.require(cacheOrdered, "the graph orders probe and reflection writes to the cache")
+}
+
+// Global illumination still builds and traces the software BVH when ray queries are unavailable.
+#test
+{
+    var device: RecordingDevice
+    device.featureSet.rayQuery = false
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.globalIllumination.enabled = true
+    renderer.settings.globalIllumination.useRadianceCache = true
+    renderTracedCube(ref device, ref renderer, 1)
+
+    Swag.require(renderer.globalIllumination.active)
+    Swag.require(tracedPasses(ref renderer, "probe trace") == 1)
+    Swag.require(tracedPasses(ref renderer, "probe radiance cache") == 1)
+    Swag.require(not renderer.rayStructures.isBuilt())
 }
 
 // At half resolution the traced reflections share the screen-space passes' guide of their rays;

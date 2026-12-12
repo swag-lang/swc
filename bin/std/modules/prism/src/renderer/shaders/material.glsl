@@ -129,6 +129,7 @@ struct MaterialInfo
     float specularWeight;
     float occlusion;                // Visibility of the diffuse ambient light.
     float specularOcclusion;        // Visibility of the specular ambient light.
+    float materialSpecularOcclusion; // Visibility of the specular ambient light from `occlusion` alone, without the stage's.
     float ambientVisibility;        // Ambient visibility the stage provides, one without it; apart from `occlusion`.
     vec3  bentNormal;               // Average unoccluded direction, which ambient diffuse light is read along.
     vec3  emissive;
@@ -282,6 +283,7 @@ MaterialInfo evaluateMaterial(Surface s)
     m.occlusion = 1.0 + matSurface.w * (ao - 1.0);
 #endif
     m.specularOcclusion = m.occlusion;
+    m.materialSpecularOcclusion = m.occlusion;
     m.ambientVisibility = 1.0;
     m.bentNormal        = m.n;
 
@@ -586,17 +588,24 @@ float diffuseTransmissionThickness(MaterialInfo m)
 const vec3 ProbeLuminance = vec3(0.2126, 0.7152, 0.0722);
 #endif
 
-vec3 indirectDiffuseFallback(vec3 position, vec3 n)
+// `indirectDiffuseCoverage` is `indirectDiffuseFallback` with, in A, how much the probes cover the
+// point, from zero (the environment alone) to one.
+vec4 indirectDiffuseCoverage(vec3 position, vec3 n)
 {
     vec3 environment = iblDiffuseLight(n);
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u)
     {
         vec4 probes = sampleProbeIrradiance(position, n, normalize(cameraPosition.xyz - position));
-        return mix(environment, probes.rgb / Pi, probes.a);
+        return vec4(mix(environment, probes.rgb / Pi, probes.a), probes.a);
     }
 #endif
-    return environment;
+    return vec4(environment, 0.0);
+}
+
+vec3 indirectDiffuseFallback(vec3 position, vec3 n)
+{
+    return indirectDiffuseCoverage(position, n).rgb;
 }
 
 vec3 indirectSpecularFallback(vec3 position, vec3 n, vec3 v, float roughness)
@@ -729,14 +738,23 @@ vec3 iblAnisotropicLight(vec3 position, vec3 n, vec3 v, float roughness, float a
 // geometry hides, so taking the stricter one keeps the fallback from leaking without darkening
 // twice, and the bounce the multiple-bounce fit stands for is the light the hits bring. The
 // material's own occlusion applies to all of it.
+//
+// Over probes (std.prism.023), the screen measures only the near field: the renderer limits the
+// occlusion radius and the reach of the diffuse rays to a fraction of the probe spacing, since the
+// probes already hold how farther geometry hides the light (their rays, their Chebyshev
+// visibility). The diffuse rule above then stands as it is. The specular occlusion of the screen
+// does not apply where the probes cover the point: the fallback already occludes the reflection by
+// the probes' own light toward it, and the cone of the bent normal would occlude it a second time.
 vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 {
     vec3  n         = m.n;
     float nv        = clamp(dot(n, v), 0.0, 1.0);
     vec3  baseColor = m.baseColor.rgb;
 
-    ScreenLighting screen = screenLighting();
-    vec3 diffuse = indirectDiffuseFallback(position, m.bentNormal) * baseColor;
+    ScreenLighting screen   = screenLighting();
+    vec4           fallback = indirectDiffuseCoverage(position, m.bentNormal);
+    vec3           diffuse  = fallback.rgb * baseColor;
+    m.specularOcclusion     = mix(m.specularOcclusion, m.materialSpecularOcclusion, fallback.a);
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
     vec3 scattered = indirectDiffuseFallback(position, -n) * m.diffuseTransmissionColor;
 #ifdef MATERIAL_VOLUME
@@ -789,6 +807,7 @@ void applyOcclusion(inout MaterialInfo m, Surface s, vec3 v)
 {
     float nv = clamp(dot(m.n, v), 0.0, 1.0);
     m.specularOcclusion = clamp(pow(nv + m.occlusion, exp2(-16.0 * m.alphaRoughness - 1.0)) - 1.0 + m.occlusion, 0.0, 1.0);
+    m.materialSpecularOcclusion = m.specularOcclusion;
 #ifdef PRISM_AMBIENT_OCCLUSION
     vec4 ambient = ambientOcclusion(s);
     if (dot(ambient.xyz, ambient.xyz) > 0.0)

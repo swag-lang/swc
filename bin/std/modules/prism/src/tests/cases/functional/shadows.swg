@@ -56,8 +56,8 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     return {at(words, 12) / at(words, 15) * 4096, at(words, 13) / at(words, 15) * 4096}
 }
 
-// The directional windows and their overlap stay fixed through a turn at the same eye.
-// Translation moves the centers by whole texels.
+// The directional windows and their overlap stay fixed through a turn and a small orbit.
+// Larger translations move the centers by whole texels.
 #test
 {
     var world: RenderWorld
@@ -114,9 +114,18 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
         Swag.require(maps.views[cascade].viewProjection.m == before[cascade].m)
     }
 
-    // Moved by a fraction of a texel: the origin stays at the same place within a texel.
-    view.view = Matrix4x4.createLookAt({0.013, 2.007, 10.021}, {0.013, 0.007, 0.021}, {0, 1, 0})
+    // An orbit moves the eye as well. The local windows keep their locations inside the allowance.
+    view.view = Matrix4x4.createLookAt({0.11, 2.01, 10.05}, {4.11, 1.01, 0.05}, {0, 1, 0})
     cascadesOf(ref maps, ref grid, ref world, view)
+    for cascade in 3
+    {
+        Swag.require(maps.views[cascade].viewProjection.m == before[cascade].m)
+    }
+
+    // Outside the allowance, the origin stays at the same place within a texel.
+    view.view = Matrix4x4.createLookAt({1.313, 2.007, 10.021}, {1.313, 0.007, 0.021}, {0, 1, 0})
+    cascadesOf(ref maps, ref grid, ref world, view)
+    Swag.require(maps.views[0].viewProjection.m != before[0].m)
     for cascade in 4
     {
         let moved = originTexel(grid, cascade)

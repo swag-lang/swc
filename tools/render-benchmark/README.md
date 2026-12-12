@@ -188,7 +188,10 @@ in its disk cache (`swag-prism/cache` under the temporary directory, see
 the panorama's cubes and the BRDF table back. Delete that directory to measure a bake. With
 `-load Streamed`, PNG and JPEG textures are cooked into the same directory on the first run
 (`texture-*.swagpack`) and streamed by level from it afterwards; delete those files to measure a
-cook.
+cook. With `-defer-meshes` as well, each streamed primitive is cooked there into levels of detail
+(`mesh-*.swagpack`) on the first run and streamed coarsest first afterwards; `-farFactor` places
+the camera that many times farther and `-meshLevelError` sets the pixels a drawn level's error may
+cover, and the result line counts `drawn_triangles` and `mesh_resident_bytes`.
 
 ## Metrics
 

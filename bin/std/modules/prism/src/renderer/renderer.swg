@@ -14,7 +14,17 @@ private struct GpuPrimitive
     key:         u64               // Shader key bits of the material and the vertex streams.
     center:      Vector3           // Center of the local box, for sorting transparent draws.
     pipelines:   [20] u32          // Pipeline cache index by pass, mirroring and deformation, once resolved.
+
+    // A cooked primitive draws levels of detail instead of the buffers above: entries
+    // `levelFirst` to `levelFirst + levelCount` of `Renderer.meshLevels`, finest first, of which
+    // those from `levelResident` on are on the GPU. `indexCount` is that of its finest resident one.
+    levelFirst:    u32
+    levelCount:    u32
+    levelResident: u32
 }
+
+// Entry of `Renderer.meshLevels` of a draw that uses the buffers of its primitive.
+internal const NoLevel = Swag.U32.Max
 
 // What the passes read for one material.
 private struct GpuMaterial
@@ -26,12 +36,13 @@ private struct GpuMaterial
     transparent: bool                                 // Whether it is drawn by the transparent pass.
 }
 
-// Pipelines of one kept draw, as pipeline cache indices.
+// Pipelines of one kept draw, as pipeline cache indices, and the level of detail it draws.
 private struct DrawPipelines
 {
     depth:   u32      // In the depth prepass for opaque and masked draws, in a shadow view for casters.
     shading: u32      // In the pass that shades it.
     gbuffer: u32      // In the G-buffer pass for opaque and masked draws, when the frame has one.
+    level:   u32      // Entry of `Renderer.meshLevels` it draws, `NoLevel` for the buffers of its primitive.
 }
 
 // An environment the renderer baked, kept for when it is asked for again.
@@ -148,6 +159,12 @@ struct Renderer
     meshStreaming:      maybe *MeshStreaming     // Primitives streamed from their files, created by the first upload that has one.
     meshUploadBudget:   u64 = 64 * 1024 * 1024   // Bytes of streamed geometry a frame writes, beyond its first primitive.
     imageMemoryBudget:  u64 = 1024 * 1024 * 1024 // Bytes of GPU memory the streamed images hold.
+    meshLevels:         Array!{GpuMeshLevel}     // Levels of detail of the cooked primitives, a run per primitive.
+    meshLevelBytes:     u64                      // Bytes of the buffers of `meshLevels`.
+    meshLevelError:     f32 = 1                  // Screen pixels the error of a drawn level of detail may cover.
+    lodEye:             Vector3                  // Eye of the current frame, for the screen measures of its draws.
+    lodPixels:          f32                      // Pixels a unit of length covers at a distance of one in the current frame.
+    drawnTriangles:     u64                      // Triangles of the camera's draws of the last frame.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
     drawItems:       Array!{DrawItem}            // Draws the camera sees, then the casters of each shadow view.
@@ -377,6 +394,14 @@ impl Renderer
             .device.destroyBuffer(primitive.extras)
             .device.destroyBuffer(primitive.indices)
         }
+
+        for ref level in .meshLevels
+        {
+            .releaseLevel(level)
+        }
+
+        .meshLevels.clear()
+        .meshLevelBytes = 0
 
         for entry in .colorEntries
         {
@@ -623,11 +648,44 @@ impl Renderer
     // shader key from the streams it has. The primitive is drawn from then on.
     internal mtd writeGeometry(index: u32, geometry: GeometryView) fail
     {
-        let gpu = ref .primitives[index]
-        gpu.vertices = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, geometry.vertices.buffer), geometry.vertices.count * #sizeof(Vertex)))
-        gpu.indices  = try .device.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, geometry.indices.buffer), geometry.indices.count * #sizeof(u32)))
+        let gpu     = ref .primitives[index]
+        let buffers = try .createGeometry(geometry)
+        gpu.vertices = buffers.vertices
+        gpu.extras   = buffers.extras
+        gpu.indices  = buffers.indices
+        .setStreams(gpu, geometry)
+        gpu.indexCount = cast(u32, geometry.indices.count)
+    }
 
-        // Further coordinate sets and colors go to a second stream, only when present.
+    // Creates the buffers of the vertex streams and the indices of `geometry`; further coordinate
+    // sets and colors go to a second stream, only when present.
+    internal mtd createGeometry(geometry: GeometryView)->{vertices: BufferHandle, extras: BufferHandle, indices: BufferHandle, bytes: u64} fail
+    {
+        var result: #returntype
+        defer #fail
+        {
+            .device.destroyBuffer(result.vertices)
+            .device.destroyBuffer(result.indices)
+        }
+
+        let vertexBytes = geometry.vertices.count * #sizeof(Vertex)
+        let indexBytes  = geometry.indices.count * #sizeof(u32)
+        let extraBytes  = geometry.extras.count * #sizeof(f32)
+        result.vertices = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, geometry.vertices.buffer), vertexBytes))
+        result.indices  = try .device.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, geometry.indices.buffer), indexBytes))
+        if extraBytes
+        {
+            result.extras = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, geometry.extras.buffer), extraBytes))
+        }
+
+        result.bytes = vertexBytes + indexBytes + extraBytes
+        return result
+    }
+
+    // Derives the shader key and the second stream's stride of primitive `gpu` from the streams
+    // of `geometry`, and resolves its pipelines again.
+    internal mtd setStreams(gpu: *GpuPrimitive, geometry: GeometryView)
+    {
         gpu.key = .materials[gpu.material].key | (cast(u64, geometry.extraSets) << ShaderKey.TexCoordShift)
         if geometry.hasColors
         {
@@ -642,11 +700,9 @@ impl Renderer
         if geometry.extras.count
         {
             gpu.extraStride = cast(u32, (geometry.extraSets * 2 + (geometry.hasColors ? 4 : 0)) * #sizeof(f32))
-            gpu.extras      = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, geometry.extras.buffer), geometry.extras.count * #sizeof(f32)))
         }
 
-        gpu.pipelines  = Unresolved
-        gpu.indexCount = cast(u32, geometry.indices.count)
+        gpu.pipelines = Unresolved
     }
 
     // Draws `world` seen from `camera` into `target`, over `background`, then `overlays`.
@@ -728,17 +784,22 @@ impl Renderer
         .cull(world, CullPlanes.from(frame.viewProjection), culling)
         profiler.endJob(culling)
 
+        // What the streamed images and primitives the camera may see need, for the next frame's
+        // plan, before the draws of primitives not resident yet are dropped.
+        .lodEye    = eye
+        .lodPixels = cast(f32, targetDesc.height) * 0.5 / Math.tan(camera.verticalFov.radians * 0.5)
+        if .imageStreaming or .meshStreaming
+        {
+            let measuring  = profiler.beginJob("streaming demand")
+            let screenArea = cast(f32, targetDesc.width) * targetDesc.height
+            .measureImageDemand(world, screenArea)
+            .measureMeshDemand(world, .lodPixels, screenArea)
+            profiler.endJob(measuring)
+        }
+
         let sorting = profiler.beginJob("sort")
         try .sortDraws(world, eye, forward)
         profiler.endJob(sorting)
-
-        // What the streamed images need, for the next frame's plan.
-        if .imageStreaming
-        {
-            let measuring = profiler.beginJob("image demand")
-            .measureImageDemand(world, camera, targetDesc.width, targetDesc.height)
-            profiler.endJob(measuring)
-        }
 
         let deforming = profiler.beginJob("deformation upload")
         try .deformation.uploadFrame(.device, world)
@@ -1475,8 +1536,9 @@ private impl Renderer
             let deformed = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
             let pipeline = try .pipelineFor(gpu, .Shadow, false, deformed)
             let index    = cast(u64, .drawItems.count)
+            let level    = .drawLevel(world, item.instance, item.primitive)
             .drawItems.add(deref item)
-            .drawPipelines.add(DrawPipelines{pipeline, PipelineCache.Missing, PipelineCache.Missing})
+            .drawPipelines.add(DrawPipelines{pipeline, PipelineCache.Missing, PipelineCache.Missing, level})
             view.keys.add(((cast(u64, pipeline) & PipelineMask) << PipelineShift) | ((gpu.material & MaterialMask) << MaterialShift) | index)
         }
 
@@ -1743,6 +1805,7 @@ private impl Renderer
         .drawKeys.clear()
         .transparentKeys.clear()
         .drawPipelines.clear()
+        .drawnTriangles = 0
         var kept = 0_u64
         for item in .drawItems where item.primitive < .primitives.count and .primitives[item.primitive].indexCount
         {
@@ -1750,13 +1813,15 @@ private impl Renderer
             let material = gpu.material
             let mirrored = world.mirrored[item.instance]
             let deformed = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
+            let level    = .drawLevel(world, item.instance, item.primitive)
+            .drawnTriangles += (level == NoLevel ? gpu.indexCount : .meshLevels[level].indexCount) / 3
             .drawItems[kept] = deref item
             if .materials[material].transparent
             {
                 let shading  = try .pipelineFor(gpu, .Transparent, mirrored, deformed)
                 let center   = world.transforms[item.instance].transformPoint(gpu.center)
                 let distance = (center - eye).dot(forward)
-                .drawPipelines.add(DrawPipelines{PipelineCache.Missing, shading, PipelineCache.Missing})
+                .drawPipelines.add(DrawPipelines{PipelineCache.Missing, shading, PipelineCache.Missing, level})
                 .transparentKeys.add((cast(u64, ~orderedBits(distance)) << 32) | kept)
             }
             else
@@ -1764,7 +1829,7 @@ private impl Renderer
                 let depth   = try .pipelineFor(gpu, .Depth, mirrored, deformed)
                 let shading = try .pipelineFor(gpu, .Opaque, mirrored, deformed)
                 let gbuffer = .screenSpaceFrame ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed) : PipelineCache.Missing
-                .drawPipelines.add(DrawPipelines{depth, shading, gbuffer})
+                .drawPipelines.add(DrawPipelines{depth, shading, gbuffer, level})
                 .drawKeys.add(((cast(u64, shading) & PipelineMask) << PipelineShift) |
                               ((material & MaterialMask) << MaterialShift) |
                               kept)

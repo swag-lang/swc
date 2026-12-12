@@ -46,6 +46,8 @@ struct Options
     deferMeshes:          bool                               // Whether a loading measure also streams the geometry left in its files (`ImportOptions.deferMeshBuffers`).
     memoryBudget:         u32                                // MiB of GPU memory streamed images hold in a loading measure; zero for the renderer's default.
     orbitFrames:          u32                                // Frames of a turn around the scene after full detail in a loading measure, the budget checked on each.
+    meshLevelError:       f32 = -1                           // Screen pixels the error of a drawn level of detail may cover in a loading measure; negative for the renderer's default.
+    farFactor:            f32 = 1                            // Factor on the distance of the camera from the scene in a loading measure, to measure it from afar.
 }
 
 // What `-load` measures: the time from the start of the import to the first frame and to the
@@ -300,7 +302,10 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
 // every level. `-orbitFrames` then turns the camera around the scene in that many frames, and
 // `peak_resident` is the most GPU memory the streamed images held over every frame. The full
 // detail frame is saved to `output`. With `-defer-meshes`, full detail also waits for every
-// streamed primitive, and `meshes_ready_us` tells when the last one was written.
+// streamed primitive and for the levels of detail the view needs, and `meshes_ready_us` tells
+// when the last one was written; `drawn_triangles` counts the triangles of the full detail frame
+// and `mesh_resident_bytes` the GPU memory of the streamed geometry. `-farFactor` places the
+// camera that many times farther, `-meshLevelError` sets the pixels a level's error may cover.
 func measureLoading(path, output: string, width, height: u32, options: Options, stage: *string) fail
 {
     var watch: Time.Stopwatch
@@ -324,6 +329,11 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
         renderer.setImageMemoryBudget(cast(u64, options.memoryBudget) * 1024 * 1024)
     }
 
+    if options.meshLevelError >= 0
+    {
+        renderer.setMeshLevelError(options.meshLevelError)
+    }
+
     let opened = watch.elapsedMicroseconds()
 
     deref stage = "import"
@@ -338,7 +348,9 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
 
     var scene = try Prism.Scene.load(path, importOptions)
     let imported = watch.elapsedMicroseconds()
-    let camera   = try placeCamera(scene, options)
+    var camera   = try placeCamera(scene, options)
+    camera.distance    *= options.farFactor
+    camera.sceneRadius *= Math.max(options.farFactor, 1)
     var world: Prism.RenderWorld
     world.extract(scene)
 
@@ -364,9 +376,16 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     for
     {
         let meshStats = renderer.meshStreamingStats()
-        if not placed and meshStats.resident + meshStats.failed == meshStats.primitives
+        let meshLoads = meshStats.loader.queued + meshStats.loader.reading + meshStats.loader.waiting + meshStats.loader.decoding
+        // The levels a frame measures are requested by the next one: the meshes settle once their
+        // loads stay idle after two frames.
+        if not placed and meshStats.primitives == 0
         {
-            meshes = frames > 1 ? watch.elapsedMicroseconds() : first
+            placed = true
+        }
+        else if not placed and meshStats.resident + meshStats.failed == meshStats.primitives and meshLoads == 0 and frames > 2
+        {
+            meshes = watch.elapsedMicroseconds()
             placed = true
         }
 
@@ -395,7 +414,8 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     }
 
     image = try device.readTarget(target)
-    let full = frames > 1 ? watch.elapsedMicroseconds() : first
+    let full          = frames > 1 ? watch.elapsedMicroseconds() : first
+    let fullTriangles = renderer.meshStreamingStats().drawnTriangles
 
     // A turn around the scene: the images the camera faces change, within the same budget.
     deref stage = "orbit"
@@ -408,8 +428,8 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
         peak = Math.max(peak, renderer.imageStreamingStats().resident)
     }
 
-    let orbited = watch.elapsedMicroseconds()
-    let stats   = renderer.imageStreamingStats()
+    let orbited   = watch.elapsedMicroseconds()
+    let stats     = renderer.imageStreamingStats()
     let meshStats = renderer.meshStreamingStats()
 
     deref stage = "save"
@@ -420,7 +440,9 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
                     " evicted=", stats.evicted, " resident=", stats.resident, " peak_resident=", peak, " orbit_us=", orbited,
                     " bytes_read=", stats.loader.bytesRead, " peak_staging=", stats.loader.peakStagingBytes,
                     " meshes_ready_us=", meshes, " streamed_primitives=", meshStats.primitives, " failed_primitives=", meshStats.failed,
-                    " mesh_bytes_read=", meshStats.loader.bytesRead)
+                    " mesh_bytes_read=", meshStats.loader.bytesRead, " cooked_primitives=", meshStats.cooked, " mesh_levels=", meshStats.levels,
+                    " mesh_resident_levels=", meshStats.residentLevels, " mesh_resident_bytes=", meshStats.residentBytes,
+                    " drawn_triangles=", fullTriangles)
 }
 
 // Returns a transform that places a light at `position`, shining along `direction`.

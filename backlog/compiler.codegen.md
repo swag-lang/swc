@@ -619,6 +619,9 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   `AstErrorManagementExpr`, forwarding operand temporaries like results except under `catch`,
   and flushing at the function's return for expression bodies passed draco, meshstreaming,
   `borrowedtemporary.swg`, the native and JIT suites, with two new native cases reducing them.
+  Expression bodies now use their implicit return as the drop boundary for completed
+  operand temporaries. `shortbodytemporary.swg` checks the drop and the independent ownership
+  of an aggregate returned by the same expression.
   Under `catch` an operand temporary is still dropped with the call before a borrowing result
   is read.
 - Next: replay the owning-struct fixture from `c7344a2a45` and trace storage ownership when a

@@ -131,6 +131,7 @@ struct Renderer
     screenSpace:        ScreenSpaceLighting      // Screen-space lighting, where the device runs it.
     screenSpaceFrame:   bool                     // Whether the current frame runs the screen-space passes.
     imageStreaming:     maybe *ImageStreaming    // Images streamed from their files, created by the first upload that has one.
+    imageUploadBudget:  u64 = 64 * 1024 * 1024   // Bytes of streamed image levels a frame writes, beyond its first change.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
     drawItems:       Array!{DrawItem}            // Draws the camera sees, then the casters of each shadow view.
@@ -579,7 +580,7 @@ impl Renderer
     // device fails.
     //
     // A frame first raises the resident levels of the streamed images whose next levels are
-    // ready, one change per image.
+    // ready, within [[Prism.Renderer.setImageUploadBudget]].
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
         try .pumpImages()

@@ -517,6 +517,15 @@ impl Renderer
         return {}
     }
 
+    // Sets the bytes of streamed image levels the renderer writes to the GPU per frame, at most,
+    // which bounds the time a frame spends on them: an image whose ready levels do not fit gains
+    // them over the following frames. The first change of a frame is made whatever its size, so
+    // that a budget of one byte raises one image by one step per frame. The default is 64 MiB.
+    mtd setImageUploadBudget(bytes: u64)
+    {
+        .imageUploadBudget = bytes
+    }
+
     // Changes how urgently image `image` of the uploaded scene streams in, among the images the
     // renderer streams: the default is one.
     //
@@ -574,7 +583,7 @@ internal impl Renderer
     }
 
     // Advances the images the renderer streams, at the start of a frame: each image whose next
-    // levels are ready gains them, one change per image and frame.
+    // levels are ready gains them in one change, within the upload budget of the frame.
     mtd pumpImages() fail
     {
         let streaming = .imageStreaming
@@ -585,6 +594,7 @@ internal impl Renderer
 
         streaming.delivered.clear()
         streaming.loader.pump(ref streaming.delivered)
+        var spent = 0_u64
         for index in streaming.images.count
         {
             let image = ref streaming.images[index]
@@ -605,10 +615,15 @@ internal impl Renderer
                 switch streaming.loader.state(image.whole)
                 {
                 case .Ready:
-                    try .raiseResidency(cast(u32, index), image, streaming.loader.data(image.whole))
-                    streaming.stop(image)
-                    image.stage = .Complete
-                    streaming.changes += 1
+                    var parts: [1] [..] const u8 = [streaming.loader.data(image.whole)]
+                    if not spent or spent + parts[0].count <= .imageUploadBudget
+                    {
+                        try .raiseResidency(cast(u32, index), image, parts)
+                        spent += parts[0].count
+                        streaming.stop(image)
+                        image.stage = .Complete
+                        streaming.changes += 1
+                    }
                 case .Failed, .Released:
                     streaming.stop(image)
                     image.stage = .Failed
@@ -617,30 +632,7 @@ internal impl Renderer
                 }
 
             case .Levels:
-                let next    = image.resident == image.levels.levelCount ? image.tailFirst : image.resident - 1
-                let request = image.requests[next]
-                switch streaming.loader.state(request)
-                {
-                case .Ready:
-                    try .raiseResidency(cast(u32, index), image, streaming.loader.data(request))
-                    streaming.loader.release(request)
-                    image.requests[next] = {}
-                    image.resident       = next
-                    streaming.changes += 1
-                    if next == 0
-                    {
-                        streaming.stop(image)
-                        streaming.loader.release(image.head)
-                        image.head  = {}
-                        image.stage = .Complete
-                    }
-
-                case .Failed, .Released:
-                    streaming.stop(image)
-                    image.stage = .Failed
-                default:
-                    break
-                }
+                try .raiseLevels(streaming, cast(u32, index), image, ref spent)
 
             default:
                 break
@@ -648,20 +640,106 @@ internal impl Renderer
         }
     }
 
-    // Replaces the textures of an image by ones that hold the levels `data` delivers, then the
-    // levels they held: the materials and the traced scene read the new textures from the next
-    // frame on, and the old ones are destroyed once no frame reads them.
-    mtd raiseResidency(index: u32, image: *const StreamedImage, data: [..] const u8) fail
+    // Raises the resident levels of a streamed KTX2 image in one change: to its tail, then to each
+    // finer level ready in a row, while the bytes written this frame, `spent`, stay within the
+    // budget. The first change of a frame is made whatever its size.
+    mtd raiseLevels(streaming: *ImageStreaming, index: u32, image: *StreamedImage, spent: *u64) fail
     {
-        if data.count < #sizeof(StreamedLevels)
+        // The parts are the data of each request raised, smallest level first.
+        var parts:  Array!{[..] const u8}
+        var bytes   = 0_u64
+        var first   = image.resident
+        while first > 0
         {
-            fail Errors.InvalidFormatError{"a streamed image delivered no levels"}
+            let next  = first == image.levels.levelCount ? image.tailFirst : first - 1
+            let state = streaming.loader.state(image.requests[next])
+            if state == .Failed or state == .Released
+            {
+                // The levels ready before the failure still go up; the image stops there.
+                if parts.isEmpty()
+                {
+                    streaming.stop(image)
+                    image.stage = .Failed
+                    return
+                }
+
+                break
+            }
+
+            if state != .Ready
+            {
+                break
+            }
+
+            let data = streaming.loader.data(image.requests[next])
+            if deref spent + bytes + data.count > .imageUploadBudget and (deref spent or parts.count)
+            {
+                break
+            }
+
+            parts.add(data)
+            bytes += data.count
+            first = next
         }
 
-        var head: StreamedLevels
-        Memory.copy(ref head, data.buffer, #sizeof(StreamedLevels))
-        let payload = Swag.makeSlice(data.buffer + #sizeof(StreamedLevels), data.count - #sizeof(StreamedLevels))
-        let base    = head.format
+        if parts.isEmpty()
+        {
+            return
+        }
+
+        // Largest level first, as the texture holds them.
+        for i in parts.count / 2
+        {
+            let swap = parts[i]
+            parts[i] = parts[parts.count - 1 - i]
+            parts[parts.count - 1 - i] = swap
+        }
+
+        try .raiseResidency(index, image, parts.toSlice())
+        deref spent += bytes
+        for level in first until image.levels.levelCount where image.requests[level].isValid()
+        {
+            streaming.loader.release(image.requests[level])
+            image.requests[level] = {}
+        }
+
+        image.resident = first
+        streaming.changes += 1
+        if first == 0
+        {
+            streaming.stop(image)
+            streaming.loader.release(image.head)
+            image.head  = {}
+            image.stage = .Complete
+        }
+    }
+
+    // Replaces the textures of an image by ones that hold the levels `parts` deliver, largest
+    // first, then the levels they held: the materials and the traced scene read the new textures
+    // from the next frame on, and the old ones are destroyed once no frame reads them.
+    mtd raiseResidency(index: u32, image: *const StreamedImage, parts: [..] [..] const u8) fail
+    {
+        var heads: Array!{StreamedLevels}
+        var delivered = 0_u32
+        for part in parts
+        {
+            if part.count < #sizeof(StreamedLevels)
+            {
+                fail Errors.InvalidFormatError{"a streamed image delivered no levels"}
+            }
+
+            var head: StreamedLevels
+            Memory.copy(ref head, part.buffer, #sizeof(StreamedLevels))
+            if heads.count and head.format != heads[0].format
+            {
+                fail Errors.InvalidFormatError{"the levels of a streamed image decoded to different formats"}
+            }
+
+            heads.add(head)
+            delivered += head.levels
+        }
+
+        let top = heads[0]
         for pass in 2
         {
             let color = pass == 0
@@ -670,36 +748,42 @@ internal impl Renderer
                 continue
             }
 
-            let format = color ? base.srgbVariant() : base
+            let format = color ? top.format.srgbVariant() : top.format
             let old    = color ? .colorTextures[index] : .dataTextures[index]
             var texture: TextureHandle
-            if not head.levels
+            if not top.levels
             {
-                texture = try .device.createTexture({width: head.width, height: head.height, format: format}, payload)
+                let payload = Swag.makeSlice(parts[0].buffer + #sizeof(StreamedLevels), parts[0].count - #sizeof(StreamedLevels))
+                texture = try .device.createTexture({width: top.width, height: top.height, format: format}, payload)
             }
             else
             {
                 // The new texture holds the delivered levels, then those the old one held.
-                let held  = image.resident < image.levels.levelCount ? image.levels.levelCount - image.resident : 0
-                let count = head.levels + held
-                texture = try .device.createTexture({width: head.width, height: head.height, format: format, levels: count}, [])
+                let held = image.resident < image.levels.levelCount ? image.levels.levelCount - image.resident : 0
+                texture = try .device.createTexture({width: top.width, height: top.height, format: format, levels: delivered + held}, [])
                 defer #fail .device.destroyTexture(texture)
-                var offset = 0_u64
-                for level in head.levels
+                var level = 0_u32
+                for part, i in parts
                 {
-                    let size = format.byteCount(Math.max(head.width >> level, 1), Math.max(head.height >> level, 1))
-                    if offset + size > payload.count
+                    let head   = heads[i]
+                    var offset = cast(u64, #sizeof(StreamedLevels))
+                    for local in head.levels
                     {
-                        fail Errors.InvalidFormatError{"a streamed image delivered fewer bytes than its levels hold"}
-                    }
+                        let size = format.byteCount(Math.max(head.width >> local, 1), Math.max(head.height >> local, 1))
+                        if offset + size > part.count or Math.max(top.width >> level, 1) != Math.max(head.width >> local, 1)
+                        {
+                            fail Errors.InvalidFormatError{"a streamed image delivered levels that do not match its texture"}
+                        }
 
-                    try .device.writeTexture({texture, level, 0, 0}, Swag.makeSlice(payload.buffer + offset, size))
-                    offset += size
+                        try .device.writeTexture({texture, level, 0, 0}, Swag.makeSlice(part.buffer + offset, size))
+                        offset += size
+                        level += 1
+                    }
                 }
 
                 if held
                 {
-                    try .device.copyTextureLevels(old, 0, texture, head.levels, held)
+                    try .device.copyTextureLevels(old, 0, texture, delivered, held)
                 }
             }
 

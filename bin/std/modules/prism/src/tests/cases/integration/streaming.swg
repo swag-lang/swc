@@ -179,8 +179,8 @@ func requireSameFrame(a, b: Pixel.Image)
 }
 
 // A KTX2 texture streamed by level is drawn with a neutral texel, then with its tail, whose
-// largest level is 128 texels wide, then with level zero, one change per frame; the last frame
-// equals the one drawn from the same image decoded before the upload.
+// largest level is 128 texels wide, then with level zero, one change per frame under a budget of
+// one byte; the last frame equals the one drawn from the same image decoded before the upload.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -192,6 +192,7 @@ func requireSameFrame(a, b: Pixel.Image)
 
     var renderer = expect Prism.Renderer.create(gpu)
     renderer.settings.toneMapper = .Clamp
+    renderer.setImageUploadBudget(1)
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
 
@@ -248,6 +249,7 @@ func requireSameFrame(a, b: Pixel.Image)
 
     var renderer = expect Prism.Renderer.create(gpu)
     renderer.settings.toneMapper = .Clamp
+    renderer.setImageUploadBudget(1)
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
 

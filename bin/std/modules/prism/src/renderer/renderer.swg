@@ -130,6 +130,7 @@ struct Renderer
     temporal:           TemporalState            // The previous frame, for the screen-space passes.
     screenSpace:        ScreenSpaceLighting      // Screen-space lighting, where the device runs it.
     screenSpaceFrame:   bool                     // Whether the current frame runs the screen-space passes.
+    imageStreaming:     maybe *ImageStreaming    // Images streamed from their files, created by the first upload that has one.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
     drawItems:       Array!{DrawItem}            // Draws the camera sees, then the casters of each shadow view.
@@ -267,6 +268,11 @@ impl Renderer
         {
             Memory.delete(cached.environment)
         }
+
+        if .imageStreaming
+        {
+            Memory.delete(.imageStreaming)
+        }
     }
 
     // Lights following frames with the environment of an equirectangular radiance image.
@@ -305,6 +311,11 @@ impl Renderer
     // Releases the GPU copy of the uploaded scene.
     mtd release()
     {
+        if .imageStreaming
+        {
+            .imageStreaming.clear()
+        }
+
         for primitive in .primitives
         {
             .device.destroyBuffer(primitive.vertices)
@@ -370,6 +381,13 @@ impl Renderer
     // full mip chain, or with the levels of its [[Prism.Scene.compressedImages]] blocks when the
     // device samples their format. The scene is not retained: draw it with a [[Prism.RenderWorld]] extracted
     // from the same scene.
+    //
+    // Images the importer left in their files ([[Prism.Scene.imageFiles]]) are streamed instead:
+    // each is drawn with a neutral texel until the smallest levels of its file arrive, then gains
+    // its finer levels over the following frames, level zero last, read and decoded in the
+    // background ([[Prism.Renderer.imageStreamingStats]], [[Prism.Renderer.setImagePriority]]).
+    // KTX2 files stream by level, as blocks the device samples when it can; other files arrive
+    // whole, with a mip chain the device builds.
     mtd upload(scene: *const Scene) fail
     {
         .release()
@@ -461,6 +479,9 @@ impl Renderer
                 .dataEntries[index]  = try .device.createTextureDescriptor(.dataTextures[index])
             }
         }
+
+        // Images the importer left in their files stream in over the following frames.
+        try .startStreaming(scene, colorUse.toSlice(), dataUse.toSlice(), greenUse.toSlice())
 
         // Scene materials keep their index; the default material moves after them.
         .materials.clear()
@@ -556,8 +577,12 @@ impl Renderer
     // frame adds paths to the average of the path tracer instead, and overlays are not drawn.
     // Fails when an overlay fails, when a pipeline the frame needs does not compile, or when the
     // device fails.
+    //
+    // A frame first raises the resident levels of the streamed images whose next levels are
+    // ready, one change per image.
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
+        try .pumpImages()
         if .settings.mode == .PathTraced and .rayScene.uploaded
         {
             try .renderPathTraced(world, camera, target, background)
@@ -1561,7 +1586,7 @@ private func orderedBits(value: f32)->u32
 }
 
 // Reports whether texture slot `slot` holds sRGB color, read through an sRGB texture.
-private func isColorSlot(slot: u64)->bool
+internal func isColorSlot(slot: u64)->bool
 {
     const ColorSlots = (1_u64 << cast(u64, TextureSlot.BaseColor)) |
                        (1_u64 << cast(u64, TextureSlot.Emissive)) |

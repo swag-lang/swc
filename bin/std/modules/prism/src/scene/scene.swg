@@ -26,6 +26,7 @@ struct Scene
         samplers:          Array!{Sampler}         // Filtering and wrapping modes of textures.
         images:            Array!{Pixel.Image}     // Decoded texture images; one that could not be read is empty.
         compressedImages:  Array!{CompressedImage}     // GPU blocks of `images`, indexed like them, when the importer kept them; empty otherwise.
+        imageFiles:        Array!{ImageFile}       // Where each image the importer left undecoded is stored, indexed like `images`; empty otherwise.
         lights:            Array!{Light}           // Punctual lights placed by nodes.
         cameras:           Array!{Camera}          // Cameras placed by nodes.
         skins:             Array!{Skin}            // Joint hierarchies that deform skinned meshes.

@@ -417,6 +417,54 @@ impl IDevice for VulkanDevice
         .emitBarriers(commands, barriers.toSlice(), [])
     }
 
+    mtd impl copyTextureLevels(source: TextureHandle, sourceLevel: u32, target: TextureHandle, targetLevel: u32, count: u32) fail
+    {
+        let from = try .texture(source)
+        let dest = try .texture(target)
+        let fits = from.format == dest.format and
+                   from.dimension == dest.dimension and
+                   from.image.faces == dest.image.faces and
+                   sourceLevel + count <= from.image.levels and
+                   targetLevel + count <= dest.image.levels and
+                   source.id != target.id
+        if not fits
+        {
+            fail Errors.BadParameterError{"the copied levels do not match between the two textures"}
+        }
+
+        var regions: Array!{VkImageCopy}
+        for level in count
+        {
+            let width  = Math.max(from.image.width >> (sourceLevel + level), 1)
+            let height = Math.max(from.image.height >> (sourceLevel + level), 1)
+            let depth  = Math.max(from.image.depth >> (sourceLevel + level), 1)
+            if width != Math.max(dest.image.width >> (targetLevel + level), 1) or height != Math.max(dest.image.height >> (targetLevel + level), 1)
+            {
+                fail Errors.BadParameterError{"a copied level does not have the same size in both textures"}
+            }
+
+            with var region: VkImageCopy
+            {
+                .srcSubresource = {aspectMask: from.image.aspect, mipLevel: sourceLevel + level, baseArrayLayer: 0, layerCount: from.image.faces}
+                .dstSubresource = {aspectMask: dest.image.aspect, mipLevel: targetLevel + level, baseArrayLayer: 0, layerCount: dest.image.faces}
+                .extent         = {width, height, depth}
+            }
+
+            regions.add(region)
+        }
+
+        let commands = try .uploadCommands()
+        var barriers: Array!{VkImageMemoryBarrier2}
+        .transitionImage(ref barriers, ref from.image, sourceLevel, count, 0, from.image.faces, .CopySource, .All, false, .Undefined)
+        .transitionImage(ref barriers, ref dest.image, targetLevel, count, 0, dest.image.faces, .CopyDest, .All, true, .Undefined)
+        .emitBarriers(commands, barriers.toSlice(), [])
+        .vkd.vkCmdCopyImage(commands, from.image.image, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dest.image.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, cast(u32, regions.count), regions.buffer)
+        barriers.clear()
+        .transitionImage(ref barriers, ref from.image, sourceLevel, count, 0, from.image.faces, .ShaderRead, .All, false, .Undefined)
+        .transitionImage(ref barriers, ref dest.image, targetLevel, count, 0, dest.image.faces, .ShaderRead, .All, false, .Undefined)
+        .emitBarriers(commands, barriers.toSlice(), [])
+    }
+
     mtd impl readTexture(view: TextureView)->Pixel.Image fail
     {
         let (texture, width, height) = try .textureView(view)

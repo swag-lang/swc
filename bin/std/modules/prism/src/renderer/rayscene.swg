@@ -685,6 +685,41 @@ impl RayScene
     }
 }
 
+internal impl RayScene
+{
+    // Makes the traced materials that read `old` read `texture` instead, once a streamed image
+    // moved its levels to a new texture.
+    mtd retexture(device: IDevice, old, texture: TextureHandle) fail
+    {
+        var found = Swag.U64.Max
+        for described, index in .described where described == cast(u64, old.id)
+        {
+            found = index
+            break
+        }
+
+        if found == Swag.U64.Max
+        {
+            return
+        }
+
+        let descriptor = try device.createTextureDescriptor(texture)
+        let previous   = .descriptors[found]
+        .descriptors[found] = descriptor
+        .described[found]   = cast(u64, texture.id)
+        for ref material in .materials
+        {
+            for i in 4 where material.textures[i] == previous.index
+            {
+                material.textures[i] = descriptor.index
+            }
+        }
+
+        device.destroyDescriptor(previous)
+        try .materialArray.write(device, elementsOf(.materials.toSlice()))
+    }
+}
+
 private impl RayScene
 {
     // Returns the table entry of a texture or a sampler, created the first time it is met.

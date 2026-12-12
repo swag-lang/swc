@@ -1072,6 +1072,19 @@ impl Prism.IDevice for RecordingDevice
         .writes.add(view)
     }
 
+    mtd impl copyTextureLevels(source: Prism.TextureHandle, sourceLevel: u32, target: Prism.TextureHandle, targetLevel: u32, count: u32) fail
+    {
+        let from = .texture(source.id)
+        let dest = .texture(target.id)
+        Swag.require(from.format == dest.format and from.dimension == dest.dimension, "copied levels belong to textures of one format")
+        for level in count
+        {
+            let (fromWidth, fromHeight) = .viewSize({source, sourceLevel + level, 0, 0})
+            let (toWidth, toHeight)     = .viewSize({target, targetLevel + level, 0, 0})
+            Swag.require(fromWidth == toWidth and fromHeight == toHeight, "a copied level has the same size in both textures")
+        }
+    }
+
     mtd impl readTexture(view: Prism.TextureView)->Pixel.Image fail
     {
         if .texture(view.texture.id).format.isCompressed()

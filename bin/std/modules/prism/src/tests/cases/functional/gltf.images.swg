@@ -134,3 +134,18 @@ func imageFiles()->ImageFiles
     let missing = decodeFailure(imagesDocument(#raw """{"uri": "missing-image.png"}"""), baseDirectory: files.directory)
     Swag.require(Utf8.startsWith(missing, "glTF image 0 cannot read \"missing-image.png\": "))
 }
+
+// With deferred image files, an external image is left undecoded and its file recorded for the
+// renderer to stream, while an image inside the document is still decoded.
+#test
+{
+    var files = imageFiles()
+    let bytes = expect patternImage(8, 8, 2).encodeToBytes("image.png")
+    files.write("deferred.png", bytes.toSlice())
+    let json  = imagesDocument(Format.toString(#raw """{"uri": "deferred.png"}, {"uri": "data:image/png;base64,%"}""", Base64.encode(bytes.toSlice())))
+    let scene = expect Scene.decode(json, "", files.directory, {deferImageFiles: true})
+    Swag.require(scene.images.count == 2 and scene.imageFiles.count == 2)
+    Swag.require(scene.images[0].width == 0 and scene.images[1].width == 8)
+    Swag.require(Path.fileName(scene.imageFiles[0].path) == "deferred.png" and scene.imageFiles[0].size == bytes.count)
+    Swag.require(scene.imageFiles[1].path.isEmpty())
+}

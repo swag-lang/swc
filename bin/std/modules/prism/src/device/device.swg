@@ -632,6 +632,17 @@ interface IDevice
     // texture.
     mtd writeTexture(view: TextureView, pixels: [..] const u8) fail
 
+    // Copies `count` whole levels of `source` from `sourceLevel` into `target` from `targetLevel`,
+    // every face, layer and slice, after the work submitted before the call and before the work
+    // submitted after it.
+    //
+    // This is how a texture streamed by level changes its resident levels: the levels it holds
+    // move into a larger texture that gains a finer level, or into a smaller one that drops it,
+    // and the table entry of the new texture replaces the old one. Both textures have the same
+    // format, dimension and image count, each copied level has the same size in both, and both
+    // are in `ShaderRead` before and after the copy. Fails when they do not match.
+    mtd copyTextureLevels(source: TextureHandle, sourceLevel: u32, target: TextureHandle, targetLevel: u32, count: u32) fail
+
     // Copies one level of one face, layer or slice of a texture into a new RGBAF32 image.
     //
     // Waits for the GPU. Channels missing from the texture's format read as zero, and alpha as

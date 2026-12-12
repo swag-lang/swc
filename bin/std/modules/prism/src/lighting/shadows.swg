@@ -317,7 +317,8 @@ private impl ShadowMaps
     // Reserve room for the center's snap and the comparison sampler's bilinear footprint too.
     func guardBand(settings: ShadowSettings, size: u32, directional: bool = false)->f32
     {
-        let taps   = directional ? settings.filterRadius * 2 : settings.filterRadius
+        // A directional filter can span eight texels to cover a projected screen pixel.
+        let taps   = directional ? Math.max(settings.filterRadius, 8) : settings.filterRadius
         let filter = settings.softShadows ? Math.max(taps, settings.maxPenumbra) : taps
         return Math.min(Math.ceil(filter + Math.abs(settings.normalOffset) + 2), cast(f32, size) * 0.25)
     }

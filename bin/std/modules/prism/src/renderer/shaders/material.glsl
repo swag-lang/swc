@@ -1163,6 +1163,7 @@ vec4 shadeSurface(Surface s)
     }
 #ifdef PRISM_LIGHTS
     // The scene's lights that reach the point, with their shadows (lights.glsl).
+    mat2x3 footprint = mat2x3(dFdx(s.position), dFdy(s.position));
     LightList lights = lightList(s.position, gl_FragCoord.xy);
     for (uint i = 0u; i < lightListCount(lights); i++)
     {
@@ -1171,7 +1172,7 @@ vec4 shadeSurface(Surface s)
         if (!incident.reaches)
             continue;
 
-        float shadow = lightShadow(light, s.position, m.ng, lights.viewDepth, gl_FragCoord.xy);
+        float shadow = lightShadow(light, s.position, m.ng, footprint, lights.viewDepth);
         if (shadow > 0.0)
             color += shadeLight(m, v, incident) * shadow * contactShadowVisibility(light, lights.viewDepth);
     }

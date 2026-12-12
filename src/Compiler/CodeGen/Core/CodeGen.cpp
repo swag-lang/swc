@@ -1287,7 +1287,8 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
         }
     }
 
-    AstNodeRef flushRootRef = valueRef;
+    AstNodeRef flushRootRef      = valueRef;
+    AstNodeRef forwardedValueRef = resolvedNodeRef(valueRef);
     for (size_t up = 0;; ++up)
     {
         const AstNodeRef parentRef = visit_.parentNodeRef(up);
@@ -1307,6 +1308,22 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
 
             return;
         }
+
+        if (const auto* wrapper = parent.safeCast<AstErrorManagementExpr>())
+        {
+            const TokenId kind = token(wrapper->codeRef()).id;
+            if ((kind == TokenId::KwdTry || kind == TokenId::KwdExpect) &&
+                forwardedValueRef == resolvedNodeRef(wrapper->nodeExprRef))
+            {
+                // A direct result of 'try' or 'expect' reaches its consumer only on success.
+                forwardedValueRef = resolvedNodeRef(parentRef);
+                flushRootRef      = parentRef;
+                continue;
+            }
+        }
+
+        if (const auto* paren = parent.safeCast<AstParenExpr>(); paren && forwardedValueRef == resolvedNodeRef(paren->nodeExprRef))
+            forwardedValueRef = resolvedNodeRef(parentRef);
 
         if (isLazyEvaluationNode(parent.id()))
         {

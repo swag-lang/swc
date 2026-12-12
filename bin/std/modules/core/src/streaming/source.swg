@@ -30,7 +30,9 @@ enum ReadTarget
 // The loader fills the request fields and owns the record; the source fills the outcome and
 // hands the record back through [[Core.Streaming.CompletionQueue.push]] exactly once. A source
 // that decompresses `codec` writes `outputSize` bytes into `destination` and sets
-// `decompressed`; otherwise it writes the `size` stored bytes.
+// `decompressed`; otherwise it writes the `size` stored bytes. The bytes start at the first byte
+// of `destination`, which may be larger: a source may write past them up to its end, such as a
+// direct read rounded up to whole device blocks.
 struct Read
 {
     public
@@ -43,7 +45,7 @@ struct Read
         target:       ReadTarget = .Staging     // Where the bytes go.
         deviceTarget: u64                       // Opaque name of the GPU buffer of a `Device` read, chosen by its owner.
         deviceOffset: u64                       // Byte offset in that buffer.
-        destination:  [..] u8 = []              // Memory of a `Staging` read, as large as the bytes it receives.
+        destination:  [..] u8 = []              // Memory of a `Staging` read, at least as large as the bytes it receives.
         decompressed: bool                      // Set by a source that decompressed the range itself.
         failed:       bool                      // Set by a source that could not read the range.
         error:        String                    // Why the read failed.

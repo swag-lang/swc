@@ -9,7 +9,9 @@ using Swag
 // so the thread sleeps in one place, `io_uring_enter`, whether it waits for reads or for work.
 // The thread opens the files, fills the submission queue, harvests the completion queue and
 // pushes each pass of completions as one batch. A short read continues from where it stopped;
-// the end of the file fails the read.
+// the end of the file fails the read. With `FileSourceOptions.direct`, an aligned read goes
+// through a second descriptor of its file opened with `O_DIRECT`, rounded up to whole blocks; a
+// file system that refuses it reads the file through the page cache instead.
 #[Swag.NoCopy]
 struct FileRing
 {
@@ -31,6 +33,7 @@ struct FileRing
     cqMask:   u32
 
     maxReadBytes: u64
+    direct:       bool
 
     // Reads posted and not yet taken by the thread, guarded by `mutex`.
     mutex:    Mutex
@@ -60,10 +63,11 @@ struct FileRingPost
 
 struct FileRingSlot
 {
-    read:  maybe *Read
-    queue: maybe *CompletionQueue
-    file:  maybe *FileRingFile
-    done:  u64                        // Bytes already read.
+    read:   maybe *Read
+    queue:  maybe *CompletionQueue
+    file:   maybe *FileRingFile
+    done:   u64                       // Bytes already read.
+    direct: bool                      // Read past the page cache, in whole blocks.
 }
 
 struct FileRingFile
@@ -72,6 +76,11 @@ struct FileRingFile
     stream:   File.FileStream
     fd:       s32
     inflight: u32                     // Reads of the file in the ring; it is not closed before they end.
+
+    // The file opened again for direct reads, once one is asked for.
+    directStream: File.FileStream
+    directFd:     s32 = -1
+    directFailed: bool                // The file system refuses direct reads of the file.
 }
 
 struct FileRingDelivery
@@ -82,8 +91,9 @@ struct FileRingDelivery
 
 impl FileRing
 {
-    const WakeTag   = 0_u64     // Completion tag of the eventfd read.
-    const KeptFiles = 64_u64    // Files kept open between reads, unless more are in the ring.
+    const WakeTag    = 0_u64       // Completion tag of the eventfd read.
+    const KeptFiles  = 64_u64      // Files kept open between reads, unless more are in the ring.
+    const DirectUnit = 4096_u64    // Alignment of the offset, length and memory of a direct read.
 
     // Creates a ring of `options.queueDepth` entries, or fails where the kernel refuses one.
     func create(options: FileSourceOptions)->*FileRing fail
@@ -98,6 +108,11 @@ impl FileRing
         let ring = Memory.new!{FileRing}()
         ring.ringFd       = ringFd
         ring.maxReadBytes = Math.max(options.maxReadBytes, 1)
+        ring.direct       = options.direct
+        if ring.direct
+        {
+            ring.maxReadBytes = Math.max(ring.maxReadBytes & ~(DirectUnit - 1), DirectUnit)
+        }
         defer #fail Memory.delete(ring)
 
         // Kernels from 5.6 map both queues at once, never drop a completion and read at an offset.
@@ -367,9 +382,44 @@ private impl FileRing
         }
 
         let index = .free.popBack()
-        .slots[index] = {read, queue, file, 0}
+        .slots[index] = {read, queue, file, 0, .readsDirect(read, file)}
         file.inflight += 1
         .submitRead(index)
+    }
+
+    // Returns whether `read` goes past the page cache, opening its file for that the first time.
+    mtd readsDirect(read: *Read, file: *FileRingFile)->bool
+    {
+        let rounded = (read.size + DirectUnit - 1) & ~(DirectUnit - 1)
+        if not .direct or file.directFailed or
+           read.offset % DirectUnit or cast(u64, read.destination.buffer) % DirectUnit or rounded > read.destination.count
+        {
+            return false
+        }
+
+        if file.directFd >= 0
+        {
+            return true
+        }
+
+        // A second open description of the file, switched to direct reads; the first one keeps
+        // the ranges that are not aligned in the page cache.
+        file.directStream = catch File.openRead(file.name)
+        {
+            file.directFailed = true
+            return false
+        }
+
+        let fd    = File.nativeFileDescriptor(file.directStream.handle)
+        let flags = Linux.fcntl(fd, Linux.F_GETFL)
+        if flags < 0 or Linux.fcntl(fd, Linux.F_SETFL, flags | Linux.O_DIRECT) < 0
+        {
+            file.directFailed = true
+            return false
+        }
+
+        file.directFd = fd
+        return true
     }
 
     // Queues the operation that reads what remains of the read in `slots[index]`.
@@ -377,12 +427,20 @@ private impl FileRing
     {
         let slot = ref .slots[index]
         let read = unwrap slot.read
+        let file = unwrap slot.file
         let sqe  = .nextEntry()
-        sqe.opcode    = Linux.IORING_OP_READ
-        sqe.fd        = slot.file!.fd
+        var size = read.size - slot.done
+        sqe.opcode = Linux.IORING_OP_READ
+        sqe.fd     = file.fd
+        if slot.direct
+        {
+            size   = (size + DirectUnit - 1) & ~(DirectUnit - 1)
+            sqe.fd = file.directFd
+        }
+
         sqe.off       = read.offset + slot.done
         sqe.addr      = cast(u64, read.destination.buffer + slot.done)
-        sqe.len       = cast(u32, Math.min(read.size - slot.done, .maxReadBytes))
+        sqe.len       = cast(u32, Math.min(size, .maxReadBytes))
         sqe.user_data = index + 1
     }
 
@@ -400,12 +458,22 @@ private impl FileRing
         let read  = unwrap slot.read
         if result > 0
         {
+            // A direct read stops short only at the end of the file; the page cache reads on.
             slot.done += cast(u64, result)
             if slot.done < read.size
             {
+                slot.direct = slot.direct and slot.done % DirectUnit == 0
                 .submitRead(index)
                 return
             }
+        }
+        else if result == -Linux.EINVAL and slot.direct
+        {
+            // The file system refuses direct reads of the file: it is read through the page cache.
+            slot.file!.directFailed = true
+            slot.direct = false
+            .submitRead(index)
+            return
         }
         else if result == 0
         {

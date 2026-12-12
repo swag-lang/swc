@@ -61,7 +61,7 @@ public struct ImportOptions
 {
     public
     {
-        maxInputBytes:  u64 = 256 * 1024 * 1024     // Bytes read: the file plus every buffer and image it loads.
+        maxInputBytes:  u64 = 256 * 1024 * 1024     // Bytes read: the file plus every buffer and image it loads, not the files it leaves to streaming.
         maxVertices:    u64 = 64 * 1024 * 1024      // Vertices over all primitives.
         maxIndices:     u64 = 192 * 1024 * 1024     // Triangle indices over all primitives.
         maxNodes:       u64 = 16384     // Nodes in the hierarchy.

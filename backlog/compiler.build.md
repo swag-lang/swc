@@ -428,20 +428,12 @@ backends are the supported architecture. Refresh measurements before using them 
   shared library and static archive differ on its second build. With the new locations, twelve
   DevMode builds with six workers emitted identical artifacts. Per-worker `.swgsrc` dumps and
   the manifest's read times differ by design.
-- Evidence: three Linux DevMode builds of `pixel` with `-bc release --num-cores 4 --rebuild-module`
-  and unchanged dependencies emitted different `pixel.so` files. In two preserved images,
-  `.swagdbg` identified code size changes in `Pixel.Gif.SetDecoder.IImageSetDecoder.open`
-  (1086 to 1022 bytes) and `RenderOgl.createShader` (1224 to 1272 bytes). The GIF path changes
-  an inner branch and its alignment padding; the OGL path changes the size of its stack frame.
-  The normalized `pre-emit` trace of `msdfCoverage4` matched in the first two four-worker builds.
-  A separate single-worker build with `--seed 1` did exhibit the previously reported stack
-  addressing difference in that function. Two more four-worker builds emitted 3518 and 3515 bytes
-  for `msdfCoverage4` and identical GIF traces. `createShader` already differed at
-  `pre-stack-adjust-normalize`: the stack allocation was 0x180 or 0x1C0 bytes and the first local
-  offset was 0x48 or 0x80 even though the input instruction counts matched.
-- Next: trace `createShader`'s locals and frame layout before Micro optimization. Compare the
-  GIF and `msdfCoverage4` traces at the first differing pass when they vary. Recheck the
-  reported debug line-table variation with `--debug`.
+- Evidence: Linux DevMode builds of `pixel` with `-bc release --num-cores 4 --rebuild-module`
+  and unchanged dependencies still emit different `pixel.so` files. The GIF decoder's
+  `SetDecoder.IImageSetDecoder.open` changes an inner branch and its alignment padding
+  (1022 or 1086 bytes). The size of `msdfCoverage4` changes independently.
+- Next: compare the GIF and `msdfCoverage4` traces at the first differing pass when they vary.
+  Recheck the reported debug line-table variation with `--debug`.
 - Done when: repeated parallel `gui` rebuilds produce byte-identical artifacts under both
   compiler executables.
 - Related: compiler.build.003, compiler.build.030.

@@ -314,7 +314,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     Swag.require(livePasses(ref renderer, "reflection trace") == 1)
     Swag.require(livePasses(ref renderer, "reflection resolve") == 1)
     Swag.require(livePasses(ref renderer, "reflections") == 1)
-    Swag.require(livePasses(ref renderer, "hierarchical depth") == HzbLayout.of(32, 24).levels)
+    Swag.require(livePasses(ref renderer, "hierarchical depth") == 2)
     Swag.require(livePasses(ref renderer, "diffuse trace") == 1)
     Swag.require(livePasses(ref renderer, "diffuse blur") == 0)
     Swag.require(livePasses(ref renderer, "indirect diffuse") == 1)
@@ -485,5 +485,5 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     Swag.require(livePasses(ref renderer, "reflection trace") == 0)
     Swag.require(livePasses(ref renderer, "hierarchical depth") == 1)
     renderScreenSpace(ref device, ref renderer, 1, 40, 30)
-    Swag.require(livePasses(ref renderer, "hierarchical depth") == HzbLayout.of(40, 30).levels)
+    Swag.require(livePasses(ref renderer, "hierarchical depth") == 2)
 }

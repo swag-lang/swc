@@ -25,9 +25,10 @@ struct HzbConstants
     view:        u32
     depth:       u32
     source:      u32
-    destination: u32
+    destination: [4] u32
     linear:      u32
     level:       u32
+    levels:      u32
     sourceSize:  [2] u32
     size:        [2] u32
 }
@@ -286,7 +287,7 @@ impl ScreenLightingInputs
 //
 // A frame declares, after the G-buffer pass of the renderer:
 //
-// - the hierarchical depth, one compute pass per level, its first level also writing the linear
+// - the hierarchical depth, up to four levels per compute pass, its first level also writing the linear
 //   depth that the next frame's temporal passes compare against;
 // - a guide of each signal resolution in use: the depth, normal and roughness of the pixel each
 //   signal texel stands for, which every later pass compares texels with;
@@ -631,10 +632,13 @@ impl ScreenSpaceLighting
         // compares with; the levels above it serve the rays alone.
         let layout = HzbLayout.of(width, height)
         let hzb    = graph.createTexture("hierarchical depth", {width: layout.width, height: layout.height, format: .Rg32Float, mipmaps: true, levels: layout.levels, storage: true})
-        for level in tracing ? layout.levels : 1
+        let levelCount = tracing ? layout.levels : 1
+        var level = 0_u32
+        while level < levelCount
         {
             let size = layout.levelSize(level)
-            var constants = HzbConstants{view: view, level: level, size: [size.width, size.height]}
+            let levels = Math.min(levelCount - level, 4)
+            var constants = HzbConstants{view: view, level: level, levels: levels, size: [size.width, size.height]}
             if level == 0
             {
                 constants.sourceSize = [width, height]
@@ -646,7 +650,11 @@ impl ScreenSpaceLighting
             }
 
             var dispatch = ScreenDispatch.of(.hzbPipeline, constants, size.width, size.height)
-            dispatch.bind(#offsetof(HzbConstants.destination), hzb, .Storage, level)
+            for i in levels
+            {
+                dispatch.bind(#offsetof(HzbConstants.destination) + i * #sizeof(u32), hzb, .Storage, level + i)
+            }
+
             let pass = graph.addPass("hierarchical depth", .Compute)
             if level == 0
             {
@@ -662,6 +670,7 @@ impl ScreenSpaceLighting
 
             graph.write(pass, hzb)
             .dispatches.add(dispatch)
+            level += levels
         }
 
         // A camera cut, told from the depth history, drops every history of the frame.

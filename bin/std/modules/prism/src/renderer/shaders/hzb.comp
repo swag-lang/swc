@@ -1,4 +1,4 @@
-// Builds one level of the hierarchical depth: the nearest and farthest stored depth of the two by
+// Builds up to four levels of the hierarchical depth: the nearest and farthest stored depth of the two by
 // two texels of the level below, in R and G. The first level reduces the depth of the G-buffer
 // and also stores the linear view depth of every texel, which the temporal passes of the next
 // frame compare with to find what the camera has just uncovered.
@@ -10,41 +10,71 @@ PRISM_PUSH_CONSTANTS
     uint  view;            // Record of the view buffer.
     uint  depth;           // Depth of the G-buffer, sampled; read by the first level.
     uint  source;          // Storage view of the level below; read by the other levels.
-    uint  destination;     // Storage view of the level built.
+    uint  destination[4];  // Storage views of consecutive output levels.
     uint  linear;          // Storage view of the linear depth, written by the first level.
-    uint  level;           // Level built.
+    uint  level;           // First level built.
+    uint  levels;          // Number of levels to write.
     uvec2 sourceSize;      // Texels of what the level reduces.
     uvec2 size;            // Texels of the level built.
 } pc;
 
+shared vec2 tile[8][8];
+
 void main()
 {
     ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(uvec2(cell), pc.size)))
-        return;
+    bool inside = all(lessThan(uvec2(cell), pc.size));
 
     ivec2 last    = ivec2(pc.sourceSize) - 1;
     vec2  reduced = vec2(1.0, 0.0);
-    for (int i = 0; i < 4; ++i)
+    if (inside && pc.level == 0u)
     {
-        ivec2 texel   = cell * 2 + ivec2(i & 1, i >> 1);
-        ivec2 clamped = min(texel, last);
-        if (pc.level == 0u)
+        // A gather centered between four texels reads their depths together. The clamped
+        // sampler repeats the edge of the viewport in the padded area of the first level.
+        ScreenView view = SCREEN_VIEW(pc.view);
+        ivec2 first = cell * 2;
+        vec2 uv = vec2(min(first + 1, ivec2(pc.sourceSize))) * view.viewport.zw;
+        vec4 depths = textureGather(prismTexture2D(none, pc.depth, view.samplers.x), uv).wzxy;
+        reduced = vec2(min(min(depths.x, depths.y), min(depths.z, depths.w)),
+                       max(max(depths.x, depths.y), max(depths.z, depths.w)));
+        for (int i = 0; i < 4; ++i)
         {
-            float d = fetchTexel(pc.depth, clamped, 0).x;
-            reduced = vec2(min(reduced.x, d), max(reduced.y, d));
-            if (texel == clamped)
-            {
-                ScreenView view = SCREEN_VIEW(pc.view);
-                imageStore(IMAGE_R32F(pc.linear), texel, vec4(linearDepth(view, d)));
-            }
+            ivec2 texel = first + ivec2(i & 1, i >> 1);
+            if (all(lessThanEqual(texel, last)))
+                imageStore(IMAGE_R32F(pc.linear), texel, vec4(linearDepth(view, depths[i])));
         }
-        else
+    }
+    else if (inside)
+    {
+        for (int i = 0; i < 4; ++i)
         {
-            vec2 below = imageLoad(IMAGE_RG32F(pc.source), clamped).xy;
+            ivec2 texel = min(cell * 2 + ivec2(i & 1, i >> 1), last);
+            vec2 below = imageLoad(IMAGE_RG32F(pc.source), texel).xy;
             reduced = vec2(min(reduced.x, below.x), max(reduced.y, below.y));
         }
     }
 
-    imageStore(IMAGE_RG32F(pc.destination), cell, vec4(reduced, 0.0, 0.0));
+    if (inside)
+        imageStore(IMAGE_RG32F(pc.destination[0]), cell, vec4(reduced, 0.0, 0.0));
+
+    // Each aligned square has a single writer. Lanes beyond a short axis contribute the
+    // identity for min/max, equivalent to repeating the edge of a power-of-two level.
+    ivec2 local = ivec2(gl_LocalInvocationID.xy);
+    tile[local.y][local.x] = reduced;
+    for (uint level = 1u; level < pc.levels; ++level)
+    {
+        barrier();
+        int halfSpan = 1 << (level - 1u);
+        int mask = 2 * halfSpan - 1;
+        if (inside && ((local.x | local.y) & mask) == 0)
+        {
+            vec2 b = tile[local.y][local.x + halfSpan];
+            vec2 c = tile[local.y + halfSpan][local.x];
+            vec2 d = tile[local.y + halfSpan][local.x + halfSpan];
+            reduced = vec2(min(min(reduced.x, b.x), min(c.x, d.x)),
+                           max(max(reduced.y, b.y), max(c.y, d.y)));
+            tile[local.y][local.x] = reduced;
+            imageStore(IMAGE_RG32F(pc.destination[level]), cell >> level, vec4(reduced, 0.0, 0.0));
+        }
+    }
 }

@@ -106,6 +106,47 @@ func renderFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const P
     return expect gpu.readTarget(target)
 }
 
+// Check every fused reduction against the previous stored level, including the tail where
+// one axis has already reached one texel. Reading row zero in texture coordinates keeps
+// the parent and child footprints aligned.
+func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
+{
+    for resource in graph.resources where resource.name == "hierarchical depth"
+    {
+        var below = expect gpu.readTexture({resource.texture})
+        for level in 1 until resource.textureDesc.levels
+        {
+            let image = expect gpu.readTexture({resource.texture, level})
+            for y in image.height
+            {
+                for x in image.width
+                {
+                    var near = 1_f32
+                    var far = 0_f32
+                    for i in 4_s32
+                    {
+                        let child = texelAt(below, Math.min(2 * x + (i & 1), below.width - 1),
+                                                   Math.min(2 * y + (i >> 1), below.height - 1))
+                        near = Math.min(near, child.x)
+                        far = Math.max(far, child.y)
+                    }
+
+                    let actual = texelAt(image, x, y)
+                    Swag.require(actual.x == near and actual.y == far)
+                }
+            }
+
+            below = image
+        }
+
+        let root = texelAt(below, 0, 0)
+        Swag.require(root.x < root.y)
+        return
+    }
+
+    Swag.require(false, "the rendered frame has no hierarchical depth texture")
+}
+
 // The ambient occlusion darkens the inner corner of a floor and a wall, and leaves the open floor
 // away from the wall unoccluded.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -143,6 +184,9 @@ func renderFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const P
     Console.printf("screen-space occlusion: corner %, open floor %\n", corner, open)
     Swag.require(open > 235, "the open floor is unoccluded")
     Swag.require(corner < open * 0.8, "the corner is occluded")
+    checkDepthPyramid(gpu, ref renderer.graph)
+    discard renderFrames(gpu, ref renderer, ref world, camera, 7, 65, 2)
+    checkDepthPyramid(gpu, ref renderer.graph)
 }
 
 // The shading reads the ambient occlusion through its one input: the lit corner of a floor and a

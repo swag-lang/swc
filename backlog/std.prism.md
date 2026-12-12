@@ -950,11 +950,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   their depth once. The G-buffer and forward vertex stages share `invariant gl_Position`, so the
   forward pass's test for equality keeps exactly the fragments a prepass keeps; a multisampled
   frame keeps its prepass.
+- Evidence: on the PBR Sponza fixture at native 640x360 High, the ten depth levels take three
+  dispatches. On Vulkan lavapipe the median time for the pyramid over 24 frames fell from
+  4.21 to 3.51 ms in the atrium and from 4.35 to 3.54 ms in the gallery. Both fixed views
+  and four captures during camera motion matched the previous renderer byte for byte.
 - Decision: the passes are compute passes of the render graph, one recorder type
   (`ScreenDispatch`) whose descriptors are filled from the graph during execution, each in its own
   pass so that the graph derives every barrier: the hierarchical depth (min and max, `Rg32Float`,
-  first level half the next power of two, `HzbLayout`) builds one level per pass and its first
-  level writes the linear depth history; GTAO (Jimenez et al. 2016: horizon search per slice,
+  first level half the next power of two, `HzbLayout`) builds up to four levels per dispatch.
+  An 8x8 workgroup reduces its tile in shared memory, and the first level also writes the
+  full-resolution linear depth history. GTAO (Jimenez et al. 2016: horizon search per slice,
   closed-form cosine-weighted integral, bent normal, multiple-bounce fit) at half or full
   resolution, then a temporal pass with min-max clamping whose upsample also blurs it (a Gaussian
   of one signal texel over three by three texels, weighted by depth and normal: the blur fused into

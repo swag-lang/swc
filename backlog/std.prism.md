@@ -128,24 +128,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.009 — Schedule the frame as one graph of CPU jobs and GPU passes
 
-- Evidence: `Prism.Renderer.render` runs a small render graph (`src/renderer/rendergraph.swg`,
-  internal): each frame declares transient and imported targets, then passes in order with the
-  targets they read and write. Execution drops passes whose output reaches no imported target,
-  gives transient targets physical targets from a pool kept between frames (two resources whose
-  lifetimes do not overlap share one; a target unused for three frames is destroyed), records each
-  live pass into its own `Prism.CommandList` through an internal `IRenderPass`, and submits the
-  lists in order. Today's frame is forward (multisampled RGBA16F scene color and depth), optional
-  caller overlays (`Prism.IRenderOverlay`, whose passes resume the same color and depth), then output
-  (tone map into the caller's target). Culling, sorting and recording still run on the calling
-  thread, except culling, which runs as `parallel for` batches above 32 768 instance slots, and
-  `Prism.View` still runs on a raw `Threading.Thread`. The graph now records live passes as
-  `Core.Threading.TaskGraph` jobs and emits barriers and resource states (std.prism.029).
-- Next: run each pass's recording as a job of `Core.Threading.TaskGraph` (std.core.064), with
-  culling and sorting as jobs before them and submission pinned to the device thread, a
-  `Swag.Executor` replacing the thread of `Prism.View`. Derive barriers and layout transitions
-  from the declared accesses once a backend needs them (std.prism.010), with a barrier command in
-  the device contract. Add the shadow pass of std.prism.022 as a pass writing a depth target that
-  the forward pass reads, which needs depth-only targets in `Prism.TargetDesc`.
+- Evidence: `Prism.Renderer.render` declares resources and passes in execution order. The graph
+  drops passes whose writes reach neither imported resources nor histories, pools transient
+  resources, derives barriers from declared accesses, and records live passes and split draw lists
+  in parallel through `Core.Threading.TaskGraph`. Large frames also sort the opaque, transparent
+  and shadow keys independently once the device thread has resolved pipelines and assigned draw
+  indices. Pass declaration, resource compilation and submission still run in order.
+- Next: put CPU preparation and GPU recording in one task graph with submission pinned to the
+  device thread. `Prism.View` still runs on a `Threading.Thread`.
+- The built-in passes use the graphics queue. The pool reuses lifetimes in declaration order,
+  and the first use of a resource assumes the queue of that pass. Moving compute to a separate
+  queue requires dependencies for pool reuse, histories across frames and graphics uploads.
+  Compare the resulting overlap on a device with independent queues.
 - Done when: the forward renderer and a shadow pass run as such a graph, adding a pass needs no
   manual barrier or lifetime code, and CPU recording time falls as workers are added.
 - Related: std.prism.014, std.prism.015, std.prism.022, std.prism.027, std.core.064
@@ -2108,6 +2102,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   builds an overlay declares no pass and pays nothing; deleting `src/debug/` and its tests
   leaves the module compiling. The namespace is not `Debug`, which would hide `Core.Debug` in
   generic code instantiated inside the module.
+- Outcome: screen draws are declared alongside scene overlays, then run after tone mapping and
+  screen-space debug views. The first screen draw keeps the display color and clears its depth.
+  Debug records positioned in screen pixels use that phase, including text from retained batches.
+  World-space debug draws still use the depth of the opaque scene.
 - Decision: the debug path targets the explicit device contract and Vulkan only. Its shaders are
   Vulkan GLSL 4.50 (push constants, the bindless buffer table at set 0 binding 2,
   `gl_VertexIndex`); a device without native bindless tables, storage buffers and indirect draws

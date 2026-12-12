@@ -9,6 +9,7 @@ const PROT_EXEC  = 4_s32
 const MAP_SHARED    = 0x01_s32
 const MAP_PRIVATE   = 0x02_s32
 const MAP_ANONYMOUS = 0x20_s32
+const MAP_POPULATE  = 0x8000_s32
 
 const MFD_CLOEXEC = 1_u32
 

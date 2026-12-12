@@ -95,7 +95,7 @@ internal impl ImageStreaming
     func create(features: DeviceFeatures)->*ImageStreaming
     {
         let result = Memory.new!{ImageStreaming}()
-        result.source = Streaming.FileSource.create(2)
+        result.source = Streaming.FileSource.create()
         result.loader = Streaming.Loader.create({maxReadsInFlight: 32})
         result.compression = features.preferredTextureCompression()
         for format in TextureFormat where features.samplesFormat(format)

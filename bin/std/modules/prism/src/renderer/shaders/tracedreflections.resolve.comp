@@ -1,0 +1,118 @@
+// Turns the traced reflection rays into the light of each texel's lobe, at full resolution, with
+// the ratio estimator of stochastic reflections (Stachowiak 2015), as the screen-space resolve
+// does with its rays.
+//
+// Each texel reuses the rays of a few neighboring ray texels: a ray counts by this texel's BRDF
+// in its direction (from this texel to the hit, or the direction of a miss) over the density its
+// own texel drew it with, times the closeness in depth and normal of the two texels, and bright
+// rays count less (Karis), so that one firefly does not dominate. The output, in RGB, is the mean
+// light of the rays the screen-space reflections do not cover, or of every ray where they cover
+// all of them; A is 1 where rays were found, 0 elsewhere.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uint view;           // Record of the view buffer.
+    uint depth;          // Depth of the G-buffer.
+    uint normals;        // Normals and roughness of the G-buffer.
+    uint parameters;     // Parameters of the traced reflections.
+    uint rays;           // Rays of the trace, sampled.
+    uint radiance;       // Light of the rays, sampled.
+    uint destination;    // Storage view of the result.
+} pc;
+
+// Offsets of the reused rays, in a disk, before the rotation of each texel.
+const vec2 Pattern[8] = vec2[8](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(-0.5, 0.87), vec2(-0.5, -0.87),
+                                vec2(0.0, 2.0), vec2(1.73, -1.0), vec2(-1.73, -1.0), vec2(2.0, 2.0));
+
+void main()
+{
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ScreenView view = SCREEN_VIEW(pc.view);
+    vec2 size = view.viewport.xy;
+    if (any(greaterThanEqual(p, ivec2(size))))
+        return;
+
+    TracedReflectionParameters parameters = TRACED_REFLECTION_PARAMETERS(pc.parameters);
+    float d = fetchTexel(pc.depth, p, 0).x;
+    GBufferSample surface = readGBuffer(pc.normals, p);
+    if (d >= 1.0 || surface.roughness > parameters.maxRoughness)
+    {
+        imageStore(IMAGE_RGBA16F(pc.destination), p, vec4(0.0));
+        return;
+    }
+
+    uint  frame    = uint(view.camera.w);
+    int   scale    = int(parameters.scale);
+    ivec2 offset   = scale > 1 ? ivec2(frame & 1u, (frame >> 1) & 1u) : ivec2(0);
+    ivec2 last     = ivec2(size) - 1;
+    vec3  position = worldPosition(view, texelCenter(p, size), d);
+    vec3  v        = normalize(view.camera.xyz - position);
+    float depth    = linearDepth(view, d);
+    vec3  n        = surface.normal;
+    float nv       = max(dot(n, v), 1e-4);
+    float alpha    = max(surface.roughness * surface.roughness, TracedMinAlpha);
+
+    float angle   = interleavedGradientNoise(vec2(p), frame) * 2.0 * Pi;
+    mat2  rotate  = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+    ivec2 center  = ivec2((vec2(p - offset)) / float(scale) + 0.5);
+    ivec2 rayLast = ivec2(parameters.raySize) - 1;
+
+    // Sums over every ray, and over the rays the screen does not cover.
+    vec3  all       = vec3(0.0);
+    float allWeight = 0.0;
+    vec3  missed    = vec3(0.0);
+    float missedWeight = 0.0;
+    for (uint k = 0u; k < parameters.samples; ++k)
+    {
+        ivec2 cell = clamp(center + ivec2(round(rotate * Pattern[k] * parameters.spread)), ivec2(0), rayLast);
+        vec4  ray  = fetchTexel(pc.rays, cell, 0);
+        if (ray.w < 0.0)
+            continue;
+
+        // The texel that drew the ray, and how alike it is to this one.
+        ivec2 source        = min(cell * scale + offset, last);
+        float sourceD       = fetchTexel(pc.depth, source, 0).x;
+        GBufferSample other = readGBuffer(pc.normals, source);
+        float similarity    = exp(-abs(linearDepth(view, sourceD) - depth) / (0.05 * depth)) * pow(max(dot(other.normal, n), 0.0), 8.0);
+        if (similarity < 1e-3)
+            continue;
+
+        vec3  sourcePosition = worldPosition(view, texelCenter(source, size), sourceD);
+        bool  hit            = ray.w > 0.5;
+        vec3  sourceL        = hit ? normalize(ray.xyz - sourcePosition) : ray.xyz;
+        vec3  l              = hit ? normalize(ray.xyz - position) : ray.xyz;
+        float nl             = dot(n, l);
+        if (nl <= 0.0)
+            continue;
+
+        // This texel's BRDF times the cosine, over the density of the ray where it was drawn.
+        vec3  sourceV     = normalize(view.camera.xyz - sourcePosition);
+        float sourceAlpha = max(other.roughness * other.roughness, TracedMinAlpha);
+        float sourceNv    = max(dot(other.normal, sourceV), 1e-4);
+        float sourceNh    = max(dot(other.normal, normalize(sourceV + sourceL)), 0.0);
+        float density     = max(visibleNormalDensity(sourceNv, sourceNh, sourceAlpha), 1e-4);
+        float nh          = max(dot(n, normalize(v + l)), 0.0);
+        float value       = ggxDistribution(nh, alpha) * smithVisibility(nl, nv, alpha) * nl;
+
+        vec4  light  = fetchTexel(pc.radiance, cell, 0);
+        float tame   = 1.0 / (1.0 + dot(light.rgb, vec3(0.2126, 0.7152, 0.0722)) * view.exposure.x);
+        float weight = similarity * value / density * tame;
+        all       += light.rgb * weight;
+        allWeight += weight;
+        if (light.a > 0.5)
+        {
+            missed       += light.rgb * weight;
+            missedWeight += weight;
+        }
+    }
+
+    vec4 result = vec4(0.0);
+    if (missedWeight > 0.0)
+        result = vec4(missed / missedWeight, 1.0);
+    else if (allWeight > 0.0)
+        result = vec4(all / allWeight, 1.0);
+
+    imageStore(IMAGE_RGBA16F(pc.destination), p, result);
+}

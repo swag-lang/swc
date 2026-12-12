@@ -313,22 +313,25 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     loader.release(request)
 }
 
-// The file source reads byte ranges of a file on its own threads, and reports a missing file.
+// The file source reads byte ranges of a file with each backend, and reports a missing file.
 #test
 {
     let path = CoreTests.makeFilesystemTestPath("streaming")
     defer catch File.delete(path)
     expect File.writeAllBytes(path, "0123456789")
-    var files  = Streaming.FileSource.create()
-    var loader = Streaming.Loader.create()
-    let range   = loader.request({source: ref files, resource: path, offset: 3, size: 4})
-    let missing = loader.request({source: ref files, resource: "/nonexistent/streaming/file", size: 1})
-    loader.waitFor(range)
-    loader.waitFor(missing)
-    Swag.require(cast(string, loader.data(range)) == "3456" and loader.state(missing) == .Failed)
-    var delivered: Array!{Streaming.Request}
-    loader.pump(ref delivered)
-    Swag.require(delivered.count == 2)
-    loader.release(range)
-    loader.release(missing)
+    for backend in fileSourceBackends()
+    {
+        var files  = Streaming.FileSource.create({backend: backend})
+        var loader = Streaming.Loader.create()
+        let range   = loader.request({source: ref files, resource: path, offset: 3, size: 4})
+        let missing = loader.request({source: ref files, resource: "/nonexistent/streaming/file", size: 1})
+        loader.waitFor(range)
+        loader.waitFor(missing)
+        Swag.require(cast(string, loader.data(range)) == "3456" and loader.state(missing) == .Failed)
+        var delivered: Array!{Streaming.Request}
+        loader.pump(ref delivered)
+        Swag.require(delivered.count == 2)
+        loader.release(range)
+        loader.release(missing)
+    }
 }

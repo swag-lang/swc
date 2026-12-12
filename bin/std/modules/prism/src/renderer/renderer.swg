@@ -142,6 +142,7 @@ struct Renderer
     temporal:           TemporalState            // The previous frame, for the screen-space passes.
     screenSpace:        ScreenSpaceLighting      // Screen-space lighting, where the device runs it.
     screenSpaceFrame:   bool                     // Whether the current frame runs the screen-space passes.
+    tracedReflections:  TracedReflections        // Reflections traced through `rayStructures`, beside the screen-space ones.
     imageStreaming:     maybe *ImageStreaming    // Images streamed from their files, created by the first upload that has one.
     imageUploadBudget:  u64 = 64 * 1024 * 1024   // Bytes of streamed image levels a frame writes, beyond its first change.
     meshStreaming:      maybe *MeshStreaming     // Primitives streamed from their files, created by the first upload that has one.
@@ -282,6 +283,7 @@ impl Renderer
         .frameProfiler.release(.device)
         .graph.release(.device)
         .screenSpace.release(.device)
+        .tracedReflections.release(.device)
         .pipelines.release(.device)
         .device.destroyPipeline(.toneMapPipeline)
         .device.destroyPipeline(.backgroundPipeline)
@@ -580,8 +582,9 @@ impl Renderer
 
         // The traced passes need the scene in their own form, built only when they are on; with
         // ray queries, they trace its acceleration structures.
-        let probes = .settings.globalIllumination.enabled and GlobalIllumination.isSupported(.device)
-        if RayScene.isSupported(.device) and (.settings.mode == .PathTraced or .settings.emissiveLights or probes)
+        let probes   = .settings.globalIllumination.enabled and GlobalIllumination.isSupported(.device)
+        let reflects = .settings.tracedReflections.enabled and TracedReflections.supports(.device.features())
+        if RayScene.isSupported(.device) and (.settings.mode == .PathTraced or .settings.emissiveLights or probes or reflects)
         {
             try .rayScene.upload(.device, scene, me)
             if RayTracingScene.isSupported(.device)
@@ -752,6 +755,7 @@ impl Renderer
         let tracing  = profiler.beginJob("traced scene")
         let emissive = try .prepareEmissiveLighting(world, frame, toLight, targetDesc.width, targetDesc.height)
         let traces   = try .prepareProbeTracing(world, frame, toLight, emissive)
+        let reflects = screenSpace and try .prepareReflectionTracing(world, frame, toLight, emissive or traces, targetDesc.width, targetDesc.height)
         profiler.endJob(tracing)
         if emissive
         {
@@ -859,7 +863,7 @@ impl Renderer
             // The traced scene: its acceleration structures, when the frame builds them, for the
             // passes that trace it.
             var top: GraphResource
-            if emissive or traces
+            if emissive or traces or reflects
             {
                 top = me.rayStructures.declare(graph, ref recorders)
             }
@@ -937,6 +941,24 @@ impl Renderer
                 let screenSettings = me.globalIllumination.active ? nearFieldSettings(me.settings.screenSpace, me.settings.globalIllumination.probeSpacing) : me.settings.screenSpace
                 forwardPass.screenLighting = me.screenSpace.declare(ref me.graph, screenSettings, gbuffer, targetDesc.width, targetDesc.height, me.temporal.valid)
                 for ref dispatch in me.screenSpace.dispatches
+                {
+                    recorders.add(dispatch)
+                }
+            }
+
+            // Traced reflections (std.prism.023): rays through the traced scene for the rough
+            // lobes and for the rays the screen misses, composed with the screen-space reflections
+            // into the reflection input of the shading.
+            if reflects
+            {
+                with forwardPass.screenLighting
+                {
+                    .reflections = me.tracedReflections.declare(graph, ref me.screenSpace, me.settings.screenSpace, .reflections, me.rayScene.constants(), top, probes,
+                                                                me.globalIllumination.probeVolumeIndex(), targetDesc.width, targetDesc.height, me.temporal.valid)
+                }
+
+                recorders.add(ref me.tracedReflections.trace)
+                for ref dispatch in me.tracedReflections.dispatches
                 {
                     recorders.add(dispatch)
                 }
@@ -1514,6 +1536,32 @@ private impl Renderer
             return false
         }
 
+        if not prepared
+        {
+            var traced: TraceFrameData
+            traced.viewProjection         = frame.viewProjection
+            traced.inverseViewProjection  = frame.inverseViewProjection
+            traced.previousViewProjection = frame.viewProjection
+            traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
+            try .prepareTracedFrame(world, traced, toLight)
+        }
+
+        return true
+    }
+
+    // Prepares the traced reflections of a frame of `width` by `height` pixels seen through
+    // `frame`, and the traced scene for their trace unless the emissive lighting or the probes,
+    // when `prepared`, already did. Returns whether the frame traces them: when the settings ask
+    // for them, the device can, and the scene was uploaded for tracing with ray queries.
+    mtd prepareReflectionTracing(world: *const RenderWorld, frame: FrameUniforms, toLight: Vector3, prepared: bool, width, height: u32)->bool fail
+    {
+        let settings = .settings.tracedReflections
+        if not settings.enabled or not TracedReflections.supports(.device.features()) or not .rayScene.uploaded or not .rayStructures.isBuilt()
+        {
+            return false
+        }
+
+        try .tracedReflections.prepare(.device, settings, .settings.screenSpace, width, height)
         if not prepared
         {
             var traced: TraceFrameData

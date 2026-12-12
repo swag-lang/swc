@@ -1178,6 +1178,7 @@ modern engine that the first slice must not prevent; they are not part of that s
   0.46; the frame median rises by about 130 ms. The screen darkens the enclosed views (the arcades
   most): its occlusion applies to probe light that already holds the arcade's occlusion beyond the
   probe spacing, and its diffuse hits read the previous frame's dark arcade.
+=======
 - Decision: over probes, the screen measures the near field only. With the volume active, the
   occlusion radius and the reach of the diffuse rays are limited to half the spacing of the finest
   cascade (`nearFieldSettings`, `renderer/nearfield.swg`; 0.5 m and 0.5 m instead of 1 m and 3 m
@@ -1335,10 +1336,75 @@ modern engine that the first slice must not prevent; they are not part of that s
   `integration/pipelines.swg` draws pipelines that differ only by depth state, created one after
   another from the same shaders, in resumed passes on lavapipe under the validation layer: each
   draws. The pass keeps its one depth-tested pipeline, documented in `probedebug.swg`.
+- Decision: glossy reflections are traced through the shared traced scene where the screen cannot
+  see (`RenderSettings.tracedReflections`, `TracedReflectionSettings`, off by default; it needs
+  ray queries and the screen-space frame, whose G-buffer and view record it reads). Three compute
+  passes in `renderer/tracedreflections.swg`, one delimited block of the frame graph after the
+  screen-space passes: a trace of one ray per texel at half resolution (each texel taking its two
+  by two block in turn) drawn from the GGX distribution of visible normals and walked with
+  `traceClosest`, whose hit is shaded as the probe rays shade theirs plus the lights' specular
+  (emission, punctual lights through `traceEvaluate` with `traceAny` shadows, the probes'
+  irradiance for the diffuse part and their radiance toward the mirror direction times Fresnel for
+  the specular part, the environment beyond the volume), a miss bringing the environment; a
+  full-resolution resolve with the ratio estimator over six neighboring rays and Karis weights,
+  as the screen-space resolve; an accumulation whose history keeps each texel's linear depth for
+  the disocclusion test, clipped in YCoCg, which also writes the reflection input of the shading.
+  Each traced ray records whether the screen-space reflections cover it (its hit projects inside
+  the image, within the screen tracer's thickness of the stored depth and its distance, from a
+  surface no rougher than the cut); the resolve estimates the light of the uncovered rays, so the
+  composition is: below `screenRoughness` (0.4), the screen-space light for the share `a` of the
+  lobe its hits cover plus the traced light of the missed rays for `1 - a`; above it, the traced
+  light alone; the probe and environment fallback no longer lights a traced lobe, and the traced
+  input carries no specular occlusion, being traced visibility. `material.glsl` is unchanged: the
+  composite replaces the screen-space reflections in `screenTextures`.
+- Progress: on lavapipe under the validation layer (no message), `integration/tracedreflections.swg`
+  renders a metallic floor of roughness 0.2 under a red emissive slab above the top of the image:
+  with the screen-space lighting alone the floor at the slab's mirror image reads 51 in red (the
+  environment), with the traced reflections 246 red against 63 green, and the floor away from it
+  keeps 49. `functional/tracedreflections.swg` checks on the recording device the passes, their
+  order after the screen-space passes and before the forward pass, the extra history, every
+  resource state, and that nothing is traced without the setting, without the screen-space lighting
+  or without ray queries. Cost at 320x180, the last of twelve frames, two loaded runs: top level
+  1.1 and 12.2 ms, trace 1.7 and 1.8 ms, resolve 13.9 and 17.2 ms, accumulation 3.9 and 16.0 ms;
+  the CPU-run full-resolution passes dominate, as for the screen-space passes.
+- Progress: the `sponza` fixture with the probe volume and the screen-space lighting, without and
+  with the traced reflections (`gi-run --frames 120 --prism-option=-gi --prism-option=true
+  --prism-option=-screen-space --prism-option=true`, then `--prism-option=-traced-reflections
+  --prism-option=true`, default settings), 2026-12-12, lavapipe, 640x360 against the cached
+  256-sample reference, all fifteen views; the frame times are medians on a machine shared by
+  four agents and only show the order of the cost.
+
+  | Rig | Camera | FLIP | SSIM | Rel. | Indirect rel. | Indirect energy | Frame ms |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | noon | arcade | 0.113 to 0.107 | 0.533 to 0.551 | 0.48 to 0.47 | 0.56 to 0.55 | 0.58 to 0.58 | 2983 to 3354 |
+  | noon | gallery | 0.096 to 0.090 | 0.515 to 0.545 | 0.42 to 0.43 | 0.42 to 0.44 | 0.68 to 0.68 | 2207 to 3256 |
+  | noon | atrium | 0.074 to 0.072 | 0.788 to 0.782 | 0.09 to 0.09 | 0.15 to 0.16 | 0.95 to 0.96 | 3094 to 3748 |
+  | noon | floor | 0.070 to 0.069 | 0.827 to 0.833 | 0.05 to 0.05 | 0.36 to 0.39 | 0.99 to 0.91 | 3058 to 1703 |
+  | noon | court | 0.041 to 0.037 | 0.849 to 0.878 | 0.07 to 0.07 | 0.22 to 0.21 | 0.99 to 0.92 | 932 to 1630 |
+  | afternoon | arcade | 0.030 to 0.028 | 0.807 to 0.823 | 0.53 to 0.54 | 0.63 to 0.64 | 0.49 to 0.51 | 754 to 2524 |
+  | afternoon | gallery | 0.157 to 0.147 | 0.429 to 0.433 | 0.21 to 0.23 | 0.30 to 0.35 | 0.90 to 0.81 | 1582 to 2224 |
+  | afternoon | atrium | 0.035 to 0.033 | 0.892 to 0.907 | 0.10 to 0.12 | 0.10 to 0.11 | 0.93 to 0.94 | 2260 to 2962 |
+  | afternoon | floor | 0.042 to 0.040 | 0.858 to 0.866 | 0.18 to 0.19 | 0.29 to 0.30 | 0.79 to 0.77 | 1576 to 1412 |
+  | afternoon | court | 0.064 to 0.049 | 0.883 to 0.891 | 0.06 to 0.05 | 0.22 to 0.18 | 0.87 to 0.91 | 970 to 1188 |
+  | lamp | arcade | 0.049 to 0.043 | 0.815 to 0.841 | 0.34 to 0.31 | 0.44 to 0.36 | 0.69 to 0.83 | 884 to 872 |
+  | lamp | gallery | 0.040 to 0.035 | 0.832 to 0.872 | 0.22 to 0.20 | 0.45 to 0.37 | 0.60 to 0.75 | 600 to 777 |
+  | lamp | atrium | 0.060 to 0.060 | 0.867 to 0.868 | 0.14 to 0.14 | 0.44 to 0.43 | 0.87 to 0.92 | 1100 to 835 |
+  | lamp | floor | 0.055 to 0.055 | 0.908 to 0.908 | 0.05 to 0.05 | 0.33 to 0.32 | 0.89 to 0.95 | 799 to 883 |
+  | lamp | court | 0.036 to 0.035 | 0.915 to 0.914 | 0.09 to 0.08 | 0.39 to 0.33 | 0.71 to 0.81 | 635 to 1216 |
+
+  FLIP improves in fourteen views and is equal in one, SSIM in twelve. At night the traced
+  reflections carry the lamp's light into the glossy lobes the probes blurred: indirect rel. falls
+  from 0.44 to 0.36 (arcade), 0.45 to 0.37 (gallery), 0.39 to 0.33 (court), and indirect energy
+  rises from 0.69 to 0.83, 0.60 to 0.75 and 0.71 to 0.81. Under the sun the relative errors are
+  flat or slightly worse in the galleries and on the floors (afternoon gallery indirect energy 0.90
+  to 0.81): the traced lobes are darker than the fallback they replace there. Part of it is the
+  Karis weights of the resolve, which favor dark rays where sunlit and shaded hits mix: the
+  afternoon gallery without them reads indirect energy 0.86 and indirect rel. 0.34 (0.35 with them,
+  0.30 without the traced reflections); the rest is the hit shading, whose further bounce is the
+  probes' diffuse irradiance.
 - Next: find why the screen's diffuse hits near a surface read darker than the probes predict along
   them (the estimate's biased sample point, the previous frame's own deficit), with the ratio
-  estimator above as the probe; judge the bent-normal lookup over probes. Trace glossy reflections
-  for the rough and missed lobes, which the lamp rig's remaining bias points to; speed the cold
+  estimator above as the probe; judge the bent-normal lookup over probes. Speed the cold
   start of a probe, whose `1 - 1/updates` ramp averages the early updates that lack the further
   bounces (the corridor test passes at 3.6 % of its 5 %), then run the 15 views; schedule the ray
   budget by priority: a GPU pass that lists fresh probes, probes whose last update was far beyond
@@ -1347,6 +1413,14 @@ modern engine that the first slice must not prevent; they are not part of that s
   their 32 fixed rays yet take a slot of the budget); scale the hysteresis with the update period
   of a probe, the default 0.97 per update being 0.995 per frame when a probe updates every sixth
   frame.
+  Traced reflections: continue the screen-space rays that leave the screen or pass behind a surface
+  in the traced scene from where they stopped, instead of tracing a second ray and classifying it;
+  resolve at the ray resolution and upsample in the accumulation, which halves the full-resolution
+  work; give rough lobes more reused rays (or a ray per pixel at full resolution) as their variance
+  needs; choose `screenRoughness` on Sponza; shade hits with the probes' radiance cache rather than
+  their irradiance when a second glossy bounce matters; replace the Karis weights of the resolve by
+  a firefly clamp that keeps the mean (a bound relative to the neighborhood, or tone mapping and its
+  inverse), which the sunlit views ask for.
   Screen-space: run the temporal passes of occlusion, reflections and diffuse light as one pass
   over three histories (one G-buffer read, one reprojection test), or at the signal resolution with
   the depth- and normal-aware upsample moved into the shading; time the passes on a GPU, where
@@ -1475,9 +1549,9 @@ modern engine that the first slice must not prevent; they are not part of that s
   one blocking read per call. A read declares its stored range, its codec, its uncompressed size
   and its destination (staging memory the loader owns, or an opaque device buffer target of the
   owner), and a source says which codecs it decompresses itself; the loader decompresses the
-  rest on the CPU before the decode. The file source runs batches on a few I/O executors of its
-  own threads so no pool worker blocks; io_uring on Linux and IORING or DirectStorage on Windows
-  replace those threads behind the same interface. DirectStorage on PC (GDeflate decompressed on
+  rest on the CPU before the decode. The file source submits batches to an `io_uring` ring on
+  Linux and to I/O threads of its own elsewhere, so no pool worker blocks; the Windows I/O ring
+  replaces those threads behind the same interface. DirectStorage on PC (GDeflate decompressed on
   the GPU into a destination buffer), Xbox Velocity (DirectStorage with BCPack) and the PS5 I/O
   complex (Kraken in hardware) each become a source that accepts reads of its codec with a device
   destination; nothing above the source changes. On the GPU, a streamed texture is reallocated
@@ -1587,6 +1661,79 @@ modern engine that the first slice must not prevent; they are not part of that s
   (edge collapse under a quadric error, attribute seams and borders locked, an error bound per
   level) at cook time, store the levels coarsest first, stream the coarsest with the box and draw
   the finest resident level the screen error asks for; `MSFT_lod` then maps onto the same levels.
+- Stage 6 (Linux done): `Streaming.FileSource` takes `FileSourceOptions` (`backend`
+  `Automatic`, `Threads` or `Ring`, `threads`, `queueDepth`) and answers `backend()`. On Linux it
+  creates an `io_uring` ring of its own (raw `io_uring_setup`/`io_uring_enter`, both queues in one
+  mapping, bindings in `std/linux` `linux.io_uring.swg` and `sys.eventfd.swg`; kernel 5.6 and
+  later, checked through the reported features) driven by one I/O thread
+  (`src/streaming/filesource.linux.swg`): `submit` only queues the batch and writes an eventfd
+  whose read stays armed in the ring, so the thread sleeps in `io_uring_enter` whether it waits
+  for reads or for work; it opens the files (64 kept open, never one with a read in the ring),
+  keeps at most `queueDepth - 1` reads in flight, continues short reads and splits ranges above
+  1 GiB, fails a range that passes the end of its file, and pushes each pass of completions as
+  one batch per queue. `Automatic` falls back to the threads where the kernel or a seccomp policy
+  refuses the ring (and at compile time); `Ring` then fails every read with the reason.
+  `CompletionQueue.take` is public, for owners other than the loader. The `ISource` contract is
+  unchanged. Tests (`core` `functional/streaming/filesource.swg`, and the loader's file test)
+  run on both backends where the ring exists: ranges ending at and past the end of the file, a
+  range read in 7-byte operations, 3 000 reads of 4 to 64 KiB in one batch through a 32-entry
+  ring, 100 files read twice through an 8-entry ring, destroying the source with 500 reads in
+  flight, releasing half of 400 requests while they are read, and a refused ring.
+- Measured (stage 6, `FileSource` alone, four 32 MiB files, random aligned ranges, one batch,
+  best of 7; Linux 6.18 in a VM with a virtio disk, 4 shared cores at load 8 to 12; threads with
+  2 and 4 I/O threads against the ring). Cold cache (`POSIX_FADV_DONTNEED` before each batch):
+  8192 reads of 4 KiB take 28 to 42 ms on the ring against 98 to 497 ms on threads (3.1 to
+  3.5 us of process CPU per read against 8.4 to 14.6), 16 KiB 65 to 71 ms against 149 to
+  585 ms (6.2 to 6.5 us against 10.3 to 15.2), 2048 reads of 64 KiB 46 to 48 ms against 64 to
+  576 ms (19 to 20 us against 26 to 36), 512 of 256 KiB 38 to 59 ms against 124 to 499 ms (67
+  to 75 us against 87 to 110). One read per `submit` (a loader starting reads one at a time)
+  keeps the gap: 4 KiB cold 26 ms against 132 to 212 ms. Warm cache, the copy dominates: 4 KiB
+  costs 0.59 us of CPU per read on the ring against 0.91 to 1.10 us, larger reads the same CPU,
+  but the ring copies cached data on its one thread, so 16 to 256 KiB batches take 1.1 to 1.5
+  times the wall time of 2 to 4 threads (about 4 to 5.5 GB/s against 4.4 to 8.6). Forcing
+  worker threads for reads of 64 KiB and more (`IOSQE_ASYNC`) recovered the warm wall time
+  (256 KiB in 10 ms against 11 to 12) but cost cold CPU and latency (64 KiB cold 70 ms, 27 us
+  per read), so it is not used. FlightHelmet KTX2 streamed (`-load Streamed`, 640x480,
+  lavapipe, at load 8 to 12, 16 runs of each, 5 of them cold): no difference above the noise, first
+  frame 0.67 to 1.58 s on the ring against 0.63 to 1.19 s on threads, full detail 2.0 to 4.9 s
+  (one run 8.1 s) against 2.2 to 7.0 s; the scene reads 31.6 MB in about 45 reads, and decode
+  and lavapipe frames dominate.
+- Stage 6 remaining:
+  - Windows: the Windows 11 I/O ring (`ioringapi.h`) behind the same `FileRing` contract in
+    `filesource.win32.swg`, which today only reports that it has none (so `Automatic` uses the
+    threads). Bindings in `std/win32` (a new `ioringapi.swg`, `KernelBase.dll`):
+    `QueryIoRingCapabilities`, `CreateIoRing` (version `IORING_VERSION_3`, flags
+    `{IORING_CREATE_REQUIRED_FLAGS_NONE, IORING_CREATE_ADVISORY_FLAGS_NONE}`, submission queue of
+    `queueDepth`, completion queue twice that), `BuildIoRingReadFile` (an `IORING_HANDLE_REF` of
+    kind `IORING_REF_RAW` holding the file `HANDLE`, an `IORING_BUFFER_REF` of kind `IORING_REF_RAW`
+    holding the destination pointer, the byte count capped at `maxReadBytes`, the 64-bit offset,
+    the slot index plus one as `userData`, `IOSQE_FLAGS_NONE`), `SubmitIoRing`,
+    `PopIoRingCompletion` (an `IORING_CQE`: `UserData`, `ResultCode` as an `HRESULT`,
+    `Information` the bytes read), `SetIoRingCompletionEvent`, `CloseIoRing`; both reference
+    structs are 16 bytes passed by value, so the Win64 call passes them by hidden pointer, which
+    the Swag foreign call must be checked to do before anything runs. The thread owns two
+    auto-reset events, the ring's completion event and a wake event that `post` sets, and waits
+    on both with `WaitForMultipleObjects`; each pass takes the posted reads, opens files
+    (`CreateFileW` with `FILE_FLAG_OVERLAPPED`, shared read, kept like the Linux ones), builds
+    one entry per read up to the free slots, calls `SubmitIoRing(ring, 0, 0, null)`, pops every
+    completion, continues short reads, fails `HRESULT_FROM_WIN32(ERROR_HANDLE_EOF)` and zero-byte
+    results as outside the file, and pushes one batch per queue. `QueryIoRingCapabilities`
+    failing (Windows 10) or `IORING_OP_READ` missing from `IsIoRingOpSupported` makes
+    `FileRing.create` fail, so `Automatic` keeps the threads. It could only be type-checked here
+    (`swc sema --os windows` reaches the core sources but stops at two pre-existing JIT errors of
+    Windows math imports), so it waits for a Windows host to run the same tests on both backends.
+  - Staging memory: the loader allocates each read's staging buffer when the read starts, on the
+    thread that harvested the last completions, the ring thread included; through the loader the
+    page faults of fresh buffers (system time) cost more than the reads (warm 256 KiB reads: about
+    125 us of CPU per read through the loader against 37 us for the source alone). A staging
+    arena reused across reads, registered with the ring (`IORING_REGISTER_BUFFERS`,
+    `IORING_OP_READ_FIXED`), removes both the faults and the per-read page pinning.
+  - Direct I/O: with the cooked container's 4 KiB-aligned chunks (stage 4) and aligned staging, a
+    container read can open with `O_DIRECT` and skip the page cache copy that dominates warm
+    reads; the ring needs no change beyond the open flag and aligned destinations.
+  - Large cached reads are copied on the ring thread alone (see Measured); a second ring per
+    source, or `IOSQE_ASYNC` above a size measured on a real NVMe device, spreads them.
+  - Platform sources (DirectStorage, Velocity, PS5) when those targets exist.
 - Next, in stages that can proceed in parallel:
   2. Priorities from the frame: screen coverage and distance per streamed texture, computed by
      the culling jobs from the render world, written into the loader each frame through
@@ -1602,8 +1749,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   5. Write only the material records that changed (dirty ranges) instead of the whole table;
      the traced scene already swaps its entries (`RayScene.retexture`) but rewrites its whole
      material array.
-  6. Batched OS I/O: io_uring and Windows IORING behind `Streaming.FileSource`; platform sources
-     (DirectStorage, Velocity, PS5) when those targets exist.
+  6. Batched OS I/O: the Windows I/O ring, the staging arena and direct I/O listed under
+     "Stage 6 remaining"; platform sources (DirectStorage, Velocity, PS5) when those targets exist.
 - Draco: deferred primitives decode on loader workers (stage 3); the synchronous import still
   decodes them one after another on the importing thread.
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears

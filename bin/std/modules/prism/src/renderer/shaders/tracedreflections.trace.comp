@@ -1,0 +1,131 @@
+// Traces one reflection ray per ray texel through the traced scene, with ray queries where the
+// device has them: a direction drawn from the GGX distribution of visible normals (Heitz 2018) of
+// the surface the G-buffer holds, and the light the ray brings back.
+//
+// A hit is shaded as the probes' rays shade theirs, with the specular of the lights added since a
+// reflection sees it: the surface's emission, the punctual lights with traced shadows, and the
+// probe volume for every further bounce (its irradiance for the diffuse part, its radiance toward
+// the mirror direction for the specular part), the environment where no probe covers the point.
+// The back of a one-sided surface is black, and a miss brings the environment.
+//
+// Push constants are those of the traced scene: the pass tables hold the view record, the depth
+// and the normals of the G-buffer and the parameters; the pass values hold the storage views of
+// the rays and of their light, then the probe volume constants, zero for none.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// Largest light the half floats of the radiance image hold.
+const float HalfMax = 60000.0;
+
+// Returns the light the punctual lights of the traced scene send from surface `s` toward `wo`,
+// each light's shadow traced.
+vec3 reflectedDirectLight(TraceSurface s, vec3 wo)
+{
+    vec3 result = vec3(0.0);
+    for (uint i = 0u; i < traceFrame.counts.y; i++)
+    {
+        TraceLightSample light = tracePunctual(i, s.position);
+        vec3 value = traceEvaluate(s, wo, light.direction) * light.radiance;
+        if (all(equal(value, vec3(0.0))))
+            continue;
+        if (traceAny(traceOffset(s.position, s.geometric, light.direction), light.direction, light.distance * (1.0 - 1e-3)))
+            continue;
+        result += value;
+    }
+
+    return result;
+}
+
+// Returns the light surface `s` sends toward `wo` from everything but the punctual lights: its
+// emission, and the light of further bounces from the probes, or the environment beyond them.
+vec3 reflectedIndirectLight(TraceSurface s, vec3 wo)
+{
+    vec3  f0        = traceF0(s);
+    float nv        = clamp(dot(s.normal, wo), 0.0, 1.0);
+    vec3  fresnel   = traceFresnel(f0, nv);
+    vec3  albedo    = (1.0 - fresnel) * s.baseColor * (1.0 - s.metallic);
+    vec3  mirror    = reflect(-wo, s.normal);
+    vec3  irradiance = traceEnvironmentRadiance(s.normal) * TracePi;
+    vec3  radiance   = traceEnvironmentRadiance(mirror);
+    if (passParams.z != 0u)
+    {
+        vec4 probes    = sampleProbeIrradiance(s.position, s.normal, wo);
+        vec4 reflected = sampleProbeRadiance(s.position, mirror);
+        irradiance = mix(irradiance, probes.rgb, probes.a);
+        radiance   = mix(radiance, reflected.rgb, reflected.a);
+    }
+
+    return s.emission + albedo * irradiance / TracePi + fresnel * radiance;
+}
+
+void main()
+{
+    TracedReflectionParameters parameters = TRACED_REFLECTION_PARAMETERS(passTables.w);
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(uvec2(cell), parameters.raySize)))
+        return;
+
+    ScreenView view  = SCREEN_VIEW(passTables.x);
+    uint       frame = uint(view.camera.w);
+    vec2       size  = view.viewport.xy;
+    ivec2      p     = tracedSourceTexel(cell, parameters.scale, frame, ivec2(size) - 1);
+    float      d     = fetchTexel(passTables.y, p, 0).x;
+    GBufferSample surface = readGBuffer(passTables.z, p);
+    if (d >= 1.0 || surface.roughness > parameters.maxRoughness)
+    {
+        imageStore(IMAGE_RGBA32F(passParams.x), cell, vec4(0.0, 0.0, 0.0, -1.0));
+        imageStore(IMAGE_RGBA16F(passParams.y), cell, vec4(0.0));
+        return;
+    }
+
+    vec2  uv       = texelCenter(p, size);
+    vec3  position = worldPosition(view, uv, d);
+    vec3  n        = surface.normal;
+    vec3  v        = normalize(view.camera.xyz - position);
+    mat3  frameT   = tangentFrame(n);
+    float alpha    = max(surface.roughness * surface.roughness, TracedMinAlpha);
+    vec3  local    = sampleVisibleNormal(transpose(frameT) * v, alpha, sampleNoise(p, frame, 7u));
+    vec3  l        = reflect(-v, frameT * local);
+    if (dot(l, n) <= 0.0)
+    {
+        imageStore(IMAGE_RGBA32F(passParams.x), cell, vec4(0.0, 0.0, 0.0, -1.0));
+        imageStore(IMAGE_RGBA16F(passParams.y), cell, vec4(0.0));
+        return;
+    }
+
+    // Start off the surface in proportion to its distance, as the depth it comes from is coarser
+    // far away; the screen tracer covers nothing from a surface rougher than its own limit.
+    float depth   = linearDepth(view, d);
+    vec3  origin  = position + n * (0.002 * depth + 1e-3);
+    bool  covered = surface.roughness <= parameters.screenRoughness;
+    TraceHit hit  = traceClosest(origin, l, parameters.distance);
+    if (hit.instance == TraceNone)
+    {
+        imageStore(IMAGE_RGBA32F(passParams.x), cell, vec4(l, 0.0));
+        imageStore(IMAGE_RGBA16F(passParams.y), cell, vec4(min(traceEnvironmentRadiance(l), vec3(HalfMax)), 1.0));
+        return;
+    }
+
+    TraceSurface s = traceSurface(hit, l);
+    vec3 radiance  = vec3(0.0);
+    if (s.unlit)
+        radiance = s.baseColor;
+    else if (s.front || (traceMaterialFlags(s.material) & TraceMaterialDoubleSided) != 0u)
+        radiance = reflectedDirectLight(s, -l) + reflectedIndirectLight(s, -l);
+
+    // Whether the screen shows the hit, as its tracer would find it.
+    if (covered)
+    {
+        vec3 projected = projectWorld(view, s.position);
+        covered = hit.t <= parameters.screenDistance && projected.z > 0.0 && projected.z < 1.0 && borderFade(projected.xy, 0.05) >= 0.5;
+        if (covered)
+        {
+            float stored  = linearDepth(view, fetchTexel(passTables.y, clamp(ivec2(projected.xy * size), ivec2(0), ivec2(size) - 1), 0).x);
+            float reached = linearDepth(view, projected.z);
+            covered = reached >= stored * (1.0 - 0.01) && reached <= stored * (1.0 + parameters.screenThickness);
+        }
+    }
+
+    imageStore(IMAGE_RGBA32F(passParams.x), cell, vec4(s.position, 1.0));
+    imageStore(IMAGE_RGBA16F(passParams.y), cell, vec4(min(radiance, vec3(HalfMax)), covered ? 0.0 : 1.0));
+}

@@ -120,3 +120,53 @@ impl Streaming.ISource for FakeSource
         }
     }
 }
+
+// Returns the backends a file source can use on this host: threads always, the ring where the
+// system has one.
+func fileSourceBackends()->Array!{Streaming.FileSourceBackend}
+{
+    var result: #returntype
+    result.add(.Threads)
+    let probe = Streaming.FileSource.create()
+    if probe.backend() == .Ring
+    {
+        result.add(.Ring)
+    }
+
+    return result
+}
+
+// Returns byte `index` of the content `patternFile` writes under `seed`.
+func patternByte(seed, index: u64)->u8 => cast(u8, (index * 7 + (index >> 8) + seed * 31) & 0xFF)
+
+// Writes a temporary file of `size` bytes of the pattern of `seed` and returns its path.
+func patternFile(seed, size: u64)->String
+{
+    var bytes: Array!{u8}
+    bytes.resize(size)
+    for i in size
+    {
+        bytes[i] = patternByte(seed, i)
+    }
+
+    let result = CoreTests.makeFilesystemTestPath("filesource")
+    expect File.writeAllBytes(result, bytes.toSlice())
+    return result
+}
+
+// Waits until `queue` has received `count` reads and returns them.
+func harvest(queue: *Streaming.CompletionQueue, count: u64)->Array!{*Streaming.Read}
+{
+    var result: #returntype
+    while result.count < count
+    {
+        let before = result.count
+        queue.take(ref result)
+        if result.count == before
+        {
+            Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+        }
+    }
+
+    return result
+}

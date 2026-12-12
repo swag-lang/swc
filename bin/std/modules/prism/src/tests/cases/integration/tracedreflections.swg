@@ -1,0 +1,223 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// Adds a mesh of one axis-aligned box from `low` to `high`, with flat normals, with material
+// `material`, and a node placing it.
+func addTracedBox(scene: *Prism.Scene, low, high: Vector3, material: u32)
+{
+    var primitive: Prism.Primitive
+    let normals:   [6] Vector3 = [{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}]
+    for normal in normals
+    {
+        // Two axes across the face, ordered so that their cross product is the normal.
+        var u = Vector3{normal.y + normal.z, 0, normal.x}
+        if normal.y != 0
+        {
+            u = {0, 0, normal.y}
+        }
+
+        let v      = normal.cross(u)
+        let center = (low + high) * 0.5
+        let half   = (high - low) * 0.5
+        let first  = cast(u32, primitive.positions.count)
+        for corner in 4
+        {
+            let su: f32 = (corner == 1 or corner == 2) ? 1 : -1
+            let sv: f32 = corner >= 2 ? 1 : -1
+            let p       = normal + u * su + v * sv
+            primitive.positions.add(center + Vector3{p.x * half.x, p.y * half.y, p.z * half.z})
+            primitive.normals.add(normal)
+        }
+
+        let indices: [6] u32 = [first, first + 1, first + 2, first, first + 2, first + 3]
+        primitive.indices.add(indices)
+    }
+
+    primitive.material = material
+    var mesh: Prism.Mesh
+    mesh.primitives.add(#move primitive)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Prism.Node{mesh: cast(u32, scene.meshes.count - 1)})
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+}
+
+// Returns the pixel of a `width` by `height` image where `camera` sees `point`, from its top left.
+func tracedPixelOf(camera: Prism.OrbitCamera, point: Vector3, width, height: u32)->{x: s32, y: s32}
+{
+    let m = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, width) / height))
+    let p = [point.x, point.y, point.z, 1_f32]
+    var clip: [4] f32
+    for j in 4
+    {
+        for i in 4
+        {
+            clip[j] += p[i] * m.m[i, j]
+        }
+    }
+
+    return {cast(s32, (clip[0] / clip[3] * 0.5 + 0.5) * width), cast(s32, (0.5 - clip[1] / clip[3] * 0.5) * height)}
+}
+
+// Returns the mean color of the five by five pixels around `at`, from 0 to 255.
+func tracedMeanColor(image: Pixel.Image, at: {x: s32, y: s32})->Vector3
+{
+    var total: Vector3
+    for dy in 5
+    {
+        for dx in 5
+        {
+            let color = image.pixelColor(at.x + cast(s32, dx) - 2, at.y + cast(s32, dy) - 2)
+            total += Vector3{cast(f32, color.r), cast(f32, color.g), cast(f32, color.b)}
+        }
+    }
+
+    return total / 25
+}
+
+// A glossy floor and, above the top of the image, a red emissive slab that only its reflection
+// shows; the camera looks down at the floor.
+func glossyFloorScene()->Prism.Scene
+{
+    var result: #returntype
+    result.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0.2})
+    result.materials.add(Prism.Material{baseColor: {0, 0, 0, 1}, emissive: {1, 0, 0}, emissiveStrength: 1.5})
+    addTracedBox(ref result, {-6, -0.2, -6}, {6, 0, 6}, 0)
+    addTracedBox(ref result, {-1, 2.4, -4}, {1, 3.6, -2.5}, 1)
+    return result
+}
+
+func glossyFloorCamera()->Prism.OrbitCamera
+{
+    var result: #returntype
+    result.target      = {0, 0, 0.5}
+    result.distance    = 4
+    result.pitch       = Angle.fromDegrees(45)
+    result.sceneRadius = 8
+    return result
+}
+
+// Renders `frames` frames of `scene` with the screen-space lighting, and the traced reflections
+// when `traced`, and returns the image of the last.
+func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, frames: u32)->Pixel.Image
+{
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled       = true
+    renderer.settings.tracedReflections.enabled = traced
+    renderer.settings.environmentIntensity      = 0.1
+    expect renderer.upload(scene)
+    var world: Prism.RenderWorld
+    world.extract(scene)
+
+    let target = expect gpu.createTarget({width: 96, height: 64})
+    defer gpu.destroyTarget(target)
+    for frames
+    {
+        expect renderer.render(ref world, glossyFloorCamera(), target, {0, 0, 0, 1})
+    }
+
+    return expect gpu.readTarget(target)
+}
+
+// A glossy floor reflects a red emissive slab that the screen does not show: the screen-space
+// reflections cannot find it and the environment lights the floor, while the traced reflections
+// bring its red light where its reflection is seen, and little of it on the floor away from it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene  = glossyFloorScene()
+    let camera = glossyFloorCamera()
+
+    // The slab is above the image; its mirror image, below the floor, is seen near the far edge.
+    let top = tracedPixelOf(camera, {0, 2.4, -2.5}, 96, 64)
+    Swag.require(top.y < 0, "the slab is not on screen")
+    let eye     = camera.position()
+    let mirror  = Vector3{0, -3, -3.25}
+    let crossed = eye + (mirror - eye) * (eye.y / (eye.y - mirror.y))
+    let seen    = tracedPixelOf(camera, crossed, 96, 64)
+    let beside  = tracedPixelOf(camera, {2.5, 0, crossed.z}, 96, 64)
+    Swag.require(seen.y >= 2 and seen.y < 62, "the mirror image is on screen")
+
+    var reflected, near: [2] Vector3
+    for traced in 2
+    {
+        let image = renderGlossyFloor(gpu, ref scene, traced == 1, 8)
+        reflected[traced] = tracedMeanColor(image, seen)
+        near[traced]      = tracedMeanColor(image, beside)
+    }
+
+    Console.printf("traced reflections: mirror image % % % then % % %, near floor % % % then % % %\n",
+                   reflected[0].x,
+                   reflected[0].y,
+                   reflected[0].z,
+                   reflected[1].x,
+                   reflected[1].y,
+                   reflected[1].z,
+                   near[0].x,
+                   near[0].y,
+                   near[0].z,
+                   near[1].x,
+                   near[1].y,
+                   near[1].z)
+    Swag.require(reflected[1].x > reflected[0].x + 40, "the traced reflection brings the slab's light")
+    Swag.require(reflected[1].x > reflected[1].y * 2, "the traced reflection is red")
+    Swag.require(reflected[0].x < reflected[0].y * 1.5, "the screen-space reflection does not see the slab")
+    Swag.require(near[1].x - near[0].x < (reflected[1].x - reflected[0].x) * 0.2, "the floor away from the slab's reflection gets little of its light")
+}
+
+// The traced reflection passes are timed on the GPU, and the frame prints what each costs, at
+// half resolution, against the same frame with the screen-space lighting alone.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene = glossyFloorScene()
+    const Names: [4] string = ["ray scene top", "traced reflection trace", "traced reflection resolve", "traced reflections"]
+    var gpuMs: [2] f64
+    for traced in 2
+    {
+        var renderer = expect Prism.Renderer.create(gpu)
+        renderer.settings.screenSpace.enabled       = true
+        renderer.settings.tracedReflections.enabled = traced == 1
+        expect renderer.upload(ref scene)
+        var world: Prism.RenderWorld
+        world.extract(ref scene)
+        let target = expect gpu.createTarget({width: 320, height: 180})
+        defer gpu.destroyTarget(target)
+        for 12
+        {
+            expect renderer.render(ref world, glossyFloorCamera(), target, {0, 0, 0, 1})
+        }
+
+        let stats = renderer.frameStats()
+        Swag.require(stats.gpuTimed and stats.passesMs <= stats.gpuMs)
+        gpuMs[traced] = stats.recentGpu.median
+        if traced
+        {
+            for name in Names
+            {
+                let ms = stats.passMs(name)
+                Swag.require(ms > 0, "a traced reflection pass is timed")
+                Console.printf("traced reflection cost at 320x180: % % ms\n", name, ms)
+            }
+        }
+    }
+
+    Console.printf("traced reflection cost at 320x180: frame GPU median % ms without, % ms with\n", gpuMs[0], gpuMs[1])
+}

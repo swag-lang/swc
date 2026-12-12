@@ -138,7 +138,9 @@ void main()
     {
         ivec2 cell = clamp(tileFirst + ivec2(int(i) % tileWidth, int(i) / tileWidth), ivec2(0), signalLast);
         SignalGuide guide = readGuide(pc.guide, cell);
-        tileValues[i] = fetchTexel(pc.current, cell, 0);
+        // YCoCg is linear. Transform once per shared texel and reuse its first
+        // moment for both the spatial estimate and the history bounds.
+        tileValues[i] = toSpace(fetchTexel(pc.current, cell, 0));
         tileGuides[i] = vec4(guide.depth, guide.normal);
 #ifdef REFLECTIONS
         tileRoughness[i] = guide.roughness;
@@ -178,12 +180,8 @@ void main()
     // of the same neighborhood.
     vec2  position = vec2(p - offset) / float(scale);
     ivec2 nearest  = nearestCell(position);
-    vec4  current  = vec4(0.0);
-    vec4  plain    = vec4(0.0);
-    float total    = 0.0;
+    float total = 0.0;
     float spatialTotal = 0.0;
-    float lightWeight = 0.0;
-    float plainLightWeight = 0.0;
     vec4  m1   = vec4(0.0);
     vec4  m2   = vec4(0.0);
     vec4  low  = vec4(1e30);
@@ -192,6 +190,14 @@ void main()
     ivec2 centerLocal = nearest - tileFirst;
     int centerIndex = centerLocal.y * tileWidth + centerLocal.x;
     float centerHitDistance = colors ? tileHitDistances[centerIndex] : 0.0;
+    if (colors && scale > 1u)
+    {
+        // At a silhouette the nearest half-resolution ray can belong to the other
+        // surface. Its distance would suppress even the hits on this receiver.
+        vec4 center = tileGuides[centerIndex];
+        if (geometricSimilarity(depth, normal, center.x, center.yzw, depthSigma) < 0.5)
+            centerHitDistance = 0.0;
+    }
     for (int y = -1; y <= 1; ++y)
     {
         for (int x = -1; x <= 1; ++x)
@@ -200,7 +206,6 @@ void main()
             ivec2 local = cell - tileFirst;
             int   index = local.y * tileWidth + local.x;
             vec4 value = tileValues[index];
-            vec4 moved = toSpace(value);
             float distanceWeight = colors ? hitDistanceSupport(centerHitDistance, tileHitDistances[index]) : 1.0;
             vec2  delta   = vec2(clamp(cell, ivec2(0), signalLast)) - position;
             vec2  tent    = max(1.0 - abs(delta), vec2(0.0));
@@ -215,45 +220,39 @@ void main()
                                    (max(surface.roughness, tileRoughness[index]) + 0.02);
             spatial *= roughnessRatio * roughnessRatio;
 #endif
-            vec4  other   = tileGuides[index];
-            float weight  = other.x > 0.0 ? spatial * geometricSimilarity(depth, normal, other.x, other.yzw, depthSigma) : 0.0;
-            float support = colors ? value.a * distanceWeight : 1.0;
-            float moment  = colors ? weight * support : 1.0;
-            m1           += moved * moment;
-            m2           += moved * moved * moment;
-            momentTotal  += moment;
-            low           = min(low, moved);
-            high          = max(high, moved);
-
-            // A miss still counts when estimating how much of the lobe is covered.
-            // Distance only guides the conditional radiance of rays with hits.
-            current.rgb     += value.rgb * weight * support;
-            current.a       += value.a * weight;
-            lightWeight     += weight * support;
-            total           += weight;
-            plain.rgb       += value.rgb * spatial * support;
-            plain.a         += value.a * spatial;
-            plainLightWeight += spatial * support;
             spatialTotal += spatial;
+            vec4 other = tileGuides[index];
+            float similarity = geometricSimilarity(depth, normal, other.x, other.yzw, depthSigma);
+            // Rejected surfaces must not widen the visibility or coverage bounds.
+            if (other.x <= 0.0 || similarity < 1e-3)
+                continue;
+
+            // Every compatible ray counts toward coverage. Only its conditional
+            // radiance and variance use the hit-distance weight.
+            float weight = spatial * similarity;
+            float moment = colors ? weight * value.a * distanceWeight : weight;
+            m1.rgb      += value.rgb * moment;
+            m1.a        += value.a * weight;
+            m2          += value * value * moment;
+            momentTotal += moment;
+            total       += weight;
+            low          = min(low, value);
+            high         = max(high, value);
         }
     }
 
-    // Where no neighbor lies on this surface, the spatial weights alone.
     float confidence = clamp(total / max(spatialTotal, 1e-4), 0.1, 1.0);
-    if (total <= 1e-4 * spatialTotal)
-    {
-        current = plain;
-        lightWeight = plainLightWeight;
-        total = spatialTotal;
-    }
-
-    current.a /= max(total, 1e-5);
-    current.rgb /= max(lightWeight, 1e-5);
+    vec4 mean = m1 / max(momentTotal, 1e-12);
+    mean.a = m1.a / max(total, 1e-12);
+    vec4 current = mean;
     if (colors)
         current.rgb *= current.a;
 
-    vec4 mean      = m1 / max(momentTotal, 1e-5);
-    vec4 deviation = sqrt(max(m2 / max(momentTotal, 1e-5) - mean * mean, vec4(0.0)));
+    // A subpixel receiver may have no sample this frame. Keep a depth-validated
+    // history in that case, or leave the fallback lighting fully visible.
+    bool sampled = total > 0.0;
+    if (!sampled && !colors)
+        current = vec4(normal, 1.0);
 
     // Reproject and test the history.
     vec2  uv       = texelCenter(p, size);
@@ -266,7 +265,7 @@ void main()
 #endif
     vec2  previous = previousRasterUV(view, uv, motion.xy);
     float alpha    = 1.0;
-    uint historyLength = 1u;
+    uint historyLength = sampled ? 1u : 0u;
     vec4  result   = current;
     bool  cut      = (pc.flags & CutTested) != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.5;
     if ((pc.flags & HistoryValid) != 0u && !cut && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
@@ -274,8 +273,14 @@ void main()
         float expected = exp2(motion.z);
         float support, previousCount;
         vec4 history = surfaceHistory(view, previous, expected, support, previousCount);
-        if (support >= 0.25)
+        if (support >= 0.25 && !sampled)
         {
+            result = toSpace(history);
+            historyLength = uint(max(round(previousCount), 0.0));
+        }
+        else if (support >= 0.25)
+        {
+            vec4 deviation = sqrt(max(m2 / max(momentTotal, 1e-12) - mean * mean, vec4(0.0)));
             historyLength = min(uint(max(round(previousCount), 0.0)) + 1u, MaxHistoryLength);
             history = toSpace(history);
 #ifdef REFLECTIONS
@@ -322,10 +327,13 @@ void main()
             motionBlend = min(motionBlend, max(coverageChange, 0.0));
 #endif
             alpha  = clamp(max(max(pc.blend, 1.0 / (float(historyLength) * confidence)), motionBlend), 0.0, 1.0);
-            result = fromSpace(mix(history, toSpace(current), alpha));
+            result = mix(history, current, alpha);
         }
     }
 
+    result = fromSpace(result);
+    if (colors)
+        result.rgb = clamp(result.rgb, vec3(0.0), vec3(65504.0));
     imageStore(IMAGE_RGBA16F(pc.destination), p, result);
     imageStore(IMAGE_R32F(pc.historyLengthOutput), p, vec4(float(historyLength)));
 }

@@ -177,6 +177,7 @@ struct ScreenResolveConstants
     depthTolerance: f32
     hitLight:    u32
     hitDistance: u32
+    cut:         u32
 }
 
 // Push constants of `shaders/taa.comp`.
@@ -1065,6 +1066,7 @@ private impl ScreenSpaceLighting
         resolve.bind(#offsetof(ScreenResolveConstants.rays), rays, .Texture)
         resolve.bind(#offsetof(ScreenResolveConstants.lit), lit, .Texture)
         resolve.bind(#offsetof(ScreenResolveConstants.previousDepth), previousDepth, .Texture)
+        resolve.bind(#offsetof(ScreenResolveConstants.cut), .cut, .Texture)
         resolve.bind(#offsetof(ScreenResolveConstants.destination), resolved, .Storage)
         resolve.bind(#offsetof(ScreenResolveConstants.hitDistance), hitDistance, .Storage)
         let resolving = graph.addPass(diffuse ? "diffuse resolve" : "reflection resolve", .Compute)
@@ -1079,6 +1081,7 @@ private impl ScreenSpaceLighting
         graph.read(resolving, rays)
         graph.read(resolving, lit)
         graph.read(resolving, previousDepth)
+        graph.read(resolving, .cut)
         graph.write(resolving, resolved)
         graph.write(resolving, hitDistance)
         .dispatches.add(resolve)

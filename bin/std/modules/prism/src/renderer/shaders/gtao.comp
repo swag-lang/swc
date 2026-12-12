@@ -29,7 +29,7 @@ const float HalfPi = 1.5707963268;
 
 float fastAcos(float x)
 {
-    float a = abs(x);
+    float a = min(abs(x), 1.0);
     float r = (-0.156583 * a + HalfPi) * sqrt(1.0 - a);
     return x >= 0.0 ? r : Pi - r;
 }
@@ -45,8 +45,7 @@ void main()
     vec2       size  = view.viewport.xy;
 
     // A half-resolution output takes each frame another texel of its two by two block.
-    ivec2 offset = pc.scale > 1u ? ivec2(frame & 1u, (frame >> 1) & 1u) : ivec2(0);
-    ivec2 p      = min(cell * int(pc.scale) + offset, ivec2(size) - 1);
+    ivec2 p      = signalPixel(view, cell, pc.scale, signalOffset(view, pc.scale));
     float d      = fetchTexel(pc.depth, p, 0).x;
     if (d >= 1.0)
     {

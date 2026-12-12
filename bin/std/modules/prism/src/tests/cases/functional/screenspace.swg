@@ -320,6 +320,8 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     Swag.require(livePasses(ref renderer, "diffuse blur") == 0)
     Swag.require(livePasses(ref renderer, "indirect diffuse") == 1)
     Swag.require(livePasses(ref renderer, "camera cut") == 1)
+    Swag.require(accessOf(ref renderer, "reflection resolve", "camera cut", .Sampled) != null)
+    Swag.require(accessOf(ref renderer, "diffuse resolve", "camera cut", .Sampled) != null)
     Swag.require(livePasses(ref renderer, "half-resolution signal guide") == 1)
     Swag.require(renderer.graph.historyCount() == 8)
 

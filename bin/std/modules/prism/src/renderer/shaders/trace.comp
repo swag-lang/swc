@@ -40,19 +40,22 @@ void main()
     ScreenView view   = SCREEN_VIEW(pc.view);
     uint       frame  = uint(view.camera.w);
     vec2       size   = view.viewport.xy;
-    ivec2      offset = pc.scale > 1u ? ivec2(frame & 1u, (frame >> 1) & 1u) : ivec2(0);
-    ivec2      p      = min(cell * int(pc.scale) + offset, ivec2(size) - 1);
+    ivec2      p      = signalPixel(view, cell, pc.scale, signalOffset(view, pc.scale));
     float      d      = fetchTexel(pc.depth, p, 0).x;
-    GBufferSample surface = readGBuffer(pc.normals, p);
-#ifndef INDIRECT_DIFFUSE
-    if (d >= 1.0 || surface.roughness > pc.maxRoughness)
-#else
     if (d >= 1.0)
-#endif
     {
         imageStore(IMAGE_RGBA32F(pc.destination), cell, vec4(0.0, 0.0, 0.0, -1.0));
         return;
     }
+
+    GBufferSample surface = readGBuffer(pc.normals, p);
+#ifndef INDIRECT_DIFFUSE
+    if (surface.roughness > pc.maxRoughness)
+    {
+        imageStore(IMAGE_RGBA32F(pc.destination), cell, vec4(0.0, 0.0, 0.0, -1.0));
+        return;
+    }
+#endif
 
     vec2 uv       = texelCenter(p, size);
     vec3 position = worldPosition(view, uv, d);

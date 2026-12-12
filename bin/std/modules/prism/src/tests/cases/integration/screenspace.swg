@@ -252,6 +252,12 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     addBoxes(ref scene, floor, 0)
     addBoxes(ref scene, cube, 1)
 
+    // A one-pixel matte strip in front of the reflected cube is absent from
+    // every other half-resolution guide. It must not borrow the mirror's light.
+    scene.materials.add(Prism.Material{roughness: 1})
+    let strip: [1] ScreenTestBox = [{{-0.006, 1, 2.49}, {0.006, 1.5, 2.5}}]
+    addBoxes(ref scene, strip, 2)
+
     var renderer = expect Prism.Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = true
     expect renderer.upload(ref scene)
@@ -265,6 +271,9 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     camera.pitch       = Angle.fromDegrees(25)
     camera.sceneRadius = 5
 
+    let foreground = world.instanceOf(2)
+    world.setTransform(foreground, Matrix4x4.createTranslation({10, 0, 0}))
+
     // The mirror image of the cube's center, where the line from the eye to it crosses the floor.
     let eye     = camera.position()
     let mirror  = Vector3{0, -1, 0}
@@ -277,6 +286,24 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     Console.printf("screen-space reflection: mirror % % %, beside % % %\n", red.r, red.g, red.b, empty.r, empty.g, empty.b)
     Swag.require(red.r > 100 and cast(s32, red.r) > cast(s32, red.g) * 3, "the mirror shows the red cube")
     Swag.require(empty.r < 30, "the floor beside reflects nothing on screen")
+
+    world.setTransform(foreground, Matrix4x4.createIdentity())
+    let center = pixelOf(camera, crossed, 97, 64)
+    renderer.settings.screenSpace.debugView = .Roughness
+    let mask = renderFrames(gpu, ref renderer, ref world, camera, 97, 64, 1)
+    Swag.require(mask.pixelColor(center.x, center.y).r > 240 and mask.pixelColor(center.x + 1, center.y).r < 40, "only the center pixel sees the matte strip")
+    renderer.settings.screenSpace.debugView = .Reflections
+    for resolution in [ScreenSpaceResolution.Half, .Full]
+    {
+        renderer.settings.screenSpace.reflections.resolution = resolution
+        discard renderFrames(gpu, ref renderer, ref world, camera, 97, 64, 4)
+        for 4
+        {
+            let frame = renderFrames(gpu, ref renderer, ref world, camera, 97, 64, 1)
+            Swag.require(frame.pixelColor(center.x, center.y).r < 5, "no mirror light leaks onto the thin foreground")
+            Swag.require(frame.pixelColor(center.x + 2, center.y).r > 60, "the mirror retains its reflection next to the thin foreground")
+        }
+    }
 }
 
 // An object that moves right between two frames has motion toward +X in the G-buffer, and the
@@ -810,6 +837,7 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
         checkTransparentMotion(gpu, 1)
         checkTransparentMotion(gpu, 0.75)
         checkTransparentMotion(gpu, 1, true)
+        checkTransparentMotion(gpu, 0.75, true)
     }
 }
 

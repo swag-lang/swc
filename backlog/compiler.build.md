@@ -430,8 +430,10 @@ backends are the supported architecture. Refresh measurements before using them 
   `adjust` varies across repeated builds with four workers.
 - Progress: indexed native link partitions derive from the function count, so worker count
   no longer changes function placement. The workspace case compares parallel and serial builds.
+- Progress: debug records omit synthetic inline results and loop storage. Those slots
+  carried scheduler-dependent names into the DWARF variable records.
 - Next: trace the first differing pass in the Pixel functions and identify which consumers observe
-  incomplete write summaries. Recheck the reported debug line-table variation with `--debug`.
+  incomplete write summaries.
 - Done when: repeated parallel `gui` rebuilds produce byte-identical artifacts under both
   compiler executables.
 - Related: compiler.build.003, compiler.build.030.

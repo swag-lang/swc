@@ -364,6 +364,8 @@ to record a diagnostic view of the same camera path.
 Use `--window-rect=80,50,1600,1000` to set the outer window's X, Y, width and height
 in physical pixels, subject to Swag Scope's minimum window size.
 Add `--background-preview` on Windows to keep the foreground window active while recording.
+When scripting a recording, wait for `Swag Scope preview ready` on standard output before
+starting capture. It marks the first model frame and the start of the camera path.
 
 ```powershell
 swagcapture capture --help

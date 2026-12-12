@@ -631,6 +631,7 @@ impl ModelView
                 if .orbitPreview
                 {
                     .orbitClock.start()
+                    Console.println("Swag Scope preview ready")
                 }
 
                 .views.display.post(.BottomRight, texts().log_ModelReady)
@@ -647,6 +648,11 @@ impl ModelView
             {
                 .inFlight = false
                 .preparing = false
+                if .orbitPreview
+                {
+                    Console.printf("Swag Scope preview failed: %\n", reason)
+                }
+
                 .services.failed(me, reason)
                 return
             }

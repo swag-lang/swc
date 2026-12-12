@@ -48,6 +48,15 @@ struct Options
     orbitFrames:          u32                                // Frames of a turn around the scene after full detail in a loading measure, the budget checked on each.
     meshLevelError:       f32 = -1                           // Screen pixels the error of a drawn level of detail may cover in a loading measure; negative for the renderer's default.
     farFactor:            f32 = 1                            // Factor on the distance of the camera from the scene in a loading measure, to measure it from afar.
+    cacheDirectory:       String                             // Local tier of the renderer's cook cache; empty for its default.
+    sharedCache:          String                             // Shared tier of the cook cache, such as a directory on a network share; empty for none.
+    cookOnDemand:         bool = true                        // Whether what no tier holds is cooked; otherwise the sources are used as they are.
+}
+
+// Returns the cook cache settings of the renderer: they borrow the strings of `options`.
+func cookOptionsOf(options: *const Options)->Prism.CookOptions
+{
+    return {directory: options.cacheDirectory, shared: options.sharedCache, onDemand: options.cookOnDemand}
 }
 
 // What `-load` measures: the time from the start of the import to the first frame and to the
@@ -316,7 +325,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     defer Prism.closeDevice(device)
     let target = try device.createTarget({width: width, height: height})
     defer device.destroyTarget(target)
-    var renderer = try Prism.Renderer.create(device)
+    var renderer = try Prism.Renderer.create(device, {cook: cookOptionsOf(options)})
     renderer.settings = renderSettings(options)
     if options.uploadBudget
     {
@@ -431,6 +440,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     let orbited   = watch.elapsedMicroseconds()
     let stats     = renderer.imageStreamingStats()
     let meshStats = renderer.meshStreamingStats()
+    let cookStats = renderer.cookStats()
 
     deref stage = "save"
     try image.save(output)
@@ -442,7 +452,9 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
                     " meshes_ready_us=", meshes, " streamed_primitives=", meshStats.primitives, " failed_primitives=", meshStats.failed,
                     " mesh_bytes_read=", meshStats.loader.bytesRead, " cooked_primitives=", meshStats.cooked, " mesh_levels=", meshStats.levels,
                     " mesh_resident_levels=", meshStats.residentLevels, " mesh_resident_bytes=", meshStats.residentBytes,
-                    " drawn_triangles=", fullTriangles)
+                    " drawn_triangles=", fullTriangles, " cook_local_hits=", cookStats.localHits, " cook_shared_hits=", cookStats.sharedHits,
+                    " cook_misses=", cookStats.misses, " cook_published=", cookStats.published, " sources_hashed=", cookStats.sources.hashed,
+                    " source_bytes_hashed=", cookStats.sources.bytesHashed, " source_lookups=", cookStats.sources.lookups)
 }
 
 // Returns a transform that places a light at `position`, shining along `direction`.
@@ -567,7 +579,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     defer Prism.closeDevice(device)
     let target = try device.createTarget({width: width, height: height})
     defer device.destroyTarget(target)
-    var renderer = try Prism.Renderer.create(device)
+    var renderer = try Prism.Renderer.create(device, {cook: cookOptionsOf(options)})
     try renderer.setEnvironment(constantSky({options.sky[0], options.sky[1], options.sky[2]}))
 
     // The probe volume is asked for before the upload, which then builds the traced scene.

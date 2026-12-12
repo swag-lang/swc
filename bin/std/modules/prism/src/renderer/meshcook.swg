@@ -10,12 +10,14 @@ using Core, Core.Math
 // primitive as imported; each coarser level holds about half the triangles of the previous one,
 // simplified by [[Prism.MeshSimplifier]] with seams and borders locked.
 //
-// A cook is plain data, captured by the decode that cooks; the directory of its pack belongs to
-// the [[MeshStreaming]] that outlives its decodes.
+// The pack is a result of the cooker `prism-mesh` in the cook cache of the renderer
+// ([[Core.Cook.Cache]], std.core.067): its key hashes the content of the ranges, how they are
+// decoded, and the build. A cook is plain data, captured by the decode that cooks; the cache
+// belongs to the renderer, which outlives the decodes.
 struct MeshCook
 {
-    enabled: bool     // Whether the primitive is cooked into a pack.
-    key:     u64      // Key of the pack: the primitive's ranges, recipe and files.
+    enabled: bool         // Whether the primitive is cooked into a pack.
+    key:     Cook.Key     // Key of the pack, once the lookup computed it.
 }
 
 // Head of the descriptor of a cooked mesh, followed by one [[CookedMeshLevel]] per level,
@@ -57,42 +59,31 @@ impl MeshCook
     // Largest error of a collapse, as a share of the radius of the primitive's box.
     const MaxRelativeError = 0.5_f32
 
-    // Returns how the primitive stored as `file` is cooked into a pack when `enabled`. `stamps`
-    // caches the size and modification time of the files it reads, by path.
-    func create(enabled: bool, file: *const PrimitiveFile, stamps: *HashTable!{String, u64})->MeshCook
-    {
-        var result: #returntype
-        result.enabled = enabled
-        if not enabled
-        {
-            return result
-        }
+    // Returns the cooker of the mesh packs.
+    func cooker()->Cook.Cooker => cookerOf("prism-mesh")
 
-        var key = file.identity((cast(u64, CookedSection.MeshBuffers) << 32) | CookedLayout)
+    // Returns the recipe of the cook of the primitive stored as `file`: the content of its ranges
+    // and how they are decoded, not where they lie.
+    func recipe(file: *const PrimitiveFile)->Cook.Recipe
+    {
+        var result = Cook.Recipe.create(cooker())
         for range in file.ranges
         {
-            let path = range.path.toString()
-            if not stamps.contains(range.path)
-            {
-                // A file that cannot be read has no stamp: its primitive fails when it is read.
-                let info    = catch File.info(path) orelse File.FileInfo{}
-                let numbers: [1] u64 = [info.size]
-                var stamp   = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, numbers.buffer), #sizeof(numbers)))
-                stamp = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref info.lastWriteTime), #sizeof(Time.DateTime)), stamp)
-
-                stamps.add(String.from(path), stamp)
-            }
-
-            let stamp: [1] u64 = [stamps.find(range.path).value]
-            key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, stamp.buffer), #sizeof(stamp)), key)
+            result.addInput(range.path, range.offset, range.size)
+            let numbers: [3] u64 = [range.encoding.byteStride, range.encoding.count, range.encoding.byteLength]
+            result.addParameter("encoding", Swag.makeSlice(cast([*] const u8, ref numbers), #sizeof(numbers)))
+            result.addParameter("mode", range.encoding.mode.toSlice())
+            result.addParameter("filter", range.encoding.filter.toSlice())
         }
 
-        result.key = key
+        result.addNumber("recipe", file.recipe.identity(0))
+        result.addNumber("vertices", file.vertexCount)
+        result.addNumber("indices", file.indexCount)
+        result.addParameter("bounds", Swag.makeSlice(cast([*] const u8, ref file.bounds), #sizeof(Bounds)))
+        let build = buildIdentity()
+        result.addParameter("build", build.toSlice())
         return result
     }
-
-    // Returns the path of the pack of the cook in `directory`.
-    mtd const path(directory: string)->String => Path.combine(directory, Format.toString("mesh-%{X016}.swagpack", .key))
 
     // Returns the levels a valid descriptor lists, coarsest first; empty when `descriptor` is not
     // one this cook writes.
@@ -186,9 +177,9 @@ impl MeshCook
         return result
     }
 
-    // Writes `cooked` as the pack of the cook in `directory`, replacing it; failures are ignored,
-    // as the next run cooks the primitive again.
-    mtd const write(cooked: CookedMesh, directory: string)
+    // Publishes `cooked` as the pack of the cook in `cache`; failures are ignored, as the next run
+    // cooks the primitive again.
+    mtd const write(cooked: CookedMesh, cache: *Cook.Cache)
     {
         var parts: Array!{[..] const u8}
         for index in cooked.levels.count
@@ -197,9 +188,10 @@ impl MeshCook
         }
 
         let descriptor = descriptorOf(cooked)
-        var writer     = Streaming.PackWriter.create(cookedProducer(), .key)
+        var writer     = Streaming.PackWriter.create(cooker().producer(), .key.value64())
         writer.add(cast(u32, CookedSection.MeshBuffers), Resource, parts.toSlice(), descriptor.toSlice())
-        catch writer.save(.path(directory))
+        let bytes = writer.finish()
+        cache.publish(cooker(), .key, bytes.toSlice())
     }
 }
 
@@ -322,10 +314,10 @@ func encodeLevel(output: *Array!{u8}, source: StreamedGeometry, streams: Geometr
     encodeGeometry(output, head, view)
 }
 
-// Decodes a deferred primitive from its ranges, cooks its levels, writes them as the pack of
-// `cook` in `directory` when it has one, and delivers them all: a cooked descriptor, then each
+// Decodes a deferred primitive from its ranges, cooks its levels, publishes them as the pack of
+// `cook` in `cache` when it has a key, and delivers them all: a cooked descriptor, then each
 // level, coarsest first, each starting on a multiple of 16 bytes.
-func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveFile, cook: MeshCook, directory: string) fail
+func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveFile, cook: MeshCook, cache: *Cook.Cache) fail
 {
     var ranges: Array!{[..] const u8}
     for index in context.dependencyCount()
@@ -335,9 +327,9 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
 
     let primitive = try file.decode(ranges.toSlice())
     let cooked    = MeshCook.cook(ref primitive)
-    if cook.enabled and not context.isCancelled()
+    if cook.enabled and not cook.key.isEmpty() and not context.isCancelled()
     {
-        cook.write(cooked, directory)
+        cook.write(cooked, cache)
     }
 
     let descriptor = MeshCook.descriptorOf(cooked)

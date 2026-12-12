@@ -53,14 +53,49 @@ private struct CachedEnvironment
     sampling:    Array!{AliasEntry}     // Alias table that the traced passes choose its directions with.
 }
 
+// What a [[Prism.Renderer]] cooks, and where it keeps what it cooked (std.prism.024).
+//
+// The renderer cooks the images without levels into textures of levels, the streamed primitives
+// into levels of detail, and the environments and the BRDF table it bakes. Each result lives in
+// the tiers of a [[Core.Cook.Cache]] under a key that hashes the content of its sources: a local
+// directory first, then, when `shared` is given, a directory that several machines share, such as
+// a network share, where a result one machine published is found by the others. A shared tier
+// that does not answer within `sharedTimeout` milliseconds is left alone for a while: the
+// renderer cooks instead of waiting.
+struct CookOptions
+{
+    public
+    {
+        enabled:       bool = true                    // Whether anything is cooked, or read cooked, at all.
+        directory:     string = ""                    // Local tier; empty for `swag-prism/cache` under the temporary directory, which a test run does not use.
+        shared:        string = ""                    // Shared tier, searched after the local one; empty for none.
+        sharedAccess:  Cook.TierAccess = .ReadWrite   // Whether the shared tier is read, written, or both.
+        copyShared:    bool = true                    // Whether a result found in the shared tier is copied to the local one, or read where it lies.
+        localBudget:   u64 = 4 * 1024 * 1024 * 1024   // Bytes the local tier keeps; the results used least recently are deleted beyond. Zero for no bound.
+        sharedTimeout: u32 = 2000                     // Milliseconds a lookup waits for the shared tier.
+        racyWindow:    u32 = 2000                     // Milliseconds after its last change during which a file is hashed again at each run: file systems, network ones above all, keep coarse modification times.
+        onDemand:      bool = true                    // Whether a result found in no tier is cooked; otherwise the source is used as it is.
+        textures:      bool = true                    // Whether images without levels are cooked into textures of levels.
+        meshes:        bool = true                    // Whether streamed primitives are cooked into levels of detail.
+        environments:  bool = true                    // Whether baked environments and the BRDF table are kept.
+    }
+}
+
 // Settings of a [[Prism.Renderer]], fixed when it is created.
 struct RendererOptions
 {
     public
     {
-        cacheDirectory: string = ""       // Directory where baked environments, the BRDF table and cooked textures are kept between runs; empty for `swag-prism/cache` under the temporary directory, which a test run does not use.
-        diskCache:      bool = true       // Whether baked environments and cooked textures are kept on disk at all.
+        cook: CookOptions     // What the renderer cooks, and where it keeps it.
     }
+}
+
+// What the renderer keeps of [[Prism.CookOptions]] once its cache is open.
+private struct CookChoices
+{
+    textures: bool
+    meshes:   bool
+    onDemand: bool
 }
 
 // Draws a [[Prism.RenderWorld]] through an [[Prism.IDevice]], with physically based shading.
@@ -77,8 +112,9 @@ struct RendererOptions
 // the three alpha modes, and double-sided lighting. Surfaces are lit by an environment
 // prefiltered for image-based lighting: [[Prism.Renderer.setEnvironment]] bakes one from an HDR
 // image, and the first frame that has none bakes a neutral studio ([[Prism.Environment.studioImage]]).
-// Baked environments are kept on disk ([[Prism.RendererOptions]]), so that a later run reads them
-// back instead of baking them again.
+// Baked environments, cooked textures and the levels of detail of streamed primitives are kept in
+// a cook cache ([[Prism.CookOptions]]), so that a later run, or another machine sharing the
+// cache, reads them back instead of computing them again.
 // On a device with storage buffers, the world's punctual lights are assigned to clusters of the
 // view by a [[Prism.LightGrid]] and shaded with their shadows ([[Prism.ShadowSettings]]); a world
 // with lights is lit by them instead of the headlight.
@@ -155,6 +191,8 @@ struct Renderer
     screenSpace:        ScreenSpaceLighting      // Screen-space lighting, where the device runs it.
     screenSpaceFrame:   bool                     // Whether the current frame runs the screen-space passes.
     tracedReflections:  TracedReflections        // Reflections traced through `rayStructures`, beside the screen-space ones.
+    cookCache:          maybe *Cook.Cache        // Where cooked results are kept; null when nothing is.
+    cooking:            CookChoices              // What is cooked into `cookCache`.
     imageStreaming:     maybe *ImageStreaming    // Images streamed from their files, created by the first upload that has one.
     imageUploadBudget:  u64 = 64 * 1024 * 1024   // Bytes of streamed image levels a frame writes, beyond its first change.
     meshStreaming:      maybe *MeshStreaming     // Primitives streamed from their files, created by the first upload that has one.
@@ -223,8 +261,25 @@ impl Renderer
     // bakes the studio.
     func create(device: IDevice, options: RendererOptions = {})->Renderer fail
     {
-        let cacheDirectory = environmentCacheDirectory(options)
-        var result         = Renderer{device: device, baker: try EnvironmentBaker.create(device, {cacheDirectory: cacheDirectory}), frames: FrameRing.create(2), frameProfiler: FrameProfiler.create()}
+        // The renderer owns the cache once it exists; until then, a failure deletes it.
+        let cookCache = openCookCache(options.cook)
+        var owned     = false
+        defer
+        {
+            if not owned and cookCache
+            {
+                Memory.delete(cookCache)
+            }
+        }
+
+        let cooking = CookChoices{options.cook.textures, options.cook.meshes, options.cook.onDemand}
+        var result  = Renderer{device: device,
+                               baker: try EnvironmentBaker.create(device, {cache: options.cook.environments ? cookCache : null}),
+                               cookCache: cookCache,
+                               cooking: cooking,
+                               frames: FrameRing.create(2),
+                               frameProfiler: FrameProfiler.create()}
+        owned = true
         result.lighting = device.features().storageBuffers
 
         let output = PipelineDesc{shaders: {cast(string, FullScreenShader), cast(string, ToneMapShader)},
@@ -273,18 +328,18 @@ impl Renderer
         return result
     }
 
-    // Returns the directory where a renderer created with `options` keeps baked environments and
-    // cooked textures, empty for none.
-    internal func environmentCacheDirectory(options: RendererOptions)->String
+    // Returns the local directory of the cook cache of a renderer created with `options`, empty
+    // for none.
+    internal func cookDirectory(options: CookOptions)->String
     {
-        if not options.diskCache
+        if not options.enabled
         {
             return ""
         }
 
-        if options.cacheDirectory.count
+        if options.directory.count
         {
-            return String.from(options.cacheDirectory)
+            return String.from(options.directory)
         }
 
         // A test computes what it checks, whatever an earlier run left behind.
@@ -294,6 +349,31 @@ impl Renderer
         }
 
         return Path.combine(Env.getSpecialDirectory(.Temp), "swag-prism", "cache")
+    }
+
+    // Opens the cook cache `options` describe; null when it has no tier.
+    internal func openCookCache(options: CookOptions)->maybe *Cook.Cache
+    {
+        let local = cookDirectory(options)
+        var tiers: Array!{Cook.Tier}
+        if local.count
+        {
+            tiers.add({path: local})
+        }
+
+        if options.enabled and options.shared.count
+        {
+            tiers.add({path: options.shared, access: options.sharedAccess, shared: true})
+        }
+
+        if tiers.isEmpty()
+        {
+            return null
+        }
+
+        let result = Memory.new!{Cook.Cache}()
+        result.open({tiers: tiers.toSlice(), localBudget: options.localBudget, sharedTimeout: options.sharedTimeout, copyShared: options.copyShared, racyWindow: options.racyWindow})
+        return result
     }
 
     mtd opDrop()
@@ -343,6 +423,24 @@ impl Renderer
         {
             Memory.delete(.meshStreaming)
         }
+
+        // The streaming states waited for the decodes that publish to the cache.
+        if .cookCache
+        {
+            Memory.delete(.cookCache)
+        }
+    }
+
+    // Returns the counters of the cook cache of the renderer: the results found in each tier, the
+    // misses, the source files hashed; zero when it keeps nothing ([[Prism.CookOptions]]).
+    mtd cookStats()->Cook.CacheStats
+    {
+        if let cache = .cookCache
+        {
+            return cache.stats()
+        }
+
+        return {}
     }
 
     // Lights following frames with the environment of an equirectangular radiance image.

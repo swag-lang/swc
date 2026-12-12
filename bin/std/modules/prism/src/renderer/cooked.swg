@@ -11,21 +11,21 @@ enum CookedSection: u32
 }
 
 // Version of the layout of the sections Prism writes in its packs; raise it whenever the content
-// of a section changes, so that packs of the previous layout read as absent.
-const CookedLayout = 1_u32
+// of a section changes, so that packs of the previous layout are not found.
+const CookedLayout = 2_u32
 
-// Returns the identity of Prism as the producer of a pack: the layout of its sections and the
-// build of the compiler that compiled it, whose code computed the content.
-func cookedProducer()->u64
-{
-    let identity = Format.toString("prism cooked layout % swc %.%.%", CookedLayout, #swcversion, #swcrevision, #swcbuildnum)
-    return Hash.xxHash64(identity)
-}
+// Returns the cooker of Prism named `name` ([[Core.Cook.Cooker]]): its version is the layout of
+// the sections, and every key of Prism also hashes [[buildIdentity]].
+func cookerOf(name: string)->Cook.Cooker => {name: name, version: CookedLayout}
+
+// Returns the build of the compiler that compiled Prism, whose code computes what it cooks: a
+// parameter of every key of Prism, so that another build cooks again.
+func buildIdentity()->String => Format.toString("swc %.%.%", #swcversion, #swcrevision, #swcbuildnum)
 
 // Returns the payload of resource `name` of section `section` in the pack file `path`, empty when
-// there is no such file, or when it is not a pack, was written by another producer or format
-// version, under another key, without that resource, or is damaged.
-func readCookedResource(path: string, key: u64, section: CookedSection, name: string)->Array!{u8}
+// there is no such file, or when it is not a pack, was written by another cooker, under another
+// key, without that resource, or is damaged.
+func readCookedResource(path: string, cooker: Cook.Cooker, key: Cook.Key, section: CookedSection, name: string)->Array!{u8}
 {
     var result: Array!{u8}
     if not File.exists(path)
@@ -39,7 +39,7 @@ func readCookedResource(path: string, key: u64, section: CookedSection, name: st
     }
 
     let resource = index.find(name)
-    if index.producer != cookedProducer() or index.key != key or resource == Streaming.Pack.NoResource or
+    if index.producer != cooker.producer() or index.key != key.value64() or resource == Streaming.Pack.NoResource or
        index.resourceKind(resource) != cast(u32, section)
     {
         return result

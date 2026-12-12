@@ -183,14 +183,20 @@ costs time, so keep it for a correctness pass and measure times without it.
 `prismbench` prints, besides the times `run.py` compares, `device_us` (opening the device and the
 renderer), `environment_us` (decoding and baking the panorama, in a frame of its own before the
 scene), and the scene's light, animation and posed clip counts. The renderer keeps what it bakes
-in its disk cache (`swag-prism/cache` under the temporary directory, see
-`Prism.RendererOptions`): after the first run, `environment_us` and `device_us` measure reading
-the panorama's cubes and the BRDF table back. Delete that directory to measure a bake. With
-`-load Streamed`, PNG and JPEG textures are cooked into the same directory on the first run
-(`texture-*.swagpack`) and streamed by level from it afterwards; delete those files to measure a
-cook. With `-defer-meshes` as well, each streamed primitive is cooked there into levels of detail
-(`mesh-*.swagpack`) on the first run and streamed coarsest first afterwards; `-farFactor` places
-the camera that many times farther and `-meshLevelError` sets the pixels a drawn level's error may
+and cooks in its cook cache (`swag-prism/cache` under the temporary directory, see
+`Prism.CookOptions`), under keys that hash the content of the sources: after the first run,
+`environment_us` and `device_us` measure reading the panorama's cubes and the BRDF table back.
+Delete that directory to measure a bake; a loading measure or a rig
+can name another one with `-cache-directory`. With
+`-load Streamed`, PNG and JPEG textures are cooked into it on the first run
+(`prism-texture-*.swagpack`) and streamed by level from it afterwards. With `-defer-meshes` as
+well, each streamed primitive is cooked there into levels of detail (`prism-mesh-*.swagpack`) on
+the first run and streamed coarsest first afterwards. `-shared-cache` adds a shared tier, such as
+a directory on a network share, searched after the local one and published to; `-cook-on-demand
+false` uses the sources as they are when no tier holds their cook. The loading line counts the
+cache's `cook_local_hits`, `cook_shared_hits`, `cook_misses` and the `sources_hashed` and
+`source_bytes_hashed` a warm start avoids. `-farFactor` places the camera that many times farther
+and `-meshLevelError` sets the pixels a drawn level's error may
 cover, and the result line counts `drawn_triangles` and `mesh_resident_bytes`.
 
 ## Metrics

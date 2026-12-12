@@ -1810,8 +1810,38 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   those encoders. BC5 for normal maps (and BC4 for one-channel data) would halve or quarter them at
   better precision, but needs the material role at cook time and Z reconstruction in the shaders,
   and glTF packs occlusion, roughness and metal into one image, so BC4 has no FlightHelmet image to
-  take. The key trusts path, size and modification time rather than the content, and nothing prunes
-  packs that no source uses any more, mesh packs of generated levels included.
+  take.
+- Stage 4b (done): the three cookers run on the core cook cache (std.core.067). Textures
+  (`prism-texture`), mesh levels (`prism-mesh`) and environments and the BRDF table
+  (`prism-environment`, `prism-brdf`) are results of `Core.Cook.Cache`, keyed by the MD5 of the
+  content of their sources (the image file, the byte ranges of a primitive, the panorama's
+  pixels), their parameters and the compiler build, never by path or time; packs of the earlier
+  names and producers are not found. An image or primitive starts with a lookup through its
+  loader (`Cache.requestLookup`): known sources are keyed from the source index, others hashed
+  on the loader workers, then the key is found in the tiers or cooked; a damaged pack is removed
+  and cooked again. `Prism.CookOptions` (`RendererOptions.cook`) replaces `cacheDirectory` and
+  `diskCache`: `enabled`, `directory` (default `swag-prism/cache` under the temporary directory,
+  none in tests), `shared` with `sharedAccess` and `copyShared`, `localBudget` (4 GiB, LRU),
+  `sharedTimeout`, `racyWindow`, `onDemand` (cook what no tier holds, or stream the source
+  as it is), and `textures`, `meshes`, `environments`. `Renderer.cookStats` reports the cache;
+  `prismbench` takes `-cache-directory`, `-shared-cache` and `-cook-on-demand` and prints the
+  hits, misses and bytes hashed. The BC7 agent's alternative (stream a key-matching pack first,
+  verify the source afterwards at low priority) was weighed: with the source index a warm start
+  hashes nothing, so the content check costs about 2 us a file and needs no later recook; a cold
+  start hashes each source once at about 600 MB/s before its lookup.
+- Measured (stage 4b, prismbench `-load Streamed` 640x480 on lavapipe, 4 shared cores, one run
+  each): FlightHelmet glTF, cold (empty local tier) first frame 1.20 s, data ready 7.75 s, full
+  detail 8.38 s, 45.1 MB of PNG hashed, 17 results published (48 MB); warm local first frame
+  0.56 s, full detail 2.55 s, nothing hashed, 17 local hits; shared only (a second machine's
+  empty local tier, a shared directory a first machine published to) first frame 0.55 s, full
+  detail 2.24 s, 17 shared hits copied local, the sources hashed once into its own index.
+  Sponza with `-defer-meshes`: cold first frame 0.43 s, meshes ready 16.8 s, full detail 17.4 s,
+  174 results (87 MB), 248 source ranges hashed (53.4 MB); warm first frame 0.10 s, meshes ready
+  1.09 s, full detail 1.33 s; shared only first frame 0.08 s, meshes ready 1.05 s, full detail
+  1.61 s, 170 shared hits.
+- Stage 4b remaining: shader compilation as a fourth cooker with a shipped fallback
+  (std.core.067); a scene cooked ahead of time by a tool through `Cook.Graph`; a cold start
+  could stream the source while hashing it instead of hashing before the lookup.
 - Stage 6 (Linux done): `Streaming.FileSource` takes `FileSourceOptions` (`backend`
   `Automatic`, `Threads` or `Ring`, `threads`, `queueDepth`) and answers `backend()`. On Linux it
   creates an `io_uring` ring of its own (raw `io_uring_setup`/`io_uring_enter`, both queues in one

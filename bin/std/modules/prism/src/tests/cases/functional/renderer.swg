@@ -710,11 +710,12 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
     Swag.require(lit.environments.count == 1 and lit.environment == set)
 }
 
-// Baked environments are kept under the directory the options name, under the temporary
-// directory by default, and nowhere when the disk cache is off; a test run keeps none by default.
+// Cooked results are kept under the directory the options name, under the temporary directory
+// by default, and nowhere when cooking is off; a test run keeps none by default.
 #test
 {
-    Swag.require(Renderer.environmentCacheDirectory({}).isEmpty())
-    Swag.require(Renderer.environmentCacheDirectory({cacheDirectory: "environments"}) == "environments")
-    Swag.require(Renderer.environmentCacheDirectory({cacheDirectory: "environments", diskCache: false}).isEmpty())
+    Swag.require(Renderer.cookDirectory({}).isEmpty())
+    Swag.require(Renderer.cookDirectory({directory: "cooked"}) == "cooked")
+    Swag.require(Renderer.cookDirectory({directory: "cooked", enabled: false}).isEmpty())
+    Swag.require(Renderer.openCookCache({}) == null)
 }

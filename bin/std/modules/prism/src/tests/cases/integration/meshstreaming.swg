@@ -149,7 +149,7 @@ func requireSameFrame(a, b: Pixel.Image)
         world.extract(ref deferred)
         for run in 2
         {
-            var renderer = expect Prism.Renderer.create(gpu, {cacheDirectory: directory})
+            var renderer = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
             renderer.settings.toneMapper = .Clamp
             renderer.settings.screenSpace.enabled = false
             expect renderer.upload(ref deferred)

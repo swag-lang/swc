@@ -12,6 +12,13 @@ func freshDirectory()->String
     return Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-environment-cache-%{X016}", Guid64.random().value))
 }
 
+// Opens `cook` on `directory`, its one tier.
+func openTestCook(cook: *Cook.Cache, directory: string)
+{
+    let tiers: [1] Cook.Tier = [{path: directory}]
+    cook.open({tiers: tiers})
+}
+
 // Returns an equirectangular sky brighter overhead, with a sun at `sunAzimuth` radians, over a
 // darker ground: every face and level of its cubes differs.
 func skyImage(sunAzimuth: f32)->Pixel.Image
@@ -96,18 +103,20 @@ func rewriteFile(path: string, change: func||(*Array!{u8}))
 
     let directory = freshDirectory()
     defer catch Directory.delete(directory, true)
+    var cook: Cook.Cache
+    openTestCook(ref cook, directory)
     let image = skyImage(0.8)
 
     var plain     = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64})
     let reference = expect plain.bake(image, SmallEnvironment)
     Swag.require(not plain.cache.enabled())
 
-    var first = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cacheDirectory: directory})
+    var first = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cache: ref cook})
     Swag.require(first.cache.stats.reads == 0 and first.cache.stats.writes == 1)
     let baked = expect first.bake(image, SmallEnvironment)
     Swag.require(first.cache.stats.reads == 0 and first.cache.stats.writes == 2)
 
-    var second = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cacheDirectory: directory})
+    var second = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cache: ref cook})
     Swag.require(second.cache.stats.reads == 1 and second.cache.stats.writes == 0)
     let loaded = expect second.bake(image, SmallEnvironment)
     Swag.require(second.cache.stats.reads == 2 and second.cache.stats.writes == 0)
@@ -133,10 +142,12 @@ func rewriteFile(path: string, change: func||(*Array!{u8}))
 
     let directory = freshDirectory()
     defer catch Directory.delete(directory, true)
+    var cook: Cook.Cache
+    openTestCook(ref cook, directory)
     let image = skyImage(0.8)
     let other = skyImage(2.5)
 
-    var baker     = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cacheDirectory: directory})
+    var baker     = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cache: ref cook})
     let reference = expect baker.bake(image, SmallEnvironment)
     let path      = baker.cache.path(.Environment, baker.environmentKey(image, SmallEnvironment))
     Swag.require(File.exists(path))
@@ -174,9 +185,11 @@ func rewriteFile(path: string, change: func||(*Array!{u8}))
 
     let directory = freshDirectory()
     defer catch Directory.delete(directory, true)
+    var cook: Cook.Cache
+    openTestCook(ref cook, directory)
     let image = skyImage(0.8)
 
-    var first     = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cacheDirectory: directory})
+    var first     = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cache: ref cook})
     let reference = expect first.bake(image, SmallEnvironment)
     let path      = first.cache.path(.Environment, first.environmentKey(image, SmallEnvironment))
 
@@ -196,17 +209,17 @@ func rewriteFile(path: string, change: func||(*Array!{u8}))
 
     // The BRDF table, cut to its header.
     var tablePath: String
-    for file in expect Directory.enumerateFilePaths(directory) where Utf8.startsWith(Path.fileName(deref file), "brdf-")
+    for file in expect Directory.enumerateFilePaths(directory) where Utf8.startsWith(Path.fileName(deref file), "prism-brdf-")
     {
         tablePath = deref file
     }
 
     rewriteFile(tablePath, func(bytes: *Array!{u8}) { bytes.resize(Streaming.Pack.HeaderSize) })
-    var second = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cacheDirectory: directory})
+    var second = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cache: ref cook})
     Swag.require(second.cache.stats.reads == 0 and second.cache.stats.writes == 1)
     requireSameTexels(gpu, {first.brdfTable}, {second.brdfTable})
 
-    var third = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cacheDirectory: directory})
+    var third = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cache: ref cook})
     Swag.require(third.cache.stats.reads == 1 and third.cache.stats.writes == 0)
     requireSameTexels(gpu, {first.brdfTable}, {third.brdfTable})
 }
@@ -228,7 +241,7 @@ func rewriteFile(path: string, change: func||(*Array!{u8}))
     var images: [2] Pixel.Image
     for index in 2
     {
-        var renderer = expect Renderer.create(gpu, {cacheDirectory: directory})
+        var renderer = expect Renderer.create(gpu, {cook: {directory: directory}})
         Swag.require(renderer.environments.count == 0)
         var world: RenderWorld
         expect renderer.render(ref world, {}, target, {0, 0, 0, 1})

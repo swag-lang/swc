@@ -294,6 +294,18 @@ impl Cache
     // Returns the name of the file of the result of `cooker` under `key`.
     func fileName(cooker: Cooker, key: Key)->String => resultName(cooker.name, key, PackExtension)
 
+    // Returns the path the result of `cooker` under `key` has in the first writable local tier,
+    // whether it is there or not; empty when no local tier is writable.
+    mtd const localPath(cooker: Cooker, key: Key)->String
+    {
+        for tier in .tiers where not tier.shared and tier.access != .Read
+        {
+            return Path.combine(tier.path, fileName(cooker, key))
+        }
+
+        return {}
+    }
+
     // Returns the key of `recipe`, whose dependencies must be none, hashing the inputs the source
     // index does not know; waits for the files to be read.
     mtd keyOf(recipe: Recipe)->Key fail

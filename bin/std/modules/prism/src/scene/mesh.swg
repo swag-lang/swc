@@ -78,6 +78,10 @@ impl MorphTarget
 // [[Prism.MorphTarget]] offsets: the deformed vertex is the vertex plus the weighted sum of the
 // target offsets, then blended by its joints. Every primitive of a mesh has the same number of
 // targets, weighted by [[Prism.Mesh.weights]] unless the node gives its own.
+//
+// A primitive whose geometry the importer left in its files ([[Prism.ImportOptions.deferMeshBuffers]])
+// has empty vertex arrays and indices, and `deferred` says where its geometry is read; a renderer
+// streams it.
 struct Primitive
 {
     public
@@ -92,12 +96,14 @@ struct Primitive
         variants:     Array!{VariantMaterial}     // Materials that replace `material` under a variant.
         influences:   Array!{SkinInfluences}      // Joint influence sets of a skinned primitive, or empty.
         targets:      Array!{MorphTarget}         // Morph targets, or empty.
+        deferred:     PrimitiveFile               // Where the geometry is read when the importer left it in its files; empty otherwise.
     }
 }
 
 impl Primitive
 {
-    // Returns the number of triangles.
+    // Returns the number of triangles in `indices`; those of deferred geometry are in
+    // [[Prism.PrimitiveFile.indexCount]].
     mtd const triangleCount()->u64 => .indices.count / 3
 
     // Returns the texture coordinates of set `set`, empty when the primitive has none.
@@ -122,9 +128,15 @@ impl Primitive
         return .material
     }
 
-    // Returns the box of the vertex positions in local space.
+    // Returns the box of the vertex positions in local space, the one the file gives for a
+    // deferred primitive.
     mtd const bounds()->Bounds
     {
+        if not .deferred.isEmpty()
+        {
+            return .deferred.bounds
+        }
+
         var result: #returntype
         for position in .positions
         {

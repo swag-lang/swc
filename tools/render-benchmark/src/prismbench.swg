@@ -42,7 +42,8 @@ struct Options
     beforeSun:            Array!{f32}                        // Direction toward the sun x y z of the frames before the change, with `-before-frames`.
     beforeFrames:         u32                                // Frames rendered with the sun along `-before-sun` before the measured ones.
     load:                 Loading = .Measure                 // How the scene's images reach the GPU in a loading measure.
-    uploadBudget:         u32                                // MiB of streamed levels a frame writes in a loading measure; zero for the renderer's default.
+    uploadBudget:         u32                                // MiB of streamed levels, and of streamed geometry, a frame writes in a loading measure; zero for the renderer's defaults.
+    deferMeshes:          bool                               // Whether a loading measure also streams the geometry left in its files (`ImportOptions.deferMeshBuffers`).
     memoryBudget:         u32                                // MiB of GPU memory streamed images hold in a loading measure; zero for the renderer's default.
     orbitFrames:          u32                                // Frames of a turn around the scene after full detail in a loading measure, the budget checked on each.
 }
@@ -298,7 +299,8 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
 // images the frame draws first did, and `data_ready_us` when the loader had read and decoded
 // every level. `-orbitFrames` then turns the camera around the scene in that many frames, and
 // `peak_resident` is the most GPU memory the streamed images held over every frame. The full
-// detail frame is saved to `output`.
+// detail frame is saved to `output`. With `-defer-meshes`, full detail also waits for every
+// streamed primitive, and `meshes_ready_us` tells when the last one was written.
 func measureLoading(path, output: string, width, height: u32, options: Options, stage: *string) fail
 {
     var watch: Time.Stopwatch
@@ -314,6 +316,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     if options.uploadBudget
     {
         renderer.setImageUploadBudget(cast(u64, options.uploadBudget) * 1024 * 1024)
+        renderer.setMeshUploadBudget(cast(u64, options.uploadBudget) * 1024 * 1024)
     }
 
     if options.memoryBudget
@@ -326,7 +329,8 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     deref stage = "import"
     watch.restart()
     var importOptions: Prism.ImportOptions
-    importOptions.deferImageFiles = options.load == .Streamed
+    importOptions.deferImageFiles  = options.load == .Streamed
+    importOptions.deferMeshBuffers = options.deferMeshes
     if options.load == .Blocks
     {
         importOptions.textureCompression = device.features().preferredTextureCompression()
@@ -355,8 +359,17 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     var loaded  = false
     var shown   = false
     var peak    = renderer.imageStreamingStats().resident
+    var meshes  = first
+    var placed  = false
     for
     {
+        let meshStats = renderer.meshStreamingStats()
+        if not placed and meshStats.resident + meshStats.failed == meshStats.primitives
+        {
+            meshes = frames > 1 ? watch.elapsedMicroseconds() : first
+            placed = true
+        }
+
         let stats = renderer.imageStreamingStats()
         peak = Math.max(peak, stats.resident)
         let idle = stats.loader.queued + stats.loader.reading + stats.loader.waiting + stats.loader.decoding == 0
@@ -372,7 +385,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
             shown   = true
         }
 
-        if stats.settled == stats.images and idle
+        if placed and stats.settled == stats.images and idle
         {
             break
         }
@@ -397,6 +410,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
 
     let orbited = watch.elapsedMicroseconds()
     let stats   = renderer.imageStreamingStats()
+    let meshStats = renderer.meshStreamingStats()
 
     deref stage = "save"
     try image.save(output)
@@ -404,7 +418,9 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
                     " first_frame_us=", first, " data_ready_us=", frames > 1 ? ready : first, " full_detail_us=", full, " frames_to_full=", frames,
                     " visible_detail_us=", visible, " streamed=", stats.images, " failed=", stats.failed, " changes=", stats.changes,
                     " evicted=", stats.evicted, " resident=", stats.resident, " peak_resident=", peak, " orbit_us=", orbited,
-                    " bytes_read=", stats.loader.bytesRead, " peak_staging=", stats.loader.peakStagingBytes)
+                    " bytes_read=", stats.loader.bytesRead, " peak_staging=", stats.loader.peakStagingBytes,
+                    " meshes_ready_us=", meshes, " streamed_primitives=", meshStats.primitives, " failed_primitives=", meshStats.failed,
+                    " mesh_bytes_read=", meshStats.loader.bytesRead)
 }
 
 // Returns a transform that places a light at `position`, shining along `direction`.

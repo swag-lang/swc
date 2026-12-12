@@ -145,6 +145,8 @@ struct Renderer
     tracedReflections:  TracedReflections        // Reflections traced through `rayStructures`, beside the screen-space ones.
     imageStreaming:     maybe *ImageStreaming    // Images streamed from their files, created by the first upload that has one.
     imageUploadBudget:  u64 = 64 * 1024 * 1024   // Bytes of streamed image levels a frame writes, beyond its first change.
+    meshStreaming:      maybe *MeshStreaming     // Primitives streamed from their files, created by the first upload that has one.
+    meshUploadBudget:   u64 = 64 * 1024 * 1024   // Bytes of streamed geometry a frame writes, beyond its first primitive.
     imageMemoryBudget:  u64 = 1024 * 1024 * 1024 // Bytes of GPU memory the streamed images hold.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
@@ -316,6 +318,11 @@ impl Renderer
         {
             Memory.delete(.imageStreaming)
         }
+
+        if .meshStreaming
+        {
+            Memory.delete(.meshStreaming)
+        }
     }
 
     // Lights following frames with the environment of an equirectangular radiance image.
@@ -357,6 +364,11 @@ impl Renderer
         if .imageStreaming
         {
             .imageStreaming.clear()
+        }
+
+        if .meshStreaming
+        {
+            .meshStreaming.clear()
         }
 
         for primitive in .primitives
@@ -433,6 +445,13 @@ impl Renderer
     // [[Prism.Renderer.setImageMemoryBudget]]).
     // KTX2 files stream by level, as blocks the device samples when it can; other files arrive
     // whole, with a mip chain the device builds.
+    //
+    // Primitives whose geometry the importer left in its files ([[Prism.Primitive.deferred]]) are
+    // not drawn until it arrives: their byte ranges are read and decoded in the background, meshopt
+    // views and Draco primitives on workers, and each frame writes the primitives ready within the
+    // budget of [[Prism.Renderer.setMeshUploadBudget]] ([[Prism.Renderer.meshStreamingStats]],
+    // [[Prism.Renderer.setMeshPriority]]). Ray-traced passes only see the primitives resident at
+    // upload.
     mtd upload(scene: *const Scene) fail
     {
         .release()
@@ -544,32 +563,15 @@ impl Renderer
             .meshFirst.add(cast(u32, .primitives.count))
             for primitive in mesh.primitives
             {
-                // Listed before its buffers exist, so that a failure releases the ones created.
+                // Listed before its buffers exist, so that a failure releases the ones created. A
+                // deferred primitive is not drawn until its geometry arrives.
                 let material = primitive.material < defaultMaterial ? primitive.material : defaultMaterial
-                .primitives.add(GpuPrimitive{material: material, indexCount: cast(u32, primitive.indices.count), center: primitive.bounds().center()})
-                let gpu = .primitives.backPtr()
-                gpu.pipelines = Unresolved
-                let vertices = buildVertices(primitive)
-                gpu.vertices = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, vertices.buffer), vertices.count * #sizeof(Vertex)))
-                gpu.indices  = try .device.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, primitive.indices.buffer), primitive.indices.count * #sizeof(u32)))
-
-                // Further coordinate sets and colors go to a second stream, only when present.
-                let (extras, extraSets, hasColors) = buildExtras(primitive)
-                gpu.key = .materials[material].key | (cast(u64, extraSets) << ShaderKey.TexCoordShift)
-                if hasColors
+                .primitives.add(GpuPrimitive{material: material, center: primitive.bounds().center()})
+                .primitives.backPtr().pipelines = Unresolved
+                if primitive.deferred.isEmpty()
                 {
-                    gpu.key |= ShaderKey.VertexColorBit
-                }
-
-                if primitive.normals.count != primitive.positions.count
-                {
-                    gpu.key |= ShaderKey.FlatNormalBit
-                }
-
-                if extras.count
-                {
-                    gpu.extraStride = cast(u32, (extraSets * 2 + (hasColors ? 4 : 0)) * #sizeof(f32))
-                    gpu.extras      = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, extras.buffer), extras.count * #sizeof(f32)))
+                    let streams = GeometryStreams.build(primitive)
+                    try .writeGeometry(cast(u32, .primitives.count - 1), streams.view(primitive.indices.toSlice()))
                 }
 
                 try .deformation.addPrimitive(.device, primitive)
@@ -577,6 +579,9 @@ impl Renderer
         }
 
         .meshFirst.add(cast(u32, .primitives.count))
+
+        // Primitives the importer left in their files stream in over the following frames.
+        .startMeshStreaming(scene)
 
         // The traced passes need the scene in their own form, built only when they are on; with
         // ray queries, they trace its acceleration structures.
@@ -595,9 +600,10 @@ impl Renderer
         .pathTracer.restart()
         .emissiveLighting.restart()
 
-        // Compile what the scene draws ahead of the first frame, for unmirrored nodes.
+        // Compile what the scene draws ahead of the first frame, for unmirrored nodes; a streamed
+        // primitive compiles when it arrives.
         .multisample = .settings.samples > 1
-        for index in .primitives.count
+        for index in .primitives.count where .primitives[index].indexCount
         {
             let gpu      = ref .primitives[index]
             let deformed = .deformation.deforms(cast(u32, index))
@@ -611,6 +617,36 @@ impl Renderer
                 discard try .pipelineFor(gpu, .Opaque, false, deformed)
             }
         }
+    }
+
+    // Writes the vertex streams and the indices of primitive `index` to the GPU, and derives its
+    // shader key from the streams it has. The primitive is drawn from then on.
+    internal mtd writeGeometry(index: u32, geometry: GeometryView) fail
+    {
+        let gpu = ref .primitives[index]
+        gpu.vertices = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, geometry.vertices.buffer), geometry.vertices.count * #sizeof(Vertex)))
+        gpu.indices  = try .device.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, geometry.indices.buffer), geometry.indices.count * #sizeof(u32)))
+
+        // Further coordinate sets and colors go to a second stream, only when present.
+        gpu.key = .materials[gpu.material].key | (cast(u64, geometry.extraSets) << ShaderKey.TexCoordShift)
+        if geometry.hasColors
+        {
+            gpu.key |= ShaderKey.VertexColorBit
+        }
+
+        if geometry.flatNormals
+        {
+            gpu.key |= ShaderKey.FlatNormalBit
+        }
+
+        if geometry.extras.count
+        {
+            gpu.extraStride = cast(u32, (geometry.extraSets * 2 + (geometry.hasColors ? 4 : 0)) * #sizeof(f32))
+            gpu.extras      = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, geometry.extras.buffer), geometry.extras.count * #sizeof(f32)))
+        }
+
+        gpu.pipelines  = Unresolved
+        gpu.indexCount = cast(u32, geometry.indices.count)
     }
 
     // Draws `world` seen from `camera` into `target`, over `background`, then `overlays`.
@@ -630,6 +666,7 @@ impl Renderer
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
         try .pumpImages()
+        try .pumpMeshes()
 
         // Only a frame lit by the studio pays for it, the first time.
         if not .environment
@@ -1427,7 +1464,7 @@ private impl Renderer
     mtd addShadowDraws(world: *const RenderWorld, view: *ShadowView) fail
     {
         view.keys.clear()
-        for item in view.items where item.primitive < .primitives.count
+        for item in view.items where item.primitive < .primitives.count and .primitives[item.primitive].indexCount
         {
             let gpu = ref .primitives[item.primitive]
             if .materials[gpu.material].transparent
@@ -1687,8 +1724,8 @@ private impl Renderer
         }
     }
 
-    // Drops the draws of primitives the renderer does not hold, resolves the pipelines of the
-    // others, then orders them: opaque draws by pipeline and material, transparent ones from the
+    // Drops the draws of primitives the renderer does not hold or whose geometry is not resident
+    // yet, resolves the pipelines of the others, then orders them: opaque draws by pipeline and material, transparent ones from the
     // farthest to the nearest along `forward` from `eye`.
     mtd sortDraws(world: *const RenderWorld, eye, forward: Vector3) fail
     {
@@ -1707,7 +1744,7 @@ private impl Renderer
         .transparentKeys.clear()
         .drawPipelines.clear()
         var kept = 0_u64
-        for item in .drawItems where item.primitive < .primitives.count
+        for item in .drawItems where item.primitive < .primitives.count and .primitives[item.primitive].indexCount
         {
             let gpu      = ref .primitives[item.primitive]
             let material = gpu.material
@@ -1881,7 +1918,7 @@ private func backgroundRadiance(background: Vector4, environment: bool)->Vector4
 
 // Interleaves the coordinate sets after the first and the colors of `primitive` into the second
 // vertex stream. Returns the stream, the number of further sets, and whether it holds colors.
-private func buildExtras(primitive: *const Primitive)->(Array!{f32}, u32, bool)
+internal func buildExtras(primitive: *const Primitive)->(Array!{f32}, u32, bool)
 {
     let count = primitive.positions.count
     var sets  = 0_u32

@@ -69,11 +69,16 @@ impl ISceneImporter for Importer
 
         var json = bytes
         var binaryChunk: maybe [..] const u8
+        var binaryOffset = 0_u64
         if isGlb(bytes)
         {
             let chunks = try readGlb(bytes)
             json        = chunks.json
             binaryChunk = chunks.binary
+            if let binary = chunks.binary
+            {
+                binaryOffset = cast(u64, binary.buffer) - cast(u64, bytes.buffer)
+            }
         }
 
         var decoder: Serialization.Decoder!{Serialization.Read.Json}
@@ -88,6 +93,7 @@ impl ISceneImporter for Importer
             .options       = options
             .baseDirectory = baseDirectory
             .binaryChunk   = binaryChunk
+            .binaryOffset  = binaryOffset
             .loadedBytes   = bytes.count
         }
 

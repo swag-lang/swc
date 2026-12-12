@@ -1178,7 +1178,6 @@ modern engine that the first slice must not prevent; they are not part of that s
   0.46; the frame median rises by about 130 ms. The screen darkens the enclosed views (the arcades
   most): its occlusion applies to probe light that already holds the arcade's occlusion beyond the
   probe spacing, and its diffuse hits read the previous frame's dark arcade.
-=======
 - Decision: over probes, the screen measures the near field only. With the volume active, the
   occlusion radius and the reach of the diffuse rays are limited to half the spacing of the finest
   cascade (`nearFieldSettings`, `renderer/nearfield.swg`; 0.5 m and 0.5 m instead of 1 m and 3 m
@@ -1668,6 +1667,49 @@ modern engine that the first slice must not prevent; they are not part of that s
   MB resident and 99.5 MB read; under 24 MiB, at most 25.08 MB (budget 25.17 MB) over every frame,
   12 levels evicted and read again as the walls come into view, 42.6 MB read; the 65 visible
   images hold their planned levels at frame 3 in both.
+- Stage 3 (done): `ImportOptions.deferMeshBuffers` leaves the geometry of primitives stored in
+  buffer files, or in the binary chunk of a GLB read by `Scene.load`, in its file: the primitive
+  keeps its material and the box of its position accessor, and `Primitive.deferred`
+  (`src/scene/primitivefile.swg`) records its byte ranges, merged per primitive across gaps of
+  up to 64 KiB, each with its meshopt encoding, and a recipe: the primitive's accessors and views
+  remapped into a small glTF document (`src/import/gltf/deferral.swg`) that a worker decodes with
+  the importer's own geometry path (`Parser.importGeometry`), Draco included, so the result is the
+  synchronous import's, tangent generation included. The parser now reads buffers and views
+  lazily when deferring. `Renderer.upload` streams such primitives
+  (`src/renderer/meshstreaming.swg`): one loader request per range, keyed by an xxHash64 of its
+  place and encoding so shared ranges read once, meshopt views decoded by the range's decode
+  function, then a request of zero bytes (new in `Core.Streaming`: it reads nothing and decodes
+  once its dependencies are ready) that decodes the primitive and builds its vertex streams on
+  the worker; each frame writes the ready primitives within `setMeshUploadBudget` (64 MiB by
+  default, at least one a frame), and a primitive not resident is not drawn or shadowed.
+  `setMeshPriority` (zero pauses a mesh) and `meshStreamingStats` are its controls. Skinned and
+  morphed primitives, sparse accessors, data URIs, positions without a box and GLB bytes given in
+  memory stay synchronous; the ray-traced scene (probe volumes, path tracing, emissive lights)
+  is built at upload and sees only the primitives resident then. Headless tests check the merged
+  ranges, the decoded geometry against the synchronous import (plain, meshopt, Draco, GLB chunk,
+  tangents) and the cases left synchronous; a Vulkan test on lavapipe checks the paused frame,
+  one primitive a frame under a budget of one byte, and the final frame equal to the synchronous
+  upload pixel for pixel, with no validation message.
+- Measured (prismbench `-load ... -defer-meshes`, 640x360 on lavapipe, 4 cores shared at a load
+  of about 10, one run each, so within roughly 30%; times from the start of the import, without
+  then with deferred meshes; full detail is every image and primitive resident):
+  Sponza (103 primitives, 10.2 MB read), images decoded at import: first frame 2.50 to 1.74 s,
+  full 2.50 to 2.66 s; images streamed: first frame 1.33 to 0.18 s, full 3.68 to 2.58 s (meshes
+  resident at 1.48 s). Sponza through gltfpack `-cc` (meshopt, 25 primitives, 1.9 MB): decoded
+  images 4.35 to 1.63 s first, 4.35 to 2.36 s full; streamed images 1.20 to 0.15 s first, 3.34
+  to 2.63 s full. ABeautifulGame GLB (15 primitives, 24 MB of geometry; its JPEGs are in the GLB
+  and still decode at import): first frame 5.75 to 2.84 s, full 5.75 to 3.99 s. Its ETC1S and
+  Draco GLB: import 1.65 to 0.64 s, first frame 4.96 to 3.16 s, full 4.96 to 5.58 s (frame 3).
+  CarConcept KTX2 and Draco (109 primitives): first frame 2.32 to 0.11 s, full 3.58 to 3.26 s.
+  Avocado Draco (one primitive): first frame 0.21 to 0.13 s, full unchanged at 0.77 s. Without
+  geometry the first frame also skips pipeline compilation, which moves to the frames that
+  receive the primitives.
+- Decision (levels of detail): no scene of the corpus carries `MSFT_lod` (none of its glTF
+  documents names the extension), so source levels have nothing to stream yet. Generated levels
+  are the next step and belong with the cooked container: simplify each primitive meshopt-style
+  (edge collapse under a quadric error, attribute seams and borders locked, an error bound per
+  level) at cook time, store the levels coarsest first, stream the coarsest with the box and draw
+  the finest resident level the screen error asks for; `MSFT_lod` then maps onto the same levels.
 - Stage 4 (done): the cooked container is `Core.Streaming`'s pack (`std/core`
   `src/streaming/pack.swg`), not a Prism type: it depends only on core (files, Zstandard,
   xxHash64), it is the storage counterpart of `ISource`, and any consumer that derives data
@@ -1739,7 +1781,7 @@ modern engine that the first slice must not prevent; they are not part of that s
   thread (the ring thread on Linux), serialising them; they belong on the loader's decode
   workers. The key trusts path, size and modification time rather than the content, and
   nothing prunes packs that no source uses any more. The mesh buffers section is defined but
-  unused until stage 3.
+  unused: stage 3 streams mesh ranges from the source files; generated levels will be its first content.
 - Stage 6 (Linux done): `Streaming.FileSource` takes `FileSourceOptions` (`backend`
   `Automatic`, `Threads` or `Ring`, `threads`, `queueDepth`) and answers `backend()`. On Linux it
   creates an `io_uring` ring of its own (raw `io_uring_setup`/`io_uring_enter`, both queues in one
@@ -1828,15 +1870,21 @@ modern engine that the first slice must not prevent; they are not part of that s
      the measure a part of the culling jobs once scenes reach thousands of streamed draws (it is
      one pass over the camera's kept draws now), and keep the candidates for eviction in a heap
      instead of a scan per dropped level.
-  3. Mesh buffers and levels of detail through the loader, coarsest first, with meshopt and
-     Draco decoding as decode functions on workers.
+  3. Generated levels of detail, coarsest first (decision under stage 3), streamed with the
+     cooked container; mesh priorities from the frame: the image demand job of stage 2 already
+     walks the camera's kept draws with their world boxes, so it can also give each streamed
+     primitive its screen coverage, set on its range and compose requests (today every mesh has
+     the caller's priority and arrives in upload order); GLB bytes given in memory through a
+     `MemorySource`, and `Scene.load` reading only the JSON chunk of a GLB when deferring instead
+     of the whole file.
   6. Batched OS I/O: the Windows I/O ring, the staging arena and direct I/O listed under
      "Stage 6 remaining"; platform sources (DirectStorage, Velocity, PS5) when those targets exist.
   Import: `ImportOptions.maxInputBytes` (256 MiB) counts the size of image files even when
   `deferImageFiles` leaves them to the renderer, so a streamed scene cannot hold more texture
   data than an import reads; count deferred files against a limit of their own (or none: the
   renderer's budget bounds what is resident).
-- Draco: decode primitives on task-graph jobs.
+- Draco: deferred primitives decode on loader workers (stage 3); the synchronous import still
+  decodes them one after another on the importing thread.
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
   within a fixed time from its coarsest data whatever the scene size, and GPU memory stays within
   the configured budget while the camera moves through Sponza.

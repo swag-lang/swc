@@ -140,12 +140,14 @@ public impl Scene
     // under its primitive's material or any variant ([[Prism.Material.readsTangentFrame]]). The
     // coordinates are those of the first such material's [[Prism.Material.tangentTexCoord]].
     // Importers call it once the meshes and materials are read, as the glTF specification asks
-    // when a primitive has no `TANGENT` attribute; see [[Prism.Primitive.generateTangents]].
+    // when a primitive has no `TANGENT` attribute; see [[Prism.Primitive.generateTangents]]. A
+    // deferred primitive ([[Prism.Primitive.deferred]]) records the set instead, and
+    // [[Prism.PrimitiveFile.decode]] generates its tangents when the file has none.
     mtd generateTangents()
     {
         for ref mesh in .meshes
         {
-            for ref primitive in mesh.primitives where primitive.tangents.count != primitive.positions.count
+            for ref primitive in mesh.primitives where primitive.tangents.count != primitive.positions.count or not primitive.deferred.isEmpty()
             {
                 // Returns the material drawn with `index`, the default one for `NoMaterial`.
                 func materialOf(scene: *Scene, index: u32)->Material => index < scene.materials.count ? scene.materials[index] : Material{}
@@ -156,7 +158,11 @@ public impl Scene
                     reader = materialOf(me, variant.material)
                 }
 
-                if reader.readsTangentFrame()
+                if reader.readsTangentFrame() and not primitive.deferred.isEmpty()
+                {
+                    primitive.deferred.recipe.tangentSet = reader.tangentTexCoord()
+                }
+                else if reader.readsTangentFrame()
                 {
                     primitive.tangents.clear()
                     primitive.generateTangents(reader.tangentTexCoord())

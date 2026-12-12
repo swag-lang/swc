@@ -8,7 +8,9 @@ Loads byte ranges of resources asynchronously, by priority, and hands them back 
 
 A request names a range of a resource on an [[Core.Streaming.ISource]], a priority, the
 requests it depends on, and an optional decode function that turns the bytes read into the bytes
-its owner uses, such as the GPU blocks of one texture level. The loader reads the most urgent
+its owner uses, such as the GPU blocks of one texture level. A request of zero bytes reads
+nothing: its decode composes the data of the requests it depends on, such as a mesh built from the
+byte ranges of its vertex arrays. The loader reads the most urgent
 requests first, a bounded number at a time and within a staging memory budget, gives the reads to
 their source in batches, decompresses what the source did not, decodes on the runtime pool at
 `Background` priority, and delivers the results through [[Core.Streaming.Loader.pump]], on the
@@ -84,6 +86,10 @@ impl Request
 
     // Returns whether both handles name the same claim.
     mtd const opEquals(other: Request)->bool => .index == other.index and .generation == other.generation
+
+    // Returns a number that differs between the handles of one loader, to key a table of what
+    // their holders attach to them.
+    mtd const id()->u64 => (cast(u64, .generation) << 32) | .index
 }
 
 // Where a request is in its life.
@@ -103,10 +109,10 @@ struct RequestDesc
 {
     public
     {
-        source:     ISource                     // Where the bytes are read.
-        resource:   string                      // Name of the resource in the source.
+        source:     maybe ISource               // Where the bytes are read; null for a request that reads nothing.
+        resource:   string = ""                 // Name of the resource in the source.
         offset:     u64                         // First byte of the stored range.
-        size:       u64                         // Stored bytes of the range; at least one.
+        size:       u64                         // Stored bytes of the range; zero reads nothing and decodes once `after` is ready.
         codec:      Codec = .None               // Storage of the range.
         outputSize: u64                         // Bytes once decompressed; ignored when `codec` is `None`.
         priority:   f32                         // Urgency: higher reads and decodes first.
@@ -258,10 +264,11 @@ impl Loader
     //
     // A request with the `key` of a load that is not released joins it instead: its priority
     // raises the load's, and it is delivered at the next pump when the load is already ready or
-    // failed. A request whose dependency was released fails.
+    // failed. A request whose dependency was released fails. A request of zero bytes skips the
+    // read: it waits for its dependencies, then decodes.
     mtd request(desc: RequestDesc)->Request
     {
-        Swag.assert(desc.size > 0, "a request reads at least one byte")
+        Swag.assert(desc.size == 0 or desc.source != null, "a request that reads bytes names its source")
         var batch: Array!{*Read}
         var result: Request
         scope
@@ -463,6 +470,7 @@ private impl Loader
     {
         if not .options.manual
         {
+            .startDecodes()
             .startReads(batch)
         }
     }
@@ -529,8 +537,23 @@ private impl Loader
             .updatePriority(target)
         }
 
-        .statistics.queued += 1
-        .pushHeap(ref .readQueue, entry)
+        if desc.size
+        {
+            .statistics.queued += 1
+            .pushHeap(ref .readQueue, entry)
+        }
+        else
+        {
+            // Nothing to read: the entry waits for its dependencies, then decodes.
+            entry.state     = .Waiting
+            entry.heapIndex = Swag.U64.Max
+            .statistics.waiting += 1
+            if not broken and .dependenciesReady(entry)
+            {
+                .pushHeap(ref .decodeQueue, entry)
+            }
+        }
+
         if broken
         {
             .failEntry(entry, "a request it depends on failed or was released")

@@ -1,0 +1,80 @@
+#global public
+
+using Core, Core.Math
+
+// One byte range of a file that the geometry of a deferred primitive is read from
+// ([[Prism.PrimitiveFile]]).
+//
+// A range is read as stored, then decoded by [[Prism.GeometryRange.decode]] when
+// [[Prism.GeometryRange.isEncoded]] says so, such as a buffer view compressed with meshopt.
+// Primitives that read the same data name equal ranges, whose [[Prism.GeometryRange.key]] is
+// equal, so that a loader reads and decodes them once.
+struct GeometryRange
+{
+    public
+    {
+        path:   String     // File holding the range.
+        offset: u64        // First byte of the range in the file.
+        size:   u64        // Bytes of the range, as stored.
+    }
+
+    encoding: Gltf.ViewEncoding
+}
+
+impl GeometryRange
+{
+    // Returns whether the bytes read must go through [[Prism.GeometryRange.decode]] before the
+    // primitive reads them.
+    mtd const isEncoded()->bool => .encoding.decoder != null
+
+    // Decodes the bytes read from an encoded range into the bytes the primitive reads.
+    //
+    // Safe to call from any thread. Fails when `bytes` are malformed.
+    mtd const decode(bytes: [..] const u8)->Array!{u8} fail => try .encoding.decode(bytes)
+
+    // Returns an identity of the data the range delivers, equal for equal ranges, never zero.
+    mtd const key()->u64
+    {
+        var description: Array!{u8}
+        description.add(.path.toSlice())
+        let numbers: [5] u64 = [.offset, .size, .encoding.byteStride, .encoding.count, .encoding.byteLength]
+        description.add(Swag.makeSlice(cast([*] const u8, ref numbers), #sizeof(numbers)))
+        description.add(.encoding.mode.toSlice())
+        description.add(.encoding.filter.toSlice())
+        let result = Hash.xxHash64(description.toSlice())
+        return result ? result : 1
+    }
+}
+
+// Where the geometry of a primitive the importer left in its files is read, for a renderer that
+// streams it ([[Prism.ImportOptions.deferMeshBuffers]]).
+//
+// The primitive keeps its material and its variants; its vertex arrays stay empty, and `bounds`,
+// read from the file, stands for the box of its positions. [[Prism.PrimitiveFile.decode]] builds
+// the arrays from the bytes of `ranges`, as the importer would have.
+struct PrimitiveFile
+{
+    public
+    {
+        bounds:      Bounds                    // Box of the positions in the node's local space.
+        vertexCount: u64                       // Vertices the decoded primitive holds, before any split of generated tangents.
+        indexCount:  u64                       // Triangle indices the decoded primitive holds.
+        ranges:      Array!{GeometryRange}     // Byte ranges read to build it; empty when the primitive is not deferred.
+    }
+
+    recipe: Gltf.PrimitiveRecipe
+}
+
+impl PrimitiveFile
+{
+    // Returns whether the primitive is not deferred.
+    mtd const isEmpty()->bool => .ranges.isEmpty()
+
+    // Builds the primitive from the bytes of its ranges, given in the order of `ranges`, each
+    // decoded by [[Prism.GeometryRange.decode]] when it is encoded.
+    //
+    // The result holds the vertex arrays and the indices, and the tangents the importer would have
+    // generated; its material is left to the deferred primitive. Safe to call from any thread.
+    // Fails when the bytes do not hold the geometry the file describes.
+    mtd const decode(ranges: [..] [..] const u8)->Primitive fail => try .recipe.decode(ranges)
+}

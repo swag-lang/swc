@@ -119,7 +119,7 @@ internal impl MeshStreaming
     func create()->*MeshStreaming
     {
         let result = Memory.new!{MeshStreaming}()
-        result.source = Streaming.FileSource.create(2)
+        result.source = Streaming.FileSource.create()
         result.loader = loaderOf()
         return result
     }

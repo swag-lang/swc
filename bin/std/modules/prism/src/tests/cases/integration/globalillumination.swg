@@ -344,8 +344,17 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
     Swag.require(Math.abs(soon - settled) < 0.25 * (settled - overhead), "the bounced light does not follow the sun within four frames")
 }
 
-// Every pass of the probe volume is timed on the GPU, and the frame prints what each costs in the
-// glowing room at 64x64, every probe updated each frame, against the same frame without the volume.
+// A probe layout of the timed room: probes along each axis, their spacing, rays per probe.
+struct GiTimedLayout
+{
+    counts:  [3] u32
+    spacing: f32
+    rays:    u32
+}
+
+// Every pass of the probe volume is timed on the GPU, and the frame prints the median cost of each
+// over the recent frames in the glowing room at 64x64, every probe updated each frame, against the
+// same frame without the volume: 150 probes of 64 rays, then 1200 probes of 128 rays, the default.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -363,32 +372,44 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
     let camera = giCamera({0, 0, 0}, 1.5)
 
     const Names: [6] string = ["ray scene top", "probe trace", "probe relocation", "probe irradiance", "probe distances", "forward"]
-    var gpuMs: [2] f64
-    for enabled in 2
+    const Layouts: [2] GiTimedLayout = [{[5, 6, 5], 0.5, 64}, {[10, 12, 10], 0.25, 128}]
+    for layout in Layouts
     {
-        var renderer = expect giRenderer(gpu, [5, 6, 5], 0.5)
-        renderer.settings.globalIllumination.enabled = enabled == 1
-        expect renderer.upload(scene)
-        var world: RenderWorld
-        world.extract(scene)
-        for 12
+        let probes = layout.counts[0] * layout.counts[1] * layout.counts[2]
+        var gpuMs: [2] f64
+        for enabled in 2
         {
-            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-        }
-
-        let stats = renderer.frameStats()
-        Swag.require(stats.gpuTimed and stats.passesMs <= stats.gpuMs)
-        gpuMs[enabled] = stats.recentGpu.median
-        if enabled
-        {
-            for name in Names
+            var renderer = expect giRenderer(gpu, layout.counts, layout.spacing)
+            renderer.settings.globalIllumination.enabled      = enabled == 1
+            renderer.settings.globalIllumination.raysPerProbe = layout.rays
+            renderer.settings.globalIllumination.rayBudget    = probes * layout.rays
+            expect renderer.upload(scene)
+            var world: RenderWorld
+            world.extract(scene)
+            for 16
             {
-                let ms = stats.passMs(name)
-                Swag.require(ms > 0, "a pass of the probe volume is timed")
-                Console.printf("probe volume cost at 64x64, 150 probes of 64 rays: % % ms\n", name, ms)
+                expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+            }
+
+            let stats = renderer.frameStats()
+            Swag.require(stats.gpuTimed and stats.passesMs <= stats.gpuMs)
+            gpuMs[enabled] = stats.recentGpu.median
+            if enabled
+            {
+                for name in Names
+                {
+                    var median: f64 = 0
+                    for pass in stats.passes where pass.name == name
+                    {
+                        median = pass.recent.median
+                    }
+
+                    Swag.require(median > 0, "a pass of the probe volume is timed")
+                    Console.printf("probe volume cost at 64x64, % probes of % rays: % median % ms\n", probes, layout.rays, name, median)
+                }
             }
         }
-    }
 
-    Console.printf("probe volume cost at 64x64: frame GPU median % ms without, % ms with\n", gpuMs[0], gpuMs[1])
+        Console.printf("probe volume cost at 64x64, % probes of % rays: frame GPU median % ms without, % ms with\n", probes, layout.rays, gpuMs[0], gpuMs[1])
+    }
 }

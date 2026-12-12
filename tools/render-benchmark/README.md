@@ -294,11 +294,12 @@ python3 tools/render-benchmark/run.py gi-run --corpus "$bench/corpus" --cache "$
 `--height` and `--spp` override the image size and the pinned sample count for a quick local run,
 and are part of the cache key. `--prism-option=-screen-space --prism-option=true` runs the views
 with Prism's screen-space occlusion, reflections and diffuse light (std.prism.023), which the
-direct frames leave out; `--prism-option=-gi --prism-option=true` runs them with Prism's probe
-volume, which the direct frames leave out too. The volume converges over frames: give it
-`--frames 120`, as the probes of Sponza's three default cascades update in turn. `compare` reads
-GI results too, with `--relative` (0.02) bounding the rise of the relative errors and of the
-response error.
+direct frames leave out, and `--prism-option=-traced-reflections --prism-option=true` adds the
+reflections traced through the scene to them; `--prism-option=-gi --prism-option=true` runs
+them with Prism's probe volume, which the direct frames leave out too. The volume converges over
+frames: give it `--frames 120`, as the probes of Sponza's three default cascades update in turn.
+`compare` reads GI results too, with `--relative` (0.02) bounding the rise of the relative errors
+and of the response error.
 
 On four shared cores, 640x360 at 256 samples per pixel takes three to nine minutes per view for the
 full and direct images; the pinned 1280x720 at 1024 samples takes sixteen times as long, about an

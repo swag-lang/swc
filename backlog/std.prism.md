@@ -83,13 +83,20 @@ modern engine that the first slice must not prevent; they are not part of that s
   (Release, lavapipe), `import_us` goes from 4 312 523 to 712 263 - 908 181 on NodePerformanceTest;
   Sponza (about 0.68 s), ABeautifulGame (about 1.1 s) and FlightHelmet (0.5 - 0.8 s) do not change
   beyond noise. `gltf.scaling.swg` imports 512 and 2 048 generated objects and bounds the
-  reservations the import makes (7 and 6 measured; it fails at once without the fix). What remains
-  on NodePerformanceTest is the generic JSON decoder (81% of the import instructions under
-  callgrind, about 22 MB/s: per-value error frames, a hash lookup per field, byte-wise stream
-  reads) and per-vertex accessor reads in `importPrimitive` (13%).
+  reservations the import makes (7 and 6 measured; it fails at once without the fix). The
+  generic JSON decoder then took 81% of the import instructions; it now reads objects from one
+  index built over the document and resolves struct fields by plan index (std.core.065), which
+  halves the instructions of the decode. `importPrimitive` copies tightly packed float attributes
+  in one block and strided ones per element (`AccessorData.appendVectors`), and reads indices with
+  the component switch out of the loop, checking only the largest index against the vertex count
+  (`appendIndices`); `gltf.accessors.swg` covers interleaved, packed and out-of-range cases. Best
+  of five `import_us` with `prismbench <scene> o.png 16 16 1` (Release, lavapipe), before and
+  after, in two interleaved runs on a loaded four-core machine: NodePerformanceTest 395 908 and
+  441 638 against 238 975 and 252 619; ABeautifulGame (954 296 and 978 587 against 1 004 334 and
+  911 289) and Sponza (569 339 and 591 903 against 603 767 and 592 516) do not change beyond
+  noise, image decoding dominating them.
 - Next: accept a cancellation flag in `ImportOptions`, checked between buffers, images and meshes;
-  read `KHR_animation_pointer` with std.prism.025; copy tightly packed float accessors in bulk in
-  `importPrimitive` instead of decoding each vertex.
+  read `KHR_animation_pointer` with std.prism.025.
 - Done when: a cancelled import fails promptly, and every scene of the benchmark ladder whose
   extensions have decoders imports.
 - Related: std.prism.013, std.prism.024, std.prism.025, app.scope.model.001, app.scope.model.005

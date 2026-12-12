@@ -306,7 +306,8 @@ them with Prism's probe volume, which the direct frames leave out too. The volum
 frames: give it `--frames 120`, as the probes of Sponza's three default cascades update in turn.
 The prismbench options `-before-sun x y z` and `-before-frames n` first render `n` frames with the
 sun toward `x y z`, so that the measured frames show how the bounced light follows a move of the
-sun; `-gi-hysteresis` and `-gi-budget` override the volume's hysteresis and ray budget. `compare`
+sun; `-gi-hysteresis` and `-gi-budget` override the volume's hysteresis and ray budget, and
+`-screen-roughness` the roughest surface whose traced reflections keep the screen-space hits. `compare`
 reads GI results too, with `--relative` (0.02) bounding the rise of the relative errors and of
 the response error.
 

@@ -24,6 +24,15 @@ func testSourceRoot(loc: Swag.SourceCodeLocation = #callerlocation)->String
     return ""
 }
 
+// Returns a renderer on `device` already lit by the studio, which its first frame would otherwise
+// bake, so that what a test counts after its creation comes from the frames and the scene alone.
+func studioRenderer(device: Prism.IDevice)->Prism.Renderer
+{
+    var result = expect Prism.Renderer.create(device)
+    expect result.setEnvironment(Prism.Environment.studioImage(), Prism.Renderer.StudioOptions)
+    return result
+}
+
 // Returns the path of the fixture `fileName` under the test data directory.
 func testFixturePath(fileName: string, loc = #callerlocation)->String
 {

@@ -2,48 +2,62 @@
 // @NOTICE: /bin/THIRDPARTY.md#khronos-vulkan-registry
 #global export
 
-const VK_KHR_SURFACE_SPEC_VERSION                    = 25_u32
-const VK_KHR_SURFACE_EXTENSION_NAME                  = "VK_KHR_surface"
-const VK_KHR_WIN32_SURFACE_SPEC_VERSION              = 6_u32
-const VK_KHR_WIN32_SURFACE_EXTENSION_NAME            = "VK_KHR_win32_surface"
-const VK_KHR_XCB_SURFACE_SPEC_VERSION                = 6_u32
-const VK_KHR_XCB_SURFACE_EXTENSION_NAME              = "VK_KHR_xcb_surface"
-const VK_KHR_XLIB_SURFACE_SPEC_VERSION               = 6_u32
-const VK_KHR_XLIB_SURFACE_EXTENSION_NAME             = "VK_KHR_xlib_surface"
-const VK_KHR_WAYLAND_SURFACE_SPEC_VERSION            = 6_u32
-const VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME          = "VK_KHR_wayland_surface"
-const VK_KHR_SWAPCHAIN_SPEC_VERSION                  = 70_u32
-const VK_KHR_SWAPCHAIN_EXTENSION_NAME                = "VK_KHR_swapchain"
-const VK_KHR_PORTABILITY_ENUMERATION_SPEC_VERSION    = 1_u32
-const VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME  = "VK_KHR_portability_enumeration"
-const VK_KHR_DYNAMIC_RENDERING_SPEC_VERSION          = 1_u32
-const VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME        = "VK_KHR_dynamic_rendering"
-const VK_KHR_SYNCHRONIZATION_2_SPEC_VERSION          = 1_u32
-const VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME        = "VK_KHR_synchronization2"
-const VK_KHR_TIMELINE_SEMAPHORE_SPEC_VERSION         = 2_u32
-const VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME       = "VK_KHR_timeline_semaphore"
-const VK_KHR_PUSH_DESCRIPTOR_SPEC_VERSION            = 2_u32
-const VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME          = "VK_KHR_push_descriptor"
-const VK_KHR_BUFFER_DEVICE_ADDRESS_SPEC_VERSION      = 1_u32
-const VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME    = "VK_KHR_buffer_device_address"
-const VK_KHR_MAINTENANCE_4_SPEC_VERSION              = 2_u32
-const VK_KHR_MAINTENANCE_4_EXTENSION_NAME            = "VK_KHR_maintenance4"
-const VK_KHR_MAINTENANCE_5_SPEC_VERSION              = 1_u32
-const VK_KHR_MAINTENANCE_5_EXTENSION_NAME            = "VK_KHR_maintenance5"
-const VK_KHR_SPIRV_1_4_SPEC_VERSION                  = 1_u32
-const VK_KHR_SPIRV_1_4_EXTENSION_NAME                = "VK_KHR_spirv_1_4"
-const VK_KHR_SHADER_FLOAT_CONTROLS_SPEC_VERSION      = 4_u32
-const VK_KHR_SHADER_FLOAT_CONTROLS_EXTENSION_NAME    = "VK_KHR_shader_float_controls"
-const VK_KHR_DEFERRED_HOST_OPERATIONS_SPEC_VERSION   = 4_u32
-const VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME = "VK_KHR_deferred_host_operations"
-const VK_KHR_ACCELERATION_STRUCTURE_SPEC_VERSION     = 13_u32
-const VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME   = "VK_KHR_acceleration_structure"
-const VK_KHR_RAY_QUERY_SPEC_VERSION                  = 1_u32
-const VK_KHR_RAY_QUERY_EXTENSION_NAME                = "VK_KHR_ray_query"
-const VK_KHR_EXTERNAL_MEMORY_FD_SPEC_VERSION         = 1_u32
-const VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME       = "VK_KHR_external_memory_fd"
-const VK_KHR_EXTERNAL_SEMAPHORE_FD_SPEC_VERSION      = 1_u32
-const VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME    = "VK_KHR_external_semaphore_fd"
+const VK_KHR_SURFACE_SPEC_VERSION                           = 25_u32
+const VK_KHR_SURFACE_EXTENSION_NAME                         = "VK_KHR_surface"
+const VK_KHR_WIN32_SURFACE_SPEC_VERSION                     = 6_u32
+const VK_KHR_WIN32_SURFACE_EXTENSION_NAME                   = "VK_KHR_win32_surface"
+const VK_KHR_XCB_SURFACE_SPEC_VERSION                       = 6_u32
+const VK_KHR_XCB_SURFACE_EXTENSION_NAME                     = "VK_KHR_xcb_surface"
+const VK_KHR_XLIB_SURFACE_SPEC_VERSION                      = 6_u32
+const VK_KHR_XLIB_SURFACE_EXTENSION_NAME                    = "VK_KHR_xlib_surface"
+const VK_KHR_WAYLAND_SURFACE_SPEC_VERSION                   = 6_u32
+const VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME                 = "VK_KHR_wayland_surface"
+const VK_KHR_SWAPCHAIN_SPEC_VERSION                         = 70_u32
+const VK_KHR_SWAPCHAIN_EXTENSION_NAME                       = "VK_KHR_swapchain"
+const VK_KHR_PORTABILITY_ENUMERATION_SPEC_VERSION           = 1_u32
+const VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME         = "VK_KHR_portability_enumeration"
+const VK_KHR_DYNAMIC_RENDERING_SPEC_VERSION                 = 1_u32
+const VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME               = "VK_KHR_dynamic_rendering"
+const VK_KHR_SYNCHRONIZATION_2_SPEC_VERSION                 = 1_u32
+const VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME               = "VK_KHR_synchronization2"
+const VK_KHR_TIMELINE_SEMAPHORE_SPEC_VERSION                = 2_u32
+const VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME              = "VK_KHR_timeline_semaphore"
+const VK_KHR_PUSH_DESCRIPTOR_SPEC_VERSION                   = 2_u32
+const VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME                 = "VK_KHR_push_descriptor"
+const VK_KHR_BUFFER_DEVICE_ADDRESS_SPEC_VERSION             = 1_u32
+const VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME           = "VK_KHR_buffer_device_address"
+const VK_KHR_MAINTENANCE_4_SPEC_VERSION                     = 2_u32
+const VK_KHR_MAINTENANCE_4_EXTENSION_NAME                   = "VK_KHR_maintenance4"
+const VK_KHR_MAINTENANCE_5_SPEC_VERSION                     = 1_u32
+const VK_KHR_MAINTENANCE_5_EXTENSION_NAME                   = "VK_KHR_maintenance5"
+const VK_KHR_SPIRV_1_4_SPEC_VERSION                         = 1_u32
+const VK_KHR_SPIRV_1_4_EXTENSION_NAME                       = "VK_KHR_spirv_1_4"
+const VK_KHR_SHADER_FLOAT_CONTROLS_SPEC_VERSION             = 4_u32
+const VK_KHR_SHADER_FLOAT_CONTROLS_EXTENSION_NAME           = "VK_KHR_shader_float_controls"
+const VK_KHR_DEFERRED_HOST_OPERATIONS_SPEC_VERSION          = 4_u32
+const VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME        = "VK_KHR_deferred_host_operations"
+const VK_KHR_ACCELERATION_STRUCTURE_SPEC_VERSION            = 13_u32
+const VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME          = "VK_KHR_acceleration_structure"
+const VK_KHR_RAY_QUERY_SPEC_VERSION                         = 1_u32
+const VK_KHR_RAY_QUERY_EXTENSION_NAME                       = "VK_KHR_ray_query"
+const VK_KHR_EXTERNAL_MEMORY_FD_SPEC_VERSION                = 1_u32
+const VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME              = "VK_KHR_external_memory_fd"
+const VK_KHR_EXTERNAL_SEMAPHORE_FD_SPEC_VERSION             = 1_u32
+const VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME           = "VK_KHR_external_semaphore_fd"
+const VK_KHR_EXTERNAL_MEMORY_CAPABILITIES_SPEC_VERSION      = 1_u32
+const VK_KHR_EXTERNAL_MEMORY_CAPABILITIES_EXTENSION_NAME    = "VK_KHR_external_memory_capabilities"
+const VK_LUID_SIZE_KHR                                      = VK_LUID_SIZE
+const VK_KHR_EXTERNAL_SEMAPHORE_CAPABILITIES_SPEC_VERSION   = 1_u32
+const VK_KHR_EXTERNAL_SEMAPHORE_CAPABILITIES_EXTENSION_NAME = "VK_KHR_external_semaphore_capabilities"
+const VK_KHR_EXTERNAL_MEMORY_SPEC_VERSION                   = 1_u32
+const VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME                 = "VK_KHR_external_memory"
+const VK_QUEUE_FAMILY_EXTERNAL_KHR                          = VK_QUEUE_FAMILY_EXTERNAL
+const VK_KHR_EXTERNAL_SEMAPHORE_SPEC_VERSION                = 1_u32
+const VK_KHR_EXTERNAL_SEMAPHORE_EXTENSION_NAME              = "VK_KHR_external_semaphore"
+const VK_KHR_EXTERNAL_MEMORY_WIN32_SPEC_VERSION             = 1_u32
+const VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME           = "VK_KHR_external_memory_win32"
+const VK_KHR_EXTERNAL_SEMAPHORE_WIN32_SPEC_VERSION          = 1_u32
+const VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME        = "VK_KHR_external_semaphore_win32"
 
 #[Swag.Strict]
 alias VkSurfaceKHR = u64
@@ -246,6 +260,16 @@ enum VkAccelerationStructureCompatibilityKHR: s32
     VK_ACCELERATION_STRUCTURE_COMPATIBILITY_INCOMPATIBLE_KHR = 1
 }
 
+alias VkExternalMemoryHandleTypeFlagBitsKHR = VkExternalMemoryHandleTypeFlagBits
+
+alias VkExternalMemoryFeatureFlagBitsKHR = VkExternalMemoryFeatureFlagBits
+
+alias VkExternalSemaphoreHandleTypeFlagBitsKHR = VkExternalSemaphoreHandleTypeFlagBits
+
+alias VkExternalSemaphoreFeatureFlagBitsKHR = VkExternalSemaphoreFeatureFlagBits
+
+alias VkSemaphoreImportFlagBitsKHR = VkSemaphoreImportFlagBits
+
 alias VkCompositeAlphaFlagsKHR = VkCompositeAlphaFlagBitsKHR
 alias VkSurfaceTransformFlagsKHR = VkSurfaceTransformFlagBitsKHR
 alias VkWin32SurfaceCreateFlagsKHR = VkFlags
@@ -267,6 +291,11 @@ alias VkBuildAccelerationStructureFlagsKHR = VkBuildAccelerationStructureFlagBit
 alias VkGeometryFlagsKHR = VkGeometryFlagBitsKHR
 alias VkGeometryInstanceFlagsKHR = VkGeometryInstanceFlagBitsKHR
 alias VkAccelerationStructureCreateFlagsKHR = VkAccelerationStructureCreateFlagBitsKHR
+alias VkExternalMemoryHandleTypeFlagsKHR = VkExternalMemoryHandleTypeFlags
+alias VkExternalMemoryFeatureFlagsKHR = VkExternalMemoryFeatureFlags
+alias VkExternalSemaphoreHandleTypeFlagsKHR = VkExternalSemaphoreHandleTypeFlags
+alias VkExternalSemaphoreFeatureFlagsKHR = VkExternalSemaphoreFeatureFlags
+alias VkSemaphoreImportFlagsKHR = VkSemaphoreImportFlags
 
 struct VkSurfaceCapabilitiesKHR
 {
@@ -928,6 +957,125 @@ struct VkSemaphoreGetFdInfoKHR
     }
 }
 
+alias VkExternalMemoryPropertiesKHR = VkExternalMemoryProperties
+
+alias VkPhysicalDeviceExternalImageFormatInfoKHR = VkPhysicalDeviceExternalImageFormatInfo
+
+alias VkExternalImageFormatPropertiesKHR = VkExternalImageFormatProperties
+
+alias VkPhysicalDeviceExternalBufferInfoKHR = VkPhysicalDeviceExternalBufferInfo
+
+alias VkExternalBufferPropertiesKHR = VkExternalBufferProperties
+
+alias VkPhysicalDeviceIDPropertiesKHR = VkPhysicalDeviceIDProperties
+
+alias VkPhysicalDeviceExternalSemaphoreInfoKHR = VkPhysicalDeviceExternalSemaphoreInfo
+
+alias VkExternalSemaphorePropertiesKHR = VkExternalSemaphoreProperties
+
+alias VkExternalMemoryImageCreateInfoKHR = VkExternalMemoryImageCreateInfo
+
+alias VkExternalMemoryBufferCreateInfoKHR = VkExternalMemoryBufferCreateInfo
+
+alias VkExportMemoryAllocateInfoKHR = VkExportMemoryAllocateInfo
+
+alias VkExportSemaphoreCreateInfoKHR = VkExportSemaphoreCreateInfo
+
+struct VkImportMemoryWin32HandleInfoKHR
+{
+    public
+    {
+        sType:      VkStructureType                    = .VK_STRUCTURE_TYPE_IMPORT_MEMORY_WIN32_HANDLE_INFO_KHR
+        pNext:      maybe *const void
+        handleType: VkExternalMemoryHandleTypeFlagBits
+        handle:     maybe *void
+        name:       maybe *void
+    }
+}
+
+struct VkExportMemoryWin32HandleInfoKHR
+{
+    public
+    {
+        sType:       VkStructureType   = .VK_STRUCTURE_TYPE_EXPORT_MEMORY_WIN32_HANDLE_INFO_KHR
+        pNext:       maybe *const void
+        pAttributes: maybe *const void
+        dwAccess:    u32
+        name:        maybe *void
+    }
+}
+
+struct VkMemoryWin32HandlePropertiesKHR
+{
+    public
+    {
+        sType:          VkStructureType = .VK_STRUCTURE_TYPE_MEMORY_WIN32_HANDLE_PROPERTIES_KHR
+        pNext:          maybe *void
+        memoryTypeBits: u32
+    }
+}
+
+struct VkMemoryGetWin32HandleInfoKHR
+{
+    public
+    {
+        sType:      VkStructureType                    = .VK_STRUCTURE_TYPE_MEMORY_GET_WIN32_HANDLE_INFO_KHR
+        pNext:      maybe *const void
+        memory:     VkDeviceMemory
+        handleType: VkExternalMemoryHandleTypeFlagBits
+    }
+}
+
+struct VkImportSemaphoreWin32HandleInfoKHR
+{
+    public
+    {
+        sType:      VkStructureType                       = .VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_WIN32_HANDLE_INFO_KHR
+        pNext:      maybe *const void
+        semaphore:  VkSemaphore
+        flags:      VkSemaphoreImportFlags
+        handleType: VkExternalSemaphoreHandleTypeFlagBits
+        handle:     maybe *void
+        name:       maybe *void
+    }
+}
+
+struct VkExportSemaphoreWin32HandleInfoKHR
+{
+    public
+    {
+        sType:       VkStructureType   = .VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_WIN32_HANDLE_INFO_KHR
+        pNext:       maybe *const void
+        pAttributes: maybe *const void
+        dwAccess:    u32
+        name:        maybe *void
+    }
+}
+
+struct VkD3D12FenceSubmitInfoKHR
+{
+    public
+    {
+        sType:                      VkStructureType     = .VK_STRUCTURE_TYPE_D3D12_FENCE_SUBMIT_INFO_KHR
+        pNext:                      maybe *const void
+        waitSemaphoreValuesCount:   u32
+        pWaitSemaphoreValues:       maybe [*] const u64
+        signalSemaphoreValuesCount: u32
+        pSignalSemaphoreValues:     maybe [*] const u64
+    }
+}
+
+struct VkSemaphoreGetWin32HandleInfoKHR
+{
+    public
+    {
+        sType:      VkStructureType                       = .VK_STRUCTURE_TYPE_SEMAPHORE_GET_WIN32_HANDLE_INFO_KHR
+        pNext:      maybe *const void
+        semaphore:  VkSemaphore
+        handleType: VkExternalSemaphoreHandleTypeFlagBits
+    }
+}
+
 union VkDeviceOrHostAddressKHR
 {
     public
@@ -1085,3 +1233,13 @@ alias PFN_vkGetMemoryFdPropertiesKHR = func(device: VkDevice, handleType: VkExte
 alias PFN_vkImportSemaphoreFdKHR = func(device: VkDevice, pImportSemaphoreFdInfo: maybe *const VkImportSemaphoreFdInfoKHR)->VkResult
 #[Swag.CallingConvention(.C)]
 alias PFN_vkGetSemaphoreFdKHR = func(device: VkDevice, pGetFdInfo: maybe *const VkSemaphoreGetFdInfoKHR, pFd: maybe *s32)->VkResult
+alias PFN_vkGetPhysicalDeviceExternalBufferPropertiesKHR = PFN_vkGetPhysicalDeviceExternalBufferProperties
+alias PFN_vkGetPhysicalDeviceExternalSemaphorePropertiesKHR = PFN_vkGetPhysicalDeviceExternalSemaphoreProperties
+#[Swag.CallingConvention(.C)]
+alias PFN_vkGetMemoryWin32HandleKHR = func(device: VkDevice, pGetWin32HandleInfo: maybe *const VkMemoryGetWin32HandleInfoKHR, pHandle: maybe *maybe *void)->VkResult
+#[Swag.CallingConvention(.C)]
+alias PFN_vkGetMemoryWin32HandlePropertiesKHR = func(device: VkDevice, handleType: VkExternalMemoryHandleTypeFlagBits, handle: maybe *void, pMemoryWin32HandleProperties: maybe *VkMemoryWin32HandlePropertiesKHR)->VkResult
+#[Swag.CallingConvention(.C)]
+alias PFN_vkImportSemaphoreWin32HandleKHR = func(device: VkDevice, pImportSemaphoreWin32HandleInfo: maybe *const VkImportSemaphoreWin32HandleInfoKHR)->VkResult
+#[Swag.CallingConvention(.C)]
+alias PFN_vkGetSemaphoreWin32HandleKHR = func(device: VkDevice, pGetWin32HandleInfo: maybe *const VkSemaphoreGetWin32HandleInfoKHR, pHandle: maybe *maybe *void)->VkResult

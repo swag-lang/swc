@@ -891,6 +891,12 @@ impl Explorer
     // Returns the name of the explored location, as the page title and the window title show it.
     mtd locationName()->String
     {
+        if .listing.isFileStore
+        {
+            return .listing.fileStorePath.count ?
+                   .listing.fileStorePath[0].name : appStrings().explore_FileStore
+        }
+
         let path    = .logicalPath(.listing.path)
         let location: String = .folder.isEmpty() ? String.from(path) : Format.toString("%/%", path, .folder)
         var trimmed = location.toString()
@@ -1249,10 +1255,23 @@ impl Explorer
     {
         .clearFileDrag()
         .rememberView()
-        if not Path.equals(.requested, path) or .requestedFolder != folder
+        var targetPath = String.from(path)
+        var targetFolder = String.from(folder)
+        let storeRoot = catch findFileStoreRoot(path) orelse ""
+        if storeRoot.count
+        {
+            if not Path.equals(path, storeRoot.toString())
+            {
+                targetFolder.clear()
+            }
+
+            targetPath = storeRoot
+        }
+
+        if not Path.equals(.requested, targetPath.toString()) or .requestedFolder != targetFolder
         {
             let wasPrivate = .privateView
-            .privateView = not .window.privacy.mayRemember(path)
+            .privateView = not .window.privacy.mayRemember(targetPath.toString())
             if wasPrivate and not .privateView
             {
                 .filter.setText("", notify: false)
@@ -1263,7 +1282,8 @@ impl Explorer
             }
 
             .restoringView = false
-            let state = restore and restore.matches(path, folder) ? restore : .window.privacy.folderView(path, folder)
+            let state = restore and restore.matches(targetPath.toString(), targetFolder.toString()) ?
+                        restore : .window.privacy.folderView(targetPath.toString(), targetFolder.toString())
             if state
             {
                 .restoredView  = deref state
@@ -1276,17 +1296,17 @@ impl Explorer
         .generation += 1
         .suspend()
         .pendingOpen     = Swag.U64.Max
-        .requested       = path
-        .requestedFolder = folder
+        .requested       = targetPath
+        .requestedFolder = targetFolder
         if .window.isExploring()
         {
-            .window.workspace?.updateDocumentPath(.window, .sourceArchivePath(path))
+            .window.workspace?.updateDocumentPath(.window, .sourceArchivePath(targetPath.toString()))
         }
 
         .refreshPending = false
         if remember
         {
-            .history.push(Format.toString("%\n%", path, folder))
+            .history.push(Format.toString("%\n%", targetPath, targetFolder))
         }
 
         .window.refreshExplorerCaption()
@@ -1429,6 +1449,18 @@ impl Explorer
     // Returns the explored location as one path: the folder, or the archive and the folder inside it.
     mtd locationText()->String
     {
+        if .listing.isFileStore
+        {
+            var path = String.from(appStrings().explore_FileStore)
+            for ref part in .listing.fileStorePath.reversed()
+            {
+                path += "/"
+                path += part.name
+            }
+
+            return path
+        }
+
         let path = .logicalPath(.listing.path)
         if .folder.isEmpty()
         {
@@ -1481,6 +1513,60 @@ impl Explorer
         if .locationText() == typed and typed.count
         {
             return true
+        }
+
+        if .listing.isFileStore
+        {
+            let rootLabel = appStrings().explore_FileStore
+            if typed == rootLabel
+            {
+                .navigate(.listing.path.toString())
+                return true
+            }
+
+            if typed.count > rootLabel.count and
+               Utf8.startsWith(typed, rootLabel) and typed[rootLabel.count] == '/'_u8
+            {
+                if not .load.hasCatalog
+                {
+                    return false
+                }
+
+                var parentId: Guid128
+                var begin = rootLabel.count + 1
+                for offset in begin to typed.count + 1 where offset == typed.count or typed[offset] == '/'_u8
+                {
+                    if offset == begin
+                    {
+                        return false
+                    }
+
+                    let name = String.from(typed[begin until offset]).toLower()
+                    let children = catch .load.catalog.listFolder(parentId)
+                    {
+                        return false
+                    }
+                    var found: Guid128
+                    for child in children where child.isFolder and child.name.toLower() == name
+                    {
+                        found = child.id
+                        break
+                    }
+
+                    if found.isNull()
+                    {
+                        return false
+                    }
+
+                    parentId = found
+                    begin = offset + 1
+                }
+
+                .navigate(.listing.path.toString(), parentId.toString())
+                return true
+            }
+
+            return false
         }
 
         if .listing.isArchive
@@ -1690,6 +1776,23 @@ impl Explorer
     {
         let breadcrumb = .address.breadcrumb
         breadcrumb.clear()
+        if .listing.isFileStore
+        {
+            breadcrumb.addItem(appStrings().explore_FileStore, hasArrow: .folder.count != 0,
+                               tag: Format.toString("%\n", .listing.path))
+            for ref part in .listing.fileStorePath.reversed()
+            {
+                breadcrumb.addItem(part.name, hasArrow: part.id.toString() != .folder.toString(),
+                                   tag: Format.toString("%\n%", .listing.path, part.id))
+            }
+
+            .address.setText(.locationText())
+            .address.refreshPath()
+            .title.setText(.locationName())
+            .window.refreshTitle()
+            return
+        }
+
         var ancestors: Array!{String}
         var path = .listing.path.toString()
         while path.count
@@ -1733,6 +1836,11 @@ impl Explorer
 
     mtd fillBreadcrumbMenu(index: u64, menu: *MenuCtrl)
     {
+        if .listing.isFileStore
+        {
+            return
+        }
+
         let breadcrumb = .address.breadcrumb
         if index >= breadcrumb.items.count
         {
@@ -1805,7 +1913,16 @@ impl Explorer
             return
         }
 
-        if .listing.isArchive and not .folder.isEmpty()
+        if .listing.isFileStore and not .folder.isEmpty()
+        {
+            var parent: String
+            if .listing.fileStorePath.count > 1
+            {
+                parent = .listing.fileStorePath[1].id.toString()
+            }
+            .navigate(.listing.path.toString(), parent)
+        }
+        else if .listing.isArchive and not .folder.isEmpty()
         {
             let trimmed = .folder.toString()[0 until .folder.length - 1]
             let parent  = Path.directoryName(trimmed) orelse ""
@@ -1830,6 +1947,11 @@ impl Explorer
 
     mtd canGoUp()->bool
     {
+        if .listing.isFileStore and not .folder.isEmpty()
+        {
+            return true
+        }
+
         if .listing.isArchive and (not .folder.isEmpty() or .history.canGoBack())
         {
             return true
@@ -1871,7 +1993,11 @@ impl Explorer
         .updateBreadcrumb()
 
         .updateSortIndicators()
-        if entering and not .restoringView
+        if .listing.isFileStore
+        {
+            .setMode(.Names)
+        }
+        else if entering and not .restoringView
         {
             .setMode(.Details)
         }
@@ -2150,7 +2276,8 @@ impl Explorer
         }
 
         var pluginIndex: u64
-        if .window.index.namePlugin(entry.path, ref pluginIndex)
+        let lookup = entry.fileStoreId.isNull() ? entry.path.toString() : entry.name.toString()
+        if .window.index.namePlugin(lookup, ref pluginIndex)
         {
             return .window.pluginIcon(ref .window.index.plugins[pluginIndex], size)
         }
@@ -2178,7 +2305,8 @@ impl Explorer
         }
 
         var pluginIndex: u64
-        if not .window.index.namePlugin(entry.path, ref pluginIndex)
+        let lookup = entry.fileStoreId.isNull() ? entry.path.toString() : entry.name.toString()
+        if not .window.index.namePlugin(lookup, ref pluginIndex)
         {
             return false
         }
@@ -2259,7 +2387,8 @@ impl Explorer
                 continue
             }
 
-            let name = .entries[index].name.toString()
+            let name = .entries[index].fileStoreId.isNull() ?
+                       .entries[index].name.toString() : .entries[index].fileStoreText.toString()
             if query.count and not (options.regularExpression ? regex.nextMatch(name).found : not literal.findAll(name).isEmpty())
             {
                 continue
@@ -2569,7 +2698,7 @@ impl Explorer
         }
     }
 
-    mtd isThumbnailView()->bool => .mode != .Names and .mode != .Details
+    mtd isThumbnailView()->bool => not .listing.isFileStore and .mode != .Names and .mode != .Details
 
     private mtd clearFileDrag()
     {
@@ -2883,7 +3012,11 @@ impl Explorer
                 .window.closeFile()
             }
 
-            if .listing.isArchive
+            if .listing.isFileStore
+            {
+                .navigate(.listing.path.toString(), entry.path)
+            }
+            else if .listing.isArchive
             {
                 .navigate(.listing.path, entry.path)
             }
@@ -2921,7 +3054,8 @@ impl Explorer
     // Submit every useful visible preview; the runtime admits background work for the host.
     mtd requestPreview()
     {
-        if .clearingCaches or
+        if .listing.isFileStore or
+           .clearingCaches or
            .load.started or
            .listing.archive.isDebian() or
            (.shown.isEmpty() and .pendingOpen == Swag.U64.Max)

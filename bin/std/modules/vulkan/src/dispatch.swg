@@ -127,9 +127,9 @@ impl InstanceTable
         result.vkGetPhysicalDeviceQueueFamilyProperties2 = cast(PFN_vkGetPhysicalDeviceQueueFamilyProperties2, try requireEntryPoint(resolve(instance, "vkGetPhysicalDeviceQueueFamilyProperties2".buffer), "vkGetPhysicalDeviceQueueFamilyProperties2"))
         result.vkGetPhysicalDeviceMemoryProperties2 = cast(PFN_vkGetPhysicalDeviceMemoryProperties2, try requireEntryPoint(resolve(instance, "vkGetPhysicalDeviceMemoryProperties2".buffer), "vkGetPhysicalDeviceMemoryProperties2"))
         result.vkGetPhysicalDeviceSparseImageFormatProperties2 = cast(PFN_vkGetPhysicalDeviceSparseImageFormatProperties2, try requireEntryPoint(resolve(instance, "vkGetPhysicalDeviceSparseImageFormatProperties2".buffer), "vkGetPhysicalDeviceSparseImageFormatProperties2"))
-        result.vkGetPhysicalDeviceExternalBufferProperties = cast(PFN_vkGetPhysicalDeviceExternalBufferProperties, try requireEntryPoint(resolve(instance, "vkGetPhysicalDeviceExternalBufferProperties".buffer), "vkGetPhysicalDeviceExternalBufferProperties"))
+        result.vkGetPhysicalDeviceExternalBufferProperties = cast(PFN_vkGetPhysicalDeviceExternalBufferProperties, try requireEntryPoint(resolve(instance, "vkGetPhysicalDeviceExternalBufferProperties".buffer) orelse resolve(instance, "vkGetPhysicalDeviceExternalBufferPropertiesKHR".buffer), "vkGetPhysicalDeviceExternalBufferProperties"))
         result.vkGetPhysicalDeviceExternalFenceProperties = cast(PFN_vkGetPhysicalDeviceExternalFenceProperties, try requireEntryPoint(resolve(instance, "vkGetPhysicalDeviceExternalFenceProperties".buffer), "vkGetPhysicalDeviceExternalFenceProperties"))
-        result.vkGetPhysicalDeviceExternalSemaphoreProperties = cast(PFN_vkGetPhysicalDeviceExternalSemaphoreProperties, try requireEntryPoint(resolve(instance, "vkGetPhysicalDeviceExternalSemaphoreProperties".buffer), "vkGetPhysicalDeviceExternalSemaphoreProperties"))
+        result.vkGetPhysicalDeviceExternalSemaphoreProperties = cast(PFN_vkGetPhysicalDeviceExternalSemaphoreProperties, try requireEntryPoint(resolve(instance, "vkGetPhysicalDeviceExternalSemaphoreProperties".buffer) orelse resolve(instance, "vkGetPhysicalDeviceExternalSemaphorePropertiesKHR".buffer), "vkGetPhysicalDeviceExternalSemaphoreProperties"))
         result.vkGetPhysicalDeviceToolProperties = cast(PFN_vkGetPhysicalDeviceToolProperties, try requireEntryPoint(resolve(instance, "vkGetPhysicalDeviceToolProperties".buffer), "vkGetPhysicalDeviceToolProperties"))
         result.vkDestroySurfaceKHR = cast(maybe PFN_vkDestroySurfaceKHR, resolve(instance, "vkDestroySurfaceKHR".buffer))
         result.vkGetPhysicalDeviceSurfaceSupportKHR = cast(maybe PFN_vkGetPhysicalDeviceSurfaceSupportKHR, resolve(instance, "vkGetPhysicalDeviceSurfaceSupportKHR".buffer))
@@ -389,6 +389,10 @@ struct DeviceTable
         vkGetMemoryFdPropertiesKHR:                            maybe PFN_vkGetMemoryFdPropertiesKHR
         vkImportSemaphoreFdKHR:                                maybe PFN_vkImportSemaphoreFdKHR
         vkGetSemaphoreFdKHR:                                   maybe PFN_vkGetSemaphoreFdKHR
+        vkGetMemoryWin32HandleKHR:                             maybe PFN_vkGetMemoryWin32HandleKHR
+        vkGetMemoryWin32HandlePropertiesKHR:                   maybe PFN_vkGetMemoryWin32HandlePropertiesKHR
+        vkImportSemaphoreWin32HandleKHR:                       maybe PFN_vkImportSemaphoreWin32HandleKHR
+        vkGetSemaphoreWin32HandleKHR:                          maybe PFN_vkGetSemaphoreWin32HandleKHR
         vkSetDebugUtilsObjectNameEXT:                          maybe PFN_vkSetDebugUtilsObjectNameEXT
         vkSetDebugUtilsObjectTagEXT:                           maybe PFN_vkSetDebugUtilsObjectTagEXT
         vkQueueBeginDebugUtilsLabelEXT:                        maybe PFN_vkQueueBeginDebugUtilsLabelEXT
@@ -635,6 +639,10 @@ impl DeviceTable
         result.vkGetMemoryFdPropertiesKHR = cast(maybe PFN_vkGetMemoryFdPropertiesKHR, resolve(device, "vkGetMemoryFdPropertiesKHR".buffer))
         result.vkImportSemaphoreFdKHR = cast(maybe PFN_vkImportSemaphoreFdKHR, resolve(device, "vkImportSemaphoreFdKHR".buffer))
         result.vkGetSemaphoreFdKHR = cast(maybe PFN_vkGetSemaphoreFdKHR, resolve(device, "vkGetSemaphoreFdKHR".buffer))
+        result.vkGetMemoryWin32HandleKHR = cast(maybe PFN_vkGetMemoryWin32HandleKHR, resolve(device, "vkGetMemoryWin32HandleKHR".buffer))
+        result.vkGetMemoryWin32HandlePropertiesKHR = cast(maybe PFN_vkGetMemoryWin32HandlePropertiesKHR, resolve(device, "vkGetMemoryWin32HandlePropertiesKHR".buffer))
+        result.vkImportSemaphoreWin32HandleKHR = cast(maybe PFN_vkImportSemaphoreWin32HandleKHR, resolve(device, "vkImportSemaphoreWin32HandleKHR".buffer))
+        result.vkGetSemaphoreWin32HandleKHR = cast(maybe PFN_vkGetSemaphoreWin32HandleKHR, resolve(device, "vkGetSemaphoreWin32HandleKHR".buffer))
         result.vkSetDebugUtilsObjectNameEXT = cast(maybe PFN_vkSetDebugUtilsObjectNameEXT, resolve(device, "vkSetDebugUtilsObjectNameEXT".buffer))
         result.vkSetDebugUtilsObjectTagEXT = cast(maybe PFN_vkSetDebugUtilsObjectTagEXT, resolve(device, "vkSetDebugUtilsObjectTagEXT".buffer))
         result.vkQueueBeginDebugUtilsLabelEXT = cast(maybe PFN_vkQueueBeginDebugUtilsLabelEXT, resolve(device, "vkQueueBeginDebugUtilsLabelEXT".buffer))

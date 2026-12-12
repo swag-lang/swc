@@ -103,7 +103,7 @@ struct OrderedPass
 
 impl IRenderPass for OrderedPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         recordDraws(commands, graph.target(.target), .index * 100, 100)
     }
@@ -136,5 +136,105 @@ impl IRenderPass for OrderedPass
     for value, index in draws
     {
         Swag.require(value == index)
+    }
+}
+
+// A pass that records the draws of its range of items, numbered by item.
+struct RangedPass
+{
+    target: GraphResource
+}
+
+impl IRenderPass for RangedPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
+    {
+        recordDraws(commands, graph.target(.target), items.first, items.count)
+    }
+}
+
+// Returns the number of draws of a recorded list.
+func drawCount(submission: RecordedSubmission)->u32
+{
+    var result: u32
+    for command in submission.commands where command.kind == .Draw
+    {
+        result += 1
+    }
+
+    return result
+}
+
+// A split pass of many items is recorded in parts of at least `itemsPerList` items, each into its
+// own list, from parallel jobs. The lists follow each other in one submission: the first holds the
+// barriers before the pass and is suspended, the middle ones are resumed and suspended, the last
+// is resumed and holds the barriers after the pass; together they draw every item once, in order.
+// A pass of fewer items, or a graph with no `itemsPerList`, records the pass whole.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let display = expect gpu.createTarget({width: 4, height: 4, sampled: true})
+    var graph: RenderGraph
+    defer graph.release(gpu)
+
+    // The display rests sampled, so that the pass has barriers before and after it.
+    var toRead: CommandList
+    toRead.declareExplicit()
+    toRead.barrier(Barrier.ofTarget(display, .Color, .ColorTarget, .ShaderRead))
+    expect gpu.submit(ref toRead)
+    device.submissions.clear()
+
+    func frame(graph: *RenderGraph, gpu: IDevice, display: TargetHandle, items, itemsPerList: u32)
+    {
+        graph.begin()
+        graph.itemsPerList = itemsPerList
+        let shown = graph.importTarget("display", display, .ShaderRead)
+        var pass  = RangedPass{shown}
+        let drawn = graph.addPass("draws")
+        graph.write(drawn, shown)
+        graph.splitPass(drawn, items)
+        let recorders: [1] IRenderPass = [ref pass]
+        expect graph.execute(gpu, recorders)
+    }
+
+    // 1000 items in parts of at least 300: parts of 333, 333 and 334 items.
+    frame(ref graph, gpu, display, 1000, 300)
+    Swag.require(device.submissions.count == 3 and device.batches.count == 1)
+    let parts: [3] u32 = [333, 333, 334]
+    for submission, index in device.submissions
+    {
+        Swag.require(submission.explicit and drawCount(submission) == parts[index])
+        Swag.require(submission.resumed == (index > 0) and submission.suspended == (index < 2))
+        Swag.require(submission.barriers.isEmpty() == (index == 1))
+    }
+
+    // The display becomes a color target before the first part, and is sampled again after the last.
+    func reaches(submission: RecordedSubmission, state: ResourceState)->bool
+    {
+        for recorded in submission.barriers where recorded.barrier.aspect == .Color and recorded.barrier.after == state
+        {
+            return true
+        }
+
+        return false
+    }
+
+    Swag.require(reaches(device.submissions[0], .ColorTarget) and reaches(device.submissions[2], .ShaderRead))
+    let draws = recordedDraws(ref device)
+    Swag.require(draws.count == 1000)
+    for value, index in draws
+    {
+        Swag.require(value == index)
+    }
+
+    // Fewer items than a part holds, or no part size, keep the pass whole.
+    let wholeSizes: [2] u32 = [300, 0]
+    for itemsPerList in wholeSizes
+    {
+        device.submissions.clear()
+        frame(ref graph, gpu, display, 299, itemsPerList)
+        Swag.require(device.submissions.count == 1 and drawCount(device.submissions[0]) == 299)
+        Swag.require(not device.submissions[0].resumed and not device.submissions[0].suspended)
     }
 }

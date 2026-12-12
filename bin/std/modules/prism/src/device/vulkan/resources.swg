@@ -285,6 +285,24 @@ func vulkanFormat(format: TextureFormat)->VkFormat
     case .R32Uint:      return .VK_FORMAT_R32_UINT
     case .Rg11B10Float: return .VK_FORMAT_B10G11R11_UFLOAT_PACK32
     case .Rgb10A2:      return .VK_FORMAT_A2B10G10R10_UNORM_PACK32
+    case .Bc1:          return .VK_FORMAT_BC1_RGBA_UNORM_BLOCK
+    case .Bc1Srgb:      return .VK_FORMAT_BC1_RGBA_SRGB_BLOCK
+    case .Bc2:          return .VK_FORMAT_BC2_UNORM_BLOCK
+    case .Bc2Srgb:      return .VK_FORMAT_BC2_SRGB_BLOCK
+    case .Bc3:          return .VK_FORMAT_BC3_UNORM_BLOCK
+    case .Bc3Srgb:      return .VK_FORMAT_BC3_SRGB_BLOCK
+    case .Bc4:          return .VK_FORMAT_BC4_UNORM_BLOCK
+    case .Bc5:          return .VK_FORMAT_BC5_UNORM_BLOCK
+    case .Bc6hUfloat:   return .VK_FORMAT_BC6H_UFLOAT_BLOCK
+    case .Bc6hSfloat:   return .VK_FORMAT_BC6H_SFLOAT_BLOCK
+    case .Bc7:          return .VK_FORMAT_BC7_UNORM_BLOCK
+    case .Bc7Srgb:      return .VK_FORMAT_BC7_SRGB_BLOCK
+    case .Astc4x4:      return .VK_FORMAT_ASTC_4x4_UNORM_BLOCK
+    case .Astc4x4Srgb:  return .VK_FORMAT_ASTC_4x4_SRGB_BLOCK
+    case .Etc2Rgb:      return .VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK
+    case .Etc2RgbSrgb:  return .VK_FORMAT_ETC2_R8G8B8_SRGB_BLOCK
+    case .Etc2Rgba:     return .VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK
+    case .Etc2RgbaSrgb: return .VK_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK
     }
 }
 
@@ -411,6 +429,10 @@ func readTexel(format: TextureFormat, bytes: [*] const u8, texel: u64)->[4] f32
         result[1] = cast(f32, (packed >> 10) & 0x3FF) / 1023
         result[2] = cast(f32, (packed >> 20) & 0x3FF) / 1023
         result[3] = cast(f32, packed >> 30) / 3
+
+    // Block formats are never read back: readTexture fails before reading them.
+    case .Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc6hUfloat, .Bc6hSfloat, .Bc7, .Bc7Srgb, .Astc4x4, .Astc4x4Srgb, .Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb:
+        break
     }
 
     return result
@@ -755,18 +777,25 @@ impl VulkanDevice
         return .uploads
     }
 
-    // Returns a command buffer of `queue` from the pool of `lane`, begun for one submission. The
-    // pool of a lane is created on first use.
-    mtd beginCommands(queue: *VulkanQueue, lane: u32 = 0)->VkCommandBuffer fail
+    // Creates the command pools of the lanes of `queue` below `count` that do not exist yet. Lane
+    // zero is the queue's own pool.
+    mtd createLanes(queue: *VulkanQueue, count: u32) fail
     {
-        while lane > queue.lanes.count
+        while count > queue.lanes.count + 1
         {
             var poolInfo = VkCommandPoolCreateInfo{flags: .VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, queueFamilyIndex: queue.family}
             var pool: VkCommandPool
             try check(.vkd.vkCreateCommandPool(.device, ref poolInfo, null, ref pool), "vkCreateCommandPool")
             queue.lanes.add(VulkanLane{pool: pool})
         }
+    }
 
+    // Returns a command buffer of `queue` from the pool of `lane`, begun for one submission. The
+    // pool of a lane is created on first use; jobs that begin buffers of distinct lanes at the
+    // same time find their pools created by [[VulkanDevice.createLanes]].
+    mtd beginCommands(queue: *VulkanQueue, lane: u32 = 0)->VkCommandBuffer fail
+    {
+        try .createLanes(queue, lane + 1)
         let idle = lane ? ref queue.lanes[lane - 1].idle : ref queue.idle
         let pool = lane ? queue.lanes[lane - 1].pool : queue.pool
         var result: VkCommandBuffer
@@ -817,19 +846,25 @@ impl VulkanDevice
     {
         let queue = ref .queues[queueIndex]
         var buffers: Array!{VkCommandBufferSubmitInfo}
-        for buffer in commands
+        for buffer, index in commands
         {
-            // Every submission ends with its writes visible to the host, for readbacks.
-            with var toHost: VkMemoryBarrier2
+            // Every submission ends with its writes visible to the host, for readbacks. The barrier
+            // waits for every earlier command of the queue, so the last buffer alone records it,
+            // and nothing comes between the parts of a pass split over several buffers.
+            if index + 1 == commands.count
             {
-                .srcStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
-                .srcAccessMask = .VK_ACCESS_2_MEMORY_WRITE_BIT
-                .dstStageMask  = .VK_PIPELINE_STAGE_2_HOST_BIT
-                .dstAccessMask = .VK_ACCESS_2_HOST_READ_BIT
+                with var toHost: VkMemoryBarrier2
+                {
+                    .srcStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                    .srcAccessMask = .VK_ACCESS_2_MEMORY_WRITE_BIT
+                    .dstStageMask  = .VK_PIPELINE_STAGE_2_HOST_BIT
+                    .dstAccessMask = .VK_ACCESS_2_HOST_READ_BIT
+                }
+
+                var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref toHost}
+                .vkd.vkCmdPipelineBarrier2(buffer, ref dependency)
             }
 
-            var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref toHost}
-            .vkd.vkCmdPipelineBarrier2(buffer, ref dependency)
             try check(.vkd.vkEndCommandBuffer(buffer), "vkEndCommandBuffer")
             buffers.add(VkCommandBufferSubmitInfo{commandBuffer: buffer})
         }

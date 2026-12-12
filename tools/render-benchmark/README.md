@@ -182,7 +182,10 @@ costs time, so keep it for a correctness pass and measure times without it.
 
 `prismbench` prints, besides the times `run.py` compares, `device_us` (opening the device and the
 renderer), `environment_us` (decoding and baking the panorama, in a frame of its own before the
-scene), and the scene's light, animation and posed clip counts.
+scene), and the scene's light, animation and posed clip counts. The renderer keeps what it bakes
+in its disk cache (`swag-prism/environments` under the temporary directory, see
+`Prism.RendererOptions`): after the first run, `environment_us` and `device_us` measure reading
+the panorama's cubes and the BRDF table back. Delete that directory to measure a bake.
 
 ## Metrics
 

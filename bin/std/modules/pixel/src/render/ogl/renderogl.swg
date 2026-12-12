@@ -81,6 +81,14 @@ internal struct ChromaPlanes
     }
 }
 
+// GL objects imported from one Vulkan image's dedicated allocation and semaphores.
+private struct ImportedExternalImage
+{
+    memory:    GLuint
+    ready:     GLuint
+    reusable:  GLuint
+}
+
 // A clipping region drawn as coverage: one channel per device pixel of the target it serves.
 #[Swag.Opaque]
 internal struct ClipMask
@@ -171,6 +179,16 @@ struct RenderOgl
         // three: keeping the other two here is what lets it travel as an ordinary texture.
         chromaPlanes: HashTable!{TextureHandle, ChromaPlanes}
 
+        // Same-device Vulkan images imported by GL_EXT_memory_object_win32, keyed by their GL
+        // texture names. The app closes the exported Win32 handles immediately after import.
+        externalImages: HashTable!{TextureHandle, ImportedExternalImage}
+        pendingExternalSignals: Array!{TextureHandle}
+
+        // Textures that store their top row first, as the compressed blocks of a top-down
+        // container do when they cannot be reversed in place. Drawing one flips its vertical
+        // texture coordinate, and reading it back reverses its rows.
+        topDownTextures: HashSet!{TextureHandle}
+
         // The program a planar texture displaced, restored as soon as one stops being drawn.
         planarPrevShader: maybe *ShaderBase
 
@@ -186,6 +204,7 @@ struct RenderOgl
         paintTexturePixelBounds: Vector4                             // Last texture-0 inclusive texel bounds.
         paintTextureW:           f32                                 // Last texture-0 width.
         paintTextureH:           f32                                 // Last texture-0 height.
+        paintTextureFlipY:       f32                                 // Last texture-0 vertical flip, 1 for a top-down texture.
         paintUVMode:             UVMode            = .Fill           // Last texture-0 UV mode.
         paintInterpolation:      InterpolationMode = .Pixel          // Last texture-0 interpolation.
         textureSamplers:         [6]GLuint                           // Brush filters plus bitmap/MSDF font filters.
@@ -926,6 +945,9 @@ impl RenderOgl
         .stackClipMaskOn.clear()
 
         .chromaPlanes.clear()
+        .externalImages.clear()
+        .pendingExternalSignals.clear()
+        .topDownTextures.clear()
         .gradientTextureCapacity = 0
         .gradientUploadValid     = false
         .curShader               = null
@@ -1108,6 +1130,18 @@ impl RenderOgl
     internal mtd endImpl()
     {
         let context = oglContext(.curRC)
+        for texture in .pendingExternalSignals
+        {
+            let imported = .externalImages.tryFind(texture)
+            if imported
+            {
+                let textures: [1] GLuint = [cast(GLuint, texture)]
+                let layouts: [1] GLenum = [GL_LAYOUT_GENERAL_EXT]
+                glSignalSemaphoreEXT(imported.value.reusable, 0, null, 1, ref textures[0], ref layouts[0])
+            }
+        }
+
+        .pendingExternalSignals.clear()
         .retireFrameScratch()
 
         if .exportGeneration.tag and not .deviceLost
@@ -2018,14 +2052,215 @@ impl RenderOgl
         return result
     }
 
-    // Uploads supported BC1 through BC5 and BC7 sources directly, leaving unsupported color, alpha,
-    // and orientation policies to CompressedTextureSource.upload's decoded-image fallback.
+    // Imports a Vulkan image and its binary semaphores into this GL share group.
+    internal mtd importExternalImageImpl(image: ExternalImage)->Texture fail
+    {
+        if not .hasExtension("GL_EXT_memory_object") or not .hasExtension("GL_EXT_semaphore")
+        {
+            fail RenderResourceError{"this OpenGL device cannot import Vulkan images"}
+        }
+
+        #static if #os == Swag.TargetOs.Windows
+        {
+            if image.handleType != .Win32Opaque or
+               not .hasExtension("GL_EXT_memory_object_win32") or
+               not .hasExtension("GL_EXT_semaphore_win32")
+            {
+                fail RenderResourceError{"this OpenGL device cannot import this Vulkan image handle type"}
+            }
+        }
+        #static if #os == Swag.TargetOs.Linux
+        {
+            if image.handleType != .OpaqueFileDescriptor or
+               not .hasExtension("GL_EXT_memory_object_fd") or
+               not .hasExtension("GL_EXT_semaphore_fd")
+            {
+                fail RenderResourceError{"this OpenGL device cannot import this Vulkan image handle type"}
+            }
+        }
+        #static if #os != Swag.TargetOs.Windows and #os != Swag.TargetOs.Linux
+        {
+            fail RenderResourceError{"this platform cannot import Vulkan images into OpenGL"}
+        }
+
+        if not image.memoryHandle or not image.readyHandle or not image.reusableHandle or
+           not image.memorySize or image.width <= 0 or image.height <= 0
+        {
+            fail RenderResourceError{"the Vulkan image export is incomplete"}
+        }
+
+        var imported: ImportedExternalImage
+        var closedMemory, closedReady, closedReusable: bool
+        var textureId: GLuint
+        defer #fail
+        {
+            if textureId
+            {
+                glDeleteTextures(1, ref textureId)
+            }
+
+            if not closedMemory
+            {
+                closeExternalHandle(image.memoryHandle)
+            }
+
+            if not closedReady
+            {
+                closeExternalHandle(image.readyHandle)
+            }
+
+            if not closedReusable
+            {
+                closeExternalHandle(image.reusableHandle)
+            }
+
+            if imported.memory or imported.ready or imported.reusable
+            {
+                if imported.ready or imported.reusable
+                {
+                    let semaphores: [2] GLuint = [imported.ready, imported.reusable]
+                    glDeleteSemaphoresEXT(2, ref semaphores[0])
+                }
+
+                if imported.memory
+                {
+                    glDeleteMemoryObjectsEXT(1, ref imported.memory)
+                }
+            }
+        }
+
+        glCreateMemoryObjectsEXT(1, ref imported.memory)
+        if not imported.memory
+        {
+            fail RenderResourceError{"OpenGL could not create a memory object for the Vulkan image"}
+        }
+
+        let dedicated = 1_s32
+        glMemoryObjectParameterivEXT(imported.memory, GL_DEDICATED_MEMORY_OBJECT_EXT, ref dedicated)
+        while glGetError() != GL_NO_ERROR {}
+        #static if #os == Swag.TargetOs.Windows
+        {
+            glImportMemoryWin32HandleEXT(imported.memory, image.memorySize, GL_HANDLE_TYPE_OPAQUE_WIN32_EXT, image.memoryHandle)
+            closeExternalHandle(image.memoryHandle)
+            closedMemory = true
+        }
+        #static if #os == Swag.TargetOs.Linux
+        {
+            glImportMemoryFdEXT(imported.memory, image.memorySize, GL_HANDLE_TYPE_OPAQUE_FD_EXT, cast(s32, cast(u64, image.memoryHandle)))
+        }
+        let memoryImportError = glGetError()
+        #static if #os == Swag.TargetOs.Linux
+        {
+            closedMemory = memoryImportError == GL_NO_ERROR
+        }
+        if memoryImportError != GL_NO_ERROR
+        {
+            fail RenderResourceError{"OpenGL could not import the Vulkan image memory"}
+        }
+
+        glGenSemaphoresEXT(1, ref imported.ready)
+        glGenSemaphoresEXT(1, ref imported.reusable)
+        if not imported.ready or not imported.reusable
+        {
+            fail RenderResourceError{"OpenGL could not create Vulkan image semaphores"}
+        }
+
+        #static if #os == Swag.TargetOs.Windows
+        {
+            while glGetError() != GL_NO_ERROR {}
+            glImportSemaphoreWin32HandleEXT(imported.ready, GL_HANDLE_TYPE_OPAQUE_WIN32_EXT, image.readyHandle)
+            closeExternalHandle(image.readyHandle)
+            closedReady = true
+            if glGetError() != GL_NO_ERROR
+            {
+                fail RenderResourceError{"OpenGL could not import the Vulkan ready semaphore"}
+            }
+
+            while glGetError() != GL_NO_ERROR {}
+            glImportSemaphoreWin32HandleEXT(imported.reusable, GL_HANDLE_TYPE_OPAQUE_WIN32_EXT, image.reusableHandle)
+            closeExternalHandle(image.reusableHandle)
+            closedReusable = true
+            if glGetError() != GL_NO_ERROR
+            {
+                fail RenderResourceError{"OpenGL could not import the Vulkan reusable semaphore"}
+            }
+        }
+        #static if #os == Swag.TargetOs.Linux
+        {
+            while glGetError() != GL_NO_ERROR {}
+            glImportSemaphoreFdEXT(imported.ready, GL_HANDLE_TYPE_OPAQUE_FD_EXT, cast(s32, cast(u64, image.readyHandle)))
+            closedReady = glGetError() == GL_NO_ERROR
+            if not closedReady
+            {
+                fail RenderResourceError{"OpenGL could not import the Vulkan ready semaphore"}
+            }
+
+            while glGetError() != GL_NO_ERROR {}
+            glImportSemaphoreFdEXT(imported.reusable, GL_HANDLE_TYPE_OPAQUE_FD_EXT, cast(s32, cast(u64, image.reusableHandle)))
+            closedReusable = glGetError() == GL_NO_ERROR
+            if not closedReusable
+            {
+                fail RenderResourceError{"OpenGL could not import the Vulkan reusable semaphore"}
+            }
+        }
+        var previousTexture: GLint
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, ref previousTexture)
+        glGenTextures(1, ref textureId)
+        glBindTexture(GL_TEXTURE_2D, textureId)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        glTexStorageMem2DEXT(GL_TEXTURE_2D, 1, GL_RGBA8, image.width, image.height, imported.memory, 0)
+        glBindTexture(GL_TEXTURE_2D, cast(GLuint, previousTexture))
+        if glGetError() != GL_NO_ERROR
+        {
+            fail RenderResourceError{"OpenGL could not create a texture over the Vulkan image"}
+        }
+
+        let key = cast(TextureHandle, textureId)
+        .externalImages.add(key, imported)
+        imported = {}
+        var result: Texture
+        result.attach(key, .RGBA8, image.width, image.height, .generation)
+        textureId = 0
+        return result
+    }
+
+    // Waits on Vulkan's ready semaphore and schedules the reuse signal at end of the GL frame.
+    internal mtd acquireExternalImageImpl(texture: Texture) fail
+    {
+        let imported = .externalImages.tryFind(texture.handle)
+        if not texture.isValid() or not imported
+        {
+            fail RenderResourceError{"the external image texture is no longer available"}
+        }
+
+        if .pendingExternalSignals.contains(texture.handle)
+        {
+            fail RenderResourceError{"the external image was already acquired for this frame"}
+        }
+
+        let textures: [1] GLuint = [cast(GLuint, texture.handle)]
+        let layouts: [1] GLenum = [GL_LAYOUT_GENERAL_EXT]
+        .pendingExternalSignals.add(texture.handle)
+        defer #fail .pendingExternalSignals.remove(texture.handle)
+        while glGetError() != GL_NO_ERROR {}
+        glWaitSemaphoreEXT(imported.value.ready, 0, null, 1, ref textures[0], ref layouts[0])
+        if glGetError() != GL_NO_ERROR
+        {
+            fail RenderResourceError{"OpenGL could not wait for the Vulkan image"}
+        }
+    }
+
+    // Uploads supported BC1 through BC7 sources directly, leaving unsupported color and alpha
+    // policies to CompressedTextureSource.upload's decoded-image fallback. Top-down blocks go up
+    // as they are, and the texture is drawn and read back with its rows reversed.
     internal mtd addCompressedImageImpl(source: *const CompressedTextureSource)->Texture
     {
         if source.isSrgb or
            source.alphaMode != .Straight or
            (source.format == .BC1 and not source.hasAlpha) or
-           source.sourceTopDown or
            source.width <= 0 or
            source.height <= 0
         {
@@ -2089,6 +2324,14 @@ impl RenderOgl
 
             internalFormat = GL_COMPRESSED_RGBA_BPTC_UNORM
 
+        case .BC6HUnsigned, .BC6HSigned:
+            if not bptc
+            {
+                return {}
+            }
+
+            internalFormat = source.format == .BC6HUnsigned ? GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT : GL_COMPRESSED_RGB_BPTC_SIGNED_FLOAT
+
         // ASTC and ETC2 have no upload path yet; the caller decodes them.
         case .ASTC4x4, .ETC2RGB, .ETC2RGBA:
             return {}
@@ -2137,8 +2380,15 @@ impl RenderOgl
             return {}
         }
 
+        // The texture reads as the image the blocks decode to: RGB half floats for BC6H.
+        let pixelFormat = source.format == .BC6HUnsigned or source.format == .BC6HSigned ? PixelFormat.RGBF16 : .RGBA8
+        if source.sourceTopDown
+        {
+            .topDownTextures.add(cast(TextureHandle, textureID))
+        }
+
         var result: #returntype
-        result.attach(cast(TextureHandle, textureID), .RGBA8, source.width, source.height, .generation)
+        result.attach(cast(TextureHandle, textureID), pixelFormat, source.width, source.height, .generation)
         return result
     }
 
@@ -2319,6 +2569,23 @@ impl RenderOgl
         {
             result.clear()
         }
+        else if .topDownTextures.contains(texture.handle)
+        {
+            // Rows follow the Pixel convention, bottom row first, whatever the storage order.
+            let pitch = cast(u64, texture.width) * pixelFormat.bitsPerPixel() / 8
+            let rows  = cast(u64, texture.height)
+            var swap: Array!{u8}
+            swap.resize(pitch)
+            let bytes = result.storage()
+            for row in 0 until rows / 2
+            {
+                let top    = bytes + row * pitch
+                let bottom = bytes + (rows - row - 1) * pitch
+                Memory.copy(swap.storage(), top, pitch)
+                Memory.copy(top, bottom, pitch)
+                Memory.copy(bottom, swap.storage(), pitch)
+            }
+        }
 
         return result
     }
@@ -2413,6 +2680,17 @@ impl RenderOgl
             .chromaPlanes.remove(texture.handle)
         }
 
+        let external = .externalImages.tryFind(texture.handle)
+        if external
+        {
+            let semaphores: [2] GLuint = [external.value.ready, external.value.reusable]
+            glDeleteSemaphoresEXT(2, ref semaphores[0])
+            glDeleteMemoryObjectsEXT(1, ref external.value.memory)
+            .externalImages.remove(texture.handle)
+            .pendingExternalSignals.remove(texture.handle)
+        }
+
+        .topDownTextures.remove(texture.handle)
         var id: GLuint = cast(GLuint, texture.handle)
         glDeleteTextures(1, ref id)
         texture.clear()
@@ -2859,6 +3137,7 @@ impl RenderOgl
             .paintInterpolation = .Pixel
             .paintTextureW      = 0
             .paintTextureH      = 0
+            .paintTextureFlipY  = 0
             if .planarPrevShader
             {
                 .setShader(.planarPrevShader)
@@ -2935,6 +3214,8 @@ impl RenderOgl
 
             glUniform1f(cast(GLint, curShader.interpolationMode), interpol)
             glUniform1f(cast(GLint, curShader.paintType), cast(GLfloat, cast(u32, params.type)))
+            .paintTextureFlipY = textureCurrent and .topDownTextures.contains(params.texture.handle) ? 1 : 0
+            glUniform1f(cast(GLint, curShader.textureFlipY), .paintTextureFlipY)
             .setActiveTexture(GL_TEXTURE0)
 
             switch #complete params.type
@@ -3467,6 +3748,7 @@ impl RenderOgl
 
         glUniform1f(cast(GLint, shader.interpolationMode), interpolation)
         glUniform1f(cast(GLint, shader.paintType), cast(GLfloat, cast(u32, .paintType0)))
+        glUniform1f(cast(GLint, shader.textureFlipY), .paintTextureFlipY)
         glUniform1i(cast(GLint, shader.gradientCount), 0)
         if .paintType0 == .Texture
         {
@@ -3799,6 +4081,7 @@ impl RenderOgl
         base.boundRect              = cast(ShaderParamHandle, glGetUniformLocation(progID, ("boundRect").buffer))
         base.textureRect            = cast(ShaderParamHandle, glGetUniformLocation(progID, ("textureRect").buffer))
         base.texturePixelBounds     = cast(ShaderParamHandle, glGetUniformLocation(progID, ("texturePixelBounds").buffer))
+        base.textureFlipY           = cast(ShaderParamHandle, glGetUniformLocation(progID, ("textureFlipY").buffer))
         base.uvMode                 = cast(ShaderParamHandle, glGetUniformLocation(progID, ("uvMode").buffer))
         base.interpolationMode      = cast(ShaderParamHandle, glGetUniformLocation(progID, ("interpolationMode").buffer))
         base.copyMode               = cast(ShaderParamHandle, glGetUniformLocation(progID, ("copyMode").buffer))

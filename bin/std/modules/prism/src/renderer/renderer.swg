@@ -42,6 +42,16 @@ private struct CachedEnvironment
     sampling:    Array!{AliasEntry}     // Alias table that the traced passes choose its directions with.
 }
 
+// Settings of a [[Prism.Renderer]], fixed when it is created.
+struct RendererOptions
+{
+    public
+    {
+        cacheDirectory: string = ""       // Directory where baked environments and the BRDF table are kept between runs; empty for `swag-prism/environments` under the temporary directory, which a test run does not use.
+        diskCache:      bool = true       // Whether baked environments are kept on disk at all.
+    }
+}
+
 // Draws a [[Prism.RenderWorld]] through an [[Prism.IDevice]], with physically based shading.
 //
 // The renderer borrows the device, which must outlive it. [[Prism.Renderer.upload]] copies the
@@ -55,7 +65,9 @@ private struct CachedEnvironment
 // each texture with its coordinate set, `KHR_texture_transform` and glTF sampler, vertex colors,
 // the three alpha modes, and double-sided lighting. Surfaces are lit by an environment
 // prefiltered for image-based lighting: [[Prism.Renderer.setEnvironment]] bakes one from an HDR
-// image, and the renderer starts with a neutral studio ([[Prism.Environment.studioImage]]).
+// image, and the first frame that has none bakes a neutral studio ([[Prism.Environment.studioImage]]).
+// Baked environments are kept on disk ([[Prism.RendererOptions]]), so that a later run reads them
+// back instead of baking them again.
 // On a device with storage buffers, the world's punctual lights are assigned to clusters of the
 // view by a [[Prism.LightGrid]] and shaded with their shadows ([[Prism.ShadowSettings]]); a world
 // with lights is lit by them instead of the headlight.
@@ -91,7 +103,7 @@ struct Renderer
     defaultSampler:     SamplerHandle            // Trilinear and repeating, for textures without a glTF sampler.
     clampSampler:       SamplerHandle            // Trilinear and clamped, for the transmission copy.
     baker:              EnvironmentBaker
-    environment:        maybe *Environment       // Environment of following frames, one of `environments`; set by `create`.
+    environment:        maybe *Environment       // Environment of following frames, one of `environments`; the studio when the first frame finds none.
     environments:       Array!{CachedEnvironment}
     transmissionCopy:   TextureHandle            // Copy of the opaque scene that transmission refracts.
     transmissionSize:   Vector2
@@ -110,7 +122,7 @@ struct Renderer
     materialBuffer:     ElementArray             // `materialTable` on the GPU, read by the forward shaders.
     materialsChanged:   bool                     // Whether `materialBuffer` must be written again.
     drawTable:          ElementArray             // Each instance's `DrawRecord` for the frame.
-    drawRecords:        Array!{DrawRecord}       // Staging of `drawTable`, kept between frames.
+    drawRecords:        Array!{DrawRecord}       // Staging of `drawTable`, as last uploaded, kept between frames.
     multisample:        bool                     // Whether the resolved pipelines of `primitives` assume several samples.
     deformation:        DeformationResources     // Skinning and morphing data of the primitives and of the frame.
     graph:              RenderGraph
@@ -178,10 +190,15 @@ impl Renderer
     // samples prefilter it without visible error, at a fraction of the Sample Viewer's cost.
     internal const StudioOptions = EnvironmentOptions{cubeSize: 128, specularSize: 128, specularLowestSize: 4, specularSamples: 128, sheenSize: 64, sheenSamples: 64}
 
-    // Creates a renderer on `device`: compiles its fixed passes and bakes the studio environment.
-    func create(device: IDevice)->Renderer fail
+    // Creates a renderer on `device`: compiles its fixed passes and prepares the BRDF table of its
+    // environments.
+    //
+    // Bakes no environment: the first frame without one, set by [[Prism.Renderer.setEnvironment]],
+    // bakes the studio.
+    func create(device: IDevice, options: RendererOptions = {})->Renderer fail
     {
-        var result = Renderer{device: device, baker: try EnvironmentBaker.create(device), frames: FrameRing.create(2), frameProfiler: FrameProfiler.create()}
+        let cacheDirectory = environmentCacheDirectory(options)
+        var result         = Renderer{device: device, baker: try EnvironmentBaker.create(device, {cacheDirectory: cacheDirectory}), frames: FrameRing.create(2), frameProfiler: FrameProfiler.create()}
         result.lighting = device.features().storageBuffers
 
         let output = PipelineDesc{shaders: {cast(string, FullScreenShader), cast(string, ToneMapShader)},
@@ -226,9 +243,31 @@ impl Renderer
             try result.lightGrid.prepare(device)
         }
 
-        try result.setEnvironment(Environment.studioImage(), StudioOptions)
         result.release()
         return result
+    }
+
+    // Returns the directory where a renderer created with `options` keeps baked environments,
+    // empty for none.
+    internal func environmentCacheDirectory(options: RendererOptions)->String
+    {
+        if not options.diskCache
+        {
+            return ""
+        }
+
+        if options.cacheDirectory.count
+        {
+            return String.from(options.cacheDirectory)
+        }
+
+        // A test computes what it checks, whatever an earlier run left behind.
+        if Env.hasArgument("swag.test")
+        {
+            return ""
+        }
+
+        return Path.combine(Env.getSpecialDirectory(.Temp), "swag-prism", "environments")
     }
 
     mtd opDrop()
@@ -367,7 +406,8 @@ impl Renderer
     //
     // Missing normals are computed from the faces, and missing tangents from the faces and the
     // first texture coordinates. Only the images that materials use are copied, each with its
-    // full mip chain. The scene is not retained: draw it with a [[Prism.RenderWorld]] extracted
+    // full mip chain, or with the levels of its [[Prism.Scene.compressedImages]] blocks when the
+    // device samples their format. The scene is not retained: draw it with a [[Prism.RenderWorld]] extracted
     // from the same scene.
     mtd upload(scene: *const Scene) fail
     {
@@ -384,8 +424,10 @@ impl Renderer
         // One read both ways gets two textures.
         var colorUse: Array!{bool}
         var dataUse:  Array!{bool}
+        var greenUse: Array!{bool}
         colorUse.resize(scene.images.count)
         dataUse.resize(scene.images.count)
+        greenUse.resize(scene.images.count)
         for material in scene.materials
         {
             for reference, slot in material.textures
@@ -393,6 +435,7 @@ impl Renderer
                 let image = scene.imageOf(reference)
                 if image < scene.images.count
                 {
+                    greenUse[image] = greenUse[image] or not isRedSlot(slot)
                     if isColorSlot(slot)
                     {
                         colorUse[image] = true
@@ -409,8 +452,38 @@ impl Renderer
         .dataTextures.resize(scene.images.count)
         .colorEntries.resize(scene.images.count)
         .dataEntries.resize(scene.images.count)
+        let features = .device.features()
         for image, index in scene.images where (colorUse[index] or dataUse[index]) and image.width > 0
         {
+            // Blocks the importer kept go up as they are where the device samples them. A color
+            // read needs the sRGB variant the decoded image goes up as, which BC4, BC5 and BC6H
+            // lack. BC4 reads as red alone, where its decoded image is gray: only red reads take
+            // its blocks.
+            if index < scene.compressedImages.count
+            {
+                let compressed = ref scene.compressedImages[index]
+                let srgb       = compressed.format.srgbVariant() != compressed.format
+                if compressed.levels and features.samplesFormat(compressed.format) and (srgb or not colorUse[index]) and (compressed.format != .Bc4 or not greenUse[index])
+                {
+                    var desc = TextureDesc{width: compressed.width, height: compressed.height, format: compressed.format, levels: compressed.levels}
+                    if colorUse[index]
+                    {
+                        desc.format = compressed.format.srgbVariant()
+                        .colorTextures[index] = try .device.createTexture(desc, compressed.blocks.toSlice())
+                        .colorEntries[index]  = try .device.createTextureDescriptor(.colorTextures[index])
+                    }
+
+                    if dataUse[index]
+                    {
+                        desc.format = compressed.format
+                        .dataTextures[index] = try .device.createTexture(desc, compressed.blocks.toSlice())
+                        .dataEntries[index]  = try .device.createTextureDescriptor(.dataTextures[index])
+                    }
+
+                    continue
+                }
+            }
+
             var pixels = image.convertedTo(.RGBA8)
             pixels.flip()
             var desc = TextureDesc{width: cast(u32, pixels.width), height: cast(u32, pixels.height)}
@@ -519,11 +592,18 @@ impl Renderer
     // unless the settings show the environment there. The image fills the whole target, whose
     // aspect ratio the projection follows. Each overlay declares its passes after the opaque
     // scene, in order; see [[Prism.IRenderOverlay]]. In [[Prism.RenderMode.PathTraced]], the
-    // frame adds paths to the average of the path tracer instead, and overlays are not drawn.
+    // frame adds paths to the average of the path tracer instead, and overlays are not drawn. The
+    // first frame without an environment bakes the studio ([[Prism.Environment.studioImage]]).
     // Fails when an overlay fails, when a pipeline the frame needs does not compile, or when the
     // device fails.
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
+        // Only a frame lit by the studio pays for it, the first time.
+        if not .environment
+        {
+            try .setEnvironment(Environment.studioImage(), StudioOptions)
+        }
+
         if .settings.mode == .PathTraced and .rayScene.uploaded
         {
             try .renderPathTraced(world, camera, target, background)
@@ -692,6 +772,7 @@ impl Renderer
         with let graph = ref .graph
         {
             .begin()
+            .itemsPerList = me.settings.drawsPerList
             let antiAliasing = screenSpace and me.settings.screenSpace.antiAliasing.enabled
             let sceneColor   = .createTarget("scene color", sceneColorDesc, antiAliasing)
             let display    = .importTarget("display", target)
@@ -704,7 +785,9 @@ impl Renderer
                 for ref pass in shadowPasses
                 {
                     pass.atlas = atlas
-                    .use(.addPass("shadow"), atlas, .DepthTarget)
+                    let shadow = .addPass("shadow")
+                    .use(shadow, atlas, .DepthTarget)
+                    .splitPass(shadow, pass.itemCount())
                     shadowRecorders.add(pass)
                 }
             }
@@ -762,7 +845,9 @@ impl Renderer
             {
                 gbuffer = .createTarget("g-buffer", ScreenSpaceLighting.gbufferDesc(targetDesc.width, targetDesc.height), true)
                 gbufferPass.gbuffer = gbuffer
-                .write(.addPass("g-buffer"), gbuffer)
+                let gbufferWrite = .addPass("g-buffer")
+                .write(gbufferWrite, gbuffer)
+                .splitPass(gbufferWrite, gbufferPass.itemCount())
                 recorders.add(ref gbufferPass)
             }
 
@@ -775,7 +860,9 @@ impl Renderer
             else
             {
                 depthPass.color = sceneColor
-                .write(.addPass("depth prepass"), sceneColor)
+                let prepass = .addPass("depth prepass")
+                .write(prepass, sceneColor)
+                .splitPass(prepass, depthPass.itemCount())
                 recorders.add(ref depthPass)
             }
 
@@ -829,6 +916,7 @@ impl Renderer
             }
 
             .write(shaded, sceneColor)
+            .splitPass(shaded, forwardPass.itemCount())
             recorders.add(ref forwardPass)
 
             // The debug view of the probe volume the settings ask for (std.prism.023).
@@ -882,6 +970,7 @@ impl Renderer
                 }
 
                 .write(blended, sceneColor)
+                .splitPass(blended, transparentPass.itemCount())
                 recorders.add(ref transparentPass)
             }
 
@@ -995,8 +1084,9 @@ private impl Renderer
         .materialsChanged = true
     }
 
-    // Writes the material table when it changed, and the draw record of every instance of
-    // `world` into the frame's draw table.
+    // Writes the material table when it changed, and the draw records of the instances of `world`
+    // that changed into the frame's draw table: one range, from the first changed record to the
+    // last, so a frame that moves a few instances uploads a few records.
     mtd uploadTables(world: *const RenderWorld) fail
     {
         if .materialsChanged
@@ -1012,13 +1102,40 @@ private impl Renderer
             return
         }
 
+        // Records past the previous count are new; the others change when their transform does.
+        let uploaded = .drawRecords.count
         .drawRecords.resize(count)
+        var first = count
+        var last  = 0_u64
         for index in count
         {
-            .drawRecords[index] = DrawRecord{world.transforms[index], world.normalMatrices[index]}
+            let record = DrawRecord{world.transforms[index], world.normalMatrices[index]}
+            let target = ref .drawRecords[index]
+            if index < uploaded and Memory.compare(target, ref record, #sizeof(DrawRecord)) == 0
+            {
+                continue
+            }
+
+            deref target = record
+            first        = Math.min(first, index)
+            last         = index
         }
 
-        try .drawTable.write(.device, Swag.makeSlice(cast([*] const Vector4, cast([*] const u8, .drawRecords.buffer)), count * #sizeof(DrawRecord) / #sizeof(Vector4)))
+        if first == count
+        {
+            return
+        }
+
+        // A table that grows is written whole, into new storage.
+        const PerRecord = #sizeof(DrawRecord) / #sizeof(Vector4)
+        let records     = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .drawRecords.storage())), count * PerRecord)
+        if count * PerRecord > .drawTable.count
+        {
+            try .drawTable.write(.device, records)
+            return
+        }
+
+        try .drawTable.writeAt(.device, first * PerRecord, records[first * PerRecord until (last + 1) * PerRecord])
     }
 
     // Returns what the passes read for `material`.
@@ -1559,6 +1676,16 @@ private func isColorSlot(slot: u64)->bool
                        (1_u64 << cast(u64, TextureSlot.SpecularColor)) |
                        (1_u64 << cast(u64, TextureSlot.DiffuseTransmissionColor))
     return (ColorSlots & (1_u64 << slot)) != 0
+}
+
+// Reports whether a material slot reads only the red channel of its texture.
+private func isRedSlot(slot: u64)->bool
+{
+    const RedSlots = (1_u64 << cast(u64, TextureSlot.Occlusion)) |
+                     (1_u64 << cast(u64, TextureSlot.Clearcoat)) |
+                     (1_u64 << cast(u64, TextureSlot.Transmission)) |
+                     (1_u64 << cast(u64, TextureSlot.Iridescence))
+    return (RedSlots & (1_u64 << slot)) != 0
 }
 
 // Returns the device sampler state of a glTF sampler.

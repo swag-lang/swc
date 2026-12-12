@@ -32,6 +32,8 @@ struct ExplorerEntry
     framing:       ThumbnailFraming
     duration:      u64     // Seconds of a time-based medium, from its thumbnail; zero for anything else.
     children:      u64 = Swag.U64.Max     // Items a folder holds, when they were counted.
+    fileStoreId:   Guid128                // GUID of an indexed File Store item, or null for a native item.
+    fileStoreText: String                 // Searchable metadata copied from the File Store index.
 
     // What a cell of the mixed board shows of a file it has no picture of, and the facts it
     // writes under it, read beside the listing: a picture's size, a document's pages, the lines
@@ -50,6 +52,12 @@ struct ExplorerEntry
     technical:     MediaInfoData     // Readings carried by a decoded thumbnail, when available.
     attempted:     bool
     onlinePending: bool
+}
+
+struct ExplorerFileStoreBreadcrumb
+{
+    id: Guid128
+    name: String
 }
 
 impl ExplorerEntry
@@ -321,16 +329,33 @@ struct ExplorerListing
     entries:   Array!{ExplorerEntry}
     archive:   Viewers.Archive.Zip
     isArchive: bool
+    isFileStore: bool
+    fileStorePath: Array!{ExplorerFileStoreBreadcrumb}
 }
 
 impl ExplorerListing
 {
-    func load(path: string, pool: maybe *Viewers.Archive.PreviewPool = null)->ExplorerListing fail
+    func load(path: string,
+              pool: maybe *Viewers.Archive.PreviewPool = null,
+              catalog: maybe *FileStore.Catalog = null,
+              virtualFolder: string = "")->ExplorerListing fail
     {
         var result: #returntype
         result.path = try Path.absolute(path)
         Path.normalize(ref result.path)
-        if Directory.exists(path)
+        if catalog
+        {
+            result.isFileStore = true
+            var parentId: Guid128
+            if virtualFolder.count and not Guid128.tryParse(virtualFolder, ref parentId)
+            {
+                fail Errors.InvalidFormatError{"File Store virtual folder identity is invalid"}
+            }
+
+            result.fileStorePath = try fileStoreBreadcrumbs(catalog, parentId)
+            result.entries = try loadFileStoreFolder(catalog, parentId)
+        }
+        else if Directory.exists(path)
         {
             let files = try Directory.enumerate(path, {})
             for ref file in files where not explorerTemporaryPeer(file.fullName)
@@ -485,4 +510,110 @@ impl ExplorerListing
 
         return result
     }
+}
+
+private func loadFileStoreFolder(catalog: *FileStore.Catalog, parentId: Guid128)->Array!{ExplorerEntry} fail
+{
+    var result: Array!{ExplorerEntry}
+    let children = try catalog.listFolder(parentId)
+    for child in children
+    {
+        var entry: ExplorerEntry
+        entry.name = child.name
+        entry.fileStoreText = child.name
+        if child.isFolder
+        {
+            entry.directory = true
+            entry.fileStoreId = child.id
+            entry.path = child.id.toString()
+        }
+        else
+        {
+            entry.fileStoreId = child.id
+            entry.path = try FileStore.itemPath(catalog.root.toString(), child.id)
+            let indexed = catalog.find(child.id)
+            if indexed
+            {
+                for tag in indexed.info.tags
+                {
+                    entry.fileStoreText += " "
+                    entry.fileStoreText += deref tag
+                }
+
+                for property in indexed.info.properties
+                {
+                    entry.fileStoreText += " "
+                    entry.fileStoreText += property.name
+                    entry.fileStoreText += " "
+                    switch property.kind
+                    {
+                    case FileStore.PropertyText: entry.fileStoreText += property.textValue
+                    case FileStore.PropertySigned: entry.fileStoreText += Format.toString("%", property.signedValue)
+                    case FileStore.PropertyUnsigned: entry.fileStoreText += Format.toString("%", property.unsignedValue)
+                    case FileStore.PropertyFloat: entry.fileStoreText += Format.toString("%", property.floatValue)
+                    case FileStore.PropertyBoolean: entry.fileStoreText += property.booleanValue ? "true" : "false"
+                    }
+                }
+            }
+        }
+
+        result.add(#move entry)
+    }
+
+    return result
+}
+
+private func fileStoreBreadcrumbs(catalog: *FileStore.Catalog,
+                                 parentId: Guid128)->Array!{ExplorerFileStoreBreadcrumb} fail
+{
+    var result: Array!{ExplorerFileStoreBreadcrumb}
+    var current = parentId
+    for var depth = 0_u64; depth <= catalog.count; depth += 1
+    {
+        if current.isNull()
+        {
+            return result
+        }
+
+        let entry = catalog.find(current)
+        if not entry or not entry.info.isFolder
+        {
+            fail Errors.InvalidFormatError{"File Store folder identity is absent from the catalogue"}
+        }
+
+        result.add({id: current, name: entry.info.name})
+        current = entry.info.parentId
+    }
+
+    fail Errors.InvalidFormatError{"File Store folder ancestry contains a cycle"}
+}
+
+func findFileStoreRoot(path: string)->String fail
+{
+    if not Directory.exists(path)
+    {
+        return ""
+    }
+
+    var current = try Path.absolute(path)
+    Path.normalize(ref current)
+    while current.count
+    {
+        let database = Path.combine(current, FileStore.DatabaseFileName)
+        let objects = Path.combine(current, "objects")
+        if File.exists(database) and Directory.exists(objects)
+        {
+            return current
+        }
+
+        let parent = Path.directoryName(current) orelse ""
+        if not parent.count or parent == current
+        {
+            break
+        }
+
+        current = parent
+    }
+
+    return ""
 }

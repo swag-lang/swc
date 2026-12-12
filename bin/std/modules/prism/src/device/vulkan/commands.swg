@@ -171,6 +171,11 @@ struct VulkanEncoder
     pushSize:      u64
     pushDirty:     bool
     counts:        VulkanDeviceStats                        // What this list recorded, added to the device's counters at the end.
+
+    // A pass split over several lists of one submission (see [[Prism.CommandList.declareSuspended]]).
+    resumedBegin:   u64      // Index of the begin command that resumes the previous list's pass, or none.
+    suspendedBegin: u64      // Index of the begin command whose pass the next list resumes, or none.
+    betweenParts:   bool     // Whether the commands run between a suspended part and its resumption.
 }
 
 const MaxEncoderSlots = 8_u32
@@ -181,7 +186,9 @@ impl VulkanDevice
     mtd encoder(list: *const CommandList, queueIndex: u32, commands: VkCommandBuffer)->VulkanEncoder
     {
         var result = VulkanEncoder{device: me, list: list, commands: commands, queueIndex: queueIndex, graphics: .queues[queueIndex].graphics, explicit: list.isExplicit()}
-        result.indexType = .VK_INDEX_TYPE_UINT16
+        result.indexType      = .VK_INDEX_TYPE_UINT16
+        result.resumedBegin   = Swag.U64.Max
+        result.suspendedBegin = Swag.U64.Max
         return result
     }
 
@@ -191,6 +198,18 @@ impl VulkanDevice
     // then reads and writes no record, so lists can be translated in parallel.
     mtd recordList(list: *const CommandList) fail
     {
+        // Without builds, the barriers of the list are its barrier data, in order: a list of many
+        // draws is not scanned on the submitting thread.
+        if not list.builds
+        {
+            for barrier in list.barrierData
+            {
+                try .recordBarrier(barrier)
+            }
+
+            return
+        }
+
         for command in list.commands
         {
             switch command.kind
@@ -482,6 +501,7 @@ impl VulkanEncoder
         device.vkd.vkCmdBindDescriptorSets(.commands, .VK_PIPELINE_BIND_POINT_COMPUTE, device.bindless.layout, 0, 1, sets.buffer, 0, null)
         var zeros: [MaxPushConstantBytesEncoder] u8
         device.vkd.vkCmdPushConstants(.commands, device.bindless.layout, device.pushStages, 0, MaxPushConstantBytesEncoder, ref zeros)
+        try .findParts()
 
         // Uniform blocks of legacy draws read the list's data from one staged copy.
         if list.data.count
@@ -517,15 +537,15 @@ impl VulkanEncoder
         switch command.kind
         {
         case .BeginPass:
-            try .requireOutsidePass("a pass begins inside another pass")
+            try .beginOutsidePass("a pass begins inside another pass", index)
             try .beginPass(command, index)
 
         case .BeginTexturePass:
-            try .requireOutsidePass("a texture pass begins inside another pass")
+            try .beginOutsidePass("a texture pass begins inside another pass", index)
             try .beginTexturePass(command, index)
 
         case .BeginDepthPass:
-            try .requireOutsidePass("a depth pass begins inside another pass")
+            try .beginOutsidePass("a depth pass begins inside another pass", index)
             try .beginDepthPass(command, index)
 
         case .EndPass:
@@ -535,7 +555,8 @@ impl VulkanEncoder
             }
 
             vkd.vkCmdEndRendering(.commands)
-            .inPass = false
+            .inPass       = false
+            .betweenParts = .suspendedBegin != Swag.U64.Max and index > .suspendedBegin
 
         case .SetPipeline:
             .pipeline  = try device.pipeline(command.pipeline)
@@ -704,7 +725,7 @@ impl VulkanEncoder
             let source = try device.buffer(command.buffer)
             let view   = TextureView{command.texture, command.level, command.face, command.layer}
             let (texture, width, height) = try device.textureView(view)
-            let bytes  = cast(u64, width) * cast(u64, height) * texture.format.bytesPerTexel()
+            let bytes  = texture.format.byteCount(width, height)
             if command.offset + bytes > source.size
             {
                 fail Errors.BadParameterError{"a copy to a texture reads past its buffer"}
@@ -731,6 +752,7 @@ impl VulkanEncoder
             vkd.vkCmdCopyBufferToImage(.commands, source.buffer, texture.image.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, ref region)
 
         case .WriteTimestamp:
+            try .requireBetweenPasses("a timestamp is written between the parts of a split pass")
             if not device.queues[.queueIndex].timestampMask
             {
                 fail Errors.BadParameterError{"a timestamp is written on a queue without timestamps"}
@@ -788,6 +810,95 @@ impl VulkanEncoder
         {
             fail Errors.BadParameterError{message}
         }
+
+        try .requireBetweenPasses("a command runs between the parts of a split pass")
+    }
+
+    // Checks that the pass beginning at command `index` begins outside a pass, and where it may:
+    // between the parts of a split pass, only the part that resumes it begins.
+    mtd beginOutsidePass(message: string, index: u64) fail
+    {
+        if .inPass
+        {
+            fail Errors.BadParameterError{message}
+        }
+
+        if index == .resumedBegin
+        {
+            .betweenParts = false
+        }
+
+        try .requireBetweenPasses("a pass begins between the parts of a split pass")
+    }
+
+    // Fails when a GPU command would run between a suspended part of a pass and its resumption,
+    // where only state changes may come.
+    mtd requireBetweenPasses(message: string) fail
+    {
+        if .betweenParts
+        {
+            fail Errors.BadParameterError{message}
+        }
+    }
+
+    // Finds the begin commands of the parts of split passes: the first one of a resumed list
+    // resumes the pass of the previous list, the last one of a suspended list is suspended.
+    mtd findParts() fail
+    {
+        let list = .list
+        if not list.isResumed() and not list.isSuspended()
+        {
+            return
+        }
+
+        if not .explicit
+        {
+            fail Errors.BadParameterError{"a command list that suspends or resumes a pass is not explicit"}
+        }
+
+        for command, index in list.commands
+        {
+            switch command.kind
+            {
+            case .BeginPass, .BeginTexturePass, .BeginDepthPass:
+                if list.isResumed() and .resumedBegin == Swag.U64.Max
+                {
+                    .resumedBegin = index
+                }
+
+                if list.isSuspended()
+                {
+                    .suspendedBegin = index
+                }
+
+            default:
+                break
+            }
+        }
+
+        if (list.isResumed() and .resumedBegin == Swag.U64.Max) or (list.isSuspended() and .suspendedBegin == Swag.U64.Max)
+        {
+            fail Errors.BadParameterError{"a command list that suspends or resumes a pass begins no pass"}
+        }
+
+        .betweenParts = list.isResumed()
+    }
+
+    // Returns the flags of the pass that begins at command `index`: resumed, suspended or both.
+    mtd passFlags(index: u64)->VkRenderingFlags
+    {
+        var result: VkRenderingFlags = cast(VkRenderingFlags, 0)
+        if index == .resumedBegin
+        {
+            result |= .VK_RENDERING_RESUMING_BIT
+        }
+
+        if index == .suspendedBegin
+        {
+            result |= .VK_RENDERING_SUSPENDING_BIT
+        }
+
+        return result
     }
 
     // Remembers that a tracked list moved a resource, to settle it at the end.
@@ -896,9 +1007,10 @@ impl VulkanEncoder
         try .useTarget(command.target, .Depth, .DepthWrite)
         let target = try device.target(command.target)
 
-        // The multisampled images never leave their layout; passes only order their writes.
+        // The multisampled images never leave their layout; passes only order their writes. A
+        // resumed part continues the pass whose writes the barrier ordered.
         let multisampled = target.msaa[0].image != cast(VkImage, 0)
-        if multisampled
+        if multisampled and index != .resumedBegin
         {
             let info = stateInfo(.ColorTarget, .All)
             var images: Array!{VkImageMemoryBarrier2}
@@ -961,6 +1073,7 @@ impl VulkanEncoder
         depth.clearValue.depthStencil.depth = command.clearDepth
         with var info: VkRenderingInfo
         {
+            .flags                = me.passFlags(index)
             .renderArea           = {{0, 0}, {target.desc.width, target.desc.height}}
             .layerCount           = 1
             .colorAttachmentCount = target.desc.colorCount
@@ -1042,6 +1155,7 @@ impl VulkanEncoder
         formats.count = cast(u32, views.count)
         with var info: VkRenderingInfo
         {
+            .flags                = me.passFlags(index)
             .renderArea           = {{0, 0}, {width, height}}
             .layerCount           = 1
             .colorAttachmentCount = formats.count
@@ -1097,6 +1211,7 @@ impl VulkanEncoder
         depth.clearValue.depthStencil.depth = command.clearDepth
         with var info: VkRenderingInfo
         {
+            .flags            = me.passFlags(index)
             .renderArea       = area
             .layerCount       = 1
             .pDepthAttachment = ref depth

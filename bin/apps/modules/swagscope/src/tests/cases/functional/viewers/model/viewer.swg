@@ -45,22 +45,27 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     Swag.require(window.choices[window.activeChoiceIndex].key == "model")
 
     let view = assume cast(*Viewers.Model.ModelView, window.currentView)
+    Swag.require(window.readingLine.isLocallyVisible())
+    Swag.require(view.optionsButton.isLocallyVisible() and view.optionsButton.parent == view.info)
     Swag.require(view.nodeCount == 2 and view.meshCount == 2 and view.triangleCount == 20)
 
     let image   = showFirstFrame(ref host, window, view)
     let rect    = view.surfaceRect()
     let ground  = image.pixelColor(cast(s32, rect.x + 4), cast(s32, rect.y + 4))
     var covered = 0
-    for x in 0 until 40
+    for y in 0 until 8
     {
-        let probe = image.pixelColor(cast(s32, rect.x + rect.width * (0.2 + x * 0.015)), cast(s32, rect.y + rect.height * 0.5))
-        if probe.argb != ground.argb
+        for x in 0 until 40
         {
-            covered += 1
+            let probe = image.pixelColor(cast(s32, rect.x + rect.width * (0.2 + x * 0.015)), cast(s32, rect.y + rect.height * (0.15 + y * 0.1)))
+            if probe.argb != ground.argb
+            {
+                covered += 1
+            }
         }
     }
 
-    Swag.require(covered > 20)
+    Swag.require(covered > 20, Format.toString("model viewer covers % sampled pixels", covered))
 }
 
 // A file that is not a scene fails in the background, and the viewer keeps the reason.

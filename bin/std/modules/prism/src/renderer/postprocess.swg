@@ -383,7 +383,7 @@ struct PostSourcePass
 
 impl IRenderPass for PostSourcePass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         commands.beginTexturePass({graph.texture(.source)}, {})
         commands.setPipeline(.pipeline)
@@ -405,7 +405,7 @@ struct BloomPass
 
 impl IRenderPass for BloomPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         let chain = graph.buffer(.chain)
         let last  = .levels.count - 1
@@ -460,7 +460,7 @@ struct ExposurePass
 
 impl IRenderPass for ExposurePass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         commands.setPipeline(.histogramPipeline)
         commands.setPushConstants(.counting)

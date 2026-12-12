@@ -539,6 +539,18 @@ modern engine that the first slice must not prevent; they are not part of that s
   ChronographWatch's glass is brighter and crisper than in the reference, 0.0115 (0.086); the
   bottles behind CommercialRefrigerator's door are blurred and offset differently, 0.0209 (0.124);
   the roughest column of TransmissionRoughnessTest is darker, 0.0118.
+- Evidence: generated tangents are not the cause of CompareAnisotropy's cap. The importer now
+  generates missing tangents with MikkTSpace (`Primitive.generateTangents`, `src/scene/mikktspace.swg`)
+  instead of the renderer's per-vertex average. In devmode its corners match the Sample Viewer's
+  MikkTSpace build to 6e-7 on the 18 corpus scenes that need generated tangents, except one
+  SheenWoodLeatherSofa corner that a double-precision port of the C code also gets differently.
+  Release, which contracts into fused multiply-adds, also flips 51 of PlaysetLightTest's 367,383
+  corners and one of DamagedHelmet's, on near-degenerate faces. Rendered before and after, 15 of
+  those scenes and three with stored tangents keep the same FLIP to 0.0001; CompareAnisotropy
+  stays at 0.0149 (covered 0.148) with at most 5 codes changed. In a
+  close-up, the reference's spiral cap still shows bright radial wedges and Prism's weaker wedges
+  under concentric rings. The generation adds about 130 ms to ToyCar's import (108,936
+  triangles, 42 to 175 ms) and 115 ms to PlaysetLightTest's (129,693 triangles).
 - Progress: emissive strengths above the display range glow through
   `Prism.RenderSettings.bloom`: the downsample chain of Jimenez 2014 (13 taps, the Karis average
   left out so the chain keeps the mean) and a tent upsample, in compute over storage buffers,
@@ -546,6 +558,9 @@ modern engine that the first slice must not prevent; they are not part of that s
   test lights an 8 by 8 square in a 64 by 64 frame and checks that the chain keeps its mean
   within 0.1 percent over four levels and that the displayed total stays within 2 percent.
   Emissive surfaces also light the scene as area lights (std.prism.031).
+- Next: on CompareAnisotropy's spiral cap, compare the anisotropy direction and strength Prism
+  reads from the anisotropy texture with the Sample Viewer's, then the normal map's ring grooves
+  under its sampling; the tangent frame already matches.
 - Next: `KHR_materials_variants` switching from the viewer; volume thickness from the scene's depth
   instead of the authored factor alone.
 - Done when: every scene of the materials tier passes the image score of std.prism.018.

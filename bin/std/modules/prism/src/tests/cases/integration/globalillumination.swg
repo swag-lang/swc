@@ -302,7 +302,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
 // light of the ceiling and of the walls, which tint the floor beside them. Without the glow, the
 // room stays black. With the screen-space lighting, the screen's light replaces the probes' within
 // its range rather than adding to it: the floor keeps about the same light.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.softwarebvh")]
 #test
 {
     let device = openTestDevice()
@@ -334,6 +334,14 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
         }
 
         Swag.require(renderer.rayScene.instances.count == 6)
+        Swag.require(renderer.rayScene.frame.structures[0] == 0, "probe GI uses software BVH traversal without acceleration structures")
+        var tracedProbes = false
+        for pass in renderer.graph.passes where pass.live and pass.name == "probe trace"
+        {
+            tracedProbes = true
+        }
+
+        Swag.require(tracedProbes, "the software BVH path updates probes through the probe trace pass")
         return try gpu.readTarget(target)
     }
 

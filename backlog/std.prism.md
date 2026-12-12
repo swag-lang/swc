@@ -2598,10 +2598,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   clipped the sky and the sunlit floor nearly white and flattened the contrast between sun and
   shade: one global exposure over a histogram average cannot hold a sunlit court and shaded
   arcades at once.
-- Next: meter exposure with center and highlight weighting, then add local tone mapping
-  (exposure fusion of a few exposures through a Laplacian pyramid, or a bilateral grid) before the
-  AgX curve, and a color grading lookup table after it. Judge it on the noon and afternoon Sponza
-  views with exposure compensation fixed.
+- Next: add local tone mapping (exposure fusion of a few exposures through a Laplacian pyramid, or
+  a bilateral grid) before the AgX curve, and a color grading lookup table after it. Keep the
+  exposure compensation fixed while judging the noon and afternoon Sponza views; preserve highlight
+  detail and shadow contrast without halos along the arches.
 - Done when: the noon atrium keeps detail in the sky, the sunlit floor and the arcades in one
   frame without manual compensation, and the local operator does not halo along the arches.
 - Related: std.prism.023, std.prism.031
@@ -2657,16 +2657,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 ### std.prism.037 — Light scenes with global illumination on devices without ray queries
 
 - Evidence: `RayScene` and the trace shader already provide software BVH traversal, and probes now
-  use it when `rayQuery` is absent; the renderer's functional test covers probe tracing with that
-  feature disabled. Vulkan lavapipe 25.0.7 on this machine exposes `VK_KHR_ray_query`, so its
+  use it when `rayQuery` is absent; a Vulkan integration test now asserts that GI-only rendering
+  leaves the acceleration-structure handle zero and runs the probe trace pass, exercising software
+  traversal on lavapipe. Vulkan lavapipe 25.0.7 on this machine exposes `VK_KHR_ray_query`, so its
   640x360 noon arcade run measures the ray-query path: lowering the probe budget from 131072 to
   16384 changes median frame time from 633 ms to 530 ms, but indirect relative error rises from
-  1.058 to 5.128 after 120 frames. This does not measure the software-BVH path on a ray-query-free
-  device. Traced reflections still require ray queries; there is no scene reflection capture or
-  offline probe bake.
-- Next: compare lower probe-ray budgets on a ray-query-free device with the ray-query path on
-  Sponza, then add parallax-corrected reflection captures and offline-baked probes for static
-  scenes.
+  1.058 to 5.128 after 120 frames. The tagged software-BVH integration passed on lavapipe, but this
+  does not measure its performance on a ray-query-free device. Traced reflections still require ray
+  queries; there is no scene reflection capture or offline probe bake.
+- Next: compare software BVH and ray-query rendering on Sponza at matched probe budgets, then measure
+  the software path on a ray-query-free device. Add parallax-corrected reflection captures and
+  offline-baked probes for static scenes.
 - Done when: Sponza with ray queries turned off keeps the probes' bounce within an agreed error
   of the ray-query path, at a cost a device without ray tracing affords.
 - Related: std.prism.023, std.prism.031
@@ -2677,17 +2678,19 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   traced reflections now use it too, followed by their own composition pass. The temporal pass
   tracks per-pixel history length and adapts its blend to the depth/normal support of the current
   neighborhood, while keeping reflection coverage in its own alpha channel. Diffuse now uses the
-  same edge-aware upsample filter. The shared spatial filter now receives R32F hit-distance
-  sidecars from screen and traced resolves and rejects neighbors with different hit distances.
+  same edge-aware upsample filter. The shared spatial filter receives R32F hit-distance sidecars
+  from screen and traced resolves and rejects neighbors with different hit distances.
   On lavapipe Sponza noon arcade at 640x360, 32 spp and 120 steady frames with traced reflections,
   FLIP changes from 0.17794 to 0.17786, indirect relative error from 0.799 to 0.802, and frame
   median from 712 ms to 685 ms; the path tracer's reference noise is 0.225. The comparison reports
   no regressions under its configured thresholds. This is one CPU Vulkan view, not a mid-range GPU
   measurement. The shared denoiser still lacks persistent confidence, mean-preserving anti-firefly
-  handling and a variance-guided spatial pass.
-- Next: demodulate diffuse and specular, add persistent confidence, mean-preserving anti-firefly
-  handling and a variance-guided spatial pass, then feed screen and traced signals through that
-  denoiser. Add traced shadows and traced ambient occlusion after validating Sponza scores and total
+  handling and a variance-guided spatial pass. An experiment that weighted the temporal clipping
+  moments by the spatial, depth, normal and hit-distance supports raised indirect relative error
+  from 0.802 to 0.890 on the same view, so it was reverted.
+- Next: investigate a variance-guided spatial pass against the shared denoiser's baseline on both
+  arcade and gallery views before adding persistent confidence and mean-preserving anti-firefly
+  handling. Add traced shadows and traced ambient occlusion after validating Sponza scores and total
   pass cost across views.
 - Done when: the screen and traced signals share one denoiser, Sponza's scores are no worse than
   with the separate filters, and the passes cost less in total.

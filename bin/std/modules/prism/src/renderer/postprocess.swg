@@ -15,7 +15,7 @@ struct HistogramConstants
 {
     tables: [4] u32     // Histogram buffer, source texture and sampler entries.
     size:   [4] s32     // Width and height of the source.
-    range:  Vector4     // Lowest log2 luminance and width of the metered range, in stops.
+    range:  Vector4     // Lowest log2 luminance, range in stops, base weight and center/highlight weight.
 }
 
 // Push constants of `shaders/exposure.resolve.comp`.
@@ -43,9 +43,10 @@ struct BloomLevel
 // upsamples from the coarsest, each adding the tent-filtered coarser result to its own level, so
 // the upsampled level zero holds the sum of every level blurred to its own width. The output
 // pass divides it by the level count, which keeps the energy of the frame, and mixes it in.
-// Exposure metering counts the post source into a 64-bin log-luminance histogram, then one
-// workgroup turns it into the exposure of the frame, kept in a small buffer that the output pass
-// reads and the next frame adapts from; the GPU never waits for the CPU, nor the CPU for it.
+// Exposure metering counts the post source into a center and highlight-weighted 64-bin
+// log-luminance histogram, then one workgroup turns it into the exposure of the frame, kept in a
+// small buffer that the output pass reads and the next frame adapts from; the GPU never waits for
+// the CPU, nor the CPU for it.
 //
 // Levels live in buffers, not storage images, because the device contract has no storage
 // textures yet; filters read texels and interpolate themselves.
@@ -94,6 +95,8 @@ impl PostProcess
     // Metered range of exposed luminance, in stops: 2^-16 to 2^16.
     const MinLog2   = -16.0_f32
     const RangeLog2 = 32.0_f32
+    const HistogramWeightBase   = 16.0_f32
+    const HistogramWeightAccent = 8.0_f32
 
     // Reports whether `device` runs the passes: compute and storage buffers.
     func isSupported(device: IDevice)->bool
@@ -268,7 +271,7 @@ impl PostProcess
             .exposurePass = {histogramPipeline: .histogramPipeline, resolvePipeline: .resolvePipeline, histogram: histogram}
             .exposurePass.counting.tables = [.histogramEntry.index, .sourceEntry.index, .samplerEntry.index, 0]
             .exposurePass.counting.size   = [cast(s32, level.width), cast(s32, level.height), 0, 0]
-            .exposurePass.counting.range  = {MinLog2, RangeLog2, 0, 0}
+            .exposurePass.counting.range  = {MinLog2, RangeLog2, HistogramWeightBase, HistogramWeightAccent}
             .exposurePass.resolving       = .exposureConstants(settings)
             let metered = graph.addPass("exposure", .Compute)
             graph.read(metered, source)
@@ -337,6 +340,31 @@ impl PostProcess
 
         let t = Math.clamp((Math.log2(luminance) - MinLog2) / RangeLog2, 0, 1)
         return Math.min(cast(u32, t * 63), 62) + 1
+    }
+
+    // Returns the fixed-point weight of a source texel: the center and highlights each add up to
+    // half a base sample, so the histogram keeps useful integer precision without float atomics.
+    func histogramWeight(x, y, width, height: u32, luminance: f32)->u32
+    {
+        let centeredX = (cast(f32, x) + 0.5) / cast(f32, width) * 2 - 1
+        let centeredY = (cast(f32, y) + 0.5) / cast(f32, height) * 2 - 1
+        let radialSquared = (centeredX * centeredX + centeredY * centeredY) * 0.5
+        let centerT = Math.clamp((radialSquared - 0.0225) / 0.70, 0, 1)
+        let center = 1 - centerT * centerT * (3 - 2 * centerT)
+
+        var highlight = 0.0_f32
+        if luminance > 0
+        {
+            let logLuminance = Math.log2(luminance)
+            let highlightStart = Math.log2(0.18_f32)
+            let highlightRange = Math.log2(4.0_f32) - highlightStart
+            let highlightT = Math.clamp((logLuminance - highlightStart) / highlightRange, 0, 1)
+            highlight = highlightT * highlightT * (3 - 2 * highlightT)
+        }
+
+        let centerWeight = cast(u32, center * HistogramWeightAccent + 0.5)
+        let highlightWeight = cast(u32, highlight * HistogramWeightAccent + 0.5)
+        return cast(u32, HistogramWeightBase) + centerWeight + highlightWeight
     }
 }
 

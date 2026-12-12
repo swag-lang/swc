@@ -2,14 +2,15 @@
 
 // Counts the texels of the half-resolution post source by log2 luminance into the 64 bins of
 // the exposure histogram: bin zero for black, bins 1 to 63 spread evenly over the metered range.
-// Each workgroup counts in shared memory first, then adds its counts to the buffer.
+// Center and highlight weights use fixed-point counts. Each workgroup counts in shared memory
+// first, then adds its counts to the buffer.
 layout(local_size_x = 16, local_size_y = 16) in;
 
 PRISM_PUSH_CONSTANTS
 {
     uvec4 tables;     // Histogram buffer, source texture and nearest sampler entries.
     ivec4 size;       // Width and height of the source.
-    vec4  range;      // Lowest log2 luminance, then the width of the metered range in stops.
+    vec4  range;      // Lowest log2 luminance, range in stops, base weight and center/highlight weight.
 };
 
 PRISM_BUFFER(Histogram) { uint bins[]; } PRISM_BUFFER_INSTANCE(histograms);
@@ -28,13 +29,22 @@ void main()
         vec3 color      = texelFetch(prismTexture2D(none, tables.y, tables.z), texel, 0).rgb;
         float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
         uint bin        = 0u;
+        float highlight = 0.0;
         if (luminance > 0.0)
         {
-            float t = clamp((log2(luminance) - range.x) / range.y, 0.0, 1.0);
+            float logLuminance = log2(luminance);
+            float t = clamp((logLuminance - range.x) / range.y, 0.0, 1.0);
             bin     = min(uint(t * 63.0), 62u) + 1u;
+            float h = clamp((logLuminance - log2(0.18)) / (log2(4.0) - log2(0.18)), 0.0, 1.0);
+            highlight = h * h * (3.0 - 2.0 * h);
         }
 
-        atomicAdd(counts[bin], 1u);
+        vec2 centered = (vec2(texel) + 0.5) / vec2(size.xy) * 2.0 - 1.0;
+        float radialSquared = dot(centered, centered) * 0.5;
+        float c = clamp((radialSquared - 0.0225) / 0.70, 0.0, 1.0);
+        float center = 1.0 - c * c * (3.0 - 2.0 * c);
+        uint weight = uint(range.z) + uint(center * range.w + 0.5) + uint(highlight * range.w + 0.5);
+        atomicAdd(counts[bin], weight);
     }
 
     barrier();

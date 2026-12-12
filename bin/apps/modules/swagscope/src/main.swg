@@ -36,6 +36,41 @@ func viewerStartupFile(arguments: [..] const string)->String
     return files.isEmpty() ? String{} : files[0]
 }
 
+// Reads an outer window rectangle in physical pixels, including negative monitor coordinates.
+func viewerWindowRectangle(arguments: [..] const string)->Math.Rectangle fail
+{
+    const Flag = "--window-rect="
+    for argument in arguments where Utf8.startsWith(argument, Flag)
+    {
+        let fields = Tokenize.split(argument[Flag.count to], ','_u8, removeEmpty: false)
+        if fields.count != 4
+        {
+            fail Errors.BadParameterError{"--window-rect needs X,Y,WIDTH,HEIGHT in physical pixels"}
+        }
+
+        var values: [4] s32
+        for field, index in fields
+        {
+            let component = try StrConv.parseS32(field)
+            if component.ovf or component.eat != field.count
+            {
+                fail Errors.BadParameterError{"--window-rect needs four whole numbers"}
+            }
+
+            values[index] = component.value
+        }
+
+        if values[2] <= 0 or values[3] <= 0 or values[2] > 65535 or values[3] > 65535
+        {
+            fail Errors.BadParameterError{"--window-rect accepts a width and height from 1 to 65535"}
+        }
+
+        return Math.Rectangle{values[0], values[1], values[2], values[3]}
+    }
+
+    return {}
+}
+
 // Runs the viewer review over the fixture directory it names: `--review-viewers=<directory>`.
 const ViewerSmokeArgument = "--review-viewers="
 
@@ -91,13 +126,22 @@ private func registerViewerFileTypes(registry: *const ViewerPluginRegistry)
     g_App.setStatePath(Path.combine(Env.getSpecialDirectory(.UserAppData), "Swag", "scope", "settings.scc"))
     registerAppStrings(ref g_App.resources)
 
-    let surface = try g_App.createSurface(80, 50, ViewerWindow.MinWidth, 680, SurfaceFlags.StandardWindow | .DirectPresentation, surfaceId: SurfaceId)
+    let bounds = catch viewerWindowRectangle(Env.arguments()) as error
+    {
+        Console.println(Errors.message(error))
+        Env.exit(1)
+        return
+    }
+    let initial = bounds.isEmpty() ? Math.Rectangle{80, 50, ViewerWindow.MinWidth, 680} : bounds
+    let surface = try g_App.createSurface(cast(s32, initial.x), cast(s32, initial.y), cast(s32, initial.width), cast(s32, initial.height),
+                                          SurfaceFlags.StandardWindow | .DirectPresentation, surfaceId: SurfaceId)
     g_App.theme.setDark()
     g_App.notifyThemeChanged()
     surface.setTitle(ProductName)
 
     let workspace = ViewerWorkspace.create(surface.wnd, #move index)
     workspace.orbitPreview = Env.hasArgument("--orbit-preview")
+    workspace.startupWindow = bounds
     let window    = workspace.primary
     window.home.useSystemPlaces = true
     window.home.refresh()

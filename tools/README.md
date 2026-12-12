@@ -360,6 +360,8 @@ rotation, forward, backward and lateral movement, and pauses.
 Add `--freeze-model-animation` to hold the model's pose, or
 `--model-debug=probes|probe-state|probe-light|probe-depth|bvh|diffuse|ao|reflections|motion`
 to record a diagnostic view of the same camera path.
+Use `--window-rect=80,50,1600,1000` to set the outer window's X, Y, width and height
+in physical pixels, subject to Swag Scope's minimum window size.
 
 ```powershell
 swagcapture capture --help

@@ -147,3 +147,4 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Review: `--orbit-preview` opens the requested scene in a separate review session and
   repeats the same path with rotation, forward, backward and lateral movement, and stops.
   The diagnostic flags select probe data or a screen-space view on that same path.
+  `--window-rect` keeps paired recordings at the same physical position and dimensions.

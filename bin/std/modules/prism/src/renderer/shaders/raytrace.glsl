@@ -174,10 +174,16 @@ vec2 traceVertexUv(uint index)
 // it found a hit closer than `hit.t`, which it updates.
 bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection, bool anyHit, inout TraceHit hit)
 {
+    uvec4 info = floatBitsToUint(traceInstance(instance * 7u + 6u));
+#ifdef PROBE_TRACES
+    // The persistent volume uses rigid occluders. The screen-space passes see the animated
+    // surface, while tracing its bind geometry here would leave a second, invisible occluder.
+    if (info.z != 0u)
+        return false;
+#endif
     vec4 w0 = traceInstance(instance * 7u + 3u);
     vec4 w1 = traceInstance(instance * 7u + 4u);
     vec4 w2 = traceInstance(instance * 7u + 5u);
-    uvec4 info      = floatBitsToUint(traceInstance(instance * 7u + 6u));
     uvec4 primitive = tracePrimitive(info.x);
     vec3 origin     = traceTransformPoint(w0, w1, w2, worldOrigin);
     vec3 direction  = traceTransformDirection(w0, w1, w2, worldDirection);
@@ -684,7 +690,7 @@ vec3 traceEnvironmentRadiance(vec3 direction)
 {
     vec4 environment = traceFrame.environment;
     uint cube        = floatBitsToUint(environment.y);
-    if (cube == 0u)
+    if (cube == 0u || environment.x == 0.0)
         return vec3(0.0);
     vec3 d = (traceFrame.environmentRotation * vec4(direction, 0.0)).xyz;
     return textureLod(prismTextureCube(none, cube, floatBitsToUint(environment.z)), d, 0.0).rgb * environment.x;

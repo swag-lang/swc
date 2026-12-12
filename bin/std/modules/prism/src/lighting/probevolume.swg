@@ -28,10 +28,10 @@ enum ProbeDebugView
 // `hysteresis` of the previous value per frame since the probe's last update. Points outside every
 // cascade keep the environment's diffuse light.
 //
-// The volumes trace Prism's BVH in compute shaders. They need storage buffers and storage
-// textures ([[Prism.DeviceFeatures.storageBuffers]] and [[Prism.DeviceFeatures.storageTextures]]).
-// Hardware ray queries accelerate the trace when available; the software BVH is much slower, so
-// lower [[Prism.GlobalIlluminationSettings.rayBudget]] on devices without them.
+// The volumes trace rigid geometry in Prism's software BVH. Skinned and morphed surfaces receive
+// the probes' light, and their current pose contributes through screen-space lighting when enabled.
+// Probe tracing needs [[Prism.DeviceFeatures.storageBuffers]] and
+// [[Prism.DeviceFeatures.storageTextures]].
 struct GlobalIlluminationSettings
 {
     public

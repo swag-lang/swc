@@ -3198,6 +3198,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   handling and a variance-guided spatial pass. An experiment that weighted the temporal clipping
   moments by the spatial, depth, normal and hit-distance supports raised indirect relative error
   from 0.802 to 0.890 on the same view, so it was reverted.
+- Sponza's shaded floor at grazing incidence exposed a separate source of flicker. A few new
+  reflection rays could clip the accumulated radiance to a bright arcade or a dark wall on
+  successive frames. The reflection history now uses the projected GGX lobe width to weight
+  clipping and its response to motion. In the 960x540 High Vulkan regression, the fraction of
+  floor pixels changing by over 12/255 between adjacent frames fell from 17.87% to 0.19%
+  across eight jitter phases. The mirror reflection and camera-cut checks also pass.
 - Next: investigate a variance-guided spatial pass against the shared denoiser's baseline on both
   arcade and gallery views before adding persistent confidence and mean-preserving anti-firefly
   handling. Add traced shadows and traced ambient occlusion after validating Sponza scores and total

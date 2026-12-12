@@ -416,7 +416,7 @@ impl ScreenSpaceLighting
         .hzbPipeline         = try compute(device, cast(string, HzbSource))
         .gtaoPipeline        = try compute(device, cast(string, GtaoSource))
         .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)]   = try compute(device, cast(string, TemporalSource), "#define TEMPORAL_COLORS false\n#define TEMPORAL_FILTER true\n")
-        .temporalPipelines[cast(u32, ScreenTemporalSignal.Reflections)] = try compute(device, cast(string, TemporalSource), "#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER false\n")
+        .temporalPipelines[cast(u32, ScreenTemporalSignal.Reflections)] = try compute(device, cast(string, TemporalSource), "#define REFLECTIONS\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER false\n")
         .temporalPipelines[cast(u32, ScreenTemporalSignal.Diffuse)]     = try compute(device, cast(string, TemporalSource), "#define INDIRECT_DIFFUSE\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER true\n")
         .cutPipeline         = try compute(device, cast(string, CutSource))
         .opaqueCopyPipeline  = try compute(device, cast(string, OpaqueSource))

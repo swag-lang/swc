@@ -23,6 +23,20 @@ func forwardNonNullMoveSource(value: #fwd NonNullMoveSourceOwner)
     target = #fwd value     // swc-expected-error {{sema_err_move_source_no_default}}
 }
 
+func returnNonNullMoveSource(value: #move NonNullMoveSourceOwner)->NonNullMoveSourceOwner
+{
+    return #move value     // swc-expected-error {{sema_err_move_source_no_default}}
+}
+
+func returnForwardedNonNullMoveSource(value: #fwd NonNullMoveSourceOwner)->NonNullMoveSourceOwner =>
+    (#fwd value)     // swc-expected-error {{sema_err_move_source_no_default}}
+
+func returnLocalNonNullMoveSource(required: *NonNullMoveSourceItem)->NonNullMoveSourceOwner
+{
+    var value = NonNullMoveSourceOwner{required}
+    return #move value
+}
+
 #test
 {
     var item   = NonNullMoveSourceItem{value: 1}

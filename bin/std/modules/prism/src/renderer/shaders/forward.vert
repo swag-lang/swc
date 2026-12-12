@@ -88,6 +88,10 @@ void main()
     worldPosition = world.xyz;
     worldNormal   = mat3(draw.normalMatrix) * normal;
     worldTangent  = vec4(mat3(draw.model) * tangent, inTangent.w);
+#ifdef MIRRORED_INSTANCE
+    // A reflection flips the handedness of the transformed tangent frame.
+    worldTangent.w = -worldTangent.w;
+#endif
     texCoord0     = inTexCoord0;
 #if TEXCOORD_SETS > 1
     texCoord1 = inTexCoord1;

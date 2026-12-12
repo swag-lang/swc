@@ -1912,6 +1912,11 @@ private impl Renderer
 
         var result: #returntype
         result.vertex = defines
+        if key.has(ShaderKey.MirroredBit)
+        {
+            result.vertex += "#define MIRRORED_INSTANCE\n"
+        }
+
         if key.has(ShaderKey.DeformedBit)
         {
             result.vertex += cast(string, DeformationResources.VertexSource)

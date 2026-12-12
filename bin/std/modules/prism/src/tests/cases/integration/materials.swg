@@ -305,3 +305,40 @@ func fold(flat: bool)->Prism.Scene
 
     Swag.require(channelDistance(expected.pixelColor(20, 32), expected.pixelColor(44, 32)) > 8)
 }
+
+// A tangent-space normal leaning along the bitangent must keep its lighting
+// when the instance is mirrored along the tangent, for either UV orientation.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.headlight = 2
+    renderer.settings.environmentIntensity = 0
+    renderer.settings.toneMapper = .Clamp
+
+    var colors: [2] Pixel.Color
+    for i in 2
+    {
+        var scene = square(Prism.Material{metallic: 0, roughness: 0.7})
+        let sign = i == 0 ? 1.0_f32 : -1.0_f32
+        for 4
+        {
+            scene.meshes[0].primitives[0].tangents.add({1, 0, 0, sign})
+        }
+
+        let texel: [4] u8 = [128, 218, 218, 255]
+        scene.images.add(Pixel.Image.create(1, 1, .RGBA8, texel))
+        scene.textures.add(Prism.Texture{image: 0})
+        scene.materials[0].setTexture(.Normal, {texture: 0})
+        colors[i] = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(32, 32)
+        scene.nodes[0].scale = {-1, 1, 1}
+        let mirrored = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(31, 32)
+        Swag.require(channelDistance(colors[i], mirrored) <= 3)
+    }
+
+    Swag.require(colors[0].r > colors[1].r + 50)
+}

@@ -529,10 +529,37 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Cost: baking on lavapipe (4 shared cores), each step submitted and waited for: Cannon_Exterior
   (1024 by 512, 256-texel cubes) loads in 5 ms, uploads and draws its radiance cube with mips in
   35 ms, prefilters its specular cube in 1.1 s (2.5 to 2.75 s with the former 1024 samples), its
-  sheen cube in 55 ms and its harmonics in 3 ms. Opening a `Prism.Renderer` costs the baker's
-  BRDF table (256 texels, 512 samples, about 200 ms) and the studio (generated in 2 ms, prefiltered
-  in 0.26 s, 0.6 s before), even when the caller sets another environment before the first frame.
-  On a GPU each of these is a few milliseconds; the numbers order the work, not its absolute cost.
+  sheen cube in 55 ms and its harmonics in 3 ms; the BRDF table (256 texels, 512 samples) takes
+  about 200 ms and the studio 0.26 s. On a GPU each of these is a few milliseconds; the numbers
+  order the work, not its absolute cost.
+- Decision: baked environments and the BRDF table are cached on disk
+  (`Prism.EnvironmentBakerOptions.cacheDirectory`, `src/lighting/environmentcache.swg`), one
+  versioned file per result: a header (magic, version, kind, key, payload size and xxHash64), then
+  the radiance, specular and sheen cubes in their format (16-bit floats by default) and the
+  harmonics. The key hashes the image, the options, the device identity
+  (`Prism.DeviceFeatures.identity`: vendor, device, driver version) and the filter shader sources,
+  so another driver or shader never reads a stale result; a file of another version or key, or a
+  damaged one, is baked again and replaced through a temporary file renamed over it. A cached
+  environment costs a file read and an upload on the renderer's thread, bit-identical to the bake
+  (Vulkan tests compare every texel). `Prism.RendererOptions` puts the cache under
+  `swag-prism/environments` in the temporary directory, beside the device's SPIR-V and pipeline
+  caches; a test run keeps none unless it names a directory. The renderer bakes the studio at the
+  first frame without an environment, not in `Renderer.create`. Measured on lavapipe with
+  DamagedHelmet at 640 by 360 under Cannon_Exterior (`prismbench -environment`, quiet machine,
+  three runs each): device open and renderer 0.25 s, environment 1.05 to 1.3 s before; 0.23 to
+  0.27 s and 0.87 to 1.09 s on a cold cache; 0.11 s and 0.05 s once cached. `Renderer.create`
+  alone: about 125 ms before (the BRDF table and the studio submitted, not waited for), 115 ms
+  cold, 3.5 ms cached; a first frame lit by the studio 0.28 s cold (the bake, then reading it
+  back for the file) and 34 ms cached. A cold bake now waits for the GPU to read the result back:
+  the cost the old path hid behind other work.
+- Decision: the sheen filter draws half vectors from the Charlie lobe truncated at 45 degrees,
+  the only ones that reflect the normal above the horizon (sampled whole, all but 2% of the
+  samples were wasted at a sheen roughness of a third), and reads the radiance one level finer
+  than the footprint. Against the converged integral for a 7-degree sun of radiance 40 (levels 1
+  to 3 of a 32-texel cube): 8192 samples err by 26/4.9/2.8% before and 0.47/0.28/0.23% now; the
+  default 64 samples by 59/40/36% before and 24/26/26% now, the noise of the samples on the sun
+  (16% with 128, 9% with 256). CompareSheen goes from FLIP 0.0149 to 0.0145 against the Sample
+  Viewer; SheenChair, SheenWoodLeatherSofa and ToyCar move within 0.0002.
 - Progress: `Prism.ToneMapper.Agx` adds AgX (Sobotka's base transform, Wrensch's polynomial fit
   of its sigmoid, default look), with a Vulkan test that a gray ramp from -8 to +3 stops maps
   monotonically and that colors match a CPU reference. `Prism.RenderSettings.autoExposure`
@@ -543,13 +570,12 @@ modern engine that the first slice must not prevent; they are not part of that s
   so nothing goes back to the CPU. Off by default: manual exposure stays the reference. A Vulkan
   test checks the stored EV100 against a CPU meter of the same histogram for a uniform and a
   split image, within 0.001 EV.
-- Next: cache baked environments on disk in a versioned container (specular, sheen and radiance
-  cubes as 16-bit floats, harmonics), keyed by the hash of the image, the options, the device name
-  and the filter shader sources, written once after a bake and read on the renderer's thread so that
-  a known environment costs an upload; cache the BRDF table the same way (it depends only on its
-  options and shaders); bake the studio lazily, at the first frame that has no environment, so that
-  `Renderer.create` and a caller that sets its own environment never pay for it; apply the finer
-  footprint to the sheen cube. Resolve the scene color with
+- Next: bound the environment cache on disk (each Cannon_Exterior file is 9.4 MB, the studio
+  2.4 MB; files of an older key stay until removed): evict the least recently used files past a
+  size budget. Read the cubes back without converting them to 32-bit images (a raw readback in the
+  device contract) and write the file off the renderer's thread, so that a cold bake costs no more
+  than before. Raise the sheen samples, or spend them by level as the specular filter does, once
+  measured on fabric scenes (64 samples still err by a quarter on a small sun). Resolve the scene color with
   tone-mapped weights (or a custom resolve) so bright edges do not alias, which a box resolve of HDR
   values does. Extract the sun of an HDR environment into a directional light instead of clamping
   radiance beyond the 16-bit float range (which would also remove the sun aliasing above), and
@@ -1136,8 +1162,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   A recording test checks the contract, the import of the FlightHelmet lenses KTX2 to each target
   and the fallback; an integration test (`integration/compressedtextures.swg`) draws each format
   the device samples and compares it with the CPU decode within 1, and has not yet run on a GPU.
-  Pixel's OpenGL renderer keeps decoding ETC2 and ASTC on the CPU: its textures are bottom-up and
-  KTX2 blocks are top-down.
+  Pixel's OpenGL renderer uploads BC1 to BC7 blocks directly, BC6H included as RGB half floats:
+  blocks that cannot turn bottom-up go up top-down, and the base shader flips their vertical
+  texture coordinate while readback reverses their rows. It keeps decoding ETC2 and ASTC on the
+  CPU.
 - Next: speed up the meshopt attribute codec with the byte-shuffle group
   decode of the reference SIMD path through `Math.Simd`. Then load through background I/O jobs
   of the task graph (std.core.064) whose priority comes from screen coverage and distance,

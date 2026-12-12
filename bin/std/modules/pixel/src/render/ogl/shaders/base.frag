@@ -6,6 +6,7 @@ uniform float textureH; // texture resolution
 uniform vec4  textureRect;
 uniform vec4  texturePixelBounds;
 uniform float uvMode;
+uniform float textureFlipY; // 1 when the texture stores its top row first
 uniform float interpolationMode;
 
 uniform float paintType;
@@ -140,7 +141,8 @@ vec2 subRectPixelMax()
 
 vec2 subRectUVFromPixel(vec2 p)
 {
-    return vec2((p.x + 0.5) / textureW, 1.0 - (p.y + 0.5) / textureH);
+    float v = 1.0 - (p.y + 0.5) / textureH;
+    return vec2((p.x + 0.5) / textureW, textureFlipY > 0.5 ? 1.0 - v : v);
 }
 
 vec2 subRectPixelFromPaint(vec2 paintPos)
@@ -213,7 +215,7 @@ vec4 sampleTexture(vec2 paintPos, vec2 uv)
         return sampleSubRectSharp(paintPos);
     }
 
-    return texture(inTexture0, uv);
+    return texture(inTexture0, textureFlipY > 0.5 ? vec2(uv.x, 1.0 - uv.y) : uv);
 }
 
 float radialFocalPosition(vec2 point)

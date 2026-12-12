@@ -295,13 +295,15 @@ impl CompressedTextureSource
         return image
     }
 
-    // Creates a renderer-owned texture, uploading BC1, BC2, or BC3 directly when the backend supports it.
+    // Creates a renderer-owned texture, uploading the blocks directly when the backend supports
+    // their format.
     //
     // Backends without the optional compressed-texture capability decode the blocks to an image
-    // and use [[Pixel.IRenderer.addImage]]. BC6H, ASTC and ETC2 sources always use that fallback.
-    // BC4/BC5/BC7, sRGB-labelled, premultiplied, top-down, and
-    // opaque RGB BC1 sources also use that fallback to preserve the current [[Pixel.Texture]] sampling
-    // and alpha contract. The returned texture belongs to `renderer`; this source remains owned by the caller.
+    // and use [[Pixel.IRenderer.addImage]]. The OpenGL renderer uploads BC1 to BC7 blocks directly,
+    // top-down or bottom-up, where the driver supports them; a BC6H texture reads as RGB half
+    // floats. ASTC, ETC2, sRGB-labelled, premultiplied, and opaque RGB BC1 sources use the
+    // fallback to preserve the current [[Pixel.Texture]] sampling and alpha contract. The returned
+    // texture belongs to `renderer`; this source remains owned by the caller.
     mtd upload(renderer: IRenderer)->Texture fail
     {
         if renderer is ICompressedTextureRenderer as compressedRenderer

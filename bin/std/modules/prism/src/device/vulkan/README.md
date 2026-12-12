@@ -51,18 +51,25 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
   and locations. Each stage is compiled on its own; `Shader.Remap` then gives the uniform blocks
   and samplers a pipeline lists their bindings in set 1, and the fragment inputs the locations of
   the vertex outputs of the same name.
-- SPIR-V comes from `Shader.Cache`: first the precompiled set, then the on-disk cache, then
-  shaderc. The precompiled set is `VulkanDeviceOptions.shaderDirectory`, else the
-  `SWAG_PRISM_SHADERS` variable, else `prism-shaders` beside the executable. shaderc is optional:
-  without it the device runs from the precompiled set alone.
-- To build the set, run a program with `SWAG_PRISM_SHADER_SOURCES=DIR` (or
-  `VulkanDeviceOptions.shaderSources`): the device writes every shader it compiles as
-  `<key>.<stage>`. `tools/collect-shaders.swgs` does this for every glTF scene of a directory, at
-  one and four samples. Then `python3 tools/shaders.py compile --dialect implicit --output SET DIR/*`
-  compiles them with glslangValidator under the same keys. The material permutations a scene
-  needs are only known when it is drawn, so a shipped program precompiles the scenes it renders.
-  On the Prism fixtures this gives 48 shaders, and the frames drawn from the set without shaderc
-  are identical to those drawn with it.
+- SPIR-V is cooked by `Shader.Cache` on `Core.Cook`: a stage is an asset keyed by its text, every
+  file it includes, its defines, the target environment, the compiler and the device features in
+  the prelude. The tiers are the local one, `<cacheDirectory>/shaders`; the baked set,
+  read-only, `VulkanDeviceOptions.bakedShaders`, else the `SWAG_PRISM_SHADERS` variable, else
+  `prism-shaders` beside the executable; and an optional shared one,
+  `VulkanDeviceOptions.sharedShaders`. A stage no tier holds is compiled with shaderc and
+  published to the writable tiers. shaderc is optional: without it the device runs from the
+  tiers alone, and each tier names in `shader-toolchains.txt` the compilers whose cooks it holds.
+- A pipeline whose stages no tier holds and whose `PipelineDesc.fallback` stages a tier holds is
+  created from the fallback at once. Its own stages cook on the cook thread of the device, which
+  also builds the pipeline from them, with the format variants drawn meanwhile; the next
+  `submit` swaps it in under the same handle, so no frame waits for a compile. Without shaderc
+  the fallback stays. `VulkanDeviceOptions.shaderFallbacks` off compiles at once instead, for
+  frames that are read back and must be exact: the test devices and views turn it off. The renderer gives each material permutation the neutral permutation of
+  its pass as fallback (`ShaderKey.fallback`).
+- The baked set is made by `tools/bake-shaders.swgs`, which opens a device on an empty local
+  tier, creates the renderer, its neutral permutations (`Renderer.bakeFallbacks`) and an empty
+  frame at one and four samples, then draws every glTF scene of an optional directory at both
+  sample counts. Its output is that local tier. Without scenes it holds about 120 shaders, 3 MB.
 
 ## Resources
 

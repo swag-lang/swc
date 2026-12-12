@@ -52,6 +52,7 @@ struct View
     requested:    bool
     serial:       u64
     sharedFrames: bool
+    fallbacks:    bool     // Whether the device draws with fallback shaders while others cook.
     sharedFrame:  SharedViewFrame
     sharedBusy:   [2] bool
     frame:        Pixel.Image
@@ -67,13 +68,17 @@ impl View
     // Starts the view's thread and opens its device there.
     //
     // With `sharedFrames`, requests prefer GPU images for [[Prism.View.takeSharedFrame]] and
-    // fall back to [[Prism.View.takeFrame]] when the device cannot export them.
+    // fall back to [[Prism.View.takeFrame]] when the device cannot export them. With
+    // `shaderFallbacks` off, a material whose shaders are cooked nowhere compiles them before its
+    // first frame instead of drawing with the neutral shaders of its pass while they cook
+    // ([[Prism.DeviceOptions]]): every frame is then exact, as a test that reads frames needs.
     // Fails, without leaving a thread behind, when no device can be opened.
-    func open(sharedFrames: bool = false)->*View fail
+    func open(sharedFrames: bool = false, shaderFallbacks: bool = true)->*View fail
     {
         let result = Memory.new!{View}()
         defer #fail Memory.delete(result)
         result.sharedFrames = sharedFrames
+        result.fallbacks    = shaderFallbacks
         result.wake.init()
         result.ready.init()
         try result.thread.init(ref worker, result)
@@ -322,7 +327,7 @@ private impl View
     func worker(thread: *const Threading.Thread)
     {
         let view   = cast(*View, unwrap thread.userParam)
-        let device = catch openDevice() as error
+        let device = catch openDevice({shaderFallbacks: view.fallbacks}) as error
         {
             view.failure = Format.toString("cannot open a graphics device: %", Errors.message(error))
             view.ready.signal()

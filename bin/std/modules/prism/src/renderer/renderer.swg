@@ -98,6 +98,13 @@ private struct CookChoices
     onDemand: bool
 }
 
+// The two stages of a forward permutation.
+private struct ShaderTexts
+{
+    vertex:   String
+    fragment: String
+}
+
 // Draws a [[Prism.RenderWorld]] through an [[Prism.IDevice]], with physically based shading.
 //
 // The renderer borrows the device, which must outlive it. [[Prism.Renderer.upload]] copies the
@@ -1436,6 +1443,52 @@ impl Renderer
     // See [[Prism.FrameProfiler.frameStats]].
     mtd const frameStats()->*const FrameStats => .frameProfiler.frameStats()
 
+    // Creates the pipeline of every neutral permutation the renderer may draw with, so that their
+    // shaders are cooked into the tiers of the device.
+    //
+    // A neutral permutation keeps the pass, alpha mode, deformation, flat normals and coverage of
+    // a material, and drops its textures and features. A tool bakes them, with the fixed passes of
+    // the renderer, into the shader set a program ships
+    // (`bin/std/modules/prism/tools/bake-shaders.swgs`): with it, a material whose own
+    // permutation is cooked nowhere draws at once, and a program without a compiler draws every
+    // material. The set is fixed by the code, about a hundred shaders.
+    mtd bakeFallbacks() fail
+    {
+        var passes: Array!{ShadingPass}
+        passes.add([ShadingPass.Depth, ShadingPass.Opaque, ShadingPass.Transparent, ShadingPass.Shadow])
+        if ScreenSpaceLighting.supports(.device.features())
+        {
+            passes.add(ShadingPass.GBuffer)
+        }
+
+        let alphas: [3] AlphaMode = [.Opaque, .Mask, .Blend]
+        for pass in passes
+        {
+            for alpha in alphas
+            {
+                for variant in 8
+                {
+                    var bits = cast(u64, alpha) << ShaderKey.AlphaShift
+                    if variant & 1
+                    {
+                        bits |= ShaderKey.FlatNormalBit
+                    }
+
+                    var key = ShaderKey.forPass(bits, pass, false, (variant & 2) != 0).fallback()
+                    if variant & 4
+                    {
+                        key.bits |= ShaderKey.DeformedBit
+                    }
+
+                    if .pipelines.find(key) == PipelineCache.Missing
+                    {
+                        discard .pipelines.add(key, try .compile(key))
+                    }
+                }
+            }
+        }
+    }
+
     // Returns the render scale of the next frame: the share of the target's width and height its
     // scene passes render at ([[Prism.ResolutionSettings]]).
     mtd const renderScale()->f32 => .supportsUpscaling() ? .dynamicResolution.scale : 1
@@ -1667,8 +1720,8 @@ private impl Renderer
         return index
     }
 
-    // Compiles the forward pipeline of `key`.
-    mtd compile(key: ShaderKey)->PipelineHandle fail
+    // Returns the forward shaders of `key`.
+    mtd forwardShaders(key: ShaderKey)->ShaderTexts
     {
         // The shading passes read the light grid from a storage buffer of the bindless table.
         let pass   = key.pass()
@@ -1687,30 +1740,47 @@ private impl Renderer
             defines += "#define PRISM_PROBES\n"
         }
 
-        var vertex = defines
+        var result: #returntype
+        result.vertex = defines
         if key.has(ShaderKey.DeformedBit)
         {
-            vertex += cast(string, DeformationResources.VertexSource)
+            result.vertex += cast(string, DeformationResources.VertexSource)
         }
 
-        vertex += cast(string, VertexShader)
+        result.vertex += cast(string, VertexShader)
 
-        var fragment = defines
-        fragment += cast(string, BrdfSource)
-        fragment += Environment.glslSource()
+        result.fragment = defines
+        result.fragment += cast(string, BrdfSource)
+        result.fragment += Environment.glslSource()
         if lights
         {
-            fragment += LightGrid.glslSource()
+            result.fragment += LightGrid.glslSource()
         }
 
         if lights and key.has(ShaderKey.ProbesBit)
         {
-            fragment += cast(string, ProbesForward)
-            fragment += cast(string, ProbesSource)
+            result.fragment += cast(string, ProbesForward)
+            result.fragment += cast(string, ProbesSource)
         }
 
-        fragment += cast(string, MaterialSource)
-        fragment += cast(string, FragmentShader)
+        result.fragment += cast(string, MaterialSource)
+        result.fragment += cast(string, FragmentShader)
+        return result
+    }
+
+    // Compiles the forward pipeline of `key`.
+    //
+    // A permutation that no cook tier holds draws with the neutral one of its pass
+    // ([[ShaderKey.fallback]]) while its own shaders cook, when a tier holds that one.
+    mtd compile(key: ShaderKey)->PipelineHandle fail
+    {
+        let pass    = key.pass()
+        let shaders = .forwardShaders(key)
+        var neutral: ShaderTexts
+        if key.fallback().bits != key.bits
+        {
+            neutral = .forwardShaders(key.fallback())
+        }
 
         var attributes: [8] VertexAttribute = [
             {location: 0, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.position))},
@@ -1736,7 +1806,8 @@ private impl Renderer
         // of closed ones cast, with the depth bias of the settings.
         let shadow  = pass == .Shadow
         let gbuffer = pass == .GBuffer
-        var desc    = PipelineDesc{shaders: {vertex, fragment},
+        var desc    = PipelineDesc{shaders: {shaders.vertex, shaders.fragment},
+                                  fallback: {neutral.vertex, neutral.fragment},
                                   attributes: attributes[0 until attributeCount],
                                   uniformBlocks: ForwardPass.UniformBlocks,
                                   samplers: ForwardPass.Samplers,

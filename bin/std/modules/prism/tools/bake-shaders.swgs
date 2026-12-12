@@ -1,0 +1,101 @@
+// Bakes the shader set a program using Prism ships: the cooked shaders of the renderer, of its
+// neutral permutations, and of every glTF scene under an optional directory, at one and four
+// samples. Run with:
+//   bin/swc run -f bin/std/modules/prism/tools/bake-shaders.swgs -bc release --run-arg OUTPUT [--run-arg SCENES]
+// The set is `OUTPUT/shaders`; ship it as `prism-shaders` beside the executable, or name it with
+// `SWAG_PRISM_SHADERS` or `VulkanDeviceOptions.bakedShaders`. The device compiles under the
+// validation layer, with shaderc, and reads no other tier, so the set holds all it drew.
+#import("core", location: "swag@std")
+#import("prism", location: "swag@std")
+
+using Core
+
+#main
+{
+    let arguments = Env.arguments()
+    if arguments.count < 2
+    {
+        Console.print("usage: bake-shaders <output directory> [scene directory]\n")
+        return
+    }
+
+    let output = String.from(arguments[1])
+    let scenes = arguments.count > 2 ? String.from(arguments[2]) : String.from("")
+    let baked  = Path.combine(output, "shaders")
+    let empty  = Path.combine(output, "empty")
+    catch Directory.delete(baked, recurse: true)
+    expect Directory.create(empty, recurse: true)
+    defer catch Directory.delete(empty, recurse: true)
+
+    let device = expect Prism.VulkanDevice.open({validation: true, cacheDirectory: output, bakedShaders: empty})
+    if not device.shaders().canCompile()
+    {
+        Prism.VulkanDevice.close(device)
+        Console.print("bake-shaders: shaderc is not installed\n")
+        return
+    }
+
+    let gpu: Prism.IDevice = device
+    let count    = expect bake(gpu, scenes)
+    let stats    = device.stats()
+    Prism.VulkanDevice.close(device)
+    Console.printf("bake-shaders: % scenes, % shaders compiled, % validation messages\n", count, stats.shaderCompiles, stats.validationMessages)
+}
+
+// Creates the renderer and its neutral permutations, draws each scene of `scenes` once per
+// sample count, and returns how many scenes it drew.
+func bake(gpu: Prism.IDevice, scenes: String)->u32 fail
+{
+    var renderer = try Prism.Renderer.create(gpu)
+    try renderer.bakeFallbacks()
+    let target = try gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+
+    // The passes of an empty frame at each sample count.
+    let samples: [2] u32 = [1, 4]
+    var nothing: Prism.RenderWorld
+    var origin:  Prism.OrbitCamera
+    for count in samples
+    {
+        renderer.settings.samples = count
+        try renderer.render(ref nothing, origin, target, {0, 0, 0, 1})
+    }
+
+    var result = 0_u32
+    if scenes.isEmpty()
+    {
+        return result
+    }
+
+    let files = try Directory.enumerateFiles(scenes, recurse: true)
+    for file in files
+    {
+        let extension = Path.extension(file.fullName) orelse ""
+        if extension != ".glb" and extension != ".gltf"
+        {
+            continue
+        }
+
+        var scene = catch Prism.Scene.load(file.fullName) orelse Prism.Scene{}
+        if scene.nodes.isEmpty()
+        {
+            continue
+        }
+
+        var world: Prism.RenderWorld
+        try renderer.upload(ref scene)
+        world.extract(ref scene)
+        var camera: Prism.OrbitCamera
+        camera.fit(scene.bounds())
+
+        for count in samples
+        {
+            renderer.settings.samples = count
+            try renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        result += 1
+    }
+
+    return result
+}

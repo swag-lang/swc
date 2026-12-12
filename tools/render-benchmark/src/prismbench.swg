@@ -64,6 +64,9 @@ struct Options
     cacheDirectory:       String                             // Local tier of the renderer's cook cache; empty for its default.
     sharedCache:          String                             // Shared tier of the cook cache, such as a directory on a network share; empty for none.
     cookOnDemand:         bool = true                        // Whether what no tier holds is cooked; otherwise the sources are used as they are.
+    shaderCache:          String                             // Cache directory of the device in a loading measure, whose `shaders` directory is the local tier of cooked shaders; empty for its default.
+    bakedShaders:         String                             // Baked shader set of the device in a loading measure; empty for its default.
+    compileShaders:       bool = true                        // Whether the device of a loading measure compiles the shaders no tier holds.
 }
 
 // Applies a preset after the individual options that affect quality.
@@ -283,7 +286,7 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
 
     deref stage = "device"
     watch.restart()
-    let view = try Prism.View.open()
+    let view = try Prism.View.open(shaderFallbacks: false)
     defer Prism.View.close(view)
     view.setRenderSettings(renderSettings(options))
     let opened = watch.elapsedMicroseconds()
@@ -377,11 +380,15 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     watch.start()
 
     deref stage = "device"
-    let device = try Prism.openDevice()
+    let vulkan = try Prism.VulkanDevice.open({validation: Env.variable("SWAG_PRISM_VALIDATION") == "1",
+                                              cacheDirectory: options.shaderCache, bakedShaders: options.bakedShaders,
+                                              compileShaders: options.compileShaders})
+    let device: Prism.IDevice = vulkan
     defer Prism.closeDevice(device)
     let target = try device.createTarget({width: width, height: height})
     defer device.destroyTarget(target)
-    var renderer = try Prism.Renderer.create(device, {cook: cookOptionsOf(options)})
+    let deviceOpened = watch.elapsedMicroseconds()
+    var renderer     = try Prism.Renderer.create(device, {cook: cookOptionsOf(options)})
     renderer.settings = renderSettings(options)
     if options.uploadBudget
     {
@@ -427,6 +434,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     let background = Vector4{0.05, 0.05, 0.06, 1}
     var image = try renderFrame(device, ref renderer, world, camera, target, background)
     let first = watch.elapsedMicroseconds()
+    let firstShaders = vulkan.stats()
 
     // Full detail: every image holds the levels the memory budget gives it, and nothing loads.
     deref stage = "full detail"
@@ -478,9 +486,22 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
         frames += 1
     }
 
-    image = try device.readTarget(target)
     let full          = frames > 1 ? watch.elapsedMicroseconds() : first
     let fullTriangles = renderer.meshStreamingStats().drawnTriangles
+
+    // The permutations drawn with their fallback until their shaders cooked off the frame: the
+    // saved frame draws with their own.
+    deref stage = "shaders"
+    var cookWatch: Time.Stopwatch
+    cookWatch.start()
+    while vulkan.stats().pendingPipelines
+    {
+        vulkan.waitForShaderCooks()
+        try renderer.render(world, camera, target, background)
+    }
+
+    let cooked = cookWatch.elapsedMicroseconds()
+    image = try device.readTarget(target)
 
     // A turn around the scene: the images the camera faces change, within the same budget.
     deref stage = "orbit"
@@ -494,13 +515,14 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     }
 
     let orbited   = watch.elapsedMicroseconds()
+    let shaders   = vulkan.stats()
     let stats     = renderer.imageStreamingStats()
     let meshStats = renderer.meshStreamingStats()
     let cookStats = renderer.cookStats()
 
     deref stage = "save"
     try image.save(output)
-    Console.println("ok load=", options.load, " device_us=", opened, " import_us=", imported, " upload_us=", uploaded,
+    Console.println("ok load=", options.load, " device_us=", opened, " vulkan_device_us=", deviceOpened, " import_us=", imported, " upload_us=", uploaded,
                     " first_frame_us=", first, " data_ready_us=", frames > 1 ? ready : first, " full_detail_us=", full, " frames_to_full=", frames,
                     " visible_detail_us=", visible, " streamed=", stats.images, " failed=", stats.failed, " changes=", stats.changes,
                     " evicted=", stats.evicted, " resident=", stats.resident, " peak_resident=", peak, " orbit_us=", orbited,
@@ -510,7 +532,12 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
                     " mesh_resident_levels=", meshStats.residentLevels, " mesh_resident_bytes=", meshStats.residentBytes,
                     " drawn_triangles=", fullTriangles, " cook_local_hits=", cookStats.localHits, " cook_shared_hits=", cookStats.sharedHits,
                     " cook_misses=", cookStats.misses, " cook_published=", cookStats.published, " sources_hashed=", cookStats.sources.hashed,
-                    " source_bytes_hashed=", cookStats.sources.bytesHashed, " source_lookups=", cookStats.sources.lookups)
+                    " source_bytes_hashed=", cookStats.sources.bytesHashed, " source_lookups=", cookStats.sources.lookups,
+                    " first_frame_shader_compiles=", firstShaders.shaderCompiles, " first_frame_blocking_compiles=", firstShaders.blockingCompiles,
+                    " first_frame_fallback_pipelines=", firstShaders.fallbackPipelines, " shader_compiles=", shaders.shaderCompiles,
+                    " blocking_compiles=", shaders.blockingCompiles, " shaders_found=", shaders.shadersFound,
+                    " fallback_pipelines=", shaders.fallbackPipelines, " swapped_pipelines=", shaders.swappedPipelines,
+                    " failed_cooks=", shaders.failedCooks, " shaders_cooked_us=", cooked)
 }
 
 // Returns a transform that places a light at `position`, shining along `direction`.
@@ -631,7 +658,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
 
     deref stage = "device"
     watch.restart()
-    let device = try Prism.openDevice()
+    let device = try Prism.openDevice({shaderFallbacks: false})
     defer Prism.closeDevice(device)
     let target = try device.createTarget({width: width, height: height})
     defer device.destroyTarget(target)

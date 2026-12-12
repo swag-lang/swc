@@ -97,13 +97,15 @@ vec3 iblSheenLight(vec3 n, vec3 v, float sheenRoughness)
     return textureLod(environmentSheenMap, iblEnvironmentDirection(reflection), lod).rgb * iblIntensity * iblSheenAlbedo(nv, sheenRoughness);
 }
 
-// Returns the split-sum reflectance of the GGX lobe with multiple-scattering energy compensation
-// (Fdez-Aguera): the glTF Sample Viewer's `getIBLGGXFresnel`.
-vec3 iblGgxFresnel(vec3 n, vec3 v, float perceptualRoughness, vec3 f0, float specularWeight)
+// The split-sum scale and bias depend only on the view and roughness.
+vec2 iblGgxAlbedo(float nv, float roughness)
 {
-    float nv  = clamp(dot(n, v), 0.0, 1.0);
-    vec2  fab = texture(environmentBrdfTable, clamp(vec2(nv, perceptualRoughness), 0.0, 1.0)).rg;
+    return textureLod(environmentBrdfTable, clamp(vec2(nv, roughness), 0.0, 1.0), 0.0).rg;
+}
 
+// Fdez-Aguera multiple scattering with a shared table sample.
+vec3 iblGgxReflectance(float nv, float perceptualRoughness, vec2 fab, vec3 f0, float specularWeight)
+{
     // Roughness-dependent Fresnel.
     vec3 fr      = max(vec3(1.0 - perceptualRoughness), f0) - f0;
     vec3 kS      = f0 + fr * pow(1.0 - nv, 5.0);
@@ -116,14 +118,23 @@ vec3 iblGgxFresnel(vec3 n, vec3 v, float perceptualRoughness, vec3 f0, float spe
     return fssEss + fmsEms;
 }
 
+// Returns the split-sum reflectance of the GGX lobe with multiple-scattering energy compensation.
+vec3 iblGgxFresnel(vec3 n, vec3 v, float perceptualRoughness, vec3 f0, float specularWeight)
+{
+    float nv = clamp(dot(n, v), 0.0, 1.0);
+    return iblGgxReflectance(nv, perceptualRoughness, iblGgxAlbedo(nv, perceptualRoughness), f0, specularWeight);
+}
+
 // Returns the image-based lighting of a metallic-roughness surface, before occlusion, as the
 // glTF Sample Viewer composes it: the dielectric blends diffuse and specular by its Fresnel term,
 // the metal tints the specular by its base color, and metalness mixes the two.
 vec3 iblMetallicRoughness(vec3 n, vec3 v, vec3 baseColor, float metallic, float perceptualRoughness, vec3 f0Dielectric, float specularWeight)
 {
+    float nv = clamp(dot(n, v), 0.0, 1.0);
+    vec2 fab = iblGgxAlbedo(nv, perceptualRoughness);
     vec3 diffuse    = iblDiffuseLight(n) * baseColor;
     vec3 specular   = iblSpecularLight(n, v, perceptualRoughness);
-    vec3 metal      = iblGgxFresnel(n, v, perceptualRoughness, baseColor, 1.0) * specular;
-    vec3 dielectric = mix(diffuse, specular, iblGgxFresnel(n, v, perceptualRoughness, f0Dielectric, specularWeight));
+    vec3 metal      = iblGgxReflectance(nv, perceptualRoughness, fab, baseColor, 1.0) * specular;
+    vec3 dielectric = mix(diffuse, specular, iblGgxReflectance(nv, perceptualRoughness, fab, f0Dielectric, specularWeight));
     return mix(dielectric, metal, metallic);
 }

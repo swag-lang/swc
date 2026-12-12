@@ -118,6 +118,11 @@ func whiteFurnace()->Pixel.Image
     let specular = expect drawn(gpu, ref renderer, ref metal)
     let shiny    = specular.pixelColor(32, 32)
     Swag.require(channelDistance(shiny, reference) <= 10 and shiny.r <= reference.r + 2)
+
+    // Multiple scattering must return the lost energy even for a rough metal.
+    metal.materials[0].roughness = 1
+    let rough = expect drawn(gpu, ref renderer, ref metal)
+    Swag.require(channelDistance(rough.pixelColor(32, 32), reference) <= 3)
 }
 
 // A masked surface is cut out where its alpha is below the cutoff and fully opaque elsewhere,
@@ -381,4 +386,24 @@ func fold(flat: bool)->Prism.Scene
     {
         Swag.require(channelDistance(image.pixelColor(x, 32), reference.pixelColor(x, 32)) <= 3)
     }
+}
+
+// With no incident light the coat reflects nothing and transmits 96% of the
+// emission at normal incidence. The iridescent base cannot create extra light.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.environmentIntensity = 0
+    renderer.settings.toneMapper = .Clamp
+    var plain = square(Prism.Material{unlit: true, baseColor: {0.48, 0.24, 0.12, 1}})
+    let reference = (expect drawn(gpu, ref renderer, ref plain)).pixelColor(32, 32)
+    var coated = square(Prism.Material{metallic: 0.5, roughness: 0.4, emissive: {0.5, 0.25, 0.125},
+                                      clearcoat: {factor: 1}, iridescence: {factor: 1}})
+    let actual = (expect drawn(gpu, ref renderer, ref coated)).pixelColor(32, 32)
+    Swag.require(reference.r > 100 and channelDistance(actual, reference) <= 1)
 }

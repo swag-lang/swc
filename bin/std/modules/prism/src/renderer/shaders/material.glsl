@@ -133,6 +133,11 @@ struct MaterialInfo
     float metallic;
     float perceptualRoughness;
     float alphaRoughness;
+    vec2  ggxAlbedo;                // Split sum shared by the environment and direct lights.
+#ifdef MATERIAL_IRIDESCENCE
+    vec3  filmMetal;
+    vec3  filmDielectric;
+#endif
     float ior;
     vec3  f0Dielectric;
     vec3  f90Dielectric;
@@ -853,13 +858,11 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     specular *= m.specularOcclusion;
     specular = screen.reflection.rgb + specular * (1.0 - screen.reflection.a);
 
-    vec3 metal      = iblGgxFresnel(n, v, m.perceptualRoughness, baseColor, 1.0) * specular;
-    vec3 dielectric = mix(diffuse, specular, iblGgxFresnel(n, v, m.perceptualRoughness, m.f0Dielectric, m.specularWeight));
+    vec3 metal      = iblGgxReflectance(nv, m.perceptualRoughness, m.ggxAlbedo, baseColor, 1.0) * specular;
+    vec3 dielectric = mix(diffuse, specular, iblGgxReflectance(nv, m.perceptualRoughness, m.ggxAlbedo, m.f0Dielectric, m.specularWeight));
 #ifdef MATERIAL_IRIDESCENCE
-    vec3 filmMetal      = evalIridescence(1.0, m.iridescenceIor, nv, m.iridescenceThickness, baseColor);
-    vec3 filmDielectric = evalIridescence(1.0, m.iridescenceIor, nv, m.iridescenceThickness, m.f0Dielectric);
-    metal      = mix(metal, specular * filmMetal, m.iridescenceFactor);
-    dielectric = mix(dielectric, rgbMix(diffuse, specular, filmDielectric), m.iridescenceFactor);
+    metal      = mix(metal, specular * m.filmMetal, m.iridescenceFactor);
+    dielectric = mix(dielectric, rgbMix(diffuse, specular, m.filmDielectric), m.iridescenceFactor);
 #endif
 
     vec3 color = mix(dielectric, metal, m.metallic);
@@ -867,14 +870,13 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     color = iblSheenLight(n, v, m.sheenRoughness) * m.sheenColor * m.specularOcclusion + color * (1.0 - maxComponent(m.sheenColor) * iblSheenAlbedo(nv, m.sheenRoughness));
 #endif
 #ifdef MATERIAL_CLEARCOAT
-    float coatFresnel = fresnelSchlick(m.clearcoatF0, 1.0, clamp(dot(m.clearcoatNormal, v), 0.0, 1.0));
     vec4 coatProbes = vec4(0.0);
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u && m.clearcoatFactor > 0.0)
         coatProbes = sampleProbeIrradiance(position, m.ng, reflect(-v, m.clearcoatNormal));
 #endif
     vec3 coat = probeSpecularLight(m.clearcoatNormal, v, m.clearcoatRoughness, coatProbes.rgb, coatProbes.a) * m.specularOcclusion;
-    color = mix(color, coat, m.clearcoatFactor * coatFresnel);
+    color = mix(color, coat, m.clearcoatFactor);
 #endif
     return color;
 }
@@ -1033,13 +1035,6 @@ LightIncidence sunIncidence(MaterialInfo m, vec3 v, vec3 l, vec3 illuminance, fl
     return li;
 }
 
-// Returns the directional albedo of the GGX lobe at `nv` and a perceptual roughness, split into
-// the scale and the bias of F0: the split-sum table of the environment.
-vec2 ggxAlbedo(float nv, float roughness)
-{
-    return texture(environmentBrdfTable, clamp(vec2(nv, roughness), 0.0, 1.0)).rg;
-}
-
 // Returns what the light `light` of the light grid brings to the point `position`.
 LightIncidence lightIncidence(MaterialInfo m, vec3 v, vec3 position, SceneLight light)
 {
@@ -1080,14 +1075,16 @@ LightIncidence lightIncidence(MaterialInfo m, vec3 v, vec3 position, SceneLight 
     float alphaB = max(m.alphaRoughness, DirectMinAlpha);
     float alphaT = mix(alphaB, 1.0, m.anisotropyStrength * m.anisotropyStrength);
     roughness = sqrt(sqrt(alphaT * alphaB));
+    vec2 albedo = iblGgxAlbedo(nv, roughness);
+#else
+    vec2 albedo = m.ggxAlbedo;
 #endif
-    vec2 albedo = ggxAlbedo(nv, roughness);
     mat3 frame  = lightLtcTransform(lightLtcEntry(nv, roughness), m.n, v);
     li.specular = radiance * lightShapeFormFactor(light, position, frame) * (albedo.x + albedo.y);
     li.fresnel  = albedo.y / max(albedo.x + albedo.y, 1e-6);
 #ifdef MATERIAL_CLEARCOAT
     float cnv        = clamp(dot(m.clearcoatNormal, v), 0.0, 1.0);
-    vec2  coatAlbedo = ggxAlbedo(cnv, m.clearcoatRoughness);
+    vec2  coatAlbedo = iblGgxAlbedo(cnv, m.clearcoatRoughness);
     mat3  coatFrame  = lightLtcTransform(lightLtcEntry(cnv, m.clearcoatRoughness), m.clearcoatNormal, v);
     li.coat = radiance * lightShapeFormFactor(light, position, coatFrame) * (coatAlbedo.x + coatAlbedo.y);
 #endif
@@ -1145,22 +1142,17 @@ vec3 shadeLight(MaterialInfo m, vec3 v, LightIncidence li)
     }
 #endif
 
-    vec3 specular      = li.specular;
-    vec3 metalSpecular = specular;
     // The energy the single-scattering lobe loses comes back by multiple scattering, tinted by
     // F0 (Kulla and Conty; Fdez-Aguera's term for the environment).
-    vec2  albedo = textureLod(environmentBrdfTable, clamp(vec2(nv, m.perceptualRoughness), 0.0, 1.0), 0.0).rg;
-    float lost   = 1.0 / max(albedo.x + albedo.y, 1e-4) - 1.0;
-    metalSpecular = specular * (vec3(1.0) + baseColor * lost);
-    specular      = specular * (vec3(1.0) + dielectricF0 * lost);
+    float lost = 1.0 / max(m.ggxAlbedo.x + m.ggxAlbedo.y, 1e-4) - 1.0;
+    vec3 metalSpecular = li.specular * (vec3(1.0) + baseColor * lost);
+    vec3 specular      = li.specular * (vec3(1.0) + dielectricF0 * lost);
 
     vec3 metal      = metalFresnel * metalSpecular;
     vec3 dielectric = mix(diffuse, specular, dielectricFresnel);
 #ifdef MATERIAL_IRIDESCENCE
-    vec3 filmMetal      = evalIridescence(1.0, m.iridescenceIor, nv, m.iridescenceThickness, baseColor);
-    vec3 filmDielectric = evalIridescence(1.0, m.iridescenceIor, nv, m.iridescenceThickness, m.f0Dielectric);
-    metal      = mix(metal, metalSpecular * filmMetal, m.iridescenceFactor);
-    dielectric = mix(dielectric, rgbMix(diffuse, specular, filmDielectric), m.iridescenceFactor);
+    metal      = mix(metal, metalSpecular * m.filmMetal, m.iridescenceFactor);
+    dielectric = mix(dielectric, rgbMix(diffuse, specular, m.filmDielectric), m.iridescenceFactor);
 #endif
 
     vec3 color = mix(dielectric, metal, m.metallic);
@@ -1170,20 +1162,30 @@ vec3 shadeLight(MaterialInfo m, vec3 v, LightIncidence li)
     color = sheen + color * (1.0 - sheenTaken);
 #endif
 #ifdef MATERIAL_CLEARCOAT
-    float coatFresnel = fresnelSchlick(m.clearcoatF0, 1.0, clamp(dot(m.clearcoatNormal, v), 0.0, 1.0));
-    color = mix(color, li.coat, m.clearcoatFactor * coatFresnel);
+    color = mix(color, li.coat, m.clearcoatFactor);
 #endif
     return color;
 }
 
-// Light the surface emits toward `v`, under its clear coat.
-vec3 shadeEmission(MaterialInfo m, vec3 v)
+// All lights see the same surface and view direction. Evaluate the film,
+// coat and split sum once, before entering the light grid.
+void prepareLighting(inout MaterialInfo m, vec3 v)
 {
+    float nv = clamp(dot(m.n, v), 0.0, 1.0);
+    m.ggxAlbedo = iblGgxAlbedo(nv, m.perceptualRoughness);
+#ifdef MATERIAL_IRIDESCENCE
+    m.filmMetal = m.filmDielectric = vec3(0.0);
+    if (m.iridescenceFactor > 0.0)
+    {
+        if (m.metallic > 0.0)
+            m.filmMetal = evalIridescence(1.0, m.iridescenceIor, nv, m.iridescenceThickness, m.baseColor.rgb);
+        if (m.metallic < 1.0)
+            m.filmDielectric = evalIridescence(1.0, m.iridescenceIor, nv, m.iridescenceThickness, m.f0Dielectric);
+    }
+#endif
 #ifdef MATERIAL_CLEARCOAT
-    float coatFresnel = fresnelSchlick(m.clearcoatF0, 1.0, clamp(dot(m.clearcoatNormal, v), 0.0, 1.0));
-    return m.emissive * (1.0 - m.clearcoatFactor * coatFresnel);
-#else
-    return m.emissive;
+    m.clearcoatFactor *= fresnelSchlick(m.clearcoatF0, 1.0, clamp(dot(m.clearcoatNormal, v), 0.0, 1.0));
+    m.emissive *= 1.0 - m.clearcoatFactor;
 #endif
 }
 
@@ -1195,6 +1197,7 @@ vec4 shadeSurface(Surface s)
     return m.baseColor;
 #else
     vec3 v = normalize(cameraPosition.xyz - s.position);
+    prepareLighting(m, v);
     applyOcclusion(m, s, v);
     vec3 color = shadeEnvironment(m, s.position, v);
     if (maxComponent(lightColor.rgb) > 0.0)
@@ -1224,7 +1227,7 @@ vec4 shadeSurface(Surface s)
             color += shadeLight(m, v, incident) * shadow * contactShadowVisibility(light, lights.viewDepth);
     }
 #endif
-    color += shadeEmission(m, v);
+    color += m.emissive;
     return vec4(color, m.baseColor.a);
 #endif
 }

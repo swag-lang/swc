@@ -30,15 +30,21 @@ func outOfView()->Scene
     return result
 }
 
-// A red unlit triangle at Y = 1, between the camera and the grid plane at Y = 0.
+// A red unlit box above the grid plane, wide enough to cover the view ray at the origin.
 func gridOcclusionScene()->Scene
 {
     var result: #returntype
     var primitive: Primitive
-    let positions: [3] Vector3 = [{-2, 1, -2}, {0, 1, 2}, {2, 1, -2}]
-    let indices: [3] u32 = [0, 1, 2]
-    primitive.positions.add(positions)
-    primitive.indices.add(indices)
+    for corner in 8
+    {
+        primitive.positions.add({(corner & 1) ? 4 : -4,
+                                 (corner & 2) ? 1.5 : 1,
+                                 (corner & 4) ? 4 : -4})
+    }
+
+    let faces: [36] u32 = [0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4,
+                           2, 6, 7, 2, 7, 3, 0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5]
+    primitive.indices.add(faces)
     primitive.material = 0
     var mesh: Mesh
     mesh.primitives.add(#move primitive)
@@ -49,9 +55,9 @@ func gridOcclusionScene()->Scene
     return result
 }
 
-// The grid's analytic plane intersection reaches the visible ground at both sides of the view,
-// beyond the old finite line radius, and writes depth in the same clip range as scene geometry.
-#[Swag.TestTag("integration.renderer.vulkan")]
+// The grid's analytic plane intersection reaches the ground at both sides of the view, and its
+// depth writes keep a nearer scene surface in front of it.
+#[Swag.TestTag("integration.renderer.vulkan.grid")]
 #test
 {
     let device = expect VulkanDevice.open({validation: false})
@@ -69,8 +75,8 @@ func gridOcclusionScene()->Scene
 
     var camera: OrbitCamera
     camera.pitch       = Angle.fromDegrees(30)
-    camera.distance    = 8
-    camera.sceneRadius = 10
+    camera.distance    = 16
+    camera.sceneRadius = 20
 
     let grid = Memory.new!{DebugDraw.Grid}()
     let drawn: IRenderOverlay = grid
@@ -100,13 +106,13 @@ func gridOcclusionScene()->Scene
                  Math.abs(cast(s32, before.b) - after.b) <= 1,
                  "the grid draws through the nearer triangle")
 
-    for x in [-4.0_f32, 4.0_f32]
+    for x in [-6.0_f32, 6.0_f32]
     {
         let (pixelX, pixelY) = pixelOf(camera, {x, 0, 0})
         Swag.require(pixelX >= 0 and pixelX < cast(s32, DebugSize) and pixelY >= 0 and pixelY < cast(s32, DebugSize),
                      "the test axis point must be inside the camera frustum")
         let axis = image.pixelColor(pixelX, pixelY)
-        Swag.require(axis.r > 20 and axis.g < 15 and axis.b < 15,
+        Swag.require(axis.g > 20 and axis.r < 15 and axis.b < 15,
                      "the infinite grid axis is clipped before reaching the visible ground")
     }
 }

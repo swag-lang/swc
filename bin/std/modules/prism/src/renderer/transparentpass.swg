@@ -8,19 +8,37 @@ struct CopyUniforms
     background: Vector4     // Linear background radiance under the uncovered samples, pre-exposed.
 }
 
+// Push constants of the downsampling of the transmission copy: the storage entries of the level
+// read and of the level written.
+struct DownsampleConstants
+{
+    source:      u32
+    destination: u32
+    unused0:     u32
+    unused1:     u32
+}
+
 // Copies the opaque scene color into the mip-chained texture that transmission refracts.
 //
 // Transmission and volume (`KHR_materials_transmission`, `KHR_materials_volume`) do not blend:
 // a transmissive surface reads the light behind it from this copy of the opaque scene, at a
 // level of detail that grows with its roughness, as the glTF Sample Viewer does. The copy fills
 // the samples no surface covers with the background, so glass in front of nothing shows the
-// background; then the device builds the mip chain. The pass is declared only when the frame
-// has transmissive draws.
+// background; then each level is built from the one above by a compute dispatch that averages
+// exactly the area each texel covers (`shaders/downsample.comp`). The copy has the size of the
+// view, whose levels are rarely half the size of the one above: the linear blits of
+// `generateMipmaps` read a fixed two by two neighborhood and skip texels there, which darkened
+// or brightened the coarse levels the roughest surfaces read. Without storage textures the
+// device's blits remain. The pass is declared only when the frame has transmissive draws.
 struct TransmissionCopyPass
 {
     pipeline:   PipelineHandle
-    sceneColor: GraphResource      // Resolved opaque scene color it reads.
-    copy:       GraphResource      // Mip-chained texture it fills.
+    downsample: PipelineHandle               // Builds each level from the one above; none to use blits.
+    levels:     [..] const Descriptor        // Storage entry of each level of the copy, with `downsample`.
+    width:      u32                          // Size of the first level of the copy.
+    height:     u32
+    sceneColor: GraphResource                // Resolved opaque scene color it reads.
+    copy:       GraphResource                // Mip-chained texture it fills.
     uniforms:   CopyUniforms
 }
 
@@ -36,10 +54,29 @@ impl IRenderPass for TransmissionCopyPass
         commands.draw(3)
         commands.endPass()
 
-        // The graph knows the copy as drawn into; building its mips is a copy within the pass.
-        commands.barrier(Barrier.ofTexture(copy, .ColorTarget, .CopyDest))
-        commands.generateMipmaps(copy)
-        commands.barrier(Barrier.ofTexture(copy, .CopyDest, .ColorTarget))
+        // The graph knows the copy as drawn into; building its levels happens within the pass,
+        // which leaves it in that state.
+        if not .downsample.id
+        {
+            commands.barrier(Barrier.ofTexture(copy, .ColorTarget, .CopyDest))
+            commands.generateMipmaps(copy)
+            commands.barrier(Barrier.ofTexture(copy, .CopyDest, .ColorTarget))
+            return
+        }
+
+        commands.barrier(Barrier.ofTexture(copy, .ColorTarget, .ShaderWrite))
+        commands.setPipeline(.downsample)
+        for index in 1 until .levels.count
+        {
+            let level  = cast(u32, index)
+            let width  = Math.max(.width >> level, 1)
+            let height = Math.max(.height >> level, 1)
+            commands.setPushConstants(DownsampleConstants{.levels[level - 1].index, .levels[level].index})
+            commands.dispatch((width + 7) / 8, (height + 7) / 8)
+            commands.barrier({resource: .Texture, texture: copy, before: .ShaderWrite, after: .ShaderWrite, level: level, levelCount: 1})
+        }
+
+        commands.barrier(Barrier.ofTexture(copy, .ShaderWrite, .ColorTarget))
     }
 }
 

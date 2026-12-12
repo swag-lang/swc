@@ -525,6 +525,31 @@ modern engine that the first slice must not prevent; they are not part of that s
   to 0.0088, GlassHurricaneCandleHolder 0.0131 to 0.0137, CompareTransmission, CompareVolume,
   TransmissionTest, AttenuationTest, MosquitoInAmber, GlassVaseFlowers and USDShaderBallForGltf
   within 0.0001.
+- Progress: the levels of the transmission copy keep the mean of the scene. The copy has the
+  size of the view, whose levels are rarely halves of each other (720 rows give 45, 22, 11, 5, 2),
+  and the linear blits of `generateMipmaps` read a fixed two by two neighborhood: five texels down
+  to two read four of them and skip the middle one, and coarser levels compound it. On
+  TransmissionRoughnessTest's frame the 1x1 level read 0.032 where the scene's mean is 0.040, the
+  middle of the view, where the object is, lost; on a 200x120 view a white square in the middle
+  read 0.36 instead of 0.017. A compute dispatch per level (`shaders/downsample.comp`, through
+  storage images) now averages the exact area each texel covers, the box filter the Sample
+  Viewer's power-of-two source gets from `generateMipmap`; a device without storage textures
+  keeps the blits. A Vulkan test puts the roughest glass in front of a white square on black and
+  in front of a white wall, at 200x120 and 160x90: it transmits the square's share of the view
+  (0.045), where the blits gave 0.49. Benchmark against the build of the previous step:
+  TransmissionRoughnessTest 0.0116 to 0.0112 (its two roughest columns from 47 and 40 codes to 53
+  and 46 against the reference's 59 and 50, middle row), CommercialRefrigerator 0.0213 to 0.0211,
+  the other transmission scenes within 0.0001. The Vulkan device bound a storage texture given
+  to a texture unit with the read-only layout although it keeps storage images in `GENERAL`;
+  the unit now takes the image's layout.
+- Remaining for transmission, by scene, against the build before these two steps:
+  TransmissionRoughnessTest 0.0120 to 0.0112, CommercialRefrigerator 0.0213 to 0.0211,
+  ChronographWatch 0.0149 and IridescenceLamp 0.0155 unchanged (their error is outside the
+  glass: the lamp's shade and the watch's metal), GlassHurricaneCandleHolder 0.0131 to 0.0137
+  (its thick glass rim, attenuated to near black, reads slightly less blurred). The gaps that stay
+  are the differences of the Sample Viewer's source listed above, chiefly its lobe stretched with
+  the aspect of the view. A physically based blur would grow with the distance from the surface
+  to what it refracts, read from the scene depth, as the volume thickness of the next step would.
 - Next: `KHR_materials_variants` switching from the viewer; volume thickness from the scene's depth
   instead of the authored factor alone; bloom for emissive strengths above the display range.
 - Done when: every scene of the materials tier passes the image score of std.prism.018.
@@ -1003,7 +1028,13 @@ modern engine that the first slice must not prevent; they are not part of that s
   exists. Stochastic transparency is kept for later, behind temporal anti-aliasing.
 - Decision for transmission and volume: they do not blend. A graph pass copies the opaque scene
   color into a mip chain, and transmissive surfaces sample it with roughness-based level of
-  detail in the transparent pass, as the glTF Sample Viewer does.
+  detail in the transparent pass, as the glTF Sample Viewer does. The copy keeps the view's
+  resolution and HDR range, where the Sample Viewer's is a 1024-texel square of clipped 8-bit
+  values; its levels are exact box means of the level above, built by compute, so that views of
+  any size keep their mean; and a lobe covers a share of the view that does not depend on the
+  resolution, round, with the area of the Sample Viewer's (std.prism.020). The copy holds the
+  opaque scene alone: blended surfaces behind glass do not show through it, where the Sample
+  Viewer draws them into its source; a layered transparency technique would lift that.
 - Evidence: benchmark of 2026-12-11 (std.prism.018). Prism's coverage now comes, like the
   reference's, from a frame over black and one over white, so the background seen through
   transmissive surfaces counts as uncovered in both: GlassHurricaneCandleHolder went from FLIP

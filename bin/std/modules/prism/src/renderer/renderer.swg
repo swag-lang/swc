@@ -83,6 +83,7 @@ struct Renderer
     toneMapPipeline:    PipelineHandle
     backgroundPipeline: PipelineHandle
     copyPipeline:       PipelineHandle
+    downsamplePipeline: PipelineHandle           // Builds the levels of the transmission copy; none without storage textures.
     defaultSampler:     SamplerHandle            // Trilinear and repeating, for textures without a glTF sampler.
     clampSampler:       SamplerHandle            // Trilinear and clamped, for the transmission copy.
     baker:              EnvironmentBaker
@@ -90,6 +91,7 @@ struct Renderer
     environments:       Array!{CachedEnvironment}
     transmissionCopy:   TextureHandle            // Copy of the opaque scene that transmission refracts.
     transmissionSize:   Vector2
+    transmissionLevels: Array!{Descriptor}       // Storage entry of each level of the transmission copy, with `downsamplePipeline`.
     primitives:         Array!{GpuPrimitive}     // Every primitive, mesh by mesh.
     meshFirst:          Array!{u32}              // First primitive of each mesh in `primitives`, then their count.
     materials:          Array!{GpuMaterial}      // Each scene material, then the default material.
@@ -125,6 +127,7 @@ impl Renderer
     private const BackgroundVertex = #include("shaders/background.vert")
     private const BackgroundShader = #include("shaders/background.frag")
     private const CopyShader       = #include("shaders/copy.frag")
+    private const DownsampleShader = #include("shaders/downsample.comp")
     private const FullScreenShader = #include("shaders/fullscreen.vert")
     private const ToneMapShader    = #include("shaders/tonemap.frag")
 
@@ -171,6 +174,14 @@ impl Renderer
                                                          cullMode: .None,
                                                          depthTest: false})
 
+        // Without storage textures, the device's blits build the levels of the transmission copy.
+        let features = device.features()
+        if features.compute and features.storageTextures and TextureFormat.Rgba16Float.supportsStorage()
+        {
+            result.downsamplePipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, DownsampleShader)},
+                                                                         pushConstantBytes: cast(u32, #sizeof(DownsampleConstants))})
+        }
+
         var backgroundSource = String.from("#version 450\n")
         backgroundSource += cast(string, PreludeSource)
         backgroundSource += Environment.glslSource()
@@ -205,9 +216,14 @@ impl Renderer
         .device.destroyPipeline(.toneMapPipeline)
         .device.destroyPipeline(.backgroundPipeline)
         .device.destroyPipeline(.copyPipeline)
+        if .downsamplePipeline.id
+        {
+            .device.destroyPipeline(.downsamplePipeline)
+        }
+
         .device.destroySampler(.defaultSampler)
         .device.destroySampler(.clampSampler)
-        .device.destroyTexture(.transmissionCopy)
+        .destroyTransmissionCopy()
         .deformation.destroy(.device)
         .lightGrid.release(.device)
         .shadows.release(.device)
@@ -501,7 +517,7 @@ impl Renderer
         var depthPass       = DepthPrepass{renderer: me, world: world, frame: frame}
         var forwardPass     = ForwardPass{renderer: me, world: world, frame: frame}
         var overlayContext: OverlayContext
-        var copyPass        = TransmissionCopyPass{pipeline: .copyPipeline}
+        var copyPass        = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline, levels: .transmissionLevels.toSlice()}
         var transparentPass = TransparentPass{renderer: me, world: world, frame: frame}
         var outputPass      = ToneMapPass{pipeline: .toneMapPipeline}
         outputPass.uniforms.background = background
@@ -600,6 +616,8 @@ impl Renderer
                 let copy = .importTexture("transmission source", me.transmissionCopy)
                 copyPass.sceneColor = sceneColor
                 copyPass.copy       = copy
+                copyPass.width      = cast(u32, me.transmissionSize.x)
+                copyPass.height     = cast(u32, me.transmissionSize.y)
                 let copied = .addPass("transmission copy")
                 .read(copied, sceneColor)
                 .write(copied, copy)
@@ -904,10 +922,36 @@ private impl Renderer
             return
         }
 
+        .destroyTransmissionCopy()
+        let storage = .downsamplePipeline.id != 0
+        .transmissionCopy = try .device.createTexture({width: width, height: height, format: .Rgba16Float, renderable: true, storage: storage}, [])
+        .transmissionSize = {cast(f32, width), cast(f32, height)}
+        if storage
+        {
+            var levels = 1_u32
+            while (width >> levels) or (height >> levels)
+            {
+                levels += 1
+            }
+
+            for level in levels
+            {
+                .transmissionLevels.add(try .device.createStorageTextureDescriptor(.transmissionCopy, level))
+            }
+        }
+    }
+
+    // Releases the transmission copy and the storage entries of its levels.
+    mtd destroyTransmissionCopy()
+    {
+        for level in .transmissionLevels
+        {
+            .device.destroyDescriptor(level)
+        }
+
+        .transmissionLevels.clear()
         .device.destroyTexture(.transmissionCopy)
         .transmissionCopy = {}
-        .transmissionCopy = try .device.createTexture({width: width, height: height, format: .Rgba16Float, renderable: true}, [])
-        .transmissionSize = {cast(f32, width), cast(f32, height)}
     }
 
     // Fills `drawItems` with the draws of `world` that `planes` may see, in slot order.

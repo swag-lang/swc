@@ -4,9 +4,9 @@
 using Core, Core.Math
 
 // Adds to `scene` a square of `halfSize` facing +Z, at depth `z`, drawn with material
-// `material`, under a node turned by `angle` radians around Y and scaled by `scale`. Its texture
-// coordinates run from 0 on the left to 1 on the right.
-func addSquare(scene: *Prism.Scene, halfSize, z: f32, material: u32, angle: f32 = 0, scale: f32 = 1)
+// `material`, under a node moved by `translation`, turned by `angle` radians around Y and scaled
+// by `scale`. Its texture coordinates run from 0 on the left to 1 on the right.
+func addSquare(scene: *Prism.Scene, halfSize, z: f32, material: u32, angle: f32 = 0, scale: f32 = 1, translation: Vector3 = {})
 {
     var primitive: Prism.Primitive
     let corners: [4] Vector3 = [{-halfSize, -halfSize, z}, {halfSize, -halfSize, z}, {halfSize, halfSize, z}, {-halfSize, halfSize, z}]
@@ -29,6 +29,7 @@ func addSquare(scene: *Prism.Scene, halfSize, z: f32, material: u32, angle: f32 
     mesh.primitives.add(#move primitive)
     scene.meshes.add(#move mesh)
     scene.nodes.add(Prism.Node{mesh: cast(s32, scene.meshes.count - 1),
+                               translation: translation,
                                rotation: Quaternion.fromAxisAngle({0, 1, 0}, angle),
                                scale: {scale, scale, scale}})
     scene.roots.add(cast(u32, scene.nodes.count - 1))
@@ -64,18 +65,24 @@ func frontCamera()->Prism.OrbitCamera
     return result
 }
 
-// Draws `scene` from `frontCamera` into a square target `size` pixels wide and returns the
-// gray levels of its middle row.
-func middleRow(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Prism.Scene, size: u32)->Array!{f32} fail
+// Draws `scene` from `frontCamera` into a target of `width` by `height` pixels and reads it.
+func drawnFromFront(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Prism.Scene, width, height: u32)->Pixel.Image fail
 {
     try renderer.upload(scene)
     var world: Prism.RenderWorld
     world.extract(scene)
 
-    let target = try gpu.createTarget({width: size, height: size})
+    let target = try gpu.createTarget({width: width, height: height})
     defer gpu.destroyTarget(target)
     try renderer.render(ref world, frontCamera(), target, {0, 0, 0, 1})
-    let image = try gpu.readTarget(target)
+    return try gpu.readTarget(target)
+}
+
+// Draws `scene` from `frontCamera` into a square target `size` pixels wide and returns the
+// gray levels of its middle row.
+func middleRow(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Prism.Scene, size: u32)->Array!{f32} fail
+{
+    let image = try drawnFromFront(gpu, renderer, scene, size, size)
 
     var result: #returntype
     for x in size
@@ -127,25 +134,25 @@ func edgePosition(row: Array!{f32})->f32
     return -1
 }
 
-// Opens a renderer that shows linear values unchanged, lit by a dim uniform environment so that
-// what the slab reflects stays flat across the image.
-func refractionRenderer(gpu: Prism.IDevice)->Prism.Renderer fail
+// Opens a renderer that shows linear values unchanged, scaled by `exposure`, lit by a uniform
+// environment of radiance `sky`, so that what the slab reflects stays flat across the image.
+func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25)->Prism.Renderer fail
 {
     var result = try Prism.Renderer.create(gpu)
     result.settings.toneMapper = .Clamp
-    result.settings.exposure   = {0.5}
+    result.settings.exposure   = {exposure}
 
     const Width  = 16
     const Height = 8
-    var sky      = Pixel.Image.create(Width, Height, .RGBF32)
-    let texels   = cast([*] f32, sky.pixels.storage())
+    var image    = Pixel.Image.create(Width, Height, .RGBF32)
+    let texels   = cast([*] f32, image.pixels.storage())
     for index in Width * Height * 3
     {
-        texels[index] = 0.25
+        texels[index] = sky
     }
 
-    try result.setEnvironment(sky, {cubeSize: 16, specularSize: 16, specularLowestSize: 4, specularSamples: 16,
-                                    irradianceSize: 8, sheenSize: 8, sheenSamples: 8})
+    try result.setEnvironment(image, {cubeSize: 16, specularSize: 16, specularLowestSize: 4, specularSamples: 16,
+                                      irradianceSize: 8, sheenSize: 8, sheenSamples: 8})
     return result
 }
 
@@ -227,4 +234,72 @@ func refractionRenderer(gpu: Prism.IDevice)->Prism.Renderer fail
     Swag.require(Math.abs(thin - Size / 2) <= 1)
     Swag.require(shift < -5 and Math.abs(thick - (Size / 2 - shift)) <= 1.5)
     Swag.require(Math.abs(scaled - thick) <= 1)
+}
+
+// Builds a wall one unit behind the origin, unlit and white, or black with a white square in
+// the middle of the view, and a small slab of the roughest glass, `slab`, near the top left
+// corner of the view.
+func averagingScene(slab: Prism.Material, patch: bool)->Prism.Scene
+{
+    var result: #returntype
+    result.materials.add(Prism.Material{baseColor: patch ? Vector4{0, 0, 0, 1} : Vector4{1, 1, 1, 1}, unlit: true})
+    result.materials.add(slab)
+    result.materials.add(Prism.Material{unlit: true})
+    addSquare(ref result, 4, -1, 0)
+    addSquare(ref result, 0.25, 0, 1, 0, 1, {-1.6, 0.85, 0})
+    if patch
+    {
+        addSquare(ref result, 0.4, -0.5, 2)
+    }
+
+    return result
+}
+
+// The roughest glass shows the mean of the whole view behind it, for views whose levels of
+// detail are not halves of each other: 200 by 120 pixels halves to 25 by 15, then 12 by 7,
+// 6 by 3, 3 by 1. Each level is the exact mean of what it covers in the level above, so the
+// glass in front of a white square on black transmits the square's share of the view, as much
+// of what it transmits in front of a white wall.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect refractionRenderer(gpu, 1, 0)
+
+    let sizes: [2] Vector2 = [{200, 120}, {160, 90}]
+    for size in sizes
+    {
+        let width  = cast(u32, size.x)
+        let height = cast(u32, size.y)
+
+        // Where the center of the slab lands, from the projection of `frontCamera`.
+        let camera = frontCamera()
+        let extent = camera.distance * Math.tan(camera.verticalFov.radians * 0.5)
+        let x      = cast(s32, (1 - 1.6 / (extent * size.x / size.y)) * 0.5 * size.x)
+        let row    = cast(s32, (1 - 0.85 / extent) * 0.5 * size.y)
+
+        let glass   = Prism.Material{metallic: 0, roughness: 1, transmission: 1}
+        var bare    = averagingScene(Prism.Material{transmission: 0, unlit: true, baseColor: {0, 0, 0, 1}}, true)
+        var patched = averagingScene(glass, true)
+        var white   = averagingScene(glass, false)
+
+        // The share of the view the square covers, the slab drawn black over the wall.
+        let view  = expect drawnFromFront(gpu, ref renderer, ref bare, width, height)
+        var share = 0_f32
+        for y in height
+        {
+            for column in width
+            {
+                share += view.pixelColor(cast(s32, column), cast(s32, y)).toLinear().x
+            }
+        }
+
+        share /= cast(f32, width * height)
+        let behindSquare = (expect drawnFromFront(gpu, ref renderer, ref patched, width, height)).pixelColor(x, row).toLinear().x
+        let behindWall   = (expect drawnFromFront(gpu, ref renderer, ref white, width, height)).pixelColor(x, row).toLinear().x
+        Swag.require(share > 0.02 and behindWall > 0.5)
+        Swag.require(Math.abs(behindSquare / behindWall - share) <= 0.15 * share)
+    }
 }

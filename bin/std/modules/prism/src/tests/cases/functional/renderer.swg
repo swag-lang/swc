@@ -352,11 +352,11 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     // Measured frames would add a query pool per frame in flight.
     renderer.profiler().setEnabled(false)
 
-    // The baker's four passes, three samplers and BRDF table; the output, background and copy
-    // pipelines; two samplers; the four textures of the studio environment; the empty shadow
-    // atlas, its comparison and plain samplers, and the table of linearly transformed cosines
-    // with its sampler.
-    Swag.require(device.liveCount() == 8 + 3 + 2 + 4 + 5)
+    // The baker's four passes, three samplers and BRDF table; the output, background, copy and
+    // downsampling pipelines; two samplers; the four textures of the studio environment; the
+    // empty shadow atlas, its comparison and plain samplers, and the table of linearly
+    // transformed cosines with its sampler.
+    Swag.require(device.liveCount() == 8 + 4 + 2 + 4 + 5)
 
     // The scene color, the depth and shading pipelines of the default material, then the light
     // data.
@@ -398,7 +398,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     place(ref scene, triangle(NoMaterial))
     expect renderer.upload(ref scene)
     let created = device.liveCount()
-    Swag.require(created == 22 + 2 + 4)
+    Swag.require(created == 23 + 2 + 4)
 
     device.bufferQuota = 3
     var error: Swag.Error
@@ -517,8 +517,22 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require((draws[0].vertices < draws[1].vertices) == firstFarther)
 }
 
+// Counts the commands of `kind` in `commands`.
+func countOf(commands: Array!{Command}, kind: CommandKind)->u32
+{
+    var result = 0_u32
+    for command in commands where command.kind == kind
+    {
+        result += 1
+    }
+
+    return result
+}
+
 // A transmissive surface reads the opaque scene behind it: a copy pass fills a mip-chained
-// texture from the scene color after the opaque passes, and the transparent pass binds it.
+// texture from the scene color after the opaque passes, and the transparent pass binds it. Each
+// level below the first is averaged from the one above by a dispatch, or by the device's blits on
+// a device without storage textures.
 #test
 {
     var scene: Scene
@@ -537,9 +551,10 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(passes.count == 5)
     Swag.require(drawsOf(passes[0]).count == 1 and drawsOf(passes[1]).count == 1)
 
+    // The 8 by 8 copy has three levels below the first.
     let copy = passes[2].commands
-    Swag.require(copy[0].kind == .BeginTexturePass and copy.back().kind == .GenerateMipmaps)
-    Swag.require(device.texture(copy[0].texture.id).mipmaps)
+    Swag.require(copy[0].kind == .BeginTexturePass and device.texture(copy[0].texture.id).mipmaps)
+    Swag.require(countOf(copy, .Dispatch) == 3 and countOf(copy, .GenerateMipmaps) == 0)
 
     var bound = false
     for command in passes[3].commands where command.kind == .SetTexture and command.texture.id == copy[0].texture.id
@@ -555,6 +570,14 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     scene.materials[1].transmission = 0
     render(ref device, ref renderer, ref scene)
     Swag.require(device.framePasses().count == 3)
+
+    scene.materials[1].transmission = 1
+    var blitting: RecordingDevice
+    blitting.featureSet.storageTextures = false
+    var blitted = expect Renderer.create(ref blitting)
+    render(ref blitting, ref blitted, ref scene)
+    let blits = blitting.framePasses()[2].commands
+    Swag.require(countOf(blits, .Dispatch) == 0 and countOf(blits, .GenerateMipmaps) == 1)
 }
 
 // Pipelines compile once per shader key: materials that differ only in their factors share one,

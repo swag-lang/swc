@@ -163,7 +163,7 @@ struct EmissiveLightingPass
 
 impl IRenderPass for EmissiveLightingPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         commands.setPipeline(.pipeline)
         var constants = .constants

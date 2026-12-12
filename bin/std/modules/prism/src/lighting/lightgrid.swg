@@ -358,8 +358,16 @@ impl LightGrid
     // and the [[Prism.LightGrid.SamplerNames]] at the units from `firstUnit`.
     mtd const bind(commands: *CommandList, firstUnit: u32, probeVolume: u32 = 0, probeData: u32 = 0)
     {
-        let atlas = .shadowAtlas.isValid() ? .shadowAtlas : .emptyAtlas
         commands.setPushConstants(LightConstants{lightData: .descriptor.index, probeVolume: probeVolume, probeData: probeData})
+        .bindTextures(commands, firstUnit)
+    }
+
+    // Binds the textures of the uploaded grid to the units from `firstUnit`, in the order of
+    // [[Prism.LightGrid.SamplerNames]], and no push constant: for draws that push the index of
+    // the light data themselves, among their own constants.
+    mtd const bindTextures(commands: *CommandList, firstUnit: u32)
+    {
+        let atlas = .shadowAtlas.isValid() ? .shadowAtlas : .emptyAtlas
         commands.setTexture(firstUnit, atlas, .compare)
         commands.setTexture(firstUnit + 1, .ltcTable, .ltcSampler)
         commands.setTexture(firstUnit + 2, atlas, .nearest)

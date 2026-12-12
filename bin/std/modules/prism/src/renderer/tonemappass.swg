@@ -38,7 +38,7 @@ impl ToneMapPass
 
 impl IRenderPass for ToneMapPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         commands.beginPass(graph.target(.display), .uniforms.background)
         commands.setPipeline(.pipeline)

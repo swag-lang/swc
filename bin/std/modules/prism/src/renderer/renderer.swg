@@ -122,7 +122,7 @@ struct Renderer
     materialBuffer:     ElementArray             // `materialTable` on the GPU, read by the forward shaders.
     materialsChanged:   bool                     // Whether `materialBuffer` must be written again.
     drawTable:          ElementArray             // Each instance's `DrawRecord` for the frame.
-    drawRecords:        Array!{DrawRecord}       // Staging of `drawTable`, kept between frames.
+    drawRecords:        Array!{DrawRecord}       // Staging of `drawTable`, as last uploaded, kept between frames.
     multisample:        bool                     // Whether the resolved pipelines of `primitives` assume several samples.
     deformation:        DeformationResources     // Skinning and morphing data of the primitives and of the frame.
     graph:              RenderGraph
@@ -772,6 +772,7 @@ impl Renderer
         with let graph = ref .graph
         {
             .begin()
+            .itemsPerList = me.settings.drawsPerList
             let sceneColor = .createTarget("scene color", sceneColorDesc)
             let display    = .importTarget("display", target)
 
@@ -783,7 +784,9 @@ impl Renderer
                 for ref pass in shadowPasses
                 {
                     pass.atlas = atlas
-                    .use(.addPass("shadow"), atlas, .DepthTarget)
+                    let shadow = .addPass("shadow")
+                    .use(shadow, atlas, .DepthTarget)
+                    .splitPass(shadow, pass.itemCount())
                     shadowRecorders.add(pass)
                 }
             }
@@ -836,7 +839,9 @@ impl Renderer
 
             // Opaque: visibility first, then shading of what stays visible.
             depthPass.color = sceneColor
-            .write(.addPass("depth prepass"), sceneColor)
+            let prepass = .addPass("depth prepass")
+            .write(prepass, sceneColor)
+            .splitPass(prepass, depthPass.itemCount())
             recorders.add(ref depthPass)
 
             // Screen-space lighting (std.prism.023): the G-buffer, then the passes that read it,
@@ -845,7 +850,9 @@ impl Renderer
             {
                 let gbuffer = .createTarget("g-buffer", ScreenSpaceLighting.gbufferDesc(targetDesc.width, targetDesc.height), true)
                 gbufferPass.gbuffer = gbuffer
-                .write(.addPass("g-buffer"), gbuffer)
+                let gbufferWrite = .addPass("g-buffer")
+                .write(gbufferWrite, gbuffer)
+                .splitPass(gbufferWrite, gbufferPass.itemCount())
                 recorders.add(ref gbufferPass)
                 forwardPass.screenLighting = me.screenSpace.declare(ref me.graph, me.settings.screenSpace, gbuffer, targetDesc.width, targetDesc.height, me.temporal.valid)
                 for ref dispatch in me.screenSpace.dispatches
@@ -893,6 +900,7 @@ impl Renderer
             }
 
             .write(shaded, sceneColor)
+            .splitPass(shaded, forwardPass.itemCount())
             recorders.add(ref forwardPass)
 
             // The debug view of the probe volume the settings ask for (std.prism.023).
@@ -946,6 +954,7 @@ impl Renderer
                 }
 
                 .write(blended, sceneColor)
+                .splitPass(blended, transparentPass.itemCount())
                 recorders.add(ref transparentPass)
             }
 
@@ -1051,8 +1060,9 @@ private impl Renderer
         .materialsChanged = true
     }
 
-    // Writes the material table when it changed, and the draw record of every instance of
-    // `world` into the frame's draw table.
+    // Writes the material table when it changed, and the draw records of the instances of `world`
+    // that changed into the frame's draw table: one range, from the first changed record to the
+    // last, so a frame that moves a few instances uploads a few records.
     mtd uploadTables(world: *const RenderWorld) fail
     {
         if .materialsChanged
@@ -1068,13 +1078,40 @@ private impl Renderer
             return
         }
 
+        // Records past the previous count are new; the others change when their transform does.
+        let uploaded = .drawRecords.count
         .drawRecords.resize(count)
+        var first = count
+        var last  = 0_u64
         for index in count
         {
-            .drawRecords[index] = DrawRecord{world.transforms[index], world.normalMatrices[index]}
+            let record = DrawRecord{world.transforms[index], world.normalMatrices[index]}
+            let target = ref .drawRecords[index]
+            if index < uploaded and Memory.compare(target, ref record, #sizeof(DrawRecord)) == 0
+            {
+                continue
+            }
+
+            deref target = record
+            first        = Math.min(first, index)
+            last         = index
         }
 
-        try .drawTable.write(.device, Swag.makeSlice(cast([*] const Vector4, cast([*] const u8, .drawRecords.buffer)), count * #sizeof(DrawRecord) / #sizeof(Vector4)))
+        if first == count
+        {
+            return
+        }
+
+        // A table that grows is written whole, into new storage.
+        const PerRecord = #sizeof(DrawRecord) / #sizeof(Vector4)
+        let records     = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .drawRecords.storage())), count * PerRecord)
+        if count * PerRecord > .drawTable.count
+        {
+            try .drawTable.write(.device, records)
+            return
+        }
+
+        try .drawTable.writeAt(.device, first * PerRecord, records[first * PerRecord until (last + 1) * PerRecord])
     }
 
     // Returns what the passes read for `material`.

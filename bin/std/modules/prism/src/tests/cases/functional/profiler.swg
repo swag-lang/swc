@@ -14,7 +14,7 @@ struct ClearingPass
 
 impl IRenderPass for ClearingPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         commands.beginPass(graph.target(.resource), {0, 0, 0, 0})
         commands.endPass()

@@ -273,6 +273,8 @@ struct AccessorEntry
     #[Serialization.Key("type")]
     kind:   String
     sparse: Sparse
+    min:    Array!{f32}
+    max:    Array!{f32}
 }
 
 // The shape shared by `EXT_meshopt_compression` and `KHR_meshopt_compression`.

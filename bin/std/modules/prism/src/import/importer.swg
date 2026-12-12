@@ -81,7 +81,17 @@ public struct ImportOptions
         // [[Prism.Renderer.upload]] streams them. Images inside the document or decoded by a
         // registered decoder are still decoded.
         deferImageFiles: bool
+
+        // Whether the geometry of primitives stored in files is left there, so that
+        // [[Prism.Renderer.upload]] streams it: such a primitive keeps its material and the box
+        // the file gives, and [[Prism.Primitive.deferred]] says where its arrays are read. A file
+        // is a buffer file next to the document, or the binary chunk of a GLB file read by
+        // [[Prism.Scene.load]]. Skinned and morphed primitives, sparse accessors, buffers held in
+        // data URIs and positions without the box the glTF specification requires are still read.
+        deferMeshBuffers: bool
     }
+
+    documentPath: string = ""     // File the document was read from, set by `Scene.load`; empty when it was given in memory.
 }
 
 // Reads one 3D scene file format into a [[Prism.Scene]].
@@ -281,8 +291,10 @@ public impl Scene
     // when the file is malformed or exceeds `options`.
     func load(fileName: string, options: ImportOptions = {})->Scene fail
     {
-        let bytes = try File.readAllBytes(fileName, options.maxInputBytes)
-        return try decode(bytes.toSlice(), fileName, Path.directoryName(fileName) orelse ".", options)
+        let bytes   = try File.readAllBytes(fileName, options.maxInputBytes)
+        var located = options
+        located.documentPath = fileName
+        return try decode(bytes.toSlice(), fileName, Path.directoryName(fileName) orelse ".", located)
     }
 
     // Imports a 3D scene file held in memory.

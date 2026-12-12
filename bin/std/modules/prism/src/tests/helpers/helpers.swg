@@ -259,3 +259,74 @@ func srgbValue(code: u8)->f32
     let encoded = cast(f32, code) / 255
     return encoded <= 0.04045 ? encoded / 12.92 : Math.pow((encoded + 0.055) / 1.055, 2.4)
 }
+
+// A directory of the files of one document, deleted when dropped.
+struct DocumentFiles
+{
+    directory: String
+    names:     Array!{String}
+}
+
+impl DocumentFiles
+{
+    mtd opDrop()
+    {
+        for name in .names
+        {
+            discard catch File.delete(Path.combine(.directory, deref name).toString())
+        }
+
+        discard catch Directory.delete(.directory.toString())
+    }
+
+    // Writes `bytes` as the file `name` of the directory, and returns its path.
+    mtd write(name: string, bytes: [..] const u8)->String
+    {
+        let path = Path.combine(.directory, name)
+        discard expect File.writeAllBytes(path.toString(), bytes)
+        .names.add(name)
+        return path
+    }
+}
+
+// Returns an empty directory of its own under the temporary directory.
+func documentFiles()->DocumentFiles
+{
+    var result: #returntype
+    result.directory = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-gltf-deferral-%", Guid128.random()))
+    expect Directory.create(result.directory.toString())
+    return result
+}
+
+// Writes the Khronos meshopt cube next to its buffers and white images, and returns its path.
+func writeMeshoptCube(files: *DocumentFiles)->String
+{
+    discard files.write("MeshoptCubeTest.bin", (expect File.readAllBytes(testFixturePath("khronos/meshopt-cube-test.bin"))).toSlice())
+    discard files.write("MeshoptCubeTestFallback.bin", (expect File.readAllBytes(testFixturePath("khronos/meshopt-cube-test-fallback.bin"))).toSlice())
+    let json  = expect File.readAllText(testFixturePath("khronos/meshopt-cube-test.gltf"))
+    let white: [4] u8 = [255, 255, 255, 255]
+    let png   = expect Pixel.Image.create(1, 1, .RGBA8, white).encodeToBytes("white.png")
+    for name in ["row0", "row1", "row2", "row3", "row4", "col0", "col1", "col2", "col3", "col4"]
+    {
+        discard files.write(Format.toString("%.png", name), png.toSlice())
+    }
+
+    return files.write("cube.gltf", json.toSlice())
+}
+
+// Writes the Khronos Draco avocado, a document of one Draco primitive whose compressed view is the
+// whole Draco fixture, and returns its path.
+func writeDracoAvocado(files: *DocumentFiles)->String
+{
+    discard files.write("avocado.bin", (expect File.readAllBytes(testFixturePath("draco-avocado.drc"))).toSlice())
+    let json = #raw """{"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_draco_mesh_compression"], "extensionsRequired": ["KHR_draco_mesh_compression"],
+  "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+  "meshes": [{"primitives": [{"attributes": {"TEXCOORD_0": 1, "NORMAL": 2, "TANGENT": 3, "POSITION": 4}, "indices": 0,
+    "extensions": {"KHR_draco_mesh_compression": {"bufferView": 0, "attributes": {"TEXCOORD_0": 0, "NORMAL": 1, "TANGENT": 2, "POSITION": 3}}}}]}],
+  "accessors": [{"componentType": 5123, "count": 2046, "type": "SCALAR"}, {"componentType": 5126, "count": 406, "type": "VEC2"},
+    {"componentType": 5126, "count": 406, "type": "VEC3"}, {"componentType": 5126, "count": 406, "type": "VEC4"},
+    {"componentType": 5126, "count": 406, "type": "VEC3", "max": [0.021305106995749876, 0.06287878584198828, 0.013844257789447973],
+     "min": [-0.021311635841988277, -7.846439198827552e-05, -0.013839725841988275]}],
+  "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 8722}], "buffers": [{"byteLength": 8722, "uri": "avocado.bin"}]}"""
+    return files.write("avocado.gltf", json)
+}

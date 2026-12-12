@@ -24,7 +24,9 @@ extensions by [[Prism.Meshopt.decode]], `KHR_draco_mesh_compression` by
 `MSFT_texture_dds` by [[Pixel.Image.decode]]. A registered decoder replaces the built-in one.
 
 Decoders are called with no instance behind them, so they must not read their own state. Buffer
-view and primitive decoders run on the thread that imports. Image decoders run in parallel jobs
+view and primitive decoders run on the thread that imports, except for the primitives left in
+their files ([[Prism.ImportOptions.deferMeshBuffers]]): those are decoded later on streaming
+workers, several at once, by the decoders registered when the scene was imported. Image decoders run in parallel jobs
 of the import, several at once, so [[Prism.Gltf.IImageDecoder.decodeImage]] must be safe to call
 concurrently. Registration updates a shared registry and is not synchronized with a concurrent
 import.
@@ -239,14 +241,25 @@ internal impl DecoderRegistry
 
     func bufferViewDecoder(extension: string)->maybe IBufferViewDecoder
     {
-        if let type = find(bufferViews, extension)
+        if let type = bufferViewDecoderType(extension)
         {
             return Swag.makeInterface(null, type, IBufferViewDecoder)
         }
 
+        return null
+    }
+
+    // Returns the type that decodes the buffer views of `extension`, or null.
+    func bufferViewDecoderType(extension: string)->maybe *const Swag.TypeInfoStruct
+    {
+        if let type = find(bufferViews, extension)
+        {
+            return type
+        }
+
         if Slice.contains(BufferViewExtensionNames, extension)
         {
-            return Swag.makeInterface(null, #typeof(MeshoptViewDecoder), IBufferViewDecoder)
+            return #typeof(MeshoptViewDecoder)
         }
 
         return null
@@ -264,14 +277,25 @@ internal impl DecoderRegistry
 
     func primitiveDecoder(extension: string)->maybe IPrimitiveDecoder
     {
-        if let type = find(primitives, extension)
+        if let type = primitiveDecoderType(extension)
         {
             return Swag.makeInterface(null, type, IPrimitiveDecoder)
         }
 
+        return null
+    }
+
+    // Returns the type that decodes the primitives of `extension`, or null.
+    func primitiveDecoderType(extension: string)->maybe *const Swag.TypeInfoStruct
+    {
+        if let type = find(primitives, extension)
+        {
+            return type
+        }
+
         if Slice.contains(PrimitiveExtensionNames, extension)
         {
-            return Swag.makeInterface(null, #typeof(Draco.GltfDecoder), IPrimitiveDecoder)
+            return #typeof(Draco.GltfDecoder)
         }
 
         return null

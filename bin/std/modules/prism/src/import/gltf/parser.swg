@@ -118,11 +118,14 @@ struct Parser
     options:           ImportOptions
     baseDirectory:     maybe string
     binaryChunk:       maybe [..] const u8
+    binaryOffset:      u64                       // Offset of `binaryChunk` in the file of `options.documentPath`.
     loadedBytes:       u64                       // Input bytes read so far, checked against `options.maxInputBytes`.
     decodedBytes:      u64                       // Bytes of decompressed views and materialized accessors.
     storage:           Array!{Array!{u8}}        // Owned bytes of decoded data URIs, external files and decoders.
-    buffers:           Array!{[..] const u8}     // Bytes of each buffer, trimmed to its declared length.
-    views:             Array!{[..] const u8}     // Bytes of each buffer view, decompressed when it was compressed.
+    buffers:           Array!{[..] const u8}     // Bytes of each buffer, trimmed to its declared length, once loaded.
+    bufferLoaded:      Array!{bool}
+    views:             Array!{[..] const u8}     // Bytes of each buffer view, decompressed when it was compressed, once loaded.
+    viewLoaded:        Array!{bool}
     accessorStorage:   Array!{u64}               // One more than the index in `storage` of an accessor built by the importer, else 0.
     textureImages:     Array!{u32}               // Image read by each texture, or `NoImage`.
     imageDecodings:    Array!{ImageDecoding}
@@ -135,6 +138,7 @@ struct Parser
     sceneNodes:        Array!{u32}               // Index in the scene of each document node, or `Missing` when not imported.
     imageDecodes:      ImageDecodes              // Image decoding jobs, running while the rest of the document imports.
     imageFiles:        Array!{ImageFile}         // Images left undecoded with `ImportOptions.deferImageFiles`.
+    dracoDecoder:      maybe *const Swag.TypeInfoStruct     // Decoder of Draco primitives chosen at import, for the decode of a deferred one; null reads the registry.
 }
 
 impl Parser
@@ -312,51 +316,78 @@ impl Parser
         return .keep(#move bytes)
     }
 
+    // Loads every buffer, unless primitives may be left in their files: buffers are then loaded
+    // when something the importer reads needs them.
     mtd loadBuffers() fail
     {
-        for buffer, index in .document.buffers
+        for .document.buffers.count
         {
-            // A meshopt fallback buffer may have no data: only compressed views refer to it.
-            let isFallback = buffer.extensions.EXT_meshopt_compression.fallback or buffer.extensions.KHR_meshopt_compression.fallback
-            var bytes: [..] const u8 = ""
-            if buffer.uri.isEmpty()
-            {
-                if isFallback
-                {
-                    .buffers.add("")
-                    continue
-                }
+            .buffers.add("")
+        }
 
-                if index != 0 or not .binaryChunk
-                {
-                    fail invalidError("glTF buffer % has no URI and no GLB binary chunk", index)
-                }
+        .bufferLoaded.resize(.document.buffers.count)
+        if .options.deferMeshBuffers
+        {
+            return
+        }
 
-                bytes = .binaryChunk
-            }
-            else
-            {
-                bytes = try .loadUri(buffer.uri, Format.toString("buffer %", index))
-            }
-
-            if bytes.count < buffer.byteLength
-            {
-                fail invalidError("glTF buffer % declares % bytes but holds %", index, buffer.byteLength, bytes.count)
-            }
-
-            .buffers.add(bytes[until buffer.byteLength])
+        for index in .document.buffers.count
+        {
+            discard try .buffer(cast(u32, index))
         }
     }
 
+    // Returns the bytes of buffer `index`, loading them the first time.
+    mtd buffer(index: u32)->[..] const u8 fail
+    {
+        if .bufferLoaded[index]
+        {
+            return .buffers[index]
+        }
+
+        // A meshopt fallback buffer may have no data: only compressed views refer to it.
+        let buffer     = ref .document.buffers[index]
+        let isFallback = buffer.extensions.EXT_meshopt_compression.fallback or buffer.extensions.KHR_meshopt_compression.fallback
+        var bytes: [..] const u8 = ""
+        if buffer.uri.isEmpty()
+        {
+            if isFallback
+            {
+                .bufferLoaded[index] = true
+                return ""
+            }
+
+            if index != 0 or not .binaryChunk
+            {
+                fail invalidError("glTF buffer % has no URI and no GLB binary chunk", index)
+            }
+
+            bytes = .binaryChunk
+        }
+        else
+        {
+            bytes = try .loadUri(buffer.uri, Format.toString("buffer %", index))
+        }
+
+        if bytes.count < buffer.byteLength
+        {
+            fail invalidError("glTF buffer % declares % bytes but holds %", index, buffer.byteLength, bytes.count)
+        }
+
+        .buffers[index]      = bytes[until buffer.byteLength]
+        .bufferLoaded[index] = true
+        return .buffers[index]
+    }
+
     // Returns `byteLength` bytes at `byteOffset` of buffer `buffer`, read by buffer view `view`.
-    mtd const bufferRange(buffer: u32, byteOffset, byteLength: u64, view: u64)->[..] const u8 fail
+    mtd bufferRange(buffer: u32, byteOffset, byteLength: u64, view: u64)->[..] const u8 fail
     {
         if buffer >= .buffers.count
         {
             fail invalidError("glTF buffer view % refers to missing buffer %", view, buffer)
         }
 
-        let bytes = .buffers[buffer]
+        let bytes = try .buffer(buffer)
         if byteOffset > bytes.count or byteLength > bytes.count - byteOffset
         {
             fail invalidError("glTF buffer view % extends past the end of buffer %", view, buffer)
@@ -365,7 +396,8 @@ impl Parser
         return bytes[byteOffset until byteOffset + byteLength]
     }
 
-    // Validates every buffer view, and decompresses those a registered decoder reads.
+    // Validates every buffer view, and loads it unless primitives may be left in their files:
+    // views are then loaded when something the importer reads needs them.
     mtd loadBufferViews() fail
     {
         for view, index in .document.bufferViews
@@ -374,58 +406,56 @@ impl Parser
             {
                 fail invalidError("glTF buffer view % has an invalid byte stride of %", index, view.byteStride)
             }
-
-            var decoded = false
-            for name in BufferViewExtensionNames
-            {
-                let compressed = name == "EXT_meshopt_compression" ? ref view.extensions.EXT_meshopt_compression : ref view.extensions.KHR_meshopt_compression
-                if compressed.buffer == Missing
-                {
-                    continue
-                }
-
-                let decoder = DecoderRegistry.bufferViewDecoder(name)
-                if not decoder
-                {
-                    continue
-                }
-
-                let source = try .bufferRange(compressed.buffer, compressed.byteOffset, compressed.byteLength, index)
-                let size   = compressed.byteStride * compressed.count
-                if compressed.count and compressed.byteStride > Swag.U64.Max / compressed.count
-                {
-                    fail limitError("glTF buffer view % decompresses beyond the limit of % bytes", index, .options.maxInputBytes)
-                }
-
-                try .countDecodedBytes(size)
-                with var parameters: CompressedView
-                {
-                    .byteStride = compressed.byteStride
-                    .count      = compressed.count
-                    .mode       = compressed.mode
-                    .filter     = compressed.filter
-                }
-
-                var bytes = catch decoder.decodeView(source, parameters) as e
-                {
-                    fail invalidError("glTF buffer view % cannot be decompressed: %", index, Errors.message(e))
-                }
-
-                if bytes.count != size or size < view.byteLength
-                {
-                    fail invalidError("glTF buffer view % decompresses to % bytes instead of %", index, bytes.count, size)
-                }
-
-                .views.add(.keep(#move bytes)[until view.byteLength])
-                decoded = true
-                break
-            }
-
-            if not decoded
-            {
-                .views.add(try .bufferRange(view.buffer, view.byteOffset, view.byteLength, index))
-            }
         }
+
+        for .document.bufferViews.count
+        {
+            .views.add("")
+        }
+
+        .viewLoaded.resize(.document.bufferViews.count)
+        if .options.deferMeshBuffers
+        {
+            return
+        }
+
+        for index in .document.bufferViews.count
+        {
+            discard try .view(cast(u32, index))
+        }
+    }
+
+    // Returns the bytes of buffer view `index`, below the view count, loading them the first
+    // time: decompressed by a registered decoder when it is compressed.
+    mtd view(index: u32)->[..] const u8 fail
+    {
+        if .viewLoaded[index]
+        {
+            return .views[index]
+        }
+
+        let view = ref .document.bufferViews[index]
+        var bytes: [..] const u8 = ""
+        if let compressed = compressedView(view)
+        {
+            let source = try .bufferRange(compressed.buffer, compressed.byteOffset, compressed.byteLength, index)
+            if compressed.count and compressed.byteStride > Swag.U64.Max / compressed.count
+            {
+                fail limitError("glTF buffer view % decompresses beyond the limit of % bytes", index, .options.maxInputBytes)
+            }
+
+            try .countDecodedBytes(compressed.byteStride * compressed.count)
+            var decoded = try ViewEncoding.of(index, view).decode(source)
+            bytes = .keep(#move decoded)
+        }
+        else
+        {
+            bytes = try .bufferRange(view.buffer, view.byteOffset, view.byteLength, index)
+        }
+
+        .views[index]      = bytes
+        .viewLoaded[index] = true
+        return bytes
     }
 
     // Validates accessor `index`, referenced by `user`, and returns its elements.
@@ -470,7 +500,7 @@ impl Parser
 
         if accessor.bufferView != Missing
         {
-            if accessor.bufferView >= .views.count
+            if accessor.bufferView >= .document.bufferViews.count
             {
                 fail invalidError("glTF accessor % refers to missing buffer view %", index, accessor.bufferView)
             }
@@ -483,7 +513,7 @@ impl Parser
             }
 
             // Each element takes at least one byte, so checking the count first keeps the end in range.
-            let bytes = .views[accessor.bufferView]
+            let bytes = try .view(accessor.bufferView)
             if accessor.byteOffset > bytes.count or
                accessor.count > bytes.count or
                (accessor.count and accessor.byteOffset + stride * (accessor.count - 1) + elementSize > bytes.count)
@@ -545,14 +575,14 @@ impl Parser
             fail invalidError("glTF accessor % has sparse indices that are not unsigned integers", index)
         }
 
-        func sparseRange(views: Array!{[..] const u8}, view: u32, byteOffset, byteLength: u64, accessor: u32)->[..] const u8 fail
+        func sparseRange(parser: *Parser, view: u32, byteOffset, byteLength: u64, accessor: u32)->[..] const u8 fail
         {
-            if view >= views.count
+            if view >= parser.document.bufferViews.count
             {
                 fail invalidError("glTF accessor % has sparse data in missing buffer view %", accessor, view)
             }
 
-            let bytes = views[view]
+            let bytes = try parser.view(view)
             if byteOffset > bytes.count or byteLength > bytes.count - byteOffset
             {
                 fail invalidError("glTF accessor % reads sparse data past the end of buffer view %", accessor, view)
@@ -561,8 +591,8 @@ impl Parser
             return bytes[byteOffset until byteOffset + byteLength]
         }
 
-        let indices = try sparseRange(.views, sparse.indices.bufferView, sparse.indices.byteOffset, sparse.count * indexSize, index)
-        let values  = try sparseRange(.views, sparse.values.bufferView, sparse.values.byteOffset, sparse.count * elementSize, index)
+        let indices = try sparseRange(me, sparse.indices.bufferView, sparse.indices.byteOffset, sparse.count * indexSize, index)
+        let values  = try sparseRange(me, sparse.values.bufferView, sparse.values.byteOffset, sparse.count * elementSize, index)
         let reader  = AccessorData{bytes: indices, stride: indexSize, count: sparse.count, components: 1, componentType: sparse.indices.componentType}
 
         // Indices strictly increase, so each element is substituted at most once.
@@ -761,12 +791,12 @@ impl Parser
             }
             else if image.bufferView != Missing
             {
-                if image.bufferView >= .views.count
+                if image.bufferView >= .document.bufferViews.count
                 {
                     fail invalidError("glTF image % refers to missing buffer view %", index, image.bufferView)
                 }
 
-                bytes = .views[image.bufferView]
+                bytes = try .view(image.bufferView)
             }
             else
             {
@@ -1034,7 +1064,7 @@ impl Parser
             {
                 let user      = Format.toString("mesh % primitive %", meshIndex, primitiveIndex)
                 var converted = try .importPrimitive(primitive, user)
-                if not converted.positions.isEmpty()
+                if not converted.positions.isEmpty() or not converted.deferred.isEmpty()
                 {
                     imported.primitives.add(#move converted)
                 }
@@ -1058,13 +1088,15 @@ impl Parser
             return false
         }
 
-        let decoder = DecoderRegistry.primitiveDecoder("KHR_draco_mesh_compression")
-        if not decoder
+        let decoderType = .dracoDecoder orelse DecoderRegistry.primitiveDecoderType("KHR_draco_mesh_compression")
+        if not decoderType
         {
             return false
         }
 
-        if compressed.bufferView >= .views.count
+        let decoder = unwrap Swag.makeInterface(null, decoderType, IPrimitiveDecoder)
+
+        if compressed.bufferView >= .document.bufferViews.count
         {
             fail invalidError("glTF % refers to missing buffer view %", user, compressed.bufferView)
         }
@@ -1101,7 +1133,8 @@ impl Parser
             accessors.add(semantic.accessor)
         }
 
-        var decoded = catch decoder.decodePrimitive(.views[compressed.bufferView], requests.toSlice()) as e
+        let source  = try .view(compressed.bufferView)
+        var decoded = catch decoder.decodePrimitive(source, requests.toSlice()) as e
         {
             fail invalidError("glTF % cannot be decompressed: %", user, Errors.message(e))
         }
@@ -1166,8 +1199,6 @@ impl Parser
             fail invalidError("glTF % has no POSITION attribute", user)
         }
 
-        discard try .decompressPrimitive(primitive, user)
-
         // Material variants, and the coordinate sets every material of the primitive reads.
         var texCoordSets = primitive.material != Missing ? .materialTexCoords[primitive.material] : 0
         let variantCount = .document.extensions.KHR_materials_variants.variants.count
@@ -1189,6 +1220,24 @@ impl Parser
                 result.variants.add({variant, mapping.material})
             }
         }
+
+        // The geometry stays in its files when it can be streamed.
+        if .options.deferMeshBuffers and try .deferPrimitive(primitive, user, texCoordSets, ref result)
+        {
+            return result
+        }
+
+        try .importGeometry(primitive, user, texCoordSets, ref result)
+        return result
+    }
+
+    // Reads the vertex arrays and the indices of `primitive` into `result`, decompressing it
+    // first when it is compressed. `texCoordSets` has bit `n` set when a material reads
+    // coordinate set `n`.
+    mtd importGeometry(primitive: PrimitiveEntry, user: string, texCoordSets: u32, result: *Primitive) fail
+    {
+        discard try .decompressPrimitive(primitive, user)
+        let attributes = ref primitive.attributes
 
         // Quantized attributes, under KHR_mesh_quantization, are decoded to floats.
         let quantizedIntegers = .quantized ? Encoding.Normalized | Encoding.Integer : Encoding.None
@@ -1289,7 +1338,7 @@ impl Parser
             }
         }
 
-        try .importDeformation(primitive, user, ref result)
+        try .importDeformation(primitive, user, result)
 
         // Triangle indices, generated in order for a primitive without an index accessor.
         if primitive.indices == Missing
@@ -1301,7 +1350,7 @@ impl Parser
                 result.indices.add(cast(u32, vertex))
             }
 
-            return result
+            return
         }
 
         let indices = try .accessor(primitive.indices, user)
@@ -1321,8 +1370,6 @@ impl Parser
                 fail invalidError("glTF accessor % holds the index % beyond the % vertices of %", primitive.indices, index, vertexCount, user)
             }
         }
-
-        return result
     }
 
     mtd countIndices(count: u64, user: string) fail

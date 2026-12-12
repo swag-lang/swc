@@ -1,0 +1,294 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// Returns a streamed primitive of four levels of `bytes` bytes each, finest first, of errors 0,
+// 0.01, 0.04 and 0.2 local units, seen where a local unit covers `scale` pixels, holding the
+// levels from `resident` on, and traced through level `proxy`.
+func proxiedMesh(bytes: [4] u64, scale: f32, resident, proxy: u32, seen = true)->StreamedMesh
+{
+    let errors: [4] f32 = [0, 0.01, 0.04, 0.2]
+    var result: StreamedMesh
+    result.stage    = .Levels
+    result.scale    = scale
+    result.seen     = seen
+    result.resident = resident
+    result.drawn    = NoLevel
+    result.proxy    = proxy
+    for level in 4
+    {
+        result.levels.add(StreamedMeshLevel{error: errors[level], indexCount: 3, bytes: bytes[level]})
+    }
+
+    return result
+}
+
+// Returns the vertex streams and indices of a unit icosphere subdivided `levels` times.
+func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}}
+{
+    let sphere = icosphere(levels)
+    var primitive: Primitive
+    primitive.positions = sphere.positions
+    primitive.normals   = sphere.positions
+    primitive.indices   = sphere.indices
+    var result: #returntype
+    result.streams = GeometryStreams.build(ref primitive)
+    result.indices = sphere.indices
+    return result
+}
+
+// The traced scene takes the coarsest level whose error is below the bound, level zero when
+// none is, and the coarsest when nothing is traced. The memory plan holds every level from the
+// proxy to the coarsest whatever the budget and the view, and streams them right after the
+// coarsest one; the finer levels compete for what is left, as before.
+#test
+{
+    let bytes: [4] u64 = [800, 400, 200, 100]
+    let levels = proxiedMesh(bytes, 0, 3, NoLevel).levels
+    Swag.require(proxyLevelOf(levels.toSlice(), 0.5) == 3)
+    Swag.require(proxyLevelOf(levels.toSlice(), 0.2) == 2, "a level whose error equals the bound is not below it")
+    Swag.require(proxyLevelOf(levels.toSlice(), 0.05) == 2)
+    Swag.require(proxyLevelOf(levels.toSlice(), 0.04) == 1)
+    Swag.require(proxyLevelOf(levels.toSlice(), 0.001) == 0)
+    Swag.require(proxyLevelOf(levels.toSlice(), 0) == 0)
+    Swag.require(proxyLevelOf(levels.toSlice(), -1) == 3, "a primitive nothing traces takes no proxy")
+
+    var streaming = MeshStreaming.create(null, false)
+    defer Memory.delete(streaming)
+    streaming.meshes.add(proxiedMesh(bytes, 0, 3, 1, false))
+    streaming.meshes.add(proxiedMesh(bytes, 200, 3, NoLevel))
+    let traced = ref streaming.meshes[0]
+    let near   = ref streaming.meshes[1]
+
+    // Unseen, the traced primitive keeps its proxy under any budget.
+    streaming.plan(0)
+    Swag.require(traced.target == 1 and near.target == 3, "the proxy is not a fixed cost of the plan")
+
+    // 700 bytes for the proxy and its coarser levels, 100 for the other coarsest level: what is
+    // left goes to the finer levels the screen needs.
+    streaming.plan(1000)
+    Swag.require(traced.target == 1 and near.target == 2)
+
+    // Every level of the traced primitive resident and unseen: its level zero goes first, the
+    // proxy never.
+    traced.resident = 0
+    streaming.plan(1000)
+    Swag.require(traced.target == 1 and near.target == 2, "the plan evicted a proxy level")
+    streaming.plan(Swag.U64.Max)
+    Swag.require(traced.target == 0 and near.target == 0)
+
+    // The levels down to the proxy come right after the coarsest one, the finer ones after.
+    traced.seen  = true
+    traced.scale = 1
+    let coarse = streaming.levelPriority(traced, 3)
+    Swag.require(streaming.levelPriority(traced, 2) == coarse - MeshStreaming.ProxyLag)
+    Swag.require(streaming.levelPriority(traced, 1) == coarse - MeshStreaming.ProxyLag)
+    Swag.require(streaming.levelPriority(traced, 0) < coarse - MeshStreaming.ProxyLag)
+    Swag.require(streaming.stats().proxyBytes == 600)
+}
+
+// Staged proxies enter the traced scene together: an update waits until the oldest waited
+// `BatchFrames` frames, or until they hold `BatchTriangles` triangles. A primitive staged again
+// is replaced, one withdrawn leaves, and once departed proxies hold as many triangles as the
+// live ones the arrays are compacted, every live proxy keeping the same geometry. Nothing staged,
+// nothing changes.
+#test
+{
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 4, 1)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.globalIllumination.enabled = true
+    expect renderer.upload(ref scene)
+    let traced = ref renderer.rayScene
+    Swag.require(traced.uploaded and traced.primitives.count == 4 and traced.stats().proxies == 0)
+    Swag.require(not expect traced.update(gpu), "an update without staged proxies changed the scene")
+
+    let small = sphereStreams(1)
+    let large = sphereStreams(6)
+    let smallTriangles = cast(u32, small.indices.count / 3)
+    let largeTriangles = cast(u32, large.indices.count / 3)
+    Swag.require(cast(u64, largeTriangles) >= RayScene.BatchTriangles)
+
+    // Two small proxies staged one frame apart enter in one update, when the first waited
+    // `BatchFrames` frames.
+    traced.stage(0, small.streams.view(small.indices.toSlice()), 0.1)
+    Swag.require(not expect traced.update(gpu))
+    traced.stage(1, small.streams.view(small.indices.toSlice()), 0.2)
+    var frames = 1_u32
+    for
+    {
+        frames += 1
+        if expect traced.update(gpu)
+        {
+            break
+        }
+
+        Swag.require(frames < RayScene.BatchFrames, "the staged proxies waited too long")
+    }
+
+    Swag.require(frames == RayScene.BatchFrames and traced.entered.count == 2 and traced.left.count == 0)
+    Swag.require(traced.primitives[0].triangleCount == smallTriangles and traced.primitives[1].triangleCount == smallTriangles)
+    Swag.require(traced.errors[0] == 0.1 and traced.errors[1] == 0.2 and traced.revision == 1)
+    Swag.require(traced.stats().proxies == 2 and traced.stats().updates == 1)
+
+    // A batch of enough triangles enters at once.
+    traced.stage(2, large.streams.view(large.indices.toSlice()), 0)
+    Swag.require(expect traced.update(gpu), "a full batch waited")
+    Swag.require(traced.entered.count == 1 and traced.entered[0] == 2 and traced.primitives[2].triangleCount == largeTriangles)
+
+    // The geometry of primitive 0 as the triangles reach it, to compare after the compaction.
+    func positionsOf(scene: *const RayScene, primitive: u32)->Array!{Vector3}
+    {
+        var result: #returntype
+        let record = scene.primitives[primitive]
+        for triangle in scene.triangles.toSlice()[record.firstTriangle until record.firstTriangle + record.triangleCount]
+        {
+            result.add([scene.vertices[triangle.a].position, scene.vertices[triangle.b].position, scene.vertices[triangle.c].position])
+        }
+
+        return result
+    }
+
+    let before = positionsOf(traced, 0)
+
+    // Staged again, a primitive leaves and enters in the same update.
+    traced.stage(1, small.streams.view(small.indices.toSlice()), 0.3)
+    for RayScene.BatchFrames
+    {
+        if expect traced.update(gpu)
+        {
+            break
+        }
+    }
+
+    Swag.require(traced.left.count == 1 and traced.entered.count == 1 and traced.errors[1] == 0.3 and traced.stats().proxies == 3)
+    Swag.require(traced.garbage == smallTriangles and traced.stats().compactions == 0)
+
+    // The large proxy leaves: its triangles outnumber the live ones, so the arrays are compacted.
+    traced.withdraw(2)
+    for RayScene.BatchFrames
+    {
+        if expect traced.update(gpu)
+        {
+            break
+        }
+    }
+
+    Swag.require(traced.left.count == 1 and traced.left[0] == 2 and traced.primitives[2].triangleCount == 0)
+    Swag.require(traced.stats().compactions == 1 and traced.garbage == 0 and traced.stats().proxies == 2)
+    Swag.require(traced.triangles.count == traced.baseTriangles + smallTriangles * 2, "the compaction kept departed triangles")
+    Swag.require(positionsOf(traced, 0).toSlice() == before.toSlice(), "the compaction changed a live proxy")
+    for primitive in 2
+    {
+        let record = traced.primitives[primitive]
+        let span   = traced.spans[primitive]
+        for triangle in traced.triangles.toSlice()[record.firstTriangle until record.firstTriangle + record.triangleCount]
+        {
+            for vertex in [triangle.a, triangle.b, triangle.c]
+            {
+                Swag.require(vertex >= span.firstVertex and vertex < span.firstVertex + span.vertexCount)
+            }
+        }
+    }
+
+    // The last proxy on its way enters without waiting for its batch.
+    traced.stage(3, small.streams.view(small.indices.toSlice()), 0)
+    Swag.require(expect traced.update(gpu, true), "the last proxy waited for its batch")
+    Swag.require(traced.entered.count == 1 and traced.entered[0] == 3 and traced.stats().proxies == 3)
+
+    // A staged proxy withdrawn before its update never enters.
+    traced.stage(2, small.streams.view(small.indices.toSlice()), 0)
+    traced.withdraw(2)
+    Swag.require(traced.staged.count == 0 and not expect traced.update(gpu))
+}
+
+// Streamed primitives enter the traced scene through the proxy level the probe spacing gives
+// them, scaled by their placement, whatever the camera: from afar, the proxy and the levels
+// coarser than it stay resident, the instances carry the proxy's error in world units, and
+// once every proxy entered the traced scene does not change as the camera turns and the drawn
+// levels follow it. Without a traced scene, nothing of this runs.
+#test
+{
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeSpheresDocument(ref files, 2, 4)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    scene.nodes[1].scale = {2, 2, 2}
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    camera.distance    = 2000
+    camera.sceneRadius = 2000
+
+    const Spacing = 0.2_f32
+    var renderer = expect Renderer.create(ref device, {cook: {directory: directory, racyWindow: 0}})
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.globalIllumination.enabled      = true
+    renderer.settings.globalIllumination.probeSpacing = Spacing
+    renderer.setMeshLevelFade(0)
+    expect renderer.upload(ref scene)
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().proxies == 2)
+
+    let stats = renderer.meshStreamingStats()
+    Swag.require(stats.cooked == 2 and stats.tracedUpdates >= 1 and stats.stagedProxies == 0)
+    let scales: [2] f32 = [1, 2]
+    var anyFiner = false
+    for index in 2
+    {
+        let streamed = ref (unwrap renderer.meshStreaming).meshes[index]
+        let coarsest = cast(u32, streamed.levels.count - 1)
+        let proxy    = proxyLevelOf(streamed.levels.toSlice(), 0.5 * Spacing / scales[index])
+        Swag.require(streamed.proxy == proxy, "the proxy is not the level the probe spacing gives")
+        Swag.require(streamed.resident <= proxy, "a proxy is not resident from afar")
+        Swag.require(renderer.rayScene.primitives[streamed.primitive].triangleCount == streamed.levels[proxy].indexCount / 3)
+        Swag.require(renderer.rayScene.errors[streamed.primitive] == streamed.levels[proxy].error)
+        anyFiner = anyFiner or proxy < coarsest
+        for instance in renderer.rayScene.instances where instance.primitive == streamed.primitive
+        {
+            Swag.require(Math.abs(instance.offset - streamed.levels[proxy].error * scales[index]) <= 1e-6 * scales[index])
+        }
+    }
+
+    Swag.require(anyFiner, "the test needs a proxy finer than the coarsest level")
+    Swag.require(stats.proxyBytes > 0)
+
+    // Closer and turning: the drawn levels change, the traced scene does not.
+    let revision = renderer.rayScene.revision
+    let updates  = stats.tracedUpdates
+    var orbit    = camera
+    orbit.target      = {}
+    orbit.distance    = 4
+    orbit.sceneRadius = 20
+    for 12
+    {
+        orbit.orbit(Angle.fromDegrees(30), Angle.fromDegrees(0))
+        expect renderer.render(ref world, orbit, target, {0, 0, 0, 1})
+    }
+
+    drawMeshesUntil(ref renderer, ref world, orbit, target, func(_: *Renderer)->bool => true)
+    Swag.require(renderer.meshStreamingStats().drawnTriangles > stats.drawnTriangles, "the closer view drew no finer level")
+    Swag.require(renderer.rayScene.revision == revision and renderer.meshStreamingStats().tracedUpdates == updates,
+                 "the traced scene followed the camera")
+
+    // No traced scene: no proxy, no fixed cost beyond the coarsest levels.
+    var plain = expect Renderer.create(ref device, {cook: {directory: directory, racyWindow: 0}})
+    plain.settings.screenSpace.enabled = false
+    expect plain.upload(ref scene)
+    drawMeshesUntil(ref plain, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 2)
+    Swag.require(not plain.rayScene.uploaded and plain.meshStreamingStats().proxies == 0 and plain.meshStreamingStats().proxyBytes == 0)
+    for streamed in (unwrap plain.meshStreaming).meshes
+    {
+        Swag.require(streamed.proxy == streamed.levels.count - 1)
+    }
+}

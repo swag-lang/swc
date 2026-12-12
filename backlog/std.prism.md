@@ -1770,8 +1770,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: in Sponza, moving the sun changes the bounced light in the galleries within a few
   frames, at interactive frame times on a mid-range GPU, and the image stays close to the path-
   traced reference.
-- Next (geometry): the traced scene takes a fixed proxy level of detail per streamed primitive,
-  decided and measured in std.prism.024 (stage 8); streamed primitives are absent from it today.
+- Geometry: streamed primitives are traced through a fixed proxy level of detail, built and
+  measured in std.prism.024 (stage 9); what remains of it is listed there.
 - Related: std.prism.019, std.prism.022, std.prism.012
 
 ### std.prism.024 — Stream resources by priority, with mipmaps and levels of detail
@@ -2415,22 +2415,68 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   of error `e` lies within `e` of the surface, so the offset removes the self-shadowing and costs
   no light leak on full-detail casters, whose error is zero. The levels shadows ask for stream
   with the camera's (the need is the larger of the two).
-- Decision (geometry of global illumination, next step): the traced scene uses a fixed proxy
-  level per primitive, the coarsest whose error stays below half the spacing of the finest probe
-  cascade (half by default, as `ProbeOcclusionReach`; a new option of the global illumination
-  settings), always resident and
-  counted as a fixed cost of the mesh budget. A primitive enters the traced scene when its proxy
-  is resident, by an incremental rebuild of the top level batched over frames (never one per
-  frame); ray origins are offset by the proxy's error, as casters are. Probes integrate over
-  their spacing, so finer geometry than that changes nothing they can resolve, and a fixed level
-  keeps the traced scene and the probes' history stable (no flicker from camera-driven levels).
-  Traced reflections keep the same proxy: a reflection of a coarse level is visible on a mirror,
-  but a second, camera-driven traced level would rebuild the hierarchy whenever the camera
-  moves; mirror-like surfaces keep the screen-space reflection, which sees the drawn level, and
-  a finer reflection level is a later option for the hardware path, whose instance rebuilds
-  are cheap. Today the traced scene is built from the CPU positions at upload, so a primitive
-  that streams (`deferMeshBuffers`) is missing from it entirely: the proxy level is what lets
-  streamed scenes have global illumination at all.
+- Decision (geometry of global illumination): the traced scene uses a fixed proxy level per
+  streamed primitive, the coarsest whose error stays below a fraction of the spacing of the finest
+  probe cascade (`GlobalIlluminationSettings.proxyError`, half by default, as
+  `ProbeOcclusionReach`), always resident and counted as a fixed cost of the mesh budget. Probes
+  integrate over their spacing, so finer geometry changes nothing they can resolve, and a fixed
+  level keeps the traced scene and the probes' history stable (no flicker from camera-driven
+  levels). Traced reflections keep the same proxy: a second, camera-driven traced level would
+  rebuild the hierarchy whenever the camera moves; mirror-like surfaces keep the screen-space
+  reflection, which sees the drawn level, and a finer reflection level is a later option for the
+  hardware path, whose instance rebuilds are cheap.
+- Done (stage 9, the GI proxy): `startMeshStreaming` gives each streamed primitive, when the
+  traced scene is built at upload (probes, traced reflections, emissive lights or the path
+  tracer), a bound of `proxyError` times the finest spacing divided by the largest scale its mesh
+  is placed at;
+  `proxyLevelOf` takes the coarsest cooked level under it when the pack's index arrives. The
+  proxy and every coarser level are fixed costs of the plan (`proxyBytes`), never evicted, and
+  load at the coarse priority less one, right after the coarsest levels. A proxy written to the
+  GPU is staged in `RayScene` with its CPU copy; `RayScene.update` adds the staged proxies in
+  one batch (65,536 triangles, eight frames, or at once when no other proxy is on its way),
+  appending their hierarchies and writing only the appended tails (`ElementArray.writeGrowing`),
+  removes primitives whose levels were released, and compacts the arrays once departed
+  triangles equal live ones. Each update bumps `revision`, which the probes take as a lighting
+  edit and the path tracer as a new signature. On a device with ray queries the bottom levels of
+  the entered proxies are built with the next scene structures (`RayTracingScene.enter`), the
+  others never rebuilt. Each instance carries its proxy's error times its largest scale: probes
+  lengthen their visibility distances by it (`probeRayOffset`, a second texel per ray), and a
+  traced reflection skips hits on faces nearly parallel to its surface within that distance
+  along its normal (`traceGuard` in `raytrace.glsl`, on both traversals). Nothing runs without a
+  traced scene: no bound, no proxy, no staging. `meshStreamingStats` reports `proxies`,
+  `stagedProxies`, `proxyBytes`, `tracedTriangles`, `tracedBytes`, `tracedUpdates` and
+  `tracedUpdateTime`; prismbench `-gi-proxy-error` sets the fraction and its loading line adds
+  them with `proxies_traced_us`.
+- Measured (stage 9, prismbench `-load Streamed -defer-meshes true -gi true`, Sponza, 640x360 on
+  lavapipe, warm cook cache, two runs each): with the default proxy the traced scene holds
+  42,078 triangles in 4.36 MB (hierarchies, vertices and triangles) against 262,268 in 18.5 MB
+  with a proxy error of 1e-6 (every finest level); the proxies' fixed cost above the coarsest
+  levels is 0.36 MB against 21.7 MB, and the resident geometry 8.0 MB against 24.8 MB. Every
+  primitive is traced 1.3 to 1.7 s after the start (one update of 26 to 27 ms of CPU) against
+  3.0 to 3.7 s (three updates, 169 to 236 ms in all); full detail is reached at 1.9 to 2.5 s
+  against 3.4 to 4.1 s. Over 30 orbit frames the probe trace pass takes a median of 16.0 ms
+  against 16.7 ms (the ray budget, not the hierarchy, bounds it on lavapipe); the traced scene
+  job a median of 0.06 ms in both, its p95 0.4 ms against 47 ms. Before the update that runs
+  when the last proxy arrives, the eight-frame batch made the default proxies enter after full
+  detail. Without global illumination the traced scene job takes 0.3 us and nothing is staged.
+- Stage 9 tests: headless (`functional/renderer.tracedproxy.swg`) check the proxy level chosen
+  from the bound, the fixed cost and priorities in the plan, the batching (two small proxies
+  in one update after eight frames, a full batch at once, the last proxy at once, a replaced
+  proxy, a withdrawn one, the compaction keeping live geometry), and end to end the proxies of
+  cooked spheres placed at scale two, their instance errors, a traced scene unchanged while the
+  camera orbits, and no proxy without global illumination. On lavapipe with no validation
+  message (`integration/tracedproxy.swg`): a streamed Cornell room converges to the probe light
+  of the imported room (floor 0.198 against 0.191, 193 traced triangles against 768, one
+  update), and turning the camera moves the floor's light no more than the imported room's
+  (range 0.017 in both); a rippled metal floor lit by probes and traced reflections through a
+  proxy of error 0.56 darkens by 65 codes on average without the offset and by 8.7 with it,
+  against its exact proxy.
+- Stage 9 remaining: an emissive proxy emits its material's radiance evenly, the emissive map is
+  not read on the CPU; proxies are captured only when the traced scene is built at upload, so a
+  renderer that turns on the path tracer or probes later traces no streamed primitive until the
+  next upload; the bound uses the largest scale of a mesh's placements and the spacing at upload
+  (a scene whose probe volume changes keeps its proxies); the batch sizes are not tuned on a GPU;
+  a finer reflection level for the hardware path, above.
 - Measured (stage 8, prismbench `-load Streamed -defer-meshes true`, Sponza, 640x360 on lavapipe,
   4 shared cores at a load near 5, one run each, warm cook cache): orbit of 24 frames with the
   default budget held 8.09 MB at most (194 of 395 levels); under budgets of 6, 4 and 3 MiB it
@@ -2462,7 +2508,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   every frame, evict, and draw at the end the frame of an unlimited renderer; a sunlit wave
   field cast by its coarsest level darkens 5,466 of 16,384 pixels of the fine frame without the
   caster offset, and none with it.
-- Stage 8 remaining: the GI proxy above; the cook runs at first sight on the loader workers,
+- Stage 8 remaining: the cook runs at first sight on the loader workers,
   one primitive at a time; the cook keeps every attribute of a vertex, so seams of normals on
   hard edges keep their vertices doubled at every level; frame costs of the fade on a GPU.
 - Next, in stages that can proceed in parallel:

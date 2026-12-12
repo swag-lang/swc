@@ -209,3 +209,87 @@ func drawMeshesUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld,
 
     Swag.require(false, "the streamed primitives did not settle")
 }
+
+// One flat face of `writeFacesDocument`: a rectangle centered on `center`, spanning `u` and `v`
+// from it both ways, facing along `v` cross `u`, of material `material`.
+struct DocumentFace
+{
+    center:   Vector3
+    u:        Vector3
+    v:        Vector3
+    material: u32
+}
+
+// Writes a glTF document of one mesh whose primitives are `faces`, each cut into `cells` by
+// `cells` squares with its normals, in one buffer file, and whose materials are `materials`, the
+// JSON objects of its `materials` array; returns its path. A flat face of many triangles cooks
+// into levels of detail of no error.
+func writeFacesDocument(files: *DocumentFiles, faces: [..] const DocumentFace, cells: u32, materials: [..] const string)->String
+{
+    let side = cells + 1
+    var bytes:      Array!{u8}
+    var primitives: String
+    var accessors:  String
+    var views:      String
+    for face, index in faces
+    {
+        let normal = face.v.cross(face.u).normalized()
+        var positions: Array!{f32}
+        var normals:   Array!{f32}
+        var box:       Bounds
+        for j in side
+        {
+            for i in side
+            {
+                let s = cast(f32, i) * 2 / cells - 1
+                let t = cast(f32, j) * 2 / cells - 1
+                let position = face.center + face.u * s + face.v * t
+                positions.add([position.x, position.y, position.z])
+                normals.add([normal.x, normal.y, normal.z])
+                box.add(position)
+            }
+        }
+
+        // The winding of `giQuad`: counter-clockwise seen from the side the normal faces.
+        var indices: Array!{u32}
+        for j in cells
+        {
+            for i in cells
+            {
+                let a = j * side + i
+                indices.add([a, a + side + 1, a + 1, a, a + side, a + side + 1])
+            }
+        }
+
+        let first = cast(u32, index) * 3
+        let base  = bytes.count
+        bytes.add(bytesOf(positions.toSlice()))
+        bytes.add(bytesOf(normals.toSlice()))
+        bytes.add(Swag.makeSlice(cast([*] const u8, indices.storage()), indices.count * #sizeof(u32)))
+        let vertexBytes = positions.count * #sizeof(f32)
+        let separator   = index ? ", " : ""
+        primitives += separator
+        primitives += Format.toString("{\"attributes\": {\"POSITION\": %, \"NORMAL\": %}, \"indices\": %, \"material\": %}", first, first + 1, first + 2, face.material)
+        accessors += separator
+        accessors += Format.toString("{\"bufferView\": %, \"componentType\": 5126, \"count\": %, \"type\": \"VEC3\", \"min\": [%, %, %], \"max\": [%, %, %]}, ",
+                                     first, side * side, box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z)
+        accessors += Format.toString("{\"bufferView\": %, \"componentType\": 5126, \"count\": %, \"type\": \"VEC3\"}, ", first + 1, side * side)
+        accessors += Format.toString("{\"bufferView\": %, \"componentType\": 5125, \"count\": %, \"type\": \"SCALAR\"}", first + 2, indices.count)
+        views += separator
+        views += Format.toString("{\"buffer\": 0, \"byteOffset\": %, \"byteLength\": %}, ", base, vertexBytes)
+        views += Format.toString("{\"buffer\": 0, \"byteOffset\": %, \"byteLength\": %}, ", base + vertexBytes, vertexBytes)
+        views += Format.toString("{\"buffer\": 0, \"byteOffset\": %, \"byteLength\": %}", base + vertexBytes * 2, indices.count * #sizeof(u32))
+    }
+
+    var listed: String
+    for material, index in materials
+    {
+        listed += index ? ", " : ""
+        listed += material
+    }
+
+    discard files.write("faces.bin", bytes.toSlice())
+    let json = Format.toString("{\"asset\": {\"version\": \"2.0\"}, \"extensionsUsed\": [\"KHR_materials_emissive_strength\"], \"scenes\": [{\"nodes\": [0]}], \"nodes\": [{\"mesh\": 0}], \"meshes\": [{\"primitives\": [%]}], \"materials\": [%], \"accessors\": [%], \"bufferViews\": [%], \"buffers\": [{\"byteLength\": %, \"uri\": \"faces.bin\"}]}",
+                               primitives, listed, accessors, views, bytes.count)
+    return files.write("faces.gltf", json.toSlice())
+}

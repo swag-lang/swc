@@ -98,7 +98,9 @@ void main()
     float depth   = linearDepth(view, d);
     vec3  origin  = position + n * (0.002 * depth + 1e-3);
     bool  covered = surface.roughness <= parameters.screenRoughness;
+    traceGuard    = vec4(n, 1.0);
     TraceHit hit  = traceClosest(origin, l, parameters.distance);
+    traceGuard    = vec4(0.0);
     if (hit.instance == TraceNone)
     {
         imageStore(IMAGE_RGBA32F(passParams.x), cell, vec4(l, 0.0));

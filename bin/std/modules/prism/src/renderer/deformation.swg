@@ -38,6 +38,29 @@ impl ElementArray
         try device.writeBuffer(.buffer, 0, bytes)
     }
 
+    // Copies `elements` to the GPU, of which the storage already holds the first `kept`: writes the
+    // others in place, or, when they do not fit, grows the storage to at least twice its size and
+    // writes them all, so that an array that grows by appending is copied whole only now and then.
+    mtd writeGrowing(device: IDevice, elements: [..] const Vector4, kept: u64) fail
+    {
+        if elements.count <= .count
+        {
+            if kept < elements.count
+            {
+                try .writeAt(device, kept, elements[kept until elements.count])
+            }
+
+            return
+        }
+
+        let capacity = Math.max(elements.count, .count * 2)
+        let bytes    = Swag.makeSlice(cast([*] const u8, elements.buffer), elements.count * #sizeof(Vector4))
+        .release(device)
+        .buffer     = try device.createBuffer(BufferDesc{size: capacity * #sizeof(Vector4), usage: .Storage}, bytes)
+        .descriptor = try device.createBufferDescriptor(.buffer, 0, 0)
+        .count      = capacity
+    }
+
     // Copies `elements` to the GPU at element `first` of the storage, which already holds them.
     mtd writeAt(device: IDevice, first: u64, elements: [..] const Vector4) fail
     {

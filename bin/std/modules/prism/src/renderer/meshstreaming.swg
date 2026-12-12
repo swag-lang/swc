@@ -22,6 +22,13 @@ struct MeshStreamingStats
         evicted:         u32                       // Levels dropped since the upload because the memory budget needed their bytes.
         released:        u32                       // Levels dropped since the upload because the screen no longer needed them.
         memoryBudget:    u64                       // Bytes of GPU memory the streamed geometry may hold ([[Prism.Renderer.setMeshMemoryBudget]]).
+        proxies:         u32                       // Primitives the traced scene holds through their proxy level ([[Prism.GlobalIlluminationSettings.proxyError]]).
+        stagedProxies:   u32                       // Proxies resident and waiting for the next batched update of the traced scene.
+        proxyBytes:      u64                       // Bytes of the levels finer than the coarsest that the memory budget holds whatever the view, for the proxies.
+        tracedTriangles: u64                       // Triangles the traced scene holds, every primitive included.
+        tracedBytes:     u64                       // Bytes of its hierarchies, vertices and triangles on the GPU.
+        tracedUpdates:   u32                       // Batched updates that added or removed proxies since the upload.
+        tracedUpdateTime: u64                      // Microseconds of CPU those updates took.
         loader:          Streaming.LoaderStats     // Counters of the loader that reads and decodes them.
     }
 }
@@ -153,6 +160,8 @@ internal struct StreamedMesh
     needed:    u32                                // Finest level the screen needs, or that a draw shows; those finer are released.
     reopen:    bool                               // Whether its pack is read again after a cook, for the levels it did not keep.
     packless:  bool                               // Whether its pack could not be found after its cook: its levels are never read again.
+    proxyBound: f32 = -1                          // Largest error, in local units, of the level the traced scene takes; negative when nothing is traced.
+    proxy:     u32 = NoLevel                      // Level the traced scene takes, the coarsest when nothing is traced: it and those coarser stay resident.
 }
 
 // One delivery waiting for a frame with room in the upload budget: a level of a primitive, or
@@ -208,9 +217,36 @@ internal impl MeshStreaming
     // Marks a renderer primitive that does not stream.
     const NotStreamed = Swag.U32.Max
 
+    // Returns whether a traced primitive still waits for its proxy level: the traced scene then
+    // batches the proxies that arrived.
+    mtd proxiesComing()->bool
+    {
+        for streamed in .meshes where streamed.proxyBound >= 0
+        {
+            switch streamed.stage
+            {
+            case .Header, .Whole:
+                return true
+            case .Levels, .Resident:
+                if not streamed.whole and streamed.resident > streamed.proxy
+                {
+                    return true
+                }
+            default:
+                break
+            }
+        }
+
+        return false
+    }
+
     // Urgency of the first data of a primitive: the index of its pack, its coarsest level, or its
     // whole geometry, above every finer level.
     const CoarsePriority = 64_f32
+
+    // Urgency of the levels between the coarsest one of a primitive and its proxy, below the
+    // coarsest, in powers of two.
+    const ProxyLag = 1_f32
 
     // Need of a primitive no draw of the last frame showed, and of one paused.
     const UnseenNeed = -32_f32
@@ -513,8 +549,9 @@ internal impl MeshStreaming
             streamed.resident = cast(u32, parsed.count)
         }
 
-        // Until the next plan, the coarsest level alone is asked for, beside those resident.
-        streamed.target = Math.min(streamed.resident, cast(u32, parsed.count - 1))
+        // Until the next plan, the coarsest level and the proxy are asked for, beside those resident.
+        streamed.proxy  = proxyLevelOf(parsed.toSlice(), streamed.proxyBound)
+        streamed.target = Math.min(streamed.resident, streamed.proxy)
         streamed.reopen = false
         streamed.levels = #move parsed
         streamed.pack   = Memory.new!{Streaming.Pack.Source}()
@@ -644,6 +681,12 @@ internal impl MeshStreaming
             return .coarsePriority(streamed)
         }
 
+        // The levels down to the proxy come right after the coarsest one, whatever the view.
+        if level >= streamed.proxy
+        {
+            return .coarsePriority(streamed) - ProxyLag
+        }
+
         if streamed.priority <= 0
         {
             return PausedNeed
@@ -677,7 +720,7 @@ internal impl MeshStreaming
 
     // Plans the finest level each primitive with levels keeps within `budget` bytes of GPU
     // memory (`target`). The bytes no plan takes back come first: the primitives drawn whole and
-    // the coarsest level of each. Then the finer levels of every primitive, most needed first, a
+    // the coarsest level of each, down to its proxy level when the traced scene takes one. Then the finer levels of every primitive, most needed first, a
     // resident level counting as needed twice as much so that levels do not trade places for a
     // small change of the view: each is taken while it fits, and a primitive whose next level
     // does not fit takes no finer one. A primitive the last frame drew takes no level finer than
@@ -690,8 +733,13 @@ internal impl MeshStreaming
         for ref streamed, index in .meshes where streamed.levels.count
         {
             let coarsest = cast(u32, streamed.levels.count - 1)
-            fixed += streamed.levels[coarsest].bytes
-            streamed.target = coarsest
+            let proxy    = Math.min(streamed.proxy, coarsest)
+            for level in proxy to coarsest
+            {
+                fixed += streamed.levels[level].bytes
+            }
+
+            streamed.target = proxy
             switch streamed.stage
             {
             case .Paused, .Failed:
@@ -706,9 +754,9 @@ internal impl MeshStreaming
                 streamed.needed = Math.max(streamed.needed, Math.min(streamed.resident, coarsest))
             }
 
-            for step in coarsest
+            for step in proxy
             {
-                let level = coarsest - 1 - step
+                let level = proxy - 1 - step
                 if level < streamed.needed
                 {
                     break
@@ -885,6 +933,11 @@ internal impl MeshStreaming
                 result.cooked += 1
                 result.levels += cast(u32, streamed.levels.count)
                 result.residentLevels += cast(u32, streamed.levels.count) - streamed.resident
+                let coarsest = cast(u32, streamed.levels.count - 1)
+                for level in Math.min(streamed.proxy, coarsest) until coarsest
+                {
+                    result.proxyBytes += streamed.levels[level].bytes
+                }
             }
         }
 
@@ -894,6 +947,25 @@ internal impl MeshStreaming
         result.loader   = .loader.stats()
         return result
     }
+}
+
+// Returns the level of `levels`, finest first, that the traced scene takes for a primitive whose
+// level errors may reach `bound` local units: the coarsest whose error is below it, level zero
+// when none is. The coarsest level when `bound` is negative: nothing is traced.
+internal func proxyLevelOf(levels: [..] const StreamedMeshLevel, bound: f32)->u32
+{
+    var level = cast(u32, levels.count - 1)
+    if bound < 0
+    {
+        return level
+    }
+
+    while level and levels[level].error >= bound
+    {
+        level -= 1
+    }
+
+    return level
 }
 
 // Rounds `size` up to a multiple of 16 bytes, where each part of the streamed geometry starts.
@@ -978,6 +1050,17 @@ impl Renderer
         }
 
         result.residentBytes += .meshLevelBytes
+        if .rayScene.uploaded
+        {
+            let traced = .rayScene.stats()
+            result.proxies          = traced.proxies
+            result.stagedProxies    = traced.staged
+            result.tracedTriangles  = traced.triangles
+            result.tracedBytes      = traced.bytes
+            result.tracedUpdates    = traced.updates
+            result.tracedUpdateTime = traced.updateTime
+        }
+
         result.drawnTriangles = .drawnTriangles
         result.shadowTriangles = .shadowTriangles
         result.fading         = .levelFades.fading
@@ -1075,9 +1158,45 @@ impl Renderer
 internal impl Renderer
 {
     // Starts streaming the primitives the importer left in their files: called by `upload` once
-    // every primitive is listed, so that each streamed one has its index.
-    mtd startMeshStreaming(scene: *const Scene)
+    // every primitive is listed, so that each streamed one has its index. When the scene is
+    // traced, each takes the proxy level whose error stays below `proxyError` world units where
+    // the scene places it largest.
+    mtd startMeshStreaming(scene: *const Scene, traced: bool)
     {
+        // The largest scale each mesh is placed at, one for a mesh no node places.
+        func meshScales(scene: *const Scene)->Array!{f32}
+        {
+            var result: #returntype
+            result.resize(scene.meshes.count)
+            let transforms = scene.worldTransforms()
+            for node, index in scene.nodes where node.mesh < scene.meshes.count
+            {
+                var scale = largestScale(transforms[index])
+                if not node.instances.isEmpty()
+                {
+                    var largest = 0_f32
+                    for instance in node.instances
+                    {
+                        largest = Math.max(largest, Math.max(Math.abs(instance.scale.x), Math.max(Math.abs(instance.scale.y), Math.abs(instance.scale.z))))
+                    }
+
+                    scale *= largest
+                }
+
+                result[node.mesh] = Math.max(result[node.mesh], scale)
+            }
+
+            for ref scale in result where deref scale <= 0
+            {
+                deref scale = 1
+            }
+
+            return result
+        }
+
+        let settings = .settings.globalIllumination
+        let bound    = traced ? Math.max(settings.proxyError, 0) * settings.probeSpacing : -1
+        var scales: Array!{f32}
         var index = 0_u32
         for mesh, meshIndex in scene.meshes
         {
@@ -1090,7 +1209,13 @@ internal impl Renderer
                         .meshStreaming = MeshStreaming.create(.cooking.meshes ? .cookCache : null, .cooking.onDemand)
                     }
 
-                    .meshStreaming.meshes.add(StreamedMesh{primitive: index, mesh: cast(u32, meshIndex), file: primitive.deferred})
+                    if traced and scales.isEmpty()
+                    {
+                        scales = meshScales(scene)
+                    }
+
+                    let proxyBound = traced ? bound / scales[meshIndex] : -1
+                    .meshStreaming.meshes.add(StreamedMesh{primitive: index, mesh: cast(u32, meshIndex), file: primitive.deferred, proxyBound: proxyBound})
                 }
 
                 index += 1
@@ -1316,6 +1441,12 @@ internal impl Renderer
             gpu.center = geometry.head.center
         }
 
+        // The proxy enters the traced scene at its next update.
+        if level == streamed.proxy and streamed.proxyBound >= 0 and .rayScene.uploaded
+        {
+            .rayScene.stage(streamed.primitive, geometry.view, error)
+        }
+
         if level < gpu.levelResident
         {
             gpu.levelResident = level
@@ -1327,6 +1458,34 @@ internal impl Renderer
         }
 
         streamed.resident = gpu.levelResident
+    }
+
+    // Adds the staged proxy levels of the streamed primitives to the traced scene and removes the
+    // primitives that left, when their batch is due ([[RayScene.update]]) or no other proxy is on
+    // its way, with their bottom levels on a device with ray queries.
+    mtd updateTracedScene() fail
+    {
+        if not .rayScene.uploaded
+        {
+            return
+        }
+
+        let last    = .meshStreaming and not .meshStreaming.proxiesComing()
+        let changed = try .rayScene.update(.device, last)
+        if not changed or not .rayStructures.isBuilt()
+        {
+            return
+        }
+
+        for primitive in .rayScene.left
+        {
+            .rayStructures.withdraw(.device, primitive)
+        }
+
+        for primitive in .rayScene.entered
+        {
+            try .rayStructures.enter(.device, ref .rayScene, primitive)
+        }
     }
 
     // Releases the buffers of level entry `slot`.
@@ -1382,9 +1541,15 @@ internal impl Renderer
         }
     }
 
-    // Releases the levels of primitive `primitive`; it draws nothing until a level arrives again.
+    // Releases the levels of primitive `primitive`; it draws nothing until a level arrives again,
+    // and leaves the traced scene at its next update.
     mtd releaseLevels(primitive: u32)
     {
+        if .rayScene.uploaded and primitive < .rayScene.spans.count
+        {
+            .rayScene.withdraw(primitive)
+        }
+
         let gpu = ref .primitives[primitive]
         for level in gpu.levelCount
         {
@@ -1422,6 +1587,11 @@ internal impl Renderer
             }
 
             try .writeGeometry(streamed.primitive, geometry.view)
+            if streamed.proxyBound >= 0 and .rayScene.uploaded
+            {
+                .rayScene.stage(streamed.primitive, geometry.view, 0)
+            }
+
             streaming.wholeBytes += geometry.view.vertices.count * #sizeof(Vertex) +
                                     geometry.view.extras.count * #sizeof(f32) +
                                     geometry.view.indices.count * #sizeof(u32)
@@ -1431,8 +1601,8 @@ internal impl Renderer
         else
         {
             // A cook delivers every level: they replace the resident ones. The coarsest is written,
-            // then each finer one the screen needs while the memory budget holds it; the pack the
-            // cook wrote gives the others when the screen asks for them.
+            // down to the proxy, then each finer one the screen needs while the memory budget holds
+            // it; the pack the cook wrote gives the others when the screen asks for them.
             let cooked = try cookedLevelsOf(data)
             var levels: Array!{StreamedMeshLevel}
             for part in cooked.levels.count
@@ -1442,6 +1612,7 @@ internal impl Renderer
             }
 
             .releaseLevels(streamed.primitive)
+            streamed.proxy    = proxyLevelOf(levels.toSlice(), streamed.proxyBound)
             streamed.levels   = #move levels
             streamed.resident = cast(u32, streamed.levels.count)
             let wanted = streaming.wantedLevel(streamed)
@@ -1449,7 +1620,7 @@ internal impl Renderer
             {
                 let level = cast(u32, cooked.levels.count - 1 - part)
                 let bytes = cooked.parts[part].count
-                if part and (level < wanted or .meshResidentBytes() + bytes > .meshMemoryBudget)
+                if level < streamed.proxy and (level < wanted or .meshResidentBytes() + bytes > .meshMemoryBudget)
                 {
                     break
                 }

@@ -23,6 +23,11 @@ struct RayPlacement
 // frame, since instances come and go. [[RayScene.useStructures]] then names it in the frame
 // constants, and `traceClosest` and `traceAny` trace it instead of walking the hierarchies.
 //
+// A streamed primitive's proxy level of detail ([[RayScene.stage]]) gets a bottom level of its
+// own, over its own copy of its positions and triangles, when it enters the traced scene, and
+// loses it when it leaves: the next frame builds the bottom levels created since the last one,
+// and nothing else.
+//
 // Facing is not read from the structures: `traceSurface` finds it from the triangle, so a
 // mirrored instance needs no flag. Skinned and morphed instances are traced in their rest pose,
 // as the hierarchies trace them.
@@ -32,7 +37,9 @@ struct RayTracingScene
     positions:      BufferHandle                           // Positions of every vertex of the scene, three floats each.
     indices:        BufferHandle                           // Three vertex indices per triangle record, in record order.
     bottoms:        Array!{AccelerationStructureHandle}    // One per primitive, invalid for a primitive without triangles.
-    pending:        bool                                   // Whether the bottom levels still need their build.
+    proxyInputs:    Array!{RayProxyInputs}                 // Positions and indices of each primitive traced through a proxy; invalid for the others.
+    building:       Array!{u32}                            // Primitives whose bottom levels the next frame builds.
+    recording:      Array!{u32}                            // Primitives whose bottom levels the frame being recorded builds.
     placements:     Array!{RayPlacement}                   // Instances of the top level of the frame.
     instanceBuffer: BufferHandle                           // An AccelerationInstance per placement.
     top:            AccelerationStructureHandle
@@ -41,6 +48,13 @@ struct RayTracingScene
     rebuild:        bool                                   // Whether the next frame builds the top level.
     bottomsPass:    RayTracingScenePass
     topPass:        RayTracingScenePass
+}
+
+// The inputs of the bottom level of a primitive traced through a proxy level of detail.
+struct RayProxyInputs
+{
+    positions: BufferHandle     // Its positions, three floats each.
+    indices:   BufferHandle     // Three of its vertex indices per triangle record, in record order.
 }
 
 // Records the builds of a [[RayTracingScene]]: its bottom levels, or its top level.
@@ -57,9 +71,9 @@ impl IRenderPass for RayTracingScenePass
         let scene = unwrap .scene
         if .bottoms
         {
-            for bottom in scene.bottoms where bottom.isValid()
+            for primitive in scene.recording
             {
-                commands.buildAccelerationStructure(bottom)
+                commands.buildAccelerationStructure(scene.bottoms[primitive])
             }
         }
         else
@@ -93,13 +107,21 @@ impl RayTracingScene
             device.destroyAccelerationStructure(bottom)
         }
 
+        for inputs in .proxyInputs
+        {
+            device.destroyBuffer(inputs.positions)
+            device.destroyBuffer(inputs.indices)
+        }
+
         .bottoms.clear()
+        .proxyInputs.clear()
+        .building.clear()
+        .recording.clear()
         .releaseTop(device)
         device.destroyBuffer(.positions)
         device.destroyBuffer(.indices)
         .positions = {}
         .indices   = {}
-        .pending   = false
         .placements.clear()
     }
 
@@ -128,7 +150,8 @@ impl RayTracingScene
         .positions = try device.createBuffer(BufferDesc{size: positionBytes.count, usage: .AccelerationInput}, positionBytes)
         .indices   = try device.createBuffer(BufferDesc{size: indexBytes.count, usage: .AccelerationInput}, indexBytes)
 
-        for primitive in scene.primitives
+        .proxyInputs.resize(scene.primitives.count)
+        for primitive, index in scene.primitives
         {
             if not primitive.triangleCount
             {
@@ -144,9 +167,73 @@ impl RayTracingScene
                                                          indexCount: primitive.triangleCount * 3,
                                                          opaque: not masked}]
             .bottoms.add(try device.createAccelerationStructure({level: .Bottom, geometries: geometries}))
+            .building.add(cast(u32, index))
+        }
+    }
+
+    // Creates the bottom level of primitive `primitive` of `scene`, which entered it through a
+    // proxy level of detail, over a copy of its positions and triangles; the next frame builds it.
+    mtd enter(device: IDevice, scene: *const RayScene, primitive: u32) fail
+    {
+        .withdraw(device, primitive)
+        let record = scene.primitives[primitive]
+        let span   = scene.spans[primitive]
+        if not record.triangleCount
+        {
+            return
         }
 
-        .pending = true
+        var positions: Array!{f32}
+        positions.reserve(cast(u64, span.vertexCount) * 3)
+        for vertex in scene.vertices.toSlice()[span.firstVertex until span.firstVertex + span.vertexCount]
+        {
+            positions.add([vertex.position.x, vertex.position.y, vertex.position.z])
+        }
+
+        // In record order, over its own vertices.
+        var indices: Array!{u32}
+        indices.reserve(cast(u64, record.triangleCount) * 3)
+        for triangle in scene.triangles.toSlice()[record.firstTriangle until record.firstTriangle + record.triangleCount]
+        {
+            indices.add([triangle.a - span.firstVertex, triangle.b - span.firstVertex, triangle.c - span.firstVertex])
+        }
+
+        let inputs = ref .proxyInputs[primitive]
+        let positionBytes = Swag.makeSlice(cast([*] const u8, positions.toSlice().buffer), positions.count * #sizeof(f32))
+        let indexBytes    = Swag.makeSlice(cast([*] const u8, indices.toSlice().buffer), indices.count * #sizeof(u32))
+        inputs.positions = try device.createBuffer(BufferDesc{size: positionBytes.count, usage: .AccelerationInput}, positionBytes)
+        inputs.indices   = try device.createBuffer(BufferDesc{size: indexBytes.count, usage: .AccelerationInput}, indexBytes)
+
+        let masked = record.material < scene.materials.count and (scene.materials[record.material].flags & RayScene.MaskedFlag) != 0
+        let geometries: [1] AccelerationGeometry = [{vertexBuffer: inputs.positions,
+                                                     vertexCount: span.vertexCount,
+                                                     indexBuffer: inputs.indices,
+                                                     indexCount: record.triangleCount * 3,
+                                                     opaque: not masked}]
+        .bottoms[primitive] = try device.createAccelerationStructure({level: .Bottom, geometries: geometries})
+        .building.add(primitive)
+    }
+
+    // Destroys the bottom level of primitive `primitive` and the copy of its geometry, when it
+    // was traced through a proxy level of detail.
+    mtd withdraw(device: IDevice, primitive: u32)
+    {
+        let inputs = ref .proxyInputs[primitive]
+        if not inputs.positions.isValid()
+        {
+            return
+        }
+
+        device.destroyAccelerationStructure(.bottoms[primitive])
+        device.destroyBuffer(inputs.positions)
+        device.destroyBuffer(inputs.indices)
+        .bottoms[primitive] = {}
+        deref inputs = {}
+        for waiting, index in .building where waiting == primitive
+        {
+            .building.removeAtOrdered(index)
+            break
+        }
     }
 
     // Lists the instances of the top level from the instance records of `scene`, prepared for the
@@ -226,22 +313,30 @@ impl RayTracingScene
     mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass})->GraphResource
     {
         var bottoms: Array!{GraphResource}
-        if .pending
+        if not .building.isEmpty()
         {
             let pass      = graph.addPass("ray scene bottoms", .Compute, .Compute)
             let positions = graph.importBuffer("ray positions", .positions)
             let indices   = graph.importBuffer("ray indices", .indices)
             graph.use(pass, positions, .AccelerationInput)
             graph.use(pass, indices, .AccelerationInput)
-            for bottom in .bottoms where bottom.isValid()
+            for primitive in .building
             {
-                bottoms.add(graph.importAccelerationStructure("bottom level", bottom))
+                let inputs = .proxyInputs[primitive]
+                if inputs.positions.isValid()
+                {
+                    graph.use(pass, graph.importBuffer("ray proxy positions", inputs.positions), .AccelerationInput)
+                    graph.use(pass, graph.importBuffer("ray proxy indices", inputs.indices), .AccelerationInput)
+                }
+
+                bottoms.add(graph.importAccelerationStructure("bottom level", .bottoms[primitive]))
                 graph.write(pass, bottoms[bottoms.count - 1])
             }
 
+            .recording  = #move .building
+            .building   = {}
             .bottomsPass = RayTracingScenePass{scene: me, bottoms: true}
             recorders.add(ref .bottomsPass)
-            .pending = false
         }
 
         if not .rebuild

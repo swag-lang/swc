@@ -1,0 +1,56 @@
+#version 450
+
+// Builds a coarse edge-preserving log-luminance map. The bilateral range term prevents bright
+// and dark regions from averaging across their boundary; the output shader uses the stored center
+// luminance again when it upsamples the map.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uvec4 tables;      // Local map buffer, source texture and nearest sampler entries.
+    ivec4 sizes;       // Source width and height, then local map width and height.
+    vec4  parameters;  // Local map spacing in source pixels, then bilateral range strength.
+};
+
+PRISM_BUFFER(LocalExposure) { vec4 cells[]; } PRISM_BUFFER_INSTANCE(localExposureMaps);
+
+const float SpatialWeight[5] = float[5](1.0, 0.84089642, 0.5, 0.21022410, 0.0625);
+
+float logLuminance(ivec2 texel)
+{
+    vec3 color = texelFetch(prismTexture2D(none, tables.y, tables.z), texel, 0).rgb;
+    float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    return log2(max(luminance, 1e-6));
+}
+
+void main()
+{
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(cell, sizes.zw)))
+        return;
+
+    int stepSize = int(parameters.x);
+    ivec2 last = sizes.xy - 1;
+    ivec2 center = min(cell * stepSize + ivec2(stepSize / 2), last);
+    float centerLog = logLuminance(center);
+    float sum = 0.0;
+    float total = 0.0;
+
+    for (int y = -4; y <= 4; ++y)
+    {
+        for (int x = -4; x <= 4; ++x)
+        {
+            ivec2 offset = ivec2(x, y);
+            ivec2 texel = clamp(center + offset * stepSize, ivec2(0), last);
+            float sampleLog = logLuminance(texel);
+            float spatial = SpatialWeight[abs(x)] * SpatialWeight[abs(y)];
+            float range = exp2(-abs(sampleLog - centerLog) * parameters.y);
+            float weight = spatial * range;
+            sum += sampleLog * weight;
+            total += weight;
+        }
+    }
+
+    uint index = uint(cell.y * sizes.z + cell.x);
+    prismBuffer(localExposureMaps, tables.x).cells[index] = vec4(centerLog, sum / max(total, 1e-6), 0.0, 0.0);
+}

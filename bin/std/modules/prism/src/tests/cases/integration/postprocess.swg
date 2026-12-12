@@ -65,10 +65,10 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
         renderer.post = expect PostProcess.create(gpu)
     }
 
-    expect renderer.post.prepare(gpu, Size, Size, settings.bloom)
+    expect renderer.post.prepare(gpu, Size, Size, settings.bloom, settings.autoExposure)
 
     var painter = paint
-    var output: ToneMapPass
+    var output:    ToneMapPass
     var recorders: Array!{IRenderPass}
     graph.begin()
     let scene = graph.createTarget("scene", {width: Size, height: Size, format: .Rgba16Float, sampled: true})
@@ -93,6 +93,11 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
         graph.read(mapped, output.exposure)
     }
 
+    if output.localExposure.isValid()
+    {
+        graph.read(mapped, output.localExposure)
+    }
+
     graph.write(mapped, shown)
     recorders.add(ref output)
     expect graph.execute(gpu, recorders.toSlice())
@@ -111,7 +116,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
 
     var renderer = expect Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = false
-    let display  = expect gpu.createTarget({width: 64, height: 64})
+    let display = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(display)
     var graph: RenderGraph
     defer graph.release(gpu)
@@ -126,9 +131,9 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
 
     let post = ref renderer.post
     Swag.require(post.levels.count == 4 and post.levels[3].width == 4)
-    let level  = post.levels[0]
-    let texels = cast(u64, level.width) * level.height
-    let summed = readFloats(gpu, post.chain, cast(u64, post.upsampled[0]) * #sizeof(Vector4), texels * 4)
+    let level        = post.levels[0]
+    let texels       = cast(u64, level.width) * level.height
+    let summed       = readFloats(gpu, post.chain, cast(u64, post.upsampled[0]) * #sizeof(Vector4), texels * 4)
     var average: f64 = 0
     for index in texels
     {
@@ -140,7 +145,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
 
     // The displayed frame is the blur alone: its sum is the painted one, its center dimmer and
     // its corners lit.
-    let image = expect gpu.readTarget(display)
+    let image    = expect gpu.readTarget(display)
     var sum: f64 = 0
     for y in 64
     {
@@ -175,7 +180,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
 
     var renderer = expect Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = false
-    let display  = expect gpu.createTarget({width: 64, height: 64})
+    let display = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(display)
     var graph: RenderGraph
     defer graph.release(gpu)
@@ -183,7 +188,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     defer gpu.destroyPipeline(pipeline)
 
     var settings: RenderSettings
-    settings.autoExposure = {enabled: true, adaptationSpeed: 0}
+    settings.autoExposure = {enabled: true, localStrength: 0, adaptationSpeed: 0}
 
     // Requires the GPU exposure to match the CPU reference on the source the GPU halved.
     func requireMetered(gpu: IDevice, renderer: *Renderer, settings: AutoExposure)->f32
@@ -194,9 +199,9 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
         {
             for x in source.width
             {
-                let texel = texelAt(source, x, y)
+                let texel     = texelAt(source, x, y)
                 let luminance = 0.2126 * texel.x + 0.7152 * texel.y + 0.0722 * texel.z
-                let weight = PostProcess.histogramWeight(x, y, source.width, source.height, luminance)
+                let weight    = PostProcess.histogramWeight(x, y, source.width, source.height, luminance)
                 bins[PostProcess.histogramBin(luminance)] += weight
             }
         }
@@ -219,9 +224,19 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     let split = PaintPass{pipeline: pipeline, uniforms: {inside: {2, 2, 2, 1}, outside: {0.02, 0.02, 0.02, 1}, rect: {32, 0, 64, 64}}}
     showPainted(gpu, ref renderer, ref graph, display, split, settings)
     let splitScale = requireMetered(gpu, ref renderer, settings.autoExposure)
-    let ev = Exposure{splitScale}.ev100()
+    let ev         = Exposure{splitScale}.ev100()
     Swag.require(ev > Math.log2(0.16_f32) + 1 and ev < Math.log2(16_f32) - 1)
     let shown = expect gpu.readTarget(display)
     Swag.require(Math.abs(cast(s32, shown.pixelColor(4, 10).r) - srgbCode(0.02 * splitScale)) <= 2)
     Swag.require(Math.abs(cast(s32, shown.pixelColor(60, 10).r) - srgbCode(2 * splitScale)) <= 2)
+
+    // Local exposure lifts the dark half and protects the bright half without changing the
+    // global meter shared by the frame.
+    settings.autoExposure.localStrength = 0.25
+    showPainted(gpu, ref renderer, ref graph, display, split, settings)
+    let locallyExposed = expect gpu.readTarget(display)
+    Swag.require(locallyExposed.pixelColor(4, 10).r > shown.pixelColor(4, 10).r)
+    Swag.require(locallyExposed.pixelColor(60, 10).r < shown.pixelColor(60, 10).r)
+    let localState = readFloats(gpu, renderer.post.exposure, 0, 4)
+    Swag.require(Math.abs(localState[1] - splitScale) < 0.0001)
 }

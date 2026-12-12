@@ -46,7 +46,7 @@ using Swag, Core
     let modalResult = dlg.doModal()
     Swag.require(modalResult == Dialog.BtnCancel)
     Swag.require(not host.autoArmed and not host.autoHandled)
-    Swag.require(host.autoFailure == "modal preparation did not complete for button 'Dialog.BtnOk'")
+    Swag.require(host.autoFailure == "modal preparation did not complete for button 'Dialog.BtnOk'; modal title: 'Validate'")
 }
 
 // Advancing a stage before its click lets a validator open a nested confirmation synchronously;

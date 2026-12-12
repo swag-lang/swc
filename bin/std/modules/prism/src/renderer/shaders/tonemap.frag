@@ -4,12 +4,14 @@ layout(std140) uniform Output
 {
     vec4  background;     // Display color shown where nothing was drawn.
     ivec4 options;        // Tone mapper in X: 0 PBR Neutral, 1 ACES, 2 clamp, 3 AgX; bloom levels in Y.
-    uvec4 resources;      // Bloom chain buffer entry, first texel of its upsampled level zero, exposure state entry.
+    uvec4 resources;      // Bloom chain, first bloom texel, exposure state and local map entries.
     vec4  post;           // Bloom intensity, then the width and height of bloom level zero.
+    vec4  local;          // Local strength, source width and height, then local map spacing.
 };
 
 PRISM_BUFFER(BloomChain) { vec4 texels[]; } PRISM_BUFFER_INSTANCE(bloomChains);
 PRISM_BUFFER(ExposureState) { vec4 state; } PRISM_BUFFER_INSTANCE(exposureStates);
+PRISM_BUFFER(LocalExposure) { vec4 cells[]; } PRISM_BUFFER_INSTANCE(localExposureMaps);
 
 // Resolved scene color: pre-exposed linear radiance, premultiplied by the coverage in alpha.
 uniform sampler2D sceneColor;
@@ -113,6 +115,39 @@ vec3 decodeSrgb(vec3 encoded)
     return mix(low, high, step(vec3(0.04045), encoded));
 }
 
+vec4 localCell(ivec2 cell)
+{
+    ivec2 size = options.zw;
+    cell = clamp(cell, ivec2(0), size - 1);
+    uint index = uint(cell.y * size.x + cell.x);
+    return prismBuffer(localExposureMaps, resources.w).cells[index];
+}
+
+// Reconstructs local adaptation at this pixel without blending across a strong luminance edge.
+float localLuminance(vec2 fragment, float pixelLog)
+{
+    vec2 outputSize = vec2(textureSize(sceneColor, 0));
+    vec2 sourcePosition = fragment * local.yz / outputSize;
+    vec2 position = (sourcePosition - vec2(local.w * 0.5 + 0.5)) / local.w;
+    ivec2 base = ivec2(floor(position));
+    vec2 f = position - vec2(base);
+    vec4 cells[4] = vec4[4](localCell(base), localCell(base + ivec2(1, 0)),
+                            localCell(base + ivec2(0, 1)), localCell(base + ivec2(1, 1)));
+    vec4 spatial = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y),
+                        (1.0 - f.x) * f.y, f.x * f.y);
+    float sum = 0.0;
+    float total = 0.0;
+    for (int i = 0; i < 4; ++i)
+    {
+        float edge = exp2(-abs(cells[i].x - pixelLog) * 2.0);
+        float weight = spatial[i] * edge;
+        sum += cells[i].y * weight;
+        total += weight;
+    }
+
+    return sum / max(total, 1e-6);
+}
+
 vec3 toneMap(vec3 color)
 {
     if (options.x == 1)
@@ -130,6 +165,19 @@ void main()
     float covered = clamp(scene.a, 0.0, 1.0);
     vec3 color    = max(scene.rgb / max(scene.a, 1e-6), vec3(0.0));
 
+    // The global meter remains the reference for local corrections; the map only changes the
+    // scene's exposure around it, before the tone curve.
+    float scale = resources.z != 0u ? prismBuffer(exposureStates, resources.z).state.y : 1.0;
+    float localScale = 1.0;
+    if (resources.w != 0u && local.x > 0.0)
+    {
+        float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
+        float pixelLog = log2(max(luminance, 1e-6));
+        float localLog = localLuminance(gl_FragCoord.xy, pixelLog);
+        float globalLog = prismBuffer(exposureStates, resources.z).state.z;
+        localScale = exp2(clamp(globalLog - localLog, -2.0, 2.0) * local.x);
+    }
+
     // Bloom replaces a share of the frame by the average of its blurred levels, which keeps its
     // energy. The glow is light over the whole pixel: over the covered share it mixes with the
     // surface, over the rest it adds to the background.
@@ -140,11 +188,8 @@ void main()
         color = color * (1.0 - post.x) + glow;
     }
 
-    // The metered exposure scales what the forward pass exposed.
-    float scale = resources.z != 0u ? prismBuffer(exposureStates, resources.z).state.y : 1.0;
-
     // Edges blend with the background in display space, as the background is a display color.
-    vec3 display = encodeSrgb(clamp(toneMap(color * scale), 0.0, 1.0));
+    vec3 display = encodeSrgb(clamp(toneMap(color * scale * localScale), 0.0, 1.0));
     vec3 behind  = background.rgb;
     if (resources.x != 0u && covered < 1.0)
         behind = encodeSrgb(clamp(decodeSrgb(behind) + toneMap(glow * scale), 0.0, 1.0));

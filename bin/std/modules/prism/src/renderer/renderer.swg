@@ -1021,7 +1021,7 @@ impl Renderer
                 .post = try PostProcess.create(.device)
             }
 
-            try .post.prepare(.device, outputWidth, outputHeight, .settings.bloom)
+            try .post.prepare(.device, outputWidth, outputHeight, .settings.bloom, .settings.autoExposure)
         }
 
         let transmits = not neutral and .needsTransmission()
@@ -1412,6 +1412,11 @@ impl Renderer
             if outputPass.exposure.isValid()
             {
                 .read(output, outputPass.exposure)
+            }
+
+            if outputPass.localExposure.isValid()
+            {
+                .read(output, outputPass.localExposure)
             }
 
             .write(output, display)

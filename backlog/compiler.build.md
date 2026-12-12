@@ -416,24 +416,22 @@ backends are the supported architecture. Refresh measurements before using them 
   times and compares every artifact. With the DevMode compiler, three `gui` rebuilds then differ
   only in `pixel`; the faster Release compiler still shows four classes. The eight instances of
   `rotate!{Count}` nested in `blake2sRounds!{Packed}` (`core/src/crypto/blake2s.swg`) still swap
-  order: the enclosing-instance tie key does not reach `Packed`, probably because the walk from
-  `parentLexicalFunction` misses the outer instance. `writesFields` of `render_cpu.update_texture`
+  order: neither `rotate` nor its generic root has an enclosing function through `ownerSymMap`.
+  The root's saved lexical scopes do contain `blake2sRounds` with the distinct `Packed` values.
+  `writesFields` of `render_cpu.update_texture`
   in `pixel.swg` changes between one field and the whole context, and `read_utf8_chunk` in `core`
-  changes size (2120 or 2136 bytes); both follow summaries read before they are final. And
-  `pixel.so` alternates between lowerings of `msdfCoverage4` (`pixel/src/render/cpu/rendercpu.swg`): the 32-byte argument temporary
-  before a call is addressed through a register or folded into `rsp` displacements (function
-  sizes 3509, 3515 and 3527 bytes seen); the cause is not traced.
+  changes size (2120 or 2136 bytes); both follow summaries read before they are final.
 - Evidence: a runtime safety location in `#ast`-generated code now points to the source that
   generated it. Adding checked divisions to the workspace determinism case made the old compiler's
   shared library and static archive differ on its second build. With the new locations, twelve
   DevMode builds with six workers emitted identical artifacts. Per-worker `.swgsrc` dumps and
   the manifest's read times differ by design.
-- Evidence: Linux DevMode builds of `pixel` with `-bc release --num-cores 4 --rebuild-module`
-  and unchanged dependencies still emit different `pixel.so` files. The GIF decoder's
-  `SetDecoder.IImageSetDecoder.open` changes an inner branch and its alignment padding
-  (1022 or 1086 bytes). The size of `msdfCoverage4` changes independently.
-- Next: compare the GIF and `msdfCoverage4` traces at the first differing pass when they vary.
-  Recheck the reported debug line-table variation with `--debug`.
+- Evidence: parallel `pixel` rebuilds can keep the same function order and still emit different
+  `.text` bytes in `RenderCpu.tryDrawStrokeIntervalBand`, `RenderCpu.drawScanFillBand`,
+  `RenderCpu.rasterScanFill`, the EXR scanline worker closure, and `Exr.decodePizHuffman`.
+- Next: trace the first differing pass in those Pixel functions. Use the saved lexical scopes
+  as an input to native ordering for nested generic instances, and trace which consumers observe
+  incomplete write summaries. Recheck the reported debug line-table variation with `--debug`.
 - Done when: repeated parallel `gui` rebuilds produce byte-identical artifacts under both
   compiler executables.
 - Related: compiler.build.003, compiler.build.030.

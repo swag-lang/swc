@@ -38,6 +38,8 @@ namespace
         outContext.preserveResolvedSymbols             = sourceContext.preserveResolvedSymbols;
         outContext.implicitFieldReceiver               = sourceContext.implicitFieldReceiver;
         outContext.suppressedImplicitCastSubstituteRef = sourceContext.suppressedImplicitCastSubstituteRef;
+        outContext.suppressedImplicitCastSourceRef     = sourceContext.suppressedImplicitCastSourceRef;
+        outContext.rebindInlineReturnLiterals          = sourceContext.rebindInlineReturnLiterals;
         outContext.nestedCallableDepth                 = sourceContext.nestedCallableDepth;
     }
 
@@ -253,6 +255,8 @@ namespace
         SemaClone::CloneContext result{cloneContext.bindings, cloneContext.replacements, cloneContext.preserveFunctionGenerics, nullptr, cloneContext.preserveBindingExprState, cloneContext.duplicateRuntimeStorage, cloneContext.breakableDepth};
         inheritCloneContextOptions(result, cloneContext);
         result.suppressedImplicitCastSubstituteRef = AstNodeRef::invalid();
+        result.suppressedImplicitCastSourceRef     = AstNodeRef::invalid();
+        result.rebindInlineReturnLiterals         = false;
         return result;
     }
 
@@ -848,7 +852,7 @@ namespace
 
     void copyImplicitCastSubstitute(Sema& sema, const SemaClone::CloneContext& cloneContext, AstNodeRef sourceRef, AstNodeRef clonedRef)
     {
-        if (!canReadSourcePayload(sema, cloneContext))
+        if (sourceRef == cloneContext.suppressedImplicitCastSourceRef || !canReadSourcePayload(sema, cloneContext))
             return;
 
         const AstNodeRef resolvedRef = sema.resolvedNodeRef(sourceRef);
@@ -1636,6 +1640,24 @@ AstNodeRef SemaClone::cloneAst(Sema& sema, AstNodeRef nodeRef, const CloneContex
     return clonedRef;
 }
 
+AstNodeRef SemaClone::cloneInlineReturnExpr(Sema& sema, AstNodeRef nodeRef, const CloneContext& cloneContext)
+{
+    if (nodeRef.isInvalid())
+        return AstNodeRef::invalid();
+    if (!cloneContext.rebindInlineReturnLiterals || cloneContext.nestedCallableDepth)
+        return cloneAst(sema, nodeRef, cloneContext);
+
+    const AstNode& expr = cloneSourceAst(sema, cloneContext).node(nodeRef);
+    if (expr.isNot(AstNodeId::StructInitializerList) && expr.isNot(AstNodeId::StructLiteral) && expr.isNot(AstNodeId::ArrayLiteral))
+        return cloneAst(sema, nodeRef, cloneContext);
+
+    // Rebuild the conversion with the expansion's result slot. The original cast
+    // may carry its own storage if the callee was analyzed before the caller.
+    CloneContext resultContext                    = cloneContext;
+    resultContext.suppressedImplicitCastSourceRef = nodeRef;
+    return cloneAst(sema, nodeRef, resultContext);
+}
+
 AstNodeRef SemaClone::cloneDetachedExpr(Sema& sema, AstNodeRef nodeRef, bool* needsReanalysis)
 {
     if (needsReanalysis)
@@ -1830,7 +1852,10 @@ AstNodeRef AstAssignIgnore::semaClone(Sema& sema, const CloneContext& cloneConte
 
 AstNodeRef AstReturnStmt::semaClone(Sema& sema, const CloneContext& cloneContext) const
 {
-    return cloneNodeMembers<AstNodeId::ReturnStmt, &AstReturnStmt::nodeExprRef>(sema, *this, cloneContext);
+    const AstNodeRef newRef = cloneNodeCopy<AstNodeId::ReturnStmt>(sema, *this);
+    auto&            cloned = sema.node(newRef).cast<AstReturnStmt>();
+    cloned.nodeExprRef      = SemaClone::cloneInlineReturnExpr(sema, nodeExprRef, cloneContextAsInline(cloneContext));
+    return newRef;
 }
 
 AstNodeRef AstSingleVarDecl::semaClone(Sema& sema, const CloneContext& cloneContext) const

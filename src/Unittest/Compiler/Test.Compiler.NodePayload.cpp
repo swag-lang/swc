@@ -6,6 +6,7 @@
 #include "Compiler/Lexer/Lexer.h"
 #include "Compiler/Lexer/SourceView.h"
 #include "Compiler/Parser/Ast/AstNodes.h"
+#include "Compiler/Sema/Cast/Cast.h"
 #include "Compiler/Sema/Core/NodePayload.h"
 #include "Compiler/Sema/Core/Sema.h"
 #include "Compiler/Sema/Core/SemaFrame.h"
@@ -490,6 +491,45 @@ SWC_TEST_BEGIN(NodePayload_MutableAndConstSymbolListsPreserveFlagsAndOrder)
         if ((constNode->payloadBits() & NODE_PAYLOAD_FLAGS_MASK) != (test.flags | markerFlag))
             return Result::Error;
     }
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(NodePayload_InlineAggregateReturnRebindsItsImplicitCast)
+{
+    SourceFile& source = Unittest::addTestSource(ctx, "NodePayload", "InlineAggregateReturn", "");
+    Ast&        ast    = source.ast();
+    auto*       module = Symbol::make<SymbolModule>(ctx, nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+    auto*       scope  = Symbol::make<SymbolNamespace>(ctx, nullptr, TokenRef::invalid(), ctx.idMgr().addIdentifierOwned("NodePayloadInlineReturn"), SymbolFlagsE::Zero);
+    module->addSingleSymbol(ctx, scope);
+    source.setModuleNamespace(*scope);
+    source.setFileNamespace(*scope);
+    ast.setRoot(ast.makeNode<AstNodeId::File>(TokenRef::invalid()).first);
+
+    Sema sema(ctx, source.nodePayloadContext(), false);
+    auto [returnRef, returnNode] = ast.makeNode<AstNodeId::ReturnStmt>(TokenRef::invalid());
+    const AstNodeRef literalRef  = ast.makeNode<AstNodeId::StructLiteral>(TokenRef::invalid()).first;
+    returnNode->nodeExprRef      = literalRef;
+
+    SemaClone::CloneContext context({});
+    context.rebindInlineReturnLiterals = true;
+    const AstNodeRef earlyRef          = SemaClone::cloneAst(sema, returnRef, context);
+    const AstNodeRef earlyExprRef      = ast.node(earlyRef).cast<AstReturnStmt>().nodeExprRef;
+
+    // Publish the callee's implicit cast between two expansions of the same return.
+    const AstNodeRef castRef      = Cast::createCast(sema, ctx.typeMgr().typeU32(), literalRef);
+    const AstNodeRef lateRef      = SemaClone::cloneAst(sema, returnRef, context);
+    const AstNodeRef lateExprRef  = ast.node(lateRef).cast<AstReturnStmt>().nodeExprRef;
+    if (sema.resolvedNodeRef(earlyExprRef) != earlyExprRef || sema.resolvedNodeRef(lateExprRef) != lateExprRef)
+        return Result::Error;
+    if (sema.resolvedNodeRef(literalRef) != castRef)
+        return Result::Error;
+
+    context.nestedCallableDepth        = 1;
+    const AstNodeRef nestedRef         = SemaClone::cloneAst(sema, returnRef, context);
+    const AstNodeRef nestedExprRef     = ast.node(nestedRef).cast<AstReturnStmt>().nodeExprRef;
+    const AstNodeRef nestedResolvedRef = sema.resolvedNodeRef(nestedExprRef);
+    if (nestedResolvedRef == nestedExprRef || ast.node(nestedResolvedRef).cast<AstCastExpr>().nodeExprRef != nestedExprRef)
+        return Result::Error;
 }
 SWC_TEST_END()
 

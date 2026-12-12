@@ -8,9 +8,10 @@ struct OutputUniforms
     background:  Vector4     // Display color shown where nothing was drawn.
     toneMapper:  s32         // [[Prism.ToneMapper]] value.
     bloomLevels: s32         // Levels of the bloom chain the upsampled level zero adds up.
-    padding:     [2] s32
+    localGrid:   [2] s32     // Local exposure map size, or zero when it is off.
     resources:   [4] u32     // Bloom chain entry, first texel of its upsampled level zero, exposure state entry; zero for none.
     post:        Vector4     // Bloom intensity, then the width and height of bloom level zero.
+    local:       Vector4     // Local strength, source width and height, then map spacing.
 }
 
 // Turns the HDR scene color into the display target: tone mapping, sRGB encoding, and the
@@ -27,6 +28,7 @@ struct ToneMapPass
     display:    GraphResource     // Target it draws into.
     bloom:      GraphResource     // Bloom chain it reads, when bloom is on.
     exposure:   GraphResource     // Metered exposure it reads, when metering is on.
+    localExposure: GraphResource  // Edge-preserving local log luminance, when local tone mapping is on.
     uniforms:   OutputUniforms
 }
 

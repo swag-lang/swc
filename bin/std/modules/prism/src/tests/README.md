@@ -50,6 +50,30 @@ without interlacing:
 
 The base color and metallic and roughness factors keep their glTF defaults of one.
 
+`glb/pbr-material-gallery.glb` is a repository-owned rendering scene: six UV spheres in a 3 by 2
+gallery, each with its own 512x512 base-color, metallic-roughness, tangent-space normal and
+occlusion maps. The maps are tileable procedural textures generated with Python, NumPy and Pillow;
+they are embedded in the GLB and use the repository license. Every surface is dielectric, with
+roughness between 0.48 and 1, so the scene shows grain, pores, weave, and relief
+under Prism's studio environment instead of relying on bright metal highlights.
+
+| Material | Surface detail |
+| --- | --- |
+| Dune Sand | Fine grains and low wind ripples |
+| Loam Soil | Uneven clods and embedded dark pebbles |
+| Aged Leather | Small pores and shallow creases |
+| Weathered Stone | Clouded mineral color and fine veins |
+| Oak Wood | Long, warped grain |
+| Woven Linen | Crossed fibers and a raised weave |
+
+To render the gallery after building `prismbench` as described in
+[`tools/render-benchmark/README.md`](../../../../../../tools/render-benchmark/README.md):
+
+```sh
+"$bench/out/prismbench" "$PWD/bin/std/modules/prism/src/tests/fixtures/glb/pbr-material-gallery.glb" \
+  "$bench/pbr-material-gallery.png" 1280 720 4 -quality High
+```
+
 ## Khronos glTF sample models
 
 The files in `khronos/` are unmodified `glTF-Binary` variants from the Khronos

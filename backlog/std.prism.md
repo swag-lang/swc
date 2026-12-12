@@ -1423,10 +1423,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Decision: the hysteresis is per frame. `GlobalIlluminationSettings.hysteresis` (now 0.995) is
   raised to the frames since the probe's previous blend, 0.970 for a probe updated every sixth
   frame, so the history lasts as long whatever the budget and the priority give a probe; a volume
-  updated whole each frame keeps 0.995 per update. The variance-guided floor of 0.3 stays per
-  update, beside master's relighting window (0.3 for every blend for twice the frames a lighting
-  edit takes to reach every probe), whose length now comes from the ray budget over the rays per
-  probe.
+  updated whole each frame keeps 0.995 per update. A light change is handled by the lighting edit
+  below, not by the noise estimate.
 - Decision: the cold start weighs a new probe's irradiance updates by the cube of their rank
   (`min(h, 1 - 4 / (updates + 3))`) rather than equally: the early updates read probes that do not
   hold the further bounces yet, and the plain mean kept them, a bias decaying as one over the
@@ -1500,6 +1498,25 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   1.064 to 1.148, afternoon atrium 0.035 to 0.036 / 0.124 to 0.127 / 1.047 to 1.047, afternoon
   floor 0.038 to 0.041 / 0.237 to 0.223 / 0.942 to 0.940, afternoon court 0.062 to 0.062 / 0.209
   to 0.208 / 0.947 to 0.939, lamp gallery 0.040 to 0.040 / 0.416 to 0.424 / 0.714 to 0.697.
+- Decision: an edit of the lighting (master's hash of the lights and environment) stamps its frame
+  in the volume constants, and each probe blends the plain mean of its updates since the edit,
+  never below a hysteresis of 0.3, so an animated light keeps master's 0.3. The excess of an update
+  over its noise now only orders the schedule's changed sweep and no longer lowers the hysteresis.
+  On the merged tree, `integration/globalillumination.swg`'s sun move reached nine tenths of the
+  change after 35 frames (master 022ac559: 37): the light arrived within two frames but swung by up
+  to 12 % of the change once settled. Master's relighting window (0.3 for every blend for two
+  rounds of the budget) left every probe as noisy as one update, which 0.97 per update then
+  averages out over some 200 frames; and the variance-guided hysteresis fired on 20 to 40 % of a
+  settled scene's active probes at any frame (half of 32 random rays is a coarse estimate of the
+  noise). Without the window: 71 frames (spikes of 20 %); the window as a restarted cube ramp: 35;
+  without the variance-guided hysteresis: 28, spread 1 %; with the plain mean: 8, spread 2 %.
+- Decision: a probe that moved but stays inside geometry or far from any surface stays inactive;
+  only a probe that shading would read becomes pending (master made every moved probe pending).
+  Relocation reads the fixed rays alone, so the full rays of a pending probe bought nothing, and a
+  probe deep in a wall or the ground steps out over several traces: in the yard, 64 to 128 probes
+  stayed pending for dozens of frames, each taking a full slot of the fresh sweep, which starved the
+  other sweeps under a small budget. The sun-move test then reaches nine tenths after 3 frames,
+  spread 2.4 % of the change.
 - Next: find why the screen's diffuse hits near a surface read darker than the probes predict along
   them (the estimate's biased sample point, the previous frame's own deficit), with the ratio
   estimator above as the probe; judge the bent-normal lookup over probes; shorten the screen's

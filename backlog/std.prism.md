@@ -3159,10 +3159,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   texels wide at half size stays within 6 of 255 where the spatial upscale is near 19, and bars
   under one render texel within 4 where it is near 10; slanted thin bars still zigzag by one
   output texel where both neighbors of the line take locks.
-- Evidence: the stationary-fence Vulkan integration still exceeds its mean-distance limit of 8
-  on Linux lavapipe with validation enabled: 13.32 temporal, 20.67 spatial and 13.21 sharpened.
-  This case also failed before the history-test change. The four other upscaling cases pass
-  when run independently of the stationary-fence case.
 - Evidence: on Intel Arc integrated graphics in Release, alternating the old and new upscale
   kernels on the same Sponza camera path at High quality (1724x1203 to 1920x1340, GI on)
   reduced the median reconstruction time from 3.20 to 2.70 ms. With sharpening the median

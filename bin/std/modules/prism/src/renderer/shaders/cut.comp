@@ -64,9 +64,23 @@ void main()
             vec2 raster   = previousRasterUV(view, uv, camera);
             if (still && all(greaterThanEqual(raster, vec2(0.0))) && all(lessThan(raster, vec2(1.0))))
             {
-                float stored = sampleTexture(pc.previousDepth, view.samplers.x, raster, 0.0).x;
+                // Jitter can put the nearest tap across a thin edge even when the
+                // camera is still. Test the footprint for subpixel motion only.
+                float tolerance = pc.depthTolerance * clip.w;
+                bool match;
+                if (all(lessThan(abs(camera * size), vec2(0.5))))
+                {
+                    vec4 depths = textureGather(prismTexture2D(none, pc.previousDepth, view.samplers.x), raster);
+                    match = any(lessThanEqual(abs(depths - clip.w), vec4(tolerance)));
+                }
+                else
+                {
+                    float stored = sampleTexture(pc.previousDepth, view.samplers.x, raster, 0.0).x;
+                    match = abs(stored - clip.w) <= tolerance;
+                }
+
                 atomicAdd(counted, 1u);
-                if (abs(stored - clip.w) > pc.depthTolerance * clip.w)
+                if (!match)
                     atomicAdd(missed, 1u);
             }
         }

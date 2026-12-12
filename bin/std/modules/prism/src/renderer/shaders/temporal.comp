@@ -44,25 +44,15 @@ const uint HistoryValid = 1u;     // The previous image holds the last frame's r
 const uint CutTested    = 2u;     // `cut` holds whether the frame is a camera cut, which drops the history.
 const uint MaxHistoryLength = 32u;
 
-vec3 toYCoCg(vec3 c)
-{
-    return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b);
-}
-
-vec3 fromYCoCg(vec3 c)
-{
-    return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
-}
-
 // Converts a signal to the space where its neighborhood is measured, and back.
 vec4 toSpace(vec4 value)
 {
-    return TEMPORAL_COLORS ? vec4(toYCoCg(value.rgb), value.a) : value;
+    return TEMPORAL_COLORS ? toYCoCg(value) : value;
 }
 
 vec4 fromSpace(vec4 value)
 {
-    return TEMPORAL_COLORS ? vec4(fromYCoCg(value.rgb), value.a) : value;
+    return TEMPORAL_COLORS ? fromYCoCg(value) : value;
 }
 
 // The signal texels and guides a workgroup of eight by eight texels reads, loaded once into

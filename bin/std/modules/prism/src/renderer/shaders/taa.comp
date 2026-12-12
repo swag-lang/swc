@@ -50,42 +50,6 @@ const uint CutTested        = 2u;     // `cut` holds whether the frame is a came
 const uint Reactive         = 4u;     // The frame has transparent draws: `opaque` and `reactiveOut` are bound.
 const uint PreviousReactive = 8u;     // `reactive` holds the previous frame's mask.
 
-vec4 toYCoCg(vec4 c)
-{
-    return vec4(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b, c.a);
-}
-
-vec4 fromYCoCg(vec4 c)
-{
-    return vec4(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z, c.a);
-}
-
-// Samples the history at `uv` with a Catmull-Rom filter, as five bilinear taps (Jimenez 2016):
-// the corners of the four by four footprint, whose weights are smallest, are left out.
-vec4 sampleCatmullRom(ScreenView view, vec2 uv, vec2 size)
-{
-    vec2 position = uv * size;
-    vec2 center   = floor(position - 0.5) + 0.5;
-    vec2 f        = position - center;
-    vec2 w0       = f * (-0.5 + f * (1.0 - 0.5 * f));
-    vec2 w1       = 1.0 + f * f * (-2.5 + 1.5 * f);
-    vec2 w2       = f * (0.5 + f * (2.0 - 1.5 * f));
-    vec2 w3       = f * f * (-0.5 + 0.5 * f);
-    vec2 w12      = w1 + w2;
-    vec2 t0       = (center - 1.0) / size;
-    vec2 t3       = (center + 2.0) / size;
-    vec2 t12      = (center + w2 / w12) / size;
-    uint linear   = view.samplers.y;
-
-    vec4  result = sampleTexture(pc.history, linear, vec2(t12.x, t0.y), 0.0) * (w12.x * w0.y);
-    result      += sampleTexture(pc.history, linear, vec2(t0.x, t12.y), 0.0) * (w0.x * w12.y);
-    result      += sampleTexture(pc.history, linear, t12, 0.0) * (w12.x * w12.y);
-    result      += sampleTexture(pc.history, linear, vec2(t3.x, t12.y), 0.0) * (w3.x * w12.y);
-    result      += sampleTexture(pc.history, linear, vec2(t12.x, t3.y), 0.0) * (w12.x * w3.y);
-    float total  = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
-    return result / total;
-}
-
 void main()
 {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
@@ -106,7 +70,8 @@ void main()
     vec4  low     = vec4(1e30);
     vec4  high    = vec4(-1e30);
     ivec2 closest = p;
-    float nearest = 2.0;
+    float centerDepth = fetchTexel(pc.depth, p, 0).x;
+    float nearest = centerDepth;
     bool  masked  = (pc.flags & Reactive) != 0u;
     float change  = 0.0;
     for (int y = -1; y <= 1; ++y)
@@ -127,31 +92,36 @@ void main()
             m2  += value * value;
             low  = min(low, value);
             high = max(high, value);
+        }
+    }
 
-            float d = fetchTexel(pc.depth, q, 0).x;
-            if (d < nearest)
+    // Only clear pixels borrow motion. A covered center owns its surface even
+    // when a closer neighbor overlaps the filter footprint.
+    if (centerDepth >= 1.0)
+    {
+        for (int y = -1; y <= 1; ++y)
+        {
+            for (int x = -1; x <= 1; ++x)
             {
-                nearest = d;
-                closest = q;
+                ivec2 q = clamp(p + ivec2(x, y), ivec2(0), last);
+                float d = fetchTexel(pc.depth, q, 0).x;
+                if (d < nearest)
+                {
+                    nearest = d;
+                    closest = q;
+                }
             }
         }
     }
 
     vec4 result = current;
-    float centerDepth = fetchTexel(pc.depth, p, 0).x;
-    if (centerDepth < 1.0)
-    {
-        nearest = centerDepth;
-        closest = p;
-    }
-
     vec3 motionDepth = fetchTexel(pc.motion, closest, 0).xyz;
     vec2 motion = motionDepth.xy;
     float expectedDepth = exp2(motionDepth.z);
-    float speed = length(motion * size);
+
     // At a moving silhouette the clear center is a disocclusion. Borrowing its
     // neighbor's motion and depth reprojects the foreground into the cleared pixel.
-    bool uncovered = centerDepth >= 1.0 && nearest < 1.0 && speed > 0.25;
+    bool uncovered = centerDepth >= 1.0 && nearest < 1.0 && length(motion * size) > 0.25;
     if (nearest >= 1.0)
     {
         // The background moves with the camera: reproject its point on the far plane, without
@@ -182,14 +152,16 @@ void main()
     {
         vec4 mean      = m1 / 9.0;
         vec4 deviation = sqrt(max(m2 / 9.0 - mean * mean, vec4(0.0)));
-        vec4 history   = max(sampleCatmullRom(view, previous, size), vec4(0.0));
+        vec4 history   = all(equal(motion, vec2(0.0))) ? fetchTexel(pc.history, p, 0) :
+                         sampleCatmullRom(pc.history, view.samplers.y, previous, size);
+        history = max(history, vec4(0.0));
         history.rgb   *= view.exposure.z;
 
         // Clip toward the mean, within the deviations and the bounds of the neighborhood.
         // At rest the jitter samples different fractions of the same visible surfaces.
         // Keep their full color range there. Tighten the box as the footprint moves
         // into a new pixel and the previous mixture of colors can leave a trail.
-        float moving   = smoothstep(0.0, 1.0, speed);
+        float moving   = smoothstep(0.0, 1.0, length(motion * size));
         vec4  boxLow   = mix(low, max(low, mean - deviation * pc.clipGamma), moving);
         vec4  boxHigh  = mix(high, min(high, mean + deviation * pc.clipGamma), moving);
         vec4  center   = (boxLow + boxHigh) * 0.5;
@@ -208,9 +180,9 @@ void main()
             shown = max(shown, sampleTexture(pc.reactive, view.samplers.y, previous, 0.0).x);
 
         float blend         = mix(pc.blend, 1.0, shown);
-        float currentWeight = blend / (1.0 + dot(current.rgb, vec3(0.2126, 0.7152, 0.0722)));
-        float historyWeight = (1.0 - blend) / (1.0 + dot(history.rgb, vec3(0.2126, 0.7152, 0.0722)));
-        result = (current * currentWeight + history * historyWeight) / (currentWeight + historyWeight);
+        float currentWeight = blend * (1.0 + dot(history.rgb, vec3(0.2126, 0.7152, 0.0722)));
+        float historyWeight = (1.0 - blend) * (1.0 + dot(current.rgb, vec3(0.2126, 0.7152, 0.0722)));
+        result = mix(current, history, historyWeight / (currentWeight + historyWeight));
     }
 
     imageStore(IMAGE_RGBA16F(pc.destination), p, result);

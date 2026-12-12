@@ -57,6 +57,41 @@ vec4 sampleTexture(uint textureIndex, uint samplerIndex, vec2 uv, float lod)
     return textureLod(prismTexture2D(none, textureIndex, samplerIndex), uv, lod);
 }
 
+vec4 toYCoCg(vec4 c)
+{
+    return vec4(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b, c.a);
+}
+
+vec4 fromYCoCg(vec4 c)
+{
+    return vec4(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z, c.a);
+}
+
+// Samples the history at `uv` with a Catmull-Rom filter, as five bilinear taps (Jimenez 2016):
+// the corners of the four by four footprint, whose weights are smallest, are left out.
+vec4 sampleCatmullRom(uint historyIndex, uint linear, vec2 uv, vec2 size)
+{
+    vec2 position = uv * size;
+    vec2 center   = floor(position - 0.5) + 0.5;
+    vec2 f        = position - center;
+    vec2 w0       = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1       = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2       = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3       = f * f * (-0.5 + 0.5 * f);
+    vec2 w12      = w1 + w2;
+    vec2 t0       = (center - 1.0) / size;
+    vec2 t3       = (center + 2.0) / size;
+    vec2 t12      = (center + w2 / w12) / size;
+
+    vec4  result = sampleTexture(historyIndex, linear, vec2(t12.x, t0.y), 0.0) * (w12.x * w0.y);
+    result      += sampleTexture(historyIndex, linear, vec2(t0.x, t12.y), 0.0) * (w0.x * w12.y);
+    result      += sampleTexture(historyIndex, linear, t12, 0.0) * (w12.x * w12.y);
+    result      += sampleTexture(historyIndex, linear, vec2(t3.x, t12.y), 0.0) * (w3.x * w12.y);
+    result      += sampleTexture(historyIndex, linear, vec2(t12.x, t3.y), 0.0) * (w12.x * w3.y);
+    float total  = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    return result / total;
+}
+
 // Returns the size of level `level` of a 2D texture of the table.
 ivec2 textureExtent(uint textureIndex, int level)
 {

@@ -53,19 +53,25 @@ PRISM_PUSH_CONSTANTS
     uint  cut;                  // Camera cut flag, or zero when absent.
 } pc;
 
-// The Lanczos kernel of two lobes at `x` texels.
-float lanczos2(float x)
-{
-    x = abs(x);
-    if (x < 1e-4)
-        return 1.0;
-    if (x >= 2.0)
-        return 0.0;
-    float px = Pi * x;
-    return 2.0 * sin(px) * sin(px * 0.5) / (px * px);
-}
-
 #ifdef SPATIAL
+
+// The four Lanczos-2 taps share a factor of sin(pi*f), which cancels on
+// normalization. The half-frequency sines differ by quarter turns. Mirror
+// around the midpoint to keep the smaller argument accurate near both ends.
+vec4 spatialWeights(float fraction)
+{
+    float f = min(fraction, 1.0 - fraction);
+    if (f <= 0.0)
+        return fraction < 0.5 ? vec4(0, 1, 0, 0) : vec4(0, 0, 1, 0);
+
+    float angle = 0.5 * Pi * f;
+    float s = sin(angle);
+    float c = cos(angle);
+    vec4 distances = vec4(1.0 + f, f, 1.0 - f, 2.0 - f);
+    vec4 weights = vec4(-c, s, c, -s) / (distances * distances);
+    weights /= dot(weights, vec4(1.0));
+    return fraction < 0.5 ? weights : weights.wzyx;
+}
 
 void main()
 {
@@ -80,11 +86,10 @@ void main()
     vec2  position   = (vec2(p) + 0.5) / outSize * vec2(renderSize);
     ivec2 base       = ivec2(floor(position - 0.5));
 
-    vec2  offset = vec2(base) + 0.5 - position;
-    vec4  kernelX = vec4(lanczos2(offset.x - 1.0), lanczos2(offset.x), lanczos2(offset.x + 1.0), lanczos2(offset.x + 2.0));
-    vec4  kernelY = vec4(lanczos2(offset.y - 1.0), lanczos2(offset.y), lanczos2(offset.y + 1.0), lanczos2(offset.y + 2.0));
-    vec4 sum    = vec4(0.0);
-    float total = 0.0;
+    vec2 fraction = fract(position - 0.5);
+    vec4 kernelX = spatialWeights(fraction.x);
+    vec4 kernelY = spatialWeights(fraction.y);
+    vec4 sum = vec4(0.0);
     vec4 low    = vec4(1e30);
     vec4 high   = vec4(-1e30);
     for (int y = -1; y <= 2; ++y)
@@ -95,7 +100,6 @@ void main()
             vec4  value  = fetchTexel(pc.color, clamp(q, ivec2(0), last), 0);
             float weight = kernelX[x + 1] * kernelY[y + 1];
             sum   += value * weight;
-            total += weight;
             if (x >= 0 && x <= 1 && y >= 0 && y <= 1)
             {
                 low  = min(low, value);
@@ -104,21 +108,11 @@ void main()
         }
     }
 
-    vec4 result = clamp(sum / max(total, 1e-5), low, high);
+    vec4 result = clamp(sum, low, high);
     imageStore(IMAGE_RGBA16F(pc.destination), p, result);
 }
 
 #else
-
-vec4 toYCoCg(vec4 c)
-{
-    return vec4(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b, c.a);
-}
-
-vec4 fromYCoCg(vec4 c)
-{
-    return vec4(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z, c.a);
-}
 
 float luminance(vec3 c)
 {
@@ -134,31 +128,6 @@ float compressLuma(float l)
 
 // Lock lumas whose ratio is under this are alike.
 const float SimilarRatio = 1.05;
-
-// Samples the history at `uv` with a Catmull-Rom filter, as five bilinear taps (Jimenez 2016):
-// the corners of the four by four footprint, whose weights are smallest, are left out.
-vec4 sampleCatmullRom(uint linear, vec2 uv, vec2 size)
-{
-    vec2 position = uv * size;
-    vec2 center   = floor(position - 0.5) + 0.5;
-    vec2 f        = position - center;
-    vec2 w0       = f * (-0.5 + f * (1.0 - 0.5 * f));
-    vec2 w1       = 1.0 + f * f * (-2.5 + 1.5 * f);
-    vec2 w2       = f * (0.5 + f * (2.0 - 1.5 * f));
-    vec2 w3       = f * f * (-0.5 + 0.5 * f);
-    vec2 w12      = w1 + w2;
-    vec2 t0       = (center - 1.0) / size;
-    vec2 t3       = (center + 2.0) / size;
-    vec2 t12      = (center + w2 / w12) / size;
-
-    vec4  result = sampleTexture(pc.history, linear, vec2(t12.x, t0.y), 0.0) * (w12.x * w0.y);
-    result      += sampleTexture(pc.history, linear, vec2(t0.x, t12.y), 0.0) * (w0.x * w12.y);
-    result      += sampleTexture(pc.history, linear, t12, 0.0) * (w12.x * w12.y);
-    result      += sampleTexture(pc.history, linear, vec2(t3.x, t12.y), 0.0) * (w3.x * w12.y);
-    result      += sampleTexture(pc.history, linear, vec2(t12.x, t3.y), 0.0) * (w12.x * w3.y);
-    float total  = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
-    return result / total;
-}
 
 // Normalized Lanczos-2 at t-1, t and t+1. Relative to the center tap,
 // the outer taps are q/(t-1)^2 and -q/(t+1)^2, with q = t^2*cot(pi*t/2).
@@ -179,10 +148,10 @@ struct Neighborhood
 
 // Each scanline reuses its three source samples for the filter, the history
 // bounds and the thin-feature test. Fixed taps keep the footprint in registers.
-vec3 gatherRow(inout Neighborhood n, ivec2 start, ivec2 last, vec3 weights, float rowWeight, vec2 offset)
+vec3 gatherRow(inout Neighborhood n, ivec2 start, ivec2 last, vec3 weights, float rowWeight, vec2 offset, out vec4 middle)
 {
     vec4 left = fetchTexel(pc.color, clamp(start - ivec2(1, 0), ivec2(0), last), 0);
-    vec4 middle = fetchTexel(pc.color, clamp(start, ivec2(0), last), 0);
+    middle = fetchTexel(pc.color, clamp(start, ivec2(0), last), 0);
     vec4 right = fetchTexel(pc.color, clamp(start + ivec2(1, 0), ivec2(0), last), 0);
     n.sum += (left * weights.x + middle * weights.y + right * weights.z) * rowWeight;
     if (abs(offset.y) < 1.0)
@@ -229,9 +198,10 @@ void main()
     n.sum = n.m1 = n.m2 = vec4(0.0);
     n.low = n.nearLow = vec4(1e30);
     n.high = n.nearHigh = vec4(-1e30);
-    vec3 top = gatherRow(n, center - ivec2(0, 1), last, kernelX, kernelY.x, centerOffset - vec2(0, 1));
-    vec3 mid = gatherRow(n, center, last, kernelX, kernelY.y, centerOffset);
-    vec3 bottom = gatherRow(n, center + ivec2(0, 1), last, kernelX, kernelY.z, centerOffset + vec2(0, 1));
+    vec4 nearestColor, unused;
+    vec3 top = gatherRow(n, center - ivec2(0, 1), last, kernelX, kernelY.x, centerOffset - vec2(0, 1), unused);
+    vec3 mid = gatherRow(n, center, last, kernelX, kernelY.y, centerOffset, nearestColor);
+    vec3 bottom = gatherRow(n, center + ivec2(0, 1), last, kernelX, kernelY.z, centerOffset + vec2(0, 1), unused);
     vec4 current = clamp(n.sum, n.nearLow, n.nearHigh);
 
     // A ridge has no dissimilar brighter neighbor, or no dissimilar darker
@@ -256,8 +226,8 @@ void main()
 
     // How close the nearest render sample came to this texel center, in output texels: one sample
     // on the center is a full frame of evidence, one a third of a texel away about half of it.
-    float scale      = outSize.x / renderSize.x;
-    float confidence = exp(-7.0 * dot(centerOffset, centerOffset) * scale * scale);
+    vec2 sampleOffset = centerOffset * outSize / renderSize;
+    float confidence = exp(-7.0 * dot(sampleOffset, sampleOffset));
 
     // Geometry reprojects with its own motion. Only sky pixels can borrow
     // motion from a foreground silhouette within the reconstruction footprint.
@@ -297,7 +267,6 @@ void main()
 
     // The sample of that texel locks the output texel it lands in: its history is kept unclipped
     // while the lock lasts, about one jitter sequence after the feature was last seen there.
-    vec2 sampleOffset = centerOffset * outSize / renderSize;
     bool locks        = thin && !uncovered && all(lessThan(abs(sampleOffset), vec2(0.5)));
 
     vec4  result   = current;
@@ -333,7 +302,7 @@ void main()
         vec4 deviation = sqrt(max(n.m2 / 9.0 - mean * mean, vec4(0.0)));
         // At zero motion the Catmull-Rom kernel is exactly the center texel.
         vec4 history = all(equal(motion, vec2(0.0))) ? fetchTexel(pc.history, p, 0) :
-                       sampleCatmullRom(view.samplers.y, previous, outSize);
+                       sampleCatmullRom(pc.history, view.samplers.y, previous, outSize);
         history = max(history, vec4(0.0));
         history.rgb   *= view.exposure.z;
 
@@ -358,6 +327,12 @@ void main()
         float capacity    = max(pc.maxWeight / (1.0 + speed * 0.125), 1.0);
         float accumulated = previousLock.x;
         accumulated = min(accumulated / (1.0 + max(worst - 1.0, 0.0)), capacity);
+
+        // Once a static pixel has enough history, accumulate the actual jittered
+        // samples. Filtering each one first would blur the detail they recover.
+        // Keep Lanczos for motion, disocclusion and the first samples after a cut.
+        float trust = (1.0 - travel) * min(accumulated * 4.0, 1.0);
+        current = mix(current, nearestColor, trust);
 
         // Cross-multiply the two luminance-normalized weights before normalizing their sum.
         // A sample with zero accumulated history must retain its color even at low confidence.

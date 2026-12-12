@@ -34,7 +34,7 @@ struct TransmissionCopyPass
 {
     pipeline:   PipelineHandle
     downsample: PipelineHandle               // Builds each level from the one above; none to use blits.
-    levels:     [..] const Descriptor        // Storage entry of each level of the copy, with `downsample`.
+    levels:     [..] const Descriptor = []   // Storage entry of each level of the copy, with `downsample`.
     width:      u32                          // Size of the first level of the copy.
     height:     u32
     sceneColor: GraphResource                // Resolved opaque scene color it reads.

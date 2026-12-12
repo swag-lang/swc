@@ -21,6 +21,7 @@ struct ViewerPrivacy
     musicChoices: Array!{MusicChoice}
     folderViews:  Array!{ExplorerFolderState}
     caption:      maybe *CaptionButton
+    fileStoreCaption: maybe *CaptionButton
 }
 
 impl ViewerPrivacy
@@ -29,6 +30,9 @@ impl ViewerPrivacy
     {
         .caption = CaptionButton.createLeading(unwrap .window.surface, .Lock)
         .caption.hide()
+        .fileStoreCaption = CaptionButton.createLeading(.window.surface, .Information)
+        .fileStoreCaption.toolTip = appStrings().explore_FileStoreMode
+        .fileStoreCaption.hide()
     }
 
     mtd refreshIndicator()
@@ -54,12 +58,21 @@ impl ViewerPrivacy
         }
 
         caption.show(privateMode and not .window.fullScreen)
+        let fileStoreMode = .window.isExploring() and .window.explorer and .window.explorer.listing.isFileStore
+        let storeCaption = owner.privacy.fileStoreCaption
+        if storeCaption
+        {
+            storeCaption.toolTip = appStrings().explore_FileStoreMode
+            storeCaption.show(fileStoreMode and not .window.fullScreen)
+        }
     }
 
     mtd destroyIndicator()
     {
         .caption?.destroy()
         .caption = null
+        .fileStoreCaption?.destroy()
+        .fileStoreCaption = null
     }
 
     mtd track(path: string, policy: File.MountPrivacy)

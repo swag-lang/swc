@@ -231,6 +231,8 @@ struct AppStrings
     options_MovieDurationHelp:     string = "Shorter videos use local frames without catalog requests. Zero accepts any duration."
     ui_InvalidMoviePattern:        string = "Enter a valid regular expression for movie filenames."
     ui_PrivateVault:               string = "Private Swag Vault content"
+    explore_FileStore:              string = "Swag File Store"
+    explore_FileStoreMode:          string = "Browsing a Swag File Store"
     ui_TMDBCredentials:            string = "Configured TMDB Credentials"
     ui_ReplaceTMDBToken:           string = "Replace TMDB Read Access Token"
     ui_ReplaceTMDBKey:             string = "Replace TMDB API Key"

@@ -23,10 +23,11 @@ func viewerPlugin()->Viewer.Plugin
     return result
 }
 
-// Display preferences of the 3D model viewer, persisted with the main window: how the scene is
-// lit, then the drawings that help inspect it, in the order the options sheet shows them.
+// Rendering and display preferences of the 3D model viewer, persisted with the main window.
 struct ViewerSettings
 {
+    #[Properties.Category("Rendering"), Properties.Name("Render Mode")]
+    renderMode: Prism.RenderMode = .Raster
     #[Properties.Category("Light"), Properties.Name("Environment Background"), Properties.Description("Shows the light around the scene instead of the theme color.")]
     environmentBackground: bool
     #[Properties.Category("Light"), Properties.Name("Exposure"), Properties.Description("Stops above or below the scene's own light."), Properties.MinMax(-6, 6)]
@@ -35,11 +36,11 @@ struct ViewerSettings
     environmentRotation: f32
     #[Properties.Category("Inspection"), Properties.Name("Debug Display"), Properties.Description("Shows the selected inspection drawings and readings.")]
     debugDisplayVisible: bool = true
-    #[Properties.Category("Inspection"), Properties.Name("Grid")]
+    #[Properties.Category("Grid"), Properties.Name("Grid")]
     gridVisible: bool = true
-    #[Properties.Category("Inspection"), Properties.Name("Grid Cell Size"), Properties.Description("Zero follows the size of the scene.")]
+    #[Properties.Category("Grid"), Properties.Name("Grid Cell Size"), Properties.Description("Zero follows the size of the scene.")]
     gridCellSize: f32
-    #[Properties.Category("Inspection"), Properties.Name("Grid Cells per Major Cell"), Properties.MinMax(2, 100)]
+    #[Properties.Category("Grid"), Properties.Name("Grid Cells per Major Cell"), Properties.MinMax(2, 100)]
     gridMajorEvery: u32 = 10
     #[Properties.Category("Inspection"), Properties.Name("Bounds"), Properties.Description("Draws the box of each placed mesh and of the whole scene.")]
     boundsVisible: bool
@@ -47,7 +48,7 @@ struct ViewerSettings
     normalsVisible: bool
     #[Properties.Category("Inspection"), Properties.Name("Wireframe"), Properties.Description("Draws the outline and the creases of each placed mesh.")]
     wireframeVisible: bool
-    #[Properties.Category("Inspection"), Properties.Name("Frame Rate"), Properties.Description("Shows the frame rate and the CPU and GPU times.")]
+    #[Properties.Category("Performance"), Properties.Name("Frame Rate"), Properties.Description("Shows the frame rate and the CPU and GPU times.")]
     frameRateVisible: bool = true
     #[Properties.Category("Inspection"), Properties.Name("Mode Label")]
     modeVisible: bool
@@ -55,7 +56,7 @@ struct ViewerSettings
     logVisible: bool
     #[Properties.Category("Performance"), Properties.Name("Render Quality"), Properties.Description("Trades frame rate for anti-aliasing, screen-space effects and shadow detail.")]
     quality: Prism.RenderQuality = .High
-    #[Properties.Category("Performance"), Properties.Name("Render Diagnostics")]
+    #[Properties.Category("Inspection"), Properties.Name("Render Diagnostics")]
     renderDebugView: Prism.ProbeDebugView
 }
 
@@ -81,15 +82,16 @@ const InspectionSwitches: [?] ViewSwitch = [.Grid, .Bounds, .Normals, .Wireframe
 // a new option joins the page it belongs to and the first page keeps its length.
 enum OptionsPage: u8
 {
+    RenderMode
     Light
     Grid
-    Overlays
     Performance
+    Debug
     Animation
 }
 
 // Pages of the options sheet, in the order the first page links to them.
-const OptionsPages: [?] OptionsPage = [.Light, .Grid, .Overlays, .Performance, .Animation]
+const OptionsPages: [?] OptionsPage = [.RenderMode, .Light, .Grid, .Performance, .Debug, .Animation]
 
 // Returns the page of the options sheet that holds the toggle of `option`.
 func pageOf(option: ViewSwitch)->OptionsPage
@@ -98,7 +100,7 @@ func pageOf(option: ViewSwitch)->OptionsPage
     {
     case .EnvironmentBackground:        return .Light
     case .Grid: return .Grid
-    case .DebugDisplay, .Bounds, .Normals, .Wireframe, .Mode, .Log: return .Overlays
+    case .DebugDisplay, .Bounds, .Normals, .Wireframe, .Mode, .Log: return .Debug
     case .FrameRate: return .Performance
     }
 }
@@ -125,7 +127,7 @@ impl ViewerSettings
     // Reports whether this drawing is visible with the current debug display setting.
     mtd const shows(option: ViewSwitch)->bool
     {
-        return (option == .EnvironmentBackground or .debugDisplayVisible) and .isOn(option)
+        return (pageOf(option) != .Debug or .debugDisplayVisible) and .isOn(option)
     }
 
     // Turns `option` on or off.
@@ -197,9 +199,10 @@ func pageWording(option: OptionsPage)->PageWording
     let strings = texts()
     switch option
     {
+    case .RenderMode:  return {strings.ui_RenderMode, .Options}
     case .Light:       return {strings.ui_Light, .Appearance}
     case .Grid:        return {strings.ui_Grid, .Grid}
-    case .Overlays:    return {strings.ui_Overlays, .Eye}
+    case .Debug:       return {strings.ui_Debug, .Eye}
     case .Performance: return {strings.ui_Performance, .PlaybackSpeed}
     case .Animation:   return {strings.ui_Animation, .Play}
     }
@@ -226,8 +229,15 @@ private const RotationStep = 15_f32
 
 // Minor cells along the side of a major cell the stepper offers.
 private const MajorSteps: [?] u32 = [2, 4, 5, 8, 10, 16, 20, 25, 50, 100]
+private const RenderModes: [?] Prism.RenderMode = [.Raster, .PathTraced]
 private const RenderQualities: [?] Prism.RenderQuality = [.Low, .Medium, .High, .UltraHigh]
 private const RenderDebugViews: [?] Prism.ProbeDebugView = [.None, .ProbeState, .Probes, .IrradianceAtlas, .VisibilityAtlas, .InstanceBvh]
+
+private func renderModeLabel(mode: Prism.RenderMode)->string
+{
+    let strings = texts()
+    return mode == .PathTraced ? strings.ui_PathTraced : strings.ui_Raster
+}
 
 private func renderDebugLabel(view: Prism.ProbeDebugView)->string
 {
@@ -257,10 +267,11 @@ private func qualityLabel(quality: Prism.RenderQuality)->string
 }
 
 // Returns how the render thread lights and exposes the frames, from the persisted settings.
-private func renderSettings(hasSceneLights: bool)->Prism.RenderSettings
+private func renderSettings(hasSceneLights: bool, mode: Prism.RenderMode)->Prism.RenderSettings
 {
     var result: #returntype
     result.setQuality(g_ViewerSettings.quality)
+    result.mode = mode
     result.background          = g_ViewerSettings.environmentBackground ? .Environment : .Color
     result.exposure            = Prism.Exposure{}.compensated(g_ViewerSettings.exposureStops)
     // The studio previews models without a lighting rig. Authored lights supply all radiance
@@ -324,6 +335,7 @@ struct ModelView
     frameHeight:   u32
     framesShown:   u64             // Frames that came back and were shown.
     nextTimingAt:  u64             // Monotonic milliseconds before reading Prism's next timing sample.
+    timing:       String           // Frame timings painted locally over the scene.
     preparing:    bool            // The imported model has yet to produce a frame.
     inFlight:      bool            // Whether a frame was asked for and has not come back yet.
     stale:         bool = true     // Whether the camera or the size changed since the last request.
@@ -403,7 +415,7 @@ impl ModelView
         .sceneRadius = .camera.sceneRadius
         .views.build(scene, .sceneRadius, g_ViewerSettings)
         .prepareAnimation(scene)
-        .view!.setRenderSettings(renderSettings(.hasSceneLights))
+        .view!.setRenderSettings(renderSettings(.hasSceneLights, .renderMode()))
         .view.setScene(#move scene)
         .stale = true
         .invalidate()
@@ -428,8 +440,9 @@ impl ModelView
         let background = Vector4{ground.r / 255.0, ground.g / 255.0, ground.b / 255.0, 1}
         .grid!.set(.gridSettings())
         .views.show(g_ViewerSettings)
+        .updateFrameTiming()
         .updateDebugDisplay(density)
-        .view!.setRenderSettings(renderSettings(.hasSceneLights))
+        .view!.setRenderSettings(renderSettings(.hasSceneLights, .renderMode()))
         .view.request(.camera, width, height, background)
         .stale    = false
         .inFlight = true
@@ -481,7 +494,7 @@ impl ModelView
         .requestFrame()
     }
 
-    mtd updateDebugDisplay(density: f32)
+    mtd updateFrameTiming()
     {
         let showTiming = g_ViewerSettings.shows(.FrameRate)
         let view = unwrap .view
@@ -491,7 +504,7 @@ impl ModelView
             let now = Time.monotonicMilliseconds()
             if now >= .nextTimingAt
             {
-                .views.display.setTiming(view.frameStats())
+                .timing = frameRateText(view.frameStats())
                 .nextTimingAt = now + 250
             }
         }
@@ -499,7 +512,10 @@ impl ModelView
         {
             .nextTimingAt = 0
         }
+    }
 
+    mtd updateDebugDisplay(density: f32)
+    {
         if not g_ViewerSettings.debugDisplayVisible
         {
             return
@@ -525,6 +541,21 @@ impl ModelView
         case .player.clip != Prism.NoAnimation: return .isAnimationPlaying() ? strings.ui_Animation : strings.mode_Paused
         default: return strings.mode_Orbit
         }
+    }
+
+    // Draws the frame statistics over the presented image in either render mode.
+    mtd paintTiming(painter: *Painter)
+    {
+        let metrics = .themeMetrics()
+        let colors  = .themeColors()
+        let font    = unwrap .theme().res.fontDefaultFs.regular
+        let margin  = metrics.toast_Gap
+        let padding = metrics.keycap_Padding
+        let width   = Painter.measureString(.timing, font).width + padding * 2
+        let height  = font.height + padding * 2
+        let y       = .clientRect().bottom() - margin - height
+        painter.fillRect({margin, y, width, height}, colors.surface)
+        painter.drawString(margin + padding, y + padding, .timing, font, colors.text)
     }
 
     // Presents the newest frame through a shared texture, or uploads a CPU frame when needed.
@@ -647,7 +678,7 @@ impl ModelView
         .invalidate()
     }
 
-    // Opens the display options: the light, the inspection drawings and the playback.
+    // Opens the rendering, inspection and playback options.
     mtd showOptions()
     {
         let sheet = OptionSheet.View.create(.optionsButton, func|view = me|(page) { view.describeOptions(page) }, owner: me)
@@ -656,8 +687,8 @@ impl ModelView
 
     mtd describeOptions(page: *OptionSheet.Page)
     {
-        .addSwitchRow(page, .DebugDisplay)
         let size = themeRowIconSize(.themeMetrics())
+        let pathTraced = .renderMode() == .PathTraced
         for option in OptionsPages
         {
             if option == .Animation and .clipNames.isEmpty()
@@ -666,10 +697,12 @@ impl ModelView
             }
 
             let wording = pageWording(option)
+            let disabled = pathTraced and (option == .Grid or option == .Debug)
             page.addLink(wording.label,
                          .pageSummary(option),
                          func|view = me, option|(opened) { view.describePage(opened, option) },
-                         icon: .theme().icon(wording.icon, size))
+                         icon: .theme().icon(wording.icon, size),
+                         disabled: disabled)
         }
     }
 
@@ -678,11 +711,12 @@ impl ModelView
     {
         switch option
         {
-        case .Light:     .describeLightOptions(page)
-        case .Grid:      .describeGridOptions(page)
+        case .RenderMode:   .describeRenderModes(page)
+        case .Light:        .describeLightOptions(page)
+        case .Grid:         .describeGridOptions(page)
         case .Performance: .describePerformanceOptions(page)
-        case .Animation: .describeAnimationOptions(page)
-        default:         .addSwitchRows(page, option)
+        case .Debug:        .describeDebugOptions(page)
+        case .Animation:    .describeAnimationOptions(page)
         }
     }
 
@@ -690,8 +724,16 @@ impl ModelView
     mtd pageSummary(option: OptionsPage)->String
     {
         let strings = texts()
+        if .renderMode() == .PathTraced and (option == .Grid or option == .Debug)
+        {
+            return String.from(strings.ui_RasterOnly)
+        }
+
         switch option
         {
+        case .RenderMode:
+            return String.from(renderModeLabel(.renderMode()))
+
         case .Light:
             return exposureText(g_ViewerSettings.exposureStops)
 
@@ -700,12 +742,27 @@ impl ModelView
 
         case .Performance:
             let frameRate = g_ViewerSettings.shows(.FrameRate) ? strings.ui_FrameRate : strings.ui_Off
+            if .renderMode() == .PathTraced
+            {
+                return String.from(frameRate)
+            }
+
             return Format.toString(strings.ui_QualitySummary, .qualityLabel(g_ViewerSettings.quality), frameRate)
 
         case .Animation:
             return .clipLabel(.player.clip)
 
-        default:
+        case .Debug:
+            if not g_ViewerSettings.debugDisplayVisible
+            {
+                return String.from(strings.ui_Off)
+            }
+
+            if g_ViewerSettings.renderDebugView != .None
+            {
+                return String.from(renderDebugLabel(g_ViewerSettings.renderDebugView))
+            }
+
             var count: u32
             var last:  ViewSwitch
             for each in InspectionSwitches where pageOf(each) == option and g_ViewerSettings.shows(each)
@@ -732,21 +789,67 @@ impl ModelView
         }
     }
 
-    // Adds the quality presets and frame diagnostics to the performance options.
-    mtd describePerformanceOptions(page: *OptionSheet.Page)
+    // Reports the mode this view will use with its current device.
+    mtd renderMode()->Prism.RenderMode
+    {
+        return g_ViewerSettings.renderMode == .PathTraced and .canPathTrace() ? .PathTraced : .Raster
+    }
+
+    mtd canPathTrace()->bool => .view and .view.supportsPathTracing()
+
+    mtd describeRenderModes(page: *OptionSheet.Page)
     {
         let strings = texts()
-        page.addHeading(strings.ui_RenderQuality)
-        for quality in RenderQualities
+        let available = .canPathTrace()
+        for mode in RenderModes
         {
-            page.addChoice(.qualityLabel(quality),
-                           quality == g_ViewerSettings.quality,
-                           func|view = me, quality|() { view.setQuality(quality) })
+            let detail = mode == .Raster ? strings.ui_RasterDetail : (available ? strings.ui_PathTracedDetail : strings.ui_PathTracedUnavailable)
+            page.addChoice(renderModeLabel(mode),
+                           .renderMode() == mode,
+                           func|view = me, mode|() { view.setRenderMode(mode) },
+                           detail: detail,
+                           disabled: mode == .PathTraced and not available)
         }
+    }
+
+    mtd setRenderMode(mode: Prism.RenderMode)
+    {
+        if mode == g_ViewerSettings.renderMode or (mode == .PathTraced and not .canPathTrace())
+        {
+            return
+        }
+
+        g_ViewerSettings.renderMode = mode
+        .nextTimingAt = 0
+        .timing.clear()
+        .gridChanged()
+        catch .app().saveState()
+    }
+
+    // Adds the interactive quality presets and frame-rate switch.
+    mtd describePerformanceOptions(page: *OptionSheet.Page)
+    {
+        if .renderMode() == .Raster
+        {
+            page.addHeading(texts().ui_RenderQuality)
+            for quality in RenderQualities
+            {
+                page.addChoice(.qualityLabel(quality),
+                               quality == g_ViewerSettings.quality,
+                               func|view = me, quality|() { view.setQuality(quality) })
+            }
+        }
+
         .addSwitchRows(page, .Performance)
-        page.addLink(strings.ui_RenderDiagnostics,
+    }
+
+    mtd describeDebugOptions(page: *OptionSheet.Page)
+    {
+        .addSwitchRow(page, .DebugDisplay)
+        page.addLink(texts().ui_RenderDiagnostics,
                      renderDebugLabel(g_ViewerSettings.renderDebugView),
                      func|view = me|(opened) { view.describeRenderDiagnostics(opened) })
+        .addSwitchRows(page, .Debug)
     }
 
     mtd describeRenderDiagnostics(page: *OptionSheet.Page)
@@ -881,6 +984,10 @@ impl ModelView
         let strings = texts()
         let stops   = g_ViewerSettings.exposureStops
         entries.add(appStrings().cmd_Options, .Settings, func|view = me|() { view.showOptions() }, bindId: "scope.model.options")
+        entries.add(strings.cmd_UseRaster, .Options, func|view = me|() { view.setRenderMode(.Raster) },
+                    checked: .renderMode() == .Raster, bindId: "scope.model.useRaster")
+        entries.add(strings.cmd_UsePathTracing, .Options, func|view = me|() { view.setRenderMode(.PathTraced) },
+                    checked: .renderMode() == .PathTraced, disabled: not .canPathTrace(), bindId: "scope.model.usePathTracing")
         .addSwitchEntry(entries, .EnvironmentBackground)
         entries.add(strings.cmd_IncreaseExposure, .Plus, func|view = me|() { view.stepExposure(1) }, disabled: stops >= ExposureMax, bindId: "scope.model.exposureUp")
         entries.add(strings.cmd_DecreaseExposure, .Minus, func|view = me|() { view.stepExposure(-1) }, disabled: stops <= -ExposureMax, bindId: "scope.model.exposureDown")
@@ -985,6 +1092,10 @@ impl IWnd for ModelView
         {
             // Until the frame of a new size arrives, the previous one is stretched over the window.
             evt.paintContext.painter.drawTexture(.clientRect(), texture)
+            if g_ViewerSettings.frameRateVisible and not .timing.isEmpty()
+            {
+                .paintTiming(evt.paintContext.painter)
+            }
         }
     }
 

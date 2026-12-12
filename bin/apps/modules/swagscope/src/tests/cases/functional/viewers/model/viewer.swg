@@ -75,7 +75,7 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 
     for 500
     {
-        if view.framesShown > 4 and not view.views.display.timing.startsWith("--")
+        if view.framesShown > 4 and not view.timing.startsWith("--")
         {
             break
         }
@@ -84,7 +84,7 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
         host.runFrames(1)
     }
 
-    let timing = view.views.display.timing
+    let timing = view.timing
     Swag.require(timing.contains("FPS | CPU ") and not timing.startsWith("--") and not timing.contains("CPU --"))
     if view.view!.frameStats().gpuTimed
     {

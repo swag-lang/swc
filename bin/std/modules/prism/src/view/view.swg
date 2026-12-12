@@ -36,6 +36,7 @@ struct View
     thread: Threading.Thread
     wake:   Sync.Event     // Signaled when the owner leaves work for the worker.
     ready:  Sync.Event     // Signaled when the worker started, or published a frame.
+    pathTracingSupported: bool     // Fixed when the worker opens its device.
     mutex:  Swag.Mutex     // Guards every field below.
 
     stopping:     bool
@@ -141,8 +142,12 @@ impl View
         return .serial
     }
 
+    // Reports whether this view's device supports [[Prism.RenderMode.PathTraced]].
+    mtd const supportsPathTracing()->bool => .pathTracingSupported
+
     // Sets the rendering options for following scenes and frame requests.
     // Set tracing options before handing over the scene so its upload builds the traced geometry.
+    // Switching to [[Prism.RenderMode.PathTraced]] after upload prepares it on the next request.
     mtd setRenderSettings(settings: RenderSettings)
     {
         Sync.scopedLock(ref .mutex)
@@ -334,6 +339,7 @@ private impl View
             return
         }
 
+        view.pathTracingSupported = RayScene.isSupported(device)
         view.ready.signal()
 
         // The scene is kept for later updates; frames draw from the world extracted from it.
@@ -507,6 +513,14 @@ private impl View
             if not requested
             {
                 continue
+            }
+
+            if failure.isEmpty() and view.pathTracingSupported and request.settings.mode == .PathTraced and renderer.settings.mode != .PathTraced
+            {
+                catch renderer.preparePathTracing(ref scene) as error
+                {
+                    failure = Format.toString("cannot prepare path tracing: %", Errors.message(error))
+                }
             }
 
             var frame: Pixel.Image

@@ -171,6 +171,20 @@ impl IRenderPass for PathResolvePass
 
 impl Renderer
 {
+    // Prepares the uploaded scene when a view switches to path tracing after a raster frame.
+    internal mtd preparePathTracing(scene: *const Scene) fail
+    {
+        if not .rayScene.uploaded
+        {
+            try .rayScene.upload(.device, scene, me)
+        }
+
+        if RayTracingScene.isSupported(.device) and not .rayStructures.isBuilt()
+        {
+            try .rayStructures.build(.device, ref .rayScene)
+        }
+    }
+
     // Draws `world` with the path tracer: the frame of `render` in [[Prism.RenderMode.PathTraced]].
     internal mtd renderPathTraced(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4) fail
     {

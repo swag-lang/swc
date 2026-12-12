@@ -163,3 +163,69 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     Swag.require(occluded.corner / occluded.middle < probes.corner / probes.middle * 0.9, "the screen-space occlusion leaves the inner corner unoccluded")
     Swag.require(device.stats().stateMismatches == 0)
 }
+
+// The sun hits the roof of a closed corridor from above. Its vertical end wall has
+// zero direct irradiance and can only acquire the color of the roof through the probes.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: CorridorSize, height: CorridorSize})
+    defer gpu.destroyTarget(target)
+    func wall(gpu: IDevice, target: TargetHandle, tint: Vector3, blocked: bool)->Pixel.Color fail
+    {
+        var scene = glowingCorridor()
+        scene.materials[1] = Material{metallic: 0, roughness: 1, baseColor: {0, 0, 0, 1},
+                                      diffuseTransmission: {factor: 0.5, color: tint}}
+        scene.lights.add(Light{kind: .Directional, intensity: 4})
+        scene.nodes.add(Node{light: 0, hasMatrix: true, matrix: Matrix4x4.createLookAt({}, {0, -1, 0}, {0, 0, 1}).inverted()})
+        scene.roots.add(1)
+        if blocked
+        {
+            scene.meshes[0].primitives.add(corridorQuad({0, 2.1, 0}, {0, 0, 3.2}, {0.6, 0, 0}, 0))
+        }
+
+        var renderer = try Renderer.create(gpu)
+        renderer.settings.toneMapper = .Clamp
+        renderer.settings.environmentIntensity = 0
+        with ref renderer.settings.globalIllumination
+        {
+            .enabled = true
+            .probeCounts = [4, 6, 14]
+            .probeSpacing = 0.5
+            .cascades = 1
+            .raysPerProbe = 64
+            .rayBudget = 4 * 6 * 14 * 64
+        }
+
+        var camera: OrbitCamera
+        camera.target = {0, 1, -3}
+        camera.distance = 1.5
+        camera.sceneRadius = 4
+        var world: RenderWorld
+        world.extract(ref scene)
+        try renderer.upload(ref scene)
+        for 20
+        {
+            try renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        let image = try gpu.readTarget(target)
+        return image.pixelColor(CorridorSize / 2, CorridorSize / 2)
+    }
+
+    let red = expect wall(gpu, target, {1, 0, 0}, false)
+    let blue = expect wall(gpu, target, {0, 0, 1}, false)
+    let dark = expect wall(gpu, target, {1, 0, 0}, true)
+    Console.printf("corridor wall RGB, red sheet % % %, blue sheet % % %, covered % % %\n",
+                   red.r, red.g, red.b, blue.r, blue.g, blue.b, dark.r, dark.g, dark.b)
+    Swag.require(red.r > red.b + 15 and blue.b > blue.r + 15)
+    Swag.require(dark.r + 15 < red.r)
+}

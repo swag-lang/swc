@@ -40,16 +40,18 @@ struct TracedPrimitive
     triangleCount: u32
 }
 
-// One material as the shaders read it: 96 bytes.
+// One material as the shaders read it: eight four-word texels.
 struct TracedMaterial
 {
     baseColor: Vector4     // Linear base color and opacity.
     emission:  Vector3     // Emitted radiance, the emissive strength applied.
-    flags:     u32         // `UnlitFlag`, `DoubleSidedFlag`, `MaskedFlag`.
+    flags:     u32         // Alpha, sidedness, lighting and diffuse transmission flags.
     surface:   Vector4     // Metallic, roughness, normal scale, specular factor.
     textures:  [4] u32     // Texture entries of the base color, metallic-roughness, normal and emissive maps.
     samplers:  [4] u32     // Their sampler entries.
     extra:     Vector4     // Alpha cutoff.
+    transmission: Vector4         // Diffuse transmission color and factor.
+    transmissionMaps: [4] u32     // Factor texture and sampler, then color texture and sampler.
 }
 
 // One instance of a primitive in the world: 112 bytes.
@@ -508,6 +510,8 @@ impl RayScene
     const UnlitFlag       = 1_u32
     const DoubleSidedFlag = 2_u32
     const MaskedFlag      = 4_u32
+    const DiffuseTransmissionFlag = 8_u32
+    const ShadowFilterFlag = 16_u32
     private const SkinDeformation  = 1_u8
     private const MorphDeformation = 2_u8
 
@@ -829,6 +833,12 @@ internal impl RayScene
                 material.textures[i] = descriptor.index
                 .materialsDirty.mark(index)
             }
+
+            for i in 2 where material.transmissionMaps[i * 2] == previous.index
+            {
+                material.transmissionMaps[i * 2] = descriptor.index
+                .materialsDirty.mark(index)
+            }
         }
 
         device.destroyDescriptor(previous)
@@ -1126,6 +1136,25 @@ private impl RayScene
         if material.alphaMode == .Mask
         {
             result.flags |= MaskedFlag
+        }
+
+        if not material.unlit and material.alphaMode != .Blend and material.transmission == 0 and material.diffuseTransmission.factor > 0
+        {
+            result.flags |= DiffuseTransmissionFlag
+            if renderer.materials[index].filtersLight
+            {
+                result.flags |= ShadowFilterFlag
+            }
+
+            let tint = material.diffuseTransmission.color
+            result.transmission = {tint.x, tint.y, tint.z, material.diffuseTransmission.factor}
+            let slots: [2] TextureSlot = [.DiffuseTransmission, .DiffuseTransmissionColor]
+            for slot, i in slots
+            {
+                let (texture, sampler) = renderer.materialTexture(index, slot)
+                result.transmissionMaps[i * 2]     = try .describe(device, texture.id, false)
+                result.transmissionMaps[i * 2 + 1] = try .describe(device, sampler.id, true)
+            }
         }
 
         let slots: [4] TextureSlot = [.BaseColor, .MetallicRoughness, .Normal, .Emissive]

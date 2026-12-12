@@ -9,33 +9,48 @@
 // Walk the GPU BVH for the probe rays, including the shadow rays they launch at each hit.
 layout(local_size_x = 32, local_size_y = 1) in;
 
-// Returns the radiance a surface sends back along a ray from the irradiance `irradiance` arriving
-// at it, besides its emission: the material is reduced to a diffuse surface of its base color,
-// metals included, darkened as they get smoother, which is what a diffuse bounce sees.
-vec3 probeOutgoing(TraceSurface s, vec3 irradiance)
+// Each shadow ray walks the BVH once. An opaque hit blocks all channels. Otherwise
+// the closest thin sheet filters the light, matching the layer used by the raster shadows.
+vec3 probeLightVisibility(vec3 origin, TraceLightSample light, uint sourceSheet)
 {
-    vec3 albedo = s.baseColor * mix(1.0, s.roughness, s.metallic);
-    return albedo * irradiance / TracePi;
+    probeSourceSheet = sourceSheet;
+    probeShadowSheet.t = light.distance;
+    probeShadowSheet.instance = TraceNone;
+    if (traceScene(origin, light.direction, light.distance * (1.0 - 1e-3), true).instance != TraceNone)
+        return vec3(0.0);
+    if (probeShadowSheet.instance == TraceNone)
+        return vec3(1.0);
+
+    uvec4 instance = floatBitsToUint(traceInstance(probeShadowSheet.instance * 7u + 6u));
+    uint material = tracePrimitive(instance.x).z;
+    uvec3 tri = traceTriangleRecord(probeShadowSheet.triangle).xyz;
+    vec2 bary = probeShadowSheet.barycentrics;
+    vec2 uv = traceVertexUv(tri.x) * (1.0 - bary.x - bary.y) + traceVertexUv(tri.y) * bary.x + traceVertexUv(tri.z) * bary.y;
+    vec4 transmission = traceDiffuseTransmission(material, uv);
+    float metallic = traceMaterialSurface(material).x;
+    uint mr = traceMaterialTextures(material).y;
+    if (mr != 0u)
+        metallic *= traceSampleTexture(mr, traceMaterialSamplers(material).y, uv).b;
+    return transmission.rgb * transmission.a * (1.0 - clamp(metallic, 0.0, 1.0));
 }
 
-// Returns the irradiance the punctual lights of the traced scene give a surface, each light's
-// shadow traced.
-vec3 probeDirectIrradiance(TraceSurface s)
+// Irradiance arriving on the two sides of a probe hit. The back lobe is diffuse, so
+// light from behind a curtain can reach a wall even when that wall cannot see the lamp.
+vec3 probeDirectRadiance(TraceSurface s, uint instance, vec3 reflectance, vec3 transmittance)
 {
     vec3 result = vec3(0.0);
     for (uint i = 0u; i < traceFrame.counts.y; i++)
     {
         TraceLightSample light = tracePunctual(i, s.position);
         float cosine = dot(s.normal, light.direction);
-        if (cosine <= 0.0 || all(equal(light.radiance, vec3(0.0))))
+        vec3 lobe = cosine >= 0.0 ? reflectance : transmittance;
+        if (cosine == 0.0 || all(equal(lobe * light.radiance, vec3(0.0))))
             continue;
         vec3 origin = traceOffset(s.position, s.geometric, light.direction);
-        if (traceScene(origin, light.direction, light.distance * (1.0 - 1e-3), true).instance != TraceNone)
-            continue;
-        result += light.radiance * cosine;
+        uint sourceSheet = cosine < 0.0 ? instance : TraceNone;
+        result += lobe * light.radiance * abs(cosine) * probeLightVisibility(origin, light, sourceSheet);
     }
-
-    return result;
+    return result / TracePi;
 }
 
 void main()
@@ -65,9 +80,8 @@ void main()
     }
     else
     {
-        TraceSurface s = traceSurface(hit, direction);
-        bool doubleSided = (traceMaterialFlags(s.material) & TraceMaterialDoubleSided) != 0u;
-        if (!s.front && !doubleSided)
+        TraceSurface s = traceSurface(hit, direction, placement);
+        if (s.backface)
         {
             // Shortened, as RTXGI does, so that the distance maps keep the probe off the wall.
             result = vec4(0.0, 0.0, 0.0, -hit.t * 0.2);
@@ -93,9 +107,17 @@ void main()
             vec3 fallback   = probes.rgb * probes.a + traceEnvironmentRadiance(s.normal) * TracePi * (1.0 - probes.a);
             vec3 cached;
             vec3 indirect   = probePushCache != 0u && radianceCacheLookup(probePushCache, radianceCacheCell(s.position), cached) ? cached * TracePi : fallback;
-            vec3 irradiance = probeDirectIrradiance(s) + indirect;
             emission = s.emission;
-            result = vec4(emission + probeOutgoing(s, irradiance), hit.t);
+            vec4 thin = s.diffuseTransmission;
+            vec3 reflectance = s.baseColor * mix(1.0 - thin.a, s.roughness, s.metallic);
+            vec3 transmittance = thin.rgb * thin.a * (1.0 - s.metallic);
+            vec3 outgoing = reflectance * indirect / TracePi;
+            if (any(greaterThan(transmittance, vec3(0.0))))
+            {
+                vec4 back = sampleProbeIrradiance(s.position, -s.geometric, -s.normal);
+                outgoing += transmittance * (back.rgb * back.a / TracePi + traceEnvironmentRadiance(-s.normal) * (1.0 - back.a));
+            }
+            result = vec4(emission + outgoing + probeDirectRadiance(s, hit.instance, reflectance, transmittance), hit.t);
         }
     }
 

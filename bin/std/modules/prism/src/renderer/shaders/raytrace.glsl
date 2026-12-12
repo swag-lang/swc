@@ -77,6 +77,8 @@ vec4 traceGuard = vec4(0.0);
 const uint TraceMaterialUnlit       = 1u;
 const uint TraceMaterialDoubleSided = 2u;
 const uint TraceMaterialMasked      = 4u;
+const uint TraceDiffuseTransmission = 8u;
+const uint TraceShadowFilter        = 16u;
 
 struct TraceHit
 {
@@ -85,6 +87,13 @@ struct TraceHit
     uint  triangle;       // Triangle record hit.
     vec2  barycentrics;   // Weights of the second and third vertices.
 };
+
+#ifdef PROBE_TRACES
+// For a probe shadow ray, retain the closest thin hit while the BVH looks for any opaque
+// blocker. Neither the primary ray nor the placement rays use this state.
+TraceHit probeShadowSheet;
+uint probeSourceSheet = TraceNone;
+#endif
 
 // ---- Random numbers -----------------------------------------------------------------------
 
@@ -153,19 +162,33 @@ vec3 traceTransformDirection(vec4 r0, vec4 r1, vec4 r2, vec3 d)
 
 // Material record `material`: base color, emission and flags, surface (metallic, roughness, normal
 // scale, specular factor), texture entries and sampler entries of the base color,
-// metallic-roughness, normal and emissive maps, then the alpha cutoff.
-vec4  traceMaterialBase(uint material)     { return traceMaterial(material * 6u); }
-vec4  traceMaterialEmission(uint material) { return traceMaterial(material * 6u + 1u); }
-vec4  traceMaterialSurface(uint material)  { return traceMaterial(material * 6u + 2u); }
-uvec4 traceMaterialTextures(uint material) { return floatBitsToUint(traceMaterial(material * 6u + 3u)); }
-uvec4 traceMaterialSamplers(uint material) { return floatBitsToUint(traceMaterial(material * 6u + 4u)); }
+// metallic-roughness, normal and emissive maps, the alpha cutoff, then the diffuse transmission
+// color/factor and the texture and sampler pairs of its factor and its color.
+vec4  traceMaterialBase(uint material)     { return traceMaterial(material * 8u); }
+vec4  traceMaterialEmission(uint material) { return traceMaterial(material * 8u + 1u); }
+vec4  traceMaterialSurface(uint material)  { return traceMaterial(material * 8u + 2u); }
+uvec4 traceMaterialTextures(uint material) { return floatBitsToUint(traceMaterial(material * 8u + 3u)); }
+uvec4 traceMaterialSamplers(uint material) { return floatBitsToUint(traceMaterial(material * 8u + 4u)); }
 uint  traceMaterialFlags(uint material)    { return floatBitsToUint(traceMaterialEmission(material).w); }
-float traceMaterialCutoff(uint material)   { return traceMaterial(material * 6u + 5u).x; }
+float traceMaterialCutoff(uint material)   { return traceMaterial(material * 8u + 5u).x; }
 
 vec4 traceSampleTexture(uint textureEntry, uint samplerEntry, vec2 uv)
 {
     return textureLod(prismTexture2D(none, textureEntry, samplerEntry), uv, 0.0);
 }
+
+#ifdef PROBE_TRACES
+vec4 traceDiffuseTransmission(uint material, vec2 uv)
+{
+    vec4 value = traceMaterial(material * 8u + 6u);
+    uvec4 maps = floatBitsToUint(traceMaterial(material * 8u + 7u));
+    if (maps.x != 0u)
+        value.a *= traceSampleTexture(maps.x, maps.y, uv).a;
+    if (maps.z != 0u)
+        value.rgb *= traceSampleTexture(maps.z, maps.w, uv).rgb;
+    return clamp(value, 0.0, 1.0);
+}
+#endif
 
 // Reports whether a masked material lets the ray through at `uv`.
 bool traceAlphaRejects(uint material, vec2 uv)
@@ -220,7 +243,13 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
     vec3 origin     = traceTransformPoint(w0, w1, w2, worldOrigin);
     vec3 direction  = traceTransformDirection(w0, w1, w2, worldDirection);
     vec3 inverse    = traceSafeInverse(direction);
-    bool masked     = (traceMaterialFlags(primitive.z) & TraceMaterialMasked) != 0u;
+    uint flags      = traceMaterialFlags(primitive.z);
+    bool masked     = (flags & TraceMaterialMasked) != 0u;
+#ifdef PROBE_TRACES
+    bool sheet = anyHit && (flags & TraceShadowFilter) != 0u;
+    if (sheet && instance == probeSourceSheet)
+        return false;
+#endif
     float guarded   = traceGuard.w > 0.0 ? traceInstanceOffset(instance) : 0.0;
 
     bool found = false;
@@ -283,6 +312,14 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
                     continue;
             }
 
+#ifdef PROBE_TRACES
+            if (sheet)
+            {
+                if (t < probeShadowSheet.t)
+                    probeShadowSheet = TraceHit(t, instance, i, vec2(u, v));
+                continue;
+            }
+#endif
             hit.t            = t;
             hit.instance     = instance;
             hit.triangle     = i;
@@ -447,9 +484,13 @@ struct TraceSurface
     float specular;        // KHR_materials_specular factor.
     vec3  emission;        // Emitted radiance toward the ray, zero from the back of a one-sided surface.
     bool  unlit;
+#ifdef PROBE_TRACES
+    vec4 diffuseTransmission;
+    bool backface;         // Back of a one-sided surface, rejected by the probes.
+#endif
 };
 
-TraceSurface traceSurface(TraceHit hit, vec3 rayDirection)
+TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement)
 {
     TraceSurface s;
     vec4 o0 = traceInstance(hit.instance * 7u);
@@ -464,13 +505,11 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection)
     s.light    = info.y == TraceNone ? TraceNone : info.y + tri.w;
 
     vec3 weights = vec3(1.0 - hit.barycentrics.x - hit.barycentrics.y, hit.barycentrics);
-    vec4 a0 = traceVertex(tri.x * 3u), a1 = traceVertex(tri.x * 3u + 1u), a2 = traceVertex(tri.x * 3u + 2u);
-    vec4 b0 = traceVertex(tri.y * 3u), b1 = traceVertex(tri.y * 3u + 1u), b2 = traceVertex(tri.y * 3u + 2u);
-    vec4 c0 = traceVertex(tri.z * 3u), c1 = traceVertex(tri.z * 3u + 1u), c2 = traceVertex(tri.z * 3u + 2u);
+    vec4 a0 = traceVertex(tri.x * 3u), a1 = traceVertex(tri.x * 3u + 1u);
+    vec4 b0 = traceVertex(tri.y * 3u), b1 = traceVertex(tri.y * 3u + 1u);
+    vec4 c0 = traceVertex(tri.z * 3u), c1 = traceVertex(tri.z * 3u + 1u);
     vec3 objectPosition = a0.xyz * weights.x + b0.xyz * weights.y + c0.xyz * weights.z;
-    vec2 uv             = vec2(a0.w, a1.w) * weights.x + vec2(b0.w, b1.w) * weights.y + vec2(c0.w, c1.w) * weights.z;
     vec3 objectNormal   = a1.xyz * weights.x + b1.xyz * weights.y + c1.xyz * weights.z;
-    vec4 objectTangent  = a2 * weights.x + b2 * weights.y + c2 * weights.z;
 
     s.position = traceTransformPoint(o0, o1, o2, objectPosition);
 
@@ -481,15 +520,28 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection)
     if (dot(geometric, normal) < 0.0)
         geometric = -geometric;
 
+    s.front = dot(geometric, rayDirection) < 0.0;
+    vec4 emission = traceMaterialEmission(s.material);
+    uint flags = floatBitsToUint(emission.w);
+#ifdef PROBE_TRACES
+    // Fixed placement rays and rejected back faces only report signed geometric distance.
+    s.backface = !s.front && (flags & TraceMaterialDoubleSided) == 0u;
+    if (placement || s.backface)
+        return s;
+#endif
+    vec4 a2 = traceVertex(tri.x * 3u + 2u), b2 = traceVertex(tri.y * 3u + 2u), c2 = traceVertex(tri.z * 3u + 2u);
+    vec2 uv             = vec2(a0.w, a1.w) * weights.x + vec2(b0.w, b1.w) * weights.y + vec2(c0.w, c1.w) * weights.z;
+    vec4 objectTangent  = a2 * weights.x + b2 * weights.y + c2 * weights.z;
     vec4  base      = traceMaterialBase(s.material);
-    vec4  emission  = traceMaterialEmission(s.material);
     vec4  surface   = traceMaterialSurface(s.material);
     uvec4 textures  = traceMaterialTextures(s.material);
     uvec4 samplers  = traceMaterialSamplers(s.material);
-    uint  flags     = floatBitsToUint(emission.w);
 
     if (textures.x != 0u)
         base *= traceSampleTexture(textures.x, samplers.x, uv);
+#ifdef PROBE_TRACES
+    s.diffuseTransmission = (flags & TraceDiffuseTransmission) != 0u ? traceDiffuseTransmission(s.material, uv) : vec4(0.0);
+#endif
     s.baseColor = base.rgb;
     s.metallic  = surface.x;
     s.roughness = surface.y;
@@ -511,7 +563,6 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection)
         normal         = normalize(tangent * mapped.x + bitangent * mapped.y + normal * mapped.z);
     }
 
-    s.front = dot(geometric, rayDirection) < 0.0;
     if (!s.front)
     {
         geometric = -geometric;
@@ -527,6 +578,11 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection)
         emitted *= traceSampleTexture(textures.w, samplers.w, uv).rgb;
     s.emission = s.front || (flags & TraceMaterialDoubleSided) != 0u ? emitted : vec3(0.0);
     return s;
+}
+
+TraceSurface traceSurface(TraceHit hit, vec3 rayDirection)
+{
+    return traceSurface(hit, rayDirection, false);
 }
 
 // ---- Material model -----------------------------------------------------------------------

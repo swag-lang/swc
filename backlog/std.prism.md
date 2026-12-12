@@ -914,6 +914,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.023 — Light scenes with real-time global illumination
 
+- Probe rays evaluate diffuse transmission on thin materials. A backlit cloth sends tinted
+  radiance into the room, and a shadow ray can transmit light through the nearest sheet
+  to a second surface while an opaque blocker still extinguishes it. Both use the material
+  color, transmission factor and nonmetallic share. Placement rays only evaluate geometry.
+  The Vulkan corridor regression lights a vertical wall through a red or blue ceiling, then
+  covers the ceiling to check the indirect contribution vanishes.
+
 - On Khronos Emissive Strength Test, a rare ray hitting a bright cube could make a patch
   of wall pulse during cold start. Probes now average the first-hit emission independently
   of the faster bootstrap of light that has bounced. The existing ray payload carries the

@@ -159,6 +159,7 @@ impl Parser
         }
 
         result.meshes = try .importMeshes()
+        result.generateTangents()     // glTF asks for MikkTSpace tangents where a file has none.
         try .importNodes(ref result)
         result.skins      = try .importSkins(ref result)
         result.animations = try .importAnimations(ref result)

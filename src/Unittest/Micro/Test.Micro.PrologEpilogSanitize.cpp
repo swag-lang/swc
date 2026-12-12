@@ -997,7 +997,7 @@ SWC_TEST_BEGIN(MicroPrologEpilogSanitize_MergesMultipleReturnSuffixesAfterReject
 {
     constexpr auto     rsp = MicroReg::intReg(4);
     constexpr auto     rbx = MicroReg::intReg(3);
-    constexpr uint64_t max = std::numeric_limits<uint64_t>::max();
+    constexpr uint64_t max = (std::numeric_limits<uint64_t>::max)();
     MicroBuilder       builder(ctx);
     builder.emitNop();
     std::array<MicroInstrRef, 5>      firstAdjusts;

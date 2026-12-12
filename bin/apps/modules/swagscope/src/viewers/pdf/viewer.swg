@@ -278,7 +278,7 @@ private impl PdfLoadingProgress
         case cast(u32, Viewer.LoadingPhase.ReadingFirstPage): phase = .ReadingFirstPage
         }
 
-        return {phase, percent: cast #bit(s32, cast(u32, current))}
+        return {phase, percent: cast #bit(s32, cast(u32, current & 0xFFFF_FFFF_u64))}
     }
 }
 

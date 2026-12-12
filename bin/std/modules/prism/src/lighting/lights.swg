@@ -349,7 +349,7 @@ internal impl RenderWorld
 
         if placed
         {
-            .lights.records[handle.slot].place(world)
+            .placeItem(NodeItem.of(handle), Matrix4x4.createIdentity(), world)
         }
         else
         {

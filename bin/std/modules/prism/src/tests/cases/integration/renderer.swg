@@ -111,6 +111,7 @@ func distance(a, b: Pixel.Color)->s32
 
     // The normal map also tilts along the bitangent, so a wrong bitangent sign would show.
     scene.meshes[0].primitives[0].tangents.clear()
+    Swag.require(scene.meshes[0].primitives[0].generateTangents())
     let generated = expect frontColor(gpu, ref scene)
     Swag.require(distance(generated, mapped) <= 3)
 }

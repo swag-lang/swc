@@ -182,7 +182,9 @@ private impl RenderWorld
         let node    = ref scene.nodes[index]
         let mesh    = node.mesh
         let weights = scene.morphWeights(index)
-        let targets = .targetBoxes[.targetFirst[mesh] until .targetFirst[mesh + 1]]
+        let targetFirst = .targetFirst[mesh]
+        let targetLast  = .targetFirst[mesh + 1]
+        let targets     = targetFirst < targetLast ? .targetBoxes[targetFirst until targetLast] : .targetBoxes.toSlice()
         let morphed = morphedBounds(.meshBoxes[mesh].toBounds(), targets, weights)
         let source  = instances[0].slot
         let skinned = .jointCounts[source] != 0

@@ -91,6 +91,13 @@
       "animation": "first-frame"
     }
   },
+  "referenceDefects": {
+    "skinned-normals": {
+      "package": "@khronosgroup/gltf-viewer",
+      "versions": ["1.2.0"],
+      "description": "The reference turns skinned normals twice: its vertex shader skips the model matrix for a skinned position, as glTF requires, but still multiplies the skinned normal by the mesh node's normal matrix. Under a rotated or scaled parent of the skinned mesh node the reference shades with wrong normals while Prism shades correctly; with skin and animation stripped, both agree (RiggedFigure FLIP 0.0039 against 0.022 skinned). Prism must not copy the defect."
+    }
+  },
   "gi": {
     "description": "Path-traced ground truth of real-time global illumination: a scene of the corpus under a lighting rig the manifest owns, rendered by Prism and by an offline path tracer from pinned cameras, with the direct light of the punctual emitters scored apart from the rest.",
     "renderer": {
@@ -1244,7 +1251,8 @@
       "reference": {
         "file": "screenshot/screenshot.gif",
         "sha256": "656ac798fcb1fba84f1911f4dff1688173b367c202c028ab16839399101781bc"
-      }
+      },
+      "referenceDefect": "skinned-normals"
     },
     {
       "name": "CesiumMan",
@@ -1271,7 +1279,8 @@
       "reference": {
         "file": "screenshot/screenshot.gif",
         "sha256": "b6d76282012e22b320b9ee999b59ef0dfacf376f4f8f91a0fc100a7008d7d2cc"
-      }
+      },
+      "referenceDefect": "skinned-normals"
     },
     {
       "name": "RiggedFigure",
@@ -1297,7 +1306,8 @@
       "reference": {
         "file": "screenshot/screenshot.gif",
         "sha256": "c1ab7eba904cedf013d3a0fe6f8e5cb8d010c0a1d3e5a30f07f8e32494873107"
-      }
+      },
+      "referenceDefect": "skinned-normals"
     },
     {
       "name": "AnimatedMorphCube",
@@ -2769,7 +2779,8 @@
       "reference": {
         "file": "screenshot/screenshot.gif",
         "sha256": "656ac798fcb1fba84f1911f4dff1688173b367c202c028ab16839399101781bc"
-      }
+      },
+      "referenceDefect": "skinned-normals"
     },
     {
       "name": "FlightHelmet",

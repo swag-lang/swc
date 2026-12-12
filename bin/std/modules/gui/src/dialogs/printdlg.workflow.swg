@@ -5,6 +5,7 @@ using Core, Pixel, Gui.Print
 
 private const BackButton:   WndId = "gui.print.settings"
 const PreviewButton:        WndId = "gui.print.preview"
+const DestinationId:        WndId = "gui.print.destination"
 private const WorkFinished: WndId = "gui.print.finished"
 private const ProgressDelayMs     = 160_u64
 private const PreviewDpi          = 96.0_f32
@@ -313,7 +314,7 @@ private func settings(from: *Surface, kind: ContentKind, devices: [..] const Pri
     dlg.addButton(tr.print_Preview, PreviewButton)
     dlg.addButton(tr.dlg_Cancel, Dialog.BtnCancel)
 
-    let destinations = dlg.form.addChoiceField(tr.print_Destination)
+    let destinations = dlg.form.addChoiceField(tr.print_Destination, id: DestinationId)
     destinations.addItem(tr.print_SavePdf)
     for ref device in devices
     {

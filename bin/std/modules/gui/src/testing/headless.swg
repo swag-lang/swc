@@ -523,6 +523,22 @@ impl HeadlessHost
                 .autoFailure = "popup action did not complete before the frame limit"
             }
 
+            if not app.modalSurfaces.isEmpty()
+            {
+                if app.modalSurfaces.back().view() is Dialog as dlg
+                {
+                    .autoFailure += Format.toString("; modal title: '%'", dlg.title.text)
+                    if dlg is MessageDlg as message
+                    {
+                        .autoFailure += Format.toString("; message: '%'", message.label.text())
+                        if message.detailLabel
+                        {
+                            .autoFailure += Format.toString("; detail: '%'", message.detailLabel.text())
+                        }
+                    }
+                }
+            }
+
             Console.println("headless UI stage ", .autoStage + 1, ": ", .autoFailure)
 
             // Unblock the pumping loop; the retained explanation also lets a test inspect failure.
@@ -638,6 +654,17 @@ impl HeadlessHost
     {
         Swag.require(.autoArmed)
         discard .addAutoStage(.ModalButton, button)
+    }
+
+    // Fills a later modal file browser with `fileName`, then clicks `button`.
+    //
+    // The folder part of `fileName` is browsed to first and must exist; the name part is typed into the name editor.
+    mtd thenAcceptModalFileDialog(fileName: string, button: WndId = Dialog.BtnOk)
+    {
+        Swag.require(.autoArmed)
+        let stage = .addAutoStage(.ModalButton, button)
+        stage.folder = Path.directoryName(fileName) orelse ""
+        stage.file   = Path.fileName(fileName) orelse fileName
     }
 
     // Appends a step that clicks item `id` of the captured popup menu, such as an item of the submenu the previous step opened.
@@ -1047,6 +1074,27 @@ impl HeadlessHost
 
         .clickWnd(wnd)
         return .app.endModal
+    }
+
+    // Selects an item in a combo box on the top modal surface.
+    mtd setModalComboSelection(id: WndId, index: u32)->bool
+    {
+        if .app.modalSurfaces.isEmpty()
+        {
+            return false
+        }
+
+        let view = .app.modalSurfaces.back().view()
+        if view.childById(id) is ComboBox as combo
+        {
+            if index < combo.items.count
+            {
+                combo.setSelectedIndex(index)
+                return true
+            }
+        }
+
+        return false
     }
 
     // Returns the first edit box under `wnd` labelled `label`, or `null`.

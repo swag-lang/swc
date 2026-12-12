@@ -599,7 +599,7 @@ float lightOpaqueVisibility(vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 t
     vec2 low    = rect.xy + texel * 0.5;
     vec2 high   = rect.zw - texel * 0.5;
     vec2 depthSlope = vec2(0.0);
-    bool soft = lightRadius > 0.0 && shadow.w > 0.0;
+    bool soft = lightRadius > 0.0 && shadow.w > shadow.z;
     if (perspective && (soft || shadow.z > 1.0))
     {
         // Project both tangents with the quotient rule. Their common 1/w
@@ -635,8 +635,10 @@ float lightOpaqueVisibility(vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 t
         taps = clamp(halfPixel, vec2(shadow.z), vec2(max(shadow.z, 8.0)));
     }
 
+    float diskWeight = 0.0;
+    float diskLit = 0.0;
 #ifndef PRISM_PUNCTUAL_ONLY
-    if (soft)
+    if (soft && shadow.w > min(taps.x, taps.y))
     {
         float receiver = perspective ? 1.0 / (toDepth.x * p.z + toDepth.y) : toDepth.x * p.z + toDepth.y;
         float nearest  = perspective ? 1.0 / toDepth.y : toDepth.y;
@@ -646,9 +648,10 @@ float lightOpaqueVisibility(vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 t
         float search  = clamp(lightPenumbraTexels(receiver, nearest, lightRadius, params.x, perspective), 1.0, shadow.w);
         float casters = 0.0;
         float found   = 0.0;
+        vec2 searchStep = texel * search;
         for (int i = 0; i < LightShadowDisk.length(); i++)
         {
-            vec2 uv = clamp(p.xy + LightShadowDisk[i] * texel * search, low, high);
+            vec2 uv = clamp(p.xy + LightShadowDisk[i] * searchStep, low, high);
             vec4 depth = textureGather(lightShadowDepth, uv);
             vec2 f = fract(uv * shadow.y - 0.5);
             // Compare each depth before weighting it. Interpolating the actual depths would
@@ -662,37 +665,61 @@ float lightOpaqueVisibility(vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 t
             found += dot(weights, vec4(1.0));
         }
 
-        // A sparse blocker search can miss a nearby edge. Keep sampling the comparison map at
-        // the minimum radius and grow the footprint continuously as blocker coverage increases.
+        // A sparse search can miss a nearby edge. Keep the compact PCF
+        // footprint until the penumbra grows beyond it, then blend over one
+        // texel so a new blocker cannot switch kernels abruptly.
         float blocker = casters / max(found, 1e-6);
         float penumbra = lightPenumbraTexels(receiver, blocker, lightRadius, params.x, perspective);
         vec2 radius = mix(taps, clamp(vec2(penumbra), taps, max(taps, shadow.w)), min(found, 1.0));
-        float lit    = 0.0;
-        for (int i = 0; i < LightShadowDisk.length(); i++)
+        vec2 growth = radius - taps;
+        diskWeight = smoothstep(0.0, 1.0, max(growth.x, growth.y));
+        if (diskWeight > 0.0)
         {
-            vec2 uv = clamp(p.xy + LightShadowDisk[i] * texel * radius, low, high);
-            lit += lightShadowCompare(uv, p, depthSlope, shadow.y);
+            if (all(equal(radius, vec2(search))))
+            {
+                // Identical positions and comparison depths: the weighted
+                // blocker count already gives the complement of visibility.
+                diskLit = clamp(1.0 - found / float(LightShadowDisk.length()), 0.0, 1.0);
+            }
+            else
+            {
+                vec2 stepUv = texel * radius;
+                for (int i = 0; i < LightShadowDisk.length(); i++)
+                {
+                    vec2 uv = clamp(p.xy + LightShadowDisk[i] * stepUv, low, high);
+                    diskLit += lightShadowCompare(uv, p, depthSlope, shadow.y);
+                }
+
+                diskLit /= float(LightShadowDisk.length());
+            }
+
+            if (diskWeight >= 1.0)
+                return diskLit;
         }
-
-        return lit / float(LightShadowDisk.length());
     }
-
 #endif
 
+    float fixedLit;
     if (all(equal(taps, vec2(1.0))) && all(greaterThanEqual(p.xy - texel, low)) && all(lessThanEqual(p.xy + texel, high)))
-        return perspective ? lightLocalUnitPcf(p, shadow.xy) : lightShadowUnitPcf(p, depthSlope, shadow.xy);
-
-    float result = 0.0;
-    for (int y = -1; y <= 1; y++)
     {
-        for (int x = -1; x <= 1; x++)
+        fixedLit = perspective && !soft ? lightLocalUnitPcf(p, shadow.xy) : lightShadowUnitPcf(p, depthSlope, shadow.xy);
+    }
+    else
+    {
+        fixedLit = 0.0;
+        for (int y = -1; y <= 1; y++)
         {
-            vec2 uv = clamp(p.xy + vec2(x, y) * texel * taps, low, high);
-            result += lightShadowCompare(uv, p, depthSlope, shadow.y);
+            for (int x = -1; x <= 1; x++)
+            {
+                vec2 uv = clamp(p.xy + vec2(x, y) * texel * taps, low, high);
+                fixedLit += lightShadowCompare(uv, p, depthSlope, shadow.y);
+            }
         }
+
+        fixedLit /= 9.0;
     }
 
-    return result / 9.0;
+    return mix(fixedLit, diskLit, diskWeight);
 }
 
 // Returns RGB light visibility in shadow view `view` at `worldPosition`, or -1 when the point falls

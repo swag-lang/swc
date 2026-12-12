@@ -573,6 +573,14 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     Swag.require(sharp < 0.07, "a point sun casts a soft shadow")
     Swag.require(Math.abs(wide - expected) < 0.07, "the penumbra of the sun's disk has the wrong width")
 
+    // When the penumbra cannot exceed the minimum filter, the sized
+    // emitter keeps its lighting but its shadow must match fixed PCF.
+    var limited = ShadowSettings{maxPenumbra: 1}
+    let capped = expect renderLinear(gpu, ref soft, camera, size: Size, maps: limited)
+    limited.softShadows = false
+    let fixed = expect renderLinear(gpu, ref soft, camera, size: Size, maps: limited)
+    Swag.require(capped.pixels.toSlice() == fixed.pixels.toSlice())
+
     let (inX, inY)   = pixelOf(viewProjection, {1, 0, 0}, Size)
     let (outX, outY) = pixelOf(viewProjection, {-1, 0, 0}, Size)
     Swag.require(Math.abs(linearRed(shaded, inX, inY) - linearRed(flat, inX, inY)) < 0.02)

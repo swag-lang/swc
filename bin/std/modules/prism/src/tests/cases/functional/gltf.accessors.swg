@@ -104,7 +104,10 @@ const AccessorDocument = #raw """{"asset": {"version": "2.0"},
               {"bufferView": 0, "componentType": 5121, "count": 3, "type": "VEC3"},
               {"bufferView": 0, "componentType": 5126, "count": 2, "type": "VEC2"},
               {"bufferView": 0, "componentType": 5126, "count": 2, "type": "VEC4"},
-              {"bufferView": 0, "componentType": 5126, "count": 0, "type": "VEC3"}],
+              {"bufferView": 0, "componentType": 5126, "count": 0, "type": "VEC3"},
+              {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC4"},
+              {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC4"},
+              {"bufferView": 0, "byteOffset": 92, "componentType": 5125, "count": 3, "type": "SCALAR"}],
 "meshes": [{"primitives": [PRIMITIVE]}],
 "nodes": [{"mesh": 0}]}"""
 
@@ -159,6 +162,24 @@ func importedPrimitive(primitive: string)->Primitive
     requireVector(zeros.positions[2], {0, 0, 0})
 }
 
+// Float attributes are copied whole, packed or interleaved: a tangent keeps only the sign of W,
+// a color its alpha.
+#test
+{
+    let interleaved = importedPrimitive(#raw """{"attributes": {"POSITION": 0, "TANGENT": 21, "COLOR_0": 21}}""")
+    Swag.require(interleaved.tangents.count == 3 and interleaved.colors.count == 3)
+    Swag.require(interleaved.tangents[1].isEqualEpsilon({1, 0, 0, 1}, Tolerance))
+    Swag.require(interleaved.colors[2].isEqualEpsilon({0, 1, 0, 9}, Tolerance))
+
+    // The first three VEC3 positions and a normal, read four floats at a time.
+    let packed = importedPrimitive(#raw """{"attributes": {"POSITION": 0, "COLOR_0": 22}}""")
+    Swag.require(packed.colors.count == 3)
+    for color in packed.colors
+    {
+        Swag.require(color.isEqualEpsilon({0, 0, 0, 1}, Tolerance))
+    }
+}
+
 // Returns the failure of the accessor document whose only primitive is `primitive`.
 func primitiveFailure(primitive: string)->String => decodeFailure(primitiveDocument(primitive))
 
@@ -199,6 +220,10 @@ func primitiveFailure(primitive: string)->String => decodeFailure(primitiveDocum
                  "glTF mesh 0 primitive 0 has 2 indices, which is not a whole number of triangles")
     Swag.require(primitiveFailure(#raw """{"attributes": {"POSITION": 0}, "indices": 6}""") ==
                  "glTF accessor 6 holds the index 5 beyond the 3 vertices of mesh 0 primitive 0")
+
+    // Of the u32 indices 65536, 2 and 258, the first out of range is reported.
+    Swag.require(primitiveFailure(#raw """{"attributes": {"POSITION": 0}, "indices": 23}""") ==
+                 "glTF accessor 23 holds the index 65536 beyond the 3 vertices of mesh 0 primitive 0")
     Swag.require(primitiveFailure(#raw """{"attributes": {"POSITION": 0}, "material": 0}""") ==
                  "glTF mesh 0 primitive 0 refers to missing material 0")
 }

@@ -1175,11 +1175,7 @@ impl Parser
             fail limitError("glTF scene exceeds the limit of % vertices", .options.maxVertices)
         }
 
-        result.positions.reserve(vertexCount)
-        for vertex in vertexCount
-        {
-            result.positions.add(positions.vector3(vertex))
-        }
+        positions.appendVectors(ref result.positions)
 
         // Returns the elements of the attribute `accessor`, checked against the vertex count.
         func attribute(parser: *Parser, accessor: u32, name, expected: string, components: u32, allowed: Encoding, vertexCount: u64, user: string)->AccessorData fail
@@ -1201,11 +1197,7 @@ impl Parser
         if attributes.normal != Missing
         {
             let normals = try attribute(me, attributes.normal, "NORMAL", "float VEC3", 3, .Float | quantizedSigned, vertexCount, user)
-            result.normals.reserve(vertexCount)
-            for vertex in vertexCount
-            {
-                result.normals.add(normals.vector3(vertex))
-            }
+            normals.appendVectors(ref result.normals)
         }
 
         if attributes.tangent != Missing
@@ -1213,11 +1205,10 @@ impl Parser
             let tangents = try attribute(me, attributes.tangent, "TANGENT", "float VEC4", 4, .Float | quantizedSigned, vertexCount, user)
 
             // Only the sign of W matters: a negative W gives -1, any other 1.
-            result.tangents.reserve(vertexCount)
-            for vertex in vertexCount
+            tangents.appendVectors(ref result.tangents)
+            for ref tangent in result.tangents
             {
-                let sign: f32 = tangents.float(vertex, 3) < 0 ? -1 : 1
-                result.tangents.add({tangents.float(vertex, 0), tangents.float(vertex, 1), tangents.float(vertex, 2), sign})
+                tangent.w = tangent.w < 0 ? -1 : 1
             }
         }
 
@@ -1234,12 +1225,7 @@ impl Parser
             let name      = Format.toString("TEXCOORD_%", set)
             let texCoords = try attribute(me, accessor, name, "float or normalized VEC2", 2, texCoordEncodings, vertexCount, user)
             result.texCoordSets.resize(set + 1)
-            let target = ref result.texCoordSets[set]
-            target.reserve(vertexCount)
-            for vertex in vertexCount
-            {
-                target.add(texCoords.vector2(vertex))
-            }
+            texCoords.appendVectors(ref result.texCoordSets[set])
         }
 
         if attributes.color0 != Missing
@@ -1256,11 +1242,17 @@ impl Parser
                 fail invalidError("glTF % has % COLOR_0 values for % positions", user, colors.count, vertexCount)
             }
 
-            result.colors.reserve(vertexCount)
-            for vertex in vertexCount
+            if colors.components == 4
             {
-                let alpha = colors.components == 4 ? colors.float(vertex, 3) : 1
-                result.colors.add({colors.float(vertex, 0), colors.float(vertex, 1), colors.float(vertex, 2), alpha})
+                colors.appendVectors(ref result.colors)
+            }
+            else
+            {
+                result.colors.reserve(vertexCount)
+                for vertex in vertexCount
+                {
+                    result.colors.add({colors.float(vertex, 0), colors.float(vertex, 1), colors.float(vertex, 2), 1})
+                }
             }
         }
 
@@ -1289,16 +1281,12 @@ impl Parser
         }
 
         try .countIndices(indices.count, user)
-        result.indices.reserve(indices.count)
-        for element in indices.count
+        if indices.appendIndices(ref result.indices) >= vertexCount
         {
-            let index = indices.index(element)
-            if index >= vertexCount
+            for index in result.indices where index >= vertexCount
             {
                 fail invalidError("glTF accessor % holds the index % beyond the % vertices of %", primitive.indices, index, vertexCount, user)
             }
-
-            result.indices.add(index)
         }
 
         return result

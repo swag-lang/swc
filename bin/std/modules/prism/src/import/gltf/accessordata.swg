@@ -123,6 +123,88 @@ impl AccessorData
         }
     }
 
+    // Appends every element to `target` as a vector of floats, `T` being a vector of as many
+    // `f32` as the accessor has components, normalizing integer components when it says so.
+    //
+    // Float elements are copied as they are stored: in one block when tightly packed.
+    mtd const appendVectors!{T}(target: *Array!{T})
+    {
+        const Components = cast(u32, #sizeof(T) / #sizeof(f32))
+        Swag.assert(.components == Components)
+        let first = target.count
+        target.reserve(first + .count)
+        let destination = cast([*] u8, target.storage() + first)
+        defer target.count = first + .count
+
+        #static if not BIG_ENDIAN
+        {
+            if .componentType == ComponentFloat
+            {
+                if .stride == #sizeof(T)
+                {
+                    Memory.copy(destination, .bytes.buffer, .count * #sizeof(T))
+                    return
+                }
+
+                for element in .count
+                {
+                    Memory.copy(destination + element * #sizeof(T), .bytes.buffer + element * .stride, #sizeof(T))
+                }
+
+                return
+            }
+        }
+
+        let lanes = cast([*] f32, destination)
+        for element in .count
+        {
+            for component in Components
+            {
+                lanes[element * Components + component] = .float(element, component)
+            }
+        }
+    }
+
+    // Appends every element of an unsigned integer scalar accessor to `target` and returns the
+    // largest one, or zero without elements.
+    mtd const appendIndices(target: *Array!{u32})->u32
+    {
+        let first = target.count
+        target.reserve(first + .count)
+        let destination = target.storage() + first
+        defer target.count = first + .count
+
+        var largest = 0_u32
+        switch .componentType
+        {
+        case ComponentUnsignedByte:
+            for element in .count
+            {
+                let index = cast(u32, .bytes[element * .stride])
+                destination[element] = index
+                largest = Math.max(largest, index)
+            }
+
+        case ComponentUnsignedShort:
+            for element in .count
+            {
+                let index = cast(u32, readU16(.bytes, element * .stride))
+                destination[element] = index
+                largest = Math.max(largest, index)
+            }
+
+        default:
+            for element in .count
+            {
+                let index = readU32(.bytes, element * .stride)
+                destination[element] = index
+                largest = Math.max(largest, index)
+            }
+        }
+
+        return largest
+    }
+
     // Reads one unsigned integer scalar.
     mtd const index(element: u64)->u32
     {

@@ -289,6 +289,59 @@ namespace
         return Result::Continue;
     }
 
+    Result tryCastRuntimeTupleLiteral(Sema& sema, bool& handled, SemaNodeView& view, TypeRef dstTypeRef, CastKind kind, CastFlags flags)
+    {
+        handled = false;
+        if (view.hasConstant() || view.typeRef() == dstTypeRef || !view.type()->isPositionalTuple() || flags.hasAny({CastFlagsE::BitCast, CastFlagsE::ForceConstEval}))
+            return Result::Continue;
+
+        const TypeInfo& target = sema.typeMgr().get(dstTypeRef);
+        if (!target.isPositionalTuple())
+            return Result::Continue;
+
+        AstNodeRef literalRef = view.nodeRef();
+        if (flags.has(CastFlagsE::FromExplicitNode))
+            literalRef = sema.resolvedNodeRef(sema.node(literalRef).cast<AstCastExpr>().nodeExprRef);
+        SmallVector<AstNodeRef> wrappers;
+        while (const auto* paren = sema.node(literalRef).safeCast<AstParenExpr>())
+        {
+            wrappers.push_back(literalRef);
+            literalRef = sema.resolvedNodeRef(paren->nodeExprRef);
+        }
+
+        const auto* literal = sema.node(literalRef).safeCast<AstStructLiteral>();
+        if (!literal)
+            return Result::Continue;
+
+        SmallVector<AstNodeRef> fields;
+        literal->collectChildren(fields, sema.ast());
+        const auto& fieldTypes = target.payloadAggregate().types;
+        SWC_ASSERT(fields.size() == fieldTypes.size());
+
+        // An unsized constant has no slot in the inferred tuple. Convert the field
+        // expressions before materializing the literal so every store uses its final layout.
+        flags.remove(CastFlagsE::FromExplicitNode | CastFlagsE::ConstSource);
+        for (size_t i = 0; i < fields.size(); ++i)
+        {
+            SemaNodeView field = sema.viewNodeTypeConstant(fields[i]);
+            SWC_RESULT(Cast::castIfNeeded(sema, field, fieldTypes[i], kind, flags));
+        }
+
+        auto* lowering = sema.loweringPayload<CodeGenLoweringPayload>(literalRef);
+        if (lowering && lowering->runtimeStorageSym)
+        {
+            SWC_RESULT(sema.waitSemaCompleted(&target, literalRef));
+            lowering->runtimeStorageSym->setTypeRef(dstTypeRef);
+        }
+        sema.setType(literalRef, dstTypeRef);
+        for (const AstNodeRef wrapper : wrappers)
+            sema.setType(wrapper, dstTypeRef);
+        sema.setType(view.nodeRef(), dstTypeRef);
+        view.recompute(sema);
+        handled = true;
+        return Result::Continue;
+    }
+
     bool isImplicitNullableQualificationCast(const TypeInfo& srcType, const TypeInfo& dstType)
     {
         if (srcType.isNullable() == dstType.isNullable())
@@ -1988,6 +2041,11 @@ Result Cast::cast(Sema& sema, SemaNodeView& view, TypeRef dstTypeRef, CastKind c
 
     if (result == Result::Continue)
     {
+        bool typedTupleLiteral = false;
+        SWC_RESULT(tryCastRuntimeTupleLiteral(sema, typedTupleLiteral, view, dstTypeRef, castKind, effectiveFlags));
+        if (typedTupleLiteral)
+            return Result::Continue;
+
         StructOpCastData structOpCastData;
         SWC_RESULT(prepareStructOpCast(sema, structOpCastData, view, castRequest, effectiveFlags));
 

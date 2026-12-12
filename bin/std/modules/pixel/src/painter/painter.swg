@@ -1197,7 +1197,7 @@ impl Painter
     // Records an operation with its parameters. It overwrites the previous command when
     // `replaceLast` finds the same operation there, else it appends a new command to the
     // stream. The command written is returned for callers that go on to fill its payload.
-    #[Swag.Discardable]
+    #[Swag.Discardable, Swag.Inline]
     private mtd putCommand(op: CommandOp, replaceLast = false)->*Command
     {
         Swag.assert(.drawingBegin, "begin() not called before")

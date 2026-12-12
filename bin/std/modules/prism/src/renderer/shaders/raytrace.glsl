@@ -193,8 +193,6 @@ vec4 traceDiffuseTransmission(uint material, vec2 uv)
 // Reports whether a masked material lets the ray through at `uv`.
 bool traceAlphaRejects(uint material, vec2 uv)
 {
-    if ((traceMaterialFlags(material) & TraceMaterialMasked) == 0u)
-        return false;
     float alpha = traceMaterialBase(material).a;
     uint textureEntry = traceMaterialTextures(material).x;
     if (textureEntry != 0u)
@@ -387,6 +385,10 @@ bool traceCandidateRejected(rayQueryEXT query)
     uint  instance  = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
     uvec4 info      = floatBitsToUint(traceInstance(instance * 7u + 6u));
     uvec4 primitive = tracePrimitive(info.x);
+    // Guarded rays also report opaque triangles. Only masked candidates need UVs.
+    if ((traceMaterialFlags(primitive.z) & TraceMaterialMasked) == 0u)
+        return false;
+
     uvec4 tri       = traceTriangleRecord(primitive.y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false)));
     vec2  w         = rayQueryGetIntersectionBarycentricsEXT(query, false);
     vec2  uv        = traceVertexUv(tri.x) * (1.0 - w.x - w.y) + traceVertexUv(tri.y) * w.x + traceVertexUv(tri.z) * w.y;
@@ -603,6 +605,8 @@ vec3 traceFresnel(vec3 f0, float cosine)
 float traceGgx(float alpha, float nh)
 {
     float a2 = alpha * alpha;
+    // Unit vectors can round above one at a mirror highlight.
+    nh = min(nh, 1.0);
     float d  = nh * nh * (a2 - 1.0) + 1.0;
     return a2 / (TracePi * d * d);
 }
@@ -766,20 +770,29 @@ float traceEmissivePdf(uint index, float distance, float cosine)
 }
 
 // Samples a point on an emissive triangle by power, then uniformly in area.
-TraceLightSample traceSampleEmissive(vec3 position, inout TraceRandom random, out uint chosen, out vec3 weights)
+uint traceChooseEmissive(inout TraceRandom random, out vec3 weights)
+{
+    uint count = traceFrame.counts.x;
+    float u0 = traceNext(random), u1 = traceNext(random), u2 = traceNext(random), u3 = traceNext(random);
+    weights = vec3(0.0);
+    if (count == 0u)
+        return TraceNone;
+
+    float r = sqrt(u2);
+    weights = vec3(1.0 - r, r * (1.0 - u3), r * u3);
+    return traceAliasChoose(lightTables.y, count, u0, u1);
+}
+
+// The path tracer needs a solid angle density. ReSTIR stays in area measure.
+TraceLightSample traceSampleEmissive(vec3 position, inout TraceRandom random)
 {
     TraceLightSample result;
     result.pdf = 0.0;
-    uint count = traceFrame.counts.x;
-    float u0 = traceNext(random), u1 = traceNext(random), u2 = traceNext(random), u3 = traceNext(random);
-    chosen  = TraceNone;
-    weights = vec3(0.0);
-    if (count == 0u)
+    vec3 weights;
+    uint chosen = traceChooseEmissive(random, weights);
+    if (chosen == TraceNone)
         return result;
 
-    chosen = traceAliasChoose(lightTables.y, count, u0, u1);
-    float r = sqrt(u2);
-    weights = vec3(1.0 - r, r * (1.0 - u3), r * u3);
     vec3 a  = traceEmissiveVertex(chosen, 0u);
     vec3 b  = traceEmissiveVertex(chosen, 1u);
     vec3 c  = traceEmissiveVertex(chosen, 2u);

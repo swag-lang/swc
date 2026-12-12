@@ -19,5 +19,6 @@ void main()
 {
     uvec2 pixel = uvec2(gl_FragCoord.xy);
     vec4 value  = prismBuffer(traceAccumulations, accumulation).texels[pixel.y * width + pixel.x];
-    fragment    = vec4(value.rgb * exposure, value.a);
+    // Keep exposed highlights finite in the RGBA16F scene color.
+    fragment = vec4(min(value.rgb * exposure, vec3(65504.0)), value.a);
 }

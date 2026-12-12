@@ -35,6 +35,8 @@ const float HistoryLimit = 20.0;
 bool loadSurface(uint table, uint pixel, out TraceSurface s)
 {
     vec4 t0 = restirTexel(table, pixel * 4u);
+    if (t0.w <= 0.0)
+        return false;
     vec4 t1 = restirTexel(table, pixel * 4u + 1u);
     vec4 t2 = restirTexel(table, pixel * 4u + 2u);
     vec4 t3 = restirTexel(table, pixel * 4u + 3u);
@@ -50,12 +52,14 @@ bool loadSurface(uint table, uint pixel, out TraceSurface s)
     s.emission  = vec3(0.0);
     s.light     = TraceNone;
     s.material  = 0u;
-    return t0.w > 0.0;
+    return true;
 }
 
 void storeSurface(uint table, uint pixel, bool hit, TraceSurface s)
 {
     restirTexel(table, pixel * 4u)      = vec4(s.position, hit ? 1.0 : 0.0);
+    if (!hit)
+        return;
     restirTexel(table, pixel * 4u + 1u) = vec4(s.normal, s.roughness);
     restirTexel(table, pixel * 4u + 2u) = vec4(s.baseColor, s.metallic);
     restirTexel(table, pixel * 4u + 3u) = vec4(s.geometric, s.specular);
@@ -198,13 +202,13 @@ void main()
             vec3 wo = -direction;
             for (uint i = 0u; i < Candidates; i++)
             {
-                uint light;
                 vec3 weights;
-                TraceLightSample candidate = traceSampleEmissive(s.position, random, light, weights);
+                uint light = traceChooseEmissive(random, weights);
                 vec3 contribution, toLight;
                 float distance;
                 float target = evaluateSample(s, wo, light, weights.yz, contribution, toLight, distance);
-                float sourcePdf = candidate.pdf > 0.0 ? traceAliasProbability(lightTables.y, light) / traceEmissive(light * 5u).w : 0.0;
+                float area = traceEmissive(light * 5u).w;
+                float sourcePdf = target > 0.0 && area > 0.0 ? traceAliasProbability(lightTables.y, light) / area : 0.0;
                 updateReservoir(r, light, weights.yz, sourcePdf > 0.0 ? target / sourcePdf : 0.0, 1.0, target, random);
             }
 

@@ -163,7 +163,7 @@ func rewriteFile(path: string, change: func||(*Array!{u8}))
     Swag.require(baker.cache.stats.reads == 2 and baker.cache.stats.writes == writes + 3)
 }
 
-// A damaged file, whether a texel changed or the file was cut short, is not read: the environment
+// A damaged file, whether a stored byte changed or the file was cut short, is not read: the environment
 // or the BRDF table is computed again and its file replaced.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -180,7 +180,11 @@ func rewriteFile(path: string, change: func||(*Array!{u8}))
     let reference = expect first.bake(image, SmallEnvironment)
     let path      = first.cache.path(.Environment, first.environmentKey(image, SmallEnvironment))
 
-    rewriteFile(path, func(bytes: *Array!{u8}) { (unwrap bytes.buffer)[bytes.count / 2] ^= 0x10 })
+    // A byte in the middle of the first chunk of the payload.
+    let index = expect Streaming.PackIndex.load(path)
+    let chunk = index.chunk(0)
+    let flip  = chunk.fileOffset + chunk.storedSize / 2
+    rewriteFile(path, func|flip|(bytes: *Array!{u8}) { (unwrap bytes.buffer)[flip] ^= 0x10 })
     let flipped = expect first.bake(image, SmallEnvironment)
     Swag.require(first.cache.stats.reads == 0 and first.cache.stats.writes == 3)
     requireSameEnvironment(gpu, reference, flipped)
@@ -197,7 +201,7 @@ func rewriteFile(path: string, change: func||(*Array!{u8}))
         tablePath = deref file
     }
 
-    rewriteFile(tablePath, func(bytes: *Array!{u8}) { bytes.resize(#sizeof(BakeHeader)) })
+    rewriteFile(tablePath, func(bytes: *Array!{u8}) { bytes.resize(Streaming.Pack.HeaderSize) })
     var second = expect EnvironmentBaker.create(gpu, {brdfTableSize: 16, brdfTableSamples: 64, cacheDirectory: directory})
     Swag.require(second.cache.stats.reads == 0 and second.cache.stats.writes == 1)
     requireSameTexels(gpu, {first.brdfTable}, {second.brdfTable})

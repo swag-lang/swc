@@ -67,6 +67,19 @@ struct PackRange
     }
 }
 
+// One chunk of a pack, as [[Core.Streaming.PackIndex.chunk]] describes it.
+struct PackChunk
+{
+    public
+    {
+        fileOffset: u64       // First byte of the chunk in the file, a multiple of [[Core.Streaming.Pack.Alignment]].
+        storedSize: u32       // Bytes of the chunk in the file.
+        outputSize: u32       // Bytes of the chunk once decompressed, at most [[Core.Streaming.Pack.ChunkSize]].
+        codec:      Codec     // Storage of the chunk.
+        start:      u64       // First byte of the chunk in its resource, once decompressed.
+    }
+}
+
 // Header of a pack, as stored at the start of its file.
 #[Swag.NoDoc]
 struct PackHeader
@@ -546,6 +559,23 @@ impl PackIndex
     // Returns where part `part` of resource `resource` lies in the resource.
     mtd const part(resource: u32, part: u32)->PackRange => .parts[.resources[resource].firstPart + part]
 
+    // Returns the chunks of resource `resource`, as a range of chunk indices in resource order.
+    mtd const resourceChunks(resource: u32)->{first: u32, count: u32}
+    {
+        let entry = .resources[resource]
+        return {entry.firstChunk, entry.chunkCount}
+    }
+
+    // Returns the number of chunks of the pack.
+    mtd const chunkCount()->u32 => cast(u32, .chunks.count)
+
+    // Returns where chunk `chunk` is stored and what it holds.
+    mtd const chunk(chunk: u32)->PackChunk
+    {
+        let entry = .chunks[chunk]
+        return {entry.fileOffset, entry.storedSize, entry.outputSize, codecOf(entry.codec), .chunkStarts[chunk]}
+    }
+
     // Returns the bytes of the file the pack spans.
     mtd const fileSize()->u64
     {
@@ -561,6 +591,19 @@ impl PackIndex
 
 private impl PackIndex
 {
+    // Returns the codec of a stored chunk, whose value `validate` has checked.
+    func codecOf(value: u32)->Codec
+    {
+        switch value
+        {
+        case 1:  return .Zstd
+        case 2:  return .GDeflate
+        case 3:  return .Kraken
+        case 4:  return .BcPack
+        default: return .None
+        }
+    }
+
     // Checks that every table entry lies within the others and the file, and indexes the names.
     mtd validate(indexSize: u64) fail
     {
@@ -853,9 +896,9 @@ private impl PackSource
             let low   = Math.max(start, first)
             let high  = Math.min(start + entry.outputSize, end)
             var target = outer.destination[low - first until high - first]
-            switch entry.codec
+            switch PackIndex.codecOf(entry.codec)
             {
-            case cast(u32, Codec.None):
+            case .None:
                 if entry.storedSize != entry.outputSize
                 {
                     fail Errors.InvalidFormatError{"a stored pack chunk does not have its output size"}
@@ -863,7 +906,7 @@ private impl PackSource
 
                 Memory.copy(target.buffer, bytes.buffer + (low - start), target.count)
 
-            case cast(u32, Codec.Zstd):
+            case .Zstd:
                 if low == start and high == start + entry.outputSize
                 {
                     if try Compress.Zstd.decompressInto(target, bytes) != target.count

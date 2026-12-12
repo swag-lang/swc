@@ -76,9 +76,13 @@ void main()
             // Emissive surfaces light the probes that see them through their emission, and from
             // there every surface the probes light: sampling them again at the hit would count
             // their light twice. Past the volumes, the environment around the normal stands in for
-            // the light of the probes.
+            // the light of the probes. A cache hit supplies a local bounce gathered by another
+            // probe ray; misses keep the existing probe and environment estimate.
             vec4 probes     = sampleProbeIrradiance(s.position, s.normal);
-            vec3 irradiance = probeDirectIrradiance(s) + probes.rgb * probes.a + traceEnvironmentRadiance(s.normal) * TracePi * (1.0 - probes.a);
+            vec3 fallback   = probes.rgb * probes.a + traceEnvironmentRadiance(s.normal) * TracePi * (1.0 - probes.a);
+            vec3 cached;
+            vec3 indirect   = radianceCacheLookup(probePushCache, radianceCacheCell(s.position), cached) ? cached * TracePi : fallback;
+            vec3 irradiance = probeDirectIrradiance(s) + indirect;
             result = vec4(s.emission + probeOutgoing(s, irradiance), hit.t);
         }
     }

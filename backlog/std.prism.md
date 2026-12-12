@@ -2633,37 +2633,38 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 - Evidence: the probe volume (std.prism.023) gives diffuse light at its spacing, one meter in the
   finest cascade, so contact bounces, thin occluders and glossy indirect light come from the
-  screen, which forgets what leaves it; current engines trace per pixel and resample.
-- Next: add a world-space radiance cache (hashed cells of radiance updated by the probe and
-  reflection rays, after SHaRC) that traced rays terminate in, then a final gather: screen-space
-  probes placed adaptively every 8 to 16 pixels, traced through the screen first and the traced
-  scene beyond, importance-sampled from the previous frame's radiance, and interpolated per pixel
-  with ReSTIR GI resampling of their hits. Score it against probes plus screen on Sponza.
+  screen, which forgets what leaves it. A persistent hashed cache now gathers probe-ray hits, but
+  there is no per-pixel final gather or Sponza comparison against path tracing.
+- Next: update the cache from reflection rays, then add a final gather with adaptive screen-space
+  probes placed every 8 to 16 pixels, traced through the screen first and the traced scene beyond,
+  importance-sampled from the previous frame's radiance, and interpolated per pixel with ReSTIR GI
+  resampling of their hits. Score it against probes plus screen on Sponza.
 - Done when: Sponza's indirect light is closer to the path-traced reference than probes plus
   screen in every view, without the arcades' dark bias, at a cost a mid-range GPU affords.
 - Related: std.prism.023, std.prism.031, std.prism.038
 
 ### std.prism.037 — Light scenes with global illumination on devices without ray queries
 
-- Evidence: the probe volume, traced reflections and emissive lighting need `rayQuery`; a device
-  without it falls back to the unshadowed environment plus the screen.
-- Next: trace the probes through the software BVH of `RayScene` in compute (it already serves the
-  path tracer) at a lower ray budget, or through a global signed distance field built from the
-  meshes (cascaded clipmaps of distance, as Lumen's software path); keep parallax-corrected
-  reflection captures placed by the scene as the specular fallback; and offer probes baked offline
-  for static scenes, stored with the scene.
+- Evidence: `RayScene` and the trace shader already provide software BVH traversal, and probes now
+  use it when `rayQuery` is absent. Traced reflections still require ray queries; there is no
+  lower-budget Sponza comparison, scene reflection capture, or offline probe bake.
+- Next: measure a lower probe-ray budget on a ray-query-free device against the ray-query path on
+  Sponza, then add parallax-corrected reflection captures and offline-baked probes for static
+  scenes.
 - Done when: Sponza with ray queries turned off keeps the probes' bounce within an agreed error
   of the ray-query path, at a cost a device without ray tracing affords.
 - Related: std.prism.023, std.prism.031
 
 ### std.prism.038 — Denoise every traced and screen signal with one shared denoiser
 
-- Evidence: screen-space reflections, diffuse light, occlusion and traced reflections each carry
-  their own resolve, blur and temporal pass (std.prism.023), tuned apart and paid apart.
-- Next: one denoiser for every noisy signal, after ReBLUR and SVGF: demodulated diffuse and
-  specular, hit distance to size the spatial kernel, history length and confidence per pixel,
-  anti-firefly that keeps the mean, and a variance-guided spatial pass; the signals feed it
-  instead of their own filters. Then add traced shadows and traced ambient occlusion as inputs.
+- Evidence: screen-space reflections, diffuse light and occlusion share the temporal screen pass;
+  traced reflections now use it too, followed by their own composition pass. Diffuse still has a
+  separate bilateral blur, and the shared pass has no hit-distance kernel, history length,
+  confidence model, or variance-guided spatial pass.
+- Next: demodulate diffuse and specular, guide a shared spatial kernel by hit distance, track
+  history length and confidence, add mean-preserving anti-firefly handling and a variance-guided
+  spatial pass, then feed screen and traced signals through that denoiser. Add traced shadows and
+  traced ambient occlusion after validating Sponza scores and total pass cost.
 - Done when: the screen and traced signals share one denoiser, Sponza's scores are no worse than
   with the separate filters, and the passes cost less in total.
 - Related: std.prism.023, std.prism.031

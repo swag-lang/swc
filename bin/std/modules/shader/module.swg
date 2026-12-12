@@ -1,7 +1,7 @@
 /*
-Shader is the shader toolchain of the Swag renderers: it turns GLSL into SPIR-V, caches the
-result on disk, and reflects the descriptor bindings and push constants a SPIR-V module declares,
-so that a backend builds pipeline layouts without hand-written tables.
+Shader is the shader toolchain of the Swag renderers: it turns GLSL into SPIR-V, cooks the result
+into the tiers of a [[Core.Cook.Cache]], and reflects the descriptor bindings and push constants a
+SPIR-V module declares, so that a backend builds pipeline layouts without hand-written tables.
 
 The module talks to no graphics API. A Vulkan backend consumes its SPIR-V directly; an OpenGL
 4.6 backend could load the same code through `GL_ARB_gl_spirv`; a Direct3D 12 backend will add a
@@ -9,20 +9,21 @@ DXIL target behind the same [[Shader.Source]] and [[Shader.Cache]].
 
 - [[Shader.Compiler]] loads shaderc at run time (`libshaderc.so.1` on Linux, `shaderc_shared.dll`
   from the Vulkan SDK on Windows) and compiles GLSL to SPIR-V 1.6 for Vulkan 1.3.
-- [[Shader.Cache]] finds the SPIR-V of a source by its key: first in a precompiled set written
-  offline by `tools/shaders.py` with `glslangValidator`, so shipped programs need no compiler,
-  then in an on-disk cache keyed by the source, its variant definitions and the compiler's
-  identity, compiling and storing it on a miss.
+- [[Shader.Cache]] treats a compiled shader as a cooked asset: it finds the SPIR-V of a source by
+  its content, its included files, its definitions, its target and its compiler in any tier, a
+  local one, a baked set shipped read-only with a program, or a shared one, and compiles it only
+  when no tier holds it. A program without shaderc finds what its build cooked.
 - [[Shader.Reflection.parse]] reads the SPIR-V words of one stage, and [[Shader.Layout.merge]]
   combines the stages of a pipeline into its descriptor sets and push-constant range.
 
 ```swag
-var compiler = try Shader.Compiler.load()
-let cache    = try Shader.Cache.open("cache/shaders", precompiled: "shaders")
-let source   = Shader.Source{text: computeText, stage: .Compute, defines: [{"TILE", "16"}]}
-let words    = try cache.load(source, ref compiler)
-let stage    = try Shader.Reflection.parse(words.toSlice())
-let layout   = try Shader.Layout.merge([stage])
+let tiers: [2] Cook.Tier = [{path: "cache/shaders"}, {path: "shaders", access: .Read}]
+var cache: Shader.Cache
+cache.open({cook: {tiers: tiers}})
+let source = Shader.Source{text: computeText, stage: .Compute, defines: [{"TILE", "16"}]}
+let words  = try cache.load(source)
+let stage  = try Shader.Reflection.parse(words.toSlice())
+let layout = try Shader.Layout.merge([stage])
 ```
 
 Compilation and parsing report malformed input and missing libraries through `fail`. A

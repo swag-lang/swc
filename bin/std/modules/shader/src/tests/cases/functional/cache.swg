@@ -3,35 +3,49 @@
 
 using Core
 
-// The precompiled key matches the one `tools/shaders.py` printed, whatever the line endings and
-// definition order; definitions sort by bytes.
+// Without a compiler and without a tier that lists one, nothing is found and nothing is cooked:
+// a lookup is missing and a load fails, saying why.
 #test
 {
-    let text = expect File.readAllText(testFixturePath("fill.comp"))
-    let source = Shader.Source{text: text, stage: .Compute}
-    Swag.require(source.key("") == FillKey)
+    let directory = emptyTestDirectory("nocompiler")
+    defer discard catch Directory.delete(directory, recurse: true)
+    let tiers: [1] Cook.Tier = [{path: directory}]
+    var cache: Shader.Cache
+    cache.open({cook: {tiers: tiers}, compile: false})
+    Swag.require(not cache.canCompile() and cache.toolchain() == "")
 
-    var unix: String = text
-    unix.replace("\r\n", "\n")
-    Swag.require(Shader.Source{text: unix, stage: .Compute}.key("") == FillKey)
+    let text  = expect File.readAllText(testFixturePath("fill.comp"))
+    let found = cache.find({text: text, stage: .Compute})
+    Swag.require(found.origin == .Missing and found.words.isEmpty() and found.error.count > 0)
 
-    // tools/shaders.py key --define b=2 --define B=1 --define a fill.comp
-    let defines: [3] Shader.Define = [{"b", "2"}, {"a", ""}, {"B", "1"}]
-    let variant = Shader.Source{text: text, stage: .Compute, defines: defines}
-    Swag.require(variant.key("") == "576056d905698b8a126f3c4d9a36079284fbd2fa652a6dd833ef11859ed6a941")
-    Swag.require(variant.key("compiler") != variant.key(""))
+    var failure: Swag.Error
+    discard catch cache.load({text: text, stage: .Compute}) into failure
+    Swag.require(failure.value() != null)
+    Swag.require(cache.stats().missing == 2 and cache.stats().compiled == 0)
+    Swag.require(not File.exists(Path.combine(directory, Shader.ToolchainFileName)))
 }
 
-// A precompiled shader loads without a compiler; a missing one fails without a compiler.
+// A tier lists the compilers of its shaders; a cache without a compiler keys its lookups with
+// them, in order, each once.
 #test
 {
-    let cache = expect Shader.Cache.open("", precompiled: precompiledFixtures())
-    let text  = expect File.readAllText(testFixturePath("fill.comp"))
-    let words = expect cache.load({text: text, stage: .Compute}, null)
-    Swag.require(words.count > 5 and words[0] == Shader.SpirvMagic)
+    let directory = emptyTestDirectory("toolchains")
+    defer discard catch Directory.delete(directory, recurse: true)
+    discard expect File.writeAllText(Path.combine(directory, Shader.ToolchainFileName), "first\r\nsecond\n\nfirst\n")
+    let tiers: [1] Cook.Tier = [{path: directory, access: .Read}]
+    var cache: Shader.Cache
+    cache.open({cook: {tiers: tiers}, compile: false})
+    Swag.require(cache.toolchain() == "first")
+    let found = cache.find({text: "#version 450\nvoid main() {}\n", stage: .Compute})
+    Swag.require(found.origin == .Missing)
+}
 
-    let missing: [1] Shader.Define = [{"MISSING", "1"}]
-    var failure: Swag.Error
-    discard catch cache.load({text: text, stage: .Compute, defines: missing}, null) into failure
-    Swag.require(failure.value() != null)
+// An include line names a file between quotes, with any spacing around the directive.
+#test
+{
+    Swag.require(Shader.Cache.includedName("#include \"common.glsl\"") == "common.glsl")
+    Swag.require(Shader.Cache.includedName("  #  include   \"dir/a.glsl\"  ") == "dir/a.glsl")
+    Swag.require(Shader.Cache.includedName("#include <system.glsl>") == "")
+    Swag.require(Shader.Cache.includedName("#define include \"x\"") == "")
+    Swag.require(Shader.Cache.includedName("// #include \"x\"") == "")
 }

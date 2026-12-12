@@ -15,6 +15,15 @@ const CoverFragment = """
     void main() { fragment = color; }
     """
 
+// Reads the same block as the cover fragment and draws its green channel in red: the fallback
+// of the cover pipeline.
+const RedFragment = """
+    #version 450
+    layout(std140) uniform Paint { vec4 color; };
+    out vec4 fragment;
+    void main() { fragment = vec4(color.g, 0.0, 0.0, 1.0); }
+    """
+
 // Returns a new directory under the temporary directory.
 func freshDirectory(name: string)->String
 {
@@ -23,12 +32,21 @@ func freshDirectory(name: string)->String
     return result
 }
 
-// Draws the cover pipeline in green and returns the center pixel.
-func coverColor(gpu: IDevice)->Pixel.Color fail
+// Deletes the directories `paths`.
+func deleteDirectories(paths: [..] const String)
 {
-    let blocks: [1] string = ["Paint"]
-    let pipeline = try gpu.createPipeline({shaders: {CoverVertex, CoverFragment}, uniformBlocks: blocks, cullMode: .None, depthTest: false})
-    defer gpu.destroyPipeline(pipeline)
+    for path in paths
+    {
+        catch Directory.delete(deref path, recurse: true)
+    }
+}
+
+// Returns the cooked shaders a device writes under `cacheDirectory`.
+func shaderTier(cacheDirectory: String)->String => Path.combine(cacheDirectory, "shaders")
+
+// Draws `pipeline`, a cover pipeline, with paint green and returns the center pixel.
+func drawCover(gpu: IDevice, pipeline: PipelineHandle)->Pixel.Color fail
+{
     let target = try gpu.createTarget({width: 4, height: 4})
     defer gpu.destroyTarget(target)
 
@@ -42,49 +60,263 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     return (try gpu.readTarget(target)).pixelColor(2, 2)
 }
 
-// A device run with a source directory writes every shader it compiles there, named by its
-// precompiled key. Compiled offline, as `tools/shaders.py compile --dialect implicit` does, they
-// form the precompiled set a device without shaderc runs from; without the set, such a device
-// cannot open.
+// Creates the cover pipeline drawing `fragment`, with `fallback` as its fallback fragment.
+func createCover(gpu: IDevice, fragment: string, fallback: string = "")->PipelineHandle fail
+{
+    let blocks: [1] string = ["Paint"]
+    var desc = PipelineDesc{shaders: {CoverVertex, fragment}, uniformBlocks: blocks, cullMode: .None, depthTest: false}
+    if fallback.count
+    {
+        desc.fallback = {CoverVertex, fallback}
+    }
+
+    return try gpu.createPipeline(desc)
+}
+
+// Destroys `pipeline` of `gpu`.
+func releasePipeline(gpu: IDevice, pipeline: PipelineHandle) => gpu.destroyPipeline(pipeline)
+
+// Draws the cover pipeline in green and returns the center pixel.
+func coverColor(gpu: IDevice)->Pixel.Color fail
+{
+    let pipeline = try createCover(gpu, CoverFragment)
+    defer gpu.destroyPipeline(pipeline)
+    return try drawCover(gpu, pipeline)
+}
+
+// A device cooks every shader it compiles into the `shaders` directory of its cache directory.
+// That directory, as the baked tier of a device without a compiler, is all it needs to open
+// and draw; without it, such a device cannot open. Opened again on the same directory, a
+// device compiles nothing. A device with an empty local tier finds in a shared tier what another
+// device cooked there.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let sources     = freshDirectory("sources")
-    let precompiled = freshDirectory("precompiled")
-    let empty       = freshDirectory("empty")
-    defer
-    {
-        catch Directory.delete(sources, recurse: true)
-        catch Directory.delete(precompiled, recurse: true)
-        catch Directory.delete(empty, recurse: true)
-    }
+    let baking  = freshDirectory("baking")
+    let shipped = freshDirectory("shipped")
+    let empty   = freshDirectory("empty")
+    let shared  = freshDirectory("shared")
+    let first   = freshDirectory("first")
+    let second  = freshDirectory("second")
+    let all: [6] String = [baking, shipped, empty, shared, first, second]
+    defer deleteDirectories(all)
 
-    let collecting = expect VulkanDevice.open({validation: true, shaderDirectory: empty, shaderSources: sources})
-    Swag.require((expect coverColor(collecting)).argb == Pixel.Argb.Lime)
-    closeTestDevice(collecting)
+    let cold = expect VulkanDevice.open({validation: true, cacheDirectory: baking, bakedShaders: empty})
+    Swag.require((expect coverColor(cold)).argb == Pixel.Argb.Lime)
+    Swag.require(cold.stats().shaderCompiles != 0)
+    Swag.require(cold.stats().blockingCompiles == cold.stats().shaderCompiles)
+    closeTestDevice(cold)
 
-    // The prelude probe for each stage, and the cover pipeline.
-    var compiler = expect Shader.Compiler.load()
-    let files    = expect Directory.enumerateFiles(sources)
-    Swag.require(files.count == 5)
-    for file in files
-    {
-        let text      = expect File.readAllText(file.fullName)
-        let extension = unwrap Path.extension(file.fullName)
-        let stage     = extension == ".vert" ? Shader.Stage.Vertex : (extension == ".frag" ? Shader.Stage.Fragment : Shader.Stage.Compute)
-        let source    = Shader.Source{text: text, stage: stage, dialect: .Implicit}
-        let key       = source.key("")
-        Swag.require(key == unwrap Path.fileNameWithoutExtension(file.fullName))
-        let words = expect compiler.compile(source)
-        let bytes = Swag.makeSlice(cast([*] const u8, cast([*] const void, words.storage())), words.count * #sizeof(u32))
-        discard expect File.writeAllBytes(Path.combine(precompiled, Format.toString("%.spv", key)), bytes)
-    }
+    let warm = expect VulkanDevice.open({validation: true, cacheDirectory: baking, bakedShaders: empty})
+    Swag.require((expect coverColor(warm)).argb == Pixel.Argb.Lime)
+    Swag.require(warm.stats().shaderCompiles == 0)
+    Swag.require(warm.stats().shadersFound != 0)
+    closeTestDevice(warm)
 
-    let shipped = expect VulkanDevice.open({validation: true, shaderDirectory: precompiled, compileShaders: false})
-    Swag.require((expect coverColor(shipped)).argb == Pixel.Argb.Lime)
-    closeTestDevice(shipped)
+    let baked = shaderTier(baking)
+    let compilerless = expect VulkanDevice.open({validation: true, cacheDirectory: shipped, bakedShaders: baked, compileShaders: false})
+    Swag.require(not compilerless.shaders().canCompile())
+    Swag.require((expect coverColor(compilerless)).argb == Pixel.Argb.Lime)
+    Swag.require(compilerless.stats().shaderCompiles == 0)
+    closeTestDevice(compilerless)
 
     var error: Swag.Error
-    discard catch VulkanDevice.open({shaderDirectory: empty, compileShaders: false}) into error
+    discard catch VulkanDevice.open({cacheDirectory: shipped, bakedShaders: empty, compileShaders: false}) into error
     Swag.require(error.value() != null)
+
+    let writer = expect VulkanDevice.open({validation: true, cacheDirectory: first, bakedShaders: empty, sharedShaders: shared})
+    Swag.require((expect coverColor(writer)).argb == Pixel.Argb.Lime)
+    Swag.require(writer.stats().shaderCompiles != 0)
+    closeTestDevice(writer)
+
+    let reader = expect VulkanDevice.open({validation: true, cacheDirectory: second, bakedShaders: empty, sharedShaders: shared})
+    Swag.require((expect coverColor(reader)).argb == Pixel.Argb.Lime)
+    Swag.require(reader.stats().shaderCompiles == 0)
+    closeTestDevice(reader)
+}
+
+// A pipeline whose shaders no tier holds draws with its fallback at once, and its own shaders
+// cook off the frame: no frame compiles. The submission after the cook swaps the pipeline built
+// from them in, under the same handle. Without a compiler the fallback stays.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let cache    = freshDirectory("cooking")
+    let shipped  = freshDirectory("fallbackonly")
+    let empty    = freshDirectory("empty")
+    let all: [3] String = [cache, shipped, empty]
+    defer deleteDirectories(all)
+
+    let gpu = expect VulkanDevice.open({validation: true, cacheDirectory: cache, bakedShaders: empty})
+
+    // Cooks the fallback, as a baked set would hold it.
+    let red = expect createCover(gpu, RedFragment)
+    Swag.require((expect drawCover(gpu, red)).argb == Pixel.Argb.Red)
+    releasePipeline(gpu, red)
+
+    let blocking = gpu.stats().blockingCompiles
+    let pipeline = expect createCover(gpu, CoverFragment, RedFragment)
+    Swag.require(gpu.stats().fallbackPipelines == 1)
+    Swag.require((expect drawCover(gpu, pipeline)).argb == Pixel.Argb.Red)
+
+    // The pipeline drew in a format its description did not state: the cook thread adds that
+    // variant before the swap.
+    gpu.waitForShaderCooks()
+    let compiles = gpu.stats().shaderCompiles
+    Swag.require(gpu.stats().pendingPipelines == 1)
+    var color = expect drawCover(gpu, pipeline)
+    for 2 where color.argb != Pixel.Argb.Lime
+    {
+        gpu.waitForShaderCooks()
+        color = expect drawCover(gpu, pipeline)
+    }
+
+    Swag.require(color.argb == Pixel.Argb.Lime)
+    Swag.require(gpu.stats().swappedPipelines == 1)
+    Swag.require(gpu.stats().pendingPipelines == 0)
+    Swag.require(gpu.stats().shaderCompiles == compiles)
+    Swag.require(gpu.stats().blockingCompiles == blocking)
+    Swag.require(gpu.stats().failedCooks == 0)
+    releasePipeline(gpu, pipeline)
+    closeTestDevice(gpu)
+
+    // The cover shaders are cooked now; the fallback-only device reads a tier without them.
+    let fallbackTier = freshDirectory("fallbacktier")
+    defer catch Directory.delete(fallbackTier, recurse: true)
+    let baker = expect VulkanDevice.open({validation: true, cacheDirectory: fallbackTier, bakedShaders: empty})
+    let probe = expect createCover(baker, RedFragment)
+    releasePipeline(baker, probe)
+    closeTestDevice(baker)
+
+    let compilerless = expect VulkanDevice.open({validation: true, cacheDirectory: shipped, bakedShaders: shaderTier(fallbackTier), compileShaders: false})
+    let stuck = expect createCover(compilerless, CoverFragment, RedFragment)
+    Swag.require(compilerless.stats().fallbackPipelines == 1)
+    Swag.require(compilerless.stats().pendingPipelines == 0)
+    Swag.require((expect drawCover(compilerless, stuck)).argb == Pixel.Argb.Red)
+    compilerless.waitForShaderCooks()
+    Swag.require((expect drawCover(compilerless, stuck)).argb == Pixel.Argb.Red)
+    Swag.require(compilerless.stats().shaderCompiles == 0)
+    releasePipeline(compilerless, stuck)
+    closeTestDevice(compilerless)
+}
+
+// Builds the textured square scene with a red image.
+func redSquare()->Prism.Scene
+{
+    var result = texturedSquare(Prism.Sampler{})
+    let red: [4] u8 = [255, 0, 0, 255]
+    result.images.add(Pixel.Image.create(1, 1, .RGBA8, red))
+    return result
+}
+
+// Returns whether the center of `frame` shows the red texture: the neutral permutation draws
+// the white base color instead.
+func showsTexture(frame: Pixel.Image)->bool
+{
+    let center = frame.pixelColor(32, 32)
+    return center.r > 128 and center.g < 64 and center.b < 64
+}
+
+// Draws `scene` from the front on blue into a new target and returns the frame.
+func drawScene(gpu: IDevice, renderer: *Renderer, scene: *const Prism.Scene)->Pixel.Image fail
+{
+    var world: RenderWorld
+    world.extract(scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = try gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    try renderer.render(ref world, camera, target, {0, 0, 1, 1})
+    return try gpu.readTarget(target)
+}
+
+// Bakes the shaders of a renderer into the local tier of `cacheDirectory`: its passes, its
+// neutral permutations and a frame of `scene`.
+func bakeRenderer(cacheDirectory, empty: String, scene: *Prism.Scene)
+{
+    let gpu = expect VulkanDevice.open({validation: true, cacheDirectory: cacheDirectory, bakedShaders: empty})
+    defer closeTestDevice(gpu)
+    var renderer = expect Renderer.create(gpu)
+    expect renderer.bakeFallbacks()
+    expect renderer.upload(scene)
+    discard expect drawScene(gpu, ref renderer, scene)
+}
+
+// Draws `scene` on a device without a compiler that reads the baked tier `baked`.
+func drawWithoutCompiler(cacheDirectory, baked: String, scene: *Prism.Scene)
+{
+    let gpu = expect VulkanDevice.open({validation: true, cacheDirectory: cacheDirectory, bakedShaders: baked, compileShaders: false})
+    defer closeTestDevice(gpu)
+    var renderer = expect Renderer.create(gpu)
+    expect renderer.upload(scene)
+    let frame = expect drawScene(gpu, ref renderer, scene)
+    Swag.require(frame.pixelColor(32, 32).argb != frame.pixelColor(0, 0).argb)
+    Swag.require(not showsTexture(frame))
+    Swag.require(gpu.stats().fallbackPipelines != 0)
+    Swag.require(gpu.stats().shaderCompiles == 0)
+}
+
+// Draws `scene` on a device with a compiler that reads the baked tier `baked`, until its own
+// shaders are cooked, and returns the fallback pipelines it created.
+func drawCooking(cacheDirectory, baked: String, scene: *Prism.Scene)->u32
+{
+    let gpu = expect VulkanDevice.open({validation: true, cacheDirectory: cacheDirectory, bakedShaders: baked})
+    defer closeTestDevice(gpu)
+    var renderer = expect Renderer.create(gpu)
+    expect renderer.upload(scene)
+    let frame = expect drawScene(gpu, ref renderer, scene)
+    Swag.require(gpu.stats().blockingCompiles == 0)
+    let result = gpu.stats().fallbackPipelines
+    if result == 0
+    {
+        Swag.require(gpu.stats().shaderCompiles == 0)
+        Swag.require(showsTexture(frame))
+        return result
+    }
+
+    // The cook may finish between the submissions of the first frame, which then shows the
+    // texture already.
+    Swag.require(frame.pixelColor(32, 32).argb != frame.pixelColor(0, 0).argb)
+    gpu.waitForShaderCooks()
+    let compiles = gpu.stats().shaderCompiles
+    Swag.require(compiles != 0)
+    var cooked = expect drawScene(gpu, ref renderer, scene)
+    for 2 where gpu.stats().pendingPipelines != 0
+    {
+        gpu.waitForShaderCooks()
+        cooked = expect drawScene(gpu, ref renderer, scene)
+    }
+
+    Swag.require(gpu.stats().pendingPipelines == 0)
+    Swag.require(gpu.stats().swappedPipelines == result)
+    Swag.require(gpu.stats().shaderCompiles == compiles)
+    Swag.require(gpu.stats().blockingCompiles == 0)
+    Swag.require(showsTexture(cooked))
+    return result
+}
+
+// A baking run creates the renderer, its neutral permutations and a frame of a plain material
+// into its local tier: the baked set. A device without a compiler draws a textured material from
+// that set with the neutral permutation of its pass, compiling nothing. A device with a compiler
+// draws it the same way at once, cooks its own permutation off the frame and swaps it in. Opened
+// again, it finds everything.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let baking  = freshDirectory("rendererbake")
+    let shipped = freshDirectory("renderershipped")
+    let cooking = freshDirectory("renderercooking")
+    let empty   = freshDirectory("empty")
+    let all: [4] String = [baking, shipped, cooking, empty]
+    defer deleteDirectories(all)
+
+    var plain = redSquare()
+    plain.materials[0] = Prism.Material{unlit: true}
+    bakeRenderer(baking, empty, ref plain)
+
+    let baked = shaderTier(baking)
+    var scene = redSquare()
+    drawWithoutCompiler(shipped, baked, ref scene)
+    Swag.require(drawCooking(cooking, baked, ref scene) != 0)
+    Swag.require(drawCooking(cooking, baked, ref scene) == 0)
 }

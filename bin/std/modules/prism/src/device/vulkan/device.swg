@@ -24,10 +24,11 @@ struct VulkanDeviceOptions
     public
     {
         validation:      bool              // Whether to run under the Khronos validation layer, which must be installed.
-        cacheDirectory:  string = ""       // Directory of compiled shaders and the pipeline cache; empty for a `swag-prism` directory under the temporary directory.
-        shaderDirectory: string = ""       // Precompiled shaders; empty for the `SWAG_PRISM_SHADERS` variable, else `prism-shaders` beside the executable.
-        shaderSources:   string = ""       // Where to write the source of every shader the device compiles, for `tools/shaders.py`; empty for the `SWAG_PRISM_SHADER_SOURCES` variable, else nowhere.
-        compileShaders:  bool   = true     // Whether a shader missing from the precompiled set compiles with shaderc, when the library is installed.
+        cacheDirectory:  string = ""       // Directory of the pipeline cache, whose `shaders` directory is the local tier of cooked shaders; empty for a `swag-prism` directory under the temporary directory.
+        bakedShaders:    string = ""       // Shaders baked with the program, a read-only cook tier; empty for the `SWAG_PRISM_SHADERS` variable, else `prism-shaders` beside the executable.
+        sharedShaders:   string = ""       // Shared tier of cooked shaders, read and written, such as a directory on a network volume; empty for none.
+        compileShaders:  bool   = true     // Whether a shader that no tier holds is compiled with shaderc, when the library is installed.
+        shaderFallbacks: bool   = true     // Whether a pipeline whose shaders no tier holds draws with its fallback while they cook; off, they compile at once, as a frame read back must be exact.
     }
 }
 
@@ -51,6 +52,15 @@ struct VulkanDeviceStats
         setWrites:          u64     // Legacy descriptor sets allocated and written.
         pushConstantWrites: u64     // `vkCmdPushConstants` calls.
         parallelLists:      u64     // Lists translated as parallel jobs, each in its own command pool.
+
+        // What the shader cook cache did, since the device opened.
+        shaderCompiles:    u64     // Shaders compiled, on any thread.
+        shadersFound:      u64     // Shader lookups a cook tier answered.
+        blockingCompiles:  u64     // Shaders compiled on the thread that created a pipeline, which waited for them.
+        fallbackPipelines: u32     // Pipelines created with their fallback shaders, their own being in no tier.
+        pendingPipelines:  u32     // Of them, those whose own shaders are cooking now.
+        swappedPipelines:  u32     // Pipelines whose cooked shaders replaced the fallback.
+        failedCooks:       u32     // Pipelines whose own shaders did not compile: they keep the fallback.
     }
 }
 
@@ -62,11 +72,15 @@ struct VulkanDeviceStats
 //
 // Where the device has them, it also enables storage images of the extended formats
 // (`storageTextures`), and acceleration structures with ray queries (`rayQuery`); [[Prism.IDevice.features]]
-// reports what it found. Shaders arrive as GLSL 4.50 written against the Prism prelude. The device looks their SPIR-V up
-// in the shader cache, which holds the precompiled shaders of Prism, and compiles a missing one
-// with shaderc when the library is installed; it then gives the uniform blocks and samplers of
-// [[Prism.PipelineDesc]] their bindings by name. Clip depth runs from -1 to 1, as the projections
-// of Prism produce it, and row zero of a target is its bottom row, at clip y -1.
+// reports what it found. Shaders arrive as GLSL 4.50 written against the Prism prelude. Their
+// SPIR-V is a cooked asset ([[Shader.Cache]]): the device finds it in its tiers (the local one under
+// `cacheDirectory`, the baked set shipped with the program, a shared one), and otherwise compiles
+// it with shaderc when the library is installed; it then gives the uniform blocks and samplers of
+// [[Prism.PipelineDesc]] their bindings by name. A pipeline whose shaders no tier holds and that
+// names fallback shaders found in a tier is created from them at once, while its own shaders cook
+// on a thread of the device; a later submission swaps the cooked pipeline in, its compilation
+// done off the frame (unless `shaderFallbacks` is off). Clip depth runs from -1 to 1, as the
+// projections of Prism produce it, and row zero of a target is its bottom row, at clip y -1.
 //
 // Memory comes from a sub-allocator of 64 MiB blocks. Each submission records each list into its
 // own command buffer, recording a command only for a state that changes, and signals the timeline
@@ -114,11 +128,11 @@ struct VulkanDevice
     queryPools: Array!{VulkanQueryPool}
     structures: Array!{VulkanStructure}
 
-    compiler:      Shader.Compiler
-    hasCompiler:   bool     // Whether shaderc loaded.
-    shaderCache:   Shader.Cache
-    shaderSources: String     // Directory receiving compiled sources, or empty.
-    pipelineCache: VkPipelineCache
+    shaderCache:    Shader.Cache
+    shaderFeatures: String               // Device features in every shader key.
+    pipelineCache:  VkPipelineCache
+    cookThread:     Swag.Executor        // Where the shaders of fallback pipelines cook, one at a time.
+    cookJobs:       Array!{*VulkanCookJob}
 
     // The bindless tables: one descriptor set bound by every command buffer.
     bindless:     PipelineLayout     // Layout of set zero and the push constants, from the prelude.
@@ -156,8 +170,9 @@ impl VulkanDevice
     // Creates a Vulkan device.
     //
     // Fails when the system has no Vulkan loader, no device with the features Prism needs, or,
-    // with `validation`, no validation layer. Without shaderc, the device runs from the
-    // precompiled shaders alone, and creating a pipeline whose shaders are not in the set fails.
+    // with `validation`, no validation layer. Without shaderc, the device runs from the shaders
+    // its tiers hold, among them the baked set, and creating a pipeline whose shaders are in no
+    // tier fails, unless it names fallback shaders a tier holds.
     func open(options: VulkanDeviceOptions = {})->*VulkanDevice fail
     {
         // Tables of entry points start unresolved: the device starts as zeroed memory, which is
@@ -168,11 +183,6 @@ impl VulkanDevice
         result.options          = options
         result.parallelCommands = ParallelEncodeCommands
         result.cacheDirectory   = options.cacheDirectory.count ? String.from(options.cacheDirectory) : Path.combine(Env.getSpecialDirectory(.Temp), "swag-prism")
-        if options.compileShaders
-        {
-            catch result.loadCompiler()
-        }
-
         try result.createInstance()
         try result.pickPhysicalDevice()
         try result.createDevice()
@@ -193,13 +203,21 @@ impl VulkanDevice
     mtd stats()->VulkanDeviceStats
     {
         var result = .counters
-        result.allocatedBytes = .memory.allocatedBytes
-        result.usedBytes      = .memory.usedBytes
+        result.allocatedBytes   = .memory.allocatedBytes
+        result.usedBytes        = .memory.usedBytes
+        let shaders             = .shaderCache.stats()
+        result.shaderCompiles   = shaders.compiled
+        result.shadersFound     = shaders.found
+        result.pendingPipelines = cast(u32, .cookJobs.count)
         return result
     }
 
+    // Returns the cache of the cooked shaders of the device.
+    mtd shaders()->*Shader.Cache => ref .shaderCache
+
     mtd opDrop()
     {
+        .stopCooking()
         if .device != cast(VkDevice, 0)
         {
             discard .vkd.vkDeviceWaitIdle(.device)
@@ -612,44 +630,40 @@ internal impl VulkanDevice
         .sampleCounts = cast(u32, properties.limits.framebufferColorSampleCounts & properties.limits.framebufferDepthSampleCounts) | 1
     }
 
-    // Opens the shader cache and loads the pipeline cache saved by an earlier run.
-    mtd loadCompiler() fail
-    {
-        .compiler    = try Shader.Compiler.load()
-        .hasCompiler = true
-    }
-
-    // Opens the shader cache over the precompiled set, and the pipeline cache.
+    // Opens the tiers of the cooked shaders, the thread that cooks them, and the pipeline cache.
     mtd createCaches() fail
     {
         catch Directory.create(.cacheDirectory, true)
-        var precompiled = String.from(.options.shaderDirectory)
-        if precompiled.isEmpty()
+        var baked = String.from(.options.bakedShaders)
+        if baked.isEmpty()
         {
-            precompiled = Env.variable("SWAG_PRISM_SHADERS")
+            baked = Env.variable("SWAG_PRISM_SHADERS")
         }
 
-        if precompiled.isEmpty()
+        if baked.isEmpty()
         {
             let executable = Env.executablePath()
             if let directory = Path.directoryName(executable)
             {
-                precompiled = Path.combine(directory, "prism-shaders")
+                baked = Path.combine(directory, "prism-shaders")
             }
         }
 
-        .shaderSources = String.from(.options.shaderSources)
-        if .shaderSources.isEmpty()
+        let local = Path.combine(.cacheDirectory, "shaders")
+        var tiers: Array!{Cook.Tier}
+        tiers.add(Cook.Tier{path: local})
+        if Directory.exists(baked)
         {
-            .shaderSources = Env.variable("SWAG_PRISM_SHADER_SOURCES")
+            tiers.add(Cook.Tier{path: baked, access: .Read})
         }
 
-        if .shaderSources.count
+        if .options.sharedShaders.count
         {
-            try Directory.create(.shaderSources, true)
+            tiers.add(Cook.Tier{path: .options.sharedShaders, shared: true})
         }
 
-        .shaderCache = try Shader.Cache.open(.cacheDirectory, precompiled)
+        .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders})
+        .cookThread.start(.Background)
 
         var data: Array!{u8}
         let path = .pipelineCachePath()

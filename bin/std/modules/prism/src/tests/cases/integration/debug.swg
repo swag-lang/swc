@@ -80,7 +80,7 @@ func gridOcclusionScene()->Scene
 #[Swag.TestTag("integration.renderer.vulkan.grid")]
 #test
 {
-    let device = expect VulkanDevice.open({validation: false})
+    let device = expect VulkanDevice.open({validation: false, shaderFallbacks: false})
     defer VulkanDevice.close(device)
     let gpu: IDevice = device
 

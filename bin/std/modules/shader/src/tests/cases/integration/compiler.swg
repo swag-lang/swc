@@ -3,8 +3,9 @@
 
 using Core
 
-// shaderc compiles a variant at run time; its reflection matches the source, the cache stores
-// it under the compiler's identity, and diagnostics come back as a compile error.
+// shaderc compiles a variant at run time; its reflection matches the source, the cache cooks it
+// once under the compiler's identity and finds it after, and diagnostics come back as a compile
+// error.
 #[Swag.TestTag("integration.shader.compiler")]
 #test
 {
@@ -26,13 +27,23 @@ using Core
 
     let directory = emptyTestDirectory("compiler")
     defer discard catch Directory.delete(directory, recurse: true)
-    let cache  = expect Shader.Cache.open(directory)
-    let stored = expect cache.load(source, ref compiler)
+    let tiers: [1] Cook.Tier = [{path: directory}]
+    var cache: Shader.Cache
+    cache.open({cook: {tiers: tiers}})
+    Swag.require(cache.canCompile() and cache.toolchain() == compiler.identity)
+    Swag.require(cache.find(source).origin == .Missing)
+    let stored = expect cache.load(source)
     Swag.require(stored.count == words.count)
-    let entry = Path.combine(directory, Format.toString("%.spv", source.key(compiler.identity)))
-    Swag.require(File.exists(entry))
-    let reloaded = expect cache.load(source, ref compiler)
-    Swag.require(reloaded.count == words.count and reloaded[words.count - 1] == words[words.count - 1])
+    let reloaded = cache.find(source)
+    Swag.require(reloaded.origin == .Found and reloaded.words.count == words.count and reloaded.words[words.count - 1] == words[words.count - 1])
+    Swag.require(cache.stats().compiled == 1)
+
+    // Another definition or another order of the same definitions.
+    let other: [1] Shader.Define = [{"GROUP", "64"}]
+    Swag.require(cache.find({text: Text, stage: .Compute, defines: other}).origin == .Missing)
+    var crlf: String = Text
+    crlf.replace("\n", "\r\n")
+    Swag.require(cache.find({text: crlf, stage: .Compute, defines: defines}).origin == .Found)
 
     var failure: Swag.Error
     discard catch compiler.compile({text: "#version 450\nvoid main() { undeclared = 1; }\n", stage: .Compute, fileName: "broken.comp"}) into failure
@@ -99,8 +110,146 @@ using Core
         }
     }
 
-    // The dialect is part of the cache key.
-    let vulkanKey = Shader.Source{text: Vertex, stage: .Vertex}.key("")
-    let implicitKey = Shader.Source{text: Vertex, stage: .Vertex, dialect: .Implicit}.key("")
-    Swag.require(vulkanKey != implicitKey)
+    // The dialect and the device features are part of the key.
+    let directory = emptyTestDirectory("dialect")
+    defer discard catch Directory.delete(directory, recurse: true)
+    let tiers: [1] Cook.Tier = [{path: directory}]
+    var cache: Shader.Cache
+    cache.open({cook: {tiers: tiers}})
+    discard expect cache.load({text: Vertex, stage: .Vertex, dialect: .Implicit})
+    Swag.require(cache.find({text: Vertex, stage: .Vertex, dialect: .Implicit}).origin == .Found)
+    Swag.require(cache.find({text: Vertex, stage: .Vertex}).origin == .Missing)
+    Swag.require(cache.find({text: Vertex, stage: .Vertex, dialect: .Implicit, features: "rayQuery"}).origin == .Missing)
+}
+
+// Writes `text` to `name` in `directory`.
+func writeShaderFile(directory: string, name: string, text: string)
+{
+    discard expect File.writeAllText(Path.combine(directory, name), text)
+}
+
+// Loads each of `sources` through `cache` and returns how many shaders it compiled.
+func loadAll(cache: *Shader.Cache, sources: [..] const Shader.Source)->u64
+{
+    let before = cache.stats().compiled
+    for source in sources
+    {
+        let words = expect cache.load(deref source)
+        Swag.require(words.count > 5 and words[0] == Shader.SpirvMagic)
+    }
+
+    return cache.stats().compiled - before
+}
+
+// Included files are discovered dependencies: three shaders share a nested include, cooked once
+// each; a warm cache compiles nothing; a changed include cooks again exactly the shaders above
+// it, those the reverse index of the manifests names.
+#[Swag.TestTag("integration.shader.compiler")]
+#test
+{
+    let directory = emptyTestDirectory("includes")
+    defer discard catch Directory.delete(directory, recurse: true)
+    let headers = Path.combine(directory, "headers")
+    expect Directory.create(headers, recurse: true)
+    writeShaderFile(headers, "common.glsl", "#ifndef COMMON\n#define COMMON\nfloat baseValue() { return 1.0; }\n#endif\n")
+    writeShaderFile(headers, "lighting.glsl", "#include \"common.glsl\"\nfloat lighting() { return baseValue() * 2.0; }\n")
+    writeShaderFile(headers, "other.glsl", "float other() { return 3.0; }\n")
+
+    const Main = "\nlayout(local_size_x = 1) in;\nlayout(set = 0, binding = 0) buffer Data { float data[]; };\nvoid main() { data[0] = %; }\n"
+    let textA = Format.toString("#version 450\n#include \"lighting.glsl\"%", Format.toString(Main, "lighting()"))
+    let textB = Format.toString("#version 450\n#include \"common.glsl\"%", Format.toString(Main, "baseValue()"))
+    let textC = Format.toString("#version 450\n#include \"other.glsl\"%", Format.toString(Main, "other()"))
+    let sources: [3] Shader.Source = [{text: textA, stage: .Compute, fileName: "a"},
+                                      {text: textB, stage: .Compute, fileName: "b"},
+                                      {text: textC, stage: .Compute, fileName: "c"}]
+    let roots: [1] string = [headers]
+    let local = Path.combine(directory, "cache")
+    let tiers: [1] Cook.Tier = [{path: local}]
+
+    scope
+    {
+        var cold: Shader.Cache
+        cold.open({cook: {tiers: tiers, racyWindow: 0}, includeDirectories: roots})
+        Swag.require(loadAll(ref cold, sources) == 3 and cold.stats().includes == 3)
+    }
+
+    // Warm: every shader found, from the manifests, without reading a source or compiling.
+    var cache: Shader.Cache
+    cache.open({cook: {tiers: tiers, racyWindow: 0}, includeDirectories: roots})
+    for source in sources
+    {
+        Swag.require(cache.find(deref source).origin == .Found)
+    }
+
+    Swag.require(loadAll(ref cache, sources) == 0 and cache.stats().includes == 0)
+
+    // What a change of each file affects, from the manifests alone.
+    let reverse = Cook.ReverseIndex.build(cache.cookCache().manifests().toSlice())
+    let common  = reverse.affectedBy(Path.combine(headers, "common.glsl"))
+    var shaders = 0
+    for name in common where Utf8.startsWith(deref name, "shader:")
+    {
+        shaders += 1
+        Swag.require(Utf8.startsWith(deref name, "shader:a:") or Utf8.startsWith(deref name, "shader:b:"))
+    }
+
+    Swag.require(shaders == 2 and common.count == 4)
+
+    writeShaderFile(headers, "lighting.glsl", "#include \"common.glsl\"\nfloat lighting() { return baseValue() * 4.0; }\n")
+    Swag.require(cache.find(sources[0]).origin == .Missing and cache.find(sources[1]).origin == .Found)
+    Swag.require(loadAll(ref cache, sources) == 1 and cache.stats().includes == 1)
+
+    writeShaderFile(headers, "common.glsl", "#ifndef COMMON\n#define COMMON\nfloat baseValue() { return 0.5; }\n#endif\n")
+    Swag.require(loadAll(ref cache, sources) == 2 and cache.stats().includes == 3)
+    Swag.require(loadAll(ref cache, sources) == 0)
+
+    // A missing include fails the shader with the name it looked for.
+    var failure: Swag.Error
+    discard catch cache.load({text: "#version 450\n#include \"absent.glsl\"\nvoid main() {}\n", stage: .Compute}) into failure
+    Swag.require(failure.value() != null and Utf8.contains(Errors.message(failure.value()), "absent.glsl"))
+}
+
+// One machine publishes to a shared tier; a second one with an empty local tier finds the
+// shader there and compiles nothing; a third one without any compiler finds it through the
+// compiler its baked set lists.
+#[Swag.TestTag("integration.shader.compiler")]
+#test
+{
+    let directory = emptyTestDirectory("shared")
+    defer discard catch Directory.delete(directory, recurse: true)
+    let shared = Path.combine(directory, "shared")
+    let source = Shader.Source{text: "#version 450\nlayout(local_size_x = 8) in;\nvoid main() {}\n", stage: .Compute}
+
+    var toolchain: String
+    scope
+    {
+        let local = Path.combine(directory, "first")
+        let tiers: [2] Cook.Tier = [{path: local}, {path: shared, shared: true}]
+        var first: Shader.Cache
+        first.open({cook: {tiers: tiers}})
+        discard expect first.load(source)
+        Swag.require(first.stats().compiled == 1)
+        toolchain = first.toolchain()
+    }
+
+    scope
+    {
+        let local = Path.combine(directory, "second")
+        let tiers: [2] Cook.Tier = [{path: local}, {path: shared, shared: true}]
+        var second: Shader.Cache
+        second.open({cook: {tiers: tiers}})
+        Swag.require(second.find(source).origin == .Found)
+        Swag.require(second.stats().compiled == 0 and second.stats().cook.sharedHits == 1)
+    }
+
+    let baked = Path.combine(directory, "baked")
+    expect Directory.create(baked, recurse: true)
+    writeShaderFile(baked, Shader.ToolchainFileName, Format.toString("%\n", toolchain))
+    let local = Path.combine(directory, "third")
+    let tiers: [3] Cook.Tier = [{path: local}, {path: baked, access: .Read}, {path: shared, shared: true}]
+    var third: Shader.Cache
+    third.open({cook: {tiers: tiers}, compile: false})
+    Swag.require(not third.canCompile() and third.toolchain() == toolchain)
+    let words = expect third.load(source)
+    Swag.require(words[0] == Shader.SpirvMagic and third.stats().compiled == 0)
 }

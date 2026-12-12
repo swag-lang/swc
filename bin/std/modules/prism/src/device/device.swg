@@ -444,7 +444,8 @@ struct VertexAttribute
 // `#version` line; the device replaces that line with its own, `#version 460` on a device with
 // [[Prism.DeviceFeatures.rayQuery]]. The prelude defines `PRISM_STORAGE_TEXTURES` and
 // `PRISM_RAY_QUERY` when the device has those features, with the macros that reach their tables.
-// The entry point is `main`. A stage whose SPIR-V ships precompiled loads without the compiler.
+// The entry point is `main`. A stage whose SPIR-V a cook tier holds, such as the baked set a
+// program ships, loads without the compiler.
 struct ShaderSources
 {
     public
@@ -497,11 +498,19 @@ struct PassRegion
 // A pipeline of the explicit binding model reads its per-draw values from push constants
 // ([[Prism.CommandList.setPushConstants]]) and its resources from the bindless tables through
 // descriptor indices those values carry.
+//
+// Shaders are cooked assets: a device that compiles finds their code in its cook tiers, else
+// compiles it. When no tier holds `shaders` and `fallback` names stages a tier holds, such as a
+// neutral permutation of the same pass baked with the program, the device creates the pipeline
+// from the fallback at once, cooks `shaders` off the frame, and swaps the pipeline it builds from
+// them in at a later submission, under the same handle; without a compiler the fallback stays.
+// The fallback reads the same uniform blocks, samplers and vertex inputs, or fewer of them.
 struct PipelineDesc
 {
     public
     {
         shaders:           ShaderSources                             // Shader stages.
+        fallback:          ShaderSources                             // Stages drawn while those of `shaders` cook; empty to compile them at once.
         attributes:        [..] const VertexAttribute = []           // Vertex inputs.
         uniformBlocks:     [..] const string = []                    // Uniform block names, by binding.
         samplers:          [..] const string = []                    // Sampler names, by texture unit.

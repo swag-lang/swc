@@ -8,13 +8,13 @@ fixture was written for this repository and uses its license.
 - `frag/resources.frag` declares one resource of each common kind: a combined image sampler, an
   array of four sampled images, a sampler, a uniform block, a storage image, a storage buffer,
   a runtime-sized array of sampled images, and a push-constant block that starts at byte 16.
-- `spv/<key>.spv` are those two shaders precompiled for Vulkan 1.3, named by their precompiled
-  key. Regenerate them after changing a source, then update the keys in `helpers/helpers.swg`:
+- `spv/fill.spv` and `spv/resources.spv` are those two shaders compiled for Vulkan 1.3, the input
+  of the reflection and remap tests. Regenerate them after changing a source:
 
   ```sh
-  python3 tools/shaders.py compile --output bin/std/modules/shader/src/tests/fixtures/spv \
-      bin/std/modules/shader/src/tests/fixtures/comp/fill.comp \
-      bin/std/modules/shader/src/tests/fixtures/frag/resources.frag
+  cd bin/std/modules/shader/src/tests/fixtures
+  glslangValidator -V --target-env vulkan1.3 -o spv/fill.spv comp/fill.comp
+  glslangValidator -V --target-env vulkan1.3 -o spv/resources.spv frag/resources.frag
   ```
 
 `cases/integration/compiler.swg` (tag `integration.shader.compiler`) needs shaderc:

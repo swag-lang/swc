@@ -149,10 +149,11 @@ func failsToSubmit(device: Prism.IDevice, commands: *const Prism.CommandList)->b
     return error.value() != null
 }
 
-// Opens the Vulkan device under the Khronos validation layer, which must be installed.
+// Opens the Vulkan device under the Khronos validation layer, which must be installed, compiling
+// shaders at once rather than drawing with a fallback, so that every frame read back is exact.
 func openTestDevice()->*Prism.VulkanDevice
 {
-    return expect Prism.VulkanDevice.open({validation: true})
+    return expect Prism.VulkanDevice.open({validation: true, shaderFallbacks: false})
 }
 
 // Requires that the validation layer reported nothing, then closes the device.

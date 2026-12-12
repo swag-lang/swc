@@ -1180,10 +1180,11 @@ modern engine that the first slice must not prevent; they are not part of that s
   the GPU into a destination buffer), Xbox Velocity (DirectStorage with BCPack) and the PS5 I/O
   complex (Kraken in hardware) each become a source that accepts reads of its codec with a device
   destination; nothing above the source changes. On the GPU, a streamed texture is reallocated
-  to change its resident levels: going one level finer creates a texture of the next size, copies
-  the resident levels into it on the GPU (`IDevice.copyTextureLevels`), writes the new level,
-  takes a new table entry and writes it into the material records that read the texture, and
-  retires the old texture and entry through the device's deferred destruction. A table entry
+  to change its resident levels: going finer creates a texture of the new size, writes the new
+  levels, copies the resident ones into it on the GPU (`IDevice.copyTextureLevels`), takes a new
+  table entry and writes it into the material records that read the texture, and retires the old
+  texture and entry through the device's deferred destruction. A frame makes at most one change
+  per texture: its tail, or every finer level ready in a row, within a per-frame upload budget. A table entry
   in use by a submitted frame is never rewritten (update-unused-while-pending forbids it), and the
   material records are written in queue order, so no pipeline, shader key or CPU material changes:
   the shader key lists a streamed slot from the start and reads a neutral 1x1 texture (white,
@@ -1211,18 +1212,47 @@ modern engine that the first slice must not prevent; they are not part of that s
   reads its tail and each level as a byte range exactly as from KTX2. Migration of the
   environment cache: its `PRISMIBL` files become environment sections of this container under the
   same key; the reader keeps accepting the old files until the cache is rebuilt once.
-- Next, in stages that can proceed in parallel once stage 1 lands:
-  1. `Core.Streaming` with its tests, then KTX2 textures streamed by level in Prism, measured
-     against the synchronous upload.
+- Stage 1 (done): `Core.Streaming` (loader, batched `ISource`, `FileSource`, `MemorySource`) with
+  headless tests of priority, reprioritization, cancellation in each stage, coalescing,
+  dependencies, failure propagation, budget back-pressure and a stress run; `Pixel.Ktx2Levels`
+  reads one KTX2 level from its own byte range; `ImportOptions.deferImageFiles` leaves external
+  image files to the renderer (`Scene.imageFiles`), and `Renderer.upload` streams them
+  (`src/renderer/imagestreaming.swg`): header and level index, then the tail, then each finer
+  level, decoded on loader workers to the block format the device samples (the importer's rules)
+  or RGBA8, raised as above; PNG and JPEG files arrive whole. `Renderer.setImagePriority` (zero
+  pauses an image, cancelling its pending levels), `setImageUploadBudget` (64 MiB a frame by
+  default) and `imageStreamingStats` are its controls. The Vulkan device now retires an object
+  released while upload commands are recorded only once they are submitted: destroying a
+  texture right after writing or copying it had invalidated the pending upload buffer. A Vulkan
+  test on lavapipe checks the neutral, tail and full frames, every level's content after the
+  copies, equality with the synchronous upload (RGBA8 and BC7), pause and resume, with no
+  validation message.
+- Measured (prismbench `-load`, FlightHelmet at 640x480 on lavapipe, 4 shared cores, warm file
+  cache, three runs each; times from the start of the import, device already open): KTX2
+  BasisU decoded at import (`Decoded`, GPU-built mips) reaches its first frame at 1.20 to 1.28 s,
+  transcoded at import to BC7 (`Blocks`) at 1.47 to 1.51 s; streamed, the first frame (neutral
+  texels) ends at 0.80 to 0.84 s, every level is read and decoded by then (31.6 MB read, peak
+  staging 72 MB), and full detail follows at frame 3: 2.01 to 2.10 s with the default 64 MiB
+  budget, 1.50 to 1.56 s at frame 2 with an unlimited one. The PNG variant: 1.25 to 1.29 s
+  decoded; streamed, first frame 0.81 to 0.85 s, data ready 0.93 to 1.06 s, full detail at
+  1.27 to 1.30 s unlimited, 1.54 to 1.59 s (frame 5) with the default budget. The final streamed
+  frame equals the `Blocks` frame (KTX2) and the `Decoded` frame (PNG) pixel for pixel. A
+  lavapipe frame of this scene costs 0.4 to 0.7 s on the CPU, so time to full detail here is
+  counted in frames: on a GPU it is the data-ready time plus two frames. The header round trip
+  costs one of them (the level requests are issued by the frame that sees the header).
+- Next, in stages that can proceed in parallel:
   2. Priorities from the frame: screen coverage and distance per streamed texture, computed by
-     the culling jobs from the render world, written into the loader each frame; later a GPU
-     feedback buffer of the level each texture was sampled at.
+     the culling jobs from the render world, written into the loader each frame through
+     `setImagePriority`; later a GPU feedback buffer of the level each texture was sampled at.
+     With them, the GPU budget and eviction (drop the finest level of the lowest priority
+     texture, never its tail), which stage 1 does not have yet.
   3. Mesh buffers and levels of detail through the loader, coarsest first, with meshopt and
      Draco decoding as decode functions on workers.
   4. The cooked container (writer, reader as an `ISource`, chunked Zstandard) and the migration
      of the environment cache into it; PNG and JPEG then cook once into it and stream by level.
-  5. Write only the material records that changed (dirty ranges) instead of the whole table,
-     and give the traced scene the same entry updates.
+  5. Write only the material records that changed (dirty ranges) instead of the whole table;
+     the traced scene already swaps its entries (`RayScene.retexture`) but rewrites its whole
+     material array.
   6. Batched OS I/O: io_uring and Windows IORING behind `Streaming.FileSource`; platform sources
      (DirectStorage, Velocity, PS5) when those targets exist.
 - Draco: decode primitives on task-graph jobs.

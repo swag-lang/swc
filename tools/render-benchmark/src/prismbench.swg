@@ -34,6 +34,18 @@ struct Options
     points:               Array!{f32}                        // Point lights: position x y z, then intensity r g b in candela, per light.
     stops:                Array!{f32}                        // Exposure offsets, in stops, of the linear frames saved by a rig.
     gi:                   bool                               // Whether a rig lights with Prism's probe volume, where the device traces rays.
+    load:                 Loading = .Measure                 // How the scene's images reach the GPU in a loading measure.
+    uploadBudget:         u32                                // MiB of streamed levels a frame writes in a loading measure; zero for the renderer's default.
+}
+
+// What `-load` measures: the time from the start of the import to the first frame and to the
+// first frame with every image at full detail, through the renderer.
+enum Loading
+{
+    Measure     // No loading measure: the frames of the scene through a view.
+    Decoded     // Images decoded at import; the device builds their levels.
+    Blocks      // Images transcoded at import to the block format of the device, every level uploaded.
+    Streamed    // Image files streamed by the renderer after the upload, by level for KTX2.
 }
 
 // Pose of a measured scene.
@@ -268,6 +280,88 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
                     " animations=", animations, " posed_clips=", posed)
 }
 
+// Measures how long `path` takes to load as `options.load` says: from the start of the import to
+// the end of the first frame, read back, and to the end of the first frame drawn with every image
+// at full detail. Decoded and block images are at full detail in the first frame; streamed ones
+// reach it over the following frames, drawn back to back, and `data_ready_us` tells when the
+// loader had read and decoded every level. The last frame is saved to `output`.
+func measureLoading(path, output: string, width, height: u32, options: Options, stage: *string) fail
+{
+    var watch: Time.Stopwatch
+    watch.start()
+
+    deref stage = "device"
+    let device = try Prism.openDevice()
+    defer Prism.closeDevice(device)
+    let target = try device.createTarget({width: width, height: height})
+    defer device.destroyTarget(target)
+    var renderer = try Prism.Renderer.create(device)
+    renderer.settings = renderSettings(options)
+    if options.uploadBudget
+    {
+        renderer.setImageUploadBudget(cast(u64, options.uploadBudget) * 1024 * 1024)
+    }
+
+    let opened = watch.elapsedMicroseconds()
+
+    deref stage = "import"
+    watch.restart()
+    var importOptions: Prism.ImportOptions
+    importOptions.deferImageFiles = options.load == .Streamed
+    if options.load == .Blocks
+    {
+        importOptions.textureCompression = device.features().preferredTextureCompression()
+    }
+
+    var scene = try Prism.Scene.load(path, importOptions)
+    let imported = watch.elapsedMicroseconds()
+    let camera   = try placeCamera(scene, options)
+    var world: Prism.RenderWorld
+    world.extract(scene)
+
+    deref stage = "upload"
+    try renderer.upload(scene)
+    let uploaded = watch.elapsedMicroseconds()
+
+    deref stage = "first frame"
+    let background = Vector4{0.05, 0.05, 0.06, 1}
+    var image = try renderFrame(device, ref renderer, world, camera, target, background)
+    let first = watch.elapsedMicroseconds()
+
+    deref stage = "full detail"
+    var frames = 1_u64
+    var ready  = first
+    var loaded = false
+    for
+    {
+        let stats = renderer.imageStreamingStats()
+        if not loaded and stats.loader.queued + stats.loader.reading + stats.loader.waiting + stats.loader.decoding == 0
+        {
+            ready  = watch.elapsedMicroseconds()
+            loaded = true
+        }
+
+        if stats.complete + stats.failed == stats.images
+        {
+            break
+        }
+
+        try renderer.render(world, camera, target, background)
+        frames += 1
+    }
+
+    image = try device.readTarget(target)
+    let full  = frames > 1 ? watch.elapsedMicroseconds() : first
+    let stats = renderer.imageStreamingStats()
+
+    deref stage = "save"
+    try image.save(output)
+    Console.println("ok load=", options.load, " device_us=", opened, " import_us=", imported, " upload_us=", uploaded,
+                    " first_frame_us=", first, " data_ready_us=", frames > 1 ? ready : first, " full_detail_us=", full, " frames_to_full=", frames,
+                    " streamed=", stats.images, " failed=", stats.failed, " changes=", stats.changes,
+                    " bytes_read=", stats.loader.bytesRead, " peak_staging=", stats.loader.peakStagingBytes)
+}
+
 // Returns a transform that places a light at `position`, shining along `direction`.
 //
 // A light shines along the -Z axis of its transform; with row vectors, the third row is that axis.
@@ -476,7 +570,11 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     var outcome: Swag.Error
     catch
     {
-        if options.sky.isEmpty()
+        if options.load != .Measure
+        {
+            try measureLoading(args[0], args[1], width, height, options, ref stage)
+        }
+        else if options.sky.isEmpty()
         {
             try measureScene(args[0], args[1], width, height, frames, options, ref stage)
         }

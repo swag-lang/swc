@@ -132,27 +132,12 @@ float compressLuma(float l)
     return l / (1.0 + l);
 }
 
-float lockLuma(vec3 c)
-{
-    return compressLuma(luminance(c));
-}
-
-// Ratio of two lock lumas at least one: one when they are equal.
-float lumaRatio(float a, float b)
-{
-    return (max(a, b) + 1e-3) / (min(a, b) + 1e-3);
-}
-
 // Lock lumas whose ratio is under this are alike.
 const float SimilarRatio = 1.05;
 
-// The texels of each two by two quadrant of the three by three neighborhood, as bits of its
-// texels in rows: upper left, upper right, lower left, lower right.
-const uint Quadrants[4] = uint[4](0x1Bu, 0x36u, 0xD8u, 0x1B0u);
-
 // Samples the history at `uv` with a Catmull-Rom filter, as five bilinear taps (Jimenez 2016):
 // the corners of the four by four footprint, whose weights are smallest, are left out.
-vec4 sampleCatmullRom(ScreenView view, vec2 uv, vec2 size)
+vec4 sampleCatmullRom(uint linear, vec2 uv, vec2 size)
 {
     vec2 position = uv * size;
     vec2 center   = floor(position - 0.5) + 0.5;
@@ -165,7 +150,6 @@ vec4 sampleCatmullRom(ScreenView view, vec2 uv, vec2 size)
     vec2 t0       = (center - 1.0) / size;
     vec2 t3       = (center + 2.0) / size;
     vec2 t12      = (center + w2 / w12) / size;
-    uint linear   = view.samplers.y;
 
     vec4  result = sampleTexture(pc.history, linear, vec2(t12.x, t0.y), 0.0) * (w12.x * w0.y);
     result      += sampleTexture(pc.history, linear, vec2(t0.x, t12.y), 0.0) * (w0.x * w12.y);
@@ -174,6 +158,47 @@ vec4 sampleCatmullRom(ScreenView view, vec2 uv, vec2 size)
     result      += sampleTexture(pc.history, linear, vec2(t12.x, t3.y), 0.0) * (w12.x * w3.y);
     float total  = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
     return result / total;
+}
+
+// Normalized Lanczos-2 at t-1, t and t+1. Relative to the center tap,
+// the outer taps are q/(t-1)^2 and -q/(t+1)^2, with q = t^2*cot(pi*t/2).
+vec3 lanczosWeights(float t)
+{
+    float q = abs(t) < 1e-4 ? (2.0 / Pi) * t : t * t / tan(0.5 * Pi * t);
+    vec2 sides = vec2(t + 1.0, t - 1.0);
+    sides *= sides;
+    vec3 weights = vec3(q * sides.x, sides.x * sides.y, -q * sides.y);
+    return weights / dot(weights, vec3(1.0));
+}
+
+struct Neighborhood
+{
+    vec4 sum, m1, m2, low, high;
+    vec4 nearLow, nearHigh;
+};
+
+// Each scanline reuses its three source samples for the filter, the history
+// bounds and the thin-feature test. Fixed taps keep the footprint in registers.
+vec3 gatherRow(inout Neighborhood n, ivec2 start, ivec2 last, vec3 weights, float rowWeight, vec2 offset)
+{
+    vec4 left = fetchTexel(pc.color, clamp(start - ivec2(1, 0), ivec2(0), last), 0);
+    vec4 middle = fetchTexel(pc.color, clamp(start, ivec2(0), last), 0);
+    vec4 right = fetchTexel(pc.color, clamp(start + ivec2(1, 0), ivec2(0), last), 0);
+    n.sum += (left * weights.x + middle * weights.y + right * weights.z) * rowWeight;
+    if (abs(offset.y) < 1.0)
+    {
+        vec4 adjacent = offset.x > 0.0 ? left : (offset.x < 0.0 ? right : middle);
+        n.nearLow = min(n.nearLow, min(middle, adjacent));
+        n.nearHigh = max(n.nearHigh, max(middle, adjacent));
+    }
+    vec4 a = toYCoCg(left);
+    vec4 b = toYCoCg(middle);
+    vec4 c = toYCoCg(right);
+    n.m1 += a + b + c;
+    n.m2 += a * a + b * b + c * c;
+    n.low = min(n.low, min(a, min(b, c)));
+    n.high = max(n.high, max(a, max(b, c)));
+    return vec3(luminance(left.rgb), luminance(middle.rgb), luminance(right.rgb));
 }
 
 void main()
@@ -196,102 +221,65 @@ void main()
     vec2  centerOffset = vec2(center) + 0.5 - position;
 
     // The filter is separable. Each weight on one axis is used by all three taps on the other.
-    vec3 kernelX = vec3(lanczos2(centerOffset.x - 1.0), lanczos2(centerOffset.x), lanczos2(centerOffset.x + 1.0));
-    vec3 kernelY = vec3(lanczos2(centerOffset.y - 1.0), lanczos2(centerOffset.y), lanczos2(centerOffset.y + 1.0));
+    vec3 kernelX = lanczosWeights(centerOffset.x);
+    vec3 kernelY = lanczosWeights(centerOffset.y);
 
-    // The render neighborhood: its reconstruction, its moments in YCoCg and coverage and their
-    // bounds, the bounds of the four nearest texels, and its nearest surface.
-    vec4  sum      = vec4(0.0);
-    float total    = 0.0;
-    vec4  m1       = vec4(0.0);
-    vec4  m2       = vec4(0.0);
-    vec4  low      = vec4(1e30);
-    vec4  high     = vec4(-1e30);
-    vec4  nearLow  = vec4(1e30);
-    vec4  nearHigh = vec4(-1e30);
-    float lumas[9];
-    ivec2 closest  = clamp(center, ivec2(0), last);
-    float nearest  = 2.0;
-    for (int y = -1; y <= 1; ++y)
-    {
-        for (int x = -1; x <= 1; ++x)
-        {
-            ivec2 q      = center + ivec2(x, y);
-            ivec2 texel  = clamp(q, ivec2(0), last);
-            vec4  value  = fetchTexel(pc.color, texel, 0);
-            vec2  offset = centerOffset + vec2(x, y);
-            float weight = kernelX[x + 1] * kernelY[y + 1];
-            sum   += value * weight;
-            total += weight;
-            if (abs(offset.x) < 1.0 && abs(offset.y) < 1.0)
-            {
-                nearLow  = min(nearLow, value);
-                nearHigh = max(nearHigh, value);
-            }
+    // Reconstruct from the render neighborhood and bound the history in YCoCg.
+    Neighborhood n;
+    n.sum = n.m1 = n.m2 = vec4(0.0);
+    n.low = n.nearLow = vec4(1e30);
+    n.high = n.nearHigh = vec4(-1e30);
+    vec3 top = gatherRow(n, center - ivec2(0, 1), last, kernelX, kernelY.x, centerOffset - vec2(0, 1));
+    vec3 mid = gatherRow(n, center, last, kernelX, kernelY.y, centerOffset);
+    vec3 bottom = gatherRow(n, center + ivec2(0, 1), last, kernelX, kernelY.z, centerOffset + vec2(0, 1));
+    vec4 current = clamp(n.sum, n.nearLow, n.nearHigh);
 
-            lumas[(y + 1) * 3 + x + 1] = lockLuma(value.rgb);
-
-            vec4 ycocg = toYCoCg(value);
-            m1  += ycocg;
-            m2  += ycocg * ycocg;
-            low  = min(low, ycocg);
-            high = max(high, ycocg);
-
-            float d = fetchTexel(pc.depth, texel, 0).x;
-            if (d < nearest)
-            {
-                nearest = d;
-                closest = texel;
-            }
-        }
-    }
-
-    vec4 current = clamp(sum / max(total, 1e-5), nearLow, nearHigh);
-
-    // A thin feature, as FSR 2 finds it: the render texel under the sample position is a ridge of
-    // luminance, brighter or darker than every neighbor unlike it, and no two by two quadrant
-    // around it is alike throughout. Such a texel stands for a detail finer than the render
-    // size, which the next samples may miss.
-    float nucleus   = lumas[4];
-    float lumaLow   = nucleus;
-    float lumaHigh  = nucleus;
-    float otherLow  = 1e30;
-    float otherHigh = -1e30;
-    uint  alike     = 1u << 4;
-    for (int i = 0; i < 9; ++i)
-    {
-        lumaLow  = min(lumaLow, lumas[i]);
-        lumaHigh = max(lumaHigh, lumas[i]);
-        if (i == 4)
-            continue;
-        if (lumaRatio(lumas[i], nucleus) < SimilarRatio)
-        {
-            alike |= 1u << i;
-        }
-        else
-        {
-            otherLow  = min(otherLow, lumas[i]);
-            otherHigh = max(otherHigh, lumas[i]);
-        }
-    }
-
-    bool thin = nucleus > otherHigh || nucleus < otherLow;
-    for (int i = 0; i < 4; ++i)
-    {
-        thin = thin && (alike & Quadrants[i]) != Quadrants[i];
-    }
+    // A ridge has no dissimilar brighter neighbor, or no dissimilar darker
+    // neighbor. Each of its four quadrants must contain a dissimilar neighbor.
+    float nucleus = compressLuma(mid.y);
+    float alikeLow = (nucleus + 1e-3) / SimilarRatio - 1e-3;
+    float alikeHigh = (nucleus + 1e-3) * SimilarRatio - 1e-3;
+    // Compare the nine linear luminances against the inverse compression
+    // of the two thresholds, so each tap needs only its luminance dot product.
+    alikeLow /= 1.0 - alikeLow;
+    alikeHigh = alikeHigh < 1.0 ? alikeHigh / (1.0 - alikeHigh) : 1e30;
+    // Upper left, upper right, lower right, lower left.
+    vec4 middleQuad = mid.xzzx;
+    vec4 edges = vec4(top.y, top.y, bottom.y, bottom.y);
+    vec4 corners = vec4(top.x, top.z, bottom.z, bottom.x);
+    vec4 lows = min(middleQuad, min(edges, corners));
+    vec4 highs = max(middleQuad, max(edges, corners));
+    float lumaLow = min(mid.y, min(min(lows.x, lows.y), min(lows.z, lows.w)));
+    float lumaHigh = max(mid.y, max(max(highs.x, highs.y), max(highs.z, highs.w)));
+    bool thin = (lumaLow > alikeLow && all(greaterThanEqual(highs, vec4(alikeHigh)))) ||
+                (lumaHigh < alikeHigh && all(lessThanEqual(lows, vec4(alikeLow))));
 
     // How close the nearest render sample came to this texel center, in output texels: one sample
     // on the center is a full frame of evidence, one a third of a texel away about half of it.
     float scale      = outSize.x / renderSize.x;
     float confidence = exp(-7.0 * dot(centerOffset, centerOffset) * scale * scale);
 
+    // Geometry reprojects with its own motion. Only sky pixels can borrow
+    // motion from a foreground silhouette within the reconstruction footprint.
     ivec2 centerTexel = clamp(center, ivec2(0), last);
     float centerDepth = fetchTexel(pc.depth, centerTexel, 0).x;
-    if (centerDepth < 1.0)
+    float nearest = centerDepth;
+    ivec2 closest = centerTexel;
+    if (centerDepth >= 1.0)
     {
-        nearest = centerDepth;
-        closest = centerTexel;
+        for (int y = -1; y <= 1; ++y)
+        {
+            for (int x = -1; x <= 1; ++x)
+            {
+                ivec2 q = clamp(center + ivec2(x, y), ivec2(0), last);
+                float d = fetchTexel(pc.depth, q, 0).x;
+                if (d < nearest)
+                {
+                    nearest = d;
+                    closest = q;
+                }
+            }
+        }
     }
 
     vec3 motionDepth = fetchTexel(pc.motion, closest, 0).xyz;
@@ -332,7 +320,7 @@ void main()
         vec4  previousLock = fetchTexel(pc.weights, clamp(ivec2(previous * outSize), ivec2(0), ivec2(outSize) - 1), 0);
         float lockedLuma   = previousLock.z * view.exposure.z;
         float compressed   = compressLuma(lockedLuma);
-        bool  holds        = compressed * SimilarRatio + 1e-3 >= lumaLow && compressed <= lumaHigh * SimilarRatio + 1e-3;
+        bool  holds        = compressed * SimilarRatio + 1e-3 >= compressLuma(lumaLow) && compressed <= compressLuma(lumaHigh) * SimilarRatio + 1e-3;
         if (!locks)
         {
             lifetime = max(previousLock.y - pc.lockDecay * (holds ? 1.0 : 2.0), 0.0);
@@ -341,9 +329,12 @@ void main()
 
         float lock = moving && !holds ? 0.0 : clamp(lifetime * 4.0, 0.0, 1.0);
 
-        vec4 mean      = m1 / 9.0;
-        vec4 deviation = sqrt(max(m2 / 9.0 - mean * mean, vec4(0.0)));
-        vec4 history   = max(sampleCatmullRom(view, previous, outSize), vec4(0.0));
+        vec4 mean      = n.m1 / 9.0;
+        vec4 deviation = sqrt(max(n.m2 / 9.0 - mean * mean, vec4(0.0)));
+        // At zero motion the Catmull-Rom kernel is exactly the center texel.
+        vec4 history = all(equal(motion, vec2(0.0))) ? fetchTexel(pc.history, p, 0) :
+                       sampleCatmullRom(view.samplers.y, previous, outSize);
+        history = max(history, vec4(0.0));
         history.rgb   *= view.exposure.z;
 
         // Clip toward the mean, within the deviations and the bounds of the neighborhood; a
@@ -351,8 +342,8 @@ void main()
         // locked texel keeps its history as it was.
         float speed   = length(motion * outSize);
         float travel  = smoothstep(0.0, 1.0, length(motion * renderSize));
-        vec4  boxLow  = mix(low, max(low, mean - deviation * pc.clipGamma), travel);
-        vec4  boxHigh = mix(high, min(high, mean + deviation * pc.clipGamma), travel);
+        vec4  boxLow  = mix(n.low, max(n.low, mean - deviation * pc.clipGamma), travel);
+        vec4  boxHigh = mix(n.high, min(n.high, mean + deviation * pc.clipGamma), travel);
         vec4  middle  = (boxLow + boxHigh) * 0.5;
         vec4  extent  = max((boxHigh - boxLow) * 0.5, vec4(1e-5));
         vec4  offset  = toYCoCg(history) - middle;
@@ -365,15 +356,14 @@ void main()
 
         // Fast motion resamples the history every frame, which blurs it: it keeps less.
         float capacity    = max(pc.maxWeight / (1.0 + speed * 0.125), 1.0);
-        float accumulated = sampleTexture(pc.weights, view.samplers.x, previous, 0.0).x;
+        float accumulated = previousLock.x;
         accumulated = min(accumulated / (1.0 + max(worst - 1.0, 0.0)), capacity);
 
-        // The current color enters with its confidence against the accumulated weight; both are
-        // divided by luminance, so that a bright sample does not flicker.
-        float share         = confidence / (accumulated + confidence);
-        float currentWeight = share / (1.0 + luminance(current.rgb));
-        float historyWeight = (1.0 - share) / (1.0 + luminance(history.rgb));
-        result = (current * currentWeight + history * historyWeight) / max(currentWeight + historyWeight, 1e-8);
+        // Cross-multiply the two luminance-normalized weights before normalizing their sum.
+        // A sample with zero accumulated history must retain its color even at low confidence.
+        float currentWeight = confidence * (1.0 + luminance(history.rgb));
+        float historyWeight = accumulated * (1.0 + luminance(current.rgb));
+        result = mix(current, history, historyWeight / max(currentWeight + historyWeight, 1e-30));
         weight = min(accumulated + confidence, capacity);
     }
 

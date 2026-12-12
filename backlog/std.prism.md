@@ -3132,6 +3132,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   on Linux lavapipe with validation enabled: 13.32 temporal, 20.67 spatial and 13.21 sharpened.
   This case also failed before the history-test change. The four other upscaling cases pass
   when run independently of the stationary-fence case.
+- Evidence: on Intel Arc integrated graphics in Release, alternating the old and new upscale
+  kernels on the same Sponza camera path at High quality (1724x1203 to 1920x1340, GI on)
+  reduced the median reconstruction time from 3.20 to 2.70 ms. With sharpening the median
+  went from 3.65 to 3.12 ms and p95 from 8.54 to 8.21 ms (192 samples per kernel). The shader
+  reuses each row of the nine-tap Lanczos footprint and searches neighboring depths only on
+  background texels. Over 112 matching fence frames at rest, in motion, during scale changes
+  and after disocclusion, the mean RGB difference was 0.0053 on an 8-bit scale. Swag Capture
+  recorded the moving Sponza and emissive-strength fixtures in the Release viewer.
 - Next: keep one lock per thin line across its width (the locks of a texel's horizontal or
   vertical neighbors with the same luminance could yield to the nearest sample), reject
   disoccluded history by depth, add reactive and transparency masks for the transparent pass and

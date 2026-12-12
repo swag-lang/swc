@@ -58,9 +58,13 @@ vec3 tentWeights(float delta, float stepSize)
     return vec3(sides.x, 1.0 - sides.x - sides.y, sides.y);
 }
 
-vec3 upsample(ivec2 texel)
+// Eight consecutive output centers span at most 3.5 coarse texels. Their
+// bases cover at most five texels, plus one tap at each end of the tent.
+const int TileSize = 7;
+shared vec3 tile[TileSize][TileSize];
+
+vec3 upsample(ivec2 texel, vec2 scale, ivec2 firstBase)
 {
-    vec2 scale  = vec2(sizes.xy) / vec2(sizes.zw);
     vec2 center = (vec2(texel) + 0.5) * scale;
     ivec2 base  = ivec2(floor(center));
     vec2 delta  = center - vec2(base) - 0.5;
@@ -71,7 +75,7 @@ vec3 upsample(ivec2 texel)
     {
         vec3 row = vec3(0.0);
         for (int x = 0; x < 3; ++x)
-            row += fetchLevel(offsets.x, sizes.xy, base + ivec2(x - 1, y - 1)) * wx[x];
+            row += tile[base.y - firstBase.y + y][base.x - firstBase.x + x] * wx[x];
         tent += row * wy[y];
     }
 
@@ -81,9 +85,26 @@ vec3 upsample(ivec2 texel)
 void main()
 {
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(texel, sizes.zw)))
-        return;
+    vec3 result;
+    if (tables.w == 0u)
+    {
+        if (any(greaterThanEqual(texel, sizes.zw)))
+            return;
+        result = downsample(texel);
+    }
+    else
+    {
+        vec2 scale = vec2(sizes.xy) / vec2(sizes.zw);
+        ivec2 local = ivec2(gl_LocalInvocationID.xy);
+        ivec2 firstBase = ivec2(floor((vec2(texel - local) + 0.5) * scale));
+        if (all(lessThan(local, ivec2(TileSize))))
+            tile[local.y][local.x] = fetchLevel(offsets.x, sizes.xy, firstBase + local - 1);
+        barrier();
 
-    vec3 result = tables.w == 0u ? downsample(texel) : upsample(texel);
+        if (any(greaterThanEqual(texel, sizes.zw)))
+            return;
+        result = upsample(texel, scale, firstBase);
+    }
+
     prismBuffer(bloomChains, tables.x).texels[offsets.y + uint(texel.y * sizes.z + texel.x)] = vec4(result, 1.0);
 }

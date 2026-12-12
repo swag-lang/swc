@@ -27,6 +27,18 @@ void main()
         return;
 
     ivec2 sourceSize = imageSize(prismImage(levels, sourceIndex));
+    // When both axes halve exactly, all four overlaps are one.
+    if (all(equal(sourceSize, size * 2)))
+    {
+        ivec2 first = texel * 2;
+        vec4 sum = imageLoad(prismImage(levels, sourceIndex), first);
+        sum += imageLoad(prismImage(levels, sourceIndex), first + ivec2(1, 0));
+        sum += imageLoad(prismImage(levels, sourceIndex), first + ivec2(0, 1));
+        sum += imageLoad(prismImage(levels, sourceIndex), first + ivec2(1, 1));
+        imageStore(prismImage(levels, destinationIndex), texel, sum * 0.25);
+        return;
+    }
+
     vec2  scale      = vec2(sourceSize) / vec2(size);
     vec2  low        = vec2(texel) * scale;
     vec2  high       = low + scale;

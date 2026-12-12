@@ -1705,6 +1705,8 @@ func blockImage(bytes: [..] const u8, compression: TextureCompression, options: 
         case .BC3:      levelFormat = .Bc3
         case .BC4:      levelFormat = .Bc4
         case .BC5:      levelFormat = .Bc5
+        case .BC6HUnsigned: levelFormat = .Bc6hUfloat
+        case .BC6HSigned:   levelFormat = .Bc6hSfloat
         case .BC7:      levelFormat = .Bc7
         case .ASTC4x4:  levelFormat = .Astc4x4
         case .ETC2RGB:  levelFormat = .Etc2Rgb

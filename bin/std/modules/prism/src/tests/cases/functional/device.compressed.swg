@@ -17,6 +17,12 @@ using Core
     Swag.require(TextureFormat.Etc2Rgb.srgbVariant() == .Etc2RgbSrgb and TextureFormat.Etc2Rgba.srgbVariant() == .Etc2RgbaSrgb)
     Swag.require(TextureFormat.Rgba8.srgbVariant() == .Rgba8Srgb and TextureFormat.R8.srgbVariant() == .R8)
     Swag.require(not TextureFormat.Bc7.supportsStorage() and not TextureFormat.Etc2Rgb.supportsStorage())
+
+    // BC4, BC5 and BC6H have no sRGB variant.
+    Swag.require(TextureFormat.Bc1.bytesPerBlock() == 8 and TextureFormat.Bc4.bytesPerBlock() == 8)
+    Swag.require(TextureFormat.Bc5.bytesPerBlock() == 16 and TextureFormat.Bc6hUfloat.bytesPerBlock() == 16 and TextureFormat.Bc6hSfloat.byteCount(5, 3) == 32)
+    Swag.require(TextureFormat.Bc1.srgbVariant() == .Bc1Srgb and TextureFormat.Bc3.srgbVariant() == .Bc3Srgb)
+    Swag.require(TextureFormat.Bc5.srgbVariant() == .Bc5 and TextureFormat.Bc6hUfloat.srgbVariant() == .Bc6hUfloat)
 }
 
 // A device samples a block format with its feature, and transcoded textures prefer BC7, then
@@ -33,6 +39,7 @@ using Core
     Swag.require(features.preferredTextureCompression() == .Astc4x4)
     features.bcTextures = true
     Swag.require(features.samplesFormat(.Bc7Srgb) and features.preferredTextureCompression() == .Bc7)
+    Swag.require(features.samplesFormat(.Bc1Srgb) and features.samplesFormat(.Bc6hSfloat))
 }
 
 // A block-compressed texture takes every level at creation, as blocks, and one level at a time
@@ -113,9 +120,10 @@ func basisuDocument()->String
     Swag.require(plain.textures.count == before + 1 and plain.textures[before].desc.format == .Rgba8Srgb)
 }
 
-// Returns a legacy DDS file of `width` by `height` texels with every level down to one texel,
-// under the four-character code `fourCc`, and its blocks in `blocks`.
-func ddsChain(fourCc: u32, width, height: u32, blockSize: u64, blocks: *Array!{u8})->Array!{u8}
+// Returns a DDS file of `width` by `height` texels with every level down to one texel, under the
+// four-character code `fourCc`, or the DXGI format `dxgi` of a DX10 header, and its blocks in
+// `blocks`.
+func ddsChain(fourCc: u32, width, height: u32, blockSize: u64, blocks: *Array!{u8}, dxgi: u32 = 0)->Array!{u8}
 {
     var levels = 0_u32
     var size   = 0_u64
@@ -147,6 +155,12 @@ func ddsChain(fourCc: u32, width, height: u32, blockSize: u64, blocks: *Array!{u
 
     var result: #returntype
     result.add(Swag.makeSlice(cast([*] const u8, header.buffer), 128))
+    if dxgi
+    {
+        let dx10: [5] u32 = [dxgi, 3, 0, 1, 0]
+        result.add(Swag.makeSlice(cast([*] const u8, dx10.buffer), 20))
+    }
+
     result.add(blocks.toSlice())
     return result
 }
@@ -211,4 +225,45 @@ func ddsDocument(dds: [..] const u8, slot: string)->String
     before = device.textures.count
     expect renderer.upload(red)
     Swag.require(device.textures[before].desc.format == .Bc4 and device.textures[before].desc.levels == 5)
+}
+
+// BC6H blocks are kept beside their RGB half float image. Like BC4 and BC5, they have no sRGB
+// variant: a color read takes the decoded image, a data read the blocks.
+#test
+{
+    const Base   = #raw """"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}"""
+    const Data   = #raw """"occlusionTexture": {"index": 0}"""
+    const Normal = #raw """"normalTexture": {"index": 0}"""
+    var blocks: Array!{u8}
+    let bc6h  = ddsChain(0x30315844, 16, 8, 16, ref blocks, dxgi: 95)
+    let color = expect Scene.decode(ddsDocument(bc6h.toSlice(), Base), "", options: {textureCompression: .Bc7})
+    Swag.require(color.images[0].pixelFormat == .RGBF16)
+    let kept = ref color.compressedImages[0]
+    Swag.require(kept.format == .Bc6hUfloat and kept.levels == 5 and Slice.equals(kept.blocks.toSlice(), blocks.toSlice()))
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    var before = device.textures.count
+    expect renderer.upload(color)
+    Swag.require(device.textures[before].desc.format == .Rgba8Srgb)
+
+    let data = expect Scene.decode(ddsDocument(bc6h.toSlice(), Data), "", options: {textureCompression: .Bc7})
+    before = device.textures.count
+    expect renderer.upload(data)
+    Swag.require(device.textures[before].desc.format == .Bc6hUfloat and device.textures[before].desc.levels == 5)
+
+    let signed = ddsChain(0x30315844, 16, 8, 16, ref blocks, dxgi: 96)
+    let sfloat = expect Scene.decode(ddsDocument(signed.toSlice(), Data), "", options: {textureCompression: .Bc7})
+    Swag.require(sfloat.compressedImages[0].format == .Bc6hSfloat)
+
+    let bc5   = ddsChain(0x32495441, 16, 8, 16, ref blocks)
+    let rg    = expect Scene.decode(ddsDocument(bc5.toSlice(), Base), "", options: {textureCompression: .Bc7})
+    before = device.textures.count
+    expect renderer.upload(rg)
+    Swag.require(device.textures[before].desc.format == .Rgba8Srgb)
+
+    let normal = expect Scene.decode(ddsDocument(bc5.toSlice(), Normal), "", options: {textureCompression: .Bc7})
+    before = device.textures.count
+    expect renderer.upload(normal)
+    Swag.require(device.textures[before].desc.format == .Bc5)
 }

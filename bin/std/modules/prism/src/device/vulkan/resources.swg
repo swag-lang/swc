@@ -293,6 +293,8 @@ func vulkanFormat(format: TextureFormat)->VkFormat
     case .Bc3Srgb:      return .VK_FORMAT_BC3_SRGB_BLOCK
     case .Bc4:          return .VK_FORMAT_BC4_UNORM_BLOCK
     case .Bc5:          return .VK_FORMAT_BC5_UNORM_BLOCK
+    case .Bc6hUfloat:   return .VK_FORMAT_BC6H_UFLOAT_BLOCK
+    case .Bc6hSfloat:   return .VK_FORMAT_BC6H_SFLOAT_BLOCK
     case .Bc7:          return .VK_FORMAT_BC7_UNORM_BLOCK
     case .Bc7Srgb:      return .VK_FORMAT_BC7_SRGB_BLOCK
     case .Astc4x4:      return .VK_FORMAT_ASTC_4x4_UNORM_BLOCK
@@ -429,7 +431,7 @@ func readTexel(format: TextureFormat, bytes: [*] const u8, texel: u64)->[4] f32
         result[3] = cast(f32, packed >> 30) / 3
 
     // Block formats are never read back: readTexture fails before reading them.
-    case .Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc7, .Bc7Srgb, .Astc4x4, .Astc4x4Srgb, .Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb:
+    case .Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc6hUfloat, .Bc6hSfloat, .Bc7, .Bc7Srgb, .Astc4x4, .Astc4x4Srgb, .Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb:
         break
     }
 

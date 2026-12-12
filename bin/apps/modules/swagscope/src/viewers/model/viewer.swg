@@ -33,8 +33,10 @@ struct ViewerSettings
     exposureStops: f32
     #[Properties.Category("Light"), Properties.Name("Environment Rotation"), Properties.Description("Degrees, counter-clockwise seen from above."), Properties.MinMax(-180, 180)]
     environmentRotation: f32
+    #[Properties.Category("Inspection"), Properties.Name("Debug Display"), Properties.Description("Shows the selected inspection drawings and readings.")]
+    debugDisplayVisible: bool = true
     #[Properties.Category("Inspection"), Properties.Name("Grid")]
-    gridVisible: bool
+    gridVisible: bool = true
     #[Properties.Category("Inspection"), Properties.Name("Grid Cell Size"), Properties.Description("Zero follows the size of the scene.")]
     gridCellSize: f32
     #[Properties.Category("Inspection"), Properties.Name("Grid Cells per Major Cell"), Properties.MinMax(2, 100)]
@@ -45,8 +47,12 @@ struct ViewerSettings
     normalsVisible: bool
     #[Properties.Category("Inspection"), Properties.Name("Wireframe"), Properties.Description("Draws the outline and the creases of each placed mesh.")]
     wireframeVisible: bool
-    #[Properties.Category("Inspection"), Properties.Name("Frame Rate"), Properties.Description("Shows the frames per second and the milliseconds a frame in a corner of the view.")]
-    frameRateVisible: bool
+    #[Properties.Category("Inspection"), Properties.Name("Frame Rate"), Properties.Description("Shows the frame rate and the CPU and GPU times.")]
+    frameRateVisible: bool = true
+    #[Properties.Category("Inspection"), Properties.Name("Mode Label")]
+    modeVisible: bool
+    #[Properties.Category("Inspection"), Properties.Name("Debug Log")]
+    logVisible: bool
     #[Properties.Category("Performance"), Properties.Name("Render Quality"), Properties.Description("Trades frame rate for anti-aliasing, screen-space effects and shadow detail.")]
     quality: Prism.RenderQuality = .High
 }
@@ -61,10 +67,13 @@ enum ViewSwitch: u8
     Normals
     Wireframe
     FrameRate
+    Mode
+    Log
+    DebugDisplay
 }
 
 // Switches of the inspection drawings, in the order the options and the lens list them.
-const InspectionSwitches: [?] ViewSwitch = [.Grid, .Bounds, .Normals, .Wireframe, .FrameRate]
+const InspectionSwitches: [?] ViewSwitch = [.Grid, .Bounds, .Normals, .Wireframe, .Mode, .Log, .FrameRate]
 
 // A page of the options sheet. The first page links to each one with a summary of its state, so
 // a new option joins the page it belongs to and the first page keeps its length.
@@ -87,8 +96,8 @@ func pageOf(option: ViewSwitch)->OptionsPage
     {
     case .EnvironmentBackground:        return .Light
     case .Grid: return .Grid
-    case .Bounds, .Normals, .Wireframe: return .Overlays
-    case .FrameRate:                    return .Performance
+    case .DebugDisplay, .Bounds, .Normals, .Wireframe, .Mode, .Log: return .Overlays
+    case .FrameRate: return .Performance
     }
 }
 
@@ -105,7 +114,16 @@ impl ViewerSettings
         case .Normals:    return .normalsVisible
         case .Wireframe:  return .wireframeVisible
         case .FrameRate:  return .frameRateVisible
+        case .Mode:       return .modeVisible
+        case .Log:        return .logVisible
+        case .DebugDisplay: return .debugDisplayVisible
         }
+    }
+
+    // Reports whether this drawing is visible with the current debug display setting.
+    mtd const shows(option: ViewSwitch)->bool
+    {
+        return (option == .EnvironmentBackground or .debugDisplayVisible) and .isOn(option)
     }
 
     // Turns `option` on or off.
@@ -119,6 +137,9 @@ impl ViewerSettings
         case .Normals:    .normalsVisible = on
         case .Wireframe:  .wireframeVisible = on
         case .FrameRate:  .frameRateVisible = on
+        case .Mode:       .modeVisible = on
+        case .Log:        .logVisible = on
+        case .DebugDisplay: .debugDisplayVisible = on
         }
     }
 
@@ -155,6 +176,9 @@ func switchWording(option: ViewSwitch)->SwitchWording
     case .Normals:    return {strings.ui_Normals, strings.cmd_ShowNormals, strings.cmd_HideNormals, .Whitespace, .N, "scope.model.normals"}
     case .Wireframe:  return {strings.ui_Wireframe, strings.cmd_ShowWireframe, strings.cmd_HideWireframe, .Outline, .W, "scope.model.wireframe"}
     case .FrameRate:  return {strings.ui_FrameRate, strings.cmd_ShowFrameRate, strings.cmd_HideFrameRate, .PlaybackSpeed, .None, "scope.model.frameRate"}
+    case .Mode:       return {strings.ui_ModeLabel, strings.cmd_ShowModeLabel, strings.cmd_HideModeLabel, .Eye, .None, "scope.model.modeLabel"}
+    case .Log:        return {strings.ui_DebugLog, strings.cmd_ShowDebugLog, strings.cmd_HideDebugLog, .Histogram, .None, "scope.model.debugLog"}
+    case .DebugDisplay: return {strings.ui_DebugDisplay, strings.cmd_ShowDebugDisplay, strings.cmd_HideDebugDisplay, .Eye, .None, "scope.model.debugDisplay"}
     }
 }
 
@@ -274,6 +298,8 @@ struct ModelView
     frameWidth:    u32
     frameHeight:   u32
     framesShown:   u64             // Frames that came back and were shown.
+    nextTimingAt:  u64             // Monotonic milliseconds before reading Prism's next timing sample.
+    preparing:    bool            // The imported model has yet to produce a frame.
     inFlight:      bool            // Whether a frame was asked for and has not come back yet.
     stale:         bool = true     // Whether the camera or the size changed since the last request.
     dragging:      bool
@@ -341,6 +367,8 @@ impl ModelView
     // Hands the imported scene to the render thread and frames it.
     mtd showScene(scene: #move Prism.Scene)
     {
+        .preparing = true
+        .views.display.post(.BottomRight, texts().log_PreparingModel)
         .nodeCount     = scene.nodes.count
         .meshCount     = scene.meshes.count
         .triangleCount = scene.triangleCount()
@@ -372,6 +400,7 @@ impl ModelView
         let background = Vector4{ground.r / 255.0, ground.g / 255.0, ground.b / 255.0, 1}
         .grid!.set(.gridSettings())
         .views.show(g_ViewerSettings)
+        .updateDebugDisplay(density)
         .view!.setRenderSettings(renderSettings())
         .view.request(.camera, width, height, background)
         .stale    = false
@@ -389,6 +418,12 @@ impl ModelView
     {
         if .collectFrame()
         {
+            if .preparing
+            {
+                .preparing = false
+                .views.display.post(.BottomRight, texts().log_ModelReady)
+            }
+
             .inFlight    = false
             .framesShown += 1
             .invalidate()
@@ -399,6 +434,7 @@ impl ModelView
             if not reason.isEmpty()
             {
                 .inFlight = false
+                .preparing = false
                 .services.failed(me, reason)
                 return
             }
@@ -415,6 +451,52 @@ impl ModelView
         }
 
         .requestFrame()
+    }
+
+    mtd updateDebugDisplay(density: f32)
+    {
+        let showTiming = g_ViewerSettings.shows(.FrameRate)
+        let view = unwrap .view
+        view.setProfiling(showTiming)
+        if showTiming
+        {
+            let now = Time.monotonicMilliseconds()
+            if now >= .nextTimingAt
+            {
+                .views.display.setTiming(view.frameStats())
+                .nextTimingAt = now + 250
+            }
+        }
+        else
+        {
+            .nextTimingAt = 0
+        }
+
+        if not g_ViewerSettings.debugDisplayVisible
+        {
+            return
+        }
+
+        let colors = .themeColors()
+        let metrics = .themeMetrics()
+        let style = Prism.DebugDraw.TextStyle{size: cast(f32, metrics.defaultFixedFontSize) * density,
+                                              color: colors.text.toVector4(), background: colors.surface.toVector4(),
+                                              padding: metrics.keycap_Padding * density}
+        .views.display.setLayout(style, metrics.toast_Gap * density, .modeLabel())
+    }
+
+    mtd modeLabel()->string
+    {
+        let strings = texts()
+        switch
+        {
+        case .dragging: return strings.mode_Orbit
+        case g_ViewerSettings.wireframeVisible: return strings.mode_Wireframe
+        case g_ViewerSettings.normalsVisible: return strings.ui_Normals
+        case g_ViewerSettings.boundsVisible: return strings.mode_Bounds
+        case .player.clip != Prism.NoAnimation: return .isAnimationPlaying() ? strings.ui_Animation : strings.mode_Paused
+        default: return strings.mode_Orbit
+        }
     }
 
     // Presents the newest frame through a shared texture, or uploads a CPU frame when needed.
@@ -496,7 +578,7 @@ impl ModelView
     mtd gridSettings()->Prism.DebugDraw.GridSettings
     {
         var result: #returntype
-        result.visible    = g_ViewerSettings.gridVisible
+        result.visible    = g_ViewerSettings.shows(.Grid)
         result.cellSize   = .gridCellSize()
         result.majorEvery = Math.max(g_ViewerSettings.gridMajorEvery, 2)
         return result
@@ -546,6 +628,7 @@ impl ModelView
 
     mtd describeOptions(page: *OptionSheet.Page)
     {
+        .addSwitchRow(page, .DebugDisplay)
         let size = themeRowIconSize(.themeMetrics())
         for option in OptionsPages
         {
@@ -585,10 +668,10 @@ impl ModelView
             return exposureText(g_ViewerSettings.exposureStops)
 
         case .Grid:
-            return g_ViewerSettings.gridVisible ? .gridCellText() : String.from(strings.ui_Off)
+            return g_ViewerSettings.shows(.Grid) ? .gridCellText() : String.from(strings.ui_Off)
 
         case .Performance:
-            let frameRate = g_ViewerSettings.frameRateVisible ? strings.ui_FrameRate : strings.ui_Off
+            let frameRate = g_ViewerSettings.shows(.FrameRate) ? strings.ui_FrameRate : strings.ui_Off
             return Format.toString(strings.ui_QualitySummary, .qualityLabel(g_ViewerSettings.quality), frameRate)
 
         case .Animation:
@@ -597,7 +680,7 @@ impl ModelView
         default:
             var count: u32
             var last:  ViewSwitch
-            for each in InspectionSwitches where pageOf(each) == option and g_ViewerSettings.isOn(each)
+            for each in InspectionSwitches where pageOf(each) == option and g_ViewerSettings.shows(each)
             {
                 count += 1
                 last  = each
@@ -738,6 +821,7 @@ impl ModelView
         entries.add(strings.cmd_DecreaseExposure, .Minus, func|view = me|() { view.stepExposure(-1) }, disabled: stops <= -ExposureMax, bindId: "scope.model.exposureDown")
         entries.add(strings.cmd_TurnEnvironmentLeft, .Undo, func|view = me|() { view.stepEnvironmentRotation(1) }, bindId: "scope.model.environmentLeft")
         entries.add(strings.cmd_TurnEnvironmentRight, .Redo, func|view = me|() { view.stepEnvironmentRotation(-1) }, bindId: "scope.model.environmentRight")
+        .addSwitchEntry(entries, .DebugDisplay)
         for option in InspectionSwitches
         {
             .addSwitchEntry(entries, option)

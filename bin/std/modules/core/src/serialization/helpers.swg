@@ -622,24 +622,11 @@ private func wireFieldKey(name: maybe string, attributes: maybe [..] const Swag.
     // Inspect the field's own attribute slice. Going through the overload that also
     // accepts `typeinfo` can select the enclosing struct and leak a type-level
     // attribute onto every field.
-    let keyType = #typeof(Serialization.Key)
-    for ref attribute in attributes
+    let attribute = Reflection.attributeFromSlice(attributes, Serialization.Key)
+    let key = Reflection.attributeValue(attribute, "name")
+    if key != null
     {
-        if not attribute.type
-        {
-            continue
-        }
-
-        if attribute.type != keyType and attribute.type.fullname != keyType.fullname
-        {
-            continue
-        }
-
-        let key = Reflection.attributeValue(attribute, "name")
-        if key != null
-        {
-            return assume cast (string, key)
-        }
+        return assume cast(string, key)
     }
 
     return name orelse ""

@@ -117,3 +117,30 @@ func distance(a, b: Pixel.Color)->s32
     let generated = expect frontColor(gpu, ref scene)
     Swag.require(distance(generated, mapped) <= 3)
 }
+
+// Uploads the fixture and draws it on Vulkan, with all of its material textures resident.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+
+    let scene    = expect Prism.Scene.load(testFixturePath("mcguire/crytek-sponza.glb"))
+    var renderer = expect Prism.Renderer.create(gpu)
+    expect renderer.upload(ref scene)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+
+    var camera: Prism.OrbitCamera
+    camera.yaw   = Angle.fromDegrees(30)
+    camera.pitch = Angle.fromDegrees(20)
+    camera.fit(scene.bounds())
+
+    let target = expect gpu.createTarget({width: 128, height: 96})
+    defer gpu.destroyTarget(target)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let image = expect gpu.readTarget(target)
+    Swag.require(image.pixelColor(64, 48).argb != Pixel.Argb.Black)
+    Swag.require(image.pixelColor(1, 1).argb == Pixel.Argb.Black)
+}

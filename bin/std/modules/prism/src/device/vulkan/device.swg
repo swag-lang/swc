@@ -124,10 +124,9 @@ struct VulkanDevice
     bindless:     PipelineLayout     // Layout of set zero and the push constants, from the prelude.
     bindlessPool: VkDescriptorPool
     bindlessSet:  VkDescriptorSet
-    tableSize:    u32
+    tableSizes:   [DescriptorTableCount] u32             // Capacity of each bindless table.
     tableNext:    [DescriptorTableCount] u32             // First never used index of each table.
     tableFree:    [DescriptorTableCount] Array!{u32}     // Released indices of each table.
-    tableKinds:   Array!{u8}                             // Texture entries naming a cube, by index.
     pushStages:   VkShaderStageFlags                     // Stages of the push constant range of every layout.
 
     // Resources behind the null entries and the default bindings of legacy draws.
@@ -707,17 +706,17 @@ internal impl VulkanDevice
             .asyncCompute                      = me.kindQueue[1] != 0
             .transferQueue                     = me.kindQueue[2] != 0
             .maxPushConstantBytes              = MaxPushConstantBytes
-            .maxBindlessTextures               = me.tableSize
-            .maxBindlessSamplers               = me.tableSize
-            .maxBindlessBuffers                = me.tableSize
+            .maxBindlessTextures               = me.tableSizes[cast(u32, DescriptorKind.Texture)]
+            .maxBindlessSamplers               = me.tableSizes[cast(u32, DescriptorKind.Sampler)]
+            .maxBindlessBuffers                = me.tableSizes[cast(u32, DescriptorKind.Buffer)]
             .volumeTextures                    = true
             .arrayTextures                     = true
             .sampledDepth                      = true
             .maxColorImages                    = Math.min(MaxColorImages, me.limits.maxColorAttachments)
             .storageTextures                   = me.storageImages
             .rayQuery                          = me.rayQuery
-            .maxBindlessStorageTextures        = me.storageImages ? me.tableSize : 0
-            .maxBindlessAccelerationStructures = me.rayQuery ? me.tableSize : 0
+            .maxBindlessStorageTextures        = me.tableSizes[cast(u32, DescriptorKind.StorageTexture)]
+            .maxBindlessAccelerationStructures = me.tableSizes[cast(u32, DescriptorKind.AccelerationStructure)]
             .bcTextures                        = me.blockFormats[0]
             .astcTextures                      = me.blockFormats[1]
             .etc2Textures                      = me.blockFormats[2]

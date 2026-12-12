@@ -47,3 +47,19 @@ cmd_TurnEnvironmentRight Tourner l'environnement vers la droite
 ui_FrameRate      Images par seconde
 cmd_ShowFrameRate Afficher les images par seconde
 cmd_HideFrameRate Masquer les images par seconde
+ui_DebugDisplay Affichage de débogage
+cmd_ShowDebugDisplay Activer l’affichage de débogage
+cmd_HideDebugDisplay Désactiver l’affichage de débogage
+ui_ModeLabel Mode actif
+cmd_ShowModeLabel Afficher le mode actif
+cmd_HideModeLabel Masquer le mode actif
+ui_DebugLog Journal de débogage
+cmd_ShowDebugLog Afficher le journal de débogage
+cmd_HideDebugLog Masquer le journal de débogage
+hud_FrameRate % i/s | CPU % ms | GPU % ms
+mode_Orbit Orbite
+mode_Wireframe Fil de fer
+mode_Bounds Volumes
+mode_Paused Pause
+log_PreparingModel Chargement 3D
+log_ModelReady Objet 3D disponible

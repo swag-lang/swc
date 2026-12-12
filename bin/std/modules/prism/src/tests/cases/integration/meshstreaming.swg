@@ -152,6 +152,8 @@ func requireSameFrame(a, b: Pixel.Image)
             var renderer = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
             renderer.settings.toneMapper = .Clamp
             renderer.settings.screenSpace.enabled = false
+            // A level that arrives would otherwise fade in over the compared frames.
+            renderer.setMeshLevelFade(0)
             expect renderer.upload(ref deferred)
             drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().resident == 1)
             var stats = renderer.meshStreamingStats()
@@ -167,4 +169,254 @@ func requireSameFrame(a, b: Pixel.Image)
             requireSameFrame(drawFrames(gpu, ref renderer, ref deferred, near, target, 2), expected)
         }
     }
+}
+
+// Reports whether two images hold the same color at `x`, `y`.
+func samePixel(a, b: Pixel.Image, x, y: s32)->bool
+{
+    let p = a.pixelColor(x, y)
+    let q = b.pixelColor(x, y)
+    return p.r == q.r and p.g == q.g and p.b == q.b and p.a == q.a
+}
+
+// Returns a renderer of the uploaded `scene` that cooks into `directory` and draws without the
+// screen-space passes, with a linear output.
+func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory: string)->Prism.Renderer
+{
+    var result = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+    result.settings.toneMapper = .Clamp
+    result.settings.screenSpace.enabled = false
+    expect result.upload(scene)
+    return result
+}
+
+// A change of level crossfades over four frames: in the middle, each pixel comes from one level
+// or the other through the screen dither, both levels present; at the end, the frame is the
+// frame of the new level drawn alone, without a crossfade.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = writeSpheresDocument(ref files, 1, 4)
+    var scene = expect Prism.Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var camera: Prism.OrbitCamera
+    camera.fit(scene.bounds())
+
+    // Level zero, every level resident.
+    var renderer = streamingRenderer(gpu, ref scene, directory.toString())
+    renderer.setMeshLevelFade(4, .Frames)
+    renderer.setMeshLevelError(0)
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
+    let fine = drawFrames(gpu, ref renderer, ref scene, camera, target, 1)
+
+    // Toward the coarsest level: a quarter, a half, three quarters, then the coarsest alone.
+    renderer.setMeshLevelError(1e6)
+    discard drawFrames(gpu, ref renderer, ref scene, camera, target, 1)
+    let middle = drawFrames(gpu, ref renderer, ref scene, camera, target, 1)
+    var stats  = renderer.meshStreamingStats()
+    Swag.require(stats.fading == 1, "the change of level did not crossfade")
+    discard drawFrames(gpu, ref renderer, ref scene, camera, target, 1)
+    let coarse = drawFrames(gpu, ref renderer, ref scene, camera, target, 1)
+    Swag.require(renderer.meshStreamingStats().fading == 0)
+
+    var alone = streamingRenderer(gpu, ref scene, directory.toString())
+    alone.setMeshLevelFade(0)
+    alone.setMeshLevelError(1e6)
+    drawMeshesUntil(ref alone, ref world, camera, target, func(_: *Prism.Renderer)->bool => true)
+    requireSameFrame(coarse, drawFrames(gpu, ref alone, ref scene, camera, target, 1))
+
+    // Where the levels differ, the middle frame shows one of them at each pixel, each about half.
+    var fromFine   = 0_u32
+    var fromCoarse = 0_u32
+    for y in 64
+    {
+        for x in 64
+        {
+            if samePixel(fine, coarse, x, y)
+            {
+                continue
+            }
+
+            let isFine   = samePixel(middle, fine, x, y)
+            let isCoarse = samePixel(middle, coarse, x, y)
+            Swag.require(isFine or isCoarse, "a pixel of the crossfade comes from neither level")
+            fromFine += isFine ? 1 : 0
+            fromCoarse += isCoarse ? 1 : 0
+        }
+    }
+
+    let differing = fromFine + fromCoarse
+    Swag.require(differing > 20, "the levels draw the same frame")
+    Swag.require(fromFine * 4 > differing and fromCoarse * 4 > differing, "the dither does not share the pixels between the levels")
+}
+
+// Under a memory budget that holds the levels of one sphere beside the coarsest levels of all
+// three, the geometry stays within it while the camera moves from sphere to sphere and back:
+// levels of the spheres left behind are evicted, those of the sphere in view read again, and
+// the frame back at the first sphere is the frame of a renderer without a budget.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = writeSpheresDocument(ref files, 3, 4)
+    var scene = expect Prism.Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+
+    // The camera close to sphere `index`; the others stay out of its view.
+    func cameraAt(index: u32)->Prism.OrbitCamera
+    {
+        var result: Prism.OrbitCamera
+        result.target      = {cast(f32, index) * SphereSpacing, 0, 0}
+        result.distance    = 2.5
+        result.sceneRadius = 2
+        return result
+    }
+
+    // Without a budget: every level of every sphere, read and cooked once.
+    var free = streamingRenderer(gpu, ref scene, directory.toString())
+    free.setMeshLevelError(0)
+    for index in 3
+    {
+        drawMeshesUntil(ref free, ref world, cameraAt(cast(u32, index)), target, func(_: *Prism.Renderer)->bool => true)
+    }
+
+    let streaming = unwrap free.meshStreaming
+    var coarsest  = 0_u64
+    var finer     = 0_u64
+    for streamed in streaming.meshes
+    {
+        coarsest += streamed.levels.back().bytes
+    }
+
+    for level in streaming.meshes[0].levels.count - 1
+    {
+        finer += streaming.meshes[0].levels[level].bytes
+    }
+
+    free.setMeshLevelError(1)
+    drawMeshesUntil(ref free, ref world, cameraAt(0), target, func(_: *Prism.Renderer)->bool => true)
+    let expected = drawFrames(gpu, ref free, ref scene, cameraAt(0), target, 1)
+
+    let budget = coarsest + finer + finer / 4
+    var renderer = streamingRenderer(gpu, ref scene, directory.toString())
+    renderer.setMeshMemoryBudget(budget)
+    renderer.setMeshLevelFade(2, .Frames)
+    let visits: [4] u32 = [0, 1, 2, 0]
+    for index in visits
+    {
+        let camera = cameraAt(index)
+        for frame in 10000
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+            let stats = renderer.meshStreamingStats()
+            Swag.require(stats.residentBytes <= budget, "the streamed geometry passed its memory budget")
+            let loads = stats.loader.queued + stats.loader.reading + stats.loader.waiting + stats.loader.decoding
+            if frame >= 3 and loads == 0 and stats.fading == 0 and stats.resident == 3
+            {
+                break
+            }
+
+            Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+        }
+    }
+
+    let stats = renderer.meshStreamingStats()
+    Swag.require(stats.evicted > 0, "no level was evicted under the budget")
+    Swag.require(stats.failed == 0)
+    requireSameFrame(drawFrames(gpu, ref renderer, ref scene, cameraAt(0), target, 1), expected)
+}
+
+// Returns the pixels of `image` darker than those of `reference` by more than `step` codes in
+// red, among those of a frame of `size` by `size`.
+func darkerPixels(image, reference: Pixel.Image, size: u32, step: u8)->u32
+{
+    var result = 0_u32
+    for y in size
+    {
+        for x in size
+        {
+            let a = cast(s32, image.pixelColor(cast(s32, x), cast(s32, y)).r)
+            let b = cast(s32, reference.pixelColor(cast(s32, x), cast(s32, y)).r)
+            result += a + step < b ? 1 : 0
+        }
+    }
+
+    return result
+}
+
+// A rippled ground lit by a sun casts the shadow of its waves on itself. Casters drawn at the
+// coarsest level, whose flattened surface lies above the valleys of the finest one, move away
+// from the light by the error of that level: the ground drawn at level zero is not darker than
+// with casters at level zero. Without that offset, the coarse casters shadow its valleys.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Size = 128_u32
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let target = expect gpu.createTarget({width: Size, height: Size})
+    defer gpu.destroyTarget(target)
+
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = writeWavesDocument(ref files, 48, 0.06)
+    var scene = expect Prism.Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    discard world.addLight({kind: .Directional, intensity: 2}, Matrix4x4.createLookAt({0, 0, 0}, {0.4, -1, 0.2}, {0, 1, 0}).inverted())
+    var camera: Prism.OrbitCamera
+    camera.distance    = 2.4
+    camera.sceneRadius = 2
+    camera.orbit(Angle.fromDegrees(20), Angle.fromDegrees(60))
+
+    func frame(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, gpu: Prism.IDevice)->Pixel.Image
+    {
+        for 2
+        {
+            expect renderer.render(world, camera, target, {0, 0, 0, 1})
+        }
+
+        return expect gpu.readTarget(target)
+    }
+
+    var renderer = streamingRenderer(gpu, ref scene, directory.toString())
+    renderer.settings.environmentIntensity = 0
+    renderer.setMeshLevelError(0)
+    renderer.setMeshShadowLevelError(0)
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
+    let fine = frame(ref renderer, ref world, camera, target, gpu)
+    let levels = renderer.meshStreamingStats().levels
+    Swag.require(levels > 2, "the waves were not cooked into levels")
+
+    renderer.setMeshShadowLevelError(1e6)
+    let coarse = frame(ref renderer, ref world, camera, target, gpu)
+    renderer.casterOffsets = false
+    let unbiased = frame(ref renderer, ref world, camera, target, gpu)
+
+    let acne     = darkerPixels(unbiased, fine, Size, 12)
+    let remained = darkerPixels(coarse, fine, Size, 12)
+    Console.printf("waves: % levels, % pixels darker without the offset, % with it\n", levels, acne, remained)
+    Swag.require(acne > Size * Size / 50, "coarse casters without an offset do not shadow the ground: the test shows nothing")
+    Swag.require(remained * 10 < acne, "coarse casters shadow the finer ground they stand for")
 }

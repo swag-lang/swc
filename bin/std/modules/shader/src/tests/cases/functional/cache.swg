@@ -1,7 +1,7 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Core
+using Core, Assets
 
 // Without a compiler and without a tier that lists one, nothing is found and nothing is cooked:
 // a lookup is missing and a load fails, saying why.

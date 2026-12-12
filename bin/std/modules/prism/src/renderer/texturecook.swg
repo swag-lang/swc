@@ -1,4 +1,4 @@
-using Core, Core.Math
+using Core, Core.Math, Assets
 
 // How an image file without levels (PNG, JPEG) is cooked once into a pack, so that later runs
 // stream it by level as they stream KTX2 (std.prism.024).
@@ -8,7 +8,7 @@ using Core, Core.Math
 // descriptor gives the format and the size of level zero ([[CookedTextureDescriptor]]).
 //
 // The pack is a result of the cooker `prism-texture` in the cook cache of the renderer
-// ([[Core.Cook.Cache]], std.core.067): its key hashes the content of the file, the format, the
+// ([[Assets.Cook.Cache]], std.assets.001): its key hashes the content of the file, the format, the
 // filtering and the build. A cook is plain data, captured by the decode that cooks; the cache
 // belongs to the renderer, which outlives the decodes.
 struct TextureCook
@@ -157,7 +157,7 @@ impl TextureCook
         }
 
         let descriptor = CookedTextureDescriptor{cast(u32, cooked.format), cooked.width, cooked.height, cast(u32, cooked.levels.count)}
-        var writer = Streaming.PackWriter.create(cooker().producer(), .key.value64())
+        var writer = Streaming.Pack.Writer.create(cooker().producer(), .key.value64())
         writer.add(cast(u32, CookedSection.Texture), Resource, parts.toSlice(), Swag.makeSlice(cast([*] const u8, ref descriptor), #sizeof(CookedTextureDescriptor)))
         let bytes = writer.finish()
         cache.publish(cooker(), .key, bytes.toSlice())
@@ -407,7 +407,7 @@ internal impl ImageStreaming
     mtd readCookedHeader(image: *StreamedImage)
     {
         let data   = .loader.data(image.head)
-        let needed = catch Streaming.PackIndex.indexSize(data) orelse 0
+        let needed = catch Streaming.Pack.Index.indexSize(data) orelse 0
         if needed > data.count
         {
             .requestCookedHead(image, needed)
@@ -415,7 +415,7 @@ internal impl ImageStreaming
         }
 
         var failure: Swag.Error
-        let index = catch Streaming.PackIndex.parse(data) into failure orelse Streaming.PackIndex{}
+        let index = catch Streaming.Pack.Index.parse(data) into failure orelse Streaming.Pack.Index{}
         if not failure.isEmpty()
         {
             .recook(image)
@@ -453,7 +453,7 @@ internal impl ImageStreaming
             levels.ranges.add({part.offset, part.size})
         }
 
-        image.pack = Memory.new!{Streaming.PackSource}()
+        image.pack = Memory.new!{Streaming.Pack.Source}()
         image.pack.open(index, image.cookPath, ref .source)
         .startLevels(image, levels)
     }

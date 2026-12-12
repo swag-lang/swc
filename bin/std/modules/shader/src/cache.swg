@@ -1,6 +1,6 @@
 #global public
 
-using Core
+using Core, Assets
 
 // The cooker of compiled shaders: one SPIR-V module per pack, resource `spirv`.
 const ShaderCooker = Cook.Cooker{name: "shader", version: 1}
@@ -57,17 +57,17 @@ struct CacheStats
 }
 
 /*
-Cooks GLSL into SPIR-V through a [[Core.Cook.Cache]]: a compiled shader is an asset like any
+Cooks GLSL into SPIR-V through a [[Assets.Cook.Cache]]: a compiled shader is an asset like any
 other, found by the content it is made from in any tier, and compiled only when no tier holds it.
 
 The key of a shader hashes its text with line endings normalized, its stage, entry point,
 dialect, sorted definitions, the device features of the source ([[Shader.Source]] `features`),
 the target ([[Shader.TargetEnvironment]]), the include directories, the identity of the compiler
 ([[Shader.Compiler]] `identity`), and the key of every file it includes. Included files are found
-while the shader cooks, so they are discovered dependencies of a [[Core.Cook.Graph]]: each file is
+while the shader cooks, so they are discovered dependencies of a [[Assets.Cook.Graph]]: each file is
 an asset of its own, keyed by its content and its own includes, and a manifest beside the shader
 lists them, so a later lookup finds the shader without reading its text again, and a changed
-include cooks again exactly the shaders above it ([[Core.Cook.ReverseIndex]]).
+include cooks again exactly the shaders above it ([[Assets.Cook.ReverseIndex]]).
 
 A cache without a compiler (`compile` off, or shaderc not installed) still finds what any tier
 holds. Its keys then name the compilers listed by the local tiers in
@@ -550,7 +550,7 @@ internal impl Cache
     func readResource(path: string, cooker: Cook.Cooker, name: string)->Array!{u8} fail
     {
         let file  = try File.readAllBytes(path)
-        let index = try Streaming.PackIndex.parse(file.toSlice())
+        let index = try Streaming.Pack.Index.parse(file.toSlice())
         if index.producer != cooker.producer()
         {
             fail Errors.InvalidFormatError{"the pack was not written by this cooker"}
@@ -559,7 +559,7 @@ internal impl Cache
         try index.verify(file.toSlice())
         var memory: Streaming.MemorySource
         memory.add("pack", file.toSlice())
-        var source: Streaming.PackSource
+        var source: Streaming.Pack.Source
         source.open(index, "pack", ref memory)
         return try source.readResource(name)
     }

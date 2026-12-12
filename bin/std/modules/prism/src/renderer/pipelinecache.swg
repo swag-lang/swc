@@ -39,9 +39,15 @@ impl ShaderKey
     const PassShift        = 40_u64      // ShadingPass, 3 bits.
     const FlatNormalBit    = 1_u64 << 43 // The primitive has no normals: it is shaded with the normal of each triangle.
     const ProbesBit        = 1_u64 << 44 // The shading reads the probe volume of global illumination.
+    const LevelFadeBit     = 1_u64 << 45 // The primitive draws levels of detail, crossfaded by a dither its draws push.
 
     // Bits that come from the primitive's vertex streams.
     const PrimitiveMask = VertexColorBit | (3_u64 << TexCoordShift)
+
+    // Bits a depth prepass keeps from every material: the faces drawn, and the dither of a
+    // primitive's levels of detail, which decides coverage. A shadow view switches levels
+    // instead of fading them, so it drops the dither.
+    const CoverageMask = DoubleSidedBit | LevelFadeBit
 
     // Returns the bits of `material` in the key, with `textureMask` the slots whose texture was uploaded.
     func ofMaterial(material: Material, textureMask: u32)->u64
@@ -79,7 +85,7 @@ impl ShaderKey
             {
                 let transform = cast(u64, MaterialFeatures.TextureTransform) << FeatureShift
                 let baseColor = 1_u64 << cast(u64, TextureSlot.BaseColor)
-                bits &= baseColor | transform | (3_u64 << AlphaShift) | PrimitiveMask | DoubleSidedBit
+                bits &= baseColor | transform | (3_u64 << AlphaShift) | PrimitiveMask | CoverageMask
                 if multisample and pass == .Depth
                 {
                     bits |= MultisampleBit
@@ -87,7 +93,12 @@ impl ShaderKey
             }
             else
             {
-                bits &= DoubleSidedBit
+                bits &= CoverageMask
+            }
+
+            if pass == .Shadow
+            {
+                bits &= ~LevelFadeBit
             }
         }
 
@@ -122,8 +133,11 @@ impl ShaderKey
         }
     }
 
-    // Returns the fallback permutation, which retains the vertex inputs used for base color
-    // and alpha coverage. It reads the base color map from the material record when present.
+    // Returns the neutral permutation of the pass of this key: the code of its pass, alpha mode,
+    // deformation, flat normals, coverage (the crossfade of levels of detail included, so that
+    // the depth prepass and the shading discard the same pixels) and the vertex inputs used for
+    // base color and alpha coverage. It reads the base color map from the material record when
+    // present.
     //
     // A draw whose own permutation is not cooked yet draws with it: its pipeline state still
     // comes from the full key, and it reads a subset of the same inputs. The set of neutral
@@ -131,7 +145,7 @@ impl ShaderKey
     // ([[Prism.Renderer.bakeFallbacks]]).
     mtd const fallback()->ShaderKey
     {
-        let kept = (3_u64 << AlphaShift) | (7_u64 << PassShift) | DeformedBit | FlatNormalBit | MultisampleBit | PrimitiveMask
+        let kept = (3_u64 << AlphaShift) | (7_u64 << PassShift) | DeformedBit | FlatNormalBit | MultisampleBit | PrimitiveMask | LevelFadeBit
         return {.bits & kept}
     }
 

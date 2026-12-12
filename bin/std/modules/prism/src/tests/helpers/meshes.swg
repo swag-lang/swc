@@ -119,6 +119,65 @@ func writeSpheresDocument(files: *DocumentFiles, count: u32, levels: u32)->Strin
     return files.write("spheres.gltf", json.toSlice())
 }
 
+// Writes a glTF document of one square of 2 by 2 units in the XZ plane, cut into `cells` by
+// `cells` squares, its height rippled by waves of `height` units, with its normals, in one buffer
+// file; returns its path. Its levels of detail flatten the waves, so a coarse level lies above
+// the valleys of the finest one.
+func writeWavesDocument(files: *DocumentFiles, cells: u32, height: f32)->String
+{
+    const Frequency = 6_f32
+    let side = cells + 1
+    var positions: Array!{f32}
+    var normals:   Array!{f32}
+    for row in side
+    {
+        for column in side
+        {
+            let x = cast(f32, column) * 2 / cells - 1
+            let z = cast(f32, row) * 2 / cells - 1
+            let y = height * Math.sin(Frequency * x) * Math.sin(Frequency * z)
+
+            // The normal of y = f(x, z) is (-df/dx, 1, -df/dz), normalized.
+            let dx     = height * Frequency * Math.cos(Frequency * x) * Math.sin(Frequency * z)
+            let dz     = height * Frequency * Math.sin(Frequency * x) * Math.cos(Frequency * z)
+            let normal = Vector3{-dx, 1, -dz}.normalized()
+            positions.add([x, y, z])
+            normals.add([normal.x, normal.y, normal.z])
+        }
+    }
+
+    // Counter-clockwise seen from above.
+    var indices: Array!{u32}
+    for row in cells
+    {
+        for column in cells
+        {
+            let a = row * side + column
+            indices.add([a, a + side, a + 1, a + 1, a + side, a + side + 1])
+        }
+    }
+
+    let vertexBytes = positions.count * #sizeof(f32)
+    let indexBytes  = indices.count * #sizeof(u32)
+    var bytes: Array!{u8}
+    bytes.add(bytesOf(positions.toSlice()))
+    bytes.add(bytesOf(normals.toSlice()))
+    bytes.add(Swag.makeSlice(cast([*] const u8, indices.storage()), indexBytes))
+    discard files.write("waves.bin", bytes.toSlice())
+
+    let count = side * side
+    var json  = String.from("{\"asset\": {\"version\": \"2.0\"}, \"scenes\": [{\"nodes\": [0]}], \"nodes\": [{\"mesh\": 0}], ")
+    json += "\"meshes\": [{\"primitives\": [{\"attributes\": {\"POSITION\": 0, \"NORMAL\": 1}, \"indices\": 2}]}], "
+    json += Format.toString("\"accessors\": [{\"bufferView\": 0, \"componentType\": 5126, \"count\": %, \"type\": \"VEC3\", \"min\": [-1, %, -1], \"max\": [1, %, 1]}, ", count, -height, height)
+    json += Format.toString("{\"bufferView\": 1, \"componentType\": 5126, \"count\": %, \"type\": \"VEC3\"}, ", count)
+    json += Format.toString("{\"bufferView\": 2, \"componentType\": 5125, \"count\": %, \"type\": \"SCALAR\"}], ", indices.count)
+    json += Format.toString("\"bufferViews\": [{\"buffer\": 0, \"byteOffset\": 0, \"byteLength\": %}, ", vertexBytes)
+    json += Format.toString("{\"buffer\": 0, \"byteOffset\": %, \"byteLength\": %}, ", vertexBytes, vertexBytes)
+    json += Format.toString("{\"buffer\": 0, \"byteOffset\": %, \"byteLength\": %}], ", vertexBytes * 2, indexBytes)
+    json += Format.toString("\"buffers\": [{\"byteLength\": %, \"uri\": \"waves.bin\"}]}", bytes.count)
+    return files.write("waves.gltf", json.toSlice())
+}
+
 // Distance between the centers of two spheres of `writeSpheresDocument`.
 const SphereSpacing = 10_f32
 
@@ -130,8 +189,8 @@ func cookDirectory()->String
     return result
 }
 
-// Draws frames of `world` seen by `camera` into `target` until `done` holds and the loader of
-// the primitives reads and decodes nothing.
+// Draws frames of `world` seen by `camera` into `target` until `done` holds, the loader of the
+// primitives reads, decodes and holds nothing, and no draw is in a crossfade between levels.
 func drawMeshesUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, done: func(*Prism.Renderer)->bool)
 {
     // The demand a frame measures is requested by the next one.
@@ -139,7 +198,8 @@ func drawMeshesUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld,
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
         let stats = renderer.meshStreamingStats().loader
-        if frame >= 2 and done(renderer) and stats.queued == 0 and stats.reading == 0 and stats.waiting == 0 and stats.decoding == 0
+        if frame >= 2 and done(renderer) and stats.queued == 0 and stats.reading == 0 and stats.waiting == 0 and stats.decoding == 0 and stats.ready == 0 and
+           renderer.meshStreamingStats().fading == 0
         {
             return
         }

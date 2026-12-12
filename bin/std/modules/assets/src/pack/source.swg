@@ -1,0 +1,264 @@
+#global public
+#global namespace Streaming.Pack
+
+using Swag, Core, Assets.Streaming
+
+// Serves the resources of one pack as an [[Assets.Streaming.ISource]], reading its chunks through
+// another source.
+//
+// The resource of a read is the name of a resource of the pack, its range counts bytes of that
+// resource once decompressed, and its codec is `None`. Each batch becomes one batch of reads of
+// the inner source, one read per range of consecutive chunks, into page-aligned staging memory the
+// source keeps from one read to the next. Chunks start on [[Assets.Streaming.Pack.Alignment]]
+// boundaries, so an inner source that reads past the page cache can read them (see
+// [[Assets.Streaming.FileSourceOptions.direct]]). As they complete, the stored chunks are copied
+// to the read (`Read.stored` and `Read.chunks`) and the read returns to its loader, which checks
+// each chunk against its hash and decompresses it on a decode worker: the thread that completes
+// the I/O only copies bytes. A read fails when its resource or range is not in the pack, a chunk
+// is damaged, or its codec is one the CPU does not decompress (the codecs a platform storage
+// stack decompresses in hardware).
+//
+// A source is opened in place, must not move once it has been given a read, and must outlive its
+// reads: dropping it waits for them.
+#[Swag.NoCopy]
+struct Source
+{
+    index:    Index
+    path:     String
+    inner:    maybe ISource
+    queue:    CompletionQueue
+    inFlight: AtomicValue!{u32}     // Reads given to the inner source and not yet completed.
+
+    // Memory of the chunk reads, guarded by `mutex`: free blocks are kept up to the most bytes
+    // that were in flight at once.
+    mutex:         Mutex
+    staging:       StagingArena
+    stagingBytes:  u64
+    stagingPeak:   u64
+}
+
+// One read of a [[Assets.Streaming.Pack.Source]] and the read of its chunks.
+#[Swag.NoDoc]
+#[Swag.NoCopy]
+struct SourceRead
+{
+    stored:      Read
+    outer:       maybe *Read
+    completions: maybe *CompletionQueue
+    firstChunk:  u32
+    lastChunk:   u32
+    block:       StagingBlock
+}
+
+impl Source
+{
+    // Serves the pack whose index is `index`, stored in resource `path` of `inner`.
+    //
+    // `inner` must outlive the source. Open a source before it is given a read.
+    mtd open(index: Index, path: string, inner: ISource)
+    {
+        .index = index
+        .path  = String.from(path)
+        .inner = inner
+    }
+
+    // Waits for the reads given to the inner source.
+    mtd opDrop()
+    {
+        let source = me
+        helpUntil(func|source|()->bool => source.inFlight.load() == 0 and source.queue.active.load() == 0)
+    }
+
+    // Returns the index of the pack.
+    mtd const packIndex()->*const Index => ref .index
+
+    // Reads resource `name` whole, waiting for it.
+    //
+    // For callers that need a small resource now, such as a cache; a streaming owner reads through
+    // a [[Assets.Streaming.Loader]] instead.
+    mtd readResource(name: string)->Array!{u8} fail
+    {
+        let found = .index.find(name)
+        if found == NoResource
+        {
+            fail Errors.InvalidFormatError{"the pack has no such resource"}
+        }
+
+        var result: #returntype
+        result.resize(.index.resourceSize(found))
+        var read = Read{resource: String.from(name), size: result.count, outputSize: result.count, destination: result.toSlice()}
+        var completions: CompletionQueue
+        let reads: [1] *Read = [ref read]
+        let source: ISource  = me
+        source.submit(reads, ref completions)
+        let queue = ref completions
+        helpUntil(func|queue|()->bool
+        {
+            queue.mutex.lock()
+            defer queue.mutex.unlock()
+            return queue.reads.count != 0
+        })
+        helpUntil(func|queue|()->bool => queue.active.load() == 0)
+
+        if read.failed
+        {
+            fail Errors.InvalidFormatError{"the pack resource could not be read"}
+        }
+
+        try read.unpackChunks()
+        return result
+    }
+}
+
+impl ISource for Source
+{
+    mtd impl decompresses(_: Codec)->bool => false
+
+    mtd impl submit(reads: [..] *Read, completions: *CompletionQueue)
+    {
+        if not .queue.notify
+        {
+            let source = me
+            .queue.notify = func|source|() { source.complete() }
+        }
+
+        var failed: Array!{*Read}
+        var batch:  Array!{*Read}
+        for read in reads
+        {
+            let resource = .index.find(read.resource)
+            if resource == NoResource
+            {
+                read.setFailed("the pack has no such resource")
+                failed.add(read)
+                continue
+            }
+
+            let entry = .index.resources[resource]
+            if read.codec != .None or read.offset > entry.size or read.size > entry.size - read.offset or not read.size or read.size > read.destination.count
+            {
+                read.setFailed("the range is outside the pack resource")
+                failed.add(read)
+                continue
+            }
+
+            // The chunks that hold the range, read as one span of the file.
+            var first = entry.firstChunk
+            var last  = entry.firstChunk + entry.chunkCount - 1
+            while first < last and .index.chunkStarts[first + 1] <= read.offset
+            {
+                first += 1
+            }
+
+            while last > first and .index.chunkStarts[last] >= read.offset + read.size
+            {
+                last -= 1
+            }
+
+            let start = .index.chunks[first].fileOffset
+            let end   = .index.chunks[last].fileOffset + .index.chunks[last].storedSize
+            let job   = Memory.new!{SourceRead}()
+            job.outer       = read
+            job.completions = completions
+            job.firstChunk  = first
+            job.lastChunk   = last
+            job.block       = .takeStaging(end - start)
+            with job.stored
+            {
+                .resource    = String.from(me.path)
+                .offset      = start
+                .size        = end - start
+                .outputSize  = end - start
+                .destination = job.block.bytes(job.block.capacity)
+                .owner       = cast(*void, job)
+            }
+
+            batch.add(ref job.stored)
+        }
+
+        completions.push(failed.toSlice())
+        if batch.count
+        {
+            discard .inFlight.add(cast(u32, batch.count))
+            .inner!.submit(batch.toSlice(), ref .queue)
+        }
+    }
+}
+
+private impl Source
+{
+    // Returns a staging block for a span of `size` bytes.
+    mtd takeStaging(size: u64)->StagingBlock
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        let block = .staging.take(size)
+        .stagingBytes += block.capacity
+        .stagingPeak   = Math.max(.stagingPeak, .stagingBytes)
+        return block
+    }
+
+    // Returns the staging block of a completed span.
+    mtd giveStaging(block: StagingBlock)
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        .stagingBytes -= block.capacity
+        .staging.give(block)
+        .staging.trim(.stagingPeak - .stagingBytes)
+    }
+
+    // Copies the chunks the inner source read to their reads, and returns those to their
+    // loaders, which check and decompress them.
+    mtd complete()
+    {
+        var stored: Array!{*Read}
+        .queue.take(ref stored)
+        for read in stored
+        {
+            let job   = cast(*SourceRead, unwrap read.owner)
+            let outer = unwrap job.outer
+            if read.failed
+            {
+                outer.setFailed(read.error)
+            }
+            else
+            {
+                .describeChunks(job)
+            }
+
+            let outers: [1] *Read = [outer]
+            let completions = unwrap job.completions
+            .giveStaging(job.block)
+            Memory.delete(job)
+            discard .inFlight.sub(1)
+            completions.push(outers)
+        }
+    }
+
+    // Gives a read the chunks of its job, a copy of their stored bytes and the part of each it
+    // covers; the staging block of the job then returns to the source.
+    mtd describeChunks(job: *SourceRead)
+    {
+        let outer = unwrap job.outer
+        let span  = .index.chunks[job.firstChunk].fileOffset
+        let first = outer.offset
+        let end   = outer.offset + outer.size
+        for chunk in job.firstChunk to job.lastChunk
+        {
+            let entry = .index.chunks[chunk]
+            let start = .index.chunkStarts[chunk]
+            let low   = Math.max(start, first)
+            let high  = Math.min(start + entry.outputSize, end)
+            outer.chunks.add({storedOffset: entry.fileOffset - span,
+                              storedSize: entry.storedSize,
+                              outputSize: entry.outputSize,
+                              codec: Index.codecOf(entry.codec),
+                              hash: entry.hash,
+                              skip: low - start,
+                              used: high - low})
+        }
+
+        outer.stored.add(job.block.bytes(job.stored.size))
+    }
+}

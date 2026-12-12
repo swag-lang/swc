@@ -82,6 +82,7 @@ file. Do not add status, dates, or progress summaries to the index.
 | [repo.prompts.md](repo.prompts.md) | Prompts for long-running campaigns |
 | [repo.tooling.md](repo.tooling.md) | Build and test tools |
 | [runtime.allocator.md](runtime.allocator.md) | Runtime allocator |
+| [std.assets.md](std.assets.md) | `std/assets` |
 | [std.audio.md](std.audio.md) | `std/audio` |
 | [std.core.md](std.core.md) | `std/core` |
 | [std.gui.html.md](std.gui.html.md) | HTML engine in `std/gui` |

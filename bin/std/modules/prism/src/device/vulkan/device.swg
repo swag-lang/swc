@@ -1,6 +1,6 @@
 #global public
 
-using Core, Vulkan
+using Core, Assets, Vulkan
 
 // Vertex buffer slots a command list may bind.
 internal const MaxVertexSlots = 8_u32

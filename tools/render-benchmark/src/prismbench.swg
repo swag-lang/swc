@@ -66,6 +66,11 @@ struct Options
     orbitFrames:          u32                                // Frames of a turn around the scene after full detail in a loading measure, the budget checked on each.
     meshLevelError:       f32 = -1                           // Screen pixels the error of a drawn level of detail may cover in a loading measure; negative for the renderer's default.
     farFactor:            f32 = 1                            // Factor on the distance of the camera from the scene in a loading measure, to measure it from afar.
+    meshMemoryBudget:     u32                                // MiB of GPU memory streamed geometry holds in a loading measure; zero for the renderer's default.
+    meshFade:             f32 = -1                           // Length of a crossfade between levels of detail in a loading measure, in seconds or with `-meshFadeFrames` frames; negative for the renderer's default.
+    meshFadeFrames:       bool                               // Whether `-meshFade` counts frames rather than seconds.
+    popFactor:            f32                                // Factor on the level error at full detail in a loading measure, to measure the change of level it makes; zero for none.
+    meshShadowLevelError: f32 = -1                           // Shadow texels the error of a caster's level of detail may cover in a loading measure; negative for the renderer's default.
     cacheDirectory:       String                             // Local tier of the renderer's cook cache; empty for its default.
     sharedCache:          String                             // Shared tier of the cook cache, such as a directory on a network share; empty for none.
     cookOnDemand:         bool = true                        // Whether what no tier holds is cooked; otherwise the sources are used as they are.
@@ -380,7 +385,13 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
 // streamed primitive and for the levels of detail the view needs, and `meshes_ready_us` tells
 // when the last one was written; `drawn_triangles` counts the triangles of the full detail frame
 // and `mesh_resident_bytes` the GPU memory of the streamed geometry. `-farFactor` places the
-// camera that many times farther, `-meshLevelError` sets the pixels a level's error may cover.
+// camera that many times farther, `-meshLevelError` sets the pixels a level's error may cover,
+// `-meshShadowLevelError` the shadow texels, `-meshFade` (with `-meshFadeFrames`) the length of a
+// crossfade between levels, and `-meshMemoryBudget` the MiB the streamed geometry holds:
+// `mesh_peak_resident` is the most it held over the turn, `shadow_triangles` the triangles of
+// the shadow casters, and `-sun` adds the sun of a rig. `-popFactor` multiplies the level error at
+// full detail, the camera still, and reports how the frames change until the levels settle
+// ([[measureLevelChange]]). A `profile` line gives the timings of the last frame.
 func measureLoading(path, output: string, width, height: u32, options: Options, stage: *string) fail
 {
     var watch: Time.Stopwatch
@@ -413,6 +424,21 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
         renderer.setMeshLevelError(options.meshLevelError)
     }
 
+    if options.meshShadowLevelError >= 0
+    {
+        renderer.setMeshShadowLevelError(options.meshShadowLevelError)
+    }
+
+    if options.meshMemoryBudget
+    {
+        renderer.setMeshMemoryBudget(cast(u64, options.meshMemoryBudget) * 1024 * 1024)
+    }
+
+    if options.meshFade >= 0
+    {
+        renderer.setMeshLevelFade(options.meshFade, options.meshFadeFrames ? .Frames : .Seconds)
+    }
+
     let opened = watch.elapsedMicroseconds()
 
     deref stage = "import"
@@ -432,6 +458,10 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     camera.sceneRadius *= Math.max(options.farFactor, 1)
     var world: Prism.RenderWorld
     world.extract(scene)
+    if not options.sun.isEmpty()
+    {
+        discard try addRigLights(ref world, options)
+    }
 
     deref stage = "upload"
     try renderer.upload(scene)
@@ -453,17 +483,20 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     var peak    = renderer.imageStreamingStats().resident
     var meshes  = first
     var placed  = false
+    var levels  = 0_u32
     for
     {
         let meshStats = renderer.meshStreamingStats()
-        let meshLoads = meshStats.loader.queued + meshStats.loader.reading + meshStats.loader.waiting + meshStats.loader.decoding
+        let meshLoads = meshStats.loader.queued + meshStats.loader.reading + meshStats.loader.waiting + meshStats.loader.decoding + meshStats.loader.ready
+        let settled   = meshStats.residentLevels == levels
+        levels = meshStats.residentLevels
         // The levels a frame measures are requested by the next one: the meshes settle once their
-        // loads stay idle after two frames.
+        // loads stay idle and their levels unchanged after two frames.
         if not placed and meshStats.primitives == 0
         {
             placed = true
         }
-        else if not placed and meshStats.resident + meshStats.failed == meshStats.primitives and meshLoads == 0 and frames > 2
+        else if not placed and meshStats.resident + meshStats.failed == meshStats.primitives and meshLoads == 0 and settled and frames > 2
         {
             meshes = watch.elapsedMicroseconds()
             placed = true
@@ -510,15 +543,22 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     let cooked = cookWatch.elapsedMicroseconds()
     image = try device.readTarget(target)
 
+    deref stage = "level change"
+    let pop = try measureLevelChange(device, ref renderer, world, camera, target, background, options)
+
     // A turn around the scene: the images the camera faces change, within the same budget.
     deref stage = "orbit"
     var orbit = camera
     watch.restart()
+    var meshPeak   = renderer.meshStreamingStats().residentBytes
+    var orbitFades = 0_u64
     for options.orbitFrames
     {
         orbit.orbit(Angle.fromDegrees(360.0 / options.orbitFrames), Angle.fromDegrees(0))
         try renderer.render(world, orbit, target, background)
-        peak = Math.max(peak, renderer.imageStreamingStats().resident)
+        peak       = Math.max(peak, renderer.imageStreamingStats().resident)
+        meshPeak   = Math.max(meshPeak, renderer.meshStreamingStats().residentBytes)
+        orbitFades += renderer.meshStreamingStats().fading
     }
 
     let orbited   = watch.elapsedMicroseconds()
@@ -529,6 +569,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
 
     deref stage = "save"
     try image.save(output)
+    Console.println("profile ", profileJson(renderer.frameStats()))
     Console.println("ok load=", options.load, " device_us=", opened, " vulkan_device_us=", deviceOpened, " import_us=", imported, " upload_us=", uploaded,
                     " first_frame_us=", first, " data_ready_us=", frames > 1 ? ready : first, " full_detail_us=", full, " frames_to_full=", frames,
                     " visible_detail_us=", visible, " streamed=", stats.images, " failed=", stats.failed, " changes=", stats.changes,
@@ -537,7 +578,9 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
                     " meshes_ready_us=", meshes, " streamed_primitives=", meshStats.primitives, " failed_primitives=", meshStats.failed,
                     " mesh_bytes_read=", meshStats.loader.bytesRead, " cooked_primitives=", meshStats.cooked, " mesh_levels=", meshStats.levels,
                     " mesh_resident_levels=", meshStats.residentLevels, " mesh_resident_bytes=", meshStats.residentBytes,
-                    " drawn_triangles=", fullTriangles, " cook_local_hits=", cookStats.localHits, " cook_shared_hits=", cookStats.sharedHits,
+                    " drawn_triangles=", fullTriangles, " shadow_triangles=", meshStats.shadowTriangles, " mesh_budget=", meshStats.memoryBudget, " mesh_peak_resident=", meshPeak,
+                    " mesh_evicted=", meshStats.evicted, " mesh_released=", meshStats.released, " orbit_fading_draws=", orbitFades, pop,
+                    " cook_local_hits=", cookStats.localHits, " cook_shared_hits=", cookStats.sharedHits,
                     " cook_misses=", cookStats.misses, " cook_published=", cookStats.published, " sources_hashed=", cookStats.sources.hashed,
                     " source_bytes_hashed=", cookStats.sources.bytesHashed, " source_lookups=", cookStats.sources.lookups,
                     " first_frame_shader_compiles=", firstShaders.shaderCompiles, " first_frame_blocking_compiles=", firstShaders.blockingCompiles,
@@ -545,6 +588,101 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
                     " blocking_compiles=", shaders.blockingCompiles, " shaders_found=", shaders.shadersFound,
                     " fallback_pipelines=", shaders.fallbackPipelines, " swapped_pipelines=", shaders.swappedPipelines,
                     " failed_cooks=", shaders.failedCooks, " shaders_cooked_us=", cooked)
+}
+
+// Measures the change of level of detail that multiplying the level error by `-popFactor` makes,
+// the camera still, until no draw is in a crossfade; returns its fields for the report: the
+// frames it took, the largest change of a pixel and of the mean of an 8 by 8 block of pixels
+// between two frames (what the eye sees of a dither), the frames with draws in a crossfade and the
+// most of them, and the median time of a still frame before and of a frame of the change.
+func measureLevelChange(device: Prism.IDevice, renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, background: Vector4, options: Options)->String fail
+{
+    if options.popFactor <= 0
+    {
+        return {}
+    }
+
+    // Returns the largest change of a channel at a pixel and of the mean of a channel over a
+    // block of 8 by 8 pixels, in codes.
+    func changeOf(a, b: Pixel.Image)->{pixel: u32, block: f32}
+    {
+        var result: #returntype
+        for blockY in a.height / 8
+        {
+            for blockX in a.width / 8
+            {
+                var sums: [3] s32
+                for y in 8
+                {
+                    for x in 8
+                    {
+                        let p = a.pixelColor(cast(s32, blockX * 8 + x), cast(s32, blockY * 8 + y))
+                        let q = b.pixelColor(cast(s32, blockX * 8 + x), cast(s32, blockY * 8 + y))
+                        let d: [3] s32 = [cast(s32, p.r) - q.r, cast(s32, p.g) - q.g, cast(s32, p.b) - q.b]
+                        for channel in 3
+                        {
+                            sums[channel] += d[channel]
+                            result.pixel = Math.max(result.pixel, cast(u32, Math.abs(d[channel])))
+                        }
+                    }
+                }
+
+                for channel in 3
+                {
+                    result.block = Math.max(result.block, Math.abs(cast(f32, sums[channel])) / 64)
+                }
+            }
+        }
+
+        return result
+    }
+
+    var watch: Time.Stopwatch
+    var still: Array!{u64}
+    var previous = try renderFrame(device, renderer, world, camera, target, background)
+    for 8
+    {
+        watch.restart()
+        previous = try renderFrame(device, renderer, world, camera, target, background)
+        still.add(watch.elapsedMicroseconds())
+    }
+
+    let error = options.meshLevelError >= 0 ? options.meshLevelError : 1
+    renderer.setMeshLevelError(error * options.popFactor)
+    var changing:  Array!{u64}
+    var maxPixel   = 0_u32
+    var maxBlock   = 0_f32
+    var fadeFrames = 0_u32
+    var maxFading  = 0_u32
+    var frames     = 0_u32
+    var triangles  = renderer.meshStreamingStats().drawnTriangles
+    for 1000
+    {
+        watch.restart()
+        let image = try renderFrame(device, renderer, world, camera, target, background)
+        changing.add(watch.elapsedMicroseconds())
+        let change = changeOf(image, previous)
+        let stats  = renderer.meshStreamingStats()
+        maxPixel  = Math.max(maxPixel, change.pixel)
+        maxBlock  = Math.max(maxBlock, change.block)
+        maxFading = Math.max(maxFading, stats.fading)
+        fadeFrames += stats.fading ? 1 : 0
+        frames += 1
+        previous = image
+        let loads = stats.loader.queued + stats.loader.reading + stats.loader.waiting + stats.loader.decoding
+        if frames > 2 and stats.fading == 0 and loads == 0 and stats.drawnTriangles == triangles
+        {
+            break
+        }
+
+        triangles = stats.drawnTriangles
+    }
+
+    renderer.setMeshLevelError(error)
+    still.sort()
+    changing.sort()
+    return Format.toString(" pop_frames=% pop_max_pixel=% pop_max_block=% pop_fade_frames=% pop_max_fading=% still_frame_us=% change_frame_us=% pop_triangles=%",
+                           frames, maxPixel, maxBlock, fadeFrames, maxFading, still[still.count / 2], changing[changing.count / 2], triangles)
 }
 
 // Returns a transform that places a light at `position`, shining along `direction`.

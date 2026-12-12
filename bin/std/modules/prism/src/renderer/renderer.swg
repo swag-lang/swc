@@ -1,6 +1,6 @@
 #global public
 
-using Core, Core.Math
+using Core, Core.Math, Assets
 
 // GPU copy of one scene primitive.
 private struct GpuPrimitive
@@ -39,10 +39,21 @@ private struct GpuMaterial
 // Pipelines of one kept draw, as pipeline cache indices, and the level of detail it draws.
 private struct DrawPipelines
 {
-    depth:   u32      // In the depth prepass for opaque and masked draws, in a shadow view for casters.
-    shading: u32      // In the pass that shades it.
-    gbuffer: u32      // In the G-buffer pass for opaque and masked draws, when the frame has one.
-    level:   u32      // Entry of `Renderer.meshLevels` it draws, `NoLevel` for the buffers of its primitive.
+    depth:        u32     // In the depth prepass for opaque and masked draws, in a shadow view for casters.
+    shading:      u32     // In the pass that shades it.
+    gbuffer:      u32     // In the G-buffer pass for opaque and masked draws, when the frame has one.
+    level:        u32     // Entry of `Renderer.meshLevels` it draws, `NoLevel` for the buffers of its primitive.
+    fade:         f32     // Its share of a crossfade between two levels, as `ForwardConstants.levelFade` takes it.
+    casterOffset: f32     // How far a caster moves away from the light, as `ForwardConstants.casterOffset` takes it.
+}
+
+// The second draw of a draw in a crossfade, added once the camera's draws are compacted.
+private struct FadeDraw
+{
+    source: u32     // Index of the draw it doubles in `Renderer.drawItems`.
+    level:  u32     // Entry of `Renderer.meshLevels` it draws: the incoming level.
+    fade:   f32     // Share of the pixels it draws.
+    key:    u64     // Sort key of the source, without its index.
 }
 
 // An environment the renderer baked, kept for when it is asked for again.
@@ -57,7 +68,7 @@ private struct CachedEnvironment
 //
 // The renderer cooks the images without levels into textures of levels, the streamed primitives
 // into levels of detail, and the environments and the BRDF table it bakes. Each result lives in
-// the tiers of a [[Core.Cook.Cache]] under a key that hashes the content of its sources: a local
+// the tiers of a [[Assets.Cook.Cache]] under a key that hashes the content of its sources: a local
 // directory first, then, when `shared` is given, a directory that several machines share, such as
 // a network share, where a result one machine published is found by the others. A shared tier
 // that does not answer within `sharedTimeout` milliseconds is left alone for a while: the
@@ -223,9 +234,15 @@ struct Renderer
     meshLevels:         Array!{GpuMeshLevel}     // Levels of detail of the cooked primitives, a run per primitive.
     meshLevelBytes:     u64                      // Bytes of the buffers of `meshLevels`.
     meshLevelError:     f32 = 1                  // Screen pixels the error of a drawn level of detail may cover.
+    meshShadowError:    f32 = 1                  // Shadow texels the error of a caster's level of detail may cover.
+    meshMemoryBudget:   u64 = 512 * 1024 * 1024  // Bytes of GPU memory the streamed geometry holds.
+    levelFades:         LevelFades               // Level each draw of a primitive with levels shows, and its crossfades.
+    fadeDraws:          Array!{FadeDraw}         // Second draws of the crossfades of the frame, kept between frames.
+    casterOffsets:      bool = true              // Whether casters move away from the light by the error of their level; off only to measure what it prevents.
     lodEye:             Vector3                  // Eye of the current frame, for the screen measures of its draws.
     lodPixels:          f32                      // Pixels a unit of length covers at a distance of one in the current frame.
     drawnTriangles:     u64                      // Triangles of the camera's draws of the last frame.
+    shadowTriangles:    u64                      // Triangles of the casters of every shadow view of the last frame.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
     drawItems:       Array!{DrawItem}            // Draws the camera sees, then the casters of each shadow view.
@@ -527,6 +544,7 @@ impl Renderer
 
         .meshLevels.clear()
         .meshLevelBytes = 0
+        .levelFades.clear()
 
         for entry in .colorEntries
         {
@@ -823,6 +841,12 @@ impl Renderer
         if geometry.flatNormals
         {
             gpu.key |= ShaderKey.FlatNormalBit
+        }
+
+        // A primitive drawn by levels of detail fades from one to the next.
+        if gpu.levelCount
+        {
+            gpu.key |= ShaderKey.LevelFadeBit
         }
 
         if geometry.extras.count
@@ -1486,7 +1510,7 @@ impl Renderer
         {
             for alpha in alphas
             {
-                for variant in 64
+                for variant in 128
                 {
                     var bits = cast(u64, alpha) << ShaderKey.AlphaShift
                     if variant & 1
@@ -1499,7 +1523,12 @@ impl Renderer
                         bits |= ShaderKey.VertexColorBit
                     }
 
-                    bits |= cast(u64, variant >> 4) << ShaderKey.TexCoordShift
+                    if variant & 64
+                    {
+                        bits |= ShaderKey.LevelFadeBit
+                    }
+
+                    bits |= cast(u64, (variant >> 4) & 3) << ShaderKey.TexCoordShift
                     var key = ShaderKey.forPass(bits, pass, false, (variant & 2) != 0).fallback()
                     if variant & 4
                     {
@@ -1934,9 +1963,10 @@ private impl Renderer
             let deformed = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
             let pipeline = try .pipelineFor(gpu, .Shadow, false, deformed)
             let index    = cast(u64, .drawItems.count)
-            let level    = .drawLevel(world, item.instance, item.primitive)
+            let level    = .shadowLevel(world, view, item.instance, item.primitive)
             .drawItems.add(deref item)
-            .drawPipelines.add(DrawPipelines{pipeline, PipelineCache.Missing, PipelineCache.Missing, level})
+            .drawPipelines.add(DrawPipelines{pipeline, PipelineCache.Missing, PipelineCache.Missing, level.level, 0, level.offset})
+            .shadowTriangles += (level.level == NoLevel ? gpu.indexCount : .meshLevels[level.level].indexCount) / 3
             view.keys.add(((cast(u64, pipeline) & PipelineMask) << PipelineShift) | ((gpu.material & MaterialMask) << MaterialShift) | index)
         }
     }
@@ -2229,7 +2259,10 @@ private impl Renderer
         .drawKeys.clear()
         .transparentKeys.clear()
         .drawPipelines.clear()
-        .drawnTriangles = 0
+        .fadeDraws.clear()
+        .levelFades.beginFrame()
+        .drawnTriangles  = 0
+        .shadowTriangles = 0
         var kept = 0_u64
         for item in .drawItems where item.primitive < .primitives.count and .primitives[item.primitive].indexCount
         {
@@ -2237,32 +2270,62 @@ private impl Renderer
             let material = gpu.material
             let mirrored = world.mirrored[item.instance]
             let deformed = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
-            let level    = .drawLevel(world, item.instance, item.primitive)
+            let choice   = .cameraLevels(world, item.instance, item.primitive)
+            let level    = choice.level
+            let fading   = choice.next != NoLevel
             .drawnTriangles += (level == NoLevel ? gpu.indexCount : .meshLevels[level].indexCount) / 3
             .drawItems[kept] = deref item
+            var key = 0_u64
             if .materials[material].transparent
             {
                 let shading  = try .pipelineFor(gpu, .Transparent, mirrored, deformed)
                 let center   = world.transforms[item.instance].transformPoint(gpu.center)
                 let distance = (center - eye).dot(forward)
-                .drawPipelines.add(DrawPipelines{PipelineCache.Missing, shading, PipelineCache.Missing, level})
-                .transparentKeys.add((cast(u64, ~orderedBits(distance)) << 32) | kept)
+                key = cast(u64, ~orderedBits(distance)) << 32
+                .drawPipelines.add(DrawPipelines{PipelineCache.Missing, shading, PipelineCache.Missing, level, fading ? -choice.fade : 0, 0})
+                .transparentKeys.add(key | kept)
             }
             else
             {
                 let depth   = try .pipelineFor(gpu, .Depth, mirrored, deformed)
                 let shading = try .pipelineFor(gpu, .Opaque, mirrored, deformed)
                 let gbuffer = .screenSpaceFrame ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed) : PipelineCache.Missing
-                .drawPipelines.add(DrawPipelines{depth, shading, gbuffer, level})
-                .drawKeys.add(((cast(u64, shading) & PipelineMask) << PipelineShift) |
-                              ((material & MaterialMask) << MaterialShift) |
-                              kept)
+                key = ((cast(u64, shading) & PipelineMask) << PipelineShift) | ((material & MaterialMask) << MaterialShift)
+                .drawPipelines.add(DrawPipelines{depth, shading, gbuffer, level, fading ? -choice.fade : 0, 0})
+                .drawKeys.add(key | kept)
+            }
+
+            // A crossfade draws the incoming level too, over the pixels the outgoing one leaves.
+            if fading
+            {
+                .fadeDraws.add(FadeDraw{cast(u32, kept), choice.next, choice.fade, key})
+                .drawnTriangles += .meshLevels[choice.next].indexCount / 3
             }
 
             kept += 1
         }
 
         .drawItems.resize(kept)
+
+        // The incoming draws follow the compacted ones, sorted with them.
+        for fade in .fadeDraws
+        {
+            let index = cast(u64, .drawItems.count)
+            var state = .drawPipelines[fade.source]
+            state.level = fade.level
+            state.fade  = fade.fade
+            let item  = .drawItems[fade.source]
+            .drawItems.add(item)
+            .drawPipelines.add(state)
+            if state.depth == PipelineCache.Missing
+            {
+                .transparentKeys.add(fade.key | index)
+            }
+            else
+            {
+                .drawKeys.add(fade.key | index)
+            }
+        }
     }
 }
 
@@ -2387,6 +2450,11 @@ private func shaderDefines(key: ShaderKey)->String
     if key.has(ShaderKey.DeformedBit)
     {
         result += "#define DEFORMED\n"
+    }
+
+    if key.has(ShaderKey.LevelFadeBit)
+    {
+        result += "#define LEVEL_FADE\n"
     }
 
     return result

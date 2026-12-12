@@ -1,6 +1,6 @@
 #global public
 
-using Core, Core.Math
+using Core, Core.Math, Assets
 
 // Counters of the images a [[Prism.Renderer]] streams from their files
 // ([[Prism.ImportOptions.deferImageFiles]]).
@@ -104,7 +104,7 @@ internal struct StreamedImage
     cook:      TextureCook                    // How an image without levels is cooked; disabled for a KTX2 file.
     cookPath:  String                         // File of its cooked pack, once a lookup found it.
     looking:   bool                           // Whether `head` is the lookup of its cooked pack.
-    pack:      maybe *Streaming.PackSource    // The cooked pack its levels are read from.
+    pack:      maybe *Streaming.Pack.Source    // The cooked pack its levels are read from.
 
     // Residency within the memory budget (imageresidency.swg).
     format:        TextureFormat            // Format of the resident levels, linear; meaningful once `formatKnown`.

@@ -51,7 +51,7 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
   and locations. Each stage is compiled on its own; `Shader.Remap` then gives the uniform blocks
   and samplers a pipeline lists their bindings in set 1, and the fragment inputs the locations of
   the vertex outputs of the same name.
-- SPIR-V is cooked by `Shader.Cache` on `Core.Cook`: a stage is an asset keyed by its text, every
+- SPIR-V is cooked by `Shader.Cache` on `Assets.Cook`: a stage is an asset keyed by its text, every
   file it includes, its defines, the target environment, the compiler and the device features in
   the prelude. The tiers are the local one, `<cacheDirectory>/shaders`; the baked set,
   read-only, `VulkanDeviceOptions.bakedShaders`, else the `SWAG_PRISM_SHADERS` variable, else

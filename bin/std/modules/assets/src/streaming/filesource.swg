@@ -1,0 +1,291 @@
+#global public
+#global namespace Streaming
+
+using Swag, Core
+
+// How a [[Assets.Streaming.FileSource]] performs its reads.
+enum FileSourceBackend
+{
+    Automatic     // The I/O ring of the system where it is available, else threads.
+    Threads       // Blocking reads on I/O threads of the source's own.
+    Ring          // The I/O ring of the system, `io_uring` on Linux; where it is unavailable, reads fail.
+}
+
+// Settings of a [[Assets.Streaming.FileSource]].
+//
+// `queueDepth` bounds the reads the ring keeps in flight; the system may round it up, and a depth
+// it refuses (above 32768 entries on Linux) makes the ring unavailable.
+//
+// `direct` makes the ring read a range that starts on a 4 KiB boundary of its file, into a
+// destination aligned the same way with room for the range rounded up to whole 4 KiB blocks,
+// straight from the device into the destination (`O_DIRECT` on Linux): the page cache keeps no
+// copy and the bytes are not copied from it, which suits data read once, such as the chunks of a
+// [[Assets.Streaming.Pack.Source]], whose staging memory has that alignment. Other ranges, and files
+// whose file system refuses direct reads, are read through the page cache.
+struct FileSourceOptions
+{
+    public
+    {
+        backend:    FileSourceBackend = .Automatic     // How the reads are performed.
+        threads:    u32               = 2              // I/O threads of the `Threads` backend, at least one.
+        queueDepth: u32               = 256            // Entries of the ring, one of which waits for new work.
+        direct:     bool                               // Whether the ring reads aligned ranges past the page cache.
+    }
+
+    maxReadBytes: u64 = 1024 * 1024 * 1024     // Largest range of one ring operation; larger ones take several.
+}
+
+// Reads byte ranges of files, the resource name being the path.
+//
+// On Linux, the source submits each batch to an `io_uring` ring of its own and harvests the
+// completions in batches, from one I/O thread that also opens the files; elsewhere, or where the
+// kernel refuses the ring, it spreads each batch over a few I/O threads doing blocking reads.
+// Either way no worker of the runtime pool blocks on the disk, completions are pushed in batches,
+// and each thread keeps the files it read last open. It decompresses no codec. A range that
+// passes the end of its file fails. The threads start with the first batch and stop when the
+// source is destroyed, after the reads it was given.
+#[Swag.NoCopy]
+struct FileSource
+{
+    options:   FileSourceOptions
+    ring:      maybe *FileRing
+    ringError: String              // Why a required ring is unavailable.
+    lanes:     Array!{*FileLane}
+    next:      u32
+}
+
+// One I/O thread of a [[Assets.Streaming.FileSource]] and the reads waiting for it.
+#[Swag.NoDoc]
+#[Swag.NoCopy]
+struct FileLane
+{
+    executor:    Executor
+    work:        Work
+    mutex:   Mutex
+    pending: Array!{FileLaneRead}
+    running: bool
+    files:   Array!{FileLaneFile}
+}
+
+// A read waiting on a [[Assets.Streaming.FileLane]], with the queue that receives it: batches of
+// several owners, such as several pack sources, can share a lane.
+#[Swag.NoDoc]
+struct FileLaneRead
+{
+    read:        *Read
+    completions: *CompletionQueue
+}
+
+#[Swag.NoDoc]
+struct FileLaneFile
+{
+    name:   String
+    stream: File.FileStream
+}
+
+impl FileSource
+{
+    // Creates a file source with `options`.
+    //
+    // The ring, when one is used, is created here; the threads start with the first batch.
+    func create(options: FileSourceOptions = {})->FileSource
+    {
+        var result: #returntype
+        result.options         = options
+        result.options.threads = Math.max(options.threads, 1)
+
+        // A compile-time run has no threads to run a ring on.
+        if options.backend == .Threads or Swag.jit()
+        {
+            return result
+        }
+
+        result.ring = catch FileRing.create(result.options) as e
+        {
+            result.ringError = Format.toString("the I/O ring is unavailable: %", Errors.message(e))
+            return result
+        }
+
+        return result
+    }
+
+    // Stops the ring or the I/O threads once they have completed the reads they were given.
+    mtd opDrop()
+    {
+        if let ring = .ring
+        {
+            Memory.delete(ring)
+        }
+
+        for lane in .lanes
+        {
+            lane.work.wait()
+            lane.executor.close()
+            Memory.delete(lane)
+        }
+    }
+
+    // Returns how the reads are performed: `Ring` or `Threads`, never `Automatic`.
+    //
+    // A source created for `Ring` where the ring is unavailable answers `Ring`, and fails its reads.
+    mtd const backend()->FileSourceBackend
+    {
+        if .ring or .options.backend == .Ring
+        {
+            return .Ring
+        }
+
+        return .Threads
+    }
+}
+
+impl ISource for FileSource
+{
+    mtd impl decompresses(_: Codec)->bool => false
+
+    mtd impl submit(reads: [..] *Read, completions: *CompletionQueue)
+    {
+        if let ring = .ring
+        {
+            ring.post(reads, completions)
+            return
+        }
+
+        if .options.backend == .Ring
+        {
+            for read in reads
+            {
+                read.setFailed(.ringError)
+            }
+
+            completions.push(reads)
+            return
+        }
+
+        if not .lanes.count
+        {
+            for .options.threads
+            {
+                let lane = Memory.new!{FileLane}()
+                lane.executor.start(.Background)
+                .lanes.add(lane)
+            }
+        }
+
+        // Consecutive reads of one batch go to one lane, so a file read in ranges stays on one
+        // thread and keeps its handle open.
+        let share = (reads.count + .lanes.count - 1) / .lanes.count
+        var first = 0_u64
+        while first < reads.count
+        {
+            let last = Math.min(first + share, reads.count)
+            let lane = .lanes[.next % .lanes.count]
+            .next += 1
+            lane.post(reads[first until last], completions)
+            first = last
+        }
+    }
+}
+
+private impl FileLane
+{
+    // Queues reads on the lane and wakes its thread when it sleeps.
+    mtd post(reads: [..] *Read, completions: *CompletionQueue)
+    {
+        scope
+        {
+            .mutex.lock()
+            defer .mutex.unlock()
+            for read in reads
+            {
+                .pending.add(FileLaneRead{read, completions})
+            }
+            if .running
+            {
+                return
+            }
+
+            .running = true
+        }
+
+        // The previous pass ends just after it cleared `running`.
+        .work.wait()
+        let lane = me
+        .work.submit(func|lane|() { lane.drain() }, .Background, ref .executor)
+    }
+
+    // Reads until the queue is empty, pushing each pass as one batch of completions per run of
+    // reads bound for the same queue.
+    mtd drain()
+    {
+        for
+        {
+            var pending: Array!{FileLaneRead}
+            scope
+            {
+                .mutex.lock()
+                defer .mutex.unlock()
+                if .pending.isEmpty()
+                {
+                    .running = false
+                    return
+                }
+
+                pending = #move .pending
+            }
+
+            var batch: Array!{*Read}
+            for i in pending.count
+            {
+                let entry = pending[i]
+                .perform(entry.read)
+                batch.add(entry.read)
+                if i + 1 == pending.count or pending[i + 1].completions != entry.completions
+                {
+                    entry.completions.push(batch.toSlice())
+                    batch.clear()
+                }
+            }
+        }
+    }
+
+    // Reads one range into its destination.
+    mtd perform(read: *Read)
+    {
+        let stream = catch .open(read.resource) as e
+        {
+            read.setFailed(Errors.message(e))
+            return
+        }
+
+        let complete = catch stream.readExactAt(read.offset, read.destination[0 until read.size]) as e
+        {
+            read.setFailed(Errors.message(e))
+            return
+        }
+
+        if not complete
+        {
+            read.setFailed("the range is outside the file")
+        }
+    }
+
+    // Returns an open stream on `name`, keeping the last few open.
+    mtd open(name: String)->*File.FileStream fail
+    {
+        const Kept = 8_u64
+        for ref file in .files where file.name == name
+        {
+            return ref file.stream
+        }
+
+        if .files.count == Kept
+        {
+            .files.removeAtOrdered(0)
+        }
+
+        var stream = try File.openRead(name)
+        .files.add(FileLaneFile{String.from(name), #move stream})
+        return ref .files.backPtr().stream
+    }
+}

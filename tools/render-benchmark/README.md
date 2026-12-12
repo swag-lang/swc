@@ -216,6 +216,14 @@ cache's `cook_local_hits`, `cook_shared_hits`, `cook_misses` and the `sources_ha
 `source_bytes_hashed` a warm start avoids. `-farFactor` places the camera that many times farther
 and `-meshLevelError` sets the pixels a drawn level's error may
 cover, and the result line counts `drawn_triangles` and `mesh_resident_bytes`.
+`-mesh-memory-budget` sets the MiB the streamed geometry may hold and the line reports
+`mesh_peak_resident` over the orbit with `mesh_evicted` and `mesh_released`; `-mesh-fade`
+(seconds, or frames with `-mesh-fade-frames true`) sets the crossfade between levels;
+`-mesh-shadow-level-error` sets the shadow texels a caster level may cover, and `-sun` adds the
+sun of a rig, so that `shadow_triangles` counts its casters. `-pop-factor` multiplies the level
+error once full detail is reached, the camera still, and reports `pop_max_pixel` (largest change
+of a pixel between two frames) and `pop_max_block` (of the mean of an 8x8 block) until the
+levels settle. A `profile` line gives the frame and pass timings.
 
 A loading measure opens the Vulkan device with the shader tiers it is given: `-shader-cache`
 names its cache directory, whose `shaders` directory is the local tier of cooked shaders,

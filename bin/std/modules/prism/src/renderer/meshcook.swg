@@ -1,4 +1,4 @@
-using Core, Core.Math
+using Core, Core.Math, Assets
 
 // How the geometry of a streamed primitive is cooked once into a pack of levels of detail, so
 // that later runs stream it coarsest first (std.prism.024).
@@ -11,7 +11,7 @@ using Core, Core.Math
 // simplified by [[Prism.MeshSimplifier]] with seams and borders locked.
 //
 // The pack is a result of the cooker `prism-mesh` in the cook cache of the renderer
-// ([[Core.Cook.Cache]], std.core.067): its key hashes the content of the ranges, how they are
+// ([[Assets.Cook.Cache]], std.assets.001): its key hashes the content of the ranges, how they are
 // decoded, and the build. A cook is plain data, captured by the decode that cooks; the cache
 // belongs to the renderer, which outlives the decodes.
 struct MeshCook
@@ -188,7 +188,7 @@ impl MeshCook
         }
 
         let descriptor = descriptorOf(cooked)
-        var writer     = Streaming.PackWriter.create(cooker().producer(), .key.value64())
+        var writer     = Streaming.Pack.Writer.create(cooker().producer(), .key.value64())
         writer.add(cast(u32, CookedSection.MeshBuffers), Resource, parts.toSlice(), descriptor.toSlice())
         let bytes = writer.finish()
         cache.publish(cooker(), .key, bytes.toSlice())

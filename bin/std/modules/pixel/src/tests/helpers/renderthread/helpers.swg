@@ -102,17 +102,24 @@ impl IRenderer for PresentProbe
 
     mtd impl addImage(view: *const YuvPlanarView)->Texture => .cpu.addImageImpl(view)
 
+    mtd impl releaseExternalImage(texture: Texture) fail
+    {
+        discard texture
+        fail RenderResourceError{"the probe cannot synchronize external GPU images"}
+    }
+
     mtd impl updateTexture(texture: Texture, view: *const YuvPlanarView)->bool => .cpu.updatePlanarImpl(texture, view)
 
     mtd impl addImage(image: Image)->Texture => .cpu.addImageImpl(ref image)
 
     mtd impl importExternalImage(image: ExternalImage)->Texture fail
     {
-        discard image
+        var owned = image
+        owned.close()
         fail RenderResourceError{"the probe cannot import external GPU images"}
     }
 
-    mtd impl acquireExternalImage(texture: Texture) fail
+    mtd impl acquireExternalImage(texture: Texture, _: bool = false) fail
     {
         discard texture
         fail RenderResourceError{"the probe cannot synchronize external GPU images"}

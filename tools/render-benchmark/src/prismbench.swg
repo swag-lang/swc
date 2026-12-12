@@ -1,5 +1,15 @@
 using Core, Core.Math
 
+// Selects Prism's built-in quality preset or keeps the individual benchmark options.
+enum BenchmarkQuality
+{
+    Custom
+    Low
+    Medium
+    High
+    UltraHigh
+}
+
 // Camera, lighting and clear color of a measure, given as options after the positional arguments.
 //
 // Without `-target`, the camera frames the bounds of the scene and turns by `-yaw` and `-pitch`
@@ -7,6 +17,7 @@ using Core, Core.Math
 // exactly, so that another renderer can be given the same view. The lighting options give Prism
 // the settings of the reference renderer: an environment panorama with its intensity and
 // rotation, the exposure and tone mapper, no headlight, and the pose of the first animation frame.
+// Pass `-camera-index` to take the pose and lens from a perspective camera in the file.
 //
 // `-sky` selects a lighting rig instead: a constant sky, a sun and point lights, in photometric
 // units, under the exposure `-exposure`. See [[measureRig]]. `-before-sun` and `-before-frames`
@@ -14,6 +25,8 @@ using Core, Core.Math
 // follows a change of the sun.
 struct Options
 {
+    cameraIndex:          s32 = -1                           // Authored perspective camera index, or -1 to use the orbit options.
+    quality:              BenchmarkQuality = .Custom        // RenderSettings preset; overrides quality-related options.
     target:               Array!{f32}                        // Point the camera looks at, x y z.
     distance:             f32                                // Distance from the target, with `-target`.
     radius:               f32 = 1                            // Radius of the scene around the target, which places the depth range.
@@ -36,7 +49,7 @@ struct Options
     sun:                  Array!{f32}                        // Direction toward the sun x y z, then its illuminance r g b in lux.
     points:               Array!{f32}                        // Point lights: position x y z, then intensity r g b in candela, per light.
     stops:                Array!{f32}                        // Exposure offsets, in stops, of the linear frames saved by a rig.
-    gi:                   bool                               // Whether a rig lights with Prism's probe volume, where the device traces rays.
+    gi:                   bool                               // Whether Prism's GPU probe volume computes diffuse indirect light.
     giHysteresis:         f32 = -1                           // Hysteresis of the probe volume; negative for Prism's default.
     giBudget:             u32                                // Rays the probe volume traces per frame; zero for Prism's default.
     beforeSun:            Array!{f32}                        // Direction toward the sun x y z of the frames before the change, with `-before-frames`.
@@ -46,6 +59,30 @@ struct Options
     deferMeshes:          bool                               // Whether a loading measure also streams the geometry left in its files (`ImportOptions.deferMeshBuffers`).
     memoryBudget:         u32                                // MiB of GPU memory streamed images hold in a loading measure; zero for the renderer's default.
     orbitFrames:          u32                                // Frames of a turn around the scene after full detail in a loading measure, the budget checked on each.
+    meshLevelError:       f32 = -1                           // Screen pixels the error of a drawn level of detail may cover in a loading measure; negative for the renderer's default.
+    farFactor:            f32 = 1                            // Factor on the distance of the camera from the scene in a loading measure, to measure it from afar.
+    cacheDirectory:       String                             // Local tier of the renderer's cook cache; empty for its default.
+    sharedCache:          String                             // Shared tier of the cook cache, such as a directory on a network share; empty for none.
+    cookOnDemand:         bool = true                        // Whether what no tier holds is cooked; otherwise the sources are used as they are.
+}
+
+// Applies a preset after the individual options that affect quality.
+func applyQuality(settings: *Prism.RenderSettings, quality: BenchmarkQuality)
+{
+    switch quality
+    {
+    case .Custom: return
+    case .Low:       settings.setQuality(.Low)
+    case .Medium:    settings.setQuality(.Medium)
+    case .High:      settings.setQuality(.High)
+    case .UltraHigh: settings.setQuality(.UltraHigh)
+    }
+}
+
+// Returns the cook cache settings of the renderer: they borrow the strings of `options`.
+func cookOptionsOf(options: *const Options)->Prism.CookOptions
+{
+    return {directory: options.cacheDirectory, shared: options.sharedCache, onDemand: options.cookOnDemand}
 }
 
 // What `-load` measures: the time from the start of the import to the first frame and to the
@@ -69,6 +106,16 @@ enum Pose
 func placeCamera(scene: Prism.Scene, options: Options)->Prism.OrbitCamera fail
 {
     var camera: Prism.OrbitCamera
+    if options.cameraIndex >= 0
+    {
+        if not camera.fitScene(ref scene, cast(u32, options.cameraIndex))
+        {
+            fail Errors.BadParameterError{"-camera-index must name a visible perspective camera"}
+        }
+
+        return camera
+    }
+
     camera.verticalFov = Angle.fromDegrees(options.fov)
     if options.target.isEmpty()
     {
@@ -103,6 +150,26 @@ func renderSettings(options: Options)->Prism.RenderSettings
     result.screenSpace.enabled  = options.screenSpace
     result.screenSpace.diffuse.enabled = options.screenSpace
     result.tracedReflections.enabled   = options.tracedReflections
+    result.globalIllumination = probeSettings(options)
+    applyQuality(ref result, options.quality)
+    return result
+}
+
+// Returns the probe options shared by the authored scene and the benchmark rigs.
+func probeSettings(options: Options)->Prism.GlobalIlluminationSettings
+{
+    var result: #returntype
+    result.enabled = options.gi
+    if options.giHysteresis >= 0
+    {
+        result.hysteresis = options.giHysteresis
+    }
+
+    if options.giBudget
+    {
+        result.rayBudget = options.giBudget
+    }
+
     return result
 }
 
@@ -300,7 +367,10 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
 // every level. `-orbitFrames` then turns the camera around the scene in that many frames, and
 // `peak_resident` is the most GPU memory the streamed images held over every frame. The full
 // detail frame is saved to `output`. With `-defer-meshes`, full detail also waits for every
-// streamed primitive, and `meshes_ready_us` tells when the last one was written.
+// streamed primitive and for the levels of detail the view needs, and `meshes_ready_us` tells
+// when the last one was written; `drawn_triangles` counts the triangles of the full detail frame
+// and `mesh_resident_bytes` the GPU memory of the streamed geometry. `-farFactor` places the
+// camera that many times farther, `-meshLevelError` sets the pixels a level's error may cover.
 func measureLoading(path, output: string, width, height: u32, options: Options, stage: *string) fail
 {
     var watch: Time.Stopwatch
@@ -311,7 +381,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     defer Prism.closeDevice(device)
     let target = try device.createTarget({width: width, height: height})
     defer device.destroyTarget(target)
-    var renderer = try Prism.Renderer.create(device)
+    var renderer = try Prism.Renderer.create(device, {cook: cookOptionsOf(options)})
     renderer.settings = renderSettings(options)
     if options.uploadBudget
     {
@@ -322,6 +392,11 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     if options.memoryBudget
     {
         renderer.setImageMemoryBudget(cast(u64, options.memoryBudget) * 1024 * 1024)
+    }
+
+    if options.meshLevelError >= 0
+    {
+        renderer.setMeshLevelError(options.meshLevelError)
     }
 
     let opened = watch.elapsedMicroseconds()
@@ -338,7 +413,9 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
 
     var scene = try Prism.Scene.load(path, importOptions)
     let imported = watch.elapsedMicroseconds()
-    let camera   = try placeCamera(scene, options)
+    var camera   = try placeCamera(scene, options)
+    camera.distance    *= options.farFactor
+    camera.sceneRadius *= Math.max(options.farFactor, 1)
     var world: Prism.RenderWorld
     world.extract(scene)
 
@@ -364,9 +441,16 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     for
     {
         let meshStats = renderer.meshStreamingStats()
-        if not placed and meshStats.resident + meshStats.failed == meshStats.primitives
+        let meshLoads = meshStats.loader.queued + meshStats.loader.reading + meshStats.loader.waiting + meshStats.loader.decoding
+        // The levels a frame measures are requested by the next one: the meshes settle once their
+        // loads stay idle after two frames.
+        if not placed and meshStats.primitives == 0
         {
-            meshes = frames > 1 ? watch.elapsedMicroseconds() : first
+            placed = true
+        }
+        else if not placed and meshStats.resident + meshStats.failed == meshStats.primitives and meshLoads == 0 and frames > 2
+        {
+            meshes = watch.elapsedMicroseconds()
             placed = true
         }
 
@@ -395,7 +479,8 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     }
 
     image = try device.readTarget(target)
-    let full = frames > 1 ? watch.elapsedMicroseconds() : first
+    let full          = frames > 1 ? watch.elapsedMicroseconds() : first
+    let fullTriangles = renderer.meshStreamingStats().drawnTriangles
 
     // A turn around the scene: the images the camera faces change, within the same budget.
     deref stage = "orbit"
@@ -408,9 +493,10 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
         peak = Math.max(peak, renderer.imageStreamingStats().resident)
     }
 
-    let orbited = watch.elapsedMicroseconds()
-    let stats   = renderer.imageStreamingStats()
+    let orbited   = watch.elapsedMicroseconds()
+    let stats     = renderer.imageStreamingStats()
     let meshStats = renderer.meshStreamingStats()
+    let cookStats = renderer.cookStats()
 
     deref stage = "save"
     try image.save(output)
@@ -420,7 +506,11 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
                     " evicted=", stats.evicted, " resident=", stats.resident, " peak_resident=", peak, " orbit_us=", orbited,
                     " bytes_read=", stats.loader.bytesRead, " peak_staging=", stats.loader.peakStagingBytes,
                     " meshes_ready_us=", meshes, " streamed_primitives=", meshStats.primitives, " failed_primitives=", meshStats.failed,
-                    " mesh_bytes_read=", meshStats.loader.bytesRead)
+                    " mesh_bytes_read=", meshStats.loader.bytesRead, " cooked_primitives=", meshStats.cooked, " mesh_levels=", meshStats.levels,
+                    " mesh_resident_levels=", meshStats.residentLevels, " mesh_resident_bytes=", meshStats.residentBytes,
+                    " drawn_triangles=", fullTriangles, " cook_local_hits=", cookStats.localHits, " cook_shared_hits=", cookStats.sharedHits,
+                    " cook_misses=", cookStats.misses, " cook_published=", cookStats.published, " sources_hashed=", cookStats.sources.hashed,
+                    " source_bytes_hashed=", cookStats.sources.bytesHashed, " source_lookups=", cookStats.sources.lookups)
 }
 
 // Returns a transform that places a light at `position`, shining along `direction`.
@@ -545,27 +635,18 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     defer Prism.closeDevice(device)
     let target = try device.createTarget({width: width, height: height})
     defer device.destroyTarget(target)
-    var renderer = try Prism.Renderer.create(device)
+    var renderer = try Prism.Renderer.create(device, {cook: cookOptionsOf(options)})
     try renderer.setEnvironment(constantSky({options.sky[0], options.sky[1], options.sky[2]}))
 
     // The probe volume is asked for before the upload, which then builds the traced scene.
     var settings: Prism.RenderSettings
     settings.exposure                   = {options.exposure}
     settings.background                 = .Environment
-    settings.globalIllumination.enabled = options.gi
-    if options.giHysteresis >= 0
-    {
-        settings.globalIllumination.hysteresis = options.giHysteresis
-    }
-
-    if options.giBudget
-    {
-        settings.globalIllumination.rayBudget = options.giBudget
-    }
-
+    settings.globalIllumination          = probeSettings(options)
     settings.screenSpace.enabled         = options.screenSpace
     settings.screenSpace.diffuse.enabled = options.screenSpace
     settings.tracedReflections.enabled   = options.tracedReflections
+    applyQuality(ref settings, options.quality)
     renderer.settings                   = settings
 
     var world: Prism.RenderWorld

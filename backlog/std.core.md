@@ -428,19 +428,91 @@ acting on an entry that proposes a boundary change.
   with error messages and positions unchanged.
 - Related: std.core.061, std.prism.006
 
-### std.core.066 — Implement the Swag File Store catalogue and SCC records
+### std.core.067 — Cook assets once, by content, into tiers shared between machines
 
-- Evidence: `Core.FileStore` now writes stable GUID-sharded `.scc` items with searchable user
-  metadata, typed properties, and crash-recoverable fixed-width references. Virtual folders are
-  GUID items too; each child stores only its parent GUID, so empty folders exist and renaming a
-  folder does not rewrite descendants. `Catalog` persists compact checksummed records, rebuilds
-  from the item tree, and maintains in-memory hash indexes for metadata and dependency queries.
-  `Core.Scc` supports mutable payload chunks and bounded in-place writes. The implementation and
-  current query/update contract are documented in
-  [`08-file-store.md`](../bin/std/modules/core/help/08-file-store.md).
-- Next: add a tagged scale-boundary case for fast open, indexed lookups, incremental refresh, and
-  full rebuild over hundreds of thousands of items. Build `Core.FileStore` as an API documentation
-  check.
-- Done when: focused and stress coverage validates those behaviors and demonstrates catalog open,
-  indexed lookups, incremental refresh, and rebuild at hundreds of thousands of items without an
-  external database dependency.
+- Decision: cooking is a core service, `Core.Cook` (`src/cook/`), beside `Core.Streaming`, whose
+  pack is its result format and whose loader runs its asynchronous work; Prism, and later the
+  game engine, audio and thumbnails, only declare cookers. A cooker is a name and a version
+  (`Cook.Cooker`; the pack producer hashes both). A recipe (`Cook.Recipe`) lists its inputs (file
+  byte ranges), its parameters (labelled bytes) and the assets it depends on.
+  - Identity: the key is an MD5 over the cooker, the parameters, the MD5 of the content of each
+    input and the keys of the dependencies (`Cook.KeyBuilder`, every field framed by its size and
+    label). Results are content addressed, `<cooker>-<32 hex>.swagpack`: the same content under
+    another path, on another machine, finds the same result; one byte changes the key; a key
+    never names a path. MD5 is not a defence against an attacker who writes the cache, only an
+    identity: a cache is trusted like the sources.
+  - Sources: decisions use content hashes only. `Cook.SourceIndex` (`sources.cookindex` in the
+    first writable local tier) maps (path, range, size, modification time, file identity: inode
+    and device on Linux) to the MD5, so a warm start stats and does not read. A file changed
+    within `racyWindow` (2 s) of its hash is not recorded, because file systems, network ones
+    above all, keep coarse times (NFS, SMB: 1 to 2 s; FAT: 2 s): it is hashed again next time.
+    A stamp is taken before and after hashing; a change between them does not record.
+  - Tiers (`Cook.Tier`, `Cook.CacheOptions`): read, write or read-write; local tiers then shared
+    ones. Publication writes a temporary file and renames it, so readers never see a partial
+    file and concurrent publishers of one key are harmless (same content, last rename wins).
+    A reader accepts a file only when its header, version, index, producer, key and size match;
+    a shared file is also checked chunk by chunk before it is copied local (or read in place with
+    `copyShared` off). Damage is a miss, never copied, and a damaged local file is removed. A
+    shared tier is served by its own executor thread: a lookup waits at most `sharedTimeout`
+    (2 s), then counts a timeout, skips the tier for `sharedRetry` (30 s) and cooks; writes to it
+    are fire and forget. Nothing on the caller's thread touches a shared volume.
+  - Asynchronous lookups: `Cache.requestLookup` is a loader request. Inputs the index knows are
+    keyed on the caller's thread; the others are read through the loader's source and hashed on
+    its decode workers, deduplicated by range; a final request computes the key and finds it.
+    Loader keys deduplicate cooks of one key, priorities and cancellation are the loader's.
+    The loader gained `RequestDesc.parameters` (bytes kept for the decode, since a closure
+    captures at most 64 bytes of plain data).
+  - Hierarchy (`Cook.Graph`, `ICooker`, `IAssetProvider`, `CookContext`): an asset's inputs can
+    be other assets. The graph cooks dependencies first, in parallel on the pool, each key once
+    across the graph (a child shared by two parents cooks once), fails a parent of a failed
+    child with the chain (`scene -> material -> texture: the texture is broken`), and reports a
+    cycle, declared or discovered, as an error naming it. A cooker may discover a dependency
+    while cooking (`CookContext.dependency`): when it is not ready, the cook stops, the graph
+    cooks it and starts the parent again.
+  - Two-level key: a discovered dependency is known only after reading the source, so the key
+    cannot be computed before cooking. The source key hashes what is known without cooking
+    (cooker, parameters, inputs, declared dependencies); a manifest
+    (`<cooker>-<source key>.cookmanifest`) records the inputs and the dependencies with their
+    keys, discovered ones marked. The final key is the source key when nothing was discovered,
+    else an MD5 of the source key and the discovered keys, so a change below a discovered
+    dependency changes the parent. A warm lookup computes the source key, reads the manifest,
+    resolves the discovered dependencies (recursively, from their own manifests) and finds the
+    result without parsing the source again. Without manifests every lookup would have to cook
+    or parse; with only a final key a parent would not see its children change.
+  - Invalidation: `Cook.ReverseIndex` reverses the manifests (file to readers, asset to parents)
+    and lists what a changed file or asset affects without cooking.
+  - Maintenance: a local tier keeps under `localBudget` (4 GiB) by deleting the files used least
+    recently (a hit touches its file), down to 90% of the budget, and deletes temporary files an
+    hour old; shared tiers are never evicted by a client.
+  - Need now, cook later (decided for shaders, not built): a lookup that misses starts the cook
+    and returns at once, and the caller uses a declared fallback until the result is ready, then
+    swaps it without stalling a frame. Cooker availability is a property of its own, separate
+    from failure: a cooker absent on this machine (no shader compiler in a shipped build) is never
+    started, and the fallback stays. A shader is an asset: its key hashes the source, every file
+    it includes (dependencies discovered at cook time, the hierarchical case above), the defines
+    of the permutation, the target (SPIR-V and Vulkan versions), the compiler name and version,
+    and the device features that change the output. The fallback is the baked set shipped with
+    the build (prebaked SPIR-V for a generic permutation, or a neutral variant) that
+    `Shader.Cache` already reads (`precompiled`). Pipelines (`VkPipelineCache` data) are a later
+    cook layer on top, keyed by device identity.
+- Evidence: `tests/cases/functional/cook/` covers identity (same content under another path,
+  one byte, a touched file hashed once), the source index (racy window, reload), tiers (one
+  machine publishes to a shared directory and another with an empty local tier finds it, copied
+  or read in place; damaged, cut and foreign shared files are misses and not copied; a read-only
+  shared tier is never written; eight concurrent publishers), LRU eviction, asynchronous lookups
+  (hashed once, deduplicated, cancelled cooks not run) and the graph (a scene of two materials
+  sharing a texture: six cooks cold, six hits warm through the manifests, a changed leaf cooks
+  exactly its three ancestors as the reverse index predicts; declared, discovered and self
+  cycles; a failing child; an unknown asset). Prism's texture, mesh and environment cookers use
+  it (std.prism.024). MD5 runs at about 600 MB/s on one core; hashing FlightHelmet's 17 files
+  (48.4 MB) takes 0.23 s and Sponza's 71 (52.7 MB) 0.29 s cold, and the warm check of the same
+  files against the index 46 and 132 us (about 2 us a file).
+- Next: build the fallback path and cooker availability and port Prism's shader compilation
+  (`std/shader` through the Vulkan device) as a fourth cooker; a batch command (cook a scene
+  through `Cook.Graph` from a tool) and `Graph` keying through the loader rather than hashing on
+  its workers; the file identity on Windows (zero now: size and time alone); abandon rather than
+  hold a decode worker while a shared tier answers; an index of the shared tier for statistics.
+- Done when: a shader missing from the shipped set compiles through the cook cache while its
+  fallback draws, a second machine reads the shared tier and cooks nothing, and a tool cooks a
+  whole scene ahead of time.
+- Related: std.core.064, std.prism.019, std.prism.024

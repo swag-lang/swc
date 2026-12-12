@@ -114,7 +114,7 @@ using Core, Core.Math
 
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu)
+    var renderer        = studioRenderer(gpu)
     renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -132,13 +132,18 @@ using Core, Core.Math
         Memory.delete(overlay)
     }
 
+    var grid: DebugDraw.Grid
+    let gridOverlay: IRenderOverlay = ref grid
+    defer gridOverlay.release(gpu)
+    grid.set({visible: true})
+
     let frame  = overlay.begin()
     var writer = frame.writer()
     writer.text({0, 0, 0}, "node 12", {background: {0, 0, 0, 0.6}})
     writer.screenText(4, 4, "60 fps")
     overlay.publish()
 
-    let overlays: [1] IRenderOverlay = [drawn]
+    let overlays: [2] IRenderOverlay = [drawn, gridOverlay]
     let first = device.submissions.count
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
     let stats = overlay.stats()
@@ -148,7 +153,18 @@ using Core, Core.Math
     Swag.require(push.glyphs != 0 and push.atlas != 0 and push.sampler != 0)
     Swag.require(overlay.font.texture.isValid() and overlay.font.table.isValid())
 
-    // The tested background, then the tested glyphs, then the glyphs on the view, in front.
+    // The 3D label stays in the scene. The screen glyphs draw after the grid and the output,
+    // loading the display color and clearing its depth.
+    Swag.require(device.submissions.count == first + 6)
+    let sceneDraw = device.submissions[first + 2].commands[0]
+    let gridDraw  = device.submissions[first + 3].commands[0]
+    let output    = device.submissions[first + 4].commands[0]
+    let screen    = device.submissions[first + 5].commands[0]
+    Swag.require(sceneDraw.keep and gridDraw.keep and sceneDraw.target.id == gridDraw.target.id)
+    Swag.require(not output.keep and output.target.id == target.id)
+    Swag.require(screen.kind == .BeginPass and screen.target.id == target.id and screen.keep and screen.clearKeptDepth and screen.clearDepth == 1)
+
+    // The scene background, then its glyphs, then the glyphs on the view, in front.
     var draws: Array!{Command}
     for i in first until device.submissions.count
     {

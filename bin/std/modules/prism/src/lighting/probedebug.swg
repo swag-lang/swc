@@ -10,12 +10,12 @@ struct ProbeDebugConstants
     view:           u32
     exposure:       f32
     radius:         f32
+    bounds:         u32
 }
 
 // Draws the debug view of [[GlobalIlluminationSettings.debugView]] over the opaque scene: the
-// sphere of each probe the volume reads, shaded with what it stores, tested against the scene's
-// depth; or one of its atlases stretched over the frame. Its colors go through the exposure and
-// tone mapping of the frame.
+// spheres shaded by probe irradiance or state, an atlas stretched over the frame, or the bounds
+// of the software instance hierarchy. Its colors go through the tone mapping of the frame.
 //
 // One pipeline draws every view, tested against depth and writing it: the atlases lie at the near
 // plane, so their depth also keeps the transparent pass, which runs after this one, from drawing
@@ -58,9 +58,14 @@ impl ProbeDebug
     // view of `viewProjection` and the colors scaled by `exposure`. The pass reads the resources
     // `read` of the volume. Compiles the pipeline on `device` the first time.
     mtd declare(device: IDevice, graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: *const GlobalIllumination, read: ProbeResources,
-                view: ProbeDebugView, color: GraphResource, viewProjection: Matrix4x4, exposure: f32) fail
+                view: ProbeDebugView, color: GraphResource, viewProjection: Matrix4x4, exposure: f32, scene: *const RayScene) fail
     {
         if view == .None or not probes.active
+        {
+            return
+        }
+
+        if view == .InstanceBvh and (not scene.tlasNodeArray.buffer.isValid() or scene.instances.isEmpty())
         {
             return
         }
@@ -78,14 +83,29 @@ impl ProbeDebug
 
         .color     = color
         .constants = {viewProjection: viewProjection, volume: probes.probeVolumeIndex(), view: cast(u32, view), exposure: exposure, radius: SphereRadius}
-        .vertices  = view == .Probes ? probes.volume.probeCount() * SphereVertices : 3
+        .vertices  = 3
+        if view == .Probes or view == .ProbeState
+        {
+            .vertices = probes.volume.probeCount() * SphereVertices
+        }
 
         let pass = graph.addPass("probe debug")
         graph.read(pass, color)
         graph.write(pass, color)
-        graph.read(pass, read.irradiance)
-        graph.read(pass, read.visibility)
-        graph.read(pass, read.data)
+        if view == .InstanceBvh
+        {
+            .constants.bounds = scene.tlasNodeArray.descriptor.index
+            .vertices = cast(u32, scene.tlasNodes.count) * 36
+            let bounds = graph.importBuffer("debug instance bounds", scene.tlasNodeArray.buffer)
+            graph.read(pass, bounds)
+        }
+        else
+        {
+            graph.read(pass, read.irradiance)
+            graph.read(pass, read.visibility)
+            graph.read(pass, read.data)
+        }
+
         recorders.add(me)
     }
 }

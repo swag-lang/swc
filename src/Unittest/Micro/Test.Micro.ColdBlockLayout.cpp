@@ -104,6 +104,44 @@ SWC_TEST_BEGIN(ColdBlockLayout_MovesSkippedReportBehindReturn)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(ColdBlockLayout_KeepsGuardSuccessFallthrough)
+{
+    constexpr MicroReg  count    = MicroReg::intReg(0);
+    SymbolFunction      panic    = makeCallee(ctx, true);
+    const IdentifierRef borrowId = ctx.idMgr().runtimeFunction(IdentifierManager::RuntimeFunctionKind::ValueBorrowWrite);
+    SymbolFunction      borrow(nullptr, TokenRef::invalid(), borrowId, SymbolFlagsE::Zero);
+    MicroBuilder        builder(ctx);
+    const MicroLabelRef copy = builder.createLabel();
+    const MicroLabelRef done = builder.createLabel();
+
+    builder.emitCmpRegImm(count, ApInt(256, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, copy);
+    const MicroInstrRef guardRef = builder.instructions().lastInstructionRef();
+    builder.emitCallLocal(&panic, CallConvKind::Swag);
+    const MicroInstrRef reportRef = builder.instructions().lastInstructionRef();
+    builder.emitTrap();
+    builder.placeLabel(copy);
+    const MicroInstrRef copyRef = builder.instructions().lastInstructionRef();
+    builder.emitCallLocal(&borrow, CallConvKind::Swag);
+    builder.instructions().ptr(builder.instructions().lastInstructionRef())->compilerSafetyCall = true;
+    builder.emitClearReg(count, MicroOpBits::B64);
+    builder.placeLabel(done);
+    builder.emitRet();
+    const MicroInstrRef retRef = builder.instructions().lastInstructionRef();
+
+    MicroPassContext passContext;
+    SWC_RESULT(runColdBlockLayoutPass(builder, passContext));
+
+    const auto  order = listing(builder);
+    const auto* guard = builder.instructions().ptr(guardRef)->ops(builder.operands());
+    if (guard[0].cpuCond != MicroCond::Above || builder.instructions().findNextInstructionRef(guardRef) != copyRef)
+        return Result::Error;
+    if (positionOf(order, copyRef) >= positionOf(order, retRef) || positionOf(order, retRef) >= positionOf(order, reportRef))
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A report several tests branch to moves with its label, and the jump the
 // passing path took over it disappears.
 SWC_TEST_BEGIN(ColdBlockLayout_MovesLabeledReportAndDropsJumpOver)

@@ -119,6 +119,31 @@ internal impl ShadowAtlas
 
         return tile
     }
+
+    // Counts the tiles of `size` this atlas can still allocate, including splits of larger squares.
+    mtd const hasRoom(size, count: u32)->bool
+    {
+        var available = 0_u64
+        var side = .size
+        for ref level in .free
+        {
+            if side < size
+            {
+                break
+            }
+
+            let ratio = cast(u64, side / size)
+            available += level.count * ratio * ratio
+            if available >= count
+            {
+                return true
+            }
+
+            side /= 2
+        }
+
+        return false
+    }
 }
 
 // One view drawn into the shadow atlas: a cascade, a spot light, or a cube face of any other local
@@ -288,10 +313,18 @@ internal impl ShadowMaps
 
 private impl ShadowMaps
 {
+    // The sample footprint and receiver bias need real depth beyond a split or cube-face edge.
+    // Reserve room for the center's snap and the comparison sampler's bilinear footprint too.
+    func guardBand(settings: ShadowSettings, size: u32)->f32
+    {
+        let filter = settings.softShadows ? Math.max(settings.filterRadius, settings.maxPenumbra) : settings.filterRadius
+        return Math.min(Math.ceil(filter + Math.abs(settings.normalOffset) + 2), cast(f32, size) * 0.25)
+    }
+
     // Adds a view drawn into `tile` with `viewProjection`, and its record in `grid`. `texelSize`
     // is the world size of a texel, at distance one for a perspective view, and
     // `depthToDistance` turns a depth of the view back into a distance from the light.
-    mtd addView(grid: *LightGrid, settings: ShadowSettings, viewProjection: Matrix4x4, tile: AtlasTile, texelSize: f32, perspective: bool, depthToDistance: Vector2)
+    mtd addView(grid: *LightGrid, settings: ShadowSettings, viewProjection: Matrix4x4, tile: AtlasTile, texelSize: f32, perspective: bool, depthToDistance: Vector2, blendStart: f32 = 0)
     {
         if .views.count == .viewCount
         {
@@ -337,6 +370,7 @@ private impl ShadowMaps
         record.words[20] = LightGrid.bits(texelSize)
         record.words[21] = LightGrid.bits(perspective ? 1 : 0)
         record.words[22] = LightGrid.bits(settings.normalOffset)
+        record.words[23] = LightGrid.bits(blendStart)
         record.words[24] = LightGrid.bits(depthToDistance.x)
         record.words[25] = LightGrid.bits(depthToDistance.y)
         grid.shadowViews.add(record)
@@ -359,11 +393,25 @@ private impl ShadowMaps
         let direction = Vector3{cast #bit (f32, words[4]), cast #bit (f32, words[5]), cast #bit (f32, words[6])}
         let up        = Math.abs(direction.y) < 0.99 ? Vector3{0, 1, 0} : Vector3{1, 0, 0}
         let rotation  = Matrix4x4.createLookAt({}, direction, up)
-        let unrotate  = rotation.inverted()
         let first     = cast(u32, grid.shadowViews.count)
+
+        // Every cascade uses the scene's depth interval in the same fixed light basis. Changing
+        // the eye cannot move the scene through the depth quantization or change the blocker depth.
+        var toward = Swag.F32.Max
+        var away   = -Swag.F32.Max
+        for corner in 8
+        {
+            let point = Vector3{corner & 1 ? casters.max.x : casters.min.x,
+                                corner & 2 ? casters.max.y : casters.min.y,
+                                corner & 4 ? casters.max.z : casters.min.z}
+            let distance = -rotation.transformPoint(point).z
+            toward = Math.min(toward, distance)
+            away   = Math.max(away, distance)
+        }
 
         var count = 0_u32
         var start = near
+        var coveredNear = near
         for cascade in cascades
         {
             // Practical split: a blend of the logarithmic and the uniform split depths.
@@ -375,34 +423,24 @@ private impl ShadowMaps
                 break
             }
 
-            // The sphere around the slice of the frustum from `start` to `split`, centered on the
-            // view axis where it is smallest, its radius rounded up so it never changes by a hair.
-            let along  = Math.clamp((start + split) * (1 + slope) * 0.5, start, split)
-            let reach  = Math.max(Math.sqrt(split * split * slope + (split - along) * (split - along)),
-                                  Math.sqrt(start * start * slope + (along - start) * (along - start)))
-            let radius = Math.ceil(reach * 16) / 16
-            let texel  = 2 * radius / tile.size
+            // Enclose the overlap with the preceding cascade, then leave room for the filter.
+            let along = Math.clamp((coveredNear + split) * (1 + slope) * 0.5, coveredNear, split)
+            let reach = Math.max(Math.sqrt(split * split * slope + (split - along) * (split - along)),
+                                 Math.sqrt(coveredNear * coveredNear * slope + (along - coveredNear) * (along - coveredNear)))
+            let guard = guardBand(settings, tile.size)
+            let radius = Math.ceil(reach * 16) / 16 * tile.size / (tile.size - 2 * guard)
+            let texel = 2 * radius / tile.size
 
             // Snap the center to whole texels across the light, so the texels stay on the world.
-            var center = rotation.transformPoint(toWorld.transformPoint({0, 0, -along}))
-            center.x = Math.floor(center.x / texel) * texel
-            center.y = Math.floor(center.y / texel) * texel
-            let origin = unrotate.transformPoint(center)
-
-            // Depth reaches back to every caster between the light and the sphere.
-            let view   = Matrix4x4.createLookAt(origin, origin + direction, up)
-            var toward = -radius
-            for corner in 8
-            {
-                let point = Vector3{corner & 1 ? casters.max.x : casters.min.x,
-                                    corner & 2 ? casters.max.y : casters.min.y,
-                                    corner & 4 ? casters.max.z : casters.min.z}
-                toward = Math.min(toward, -view.transformPoint(point).z)
-            }
-
-            let projection = Matrix4x4.createOrthographic(-radius, radius, -radius, radius, toward, radius)
-            .addView(grid, settings, view.multiplied(projection), tile, texel, false, depthToDistance(projection, false))
+            let center = rotation.transformPoint(toWorld.transformPoint({0, 0, -along}))
+            let offset = Vector3{-Math.round(center.x / texel) * texel, -Math.round(center.y / texel) * texel, 0}
+            let view   = rotation.multiplied(Matrix4x4.createTranslation(offset))
+            let margin = Math.max(0.01, texel * (Math.abs(settings.normalOffset) + 1))
+            let projection = Matrix4x4.createOrthographic(-radius, radius, -radius, radius, toward - margin, away + margin)
+            let blendStart = Math.lerp(split, start, 0.125)
+            .addView(grid, settings, view.multiplied(projection), tile, texel, false, depthToDistance(projection, false), blendStart)
             grid.header.cascadeSplits[slot * 4 + cascade] = split
+            coveredNear = blendStart
             count += 1
             start = split
         }
@@ -481,19 +519,19 @@ private impl ShadowMaps
     {
         var tiles: [6] AtlasTile
         var side = size
-        for index in views
+        while not .allocator.hasRoom(side, views)
         {
-            tiles[index] = .allocator.allocate(side)
-            while tiles[index].size == 0 and side > settings.localMinSize
-            {
-                side /= 2
-                tiles[index] = .allocator.allocate(side)
-            }
-
-            if tiles[index].size == 0
+            if side <= Math.max(settings.localMinSize, 1)
             {
                 return false
             }
+
+            side /= 2
+        }
+
+        for index in views
+        {
+            tiles[index] = .allocator.allocate(side)
         }
 
         let reach = light.reach(grid.cutoff)
@@ -513,12 +551,13 @@ private impl ShadowMaps
         // Cube faces in the order +X, -X, +Y, -Y, +Z, -Z, around the center of the light.
         let directions: [6] Vector3 = [{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}]
         let ups: [6] Vector3        = [{0, 1, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}]
-        let projection = Matrix4x4.createPerspective(Math.ConstF32.Pi / 2, 1, near, reach)
+        let tanHalf = side / (side - 2 * guardBand(settings, side))
+        let projection = Matrix4x4.createPerspective(2 * Math.atan(tanHalf), 1, near, reach)
         let toDistance = depthToDistance(projection, true)
         for face in 6
         {
             let view = Matrix4x4.createLookAt(light.position, light.position + directions[face], ups[face])
-            .addView(grid, settings, view.multiplied(projection), tiles[face], 2 / cast(f32, tiles[face].size), true, toDistance)
+            .addView(grid, settings, view.multiplied(projection), tiles[face], 2 * tanHalf / side, true, toDistance)
         }
 
         return true

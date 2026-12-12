@@ -149,3 +149,16 @@ func imageFiles()->ImageFiles
     Swag.require(Path.fileName(scene.imageFiles[0].path) == "deferred.png" and scene.imageFiles[0].size == bytes.count)
     Swag.require(scene.imageFiles[1].path.isEmpty())
 }
+
+// A deferred image file does not count against the input limit: the import does not read it, and
+// the budgets of the renderer that streams it bound what it holds.
+#test
+{
+    var files = imageFiles()
+    let bytes = expect patternImage(32, 32, 7).encodeToBytes("image.png")
+    files.write("streamed.png", bytes.toSlice())
+    let json  = imagesDocument(#raw """{"uri": "streamed.png"}""")
+    let scene = expect Scene.decode(json, "", files.directory, {maxInputBytes: json.count, deferImageFiles: true})
+    Swag.require(scene.imageFiles[0].size == bytes.count and scene.images[0].width == 0)
+    Swag.require(decodeFailure(json, {maxInputBytes: json.count}, files.directory) == Format.toString("glTF input exceeds the limit of % bytes", json.count))
+}

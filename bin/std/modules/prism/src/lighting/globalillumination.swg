@@ -9,9 +9,9 @@ using Core, Core.Math
 // [[GlobalIllumination.prepare]] creates them for the layout of the settings, again when it
 // changes, every probe fresh. [[GlobalIllumination.beginFrame]] then centers the cascades on the
 // eye and chooses the probes the frame updates, and [[GlobalIllumination.writeConstants]] sends
-// the constants. With a traced scene, [[GlobalIllumination.declare]] adds four compute passes to
-// the frame graph: the trace of the rays through the [[RayScene]] of the renderer, the relocation
-// and classification of the probes, and the blends into the irradiance and distance maps. Shading passes read the volume through [[GlobalIllumination.probeVolumeIndex]]
+// the constants. With a traced scene, [[GlobalIllumination.declare]] adds five compute passes to
+// the frame graph: tracing the rays through [[RayScene]], gathering their radiance in the cache,
+// relocating and classifying probes, and blending their irradiance and distance maps. Shading passes read the volume through [[GlobalIllumination.probeVolumeIndex]]
 // and [[GlobalIllumination.probeDataIndex]], which `shaders/probesforward.glsl` reaches from the
 // push constants of the light grid.
 #[Swag.NoCopy]
@@ -31,20 +31,25 @@ struct GlobalIllumination
     constantEntry:   Descriptor
     rays:            BufferHandle      // One texel per ray of an update.
     raysEntry:       Descriptor
+    cache:            RadianceCache     // Persistent world-space radiance gathered by probe rays.
     irradianceStore: Descriptor        // The irradiance atlas as a storage image.
     visibilityStore: Descriptor        // The distance atlas as a storage image.
     trace:           TraceConstants    // Tables of the traced scene of the frame, for the trace.
-    pipelines:       [4] PipelineHandle     // By ProbeStage.
-    passes:          [4] ProbePass
+    pipelines:       [5] PipelineHandle     // By ProbeStage.
+    passes:          [5] ProbePass
     debug:           ProbeDebug        // The debug view of the settings.
     active:          bool              // Whether the shading of the frame reads the probes.
     first:           u32               // First probe the frame updates.
+    lightingHash:    u64
+    lightingKnown:   bool
+    relightFrames:   u32
 }
 
 // The compute passes of an update of the probes, in order.
 enum ProbeStage
 {
     Trace          // Traces the rays of the probes of the update.
+    Cache          // Adds their radiance and hit positions to the world-space cache.
     Relocate       // Moves the probes out of walls, and sleeps those far from any surface.
     Irradiance     // Blends the radiance of the rays into the irradiance maps.
     Visibility     // Blends the distances of the rays into the distance maps.
@@ -57,6 +62,7 @@ struct ProbePushConstants
     rays:   u32
     data:   u32
     target: u32
+    cache:  u32
 }
 
 // Records one stage of the update of the probes.
@@ -72,7 +78,7 @@ impl IRenderPass for ProbePass
     {
         let probes = unwrap .probes
         let volume = ref probes.volume
-        var push   = ProbePushConstants{probes.constantEntry.index, probes.raysEntry.index, probes.dataEntry.index, 0}
+        var push   = ProbePushConstants{probes.constantEntry.index, probes.raysEntry.index, probes.dataEntry.index, 0, probes.cache.descriptor.index}
         commands.setPipeline(probes.pipelines[cast(u32, .stage)])
         switch .stage
         {
@@ -80,8 +86,13 @@ impl IRenderPass for ProbePass
             // The trace shares the push constants of the traced scene; the probe's are its pass tables.
             var constants = probes.trace
             constants.passTables = [push.volume, push.rays, push.data, push.target]
+            constants.passParams[0] = probes.cache.descriptor.index
             commands.setPushConstants(constants)
             commands.dispatch((volume.raysPerProbe + 31) / 32, volume.probesPerFrame)
+        case .Cache:
+            push.cache = probes.cache.descriptor.index
+            commands.setPushConstants(push)
+            commands.dispatch((volume.raysPerProbe * volume.probesPerFrame + 63) / 64)
         case .Relocate:
             commands.setPushConstants(push)
             commands.dispatch((volume.probesPerFrame + 31) / 32)
@@ -112,6 +123,8 @@ impl GlobalIllumination
     private const TraceSource       = #include("shaders/probetrace.comp")
     private const RelocateSource    = #include("shaders/proberelocate.comp")
     private const UpdateSource      = #include("shaders/probeupdate.comp")
+    private const CacheSource       = #include("shaders/probecache.comp")
+    private const CacheCommonSource = #include("shaders/radiancecache.glsl")
 
     mtd opDrop()
     {
@@ -137,6 +150,7 @@ impl GlobalIllumination
         destroy(device, .raysEntry)
         destroy(device, .irradianceStore)
         destroy(device, .visibilityStore)
+        .cache.release(device)
         .debug.release(device)
         for pipeline in .pipelines
         {
@@ -166,17 +180,23 @@ impl GlobalIllumination
         .raysEntry       = {}
         .irradianceStore = {}
         .visibilityStore = {}
-        .pipelines       = [{}, {}, {}, {}]
+        .pipelines       = [{}, {}, {}, {}, {}]
         .active          = false
         .volume          = {}
+        .lightingKnown   = false
+        .relightFrames   = 0
     }
 
-    // Reports whether `device` can trace and update probes: compute, storage textures and ray
-    // queries.
+    // Reports whether `device` can trace the scene's BVH and update the irradiance maps on the GPU.
     func isSupported(device: IDevice)->bool
     {
-        let features = device.features()
-        return features.compute and features.storageTextures and features.rayQuery
+        return supports(device.features())
+    }
+
+    // Reports whether this device can update probes, including through the software BVH.
+    func supports(features: DeviceFeatures)->bool
+    {
+        return features.compute and features.storageBuffers and features.storageTextures
     }
 
     // Creates the resources of the layout of `settings` on `device`, unless they exist for it.
@@ -184,7 +204,7 @@ impl GlobalIllumination
     // Every probe starts fresh: zero maps and zero data, so it gives no light until it updates.
     mtd prepare(device: IDevice, settings: GlobalIlluminationSettings) fail
     {
-        if .data.isValid() and not .volume.needsLayout(settings)
+        if .data.isValid() and .cache.buffer.isValid() == settings.useRadianceCache and not .volume.needsLayout(settings)
         {
             return
         }
@@ -204,9 +224,15 @@ impl GlobalIllumination
         .sampler    = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, mipFilter: .None})
 
         let probes = cast(u64, .volume.probeCount())
-        .data           = try device.createBuffer(BufferDesc{size: probes * 32, usage: .Storage}, [])
+        // The state words name the cell and say whether to blend previous atlas values.
+        // Device memory is uninitialized and can still contain a valid-looking old probe.
+        .data           = try device.createBuffer(BufferDesc{size: probes * 32, usage: .Storage}, zeros[0 until probes * 32])
         .constantBuffer = try device.createBuffer(BufferDesc{size: #sizeof(GpuProbeVolume), usage: .Storage}, [])
         .rays           = try device.createBuffer(BufferDesc{size: cast(u64, .volume.probesPerFrame) * .volume.raysPerProbe * 16, usage: .Storage}, [])
+        if settings.useRadianceCache
+        {
+            try .cache.prepare(device)
+        }
 
         .irradianceEntry = try device.createTextureDescriptor(.irradiance)
         .visibilityEntry = try device.createTextureDescriptor(.visibility)
@@ -228,6 +254,7 @@ impl GlobalIllumination
             }
 
             source += cast(string, ProbeCommonSource)
+            source += cast(string, CacheCommonSource)
             source += cast(string, ProbesSource)
             source += stage
             let constants = traces ? #sizeof(TraceConstants) : #sizeof(ProbePushConstants)
@@ -235,10 +262,15 @@ impl GlobalIllumination
         }
 
         .pipelines[cast(u32, ProbeStage.Trace)]      = try compile(device, "#define PROBE_TRACES\n", cast(string, TraceSource), true)
+        if settings.useRadianceCache
+        {
+            .pipelines[cast(u32, ProbeStage.Cache)] = try compile(device, "", cast(string, CacheSource), false)
+        }
+
         .pipelines[cast(u32, ProbeStage.Relocate)]   = try compile(device, "", cast(string, RelocateSource), false)
         .pipelines[cast(u32, ProbeStage.Irradiance)] = try compile(device, "#define PROBE_IRRADIANCE\n", cast(string, UpdateSource), false)
         .pipelines[cast(u32, ProbeStage.Visibility)] = try compile(device, "", cast(string, UpdateSource), false)
-        .passes = [{me, .Trace}, {me, .Relocate}, {me, .Irradiance}, {me, .Visibility}]
+        .passes = [{me, .Trace}, {me, .Cache}, {me, .Relocate}, {me, .Irradiance}, {me, .Visibility}]
     }
 
     // Centers the cascades on `eye` and chooses the probes this frame updates.
@@ -258,10 +290,32 @@ impl GlobalIllumination
         try device.writeBuffer(.constantBuffer, 0, Swag.makeSlice(cast([*] const u8, ref .constants), #sizeof(GpuProbeVolume)))
     }
 
+    // Let each batch respond quickly to an actual edit of the incident light, then return to
+    // averaging. Camera movement and the noise in one batch of rays cannot trigger this.
+    mtd setLighting(scene: *const RayScene)
+    {
+        let lights = Swag.makeSlice(cast([*] const u8, cast(*const void, scene.punctual.toSlice().buffer)), scene.punctual.count * #sizeof(TracedLight))
+        let worldToEnvironment = Swag.makeSlice(cast([*] const u8, ref scene.frame.environmentRotation), #sizeof(Matrix4x4))
+        let environment = Swag.makeSlice(cast([*] const u8, ref scene.frame.environment), #sizeof(Vector4))
+        let hash = Hash.xxHash64(environment, Hash.xxHash64(worldToEnvironment, Hash.xxHash64(lights)))
+        if .lightingKnown and hash != .lightingHash
+        {
+            let batch = .volume.probesPerFrame
+            .relightFrames = 2 * ((.volume.probeCount() + batch - 1) / batch)
+        }
+
+        .lightingHash = hash
+        .lightingKnown = true
+        if .relightFrames > 0
+        {
+            .constants.params[3] = 1
+            .relightFrames -= 1
+        }
+    }
+
     // Adds the passes of the update of the frame to `graph` and their recorders to `recorders`.
-    // The trace walks the traced scene of the tables `trace`, after the pass that builds `top`, its
-    // top level, when the frame builds one. Returns the resources the shading passes read.
-    mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass}, trace: TraceConstants, top: GraphResource)->ProbeResources
+    // The trace walks the scene's BVH in the tables `trace`. Returns the resources shading reads.
+    mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass}, trace: TraceConstants)->ProbeResources
     {
         var result: #returntype
         result.irradiance = graph.importTexture("probe irradiance", .irradiance, .ShaderRead)
@@ -271,16 +325,22 @@ impl GlobalIllumination
 
         .trace = trace
         let traced = graph.addPass("probe trace", .Compute)
-        if top.isValid()
-        {
-            graph.read(traced, top)
-        }
-
         graph.read(traced, result.irradiance)
         graph.read(traced, result.visibility)
         graph.read(traced, result.data)
         graph.write(traced, rays)
         recorders.add(ref .passes[cast(u32, ProbeStage.Trace)])
+
+        if .cache.buffer.isValid()
+        {
+            let cache  = graph.importBuffer("probe radiance cache", .cache.buffer)
+            graph.read(traced, cache)
+            let cached = graph.addPass("probe radiance cache", .Compute)
+            graph.read(cached, rays)
+            graph.read(cached, result.data)
+            graph.write(cached, cache)
+            recorders.add(ref .passes[cast(u32, ProbeStage.Cache)])
+        }
 
         let relocate = graph.addPass("probe relocation", .Compute)
         graph.read(relocate, rays)

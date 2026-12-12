@@ -247,10 +247,10 @@ private func tagBinText(value: String)->Value fail => try Value.fromText(value.t
 
 private func tagBinGuid(value: Guid128)->Value => tagBinBytes(cast([..] const u8, value.bytes))
 
-private func tagBinAdd(record: *Value, id: u32, value: Value) fail
+private func tagBinAdd(record: *Value, id: u32, value: #move Value) fail
 {
     try record.reserveRecordFields(record.count() + 1)
-    var owned = value
+    var owned = #move value
 
     // ReleaseSafe rejects a zero-length dynamic payload whose null backing store overlaps
     // the destination record during the move. Give empty values independent backing first.
@@ -282,10 +282,9 @@ private func tagBinAdd(record: *Value, id: u32, value: Value) fail
     try record.addFieldMove(id, #move owned)
 }
 
-private func tagBinAppend(array: *Value, value: Value) fail
+private func tagBinAppend(array: *Value, value: #move Value) fail
 {
-    var owned = value
-    try array.appendMove(#move owned)
+    try array.appendMove(#move value)
 }
 
 private func tagBinAppendUnknownFields(record: *Value, fields: [..] const Serialization.UnknownField) fail
@@ -382,7 +381,7 @@ private func tagBinEncodeEntry(value: *const Entry)->Value fail
         try tagBinAppend(ref tags, try tagBinText(tag))
     }
 
-    try tagBinAdd(ref result, 5, tags)
+    try tagBinAdd(ref result, 5, #move tags)
     try tagBinAdd(ref result, 6, tagBinGuid(value.primaryChunk))
 
     var variants = Value.array()
@@ -391,7 +390,7 @@ private func tagBinEncodeEntry(value: *const Entry)->Value fail
         try tagBinAppend(ref variants, tagBinGuid(variant))
     }
 
-    try tagBinAdd(ref result, 7, variants)
+    try tagBinAdd(ref result, 7, #move variants)
 
     var properties = Value.array()
     for ref property in value.properties
@@ -399,7 +398,7 @@ private func tagBinEncodeEntry(value: *const Entry)->Value fail
         try tagBinAppend(ref properties, try tagBinEncodeProperty(property))
     }
 
-    try tagBinAdd(ref result, 8, properties)
+    try tagBinAdd(ref result, 8, #move properties)
     try tagBinAppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
     return result
 }
@@ -420,7 +419,7 @@ private func tagBinEncodeManifest(value: *const Manifest)->Value fail
         try tagBinAppend(ref tags, try tagBinText(tag))
     }
 
-    try tagBinAdd(ref result, 7, tags)
+    try tagBinAdd(ref result, 7, #move tags)
 
     var entries = Value.array()
     for ref entry in value.entries
@@ -428,7 +427,7 @@ private func tagBinEncodeManifest(value: *const Manifest)->Value fail
         try tagBinAppend(ref entries, try tagBinEncodeEntry(entry))
     }
 
-    try tagBinAdd(ref result, 8, entries)
+    try tagBinAdd(ref result, 8, #move entries)
 
     var properties = Value.array()
     for ref property in value.properties
@@ -436,7 +435,7 @@ private func tagBinEncodeManifest(value: *const Manifest)->Value fail
         try tagBinAppend(ref properties, try tagBinEncodeProperty(property))
     }
 
-    try tagBinAdd(ref result, 9, properties)
+    try tagBinAdd(ref result, 9, #move properties)
     try tagBinAdd(ref result, 10, tagBinBytes(value.profileData.toSlice()))
     try tagBinAppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
     return result
@@ -475,7 +474,7 @@ private func tagBinEncodeHeader(value: *const Header)->Array!{u8} fail
         try tagBinAppend(ref chunks, try tagBinEncodeChunk(chunk))
     }
 
-    try tagBinAdd(ref result, 6, chunks)
+    try tagBinAdd(ref result, 6, #move chunks)
     try tagBinAppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
     return try TagBin.encode(ref result)
 }
@@ -1115,6 +1114,17 @@ impl Writer
         .chunkIndices.add(id, .chunks.count)
         .chunks.add(#move pending)
         return id
+    }
+
+    // Restores the pending chunk list after a caller stages temporary metadata chunks.
+    internal mtd truncateChunks(count: u64)
+    {
+        Swag.assert(count <= .chunks.count)
+        while .chunks.count > count
+        {
+            .chunkIndices.remove(.chunks[.chunks.count - 1].info.id)
+            .chunks.removeBack()
+        }
     }
 
     // Adds an uncompressed file as a chunk without loading the complete file into memory.

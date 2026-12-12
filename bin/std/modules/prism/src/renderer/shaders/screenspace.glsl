@@ -111,6 +111,22 @@ float previousDepth(ScreenView view, vec3 world)
     return (view.previousViewProjection * vec4(world, 1.0)).w;
 }
 
+// Motion is measured without jitter. History textures are stored on the rasterized grid.
+vec2 previousRasterUV(ScreenView view, vec2 uv, vec2 motion)
+{
+    return uv - motion + (view.jitter.zw - view.jitter.xy) * 0.5;
+}
+
+// Rejects history from outside the viewport or from a different surface.
+bool historyDepthMatches(ScreenView view, uint depthTexture, vec2 uv, vec3 world, float tolerance)
+{
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))))
+        return false;
+    float expected = previousDepth(view, world);
+    float stored = sampleTexture(depthTexture, view.samplers.x, uv, 0.0).x;
+    return expected > 0.0 && abs(stored - expected) <= tolerance * expected;
+}
+
 // Returns the unit vector a G-buffer stores in two octahedral coordinates of the range 0 to 1.
 vec3 decodeOctahedral(vec2 encoded)
 {
@@ -365,6 +381,11 @@ TraceResult traceHierarchicalDepth(ScreenView view, uint hzbIndex, uint depthInd
 
         if (level < 0)
         {
+            // Descending to the finest texel can advance to its depth plane past the end
+            // of the finite ray. Recheck before treating that plane as a hit.
+            if (t > 1.0)
+                return result;
+
             // On the finest texel: a hit when the ray is behind the surface by less than its
             // thickness, else continue past the texel.
             position         = origin + direction * t;

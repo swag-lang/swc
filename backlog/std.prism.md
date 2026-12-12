@@ -36,22 +36,19 @@ follows these rules even while the engine is small:
 - Every phase is measured: a frame reports the time of its jobs and passes, and a change to a hot
   path is kept only if it wins in a measurement.
 
-The first goal is narrow: Swag Scope opens a simple glTF scene and shows it, rendered by
-`prism` through its Vulkan backend. The proof of concept reads each frame back and hands it to
-`std/gui` as an image; std.prism.004 removes that copy. The viewer side is
-tracked in [app.scope.model.md](app.scope.model.md). Entries after std.prism.008 describe the
-modern engine that the first slice must not prevent; they are not part of that slice.
+Swag Scope opens a glTF scene rendered by Prism through Vulkan. Compatible OpenGL drivers
+present its targets through shared GPU memory. The CPU image path serves other drivers and
+headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.model.md).
+Entries after std.prism.008 describe the modern engine that the first slice must not prevent.
 
-### std.prism.004 — Hand rendered frames to `std/gui` without a CPU copy
+### std.prism.004 — Validate GPU presentation on Linux
 
-- Evidence: `Prism.View` renders on its own thread with its own Vulkan device, then reads each
-  frame back into a `Pixel.Image` that the GUI uploads again. `std/gui` draws with OpenGL and has
-  no control that shows an externally rendered GPU texture.
-- Next: specify the smallest generic surface contract in `std/gui` (acquire the latest ready
-  frame, release it, resize) so that `gui` never depends on `prism`, then publish the view's color
-  image through it with the external memory and semaphore sharing of std.prism.010.
-- Done when: Swag Scope shows a `prism` scene on Windows and Linux with no readback in the frame
-  path, and the interface stays responsive while it renders.
+- Evidence: Scope alternates two `Prism.View` targets imported by OpenGL. The Windows main
+  window swaps its own OpenGL back buffer, so the model and the composed frame stay on the GPU.
+  The Linux path uses opaque file descriptors and the existing OpenGL window back buffer.
+- Next: run the sharing integration test with `SWAG_TEST_REQUIRE_GPU_SHARING=1` on a Linux driver
+  that exposes external memory and semaphore file descriptors, then open a glTF in Scope.
+- Done when: Scope presents on Linux with no readback on a compatible driver.
 - Related: std.prism.010, app.scope.model.001
 
 ### std.prism.006 — Complete glTF 2.0 import
@@ -131,35 +128,28 @@ modern engine that the first slice must not prevent; they are not part of that s
 
 ### std.prism.009 — Schedule the frame as one graph of CPU jobs and GPU passes
 
-- Evidence: `Prism.Renderer.render` runs a small render graph (`src/renderer/rendergraph.swg`,
-  internal): each frame declares transient and imported targets, then passes in order with the
-  targets they read and write. Execution drops passes whose output reaches no imported target,
-  gives transient targets physical targets from a pool kept between frames (two resources whose
-  lifetimes do not overlap share one; a target unused for three frames is destroyed), records each
-  live pass into its own `Prism.CommandList` through an internal `IRenderPass`, and submits the
-  lists in order. Today's frame is forward (multisampled RGBA16F scene color and depth), optional
-  caller overlays (`Prism.IRenderOverlay`, whose passes resume the same color and depth), then output
-  (tone map into the caller's target). Culling, sorting and recording still run on the calling
-  thread, except culling, which runs as `parallel for` batches above 32 768 instance slots, and
-  `Prism.View` still runs on a raw `Threading.Thread`. The graph now records live passes as
-  `Core.Threading.TaskGraph` jobs and emits barriers and resource states (std.prism.029).
-- Next: run each pass's recording as a job of `Core.Threading.TaskGraph` (std.core.064), with
-  culling and sorting as jobs before them and submission pinned to the device thread, a
-  `Swag.Executor` replacing the thread of `Prism.View`. Derive barriers and layout transitions
-  from the declared accesses once a backend needs them (std.prism.010), with a barrier command in
-  the device contract. Add the shadow pass of std.prism.022 as a pass writing a depth target that
-  the forward pass reads, which needs depth-only targets in `Prism.TargetDesc`.
+- Evidence: `Prism.Renderer.render` declares resources and passes in execution order. The graph
+  drops passes whose writes reach neither imported resources nor histories, pools transient
+  resources, derives barriers from declared accesses, and records live passes and split draw lists
+  in parallel through `Core.Threading.TaskGraph`. Large frames also sort the opaque, transparent
+  and shadow keys independently once the device thread has resolved pipelines and assigned draw
+  indices. Pass declaration, resource compilation and submission still run in order.
+- Next: put CPU preparation and GPU recording in one task graph with submission pinned to the
+  device thread. `Prism.View` still runs on a `Threading.Thread`.
+- The built-in passes use the graphics queue. The pool reuses lifetimes in declaration order,
+  and the first use of a resource assumes the queue of that pass. Moving compute to a separate
+  queue requires dependencies for pool reuse, histories across frames and graphics uploads.
+  Compare the resulting overlap on a device with independent queues.
 - Done when: the forward renderer and a shadow pass run as such a graph, adding a pass needs no
   manual barrier or lifetime code, and CPU recording time falls as workers are added.
 - Related: std.prism.014, std.prism.015, std.prism.022, std.prism.027, std.core.064
 
-### std.prism.010 — Share the Vulkan frames of Prism with the OpenGL GUI
+### std.prism.010 — Share the Vulkan frames of Prism with the OpenGL GUI (done)
 
-- Evidence: `Prism.VulkanDevice` is the one backend of Prism (std.prism.030), while `std/gui`
-  draws with OpenGL. The bindings already hold the external memory and semaphore extensions.
-- Next: export the color image of a target and a semaphore from the Vulkan device, import them in
-  the GUI renderer through `GL_EXT_memory_object` and `GL_EXT_semaphore`, and show the image.
-- Done when: Scope shows the Vulkan result without a CPU copy.
+- Outcome: Prism exports dedicated color allocations and two binary semaphores per slot. Pixel
+  imports them on a matching OpenGL driver and GPU and releases each image after its last draw.
+  Scope uses shared images whenever both APIs support the exchange and retains CPU frames for
+  incompatible drivers. The native integration test checks repeat draws and resize.
 - Related: std.prism.004
 
 ### std.prism.011 — Add a Direct3D 12 device backend
@@ -178,7 +168,13 @@ modern engine that the first slice must not prevent; they are not part of that s
   many thousands of objects, which a 3D viewer meets with scans and CAD exports.
 - Next: keep scene data in GPU buffers, cull with a compute pass (frustum, then occlusion
   against a hierarchical depth pyramid), and issue indirect draws. Split meshes into meshlets
-  grouped in a level-of-detail hierarchy.
+  grouped in a level-of-detail hierarchy. The screen-space lighting already builds a min-max depth
+  pyramid each frame (std.prism.023) that the occlusion test can read, and McGuire's Sponza in the
+  test fixtures (381 meshes, 262 267 triangles) is the first scene to measure the CPU frame cost
+  against. Beyond the meshlets, follow the virtualized geometry of current engines: a visibility
+  buffer (triangle and instance per pixel) resolved by one material pass per material, mesh
+  shaders where the device has them, and a compute rasterizer for clusters whose triangles are
+  smaller than a few pixels.
 - Done when: a scene of at least 50 million triangles stays interactive in Scope on a mid-range
   GPU, and the CPU frame cost does not grow with object count.
 - Related: std.prism.009, std.prism.010
@@ -487,6 +483,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   fixtures"; baseline in std.prism.023). The direct light, which Prism computes as the reference
   does, agrees within 0.3 to 7 % under the sun and 4 to 17 % under the point light, which validates
   the conversion, the camera and the shadow maps.
+- McGuire's Crytek Sponza has its own in-repository Vulkan lighting benchmark. The external
+  quality ladder uses Khronos Sponza and its Mitsuba reference.
 - Next: pin a Sample Viewer release without the skinned-normal defect once one is published, and
   drop the flag (the defect lapses by itself when the pinned version changes). Compare frames at several animation times,
   not only time zero, once the reference can be stepped the same way. Run the scenes with
@@ -892,7 +890,13 @@ modern engine that the first slice must not prevent; they are not part of that s
   blend cascades, cache static shadow views, and put the bias in the shader key. Import IES
   profiles as a 1D angular texture per light; skip the cube faces behind a one-sided light;
   replace the isotropic lobe of anisotropic surfaces under area lights with an anisotropic LTC;
-  add textured rect lights (prefiltered emission image) for screens and windows.
+  add textured rect lights (prefiltered emission image) for screens and windows. Where the device
+  has ray queries, trace the sun's shadow through the shared traced scene (std.prism.023), with
+  the penumbra of its 0.53 degree disk and no cascade seams, and add screen-space contact shadows
+  for the detail the shadow maps miss. Trace the shadows of area lights the same way where PCSS
+  only approximates their penumbra. Without ray queries, replace the sun's cascades by virtual
+  shadow maps (a sparse page table of 16K by 16K texels, pages drawn when the view first needs
+  them and cached while nothing moves).
 - Done when: every lighting-tier scene and Sponza under a sun render their shadows on Vulkan
   without acne or swimming as the camera moves, and a scene with ten thousand point lights stays
   within frame budget with the clusters built on the GPU.
@@ -1095,15 +1099,13 @@ modern engine that the first slice must not prevent; they are not part of that s
   next over their last cell, the last one fades out one cell beyond its probes, and the environment
   lights what no cascade covers. Four compute passes of the frame graph, in `lighting/`: trace,
   relocation and classification, irradiance blend, distance blend.
-- Decision: one traced scene. `RayScene` (std.prism.031) keeps the triangles, materials, instances,
-  lights, emissive triangles and alias tables; `RayTracingScene` (`renderer/raytracingscene.swg`)
-  is its hardware acceleration on devices with ray queries: a bottom level per traced primitive over
-  `RayScene`'s vertices and triangle records (opaque unless masked), and a top level rebuilt each
-  frame from its instances, whose custom index is the `RayScene` instance. `traceClosest` and
-  `traceAny` of `raytrace.glsl` run ray queries when the frame constants name a top level
-  (`TraceFrameData.structures`) and walk the software BVH otherwise, so the path tracer, the
-  emissive lighting and the probe trace share the scene and the hit records. A masked candidate is
-  tested in the query loop with the same alpha test as the software walk.
+- Decision: one traced scene. `RayScene` (std.prism.031) keeps the triangles, materials,
+  instances and lights. The probes walk its BVH in compute, including the shadow rays they
+  launch after a hit. For path tracing, emissive lighting and traced reflections,
+  `RayTracingScene` provides hardware acceleration on devices with ray queries. The hardware
+  path for probe rays returned almost no bounce for Crytek Sponza on Intel Arc 101.8860, while
+  the compute traversal passed the test with the same cameras and lights. A masked candidate
+  uses the same alpha test in both traversals.
 - Decision: a probe ray that hits a surface brings its emission plus its diffuse light: the punctual
   lights with traced shadows, the probes themselves (every further bounce), and the environment
   times one minus the probes' coverage; one-sided back faces store a negative distance a fifth of
@@ -1774,14 +1776,68 @@ modern engine that the first slice must not prevent; they are not part of that s
   1.80 s, the same with an unlimited upload budget; decoding the PNG at import (`Decoded`)
   gives its single frame at 1.24 s. The warm frame equals the cold one pixel for pixel and is
   within 52.5 dB PSNR of the `Decoded` frame (BC7 against RGBA8).
-- Stage 4 remaining: the cook runs only the mode 6 encoder (one subset), so it is slow and
-  loses quality on blocks with two colour clusters; modes 1, 3 and 7 and a faster fit would
-  help both. Devices without BC7 (ASTC, ETC2) cook RGBA8, four times larger, until Pixel has
-  those encoders. The chunk hash and the Zstandard decompression run on the I/O completion
-  thread (the ring thread on Linux), serialising them; they belong on the loader's decode
-  workers. The key trusts path, size and modification time rather than the content, and
-  nothing prunes packs that no source uses any more. The mesh buffers section is defined but
-  unused: stage 3 streams mesh ranges from the source files; generated levels will be its first content.
+- Stage 4 follow-up (done): the Pixel BC7 encoder (`textureblocks.bc7.swg`) fits mode 6 first and
+  keeps it when its squared error is within 128 per block; otherwise an opaque block also tries
+  modes 3 and 1 (two subsets, 4 and 8 steps) and a block with alpha modes 5 (separate alpha, best
+  rotation) and 7 (two subsets with alpha), keeping the smallest error. The partition is chosen
+  without fitting all 64: the texels split in two clusters along the principal axis (two k-means
+  moves), the 8 partitions nearest that split are ranked by the residual variance of their subsets
+  around their own axes, and the best is fitted. Fits are generic over channels and index bits
+  (unrolled), indices are found exactly for 2 and 3 bits, endpoints refined twice by least squares,
+  and the anchor bits fixed by mirroring. Blocks are encoded in runs of 64 on the pool. Measured on
+  the 15 FlightHelmet PNGs, level zero, 4 shared cores, mode 6 only against the new encoder: RGB
+  PSNR mean 44.7 to 47.3 dB (each image 0.2 to 4.6 dB better but the flat lens normal map, above 99
+  dB both ways; normals 34.8 to 38.4, 37.9 to 42.2, 43.8 to 47.2; occlusion-roughness-metal 41.3 to
+  45.8; the lens base colour alpha 46.0 to 48.4 dB), encode wall time 2.8 to 3.9 s and CPU time 4.9
+  to 10.0 s for all 15 (one 2048x2048 image 0.14 to 0.89 s, the noisy leather normal map the
+  slowest). Earlier stage timing showed the encode is not where a cold cook spends its seconds
+  (about 0.17 s of encode per 2048x2048 image before): the frames on lavapipe are.
+  `Streaming.PackSource` no longer checks or decompresses on the I/O completion thread: its
+  completion copies the stored chunks out of its staging block into the read (`Read.stored`,
+  `Read.chunks`, public `ReadChunk`; a block handed over instead would have to outlive the source,
+  which a renderer drops while its loader may still hold the read) and the loader runs
+  `Read.unpackChunks` (hash, then None copy or Zstandard into the destination, partial chunks
+  through scratch) on its decode worker before the decode; staging charges the stored bytes until
+  then, and `readResource` unpacks after its wait. Tests: `core` `functional/streaming/pack.swg` (a
+  read submitted to a `PackSource` holds its chunks unwritten until `unpackChunks`, which matches
+  the levels and fails a damaged chunk); `pixel` `image.blocks.bc7encode.swg` (two-gradient opaque
+  blocks choose mode 1 or 3, crossed colour and alpha ramps choose 5 or 7, each above 40 dB).
+- Stage 4 remaining: devices without BC7 (ASTC, ETC2) cook RGBA8, four times larger, until Pixel has
+  those encoders. BC5 for normal maps (and BC4 for one-channel data) would halve or quarter them at
+  better precision, but needs the material role at cook time and Z reconstruction in the shaders,
+  and glTF packs occlusion, roughness and metal into one image, so BC4 has no FlightHelmet image to
+  take.
+- Stage 4b (done): the three cookers run on the core cook cache (std.core.067). Textures
+  (`prism-texture`), mesh levels (`prism-mesh`) and environments and the BRDF table
+  (`prism-environment`, `prism-brdf`) are results of `Core.Cook.Cache`, keyed by the MD5 of the
+  content of their sources (the image file, the byte ranges of a primitive, the panorama's
+  pixels), their parameters and the compiler build, never by path or time; packs of the earlier
+  names and producers are not found. An image or primitive starts with a lookup through its
+  loader (`Cache.requestLookup`): known sources are keyed from the source index, others hashed
+  on the loader workers, then the key is found in the tiers or cooked; a damaged pack is removed
+  and cooked again. `Prism.CookOptions` (`RendererOptions.cook`) replaces `cacheDirectory` and
+  `diskCache`: `enabled`, `directory` (default `swag-prism/cache` under the temporary directory,
+  none in tests), `shared` with `sharedAccess` and `copyShared`, `localBudget` (4 GiB, LRU),
+  `sharedTimeout`, `racyWindow`, `onDemand` (cook what no tier holds, or stream the source
+  as it is), and `textures`, `meshes`, `environments`. `Renderer.cookStats` reports the cache;
+  `prismbench` takes `-cache-directory`, `-shared-cache` and `-cook-on-demand` and prints the
+  hits, misses and bytes hashed. The BC7 agent's alternative (stream a key-matching pack first,
+  verify the source afterwards at low priority) was weighed: with the source index a warm start
+  hashes nothing, so the content check costs about 2 us a file and needs no later recook; a cold
+  start hashes each source once at about 600 MB/s before its lookup.
+- Measured (stage 4b, prismbench `-load Streamed` 640x480 on lavapipe, 4 shared cores, one run
+  each): FlightHelmet glTF, cold (empty local tier) first frame 1.20 s, data ready 7.75 s, full
+  detail 8.38 s, 45.1 MB of PNG hashed, 17 results published (48 MB); warm local first frame
+  0.56 s, full detail 2.55 s, nothing hashed, 17 local hits; shared only (a second machine's
+  empty local tier, a shared directory a first machine published to) first frame 0.55 s, full
+  detail 2.24 s, 17 shared hits copied local, the sources hashed once into its own index.
+  Sponza with `-defer-meshes`: cold first frame 0.43 s, meshes ready 16.8 s, full detail 17.4 s,
+  174 results (87 MB), 248 source ranges hashed (53.4 MB); warm first frame 0.10 s, meshes ready
+  1.09 s, full detail 1.33 s; shared only first frame 0.08 s, meshes ready 1.05 s, full detail
+  1.61 s, 170 shared hits.
+- Stage 4b remaining: shader compilation as a fourth cooker with a shipped fallback
+  (std.core.067); a scene cooked ahead of time by a tool through `Cook.Graph`; a cold start
+  could stream the source while hashing it instead of hashing before the lookup.
 - Stage 6 (Linux done): `Streaming.FileSource` takes `FileSourceOptions` (`backend`
   `Automatic`, `Threads` or `Ring`, `threads`, `queueDepth`) and answers `backend()`. On Linux it
   creates an `io_uring` ring of its own (raw `io_uring_setup`/`io_uring_enter`, both queues in one
@@ -1819,6 +1875,47 @@ modern engine that the first slice must not prevent; they are not part of that s
   frame 0.67 to 1.58 s on the ring against 0.63 to 1.19 s on threads, full detail 2.0 to 4.9 s
   (one run 8.1 s) against 2.2 to 7.0 s; the scene reads 31.6 MB in about 45 reads, and decode
   and lavapipe frames dominate.
+- Stage 6 staging (done): the loader's reads land in a `StagingArena`
+  (`std/core` `src/streaming/staging.swg`): page-aligned blocks in size classes (whole pages up to
+  16 KiB, then four classes per doubling, so at most a quarter is wasted), kept on a free list per
+  class once used, and trimmed largest first so that free blocks never exceed the budget left
+  beside the bytes held; `LoaderStats.stagingCapacity` reports them. Sources receive the whole
+  block (a `Read.destination` may now be larger than its bytes). A range with nothing to decode or
+  inflate is ready as it lands and is delivered from its block, without a task on the pool; a
+  Zstandard range inflates into a block. `PackSource` reads its chunk spans into an arena of its
+  own, kept up to the most bytes it had in flight. `FileSourceOptions.direct` makes the Linux ring
+  read a range that starts on a 4 KiB boundary into memory aligned the same way (pack chunks and
+  loader blocks qualify) through a second descriptor switched to `O_DIRECT`, rounded up to whole
+  blocks; an unaligned range, a read cut short off a block boundary, and a file system that
+  refuses direct reads go through the page cache. The loader's overshoot for dependency chains
+  (a request linked by a dependency starting beyond the budget when nothing is in flight) fired
+  whatever held the budget, so an owner holding delivered data made the loader read one more range
+  each time it went idle (full-resolution Sponza held 385 MB of staging against 256 MiB): it now
+  starts only if it fits beside the data not held for a pending dependent. Tests: size classes,
+  block reuse and trimming, reads landing in the same block, free blocks bounded by the budget,
+  the overshoot held back by owner data, direct reads of aligned, end-of-file, unaligned and
+  failing ranges on both backends, a pack read through a direct source.
+- Measured (stage 6 staging, the loader with 64 reads in flight and a 64 MiB budget over four
+  32 MiB files, random aligned ranges, requests released as delivered, one loader kept across
+  7 timed batches; same VM at load 5 to 8, before and after alternately, ranges per read over
+  both backends). Warm, no decode: 4 KiB 5.2 to 31 us of CPU per read before, 1.7 to 2.6 after;
+  64 KiB 20 to 41 against 8.5 to 11; 256 KiB 89 to 153 against 28 to 36 (the source alone takes
+  37), 36 to 62 ms against 9 to 18 ms for 512 reads; 1 MiB 367 to 485 against 116 to 151. Page
+  faults per read fall from 9 to 24 (256 KiB) and 99 (1 MiB) to about one or none, and context
+  switches per read from up to 3.9 to none. With a decode that touches each page: 256 KiB 68 to 89
+  against 36 to 50, 1 MiB 418 to 454 against 139 to 212. Direct reads on the ring, cold
+  (`POSIX_FADV_DONTNEED` before each batch): CPU per read 4.4 against 2.5 us (4 KiB), 19 against
+  6.3 (64 KiB), 60 against 14 (256 KiB), 288 against 63 (1 MiB), wall 25 against 17 ms for 4096
+  reads of 4 KiB but 48 against 69 (64 KiB), 37 against 51 (256 KiB) and 38 against 82 ms
+  (1 MiB) on this virtio disk; warm they read the device every time (2.3 to 9 times the wall time).
+  FlightHelmet KTX2 streamed, 6 runs of each warm and cold at load 6 to 8: no difference above
+  the noise (first frame 0.65 to 1.13 s against 0.67 to 1.18 s, full detail 2.5 to 5.0 s against
+  2.6 to 6.1 s); decode and lavapipe frames dominate. Sponza with its images as RGBA8 KTX2 at full
+  resolution (69 images, 363 MB of files, which no longer count against the import limit, see
+  Next) streams from inside the atrium through a 24-frame turn: unlimited, 380 MB resident and
+  385 MB read with at most 268.4 MB of staging (256 MiB budget); under 64 MiB, at most 67.02 MB
+  resident (budget 67.11 MB), 11 levels evicted, 126 MB read, full detail at frame 5; under
+  24 MiB, at most 25.08 MB, 42 MB read, full detail at frame 4.
 - Stage 6 remaining:
   - Windows: the Windows 11 I/O ring (`ioringapi.h`) behind the same `FileRing` contract in
     `filesource.win32.swg`, which today only reports that it has none (so `Automatic` uses the
@@ -1843,18 +1940,77 @@ modern engine that the first slice must not prevent; they are not part of that s
     `FileRing.create` fail, so `Automatic` keeps the threads. It could only be type-checked here
     (`swc sema --os windows` reaches the core sources but stops at two pre-existing JIT errors of
     Windows math imports), so it waits for a Windows host to run the same tests on both backends.
-  - Staging memory: the loader allocates each read's staging buffer when the read starts, on the
-    thread that harvested the last completions, the ring thread included; through the loader the
-    page faults of fresh buffers (system time) cost more than the reads (warm 256 KiB reads: about
-    125 us of CPU per read through the loader against 37 us for the source alone). A staging
-    arena reused across reads, registered with the ring (`IORING_REGISTER_BUFFERS`,
-    `IORING_OP_READ_FIXED`), removes both the faults and the per-read page pinning.
-  - Direct I/O: with the cooked container's 4 KiB-aligned chunks (stage 4) and aligned staging, a
-    container read can open with `O_DIRECT` and skip the page cache copy that dominates warm
-    reads; the ring needs no change beyond the open flag and aligned destinations.
+  - Fixed buffers: the staging arenas are not registered with the ring (`IORING_REGISTER_BUFFERS`,
+    `IORING_OP_READ_FIXED`). A read through the page cache pins nothing, so registration only
+    saves the per-read page pinning of direct reads, which already cost 4 to 5 times less CPU than
+    cached ones (Measured, stage 6 staging). Registering needs a contract between the memory owner
+    and the source (a sparse table updated with `IORING_REGISTER_BUFFERS_UPDATE` as blocks are
+    allocated and before they are freed, since a registration keeps the old pages); measure it on
+    a real NVMe device with direct reads on before adding it.
+  - Direct reads by default: `FileSourceOptions.direct` is off everywhere, Prism included, because
+    on this VM's virtio disk direct reads of 64 KiB and more take 1.4 to 2.1 times the wall time
+    of cold cached reads and every warm read goes to the device. Measure the cooked pack streamed
+    with it on a real NVMe device, cold, before turning it on for packs.
+  - Decodes: each decode is a task of its own on the runtime pool, about 5 us of CPU and up to a
+    context switch per small read (4 KiB reads with a trivial decode: 7 us per read against 2 us
+    without one); batching the decodes of small ranges into one task would remove most of it.
   - Large cached reads are copied on the ring thread alone (see Measured); a second ring per
     source, or `IOSQE_ASYNC` above a size measured on a real NVMe device, spreads them.
   - Platform sources (DirectStorage, Velocity, PS5) when those targets exist.
+- Stage 7 (done): generated levels of detail and mesh priorities from the frame.
+  `Scene.MeshSimplifier` (`src/scene/simplifier.swg`) reduces an indexed mesh by quadric edge
+  collapse, meshopt-style: area-weighted plane quadrics per position, candidates sorted by error,
+  passes of independent collapses (no shared triangle) cheapest first, a collapse refused when it
+  turns a triangle over or breaks the link condition, so a closed oriented surface stays closed
+  and oriented. Borders and edges of more than two triangles are locked; a position held by two
+  vertices (an attribute seam) moves only along its seam, both vertices at once, each onto the
+  vertex of its own side, and a position held by more is locked. It reports the largest error
+  it accepted, and stops at a target index count or an error bound. `MeshCook`
+  (`src/renderer/meshcook.swg`) cooks each deferred primitive into its own `Core.Streaming` pack
+  (`mesh-<key>.swagpack` in the cache directory, keyed by the primitive's recipe, ranges and the
+  size and time of its files, section `MeshBuffers`): level 0 as imported, then up to seven
+  coarser levels that halve the triangles under an error of at most half the box radius, each
+  kept only below 85% of the previous one and above 16 triangles; a descriptor gives each level's
+  bytes, index count and error, and the parts are stored coarsest first. `MeshStreaming` reads
+  the descriptor, then the levels coarsest first, a finer level waiting until the next coarser
+  one is resident; a pack that fails to read is deleted and cooked again, and a primitive that
+  cannot be cooked streams whole as before. Each level is its own vertex, extra and index
+  buffers. The streaming-demand job, now before the draw sort, measures every draw of a streamed
+  primitive in the camera's kept list (screen scale of a unit of object space at its box's
+  nearest point, coverage of its box) and the sort draws the coarsest resident level whose error
+  times that scale stays within `setMeshLevelError` pixels (one by default), so the finest level
+  the screen asks for when it is resident and the best resident one otherwise; shadows draw the
+  same level. Coverage sets each primitive's priority, and each level's priority follows how
+  much the screen wants it; unseen primitives fall behind and paused ones last. `MSFT_lod` is not
+  mapped: no corpus scene uses it. Headless tests check the simplifier (a closed icosphere
+  halved five times keeps Euler characteristic 2, orientation and its deviation within twice
+  the reported error, deterministically; a flat grid with a seam collapses with no error, its
+  border kept and its seam coarsened on both sides alike) and the cook and stream (levels
+  coarsest first, cooked once and read warm, the far view holding fewer levels, priorities of
+  seen against unseen primitives); a Vulkan test on lavapipe streams cold and warm, holds fewer
+  levels from afar, and at a level error of zero draws the synchronous upload pixel for pixel,
+  with no validation message.
+- Measured (stage 7, prismbench `-load Streamed -defer-meshes true`, 640x360 on lavapipe, 4
+  shared cores at a load of about 5, one run each, so within roughly 30%; textures cooked;
+  `-far-factor` moves the camera that many times farther; GPU memory is the resident level
+  buffers): Sponza (103 primitives, 395 levels): first frame 0.11 to 0.14 s warm (0.81 s before
+  levels), meshes resident 0.79 to 0.92 s (0.86 s), full detail 1.43 to 1.70 s (1.55 s); mesh
+  cook 1.1 s extra in the cold run. Triangles drawn per frame 222,097 at level error zero (every
+  level 0), 70,753 to 76,671 at the default view, 42,249 at four times the distance and 39,927
+  at sixteen; resident geometry 21.7 MB at level error zero (24.8 MB every level), 7.4 to 8.0 MB
+  at the default view, 3.5 MB and 3.1 MB from afar; read 8.5 MB warm (10.2 MB before levels).
+  Before seams could move, Sponza's coarsest levels stayed at 93,311 triangles from afar.
+  ABeautifulGame GLB (15 primitives, 89 levels): first frame 2.26 to 2.44 s warm (2.35 s
+  before), meshes 2.74 to 2.93 s (2.61 s), full 3.13 to 3.31 s (3.31 s); cold 2.53 s first, 6.29
+  s meshes, so about 3.4 s of cook. Triangles drawn 1,499,072 at level error zero, 145,166 at
+  the default view, 114,466 at four times and 87,774 at sixteen; resident geometry 62.5 MB at
+  level error zero and every level, 14.1 MB at the default view, 11.0 MB and 7.4 MB from afar;
+  read 14.1 MB warm (24.0 MB before).
+- Stage 7 remaining: the levels are discrete, so a level change pops; resident levels finer
+  than the screen asks for are never released (mesh levels do not count against the GPU memory
+  budget of stage 2 yet, and need the same eviction); the cook runs at first sight on the
+  loader workers, one primitive at a time; the cook keeps every attribute of a vertex, so seams
+  of normals on hard edges keep their vertices doubled at every level.
 - Next, in stages that can proceed in parallel:
   2b. GPU feedback: the demand measured from boxes assumes the texture spans its primitive's
      coordinates evenly and that every visible draw shows its nearest point; a feedback buffer
@@ -1870,19 +2026,13 @@ modern engine that the first slice must not prevent; they are not part of that s
      the measure a part of the culling jobs once scenes reach thousands of streamed draws (it is
      one pass over the camera's kept draws now), and keep the candidates for eviction in a heap
      instead of a scan per dropped level.
-  3. Generated levels of detail, coarsest first (decision under stage 3), streamed with the
-     cooked container; mesh priorities from the frame: the image demand job of stage 2 already
-     walks the camera's kept draws with their world boxes, so it can also give each streamed
-     primitive its screen coverage, set on its range and compose requests (today every mesh has
-     the caller's priority and arrives in upload order); GLB bytes given in memory through a
-     `MemorySource`, and `Scene.load` reading only the JSON chunk of a GLB when deferring instead
-     of the whole file.
-  6. Batched OS I/O: the Windows I/O ring, the staging arena and direct I/O listed under
+  3. Levels of detail and mesh priorities landed as stage 7 (see its remaining items). Still
+     open: GLB bytes given in memory through a `MemorySource`, and `Scene.load` reading only the
+     JSON chunk of a GLB when deferring instead of the whole file.
+  6. Batched OS I/O: the Windows I/O ring, fixed buffers and direct reads by default listed under
      "Stage 6 remaining"; platform sources (DirectStorage, Velocity, PS5) when those targets exist.
-  Import: `ImportOptions.maxInputBytes` (256 MiB) counts the size of image files even when
-  `deferImageFiles` leaves them to the renderer, so a streamed scene cannot hold more texture
-  data than an import reads; count deferred files against a limit of their own (or none: the
-  renderer's budget bounds what is resident).
+  Import: image files that `deferImageFiles` leaves to the renderer no longer count against
+  `ImportOptions.maxInputBytes`; the renderer's streaming budgets bound what they hold.
 - Draco: deferred primitives decode on loader workers (stage 3); the synchronous import still
   decodes them one after another on the importing thread.
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
@@ -2018,6 +2168,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   builds an overlay declares no pass and pays nothing; deleting `src/debug/` and its tests
   leaves the module compiling. The namespace is not `Debug`, which would hide `Core.Debug` in
   generic code instantiated inside the module.
+- Outcome: screen draws are declared alongside scene overlays, then run after tone mapping and
+  screen-space debug views. The first screen draw keeps the display color and clears its depth.
+  Debug records positioned in screen pixels use that phase, including text from retained batches.
+  World-space debug draws still use the depth of the opaque scene.
 - Decision: the debug path targets the explicit device contract and Vulkan only. Its shaders are
   Vulkan GLSL 4.50 (push constants, the bindless buffer table at set 0 binding 2,
   `gl_VertexIndex`); a device without native bindless tables, storage buffers and indirect draws
@@ -2052,10 +2206,9 @@ modern engine that the first slice must not prevent; they are not part of that s
   `Overlay`, with recording-device tests for packing, blocks, budgets, rewinds, eight parallel
   writers, the declared pass and its indirect arguments. A stress test writes 4 million lines
   with 8 writers in 119 ms on 4 cores (first frame, blocks allocated), keeps the 3 million the
-  budget allows, and draws them in one indirect draw. `DebugDraw.Grid` is now an emitter: per
-  level (minor, major, coarser), the lines within the distance where they stay 3 pixels apart,
-  each  level fading out over its own distance, the colored axes through the whole grid; Swag
-  Scope adds it to a `DebugDraw.Overlay`.
+  budget allows, and draws them in one indirect draw. `DebugDraw.Grid` is a separate overlay
+  that filters lines on the infinite plane and crossfades grid levels. Three ground strips keep
+  the grid visible across the scene depth limits and let the GPU test depth before shading.
 - Progress: text. `Writer.text` and `screenText` with `TextStyle` (size, color, background color,
   padding, horizontal and vertical alignment on the anchor, pixel offset, several lines),
   `Writer.rect` and `screenRect`, and `DebugDraw.measureText`. Tests cover the font atlas, the
@@ -2097,6 +2250,9 @@ modern engine that the first slice must not prevent; they are not part of that s
   deferred destruction, and batches drawn with no frame. A stress test fills a batch of 4
   million lines with 8 writers: the frame that uploads it takes 81 ms on the recording device,
   the next ones 0.4 ms and 250 KB of indirect arguments.
+- Evidence: the retained batch integration in `src/tests/cases/integration/debug.swg` can exhaust
+  a 16-entry Vulkan buffer table with one visible batch. Compare the descriptor lifetimes of the
+  batch's persistent storage with the allocations made for its frame slots.
 - Decision: blocks are culled on the GPU. Each block keeps, as it is written, the box around the
   anchors of its records (or the origins of its shapes), how far its records reach on screen in
   pixels, and the largest scale of its shapes; the shape buffer carries each shape's radius. A
@@ -2175,7 +2331,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   the IoU is unstable. TransmissionRoughnessTest's roughest column is darker than the reference
   (std.prism.020).
 - Next: depth prepass and transparent pass in the render graph, pass-independent material
-  functions (std.prism.020), and the scene color copy for transmission.
+  functions (std.prism.020), and the scene color copy for transmission. Then replace the sort of
+  transparent draws by order-independent transparency (moment-based or weighted blended, with a
+  per-pixel k-buffer for the nearest layers), lit through the same clusters and probes as opaque
+  surfaces.
 - Done when: the transparency and transmission scenes of the benchmark match the reference
   within the benchmark thresholds, and the opaque pass shades each covered sample once.
 - Related: std.prism.009, std.prism.020, std.prism.022
@@ -2417,3 +2576,205 @@ modern engine that the first slice must not prevent; they are not part of that s
   FLIP score of the path traced image, and a scene with thousands of emissive triangles lights
   at interactive frame times on a mid-range GPU.
 - Related: std.prism.019, std.prism.020, std.prism.022, std.prism.023, std.prism.029
+
+### std.prism.032 — Light outdoor scenes with a physical sky, aerial perspective and fog
+
+- Evidence: the sky is a constant radiance or an environment image, with no sun disk, no
+  atmosphere between the eye and distant surfaces, and no participating media, so sunlit scenes
+  such as Sponza's court show no light shafts and no depth haze.
+- Next: add a physical atmosphere after Hillaire 2020: transmittance, multiple scattering and
+  sky-view lookup tables in compute passes, recomputed when the sun moves. Draw the sky and sun
+  disk from them, and light the scene's environment, the probes and the traced hits with the same
+  sky. Then add a froxel volume of fog lit by the sun through its shadow map and by the probes,
+  integrated front to back and applied to opaque and transparent surfaces alike.
+- Done when: Sponza under the noon and afternoon rigs shows the sky, the sun disk, haze over
+  distance and light shafts through the arcades, and the path-traced mode renders the same
+  atmosphere as the reference the raster frame is judged against.
+- Related: std.prism.022, std.prism.023, std.prism.031
+
+### std.prism.033 — Expose and tone map high-contrast frames like a camera
+
+- Evidence: a 1280x720 render of Sponza's noon atrium with the metered exposure
+  clipped the sky and the sunlit floor nearly white and flattened the contrast between sun and
+  shade: one global exposure over a histogram average cannot hold a sunlit court and shaded
+  arcades at once.
+- Next: meter exposure with center and highlight weighting, then add local tone mapping
+  (exposure fusion of a few exposures through a Laplacian pyramid, or a bilateral grid) before the
+  AgX curve, and a color grading lookup table after it. Judge it on the noon and afternoon Sponza
+  views with exposure compensation fixed.
+- Done when: the noon atrium keeps detail in the sky, the sunlit floor and the arcades in one
+  frame without manual compensation, and the local operator does not halo along the arches.
+- Related: std.prism.023, std.prism.031
+
+### std.prism.034 — Upscale frames temporally
+
+- Evidence: the screen-space lighting, the probes and traced reflections are paid per pixel, and
+  the temporal anti-aliasing (std.prism.023) already reprojects a jittered history.
+- Next: once the anti-aliasing is settled, render below the output resolution and upscale in the
+  temporal pass (in the manner of FSR 2 or TSR): jitter scaled to the render resolution, history
+  at output resolution, reactive and transparency masks, mip bias for textures, and a
+  dynamic-resolution hook that follows the GPU frame time.
+- Done when: Sponza rendered at 67 % of 1280x720 and upscaled stays within an agreed FLIP of the
+  native frame, and the frame cost of the lighting passes falls with the render resolution.
+- Related: std.prism.023, std.prism.026
+
+### std.prism.035 — Check Sponza's response to a moving sun
+
+- Evidence: the in-repository Sponza integration checks direct illumination and probe bounce
+  for its authored lighting rig and both cameras. It cannot catch a stale indirect image
+  after the sun direction changes.
+- Next: move the fixture's sun during the Vulkan integration, measure the response in
+  the gallery and arcade patches, and check the new steady values and the convergence time.
+- Done when: bouncing the old sun past a bounded number of updates fails the test without
+  the external benchmark.
+- Related: std.prism.008, std.prism.018, std.prism.023
+
+### std.prism.036 — Gather indirect light per pixel through a radiance cache
+
+- Evidence: the probe volume (std.prism.023) gives diffuse light at its spacing, one meter in the
+  finest cascade, so contact bounces, thin occluders and glossy indirect light come from the
+  screen, which forgets what leaves it. A persistent hashed cache now gathers probe-ray hits, but
+  there is no per-pixel final gather or Sponza comparison against path tracing.
+- Next: update the cache from reflection rays, then add a final gather with adaptive screen-space
+  probes placed every 8 to 16 pixels, traced through the screen first and the traced scene beyond,
+  importance-sampled from the previous frame's radiance, and interpolated per pixel with ReSTIR GI
+  resampling of their hits. Score it against probes plus screen on Sponza.
+- Done when: Sponza's indirect light is closer to the path-traced reference than probes plus
+  screen in every view, without the arcades' dark bias, at a cost a mid-range GPU affords.
+- Related: std.prism.023, std.prism.031, std.prism.038
+
+### std.prism.037 — Light scenes with global illumination on devices without ray queries
+
+- Evidence: `RayScene` and the trace shader already provide software BVH traversal, and probes now
+  use it when `rayQuery` is absent. Traced reflections still require ray queries; there is no
+  lower-budget Sponza comparison, scene reflection capture, or offline probe bake.
+- Next: measure a lower probe-ray budget on a ray-query-free device against the ray-query path on
+  Sponza, then add parallax-corrected reflection captures and offline-baked probes for static
+  scenes.
+- Done when: Sponza with ray queries turned off keeps the probes' bounce within an agreed error
+  of the ray-query path, at a cost a device without ray tracing affords.
+- Related: std.prism.023, std.prism.031
+
+### std.prism.038 — Denoise every traced and screen signal with one shared denoiser
+
+- Evidence: screen-space reflections, diffuse light and occlusion share the temporal screen pass;
+  traced reflections now use it too, followed by their own composition pass. Diffuse still has a
+  separate bilateral blur, and the shared pass has no hit-distance kernel, history length,
+  confidence model, or variance-guided spatial pass.
+- Next: demodulate diffuse and specular, guide a shared spatial kernel by hit distance, track
+  history length and confidence, add mean-preserving anti-firefly handling and a variance-guided
+  spatial pass, then feed screen and traced signals through that denoiser. Add traced shadows and
+  traced ambient occlusion after validating Sponza scores and total pass cost.
+- Done when: the screen and traced signals share one denoiser, Sponza's scores are no worse than
+  with the separate filters, and the passes cost less in total.
+- Related: std.prism.023, std.prism.031
+
+### std.prism.039 — Draw volumetric clouds
+
+- Evidence: a physical sky (std.prism.032) still shows an empty sky; outdoor scenes of current
+  engines raymarch clouds that shade the sun and the sky.
+- Next: raymarch a cloud layer from weather and detail noise textures (after Schneider's Nubis
+  and Hillaire's cloud model), lit by the sun with multiple-scattering approximation and by the
+  sky, reprojected over frames at a quarter of the pixels; cast the clouds' shadow onto the scene
+  and the fog through a shadow texture.
+- Done when: a sunlit scene shows clouds that move, light and shadow the ground consistently, at
+  a cost a mid-range GPU affords.
+- Related: std.prism.032
+
+### std.prism.040 — Shade skin, hair and dense translucent materials
+
+- Evidence: the material model covers the ratified glTF extensions (std.prism.020), including
+  diffuse transmission and volume, but light does not scatter under a surface across pixels, and
+  strands have no hair model.
+- Next: subsurface scattering for skin, wax and marble: a screen-space Burley diffusion profile
+  pass on the diffuse light of marked materials, with the path tracer's random-walk scattering
+  as its reference; then a hair BSDF (Marschner, with the dual-scattering approximation) for
+  strand geometry and cards.
+- Done when: a skin and a marble test scene match the path-traced reference within the
+  benchmark's thresholds, and a strand head renders with highlights that move with the light.
+- Related: std.prism.020, std.prism.031
+
+### std.prism.041 — Render camera effects like a physical camera
+
+- Evidence: the frame ends with bloom, exposure and a tone curve; depth of field, motion blur and
+  lens artifacts are missing, though the G-buffer already holds depth and motion.
+- Next: gather-based depth of field with a physical aperture and focus distance (near and far
+  fields at half resolution, bokeh by scatter-as-gather), reconstruction-filter motion blur
+  (McGuire 2012) from the motion vectors and tiles of maximum motion, then optional chromatic
+  aberration, vignetting and film grain, all after the anti-aliasing and before tone mapping.
+- Done when: a moving camera and moving objects show depth of field and motion blur that match
+  the path tracer's camera model at matching settings, without halos at depth edges.
+- Related: std.prism.023, std.prism.033
+
+### std.prism.042 — Present to HDR displays through a wide-gamut color pipeline
+
+- Evidence: frames are tone mapped to standard dynamic range sRGB; HDR displays and wide gamuts
+  receive the same image.
+- Next: present through an HDR10 (PQ, Rec. 2020) or scRGB swapchain where the display reports
+  HDR, with a tone mapper that targets the display's peak luminance and an SDR path that stays as
+  today; keep the working color space explicit (linear Rec. 709 today, Rec. 2020 as an option)
+  and convert material colors at import.
+- Done when: a scene presented on an HDR display shows highlights above SDR white without
+  shifting mid-tones, and the SDR output is unchanged.
+- Related: std.prism.033, std.screen.005
+
+### std.prism.043 — Project decals onto surfaces
+
+- Evidence: there is no way to add stains, signs or damage to surfaces without editing meshes,
+  which scene authors and games rely on.
+- Next: clustered decals: oriented boxes binned in the light clusters, sampled in the material
+  functions before lighting with their base color, normal, roughness and emission, blended by
+  their own masks and angle fade.
+- Done when: decals placed on Sponza's walls and floor shade like the surfaces under them, follow
+  their normals, and cost per pixel only where they lie.
+- Related: std.prism.022
+
+### std.prism.044 — Overlap compute with graphics and alias transient memory
+
+- Evidence: the render graph derives cross-queue waits, and the Vulkan device uses a dedicated
+  compute queue when available. Ray scene bottom and top level builds now use that queue; other
+  compute passes still run on graphics. The graph reuses transient handles only for matching
+  descriptions, while Vulkan allocations remain separate even when resource lifetimes do not
+  overlap.
+- Next: compare Sponza frame and pass timings on a GPU with `asyncCompute`, then route only other
+  passes with an independent graphics window. Measure peak transient memory and implement aliasing
+  by lifetime without extending resource usage across frames.
+- Done when: on a GPU with an asynchronous compute queue the frame time falls measurably on
+  Sponza with all lighting on, and the peak transient memory of a frame is reported and lower.
+- Related: std.prism.009, std.prism.026, std.prism.029
+
+### std.prism.045 — Cut the cost of shading each pixel
+
+- Evidence: `RenderQuality` now varies multisampling, shadow budgets, screen-space steps and
+  resolution, and diffuse probe ray budgets. The forward shader and the remaining screen-space
+  compute passes still shade at full rate; precision and subgroup work are not selected by quality.
+- Next: benchmark Sponza at each preset and identify the remaining pixel cost per tier. Then test
+  one device-gated shading-rate, 16-bit or subgroup optimization at the quality levels where its
+  visual tradeoff fits; retain a full-rate comparison for each affected preset and track shader
+  occupancy.
+- Done when: the forward pass and the lighting passes cost measurably less on a GPU at no visible
+  loss on Sponza (FLIP against the full-rate frame below an agreed threshold).
+- Related: std.prism.026, std.prism.034
+
+### std.prism.046 — Sample textures through virtual texturing
+
+- Evidence: streaming loads whole mip levels by priority (std.prism.024); scenes with many large
+  textures still hold texels the view never samples.
+- Next: sparse textures or an indirection page table of 128 by 128 texel pages, filled from the
+  pages a feedback pass records as sampled, with tile-based transcoding from the cooked pack and
+  a fixed physical page cache.
+- Done when: a scene whose textures exceed GPU memory several times renders without visible
+  blur at the camera, within a fixed texture memory budget.
+- Related: std.prism.024
+
+### std.prism.047 — Render particles and volumetric effects lit like the scene
+
+- Evidence: Prism draws meshes, but smoke, fire, sparks and dust, which games and visualizations
+  need, have no path, and transparent surfaces miss the volumetric lighting of the scene.
+- Next: GPU-simulated particle buffers drawn as soft particles (depth-faded billboards and
+  meshes), lit per vertex or per tile from the light clusters, the probes and the fog volume
+  (std.prism.032), sorted or drawn through the order-independent transparency of
+  std.prism.028, with flipbook motion vectors for the temporal passes.
+- Done when: a smoke and fire test scene renders lit by the scene's lights and probes, casts no
+  temporal ghosting, and costs in proportion to its particles.
+- Related: std.prism.028, std.prism.032

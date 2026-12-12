@@ -112,6 +112,52 @@ func holdsPattern(bytes: [..] const u8, seed, offset: u64)->bool
     }
 }
 
+// With direct reads, ranges aligned on 4 KiB in memory aligned the same way skip the page cache,
+// one cut short by the end of the file included, and the others are read through it.
+#test
+{
+    const Size = 3 * 4096 + 100_u64
+    let path = patternFile(9, Size)
+    defer catch File.delete(path)
+    struct Range { offset: u64, size: u64 }
+    let ranges = [Range{4096, 5000}, Range{8192, Size - 8192}, Range{100, 4096}, Range{0, Size}, Range{8192, Size - 8191}]
+    for backend in fileSourceBackends()
+    {
+        var files = Streaming.FileSource.create({backend: backend, direct: true})
+        var arena: Streaming.StagingArena
+        var reads: Array!{Streaming.Read}
+        var blocks: Array!{Streaming.StagingBlock}
+        for range in ranges
+        {
+            let block = arena.take(range.size)
+            blocks.add(block)
+            reads.add(Streaming.Read{resource: path, offset: range.offset, size: range.size, outputSize: range.size, destination: block.bytes(block.capacity)})
+        }
+
+        var batch: Array!{*Streaming.Read}
+        for ref read in reads
+        {
+            batch.add(read)
+        }
+
+        var queue: Streaming.CompletionQueue
+        let source: Streaming.ISource = ref files
+        source.submit(batch.toSlice(), ref queue)
+        discard harvest(ref queue, batch.count)
+        for i in 4
+        {
+            let read = reads[i]
+            Swag.require(not read.failed and holdsPattern(read.destination[0 until read.size], 9, read.offset))
+        }
+
+        Swag.require(reads[4].failed)
+        for block in blocks
+        {
+            arena.give(deref block)
+        }
+    }
+}
+
 // A range larger than one operation of the ring is read in several, each continuing the last.
 #test
 {

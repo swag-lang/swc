@@ -11,8 +11,8 @@ struct RayPlacement
 }
 
 // The acceleration structures of a [[RayScene]], on a device with ray queries: with them the
-// scene is the one traced scene of the renderer, which the path tracer, the emissive lighting and
-// the probe volume all trace through `shaders/raytrace.glsl`.
+// renderer's path tracer and traced emissive lighting and reflections can use them through
+// `shaders/raytrace.glsl`.
 //
 // The bottom levels are built once per upload, one per primitive of the scene, from a copy of its
 // vertex positions and of its triangle records in record order: the primitive index of a hit,
@@ -228,7 +228,7 @@ impl RayTracingScene
         var bottoms: Array!{GraphResource}
         if .pending
         {
-            let pass      = graph.addPass("ray scene bottoms", .Compute)
+            let pass      = graph.addPass("ray scene bottoms", .Compute, .Compute)
             let positions = graph.importBuffer("ray positions", .positions)
             let indices   = graph.importBuffer("ray indices", .indices)
             graph.use(pass, positions, .AccelerationInput)
@@ -251,7 +251,7 @@ impl RayTracingScene
 
         let top       = graph.importAccelerationStructure("top level", .top)
         let instances = graph.importBuffer("ray instances", .instanceBuffer)
-        let pass      = graph.addPass("ray scene top", .Compute)
+        let pass      = graph.addPass("ray scene top", .Compute, .Compute)
         for bottom in bottoms
         {
             graph.read(pass, bottom)

@@ -35,6 +35,8 @@ PRISM_PUSH_CONSTANTS
     uint  samples;       // Rays reused per texel, at most 8.
     uvec2 raySize;       // Texels of the rays.
     float spread;        // Ray texels between the reused rays.
+    uint  previousDepth; // Depth of the previous image of the lit scene.
+    float depthTolerance;
     uint  probeVolume;   // Buffer table entry of the probe volume constants, zero for none.
     uint  probeData;     // Buffer table entry of the probe data.
 } pc;
@@ -134,7 +136,9 @@ void main()
 
         // Light the previous frame showed at the hit, at the level of the cone's footprint.
         ivec2 hitTexel = clamp(ivec2(ray.xy * size), ivec2(0), last);
-        vec2  previous = ray.xy - fetchTexel(pc.motion, hitTexel, 0).xy;
+        vec2  previous = previousRasterUV(view, ray.xy, fetchTexel(pc.motion, hitTexel, 0).xy);
+        if (!historyDepthMatches(view, pc.previousDepth, previous, hitPosition, pc.depthTolerance))
+            continue;
         float fade     = borderFade(previous, 0.05) * borderFade(ray.xy, 0.05);
         if (fade <= 0.0)
             continue;
@@ -145,7 +149,10 @@ void main()
 #ifdef SCREEN_PROBES
         if (pc.probeVolume != 0u)
         {
-            vec4 probes = sampleProbeIrradiance(hitPosition, l, -l);
+            // The lookup moves its point along the normal it is given, here toward the hit: start
+            // far enough before the hit that the point it reads stays in front of it.
+            vec3 front  = hitPosition - l * (1.6 * probeParams().y * probeCascadeSpacing(0u).x);
+            vec4 probes = sampleProbeIrradiance(front, l);
             light = mix(light, probes.rgb / Pi, probes.a);
         }
 #endif

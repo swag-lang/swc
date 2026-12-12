@@ -13,6 +13,26 @@ func pixelOf(camera: OrbitCamera, point: Vector3)->(s32, s32)
     return (cast(s32, (ndc.x + 1) * 0.5 * DebugSize), cast(s32, (1 - ndc.y) * 0.5 * DebugSize))
 }
 
+// Finds the green axis near a projected point, allowing for subpixel coverage.
+func hasGridAxis(image: Pixel.Image, x, y: s32)->bool
+{
+    for row in 3
+    {
+        for column in 3
+        {
+            let px = Math.clamp(x + cast(s32, column) - 1, 0, image.width - 1)
+            let py = Math.clamp(y + cast(s32, row) - 1, 0, image.height - 1)
+            let pixel = image.pixelColor(px, py)
+            if cast(s32, pixel.g) - Math.max(pixel.r, pixel.b) > 20
+            {
+                return true
+            }
+        }
+    }
+
+    return false
+}
+
 // A scene of one triangle out of view, so that the overlay alone covers the image.
 func outOfView()->Scene
 {
@@ -111,37 +131,95 @@ func gridOcclusionScene()->Scene
         let (pixelX, pixelY) = pixelOf(camera, {x, 0, 0})
         Swag.require(pixelX >= 0 and pixelX < cast(s32, DebugSize) and pixelY >= 0 and pixelY < cast(s32, DebugSize),
                      "the test axis point must be inside the camera frustum")
-        let axis = image.pixelColor(pixelX, pixelY)
-        Swag.require(axis.g > 20 and axis.r < 15 and axis.b < 15,
+        Swag.require(hasGridAxis(image, pixelX, pixelY),
                      "the infinite grid axis is clipped before reaching the visible ground")
     }
 
-    // At this zoom, the ground point is still inside the camera frustum but beyond its finite
-    // far plane. The infinite grid must remain visible there, while scene geometry stays depth
-    // tested as above.
+    var labels: DebugDraw.Overlay
+    let labelOverlay: IRenderOverlay = ref labels
+    defer labelOverlay.release(gpu)
+    let (labelX, labelY) = pixelOf(camera, {-6, 0, 0})
+    let labelFrame = labels.begin()
+    var labelWriter = labelFrame.writer()
+    labelWriter.screenText(cast(f32, labelX - 1), cast(f32, labelY - 1), "I", {background: {0.25, 0, 0.5, 1}})
+    labels.publish()
+
+    let labeled: [2] IRenderOverlay = [labelOverlay, drawn]
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, labeled)
+    let withLabel = expect gpu.readTarget(target)
+    let box = withLabel.pixelColor(labelX, labelY)
+    Swag.require(Math.abs(cast(s32, box.r) - 64) <= 1 and box.g == 0 and Math.abs(cast(s32, box.b) - 128) <= 1,
+                 "the screen label background is not composed over the grid in display color")
+
+    // At this zoom, both points project into the viewport. One is nearer than
+    // the scene's near plane and the other is beyond its far plane.
     camera.distance    = 200
     camera.sceneRadius = 1
-    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-    let zoomedOut = expect gpu.readTarget(target)
-    let (farX, farY) = pixelOf(camera, {50, 0, 0})
-    Swag.require(farX >= 0 and farX < cast(s32, DebugSize) and farY >= 0 and farY < cast(s32, DebugSize),
-                 "the far-plane test point must be inside the camera frustum")
-    var farAxis = Pixel.Color{}
-    for offsetY in 5
+    camera.yaw         = Angle.fromDegrees(90)
+    for pitch in [-30.0_f32, 30.0_f32]
     {
-        for offsetX in 5
+        camera.pitch = Angle.fromDegrees(pitch)
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+        let zoomedOut = expect gpu.readTarget(target)
+        for point in [-50.0_f32, 50.0_f32]
         {
-            let x = Math.clamp(farX + cast(s32, offsetX) - 2, 0, cast(s32, DebugSize) - 1)
-            let y = Math.clamp(farY + cast(s32, offsetY) - 2, 0, cast(s32, DebugSize) - 1)
-            let pixel = zoomedOut.pixelColor(x, y)
-            if pixel.g > farAxis.g
-            {
-                farAxis = pixel
-            }
+            let (x, y) = pixelOf(camera, {point, 0, 0})
+            Swag.require(x >= 0 and x < cast(s32, DebugSize) and y >= 0 and y < cast(s32, DebugSize),
+                         "the test point must project into the viewport")
+            Swag.require(hasGridAxis(zoomedOut, x, y), "the infinite grid is clipped by a scene depth plane")
         }
     }
-    Swag.require(farAxis.g > 20 and farAxis.r < 15 and farAxis.b < 15,
-                 "the infinite grid is clipped by the finite far plane")
+}
+
+// A small dolly across the old six-pixel threshold keeps the grid density continuous.
+#[Swag.TestTag("integration.renderer.vulkan.grid")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var scene = outOfView()
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.toneMapper = .Clamp
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: DebugSize, height: DebugSize})
+    defer gpu.destroyTarget(target)
+
+    var grid: DebugDraw.Grid
+    let overlay: IRenderOverlay = ref grid
+    defer overlay.release(gpu)
+    grid.set({visible: true, majorEvery: 10, axisXColor: {}, axisZColor: {}})
+    let overlays: [1] IRenderOverlay = [overlay]
+
+    // At near-vertical pitch a unit cell spans six pixels at this camera distance.
+    var camera = OrbitCamera{pitch: Angle.fromDegrees(89), sceneRadius: 20}
+    let boundary = cast(f32, DebugSize) / (12 * Math.tan(camera.verticalFov.radians * 0.5))
+    camera.distance = boundary * 0.98
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    let closer = expect gpu.readTarget(target)
+    camera.distance = boundary * 1.02
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    let farther = expect gpu.readTarget(target)
+
+    // Count visible grid pixels in the middle, away from the least uniform perspective.
+    var nearMarks, farMarks: u32
+    for row in 32
+    {
+        for column in 32
+        {
+            let x = cast(s32, column) + 16
+            let y = cast(s32, row) + 16
+            nearMarks += closer.pixelColor(x, y).r >= 20 ? 1 : 0
+            farMarks  += farther.pixelColor(x, y).r >= 20 ? 1 : 0
+        }
+    }
+
+    Swag.require(nearMarks > 50 and farMarks > 50, "the grid disappears across the zoom transition")
+    let delta = Math.abs(cast(s32, nearMarks) - cast(s32, farMarks))
+    Swag.require(delta < 100, "minor grid lines change abruptly during a small dolly")
 }
 
 // The debug overlay draws a solid shape from the shape buffer and a line from its records over

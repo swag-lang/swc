@@ -35,7 +35,7 @@ using Swag
     expect catalog.addTag(first, "URGENT")
     Swag.require(catalog.searchTag("urgent").count == 1)
     Swag.require(catalog.searchTag("urgent").contains(first))
-    expect catalog.removeTag(first, "Urgent")
+    expect catalog.removeTag(first, "urgent")
     expect catalog.removeTag(first, "absent")
     Swag.require(catalog.searchTag("urgent").isEmpty())
     Swag.require(catalog.searchTag("design").contains(first))

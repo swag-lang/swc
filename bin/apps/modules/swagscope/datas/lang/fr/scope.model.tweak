@@ -20,19 +20,30 @@ ui_ClipNumber     Séquence %
 ui_Bounds         Boîtes englobantes
 ui_Normals        Normales
 ui_Wireframe      Fil de fer
-ui_Statistics     Statistiques
 cmd_ShowBounds    Afficher les boîtes englobantes
 cmd_HideBounds    Masquer les boîtes englobantes
 cmd_ShowNormals   Afficher les normales
 cmd_HideNormals   Masquer les normales
 cmd_ShowWireframe Afficher le fil de fer
 cmd_HideWireframe Masquer le fil de fer
-cmd_ShowStatistics Afficher les statistiques de débogage
-cmd_HideStatistics Masquer les statistiques de débogage
 ui_Play           Lecture
 ui_Light          Lumière
 ui_Overlays       Superpositions
 ui_Performance    Performances
+ui_RenderQuality  Qualité du rendu
+ui_QualityLow     Basse
+ui_QualityMedium  Moyenne
+ui_QualityHigh    Élevée
+ui_QualityUltraHigh Ultra élevée
+ui_QualitySummary % · %
+ui_RenderDiagnostics Diagnostics du rendu
+ui_ProbeState     État des sondes
+ui_ProbeStateLegend Bleu vierge, orange en cours, vert prête, rouge inactive
+ui_ProbeLight     Éclairage des sondes
+ui_ProbeIrradianceAtlas Atlas d’irradiance des sondes
+ui_ProbeVisibilityAtlas Atlas des distances des sondes
+ui_InstanceBvh    BVH logiciel des instances
+ui_InstanceBvhLegend Branches en bleu, feuilles en vert
 ui_Off            Désactivé
 ui_SwitchesOn     % actifs
 cmd_ShowEnvironmentBackground Afficher l'environnement en fond
@@ -44,3 +55,19 @@ cmd_TurnEnvironmentRight Tourner l'environnement vers la droite
 ui_FrameRate      Images par seconde
 cmd_ShowFrameRate Afficher les images par seconde
 cmd_HideFrameRate Masquer les images par seconde
+ui_DebugDisplay Affichage de débogage
+cmd_ShowDebugDisplay Activer l’affichage de débogage
+cmd_HideDebugDisplay Désactiver l’affichage de débogage
+ui_ModeLabel Mode actif
+cmd_ShowModeLabel Afficher le mode actif
+cmd_HideModeLabel Masquer le mode actif
+ui_DebugLog Journal de débogage
+cmd_ShowDebugLog Afficher le journal de débogage
+cmd_HideDebugLog Masquer le journal de débogage
+hud_FrameRate % i/s | CPU % ms | GPU % ms
+mode_Orbit Orbite
+mode_Wireframe Fil de fer
+mode_Bounds Volumes
+mode_Paused Pause
+log_PreparingModel Chargement 3D
+log_ModelReady Objet 3D disponible

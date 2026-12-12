@@ -100,6 +100,7 @@ struct VulkanDevice
     timestampPeriod:  f64
     deviceAddress:    bool
     storageImages:    bool       // Storage images in the tables: `storageTextures`.
+    externalImages:   bool       // Platform memory and semaphore exports are available.
     rayQuery:         bool       // Acceleration structures and ray queries: `rayQuery`.
     blockFormats:     [3] bool   // Sampled BC, ASTC 4x4 and ETC2 textures: `bcTextures`, `astcTextures`, `etc2Textures`.
     scratchAlignment: u64        // Alignment of the scratch memory of acceleration structure builds.
@@ -123,10 +124,9 @@ struct VulkanDevice
     bindless:     PipelineLayout     // Layout of set zero and the push constants, from the prelude.
     bindlessPool: VkDescriptorPool
     bindlessSet:  VkDescriptorSet
-    tableSize:    u32
+    tableSizes:   [DescriptorTableCount] u32             // Capacity of each bindless table.
     tableNext:    [DescriptorTableCount] u32             // First never used index of each table.
     tableFree:    [DescriptorTableCount] Array!{u32}     // Released indices of each table.
-    tableKinds:   Array!{u8}                             // Texture entries naming a cube, by index.
     pushStages:   VkShaderStageFlags                     // Stages of the push constant range of every layout.
 
     // Resources behind the null entries and the default bindings of legacy draws.
@@ -552,16 +552,31 @@ internal impl VulkanDevice
         }
         .maxAnisotropy = supported.samplerAnisotropy ? properties.limits.maxSamplerAnisotropy : 1
 
-        var enabled: [4] maybe [*] const u8 = [VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME.buffer,
-                                               VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME.buffer,
-                                               VK_KHR_RAY_QUERY_EXTENSION_NAME.buffer,
-                                               VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME.buffer]
+        var enabled: Array!{maybe [*] const u8}
+        enabled.add(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME.buffer)
+        if .rayQuery
+        {
+            enabled.add(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME.buffer)
+            enabled.add(VK_KHR_RAY_QUERY_EXTENSION_NAME.buffer)
+            enabled.add(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME.buffer)
+        }
+
+        #static if #os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux
+        {
+            .externalImages = hasExtension(extensions, ExternalMemoryExtension) and
+                              hasExtension(extensions, ExternalSemaphoreExtension)
+            if .externalImages
+            {
+                enabled.add(ExternalMemoryExtension.buffer)
+                enabled.add(ExternalSemaphoreExtension.buffer)
+            }
+        }
         with var info: VkDeviceCreateInfo
         {
             .pNext = ref features
             .queueCreateInfoCount    = queueCount
             .pQueueCreateInfos       = queueInfos.buffer
-            .enabledExtensionCount   = me.rayQuery ? 4 : 1
+            .enabledExtensionCount   = cast(u32, enabled.count)
             .ppEnabledExtensionNames = enabled.buffer
         }
 
@@ -691,17 +706,17 @@ internal impl VulkanDevice
             .asyncCompute                      = me.kindQueue[1] != 0
             .transferQueue                     = me.kindQueue[2] != 0
             .maxPushConstantBytes              = MaxPushConstantBytes
-            .maxBindlessTextures               = me.tableSize
-            .maxBindlessSamplers               = me.tableSize
-            .maxBindlessBuffers                = me.tableSize
+            .maxBindlessTextures               = me.tableSizes[cast(u32, DescriptorKind.Texture)]
+            .maxBindlessSamplers               = me.tableSizes[cast(u32, DescriptorKind.Sampler)]
+            .maxBindlessBuffers                = me.tableSizes[cast(u32, DescriptorKind.Buffer)]
             .volumeTextures                    = true
             .arrayTextures                     = true
             .sampledDepth                      = true
             .maxColorImages                    = Math.min(MaxColorImages, me.limits.maxColorAttachments)
             .storageTextures                   = me.storageImages
             .rayQuery                          = me.rayQuery
-            .maxBindlessStorageTextures        = me.storageImages ? me.tableSize : 0
-            .maxBindlessAccelerationStructures = me.rayQuery ? me.tableSize : 0
+            .maxBindlessStorageTextures        = me.tableSizes[cast(u32, DescriptorKind.StorageTexture)]
+            .maxBindlessAccelerationStructures = me.tableSizes[cast(u32, DescriptorKind.AccelerationStructure)]
             .bcTextures                        = me.blockFormats[0]
             .astcTextures                      = me.blockFormats[1]
             .etc2Textures                      = me.blockFormats[2]

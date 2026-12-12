@@ -21,17 +21,19 @@ struct OverlayContext
     }
 }
 
-// Draws over the opaque scene into its linear HDR color, tested against its depth.
+// Adds draws to the scene or draws directly into the final display.
 //
 // Overlays are what a caller adds to a frame without the renderer knowing what they are: editor
 // grids, gizmos, debug geometry. Each overlay declares its own passes in the frame's render graph
 // through an [[Prism.OverlayGraph]], with the buffers they read and write, so that the graph
 // orders them, places their barriers and records them in parallel with the other passes. A
 // [[Prism.Renderer]] declares them after the forward pass, overlay after overlay in the order
-// given, and their draw passes keep the multisampled scene color and depth drawn so far. Their
-// colors go through the frame's exposure and tone mapping: multiply linear radiance by
-// [[Prism.OverlayContext.exposure]] and write it premultiplied by alpha, which the output pass
-// reads as coverage. A frame without overlays declares no overlay pass.
+// given. Draw passes declared with [[Prism.OverlayGraph.addDraw]] keep the multisampled scene
+// color and depth. Their colors go through the frame's exposure and tone mapping. Multiply linear
+// radiance by [[Prism.OverlayContext.exposure]] and write it premultiplied by alpha, which the output pass
+// reads as coverage. Passes declared with [[Prism.OverlayGraph.addScreenDraw]] draw after the
+// frame's output and debug views, using the final display color. A frame without overlays
+// declares no overlay pass.
 //
 // `declare` and `release` run on the thread that owns the device. Per-frame data an overlay writes
 // for the GPU, such as a region of an upload buffer, is indexed by
@@ -56,14 +58,15 @@ interface IRenderOverlay
 // none for them.
 interface IOverlayRecorder
 {
-    // Records the pass into `commands`; a draw pass records inside the scene's pass, already begun.
+    // Records the pass into `commands`. A draw pass records with its target already open.
     mtd record(commands: *CommandList)
 }
 
 // Names a pass an overlay declared in an [[Prism.OverlayGraph]].
 struct OverlayPass
 {
-    id: GraphPass
+    id:     GraphPass
+    screen: u32
 }
 
 // Names a buffer an overlay declared in an [[Prism.OverlayGraph]].
@@ -92,6 +95,7 @@ struct OverlayGraph
     graph:     *RenderGraph
     color:     GraphResource     // The scene color and depth draw passes keep.
     recorders: *Array!{OverlayRecorder}
+    screen:    *OverlayScreenPasses
 }
 
 impl OverlayGraph
@@ -110,6 +114,17 @@ impl OverlayGraph
         .graph.write(pass, .color)
         .recorders.add(OverlayRecorder{recorder: recorder, color: .color})
         return {pass}
+    }
+
+    // Declares a pass that draws directly into the final display, with `recorder`.
+    //
+    // Screen draws keep the output color, including debug views, and use depth cleared to 1
+    // before the first screen draw. They run in declaration order. Write premultiplied display
+    // colors to blend with the output.
+    mtd addScreenDraw(name: string, recorder: IOverlayRecorder)->OverlayPass
+    {
+        .screen.draws.add({name: name, draw: {recorder: recorder}, firstUse: .screen.uses.count})
+        return {screen: cast(u32, .screen.draws.count)}
     }
 
     // Declares a compute pass recorded by `recorder`, such as one that culls what a draw pass
@@ -136,15 +151,72 @@ impl OverlayGraph
         case .UniformRead:      graphUsage = .UniformRead
         }
 
-        .graph.use(pass.id, buffer.id, graphUsage)
+        if pass.screen
+        {
+            Swag.assert(pass.screen == .screen.draws.count, "declare the accesses of a screen draw right after the pass")
+            .screen.uses.add({buffer.id, graphUsage})
+            .screen.draws.backPtr().useCount += 1
+        }
+        else
+        {
+            .graph.use(pass.id, buffer.id, graphUsage)
+        }
     }
 }
 
-// Records one pass of an overlay: a draw pass resumes the scene color around the overlay's draws.
+internal struct OverlayScreenPasses
+{
+    draws: Array!{OverlayScreenDraw}
+    uses:  Array!{OverlayScreenUse}
+}
+
+internal impl OverlayScreenPasses
+{
+    mtd clear()
+    {
+        .draws.clear()
+        .uses.clear()
+    }
+
+    mtd declare(graph: *RenderGraph, display: GraphResource, recorders: *Array!{IRenderPass})
+    {
+        for ref entry, index in .draws
+        {
+            let pass = graph.addPass(entry.name)
+            graph.read(pass, display)
+            graph.write(pass, display)
+            for access in .uses.toSlice()[entry.firstUse until entry.firstUse + entry.useCount]
+            {
+                graph.use(pass, access.resource, access.usage)
+            }
+
+            entry.draw.color = display
+            entry.draw.clearDepth = index == 0
+            recorders.add(ref entry.draw)
+        }
+    }
+}
+
+internal struct OverlayScreenDraw
+{
+    name:     string
+    draw:     OverlayRecorder
+    firstUse: u64
+    useCount: u64
+}
+
+internal struct OverlayScreenUse
+{
+    resource: GraphResource
+    usage:    GraphUsage
+}
+
+// Records one pass of an overlay, opening its target around its draws.
 internal struct OverlayRecorder
 {
-    recorder: IOverlayRecorder
-    color:    GraphResource     // The scene color of a draw pass; invalid for a compute pass.
+    recorder:   IOverlayRecorder
+    color:      GraphResource     // The target of a draw pass. Invalid for a compute pass.
+    clearDepth: bool
 }
 
 internal impl IRenderPass for OverlayRecorder
@@ -157,7 +229,16 @@ internal impl IRenderPass for OverlayRecorder
             return
         }
 
-        commands.resumePass(graph.target(.color))
+        let target = graph.target(.color)
+        if .clearDepth
+        {
+            commands.resumePass(target, 1)
+        }
+        else
+        {
+            commands.resumePass(target)
+        }
+
         .recorder.record(commands)
         commands.endPass()
     }

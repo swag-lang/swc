@@ -2892,6 +2892,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   64-byte `AccelerationInstance` records), built and updated by command lists, in the states
   `AccelerationInput`, `AccelerationWrite` and `AccelerationRead`, traced by ray queries through
   the fifth table.
+- Open on Windows, Intel Arc Graphics driver 32.0.101.8860, Release (2026-12-12). The
+  one-triangle ray query in `src/tests/cases/integration/lighting.swg` read back zeros for
+  both the known hit and the known miss. The control shader that wrote a constant to the same
+  output returned that constant. The failure reproduced with validation disabled and with the
+  builds submitted and completed before dispatch. In `tracedreflections.swg`, a metal floor
+  showed no red reflection of the off-screen emissive slab. Changing only that ray to the GPU
+  software BVH gave mean RGB (248, 72, 72) at the expected reflection, with the control patch
+  still gray. The slab test also failed before the Sponza material update. The cause within
+  the hardware query path remains open.
 - Decision on the shaders of these techniques: they are ordinary Prism shaders. The prelude gains
   the 3D, array and integer texture arrays, and, only on a device with the feature, the storage
   image macros (`PRISM_STORAGE_TEXTURES`, `PRISM_IMAGE`, `prismImage`) and the ray query ones

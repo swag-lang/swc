@@ -186,14 +186,19 @@ void main()
         history.rgb   *= view.exposure.z;
 
         // Clip toward the mean, within the deviations and the bounds of the neighborhood.
-        vec4  boxLow   = max(low, mean - deviation * pc.clipGamma);
-        vec4  boxHigh  = min(high, mean + deviation * pc.clipGamma);
+        // At rest the jitter samples different fractions of the same visible surfaces.
+        // Keep their full color range there. Tighten the box as the footprint moves
+        // into a new pixel and the previous mixture of colors can leave a trail.
+        float moving   = smoothstep(0.0, 1.0, speed);
+        vec4  boxLow   = mix(low, max(low, mean - deviation * pc.clipGamma), moving);
+        vec4  boxHigh  = mix(high, min(high, mean + deviation * pc.clipGamma), moving);
         vec4  center   = (boxLow + boxHigh) * 0.5;
         vec4  extent   = max((boxHigh - boxLow) * 0.5, vec4(1e-5));
         vec4  offset   = toYCoCg(history) - center;
         vec4  units    = abs(offset / extent);
-        float worst    = max(max(units.x, units.y), max(units.z, units.w));
+        float worst    = max(units.x, max(units.y, units.z));
         vec4  clipped  = worst > 1.0 ? center + offset / worst : center + offset;
+        clipped.a = clamp(history.a, boxLow.a, boxHigh.a);
         history = max(fromYCoCg(clipped), vec4(0.0));
 
         // Blend with weights that divide by luminance, so that bright samples do not flicker;

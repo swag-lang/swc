@@ -1,0 +1,117 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+func emissiveLuma(color: Pixel.Color)->f32 => color.r * 0.2126 + color.g * 0.7152 + color.b * 0.0722
+
+struct EmissiveDifference
+{
+    energy: f64
+    spikes: u32
+}
+
+// Include the bright silhouettes, the grout and the flat receiving panels in the same window.
+func emissiveDifference(previous, current: *const Pixel.Image, stats: *EmissiveDifference)
+{
+    for y in 150 until 242
+    {
+        for x in 140 until 500
+        {
+            let delta = emissiveLuma(current.pixelColor(x, y)) - emissiveLuma(previous.pixelColor(x, y))
+            stats.energy += delta * delta
+            if Math.abs(delta) > 4
+            {
+                stats.spikes += 1
+            }
+        }
+    }
+}
+
+func emissiveReceiver(image: *const Pixel.Image, left: s32)->f32
+{
+    var total = 0.0_f32
+    for y in 201 until 221
+    {
+        for x in left until left + 20
+        {
+            total += emissiveLuma(image.pixelColor(x, y))
+        }
+    }
+    return total / 400
+}
+
+// With no environment or punctual lights, the wall's brightness comes from the cubes.
+// Follow every frame through four jitter cycles and compare the last moving frame with
+// the same view at rest to catch both shimmer and trails left by the bright silhouettes.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu) or not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    let scene = expect Scene.load(testFixturePath("khronos/emissive-strength-test.glb"))
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 640, height: 360})
+    defer gpu.destroyTarget(target)
+    let black = Vector4{0, 0, 0, 1}
+
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.setQuality(.High)
+    renderer.settings.autoExposure.enabled = false
+    renderer.settings.environmentIntensity = 0
+    expect renderer.upload(ref scene)
+
+    var camera: OrbitCamera
+    camera.fitScene(ref scene)
+    camera.distance = 16
+    camera.target = {}
+    for 160
+    {
+        expect renderer.render(ref world, camera, target, black)
+    }
+
+    var previous = expect gpu.readTarget(target)
+    let bright = emissiveReceiver(ref previous, 455)
+    let dim = emissiveReceiver(ref previous, 165)
+    Swag.require(dim > 10 and bright > dim * 2, "the wall lost the relative bounce from the weak and strong emitters")
+    var stats: EmissiveDifference
+    for 32
+    {
+        expect renderer.render(ref world, camera, target, black)
+        let current = expect gpu.readTarget(target)
+        emissiveDifference(ref previous, ref current, ref stats)
+        previous = current
+    }
+
+    const Pixels = 360 * 92
+    let rms = Math.sqrt(stats.energy / (32 * Pixels))
+    let fraction = cast(f32, stats.spikes) / (32 * Pixels)
+    Console.printf("Emissive wall: bounce % and %, consecutive RMS %, fraction over four codes %\n", dim, bright, rms, fraction)
+    Swag.require(rms < 1.5 and fraction < 0.02, "emissive lighting flickers in consecutive stationary frames")
+
+    for 16
+    {
+        camera.orbit(Angle.fromDegrees(0.35), Angle.fromDegrees(0.12))
+        camera.target.x += 0.035
+        camera.distance -= 0.08
+        expect renderer.render(ref world, camera, target, black)
+    }
+    let moving = expect gpu.readTarget(target)
+    for 48
+    {
+        expect renderer.render(ref world, camera, target, black)
+    }
+    let stopped = expect gpu.readTarget(target)
+    stats = {}
+    emissiveDifference(ref moving, ref stopped, ref stats)
+    let residual = Math.sqrt(stats.energy / Pixels)
+    Console.printf("Emissive wall after travel: RMS %\n", residual)
+    Swag.require(residual < 12, "emissive surfaces leave a trail after camera travel")
+}

@@ -350,14 +350,16 @@ void main()
         // history far outside them shows what the scene no longer does, and loses its weight. A
         // locked texel keeps its history as it was.
         float speed   = length(motion * outSize);
-        vec4  boxLow  = max(low, mean - deviation * pc.clipGamma);
-        vec4  boxHigh = min(high, mean + deviation * pc.clipGamma);
+        float travel  = smoothstep(0.0, 1.0, length(motion * renderSize));
+        vec4  boxLow  = mix(low, max(low, mean - deviation * pc.clipGamma), travel);
+        vec4  boxHigh = mix(high, min(high, mean + deviation * pc.clipGamma), travel);
         vec4  middle  = (boxLow + boxHigh) * 0.5;
         vec4  extent  = max((boxHigh - boxLow) * 0.5, vec4(1e-5));
         vec4  offset  = toYCoCg(history) - middle;
         vec4  units   = abs(offset / extent);
-        float worst   = max(max(units.x, units.y), max(units.z, units.w));
+        float worst   = max(units.x, max(units.y, units.z));
         vec4  clipped = worst > 1.0 ? middle + offset / worst : middle + offset;
+        clipped.a = clamp(history.a, boxLow.a, boxHigh.a);
         history = mix(max(fromYCoCg(clipped), vec4(0.0)), history, lock);
         worst   = mix(worst, 1.0, lock);
 

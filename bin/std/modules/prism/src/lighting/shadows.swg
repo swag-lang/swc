@@ -315,9 +315,10 @@ private impl ShadowMaps
 {
     // The sample footprint and receiver bias need real depth beyond a split or cube-face edge.
     // Reserve room for the center's snap and the comparison sampler's bilinear footprint too.
-    func guardBand(settings: ShadowSettings, size: u32)->f32
+    func guardBand(settings: ShadowSettings, size: u32, directional: bool = false)->f32
     {
-        let filter = settings.softShadows ? Math.max(settings.filterRadius, settings.maxPenumbra) : settings.filterRadius
+        let taps   = directional ? settings.filterRadius * 2 : settings.filterRadius
+        let filter = settings.softShadows ? Math.max(taps, settings.maxPenumbra) : taps
         return Math.min(Math.ceil(filter + Math.abs(settings.normalOffset) + 2), cast(f32, size) * 0.25)
     }
 
@@ -395,19 +396,12 @@ private impl ShadowMaps
         let rotation  = Matrix4x4.createLookAt({}, direction, up)
         let first     = cast(u32, grid.shadowViews.count)
 
-        // Every cascade uses the scene's depth interval in the same fixed light basis. Changing
-        // the eye cannot move the scene through the depth quantization or change the blocker depth.
-        var toward = Swag.F32.Max
-        var away   = -Swag.F32.Max
-        for corner in 8
-        {
-            let point = Vector3{corner & 1 ? casters.max.x : casters.min.x,
-                                corner & 2 ? casters.max.y : casters.min.y,
-                                corner & 4 ? casters.max.z : casters.min.z}
-            let distance = -rotation.transformPoint(point).z
-            toward = Math.min(toward, distance)
-            away   = Math.max(away, distance)
-        }
+        // The scene bounds in light space give each cascade a depth interval independent of the
+        // camera, and give the distant cascade a tighter fit when it can cover the entire scene.
+        let scene       = casters.transformed(rotation)
+        let sceneCenter = scene.center()
+        let sceneSize   = scene.size()
+        let sceneReach  = Math.max(Math.max(sceneSize.x, sceneSize.y) * 0.5, 0.001)
 
         var count = 0_u32
         var start = near
@@ -427,21 +421,28 @@ private impl ShadowMaps
             let along = Math.clamp((coveredNear + split) * (1 + slope) * 0.5, coveredNear, split)
             let reach = Math.max(Math.sqrt(split * split * slope + (split - along) * (split - along)),
                                  Math.sqrt(coveredNear * coveredNear * slope + (along - coveredNear) * (along - coveredNear)))
-            let guard = guardBand(settings, tile.size)
-            let radius = Math.ceil(reach * 16) / 16 * tile.size / (tile.size - 2 * guard)
+            let guard = guardBand(settings, tile.size, true)
+            let coversScene = sceneReach <= reach
+            let radius = Math.ceil(Math.min(reach, sceneReach) * 16) / 16 * tile.size / (tile.size - 2 * guard)
             let texel = 2 * radius / tile.size
 
             // Snap the center to whole texels across the light, so the texels stay on the world.
-            let center = rotation.transformPoint(toWorld.transformPoint({0, 0, -along}))
+            let center = coversScene ? sceneCenter : rotation.transformPoint(toWorld.transformPoint({0, 0, -along}))
             let offset = Vector3{-Math.round(center.x / texel) * texel, -Math.round(center.y / texel) * texel, 0}
             let view   = rotation.multiplied(Matrix4x4.createTranslation(offset))
             let margin = Math.max(0.01, texel * (Math.abs(settings.normalOffset) + 1))
-            let projection = Matrix4x4.createOrthographic(-radius, radius, -radius, radius, toward - margin, away + margin)
+            let projection = Matrix4x4.createOrthographic(-radius, radius, -radius, radius, -scene.max.z - margin, -scene.min.z + margin)
             let blendStart = Math.lerp(split, start, 0.125)
             .addView(grid, settings, view.multiplied(projection), tile, texel, false, depthToDistance(projection, false), blendStart)
-            grid.header.cascadeSplits[slot * 4 + cascade] = split
-            coveredNear = blendStart
+            grid.header.cascadeSplits[slot * 4 + cascade] = coversScene ? far : split
             count += 1
+            // Farther receivers already have coverage in this tile.
+            if coversScene
+            {
+                break
+            }
+
+            coveredNear = blendStart
             start = split
         }
 

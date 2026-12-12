@@ -11,8 +11,8 @@ struct RayPlacement
 }
 
 // The acceleration structures of a [[RayScene]], on a device with ray queries: with them the
-// scene is the one traced scene of the renderer, which the path tracer, the emissive lighting and
-// the probe volume all trace through `shaders/raytrace.glsl`.
+// renderer's path tracer and traced emissive lighting and reflections can use them through
+// `shaders/raytrace.glsl`.
 //
 // The bottom levels are built once per upload, one per primitive of the scene, from a copy of its
 // vertex positions and of its triangle records in record order: the primitive index of a hit,

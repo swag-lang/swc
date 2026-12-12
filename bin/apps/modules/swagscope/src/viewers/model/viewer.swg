@@ -240,12 +240,15 @@ private func qualityLabel(quality: Prism.RenderQuality)->string
 }
 
 // Returns how the render thread lights and exposes the frames, from the persisted settings.
-private func renderSettings()->Prism.RenderSettings
+private func renderSettings(hasSceneLights: bool)->Prism.RenderSettings
 {
     var result: #returntype
     result.setQuality(g_ViewerSettings.quality)
     result.background          = g_ViewerSettings.environmentBackground ? .Environment : .Color
     result.exposure            = Prism.Exposure{}.compensated(g_ViewerSettings.exposureStops)
+    // The studio previews models without a lighting rig. Authored lights supply all radiance
+    // for a lit scene, including the input to both indirect-lighting passes.
+    result.environmentIntensity = hasSceneLights ? 0 : 1
     result.environmentRotation = Angle.fromDegrees(g_ViewerSettings.environmentRotation)
     return result
 }
@@ -308,6 +311,7 @@ struct ModelView
     meshCount:     u64
     triangleCount: u64
     sceneRadius:   f32  = 1
+    hasSceneLights: bool
 
     // Playback of the scene's clips: the player the render thread poses the scene with, and the
     // clock that advances it.
@@ -372,11 +376,13 @@ impl ModelView
         .nodeCount     = scene.nodes.count
         .meshCount     = scene.meshes.count
         .triangleCount = scene.triangleCount()
-        .sceneRadius   = scene.bounds().radius()
-        .camera.fit(scene.bounds())
+        .hasSceneLights = not scene.lights.isEmpty()
+        .camera.fitScene(ref scene)
+        .sceneRadius = .camera.sceneRadius
         .views.build(scene, .sceneRadius, g_ViewerSettings)
         .prepareAnimation(scene)
-        .view!.setScene(#move scene)
+        .view!.setRenderSettings(renderSettings(.hasSceneLights))
+        .view.setScene(#move scene)
         .stale = true
         .invalidate()
     }
@@ -401,7 +407,7 @@ impl ModelView
         .grid!.set(.gridSettings())
         .views.show(g_ViewerSettings)
         .updateDebugDisplay(density)
-        .view!.setRenderSettings(renderSettings())
+        .view!.setRenderSettings(renderSettings(.hasSceneLights))
         .view.request(.camera, width, height, background)
         .stale    = false
         .inFlight = true

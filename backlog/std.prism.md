@@ -483,10 +483,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   fixtures"; baseline in std.prism.023). The direct light, which Prism computes as the reference
   does, agrees within 0.3 to 7 % under the sun and 4 to 17 % under the point light, which validates
   the conversion, the camera and the shadow maps.
-- Progress: McGuire's Crytek Sponza (Computer Graphics Archive, CC BY 3.0) is now an in-repo load
-  fixture, `fixtures/glb/mcguire/crytek-sponza.glb` (10.9 MB, converted by
-  `tools/prism-sponza.py`), checked by `cases/functional/gltf.sponza.swg`; it is not scored and
-  does not replace the benchmark's Khronos Sponza or its Mitsuba reference.
+- McGuire's Crytek Sponza has its own in-repository Vulkan lighting benchmark. The external
+  quality ladder uses Khronos Sponza and its Mitsuba reference.
 - Next: pin a Sample Viewer release without the skinned-normal defect once one is published, and
   drop the flag (the defect lapses by itself when the pinned version changes). Compare frames at several animation times,
   not only time zero, once the reference can be stepped the same way. Run the scenes with
@@ -1101,15 +1099,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   next over their last cell, the last one fades out one cell beyond its probes, and the environment
   lights what no cascade covers. Four compute passes of the frame graph, in `lighting/`: trace,
   relocation and classification, irradiance blend, distance blend.
-- Decision: one traced scene. `RayScene` (std.prism.031) keeps the triangles, materials, instances,
-  lights, emissive triangles and alias tables; `RayTracingScene` (`renderer/raytracingscene.swg`)
-  is its hardware acceleration on devices with ray queries: a bottom level per traced primitive over
-  `RayScene`'s vertices and triangle records (opaque unless masked), and a top level rebuilt each
-  frame from its instances, whose custom index is the `RayScene` instance. `traceClosest` and
-  `traceAny` of `raytrace.glsl` run ray queries when the frame constants name a top level
-  (`TraceFrameData.structures`) and walk the software BVH otherwise, so the path tracer, the
-  emissive lighting and the probe trace share the scene and the hit records. A masked candidate is
-  tested in the query loop with the same alpha test as the software walk.
+- Decision: one traced scene. `RayScene` (std.prism.031) keeps the triangles, materials,
+  instances and lights. The probes walk its BVH in compute, including the shadow rays they
+  launch after a hit. For path tracing, emissive lighting and traced reflections,
+  `RayTracingScene` provides hardware acceleration on devices with ray queries. The hardware
+  path for probe rays returned almost no bounce for Crytek Sponza on Intel Arc 101.8860, while
+  the compute traversal passed the test with the same cameras and lights. A masked candidate
+  uses the same alpha test in both traversals.
 - Decision: a probe ray that hits a surface brings its emission plus its diffuse light: the punctual
   lights with traced shadows, the probes themselves (every further bounce), and the environment
   times one minus the probes' coverage; one-sided back faces store a negative distance a fifth of
@@ -2622,19 +2618,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   native frame, and the frame cost of the lighting passes falls with the render resolution.
 - Related: std.prism.023, std.prism.026
 
-### std.prism.035 — Catch lighting regressions on McGuire's Sponza
+### std.prism.035 — Check Sponza's response to a moving sun
 
-- Evidence: McGuire's Sponza is an in-repository fixture that the tests only load; the lighting
-  is judged on the Khronos Sponza through the external benchmark (std.prism.018), whose corpus
-  and path-traced references live outside the repository, so a change to the lighting can
-  regress without any test failing.
-- Next: add a Vulkan integration test that renders two or three views of McGuire's Sponza at a
-  small size under a sun rig, with probes and screen-space lighting on, and checks block-averaged
-  luminance of selected regions (lit floor, arcade, gallery) against values stored beside the
-  test, with tolerances chosen from run-to-run variation on lavapipe, plus the bounce's response
-  to a sun move. Tag it `stress` if it costs more than a few seconds.
-- Done when: a change that darkens or brightens the bounced light in Sponza beyond the tolerance
-  fails a repository test without the external benchmark.
+- Evidence: the in-repository Sponza integration checks direct illumination and probe bounce
+  for its authored lighting rig and both cameras. It cannot catch a stale indirect image
+  after the sun direction changes.
+- Next: move the fixture's sun during the Vulkan integration, measure the response in
+  the gallery and arcade patches, and check the new steady values and the convergence time.
+- Done when: bouncing the old sun past a bounded number of updates fails the test without
+  the external benchmark.
 - Related: std.prism.008, std.prism.018, std.prism.023
 
 ### std.prism.036 — Gather indirect light per pixel through a radiance cache

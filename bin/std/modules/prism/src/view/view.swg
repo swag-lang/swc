@@ -141,7 +141,8 @@ impl View
         return .serial
     }
 
-    // Sets the exposure, tone mapping and anti-aliasing of the frames requested from now on.
+    // Sets the rendering options for following scenes and frame requests.
+    // Set tracing options before handing over the scene so its upload builds the traced geometry.
     mtd setRenderSettings(settings: RenderSettings)
     {
         Sync.scopedLock(ref .mutex)
@@ -378,6 +379,7 @@ private impl View
             var relight   = false
             var profiling = true
             var sharedSlot: u32
+            var uploadSettings: RenderSettings
             scope
             {
                 Sync.scopedLock(ref view.mutex)
@@ -388,6 +390,7 @@ private impl View
 
                 newScene       = view.scene
                 view.scene     = null
+                uploadSettings = view.settings
                 request        = view.wanted
                 requested      = view.requested
                 profiling      = view.profiling
@@ -460,6 +463,7 @@ private impl View
                 profiler.endJob(extracting)
 
                 let uploading = profiler.beginJob("upload")
+                renderer.settings = uploadSettings
                 catch renderer.upload(ref scene) as error
                 {
                     failure = Format.toString("cannot upload the scene: %", Errors.message(error))

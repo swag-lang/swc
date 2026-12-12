@@ -47,6 +47,17 @@ python3 tools/render-benchmark/run.py run --corpus "$bench/corpus" --cache "$ben
   --driver "$bench/out/prismbench" --output "$bench/report"
 ```
 
+The checked-in Crytek Sponza also runs without an external corpus. From the repository
+root, render its first authored camera after 48 steady frames:
+
+```sh
+"$bench/out/prismbench" "$PWD/bin/std/modules/prism/src/tests/fixtures/glb/mcguire/crytek-sponza.glb" \
+  "$bench/sponza-atrium.png" 800 450 48 -camera-index 0 -gi true -environment-intensity 0 -screen-space true
+```
+
+Use camera index 1 for the upper gallery. A zero environment intensity leaves the fixture's
+sun and point lights as the sources of both direct and indirect light.
+
 Repeat `--tier name` or `--scene name` to select scenes. `--width`, `--height` and `--frames`
 set the frame size and the number of steady frames measured after the first. `run` first renders
 the reference images missing from the cache, then measures Prism scene by scene; without

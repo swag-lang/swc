@@ -96,7 +96,7 @@ enum RenderMode
 // temporal anti-aliasing and shadow budgets. The device may clamp unsupported sample counts.
 enum RenderQuality
 {
-    Low         // Single-sampled frames without screen-space effects or shadows.
+    Low         // Single-sampled frames with reduced-cost indirect lighting.
     Medium      // Reduced screen-space and shadow work at half resolution.
     High        // Full standard raster quality with temporal anti-aliasing.
     UltraHigh   // More samples, full-resolution screen-space effects and larger shadow budgets.
@@ -160,20 +160,31 @@ struct RenderSettings
 
 impl RenderSettings
 {
-    // Sets the frame-cost settings of `quality` while preserving lighting, exposure and background.
+    // Sets the rendering budgets of `quality` while preserving exposure and background.
     //
-    // This configures multisampling, screen-space occlusion and reflections, temporal anti-aliasing,
-    // and shadow map budgets. The preset can be applied to a fresh value or reapplied after a change.
+    // All presets enable probe and screen-space diffuse global illumination on supported devices.
+    // Use this before uploading the scene so the renderer can build its traced geometry.
     // Callers may override individual fields afterwards when a scene needs a different tradeoff.
     // Devices clamp multisampling to a supported count.
     mtd setQuality(quality: RenderQuality)
     {
+        .globalIllumination.enabled = true
+        .globalIllumination.raysPerProbe = 64
+        .screenSpace.enabled = true
+        .screenSpace.diffuse.enabled = true
+        .screenSpace.occlusion.enabled = quality != .Low
+        .screenSpace.reflections.enabled = quality != .Low
+        .screenSpace.diffuse.resolution = .Half
+        .screenSpace.diffuse.iterations = 32
+
         switch quality
         {
         case .Low:
             .samples = 1
             .shadows.enabled      = false
-            .screenSpace.enabled  = false
+            .globalIllumination.rayBudget = 16384
+            .screenSpace.diffuse.iterations = 16
+            .screenSpace.diffuse.samples = 1
             .screenSpace.antiAliasing.enabled = false
 
         case .Medium:
@@ -187,7 +198,8 @@ impl RenderSettings
             .shadows.localMinSize    = 64
             .shadows.softShadows     = false
             .shadows.maxPenumbra     = 8
-            .screenSpace.enabled     = true
+            .globalIllumination.rayBudget = 32768
+            .screenSpace.diffuse.samples = 2
             .screenSpace.occlusion.resolution   = .Half
             .screenSpace.occlusion.slices       = 1
             .screenSpace.occlusion.steps        = 4
@@ -208,7 +220,8 @@ impl RenderSettings
             .shadows.localMinSize    = 128
             .shadows.softShadows     = true
             .shadows.maxPenumbra     = 16
-            .screenSpace.enabled     = true
+            .globalIllumination.rayBudget = 65536
+            .screenSpace.diffuse.samples = 4
             .screenSpace.occlusion.resolution   = .Half
             .screenSpace.occlusion.slices       = 2
             .screenSpace.occlusion.steps        = 6
@@ -229,7 +242,8 @@ impl RenderSettings
             .shadows.localMinSize    = 128
             .shadows.softShadows     = true
             .shadows.maxPenumbra     = 24
-            .screenSpace.enabled     = true
+            .globalIllumination.rayBudget = 131072
+            .screenSpace.diffuse.samples = 8
             .screenSpace.occlusion.resolution   = .Full
             .screenSpace.occlusion.slices       = 4
             .screenSpace.occlusion.steps        = 8

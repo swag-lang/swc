@@ -332,7 +332,18 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
 
         let center = cast(s32, GiSize / 2)
         let image  = try gpu.readTarget(target)
-        return giLinear(image, center, center, 0) - giLinear(image, center, center, 1)
+        // Average a patch of ground so one pixel's probe interpolation does not dominate
+        // the measured response.
+        var red = 0.0_f32
+        for y in center - 2 to center + 2
+        {
+            for x in center - 2 to center + 2
+            {
+                red += giLinear(image, x, y, 0) - giLinear(image, x, y, 1)
+            }
+        }
+
+        return red / 25
     }
 
     let overhead = expect bounced(gpu, ref renderer, ref world, camera, target, 6)

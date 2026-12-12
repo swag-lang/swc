@@ -7,6 +7,7 @@ using Core, Core.Math
 // exactly, so that another renderer can be given the same view. The lighting options give Prism
 // the settings of the reference renderer: an environment panorama with its intensity and
 // rotation, the exposure and tone mapper, no headlight, and the pose of the first animation frame.
+// Pass `-camera-index` to take the pose and lens from a perspective camera in the file.
 //
 // `-sky` selects a lighting rig instead: a constant sky, a sun and point lights, in photometric
 // units, under the exposure `-exposure`. See [[measureRig]]. `-before-sun` and `-before-frames`
@@ -14,6 +15,7 @@ using Core, Core.Math
 // follows a change of the sun.
 struct Options
 {
+    cameraIndex:          s32 = -1                           // Authored perspective camera index, or -1 to use the orbit options.
     target:               Array!{f32}                        // Point the camera looks at, x y z.
     distance:             f32                                // Distance from the target, with `-target`.
     radius:               f32 = 1                            // Radius of the scene around the target, which places the depth range.
@@ -36,7 +38,7 @@ struct Options
     sun:                  Array!{f32}                        // Direction toward the sun x y z, then its illuminance r g b in lux.
     points:               Array!{f32}                        // Point lights: position x y z, then intensity r g b in candela, per light.
     stops:                Array!{f32}                        // Exposure offsets, in stops, of the linear frames saved by a rig.
-    gi:                   bool                               // Whether a rig lights with Prism's probe volume, where the device traces rays.
+    gi:                   bool                               // Whether Prism's GPU probe volume computes diffuse indirect light.
     giHysteresis:         f32 = -1                           // Hysteresis of the probe volume; negative for Prism's default.
     giBudget:             u32                                // Rays the probe volume traces per frame; zero for Prism's default.
     beforeSun:            Array!{f32}                        // Direction toward the sun x y z of the frames before the change, with `-before-frames`.
@@ -80,6 +82,16 @@ enum Pose
 func placeCamera(scene: Prism.Scene, options: Options)->Prism.OrbitCamera fail
 {
     var camera: Prism.OrbitCamera
+    if options.cameraIndex >= 0
+    {
+        if not camera.fitScene(ref scene, cast(u32, options.cameraIndex))
+        {
+            fail Errors.BadParameterError{"-camera-index must name a visible perspective camera"}
+        }
+
+        return camera
+    }
+
     camera.verticalFov = Angle.fromDegrees(options.fov)
     if options.target.isEmpty()
     {
@@ -114,6 +126,25 @@ func renderSettings(options: Options)->Prism.RenderSettings
     result.screenSpace.enabled  = options.screenSpace
     result.screenSpace.diffuse.enabled = options.screenSpace
     result.tracedReflections.enabled   = options.tracedReflections
+    result.globalIllumination = probeSettings(options)
+    return result
+}
+
+// Returns the probe options shared by the authored scene and the benchmark rigs.
+func probeSettings(options: Options)->Prism.GlobalIlluminationSettings
+{
+    var result: #returntype
+    result.enabled = options.gi
+    if options.giHysteresis >= 0
+    {
+        result.hysteresis = options.giHysteresis
+    }
+
+    if options.giBudget
+    {
+        result.rayBudget = options.giBudget
+    }
+
     return result
 }
 
@@ -586,17 +617,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     var settings: Prism.RenderSettings
     settings.exposure                   = {options.exposure}
     settings.background                 = .Environment
-    settings.globalIllumination.enabled = options.gi
-    if options.giHysteresis >= 0
-    {
-        settings.globalIllumination.hysteresis = options.giHysteresis
-    }
-
-    if options.giBudget
-    {
-        settings.globalIllumination.rayBudget = options.giBudget
-    }
-
+    settings.globalIllumination          = probeSettings(options)
     settings.screenSpace.enabled         = options.screenSpace
     settings.screenSpace.diffuse.enabled = options.screenSpace
     settings.tracedReflections.enabled   = options.tracedReflections

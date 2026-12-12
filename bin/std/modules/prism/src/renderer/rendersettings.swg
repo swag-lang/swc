@@ -83,6 +83,7 @@ struct AutoExposure
         lowPercentile:   f32 = 0.1           // Share of the darkest pixels left out of the average.
         highPercentile:  f32 = 0.9           // Share of pixels, from the darkest, beyond which the brightest are left out.
         adaptationSpeed: f32 = 2             // Rate at which the exposure follows a change, per second; zero adapts at once.
+        lockAfterFrames: u32                 // Meter this many frames after scene upload, then hold global exposure and omit local metering. Zero meters continuously.
     }
 }
 

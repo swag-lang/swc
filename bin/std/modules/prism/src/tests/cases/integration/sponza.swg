@@ -42,6 +42,7 @@ func meanLuminance(image: *const Pixel.Image, x, y, width, height: s32)->f32
     var renderer = expect Renderer.create(gpu)
     renderer.settings.setQuality(.Medium)
     renderer.settings.environmentIntensity = 0
+    renderer.settings.autoExposure.enabled = false
 
     // Isolate the probe contribution from the screen-space bounce in this comparison.
     renderer.settings.screenSpace.diffuse.enabled = false
@@ -64,6 +65,7 @@ func meanLuminance(image: *const Pixel.Image, x, y, width, height: s32)->f32
             let floor = meanLuminance(ref direct, 72, 90, 12, 12)
             let lamp  = meanLuminance(ref direct, 145, 20, 10, 10)
             let shade = meanLuminance(ref direct, 137, 50, 15, 16)
+            Console.printf("Sponza direct lighting: floor %, lamp %, arcade %\n", floor, lamp, shade)
             Swag.require(floor > 0.53 and floor < 0.85, "the sunlit floor lost its exposure or shadow")
             Swag.require(lamp > 0.55 and lamp < 0.91, "the east arcade lamp changed brightness")
             Swag.require(shade < 0.035, "the direct lighting leaks into the shaded arcade")

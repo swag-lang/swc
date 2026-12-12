@@ -349,6 +349,8 @@ func renderSettings(hasSceneLights: bool, mode: Prism.RenderMode, displayView: P
     // The studio previews models without a lighting rig. Authored lights supply all radiance
     // for a lit scene, including the input to both indirect-lighting passes.
     result.environmentIntensity = hasSceneLights ? 0 : 1
+    // Meter the initial framing and keep the result while judging the model from other angles.
+    result.autoExposure.lockAfterFrames = 16
     result.environmentRotation = Angle.fromDegrees(g_ViewerSettings.environmentRotation)
     if g_ViewerSettings.debugDisplayVisible and not result.neutralLighting and displayView == .None
     {

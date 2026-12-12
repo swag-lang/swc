@@ -239,4 +239,20 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     Swag.require(locallyExposed.pixelColor(60, 10).r < shown.pixelColor(60, 10).r)
     let localState = readFloats(gpu, renderer.post.exposure, 0, 4)
     Swag.require(Math.abs(localState[1] - splitScale) < 0.0001)
+
+    // A locked meter keeps its first framing even when the visible luminance changes.
+    settings.autoExposure.lockAfterFrames = 1
+    renderer.post.resetExposure()
+    showPainted(gpu, ref renderer, ref graph, display, uniform, settings)
+    let lockedScale = requireMetered(gpu, ref renderer, settings.autoExposure)
+    showPainted(gpu, ref renderer, ref graph, display, split, settings)
+    let locked = readFloats(gpu, renderer.post.exposure, 0, 4)
+    Swag.require(Math.abs(locked[1] - lockedScale) < 0.0001)
+    let fixed = expect gpu.readTarget(display)
+    Swag.require(Math.abs(cast(s32, fixed.pixelColor(4, 10).r) - srgbCode(0.02 * lockedScale)) <= 2)
+
+    renderer.post.resetExposure()
+    showPainted(gpu, ref renderer, ref graph, display, split, settings)
+    let remetered = requireMetered(gpu, ref renderer, settings.autoExposure)
+    Swag.require(Math.abs(remetered - splitScale) < 0.0001)
 }

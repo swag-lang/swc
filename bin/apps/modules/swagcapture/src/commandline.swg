@@ -7,11 +7,12 @@ Swag Capture
   swagcapture capture FILE --x X --y Y --width W --height H
 
   FILE            PNG image or silent MP4 video.
-  --window ID     Record the visible rectangle of a native window, in decimal or 0x hex.
+  --window ID     Capture a Windows window by its native handle, in decimal or 0x hex.
   --x/y           Origin of a screen rectangle in physical pixels, default 0,0.
   --width/height  Size of a screen rectangle in physical pixels.
   --seconds N     Recording duration in seconds.
   --fps N         Recording frame rate, from 1 to 120.
+  --qp N          Video quantization, 0 for lossless, 1 to 51 for smaller files.
   --cursor        Include the mouse pointer.
   --help          Show this help.
 """
@@ -24,6 +25,7 @@ private struct CaptureCommand
     height:  s32
     seconds: u32 = 8
     fps:     u32 = 30
+    qp:      u32 = 20
     cursor:  bool
     help:    bool
 }
@@ -84,7 +86,7 @@ private func captureFromCommand(args: [..] const string) fail
     if extension == ".png"
     {
         var source = try ScreenFrameSource.create(command.cursor, cast(s32, area.x), cast(s32, area.y),
-                                                  cast(s32, area.width), cast(s32, area.height))
+                                                  cast(s32, area.width), cast(s32, area.height), command.window)
         var image: Image
         try source.grabInto(ref image)
         try image.save(temporary)
@@ -131,11 +133,16 @@ private func captureCommandVideo(command: CaptureCommand, area: Math.Rectangle, 
         fail BadParameterError{"video capture needs a positive duration and a frame rate from 1 to 120"}
     }
 
+    if command.qp > 51
+    {
+        fail BadParameterError{"video quantization accepts values from 0 to 51"}
+    }
+
     let rate = try FrameRate.create(command.fps, 1)
     let width  = cast(s32, area.width) & ~1
     let height = cast(s32, area.height) & ~1
     var recording = try VideoCaptureSession.create(file, {area.x, area.y, width, height}, rate,
-                                                   command.cursor, quantizationQp: 20, sliceCount: 4)
+                                                   command.cursor, quantizationQp: command.qp, sliceCount: 4, window: command.window)
     try recording.startEncoder()
     recording.primeSource()
     var waiter: CaptureFrameWaiter
@@ -145,7 +152,18 @@ private func captureCommandVideo(command: CaptureCommand, area: Math.Rectangle, 
     var deadline = start
     while deadline < end
     {
-        waiter.waitUntil(deadline)
+        var tick = Time.monotonicMicroseconds()
+        while tick < deadline
+        {
+            waiter.waitUntil(deadline)
+            tick = Time.monotonicMicroseconds()
+        }
+
+        if tick >= end
+        {
+            break
+        }
+
         if command.window
         {
             let current = try captureCommandArea(command)
@@ -153,16 +171,17 @@ private func captureCommandVideo(command: CaptureCommand, area: Math.Rectangle, 
             {
                 fail BadParameterError{"capture window changed size while recording"}
             }
-
-            recording.source.x = cast(s32, current.x)
-            recording.source.y = cast(s32, current.y)
         }
 
-        discard try recording.captureAt(Time.monotonicMicroseconds())
-        deadline = start + (Time.monotonicMicroseconds() - start) * command.fps / 1_000_000 * 1_000_000 / command.fps
-        deadline += (1_000_000 + command.fps - 1) / command.fps
+        discard try recording.captureAt(deadline == start ? start : tick)
+        deadline = start + (recording.frameCount() * 1_000_000 + command.fps - 1) / command.fps
     }
 
     try recording.end()
+    if not recording.freshFrames
+    {
+        fail SystemError{"the capture contained no fresh video frames"}
+    }
+
     Console.printf("% fresh frames, % missed slots\n", recording.freshFrames, recording.missedFrameSlotCount())
 }

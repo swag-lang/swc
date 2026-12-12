@@ -353,8 +353,9 @@ fixtures, 1280 x 800) and the home golden; run
 `python3 tools/tool.py apps test swagscope --test-file charter.swg --test-tag golden -bc release`
 first. It fails without copying when a golden is missing; `--check` compares only.
 
-Swag Capture can record a visible window or screen rectangle without starting the workspace.
-`--window` accepts a native window handle and follows the window if it moves.
+Swag Capture can record a window or screen rectangle without starting the workspace.
+On Windows, `--window` accepts a native window handle and records that window's surface
+through Windows Graphics Capture, including when another window covers it.
 Start Swag Scope with `--orbit-preview <scene.glb>` to record a repeatable camera path with
 rotation, forward, backward and lateral movement, and pauses.
 Add `--freeze-model-animation` to hold the model's pose, or

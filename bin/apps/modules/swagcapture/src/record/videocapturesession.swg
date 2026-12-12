@@ -82,14 +82,9 @@ impl VideoCaptureSession
     // `quantizationQp` is 0 for exact pictures or 1 through 51 for quantized pictures.
     // It does not select a target bitrate.
     // `sliceCount` divides a picture into 1 to 8 independently coded row bands.
-    func create(path: string, area: Math.Rectangle, rate: FrameRate, drawCursor: bool, audioConfigs: [..] const Mp4.SoftwareAudioConfig = [], minimumFreeSpace: u64 = 64 * 1_024 * 1_024, quantizationQp: u32 = 0, sliceCount: u32 = 1)->VideoCaptureSession fail
+    func create(path: string, area: Math.Rectangle, rate: FrameRate, drawCursor: bool, audioConfigs: [..] const Mp4.SoftwareAudioConfig = [], minimumFreeSpace: u64 = 64 * 1_024 * 1_024, quantizationQp: u32 = 0, sliceCount: u32 = 1, window: u64 = 0)->VideoCaptureSession fail
     {
-        let width           = cast(s32, area.width)
-        let height          = cast(s32, area.height)
-        let picture         = pictureSize(area)
-        let outputWidth     = picture.width
-        let outputHeight    = picture.height
-        let absolutePath    = try Path.absolute(path)
+        let absolutePath = try Path.absolute(path)
         let outputDirectory = unwrap Path.directoryName(absolutePath.toString())
         if (try Directory.freeSpace(outputDirectory)) < minimumFreeSpace
         {
@@ -99,8 +94,20 @@ impl VideoCaptureSession
         var result: #returntype
         result.outputDirectory  = outputDirectory
         result.minimumFreeSpace = minimumFreeSpace
-        result.source           = try ScreenFrameSource.create(drawCursor, cast(s32, area.x), cast(s32, area.y), width, height)
+        result.source           = try ScreenFrameSource.create(drawCursor, cast(s32, area.x), cast(s32, area.y),
+                                                               cast(s32, area.width), cast(s32, area.height), window)
         result.pacer            = try FramePacer.create(rate, 1_000_000, 90_000)
+        if window
+        {
+            result.source.width  &= ~1
+            result.source.height &= ~1
+        }
+
+        let width        = result.source.width
+        let height       = result.source.height
+        let picture      = pictureSize({0, 0, width, height})
+        let outputWidth  = picture.width
+        let outputHeight = picture.height
 
         // Complete video and sound fragments within about one second so a stopped recording
         // retains a recent playable prefix. The final index makes key-frame seeks direct.

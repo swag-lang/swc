@@ -13,6 +13,13 @@
 // cover in A: shading mixes the fallback toward this light by that share, so that screen-space
 // light replaces the fallback where it is valid and the fallback lights the rest. With
 // INDIRECT_DIFFUSE the lobe is the cosine of a Lambertian surface.
+//
+// With SCREEN_PROBES and a probe volume (std.prism.023), a diffuse hit brings the light the probes
+// give at the hit, looking from the ray's origin toward it, wherever they cover the hit: over probes
+// the rays reach only the near field, and the screen measures which directions nearby geometry
+// blocks, not how bright that geometry is. The previous frame's light at such a hit carries the
+// deficit of the frame's own composition (the occlusion, the reflections, these hits) and feeds it
+// back each frame; in enclosed spaces it reads darker than the probes' estimate there.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -30,6 +37,8 @@ PRISM_PUSH_CONSTANTS
     float spread;        // Ray texels between the reused rays.
     uint  previousDepth; // Depth of the previous image of the lit scene.
     float depthTolerance;
+    uint  probeVolume;   // Buffer table entry of the probe volume constants, zero for none.
+    uint  probeData;     // Buffer table entry of the probe data.
     uint  hitDistance;   // Storage view of the weighted mean distance to the accepted hits.
 } pc;
 
@@ -62,6 +71,10 @@ void main()
     vec2       uv     = texelCenter(p, size);
     float      depth  = surface.depth;
     vec3  position = worldFromLinearDepth(view, uv, depth);
+#ifdef SCREEN_PROBES
+    screenProbeVolume = pc.probeVolume;
+    screenProbeData   = pc.probeData;
+#endif
     vec3  v        = normalize(view.camera.xyz - position);
     vec3  n        = surface.normal;
     float nv       = max(dot(n, v), 1e-4);
@@ -136,6 +149,16 @@ void main()
         float footprint = length((ray.xy - uv) * size) * coneTan;
         float lod       = log2(max(footprint, 1.0));
         vec3  light     = sampleTexture(pc.lit, view.samplers.y, previous, lod).rgb / max(view.exposure.y, 1e-8);
+#ifdef SCREEN_PROBES
+        if (pc.probeVolume != 0u)
+        {
+            // The lookup moves its point along the normal it is given, here toward the hit: start
+            // far enough before the hit that the point it reads stays in front of it.
+            vec3 front  = hitPosition - l * (1.6 * probeParams().y * probeCascadeSpacing(0u).x);
+            vec4 probes = sampleProbeIrradiance(front, l);
+            light = mix(light, probes.rgb / Pi, probes.a);
+        }
+#endif
 
         // Bright samples weigh less in the mean (Karis), so one firefly does not dominate it.
         float luminance = dot(light, vec3(0.2126, 0.7152, 0.0722)) * view.exposure.x;

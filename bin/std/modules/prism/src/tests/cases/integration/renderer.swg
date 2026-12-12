@@ -141,3 +141,35 @@ func distance(a, b: Pixel.Color)->s32
     let generated = expect frontColor(gpu, ref scene)
     Swag.require(distance(generated, mapped) <= 3)
 }
+
+// Each quality tier must keep the authored hue through exposure, bloom and
+// reconstruction. Exercise a fresh history and its reuse at an odd target size.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let scene = redCube()
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 97, height: 73})
+    defer gpu.destroyTarget(target)
+    var renderer = expect Renderer.create(gpu)
+    for quality in [RenderQuality.UltraHigh, .Low, .Medium, .High]
+    {
+        renderer.settings.setQuality(quality)
+        expect renderer.upload(ref scene)
+        for 2
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        let image = expect gpu.readTarget(target)
+        let center = image.pixelColor(48, 36)
+        Swag.require(center.r > 60 and center.r > center.g and center.r > center.b)
+        Swag.require(image.pixelColor(1, 1).r < center.r)
+    }
+}

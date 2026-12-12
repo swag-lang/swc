@@ -258,111 +258,84 @@ impl RenderSettings
     // Devices clamp multisampling to a supported count.
     mtd setQuality(quality: RenderQuality)
     {
-        .globalIllumination.enabled = true
-        .globalIllumination.raysPerProbe = 64
-        .screenSpace.enabled = true
-        .screenSpace.diffuse.enabled = true
-        .screenSpace.temporal.blend = 0.05
-        .screenSpace.occlusion.enabled = quality != .Low
-        .screenSpace.reflections.enabled = quality != .Low
-        .screenSpace.diffuse.resolution = .Half
-        .screenSpace.diffuse.iterations = 32
+        let low      = quality == .Low
+        let advanced = quality == .High or quality == .UltraHigh
+        let ultra    = quality == .UltraHigh
+
+        .resolution.maxScale  = 1
+        .resolution.minScale  = 0.67
         .resolution.sharpness = 0.25
-        .bloom.intensity = 0.025
+        .bloom.intensity      = 0.025
         .autoExposure.enabled = true
-        .contactShadows.enabled = quality != .Low
-        .contactShadows.resolution = quality == .UltraHigh ? .Full : .Half
-        .contactShadows.samples = 8
+
+        .globalIllumination.enabled      = true
+        .globalIllumination.raysPerProbe = 64
+        .screenSpace.enabled             = true
+        .screenSpace.temporal.blend      = 0.05
+        .screenSpace.diffuse.enabled     = true
+        .screenSpace.diffuse.resolution  = .Half
+        .screenSpace.diffuse.iterations  = low ? 16 : 32
+
+        // Temporal upscaling also uses the clipping threshold when native TAA is off.
+        .screenSpace.antiAliasing.enabled   = advanced
+        .screenSpace.antiAliasing.clipGamma = ultra ? 0.8 : 1
+
+        // Low can still show individual effects in the viewer's diagnostic views.
+        // Give these the same reduced budgets as Medium regardless of the previous preset.
+        .screenSpace.occlusion.enabled      = not low
+        .screenSpace.occlusion.resolution   = ultra ? .Full : .Half
+        .screenSpace.reflections.enabled    = not low
+        .screenSpace.reflections.resolution = ultra ? .Full : .Half
+        .contactShadows.enabled             = not low
+        .contactShadows.resolution          = ultra ? .Full : .Half
+        .shadows.enabled                    = not low
+        .shadows.softShadows                = advanced
+        .shadows.atlasSize                  = advanced ? 4096 : 2048
+        .shadows.cascadeCount               = advanced ? 4 : 2
+        .shadows.cascadeSize                = advanced ? 1024 : 512
+        .shadows.localMaxSize               = advanced ? 1024 : 512
+        .shadows.localMinSize               = advanced ? 128 : 64
 
         switch quality
         {
-        case .Low:
-            .resolution.maxPixels = 960 * 540
-            .resolution.maxScale  = 1
-            .resolution.minScale  = 0.67
-            .samples = 1
-            .shadows.enabled      = false
-            .globalIllumination.rayBudget = 16384
-            .screenSpace.diffuse.iterations = 16
-            .screenSpace.diffuse.samples = 1
-            .screenSpace.antiAliasing.enabled = false
-
-        case .Medium:
-            .resolution.maxPixels = 1280 * 720
-            .resolution.maxScale  = 1
-            .resolution.minScale  = 0.67
-            .samples = 2
-            .shadows.enabled         = true
-            .shadows.atlasSize       = 2048
-            .shadows.cascadeCount    = 2
-            .shadows.cascadeSize     = 512
-            .shadows.localViews      = 24
-            .shadows.localMaxSize    = 512
-            .shadows.localMinSize    = 64
-            .shadows.softShadows     = false
-            .shadows.maxPenumbra     = 8
-            .globalIllumination.rayBudget = 32768
-            .screenSpace.diffuse.samples = 2
-            .contactShadows.samples = 6
-            .screenSpace.occlusion.resolution   = .Half
+        case .Low, .Medium:
+            .resolution.maxPixels               = low ? 960 * 540 : 1280 * 720
+            .samples = low ? 1 : 2
+            .globalIllumination.rayBudget       = low ? 16384 : 32768
+            .screenSpace.diffuse.samples        = low ? 1 : 2
             .screenSpace.occlusion.slices       = 1
             .screenSpace.occlusion.steps        = 4
-            .screenSpace.reflections.resolution = .Half
             .screenSpace.reflections.iterations = 32
             .screenSpace.reflections.samples    = 2
-            .screenSpace.antiAliasing.enabled   = false
-            .screenSpace.antiAliasing.clipGamma = 1
+            .contactShadows.samples             = 6
+            .shadows.localViews                 = 24
+            .shadows.maxPenumbra                = 8
 
         case .High:
-            .resolution.maxPixels = 1920 * 1080
-            .resolution.maxScale  = 1
-            .resolution.minScale  = 0.67
+            .resolution.maxPixels               = 1920 * 1080
             .samples = 4
-            .shadows.enabled         = true
-            .shadows.atlasSize       = 4096
-            .shadows.cascadeCount    = 4
-            .shadows.cascadeSize     = 1024
-            .shadows.localViews      = 48
-            .shadows.localMaxSize    = 1024
-            .shadows.localMinSize    = 128
-            .shadows.softShadows     = true
-            .shadows.maxPenumbra     = 16
-            .globalIllumination.rayBudget = 65536
-            .screenSpace.diffuse.samples = 4
-            .screenSpace.occlusion.resolution   = .Half
+            .globalIllumination.rayBudget       = 65536
+            .screenSpace.diffuse.samples        = 4
             .screenSpace.occlusion.slices       = 2
             .screenSpace.occlusion.steps        = 6
-            .screenSpace.reflections.resolution = .Half
             .screenSpace.reflections.iterations = 64
             .screenSpace.reflections.samples    = 4
-            .screenSpace.antiAliasing.enabled   = true
-            .screenSpace.antiAliasing.clipGamma = 1
+            .contactShadows.samples             = 8
+            .shadows.localViews                 = 48
+            .shadows.maxPenumbra                = 16
 
         case .UltraHigh:
-            .resolution.maxPixels = 2560 * 1440
-            .resolution.maxScale  = 1
-            .resolution.minScale  = 0.67
+            .resolution.maxPixels               = 2560 * 1440
             .samples = 8
-            .shadows.enabled         = true
-            .shadows.atlasSize       = 4096
-            .shadows.cascadeCount    = 4
-            .shadows.cascadeSize     = 1024
-            .shadows.localViews      = 96
-            .shadows.localMaxSize    = 1024
-            .shadows.localMinSize    = 128
-            .shadows.softShadows     = true
-            .shadows.maxPenumbra     = 24
-            .globalIllumination.rayBudget = 131072
-            .screenSpace.diffuse.samples = 8
-            .screenSpace.occlusion.resolution   = .Full
+            .globalIllumination.rayBudget       = 131072
+            .screenSpace.diffuse.samples        = 8
             .screenSpace.occlusion.slices       = 4
             .screenSpace.occlusion.steps        = 8
-            .screenSpace.reflections.resolution = .Full
             .screenSpace.reflections.iterations = 96
             .screenSpace.reflections.samples    = 8
             .contactShadows.samples             = 12
-            .screenSpace.antiAliasing.enabled   = true
-            .screenSpace.antiAliasing.clipGamma = 0.8
+            .shadows.localViews                 = 96
+            .shadows.maxPenumbra                = 24
         }
     }
 }

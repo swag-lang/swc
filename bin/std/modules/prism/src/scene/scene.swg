@@ -153,7 +153,8 @@ impl Scene
     }
 
     // Returns the number of triangles drawn, counting a mesh once per placement: per node that
-    // places it, and per instance of such a node.
+    // places it, and per instance of such a node. Primitives whose geometry stays in its files
+    // ([[Prism.Primitive.deferred]]) count the triangles their files hold.
     mtd const triangleCount()->u64
     {
         var result: u64
@@ -162,7 +163,7 @@ impl Scene
         {
             for primitive in .meshes[node.mesh].primitives
             {
-                result += primitive.triangleCount() * node.placementCount()
+                result += (primitive.triangleCount() + primitive.deferred.indexCount / 3) * node.placementCount()
             }
         }
 

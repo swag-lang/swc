@@ -78,6 +78,7 @@ internal struct StreamedGeometry
     hasColors:   bool
     flatNormals: bool
     center:      Vector3     // Center of the box of the positions.
+    texelScales: [2] f32     // Texture units per local unit of the first two coordinate sets, for the image demand.
 }
 
 // Where a streamed primitive stands.
@@ -287,6 +288,7 @@ internal func decodeGeometry(context: *Streaming.DecodeContext, file: *const Pri
     head.hasColors   = streams.hasColors
     head.flatNormals = streams.flatNormals
     head.center      = primitive.bounds().center()
+    head.texelScales = [coordinateScale(primitive, 0), coordinateScale(primitive, 1)]
 
     let vertexBytes = streams.vertices.count * #sizeof(Vertex)
     let extraBytes  = streams.extras.count * #sizeof(f32)
@@ -445,6 +447,11 @@ internal impl Renderer
 
             let geometry = try geometryOf(data)
             .primitives[streamed.primitive].center = geometry.head.center
+            if .imageStreaming and streamed.primitive < .imageStreaming.texelScales.count
+            {
+                .imageStreaming.texelScales[streamed.primitive] = geometry.head.texelScales
+            }
+
             try .writeGeometry(streamed.primitive, geometry.view)
             spent += data.count
             written += 1

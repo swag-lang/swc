@@ -50,7 +50,7 @@ func requireSameGeometry(deferred: Prism.Primitive, expected: Prism.Primitive)
     Swag.require(deferred.positions.isEmpty() and deferred.indices.isEmpty())
     Swag.require(deferred.material == expected.material)
     Swag.require(deferred.deferred.indexCount == expected.indices.count)
-    Swag.require(deferred.triangleCount() == expected.triangleCount())
+    Swag.require(deferred.triangleCount() == 0 and deferred.deferred.indexCount / 3 == expected.triangleCount())
     let box = expected.bounds()
     Swag.require(deferred.bounds().min.isEqualEpsilon(box.min, 1e-4) and deferred.bounds().max.isEqualEpsilon(box.max, 1e-4))
 

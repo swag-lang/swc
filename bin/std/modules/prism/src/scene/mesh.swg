@@ -102,8 +102,9 @@ struct Primitive
 
 impl Primitive
 {
-    // Returns the number of triangles, those of the deferred geometry included.
-    mtd const triangleCount()->u64 => (.indices.count + .deferred.indexCount) / 3
+    // Returns the number of triangles in `indices`; those of deferred geometry are in
+    // [[Prism.PrimitiveFile.indexCount]].
+    mtd const triangleCount()->u64 => .indices.count / 3
 
     // Returns the texture coordinates of set `set`, empty when the primitive has none.
     mtd const texCoords(set: u32 = 0)->[..] const Vector2

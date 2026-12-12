@@ -204,5 +204,8 @@ void main()
 #endif
     fragment = vec4(shaded.rgb * exposure.x, 1.0);
 #endif
+    // A subpixel mirror highlight can exceed the finite range of the
+    // scene target. Keep infinities out of bloom and temporal history.
+    fragment.rgb = min(fragment.rgb, vec3(65504.0));
 #endif
 }

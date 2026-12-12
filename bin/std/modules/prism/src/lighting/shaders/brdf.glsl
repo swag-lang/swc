@@ -15,12 +15,18 @@ float fresnelSchlick(float f0, float f90, float vh)
     return f0 + (f90 - f0) * pow(clamp(1.0 - vh, 0.0, 1.0), 5.0);
 }
 
-// GGX normal distribution for `alpha`, the square of the perceptual roughness.
+// A perfect mirror is a delta. Use a finite width for direct lighting only,
+// preserving the authored roughness for environment filtering and lookup.
+const float DirectMinAlpha = 0.001;
+
+// GGX normal distribution for positive `alpha`, the square of the perceptual roughness.
 float distributionGgx(float nh, float alpha)
 {
-    float a2 = alpha * alpha;
-    float f  = (nh * nh) * (a2 - 1.0) + 1.0;
-    return a2 / (Pi * f * f);
+    // Keep the peak at nh = 1 precise even when alpha squared is tiny.
+    float a = nh * alpha;
+    float f = (1.0 - nh) * (1.0 + nh) + a * a;
+    float d = alpha / f;
+    return d * d / Pi;
 }
 
 // Height-correlated Smith visibility of GGX, the masking term divided by `4 nl nv`.
@@ -38,7 +44,8 @@ float distributionGgxAnisotropic(float nh, float th, float bh, float alphaT, flo
 {
     float a2 = alphaT * alphaB;
     vec3  f  = vec3(alphaB * th, alphaT * bh, a2 * nh);
-    float w2 = a2 / dot(f, f);
+    float f2 = dot(f, f);
+    float w2 = f2 > 0.0 ? a2 / f2 : 0.0;
     return a2 * w2 * w2 / Pi;
 }
 
@@ -47,7 +54,9 @@ float visibilityGgxAnisotropic(float nl, float nv, float bv, float tv, float tl,
 {
     float ggxV = nl * length(vec3(alphaT * tv, alphaB * bv, nv));
     float ggxL = nv * length(vec3(alphaT * tl, alphaB * bl, nl));
-    return clamp(0.5 / (ggxV + ggxL), 0.0, 1.0);
+    // This is G / (4 nl nv), which can exceed one at grazing angles.
+    float sum = ggxV + ggxL;
+    return sum > 0.0 ? 0.5 / sum : 0.0;
 }
 
 // "Charlie" sheen distribution of Estevez and Kulla, for a perceptual sheen roughness.

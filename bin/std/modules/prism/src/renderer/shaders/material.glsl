@@ -917,35 +917,39 @@ struct LightIncidence
 };
 
 // Returns the base GGX lobe toward `l` times the cosine: distribution times visibility times n.l.
-float baseLobe(MaterialInfo m, vec3 v, vec3 l)
+float baseLobe(MaterialInfo m, vec3 v, vec3 l, vec3 h, float alpha)
 {
     vec3  n  = m.n;
-    vec3  h  = normalize(l + v);
     float nl = clamp(dot(n, l), 0.0, 1.0);
     float nv = clamp(dot(n, v), 0.0, 1.0);
     float nh = clamp(dot(n, h), 0.0, 1.0);
 #ifdef MATERIAL_ANISOTROPY
-    float alphaT = mix(m.alphaRoughness, 1.0, m.anisotropyStrength * m.anisotropyStrength);
-    float alphaB = clamp(m.alphaRoughness, 0.001, 1.0);
+    float alphaT = mix(alpha, 1.0, m.anisotropyStrength * m.anisotropyStrength);
+    float alphaB = alpha;
     vec3  tA     = m.anisotropicT;
     vec3  bA     = m.anisotropicB;
     return nl * visibilityGgxAnisotropic(nl, nv, dot(bA, v), dot(tA, v), dot(tA, l), dot(bA, l), alphaT, alphaB)
               * distributionGgxAnisotropic(nh, dot(tA, h), dot(bA, h), alphaT, alphaB);
 #else
-    return nl * visibilityGgx(nl, nv, m.alphaRoughness) * distributionGgx(nh, m.alphaRoughness);
+    return nl * visibilityGgx(nl, nv, alpha) * distributionGgx(nh, alpha);
 #endif
 }
 
 // Returns the clear coat's GGX lobe toward `l` times the cosine.
-float coatLobe(MaterialInfo m, vec3 v, vec3 l)
+float coatLobe(MaterialInfo m, vec3 v, vec3 l, vec3 h, float alpha)
 {
     vec3  cn    = m.clearcoatNormal;
-    vec3  h     = normalize(l + v);
     float cnl   = clamp(dot(cn, l), 0.0, 1.0);
     float cnv   = clamp(dot(cn, v), 0.0, 1.0);
     float cnh   = clamp(dot(cn, h), 0.0, 1.0);
-    float alpha = m.clearcoatRoughness * m.clearcoatRoughness;
     return cnl * visibilityGgx(cnl, cnv, alpha) * distributionGgx(cnh, alpha);
+}
+
+// Opposite directions have no half vector, as for a backlit sheet.
+vec3 halfDirection(vec3 v, vec3 l)
+{
+    vec3 h = v + l;
+    return h * inversesqrt(max(dot(h, h), 1e-20));
 }
 
 // Returns what a punctual light brings: `pointToLight` points from the surface to the light (a
@@ -964,11 +968,12 @@ LightIncidence punctualIncidence(MaterialInfo m, vec3 v, vec3 pointToLight, vec3
     li.l          = normalize(pointToLight);
     li.intensity  = intensity;
     li.irradiance = intensity * clamp(dot(m.n, li.l), 0.0, 1.0);
-    li.specular   = intensity * baseLobe(m, v, li.l);
-    li.fresnel    = pow(clamp(1.0 - dot(v, normalize(li.l + v)), 0.0, 1.0), 5.0);
+    vec3 h        = halfDirection(v, li.l);
+    li.specular   = intensity * baseLobe(m, v, li.l, h, max(m.alphaRoughness, DirectMinAlpha));
+    li.fresnel    = pow(clamp(1.0 - dot(v, h), 0.0, 1.0), 5.0);
     li.coat       = vec3(0.0);
 #ifdef MATERIAL_CLEARCOAT
-    li.coat = intensity * coatLobe(m, v, li.l);
+    li.coat = intensity * coatLobe(m, v, li.l, h, max(m.clearcoatRoughness * m.clearcoatRoughness, DirectMinAlpha));
 #endif
     return li;
 }
@@ -994,17 +999,19 @@ LightIncidence sunIncidence(MaterialInfo m, vec3 v, vec3 l, vec3 illuminance, fl
 
     vec3  r      = reflect(-v, m.n);
     vec3  toward = lightSunDirection(l, r, sinRadius, cosRadius);
-    float widened = min(m.alphaRoughness + 0.5 * sinRadius, 1.0);
-    float energy  = m.alphaRoughness / max(widened, 1e-6);
-    li.specular = illuminance * baseLobe(m, v, toward) * energy * energy;
-    li.fresnel  = pow(clamp(1.0 - dot(v, normalize(toward + v)), 0.0, 1.0), 5.0);
+    vec3  h       = halfDirection(v, toward);
+    float alpha   = max(m.alphaRoughness, DirectMinAlpha);
+    float widened = min(alpha + 0.5 * sinRadius, 1.0);
+    float energy  = alpha / widened;
+    li.specular = illuminance * baseLobe(m, v, toward, h, alpha) * energy * energy;
+    li.fresnel  = pow(clamp(1.0 - dot(v, h), 0.0, 1.0), 5.0);
     li.coat     = vec3(0.0);
 #ifdef MATERIAL_CLEARCOAT
     vec3  coatToward  = lightSunDirection(l, reflect(-v, m.clearcoatNormal), sinRadius, cosRadius);
-    float coatAlpha   = m.clearcoatRoughness * m.clearcoatRoughness;
+    float coatAlpha   = max(m.clearcoatRoughness * m.clearcoatRoughness, DirectMinAlpha);
     float coatWidened = min(coatAlpha + 0.5 * sinRadius, 1.0);
-    float coatEnergy  = coatAlpha / max(coatWidened, 1e-6);
-    li.coat = illuminance * coatLobe(m, v, coatToward) * coatEnergy * coatEnergy;
+    float coatEnergy  = coatAlpha / coatWidened;
+    li.coat = illuminance * coatLobe(m, v, coatToward, halfDirection(v, coatToward), coatAlpha) * coatEnergy * coatEnergy;
 #endif
     li.reaches = maxComponent(illuminance) > 0.0;
     return li;
@@ -1054,8 +1061,9 @@ LightIncidence lightIncidence(MaterialInfo m, vec3 v, vec3 position, SceneLight 
     float nv        = clamp(dot(m.n, v), 0.0, 1.0);
     float roughness = m.perceptualRoughness;
 #ifdef MATERIAL_ANISOTROPY
-    float alphaT = mix(m.alphaRoughness, 1.0, m.anisotropyStrength * m.anisotropyStrength);
-    roughness = sqrt(sqrt(alphaT * clamp(m.alphaRoughness, 0.001, 1.0)));
+    float alphaB = max(m.alphaRoughness, DirectMinAlpha);
+    float alphaT = mix(alphaB, 1.0, m.anisotropyStrength * m.anisotropyStrength);
+    roughness = sqrt(sqrt(alphaT * alphaB));
 #endif
     vec2 albedo = ggxAlbedo(nv, roughness);
     mat3 frame  = lightLtcTransform(lightLtcEntry(nv, roughness), m.n, v);
@@ -1078,7 +1086,7 @@ vec3 shadeLight(MaterialInfo m, vec3 v, LightIncidence li)
     vec3  n         = m.n;
     vec3  baseColor = m.baseColor.rgb;
     vec3  l         = li.l;
-    vec3  h         = normalize(l + v);
+    vec3  h         = halfDirection(v, l);
     float nl        = clamp(dot(n, l), 0.0, 1.0);
     float nv        = clamp(dot(n, v), 0.0, 1.0);
     float nh        = clamp(dot(n, h), 0.0, 1.0);
@@ -1096,7 +1104,7 @@ vec3 shadeLight(MaterialInfo m, vec3 v, LightIncidence li)
         float behind    = clamp(dot(-n, l), 0.0, 1.0);
         vec3  scattered = li.intensity * behind * m.diffuseTransmissionColor / Pi;
         vec3  mirrored  = normalize(l + 2.0 * n * dot(-l, n));
-        dielectricFresnel = fresnelSchlick(dielectricF0, m.f90Dielectric, clamp(dot(v, normalize(mirrored + v)), 0.0, 1.0));
+        dielectricFresnel = fresnelSchlick(dielectricF0, m.f90Dielectric, clamp(dot(v, halfDirection(v, mirrored)), 0.0, 1.0));
 #ifdef MATERIAL_VOLUME
         scattered = applyVolumeAttenuation(scattered, diffuseTransmissionThickness(m), m.attenuationColor, m.attenuationDistance);
 #endif
@@ -1110,8 +1118,8 @@ vec3 shadeLight(MaterialInfo m, vec3 v, LightIncidence li)
         vec3  ray       = volumeTransmissionRay(n, v, m.thickness, m.ior);
         vec3  through   = normalize(li.toLight - ray);
         vec3  mirrored  = normalize(through + 2.0 * n * dot(-through, n));
-        vec3  hm        = normalize(mirrored + v);
-        float roughness = applyIorToRoughness(m.alphaRoughness, m.ior);
+        vec3  hm        = halfDirection(v, mirrored);
+        float roughness = max(applyIorToRoughness(m.alphaRoughness, m.ior), DirectMinAlpha);
         float lobe      = distributionGgx(clamp(dot(n, hm), 0.0, 1.0), roughness) * visibilityGgx(clamp(dot(n, mirrored), 0.0, 1.0), nv, roughness);
         vec3  refracted = li.intensity * baseColor * lobe;
 #ifdef MATERIAL_VOLUME

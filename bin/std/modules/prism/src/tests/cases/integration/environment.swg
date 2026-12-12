@@ -680,3 +680,49 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
         requireTexel(lit, column, 0, expected, 0.003)
     }
 }
+
+// At grazing incidence G / (4 nl nv) can exceed one. The anisotropic
+// expression must converge to Smith GGX when both axes have the same width.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    const Brdf = #include("../../../lighting/shaders/brdf.glsl")
+    var source = String.from("#version 450\n")
+    source += cast(string, Brdf)
+    source += """
+        out vec4 fragment;
+        void main()
+        {
+            float nv = 0.2 * gl_FragCoord.x;
+            float tv = sqrt(1.0 - nv * nv);
+            float a = 0.25;
+            fragment = vec4(distributionGgx(1.0, DirectMinAlpha) * Pi * DirectMinAlpha * DirectMinAlpha,
+                            visibilityGgx(nv, nv, a),
+                            visibilityGgxAnisotropic(nv, nv, 0.0, tv, -tv, 0.0, a, a),
+                            distributionGgxAnisotropic(0.0, 0.0, 0.0, a, a));
+        }
+        """
+    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, source}, cullMode: .None, depthTest: false})
+    defer gpu.destroyPipeline(pipeline)
+    let output = expect gpu.createTexture({width: 5, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
+    defer gpu.destroyTexture(output)
+    var commands: CommandList
+    commands.beginTexturePass({output}, {})
+    commands.setPipeline(pipeline)
+    commands.draw(3)
+    commands.endPass()
+    expect gpu.submit(ref commands)
+
+    let image = expect gpu.readTexture({output})
+    for i in 5
+    {
+        let nv = 0.2_f32 * (cast(f32, i) + 0.5)
+        let expected = 0.25_f32 / (nv * Math.sqrt(nv * nv * 0.9375 + 0.0625))
+        let actual = texelAt(image, cast(s32, i), 0)
+        Swag.require(Math.abs(actual.x - 1) < 0.0001 and actual.w == 0)
+        Swag.require(Math.abs(actual.y - expected) < 0.0001 and Math.abs(actual.z - expected) < 0.0001)
+    }
+}

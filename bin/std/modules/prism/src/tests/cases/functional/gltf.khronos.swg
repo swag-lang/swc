@@ -15,36 +15,6 @@ func loadKhronos(name: string)->Scene
     return expect Scene.load(testFixturePath(Format.toString("khronos/%.glb", name)))
 }
 
-// Requires the counts every viewer reports for a scene.
-func requireCounts(scene: Scene, nodes, meshes, materials, images: u64, triangles: u64)
-{
-    Swag.require(scene.nodes.count == nodes)
-    Swag.require(scene.meshes.count == meshes)
-    Swag.require(scene.materials.count == materials)
-    Swag.require(scene.images.count == images)
-    Swag.require(scene.triangleCount() == triangles)
-}
-
-// Requires the world-space box of `scene` to match the one the file declares.
-func requireBounds(scene: Scene, min, max: Vector3)
-{
-    let bounds = scene.bounds()
-    Swag.require(bounds.min.isEqualEpsilon(min, 0.001))
-    Swag.require(bounds.max.isEqualEpsilon(max, 0.001))
-}
-
-// Returns the index of the material named `name`.
-func materialNamed(scene: Scene, name: string)->u64
-{
-    for material, index in scene.materials where material.name == name
-    {
-        return index
-    }
-
-    Swag.require(false)
-    return 0
-}
-
 // A grid of 98 spheres, from dielectric to metal and from smooth to rough, without textures.
 #test
 {

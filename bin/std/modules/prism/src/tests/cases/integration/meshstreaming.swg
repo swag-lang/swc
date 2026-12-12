@@ -111,3 +111,60 @@ func requireSameFrame(a, b: Pixel.Image)
         requireSameFrame(streamed, drawFrames(gpu, ref renderer, ref plain, camera, target, 2))
     }
 }
+
+// A primitive cooked into levels of detail draws the same frame as the synchronous upload once
+// no error is allowed, whether the renderer cooked it in this run or streams it from its pack:
+// from afar the warm renderer reads and draws a coarse level, then reads the finer ones the
+// closer view needs, level zero last. A sphere and the Draco avocado, with its seams.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+
+    var files = documentFiles()
+    let paths: [2] String = [writeSpheresDocument(ref files, 1, 4), writeDracoAvocado(ref files)]
+    for path in paths
+    {
+        let directory = cookDirectory()
+        defer catch Directory.delete(directory, true)
+        var plain    = expect Prism.Scene.load(path.toString())
+        var deferred = expect Prism.Scene.load(path.toString(), {deferMeshBuffers: true})
+        var near: Prism.OrbitCamera
+        near.fit(plain.bounds())
+        var far = near
+        far.distance    *= 200
+        far.sceneRadius *= 200
+
+        var reference = expect Prism.Renderer.create(gpu)
+        reference.settings.toneMapper = .Clamp
+        reference.settings.screenSpace.enabled = false
+        expect reference.upload(ref plain)
+        let expected = drawFrames(gpu, ref reference, ref plain, near, target, 2)
+
+        var world: Prism.RenderWorld
+        world.extract(ref deferred)
+        for run in 2
+        {
+            var renderer = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+            renderer.settings.toneMapper = .Clamp
+            renderer.settings.screenSpace.enabled = false
+            expect renderer.upload(ref deferred)
+            drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().resident == 1)
+            var stats = renderer.meshStreamingStats()
+            Swag.require(stats.cooked == 1 and stats.levels > 1 and stats.failed == 0)
+            if run == 1
+            {
+                // The warm renderer holds the coarse levels alone from afar.
+                Swag.require(stats.residentLevels < stats.levels and stats.drawnTriangles < cast(u64, deferred.meshes[0].primitives[0].deferred.indexCount / 3))
+            }
+
+            renderer.setMeshLevelError(0)
+            drawMeshesUntil(ref renderer, ref world, near, target, func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
+            requireSameFrame(drawFrames(gpu, ref renderer, ref deferred, near, target, 2), expected)
+        }
+    }
+}

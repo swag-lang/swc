@@ -13,6 +13,16 @@ private struct FrameRequest
     serial:     u64
 }
 
+// A rendered GPU image handed from a [[Prism.View]] to its presenter.
+struct SharedViewFrame
+{
+    public
+    {
+        slot:  u32                     // Slot identifier, or zero when no frame is available.
+        image: Pixel.ExternalImage     // New import handles, empty when the slot retains its image.
+    }
+}
+
 // Renders one scene on a dedicated thread with its own device, for a user interface.
 //
 // The owner hands over a scene with [[Prism.View.setScene]], asks for frames with
@@ -40,6 +50,9 @@ struct View
     relight:      bool     // Whether `environment` changed since the worker last took it.
     requested:    bool
     serial:       u64
+    sharedFrames: bool
+    sharedFrame:  SharedViewFrame
+    sharedBusy:   [2] bool
     frame:        Pixel.Image
     frameSerial:  u64
     framePending: bool
@@ -52,11 +65,14 @@ impl View
 {
     // Starts the view's thread and opens its device there.
     //
+    // With `sharedFrames`, requests prefer GPU images for [[Prism.View.takeSharedFrame]] and
+    // fall back to [[Prism.View.takeFrame]] when the device cannot export them.
     // Fails, without leaving a thread behind, when no device can be opened.
-    func open()->*View fail
+    func open(sharedFrames: bool = false)->*View fail
     {
         let result = Memory.new!{View}()
         defer #fail Memory.delete(result)
+        result.sharedFrames = sharedFrames
         result.wake.init()
         result.ready.init()
         try result.thread.init(ref worker, result)
@@ -88,6 +104,7 @@ impl View
 
     mtd opDrop()
     {
+        .sharedFrame.image.close()
         if .scene
         {
             Memory.delete(.scene)
@@ -124,7 +141,8 @@ impl View
         return .serial
     }
 
-    // Sets the exposure, tone mapping and anti-aliasing of the frames requested from now on.
+    // Sets the rendering options for following scenes and frame requests.
+    // Set tracing options before handing over the scene so its upload builds the traced geometry.
     mtd setRenderSettings(settings: RenderSettings)
     {
         Sync.scopedLock(ref .mutex)
@@ -187,6 +205,48 @@ impl View
         return #move .frame
     }
 
+    // Takes the next shared frame without waiting for the GPU.
+    //
+    // Import its handles if present, then acquire the slot texture with
+    // [[Pixel.IRenderer.acquireExternalImage]]. A slot is not reused until returned with
+    // [[Prism.View.releaseSharedFrame]]. If import fails, switch to [[Prism.View.useCpuFrames]]
+    // or close the view. Close handles you have taken if you do not pass them to the importer.
+    mtd takeSharedFrame()->SharedViewFrame
+    {
+        Sync.scopedLock(ref .mutex)
+        let result = .sharedFrame
+        .sharedFrame = {}
+        if result.slot
+        {
+            .wake.signal()
+        }
+
+        return result
+    }
+
+    // Makes a slot available once the consumer has queued its release signal.
+    //
+    // The consumer must stop drawing the image until the slot is published again.
+    mtd releaseSharedFrame(slot: u32)
+    {
+        if slot and slot <= .sharedBusy.count
+        {
+            Sync.scopedLock(ref .mutex)
+            .sharedBusy[slot - 1] = false
+            .wake.signal()
+        }
+    }
+
+    // Selects CPU frames for future requests after the presenter cannot import a shared frame.
+    mtd useCpuFrames()
+    {
+        Sync.scopedLock(ref .mutex)
+        .sharedFrames = false
+        .sharedFrame.image.close()
+        .sharedFrame = {}
+        .wake.signal()
+    }
+
     // Returns a copy of the measures of the last frame whose GPU results came back.
     //
     // Callable from the thread that owns the view while frames render, for a user interface or a
@@ -222,6 +282,15 @@ impl View
     // Fails with the renderer's message when the frame cannot be drawn.
     mtd render(camera: OrbitCamera, width, height: u32, background: Vector4)->Pixel.Image fail
     {
+        scope
+        {
+            Sync.scopedLock(ref .mutex)
+            if .sharedFrames
+            {
+                fail Errors.BadParameterError{"a view using shared frames requires asynchronous requests"}
+            }
+        }
+
         let serial = .request(camera, width, height, background)
         while true
         {
@@ -256,6 +325,7 @@ private impl View
         }
 
         defer closeDevice(device)
+        let vulkan = assume cast(*VulkanDevice, device)
 
         var renderer = catch Renderer.create(device) as error
         {
@@ -276,6 +346,14 @@ private impl View
         var target:        TargetHandle
         var width, height: u32
         defer device.destroyTarget(target)
+        var shared: [2] VulkanSharedTarget
+        defer
+        {
+            for ref slot in shared
+            {
+                vulkan.destroySharedTarget(slot)
+            }
+        }
 
         // Overlays drawn by the frames, and every overlay given since the view opened, so that each
         // one is released on this thread once.
@@ -300,6 +378,8 @@ private impl View
             var requested = false
             var relight   = false
             var profiling = true
+            var sharedSlot: u32
+            var uploadSettings: RenderSettings
             scope
             {
                 Sync.scopedLock(ref view.mutex)
@@ -310,10 +390,28 @@ private impl View
 
                 newScene       = view.scene
                 view.scene     = null
+                uploadSettings = view.settings
                 request        = view.wanted
                 requested      = view.requested
                 profiling      = view.profiling
-                view.requested = false
+                if requested and view.sharedFrames
+                {
+                    if not view.sharedFrame.slot
+                    {
+                        for busy, index in view.sharedBusy where not busy
+                        {
+                            sharedSlot = cast(u32, index + 1)
+                            break
+                        }
+                    }
+
+                    requested = sharedSlot != 0
+                }
+
+                if requested
+                {
+                    view.requested = false
+                }
                 if view.playersSet
                 {
                     players.clear()
@@ -365,6 +463,7 @@ private impl View
                 profiler.endJob(extracting)
 
                 let uploading = profiler.beginJob("upload")
+                renderer.settings = uploadSettings
                 catch renderer.upload(ref scene) as error
                 {
                     failure = Format.toString("cannot upload the scene: %", Errors.message(error))
@@ -411,7 +510,51 @@ private impl View
             }
 
             var frame: Pixel.Image
-            if failure.isEmpty()
+            var sharedFrame: SharedViewFrame
+            if failure.isEmpty() and sharedSlot
+            {
+                let slot = ref shared[sharedSlot - 1]
+                var export: Pixel.ExternalImage
+                let desc = slot.target.isValid() ? expect device.targetDesc(slot.target) : TargetDesc{}
+                if desc.width != request.width or desc.height != request.height
+                {
+                    vulkan.destroySharedTarget(slot)
+                    catch
+                    {
+                        deref slot = try vulkan.createSharedTarget(request.width, request.height)
+                        export = try vulkan.exportSharedTarget(slot)
+                    }
+                    {
+                        vulkan.destroySharedTarget(slot)
+                        view.useCpuFrames()
+                        sharedSlot = 0
+                    }
+                }
+                else
+                {
+                    catch vulkan.transferSharedTarget(slot, false) as error
+                    {
+                        failure = Format.toString("cannot reclaim the scene image: %", Errors.message(error))
+                    }
+                }
+
+                if sharedSlot and failure.isEmpty()
+                {
+                    catch
+                    {
+                        renderer.settings = request.settings
+                        try renderer.render(ref world, request.camera, slot.target, request.background, overlays.toSlice())
+                        try vulkan.transferSharedTarget(slot, true)
+                        sharedFrame = {sharedSlot, export}
+                    } as error
+                    {
+                        export.close()
+                        failure = Format.toString("cannot render the scene: %", Errors.message(error))
+                    }
+                }
+            }
+
+            if failure.isEmpty() and not sharedSlot
             {
                 catch
                 {
@@ -439,6 +582,19 @@ private impl View
             }
 
             Sync.scopedLock(ref view.mutex)
+            if sharedFrame.slot
+            {
+                if view.sharedFrames
+                {
+                    view.sharedBusy[sharedFrame.slot - 1] = true
+                    view.sharedFrame = sharedFrame
+                }
+                else
+                {
+                    sharedFrame.image.close()
+                }
+            }
+
             view.frame        = #move frame
             view.frameSerial  = request.serial
             view.framePending = true

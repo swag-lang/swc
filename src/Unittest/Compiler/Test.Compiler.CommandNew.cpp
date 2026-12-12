@@ -206,6 +206,38 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_SmokeScriptRunsNativeWithModuleSetup)
 }
 SWC_TEST_END()
 
+SWC_FILESYSTEM_TEST_BEGIN(Compiler_ScriptSetupUnknownNameExplainsScope)
+{
+    NewCommandTestDirectory directory("ScriptSetupUnknownName");
+    const fs::path          script = directory.path() / "script.swgs";
+
+    static constexpr std::string_view SETUP_RUN = "#run { later() }\nfunc later() {}\n";
+    const fs::path                    loaded    = directory.path() / "loaded.swg";
+    SWC_RESULT(CompilerTestFile::writeText(loaded, SETUP_RUN));
+
+    const std::array sources = {SETUP_RUN, std::string_view{"#load(\"loaded.swg\")\n"}, std::string_view{"#main { later() }\n"}};
+    for (size_t i = 0; i < sources.size(); ++i)
+    {
+        SWC_RESULT(CompilerTestFile::writeText(script, sources[i]));
+
+        std::string           output;
+        Os::ProcessRunOptions options;
+        options.capturedOutput = &output;
+        options.forwardOutput  = false;
+        uint32_t                exitCode = 0;
+        const std::vector<Utf8> args     = {"--num-cores", "1", Utf8(script)};
+        if (Os::runProcess(exitCode, Os::getExeFullName(), args, directory.path(), &options) != Os::ProcessRunResult::Ok || exitCode == 0)
+            return Result::Error;
+
+        const bool setupRun = i < 2;
+        if (!output.contains("error[sema_err_unknown_symbol]: unknown name 'later'") ||
+            output.contains("a top-level '#run' runs during setup") != setupRun ||
+            output.contains("move the reference to '#main' or a '#run' expression") != setupRun)
+            return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_FILESYSTEM_TEST_BEGIN(Compiler_ScriptJitUsesMachineCodeAfterNativeSmoke)
 {
     // A large, relocation-free arithmetic body exercises native object reuse.

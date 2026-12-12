@@ -56,6 +56,7 @@ struct Command
     level:       u32
     face:        u32
     keep:        bool     // Whether a pass keeps the content of its target instead of clearing it, or a build updates its structure.
+    clearKeptDepth: bool  // Whether a pass keeps color and clears depth.
     destination: BufferHandle
     size:        u64
     groups:      [3] u32
@@ -179,6 +180,12 @@ impl CommandList
     mtd resumePass(target: TargetHandle)
     {
         .commands.add(Command{kind: .BeginPass, target: target, keep: true})
+    }
+
+    // Starts drawing into `target`, keeping its color and clearing its depth to `clearDepth`.
+    mtd resumePass(target: TargetHandle, clearDepth: f32)
+    {
+        .commands.add(Command{kind: .BeginPass, target: target, keep: true, clearKeptDepth: true, clearDepth: clearDepth})
     }
 
     // Finishes the pass started by the last [[Prism.CommandList.beginPass]],

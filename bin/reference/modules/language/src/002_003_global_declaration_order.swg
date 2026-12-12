@@ -3,12 +3,16 @@
 /**
 # Top-Level Declaration Order
 
-The order of all **top-level** declarations in Swag does not matter. This means
-you can reference constants, variables, or functions before they are defined —
-either within the same file or across multiple files.
+In ordinary source, **top-level** declarations can appear in any order. You can
+reference constants, variables, or functions before they are defined, either
+within the same file or across multiple files.
 
 This flexibility is especially useful in large codebases, where logical flow or
 readability may benefit from organizing code independently of declaration order.
+
+A top-level '#run' block in a script or a file included through setup '#load'
+executes during module setup. Ordinary
+declarations become available after setup.
 */
 
 // In this example, we declare a constant 'A' and initialize it with 'B',

@@ -118,6 +118,7 @@ struct Surface
     deferFramePresentation: bool
     paintBatches:  u64
 
+    directPresentation:  bool     // Native back buffer instead of per-pixel desktop transparency.
     presentationTarget:  Pixel.RenderTarget
     presentedFrame:      bool
     modalTintSuppressed: bool
@@ -157,6 +158,11 @@ enum SurfaceFlags
     // corner and the floating shadow, and no strip. The body's own ground — the title, the inset
     // around the content — drags the surface.
     Sheet
+
+    // Creates an opaque Windows surface that swaps its OpenGL back buffer directly. The desktop
+    // supplies the corners and shadow. Select it at creation for a standard window, without a
+    // floating sheet or tool window. Other platforms keep their usual presentation.
+    DirectPresentation
     StandardWindow = LargeCaption | MinimizeButton | MaximizeButton | CloseButton | Border | Resizable     // Standard resizable application window.
 }
 
@@ -384,11 +390,12 @@ impl Surface
 
     // Adds and removes runtime-changeable surface flags.
     //
-    // [[Gui.SurfaceFlags.ToolWindow]] is fixed when the native window is created and cannot be
-    // changed with this method.
+    // [[Gui.SurfaceFlags.ToolWindow]] and [[Gui.SurfaceFlags.DirectPresentation]] are fixed at
+    // creation.
     mtd updateFlags(add: SurfaceFlags = .None, remove = SurfaceFlags.None)
     {
-        Swag.assert(not add.has(.ToolWindow) and not remove.has(.ToolWindow), "a tool window is chosen at creation")
+        let fixed = SurfaceFlags.ToolWindow | .DirectPresentation
+        Swag.assert(not ((add | remove) & fixed), "native window flags are chosen at creation")
 
         let strip = .wnd.stripHeight()
         .flags.add(add)
@@ -439,6 +446,14 @@ impl Surface
 
     internal func create(surface: *Surface, x, y, width, height: s32, flags: SurfaceFlags, mainSurface: maybe *Surface) fail
     {
+        #static if #os == Swag.TargetOs.Windows
+        {
+            surface.directPresentation = flags.has(.DirectPresentation) and
+                                         not flags.has(.Sheet) and
+                                         not flags.has(.ToolWindow) and
+                                         surface.app.renderer is Pixel.RenderOgl
+        }
+
         with surface
         {
             .flags           = flags
@@ -933,6 +948,7 @@ impl Surface
                 // does not hold up the next turn of native input.
                 const HeavyVertexCount = 1_000_000
                 if deferHeavyPresentation and
+                   not .directPresentation and
                    not dimmed and
                    opacity >= 1 and
                    not .isSizing and
@@ -1077,7 +1093,7 @@ impl Surface
     // sides; any other surface keeps [[Gui.ThemeMetrics.surfaceWnd_ShadowSize]].
     mtd const shadowMargin()->f32
     {
-        if .flags.has(.NoShadow)
+        if .directPresentation or .flags.has(.NoShadow)
         {
             return 0
         }
@@ -1093,7 +1109,7 @@ impl Surface
     // Returns the themed corner radius, or zero when rounding is disabled by the surface state.
     mtd const cornerRadius()->f32
     {
-        if .isMaximized or .flags.has(.NoShadow)
+        if .directPresentation or .isMaximized or .flags.has(.NoShadow)
         {
             return 0
         }

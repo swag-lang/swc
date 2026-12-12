@@ -23,9 +23,10 @@ void main()
     uint  probe   = probeOfSlot(slot);
     ivec3 grid    = probeGridOf(probe);
     float spacing = probeCascadeSpacing(probe / probesPerCascade()).x;
-    bool  current = all(equal(probeStoredGrid(probe), grid));
-    vec3  offset  = current ? probeOffset(probe) : vec3(0.0);
-    uint  updates = current ? probeUpdates(probe) : 0u;
+    bool current       = probeIsCurrent(probe, grid);
+    uint previousState = current ? probeState(probe) : ProbeStateFresh;
+    vec3 oldOffset     = current ? probeOffset(probe) : vec3(0.0);
+    vec3 offset        = oldOffset;
 
     uint  backfaces    = 0u;
     float nearestFront = 1e30;
@@ -75,7 +76,7 @@ void main()
     {
         offset += nearestBackRay * (nearestBack + 0.1 * spacing);
     }
-    else if (nearestFront < MinFrontDistance * spacing && farthestFront > nearestFront)
+    else if ((previousState == ProbeStateFresh || previousState == ProbeStateInactive) && nearestFront < MinFrontDistance * spacing && farthestFront > nearestFront)
     {
         float step = min(MinFrontDistance * spacing - nearestFront, MinFrontDistance * spacing);
         vec3  away = farthestFrontRay - nearestFrontRay;
@@ -84,8 +85,19 @@ void main()
     }
 
     offset = clamp(offset, vec3(-0.45 * spacing), vec3(0.45 * spacing));
-    uint state = !inside && nearCell ? ProbeStateActive : ProbeStateInactive;
+    bool moved = length(offset - oldOffset) > 0.01 * spacing;
+    if (!moved)
+        offset = oldOffset;
 
+    // Rays traced before a move belong to the old origin. An inactive probe traced only
+    // fixed rays. In both cases wait for a complete ray set before publishing a new atlas tile.
+    uint state = ProbeStateInactive;
+    if (moved || (!inside && nearCell && previousState == ProbeStateInactive))
+        state = ProbeStatePending;
+    else if (!inside && nearCell)
+        state = ProbeStateActive;
+
+    uint updates = state == ProbeStateActive ? (previousState == ProbeStateActive ? probeUpdates(probe) + 1u : 1u) : 0u;
     prismBuffer(probeBuffers, probePushData).texels[probe * 2u]      = uvec4(floatBitsToUint(offset), state);
-    prismBuffer(probeBuffers, probePushData).texels[probe * 2u + 1u] = uvec4(uvec3(grid), updates + 1u);
+    prismBuffer(probeBuffers, probePushData).texels[probe * 2u + 1u] = uvec4(uvec3(grid), updates);
 }

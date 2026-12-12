@@ -422,14 +422,18 @@ backends are the supported architecture. Refresh measurements before using them 
   changes size (2120 or 2136 bytes); both follow summaries read before they are final. And
   `pixel.so` alternates between lowerings of `msdfCoverage4` (`pixel/src/render/cpu/rendercpu.swg`): the 32-byte argument temporary
   before a call is addressed through a register or folded into `rsp` displacements (function
-  sizes 3509, 3515 and 3527 bytes seen); the cause is not traced. A runtime safety location
-  inside `#ast`-generated code, and with `--debug` its line table, names the dump of the worker
-  that received the section and its line there, so such code still differs where the checks are
-  on. Per-worker `.swgsrc` dumps and the manifest's read times differ by design.
-- Next: build `pixel` twice with `--print-micro` on `msdfCoverage4` and diff the first pass that
-  produces the two forms, then trace its input to the scheduling-dependent state. Give a
-  generated section a location independent of the worker, for instance its owner's location
-  and its index among that owner's sections.
+  sizes 3509, 3515 and 3527 bytes seen); the cause is not traced.
+- Evidence: a runtime safety location in `#ast`-generated code now points to the source that
+  generated it. Adding checked divisions to the workspace determinism case made the old compiler's
+  shared library and static archive differ on its second build. With the new locations, twelve
+  DevMode builds with six workers emitted identical artifacts. Per-worker `.swgsrc` dumps and
+  the manifest's read times differ by design.
+- Evidence: Linux DevMode builds of `pixel` with `-bc release --num-cores 4 --rebuild-module`
+  and unchanged dependencies still emit different `pixel.so` files. The GIF decoder's
+  `SetDecoder.IImageSetDecoder.open` changes an inner branch and its alignment padding
+  (1022 or 1086 bytes). The size of `msdfCoverage4` changes independently.
+- Next: compare the GIF and `msdfCoverage4` traces at the first differing pass when they vary.
+  Recheck the reported debug line-table variation with `--debug`.
 - Done when: repeated parallel `gui` rebuilds produce byte-identical artifacts under both
-  compiler executables, and the workspace check also covers generated code with safety checks.
+  compiler executables.
 - Related: compiler.build.003, compiler.build.030.

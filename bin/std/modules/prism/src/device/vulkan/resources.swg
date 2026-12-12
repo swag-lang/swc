@@ -546,14 +546,24 @@ impl VulkanDevice
     }
 
     // Creates an image with its memory and its full view; every subresource starts `Undefined`.
-    mtd createImage(info: VkImageCreateInfo, viewType: VkImageViewType, aspect: VkImageAspectFlags)->VulkanImage fail
+    mtd createImage(info: VkImageCreateInfo, viewType: VkImageViewType, aspect: VkImageAspectFlags, sharedColor: bool = false)->VulkanImage fail
     {
         var result: VulkanImage
         defer #fail .destroyImage(ref result)
-        try check(.vkd.vkCreateImage(.device, ref info, null, ref result.image), "vkCreateImage")
+        var createInfo = info
+        var external = VkExternalMemoryImageCreateInfo{handleTypes: ExternalMemoryType}
+        if sharedColor
+        {
+            try .checkExternalImage(info)
+            createInfo.pNext = ref external
+        }
+
+        try check(.vkd.vkCreateImage(.device, ref createInfo, null, ref result.image), "vkCreateImage")
         var requirements: VkMemoryRequirements
         .vkd.vkGetImageMemoryRequirements(.device, result.image, ref requirements)
-        result.allocation = try .memory.allocate(requirements, .Device, false)
+        result.allocation = sharedColor ?
+                            try .allocateExternalImage(result.image, requirements) :
+                            try .memory.allocate(requirements, .Device, false)
         try check(.vkd.vkBindImageMemory(.device, result.image, result.allocation.memory, result.allocation.offset), "vkBindImageMemory")
 
         result.format  = info.format
@@ -852,7 +862,7 @@ impl VulkanDevice
     }
 
     // Submits command buffers to a queue after its waits, and signals its next timeline value.
-    mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket, lanes: [..] const u32 = [])->u64 fail
+    mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket, lanes: [..] const u32 = [], waitBinary: VkSemaphore = cast(VkSemaphore, 0), signalBinary: VkSemaphore = cast(VkSemaphore, 0))->u64 fail
     {
         let queue = ref .queues[queueIndex]
         var buffers: Array!{VkCommandBufferSubmitInfo}
@@ -889,19 +899,27 @@ impl VulkanDevice
             }
         }
 
-        queue.submitted += 1
-        var signal = VkSemaphoreSubmitInfo{semaphore: queue.timeline, value: queue.submitted, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}
+        if waitBinary != cast(VkSemaphore, 0)
+        {
+            waitInfos.add(VkSemaphoreSubmitInfo{semaphore: waitBinary, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT})
+        }
+
+        let submitted = queue.submitted + 1
+        let signals: [2] VkSemaphoreSubmitInfo = [
+            {semaphore: queue.timeline, value: submitted, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT},
+            {semaphore: signalBinary, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}]
         with var info: VkSubmitInfo2
         {
             .waitSemaphoreInfoCount   = cast(u32, waitInfos.count)
             .pWaitSemaphoreInfos      = waitInfos.buffer
             .commandBufferInfoCount   = cast(u32, buffers.count)
             .pCommandBufferInfos      = buffers.buffer
-            .signalSemaphoreInfoCount = 1
-            .pSignalSemaphoreInfos    = ref signal
+            .signalSemaphoreInfoCount = signalBinary == cast(VkSemaphore, 0) ? 1 : 2
+            .pSignalSemaphoreInfos    = ref signals[0]
         }
 
         try check(.vkd.vkQueueSubmit2(queue.queue, 1, ref info, cast(VkFence, 0)), "vkQueueSubmit2")
+        queue.submitted = submitted
         for buffer, index in commands
         {
             queue.busy.add(VulkanBusyCommands{buffer, queue.submitted, index < lanes.count ? lanes[index] : 0})

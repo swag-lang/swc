@@ -150,6 +150,11 @@ namespace
 
 Result AstBuiltinType::semaPostNode(Sema& sema) const
 {
+    // A detached inline argument can already hold this type's descriptor as a value.
+    // Resolving the spelling again would replace that constant but leave its value flag set.
+    if (sema.viewStored(sema.curNodeRef(), SemaNodeViewPartE::Constant).hasConstant())
+        return Result::Continue;
+
     const TokenId tokenId = typeTokenId != TokenId::Invalid ? typeTokenId : sema.token(codeRef()).id;
     const TypeRef typeRef = sema.typeMgr().builtinType(tokenId);
     SWC_INTERNAL_CHECK(typeRef.isValid());

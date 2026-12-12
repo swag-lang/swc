@@ -51,10 +51,9 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
 }
 
 // With the screen-space lighting, the first frame already traces the reflections: the top level
-// of the traced scene is built, then the trace, the resolve and the accumulation run after the
-// screen-space passes and before the forward pass, with one history more. The second frame also
-// composes them with the screen-space reflections. The recording device checks the state of
-// every resource each pass reads or writes.
+// of the traced scene is built, then the trace, resolve, shared temporal denoiser and composition
+// run after the screen-space passes and before the forward pass, with one history more. The
+// recording device checks the state of every resource each pass reads or writes.
 #test
 {
     var device: RecordingDevice
@@ -89,17 +88,19 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     Swag.require(indexOf(order, "ambient occlusion history") < indexOf(order, "traced reflection trace"))
     Swag.require(indexOf(order, "traced reflection trace") < indexOf(order, "traced reflection resolve"))
     Swag.require(indexOf(order, "traced reflection resolve") < indexOf(order, "traced reflections"))
-    Swag.require(indexOf(order, "traced reflections") < indexOf(order, "forward"))
+    Swag.require(indexOf(order, "traced reflections") < indexOf(order, "traced reflection composition"))
+    Swag.require(indexOf(order, "traced reflection composition") < indexOf(order, "forward"))
 
     renderTracedCube(ref device, ref renderer, 2)
     Swag.require(tracedPasses(ref renderer, "reflections") == 1)
     Swag.require(tracedPasses(ref renderer, "traced reflections") == 1)
+    Swag.require(tracedPasses(ref renderer, "traced reflection composition") == 1)
     Swag.require(renderer.graph.historyCount() == 5)
 }
 
 // At half resolution the traced reflections share the screen-space passes' guide of their rays;
-// at full resolution, which no screen-space signal uses by default, they declare their own, after
-// the trace and before the resolve.
+// at full resolution, which no screen-space signal uses by default, the full-resolution guide is
+// declared for them, after the trace and before the resolve.
 #test
 {
     for variant in 2
@@ -111,7 +112,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
         renderer.settings.tracedReflections.enabled    = true
         renderer.settings.tracedReflections.resolution = variant == 1 ? .Full : .Half
         renderTracedCube(ref device, ref renderer, 2)
-        Swag.require(tracedPasses(ref renderer, "traced reflection guide") == variant)
+        Swag.require(tracedPasses(ref renderer, "signal guide") == variant)
         Swag.require(tracedPasses(ref renderer, "traced reflection resolve") == 1)
         if variant == 1
         {
@@ -122,7 +123,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
                 {
                     trace = i
                 }
-                else if pass.name == "traced reflection guide"
+                else if pass.name == "signal guide"
                 {
                     guide = i
                 }

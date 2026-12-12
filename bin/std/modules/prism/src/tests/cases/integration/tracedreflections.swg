@@ -188,7 +188,8 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     }
 
     var scene = glossyFloorScene()
-    const Names: [4] string = ["ray scene top", "traced reflection trace", "traced reflection resolve", "traced reflections"]
+    const Names: [5] string = ["ray scene top", "traced reflection trace", "traced reflection resolve", "traced reflections",
+                                "traced reflection composition"]
     var gpuMs: [2] f64
     for traced in 2
     {

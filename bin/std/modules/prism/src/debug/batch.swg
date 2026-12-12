@@ -41,12 +41,17 @@ struct PackedBlock
     used:  u32
 }
 
-// The blocks of a frame or a batch in upload order, grouped by kind, then by depth mode.
+// The blocks of a frame or a batch in upload order. Screen groups follow the scene groups.
 #[Swag.NoDoc]
 struct PackedLayout
 {
     blocks: Array!{PackedBlock}     // By position in the upload.
     groups: [GroupCount] DrawGroup
+}
+
+internal impl PackedLayout
+{
+    mtd const screenBlockCount()->u32 => cast(u32, .blocks.count) - .groups[SceneGroupCount].start
 }
 
 // A batch added to an overlay, and its copy on the device once uploaded.
@@ -207,5 +212,9 @@ internal func writeArgs(layout: *const PackedLayout, ranges: [..] const ShapeRan
     }
 }
 
-// Returns the group of `block`: its kind, then its depth mode.
-internal func groupOf(block: *const Block)->u32 => cast(u32, block.kind) * 3 + cast(u32, block.style.depth)
+// Returns the group of `block`: by kind and depth mode in the scene, or by kind on screen.
+internal func groupOf(block: *const Block)->u32
+{
+    let kind = cast(u32, block.kind)
+    return block.style.screen ? SceneGroupCount + kind : kind * 3 + cast(u32, block.style.depth)
+}

@@ -27,14 +27,26 @@ func shaderStages(stages: Shader.StageFlags)->VkShaderStageFlags
     return cast(VkShaderStageFlags, cast(u32, stages))
 }
 
+// Overrides the size of one runtime-sized descriptor array in a reflected layout.
+struct RuntimeDescriptorCount
+{
+    public
+    {
+        set:     u32     // Descriptor set index.
+        binding: u32     // Binding number within the set.
+        count:   u32     // Number of entries to allocate for the array.
+    }
+}
+
 // Options of [[Vulkan.PipelineLayout.create]].
 struct PipelineLayoutOptions
 {
     public
     {
-        // Descriptor count of a runtime-sized array binding, such as a bindless texture table.
+        // Default descriptor count of a runtime-sized array binding, such as a bindless texture table.
         //
-        // Zero rejects runtime-sized arrays. Otherwise such a binding is created partially bound,
+        // Zero requires an entry in [[Vulkan.PipelineLayoutOptions.runtimeArrayCounts]] for each array.
+        // A runtime-sized binding is created partially bound,
         // updatable after bind and while unused entries are pending, which needs the matching
         // descriptor indexing features on the device. The runtime-sized array of highest binding number in its set also has a
         // variable count up to this value, as Vulkan allows for that binding only: allocate its
@@ -46,6 +58,10 @@ struct PipelineLayoutOptions
         // The default names no set. A push descriptor set cannot hold runtime-sized arrays, and
         // needs `VK_KHR_push_descriptor` on the device.
         pushDescriptorSet: u32 = Swag.U32.Max
+
+        // Per-binding counts for runtime-sized arrays. The first matching entry takes precedence
+        // over [[Vulkan.PipelineLayoutOptions.runtimeArrayCount]] and must have a positive count.
+        runtimeArrayCounts: [..] const RuntimeDescriptorCount = []
     }
 }
 
@@ -68,9 +84,8 @@ impl PipelineLayout
     // Creates the descriptor set layouts and the pipeline layout that `shaders` describes.
     //
     // Fails with a [[Vulkan.ResultError]] when the device rejects a layout, or with a
-    // [[Core.Errors.UnsupportedFormatError]] for a runtime-sized array while
-    // `options.runtimeArrayCount` is zero or in the push descriptor set. Nothing is left created
-    // on failure.
+    // [[Core.Errors.UnsupportedFormatError]] for a runtime-sized array with no positive descriptor
+    // count or in the push descriptor set. Nothing is left created on failure.
     func create(vkd: DeviceTable, device: VkDevice, shaders: Shader.Layout, options: PipelineLayoutOptions = {})->PipelineLayout fail
     {
         var result: #returntype
@@ -88,12 +103,18 @@ impl PipelineLayout
                 var bindingFlags: VkDescriptorBindingFlags
                 if count == 0
                 {
-                    if options.runtimeArrayCount == 0 or pushed
+                    count = options.runtimeArrayCount
+                    for entry in options.runtimeArrayCounts where entry.set == set and entry.binding == binding.binding
                     {
-                        fail Errors.UnsupportedFormatError{"a runtime-sized descriptor array needs PipelineLayoutOptions.runtimeArrayCount, outside the push descriptor set"}
+                        count = entry.count
+                        break
                     }
 
-                    count           = options.runtimeArrayCount
+                    if count == 0 or pushed
+                    {
+                        fail Errors.UnsupportedFormatError{"A runtime-sized descriptor array requires a positive descriptor count and a set that supports allocation."}
+                    }
+
                     bindingFlags    = .VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | .VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | .VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT
                     updateAfterBind = true
                 }

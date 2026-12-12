@@ -138,8 +138,9 @@ struct Vertex
 func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList)
 {
     var pipeline  = Swag.U32.Max
-    var primitive = Swag.U32.Max
-    var constants = renderer.forwardConstants()
+    var primitive  = Swag.U32.Max
+    var boundLevel = NoLevel
+    var constants  = renderer.forwardConstants()
     for key in keys
     {
         let index     = key & Renderer.DrawIndexMask
@@ -159,16 +160,31 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
             pipeline = drawn
         }
 
-        if item.primitive != primitive
+        // A cooked primitive draws the buffers of the level of detail the draw chose.
+        var vertices   = gpu.vertices
+        var extras     = gpu.extras
+        var indices    = gpu.indices
+        var indexCount = gpu.indexCount
+        if state.level != NoLevel
         {
-            commands.setVertexBuffer(0, gpu.vertices, cast(u32, #sizeof(Vertex)))
-            if gpu.extras.isValid()
+            let level = ref renderer.meshLevels[state.level]
+            vertices   = level.vertices
+            extras     = level.extras
+            indices    = level.indices
+            indexCount = level.indexCount
+        }
+
+        if item.primitive != primitive or state.level != boundLevel
+        {
+            commands.setVertexBuffer(0, vertices, cast(u32, #sizeof(Vertex)))
+            if extras.isValid()
             {
-                commands.setVertexBuffer(1, gpu.extras, gpu.extraStride)
+                commands.setVertexBuffer(1, extras, gpu.extraStride)
             }
 
-            commands.setIndexBuffer(gpu.indices, .U32)
-            primitive = item.primitive
+            commands.setIndexBuffer(indices, .U32)
+            primitive  = item.primitive
+            boundLevel = state.level
         }
 
         if renderer.pipelines.key(drawn).has(ShaderKey.DeformedBit)
@@ -184,7 +200,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         constants.drawIndex     = item.instance
         constants.materialIndex = gpu.material
         commands.setPushConstants(constants)
-        commands.drawIndexed(gpu.indexCount)
+        commands.drawIndexed(indexCount)
     }
 }
 

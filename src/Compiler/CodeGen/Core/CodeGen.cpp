@@ -102,7 +102,6 @@ namespace
             case AstNodeId::NullCoalescingExpr:
             case AstNodeId::OptionalChainExpr:
             case AstNodeId::ErrorManagementExpr:
-            case AstNodeId::ErrorManagementStmt:
                 return true;
             default:
                 return false;
@@ -1287,7 +1286,8 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
         }
     }
 
-    AstNodeRef flushRootRef = valueRef;
+    AstNodeRef flushRootRef      = valueRef;
+    AstNodeRef forwardedValueRef = resolvedNodeRef(valueRef);
     for (size_t up = 0;; ++up)
     {
         const AstNodeRef parentRef = visit_.parentNodeRef(up);
@@ -1307,6 +1307,32 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
 
             return;
         }
+
+        if (const auto* wrapper = parent.safeCast<AstErrorManagementExpr>())
+        {
+            const AstNodeRef managedRef = resolvedNodeRef(wrapper->nodeExprRef);
+            const TokenId    kind       = token(wrapper->codeRef()).id;
+            if (forwardedValueRef == managedRef && (kind == TokenId::KwdTry || kind == TokenId::KwdExpect))
+            {
+                // This value was constructed on success. Its consumer is outside the wrapper.
+                forwardedValueRef = resolvedNodeRef(parentRef);
+                flushRootRef      = parentRef;
+                continue;
+            }
+
+            // A catch without a fallback discards its result on success.
+            if (forwardedValueRef == managedRef && kind == TokenId::KwdCatch && wrapper->nodeFallbackRef.isInvalid() && CodeGenFunctionHelpers::isOwnedCallResult(*this, managedRef))
+                return;
+
+            // Operand temporaries end on the managed path, before any handler can resume.
+            if (forwardedValueRef != managedRef && resolvedNodeRef(flushRootRef) == managedRef)
+                break;
+        }
+        if (parent.is(AstNodeId::ErrorManagementStmt))
+            break;
+
+        if (const auto* paren = parent.safeCast<AstParenExpr>(); paren && forwardedValueRef == resolvedNodeRef(paren->nodeExprRef))
+            forwardedValueRef = resolvedNodeRef(parentRef);
 
         if (isLazyEvaluationNode(parent.id()))
         {
@@ -2566,6 +2592,9 @@ Result CodeGen::postNode(AstNode& node)
                     // a cached return-branch definition would not dominate every path.
                     inlineNodePayload.reg = resolveLocalStackPayload(*resultStorageSym, false).reg;
                 }
+
+                if (!inlineCtx.directReturnStorage && !inlineCtx.resultStorageSym && hasLifecycle(inlineNodePayload.typeRef, LifecycleKind::Drop))
+                    registerTemporaryDrop(curNodeRef(), inlineNodePayload.typeRef, *resultStorageSym);
             }
         }
         else if (frame().hasCurrentInlineContext() && frame().currentInlineContext().noOuterDoneLabel)

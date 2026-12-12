@@ -445,6 +445,75 @@ private func catalogPropertyKey(property: *const IndexedProperty)->String
     return key
 }
 
+// Keep singleton matches inline. Shared tags, names, properties and targets need a set.
+private struct CatalogMatches
+{
+    first: Guid128
+    more: HashSet!{Guid128}
+}
+
+private impl CatalogMatches
+{
+    mtd const isEmpty()->bool => .first.isNull() and not .more.count
+
+    mtd add(id: Guid128)
+    {
+        if .more.count
+        {
+            .more.add(id)
+        }
+        else if .first.isNull()
+        {
+            .first = id
+        }
+        else if id != .first
+        {
+            .more.add(.first)
+            .more.add(id)
+            .first = {}
+        }
+    }
+
+    mtd remove(id: Guid128)
+    {
+        if .more.count
+        {
+            .more.remove(id)
+            if .more.count == 1
+            {
+                for remaining in .more
+                {
+                    .first = remaining
+                    break
+                }
+                .more = {}
+            }
+        }
+        else if .first == id
+        {
+            .first = {}
+        }
+    }
+
+    mtd const toArray()->Array!{Guid128}
+    {
+        var result: #returntype
+        if not .first.isNull()
+        {
+            result.add(.first)
+        }
+        else
+        {
+            result.reserve(.more.count)
+            for id in .more
+            {
+                result.add(id)
+            }
+        }
+        return result
+    }
+}
+
 // Owns the searchable in-memory catalogue and its compact append-only persistent log.
 //
 // Open queries use hash indexes. Refresh scans only the bounded sharded tree to discover
@@ -462,16 +531,15 @@ struct Catalog
     {
         path: String
         entries: HashTable!{Guid128, CatalogEntry}
-        reverseReferences: HashTable!{Guid128, Array!{Guid128}}
-        names: HashTable!{String, Array!{Guid128}}
-        tags: HashTable!{String, Array!{Guid128}}
-        childrenByParent: HashTable!{Guid128, Array!{Guid128}}
+        reverseReferences: HashTable!{Guid128, CatalogMatches}
+        names: HashTable!{String, CatalogMatches}
+        tags: HashTable!{String, CatalogMatches}
+        childrenByParent: HashTable!{Guid128, HashTable!{String, Guid128}}
         unresolvedParents: HashSet!{Guid128}
-        properties: HashTable!{String, Array!{Guid128}}
+        properties: HashTable!{String, CatalogMatches}
         unresolvedTargets: HashSet!{Guid128}
         eventsSinceCheckpoint: u64
         journalBytes: u64
-        checkpointOffset: u64
         batchStream: File.FileStream
         batching: bool
         suspendCompaction: bool
@@ -489,7 +557,9 @@ impl Catalog
         return result
     }
 
-    // Loads the persistent catalogue from `root`, rebuilding it when absent, corrupt, or outdated.
+    // Loads the catalogue from `root`, rebuilding it when absent, corrupt, or outdated.
+    //
+    // A successful call replaces this catalog's previous indexes. Failure preserves them.
     mtd initialize(root: string) fail
     {
         if not root.count
@@ -497,32 +567,24 @@ impl Catalog
             fail BadParameterError{"File Store root cannot be empty"}
         }
 
-        .root = root
-        .path = Path.combine(root, DatabaseFileName)
+        var opened: Catalog
+        opened.root = root
+        opened.path = Path.combine(root, DatabaseFileName)
         try Directory.create(root, recurse: true)
         try Directory.create(Path.combine(root, "objects"), recurse: true)
-        .entries.reserve(1024)
-        .reverseReferences.reserve(1024)
-        .names.reserve(1024)
-        .tags.reserve(1024)
-        .childrenByParent.reserve(1024)
-        .unresolvedParents.reserve(1024)
-        .properties.reserve(1024)
-
-        let existed = File.exists(.path.toString())
-        .initialized = true
-        if existed
+        opened.initialized = true
+        if File.exists(opened.path.toString())
         {
-            catch .load()
+            catch opened.load()
             {
-                try .rebuild()
+                try opened.rebuild()
             }
         }
         else
         {
-            try catalogAppendFileHeader(.path.toString())
-            try .rebuild()
+            try opened.rebuild()
         }
+        deref me = #move opened
     }
 
     // Closes the logical catalogue; all persistent transactions are already flushed.
@@ -549,7 +611,7 @@ impl Catalog
         let found = .names.tryFind(String.from(name).toLower())
         if found
         {
-            return found.value
+            return found.value.toArray()
         }
 
         return {}
@@ -561,7 +623,7 @@ impl Catalog
         let found = .tags.tryFind(String.from(tag).toLower())
         if found
         {
-            return found.value
+            return found.value.toArray()
         }
 
         return {}
@@ -588,7 +650,7 @@ impl Catalog
 
         var result: #returntype
         result.reserve(found.value.count)
-        for id in found.value
+        for _, id in found.value
         {
             let child = .entries.tryFind(id)
             if child
@@ -654,7 +716,7 @@ impl Catalog
         let found = .properties.tryFind(catalogPropertyKey(ref property))
         if found
         {
-            return found.value
+            return found.value.toArray()
         }
 
         return {}
@@ -666,7 +728,7 @@ impl Catalog
         let found = .reverseReferences.tryFind(targetId)
         if found
         {
-            return found.value
+            return found.value.toArray()
         }
 
         return {}
@@ -683,10 +745,12 @@ impl Catalog
 
         var result: #returntype
         result.reserve(entry.value.references.count)
+        var seen: HashSet!{Guid128}
         for reference in entry.value.references
         {
-            if not result.contains(reference.targetId)
+            if not seen.contains(reference.targetId)
             {
+                seen.add(reference.targetId)
                 result.add(reference.targetId)
             }
         }
@@ -742,14 +806,10 @@ impl Catalog
             return
         }
 
-        let foldedName = String.from(name).toLower()
-        for siblingId in children.value where siblingId != exceptId
+        let sibling = children.value.tryFind(String.from(name).toLower())
+        if sibling and sibling.value != exceptId
         {
-            let sibling = .entries.tryFind(siblingId)
-            if sibling and sibling.value.info.name.toLower() == foldedName
-            {
-                fail BadParameterError{"File Store sibling names must be unique without case differences"}
-            }
+            fail BadParameterError{"File Store sibling names must be unique without case differences"}
         }
     }
 
@@ -958,7 +1018,7 @@ impl Catalog
         try .refreshItem(id)
     }
 
-    // Removes one searchable tag from an item, preserving its other indexed metadata.
+    // Removes matching tags using the same case comparison as tag queries.
     mtd removeTag(id: Guid128, tag: string) fail
     {
         let entry = .entries.tryFind(id)
@@ -967,8 +1027,9 @@ impl Catalog
             fail BadParameterError{"File Store item is not in the catalogue"}
         }
 
+        let normalizedTag = String.from(tag).toLower()
         var tags: Array!{String}
-        for existing in entry.value.info.tags where existing.toString() != tag
+        for existing in entry.value.info.tags where existing.toLower() != normalizedTag
         {
             tags.add(existing)
         }
@@ -1038,13 +1099,25 @@ impl Catalog
             {
                 continue
             }
-            for source in incoming.value
+            func enqueue(source: Guid128, visited: *HashSet!{Guid128}, result, pending: *Array!{Guid128})
             {
-                if .entries.contains(source) and not visited.contains(source)
+                if not visited.contains(source)
                 {
                     visited.add(source)
                     result.add(source)
                     pending.add(source)
+                }
+            }
+
+            if not incoming.value.first.isNull()
+            {
+                enqueue(incoming.value.first, ref visited, ref result, ref pending)
+            }
+            else
+            {
+                for source in incoming.value.more
+                {
+                    enqueue(source, ref visited, ref result, ref pending)
                 }
             }
         }
@@ -1143,21 +1216,6 @@ impl Catalog
 
         let objectRoot = Path.combine(.root.toString(), "objects")
         let files = try Directory.enumerateFiles(objectRoot, ItemExtension, recurse: true)
-        let wasSuspended = .suspendCompaction
-        .batchStream = try File.open(.path.toString(), .Append, .Write, .Zero)
-        .batching = true
-        .suspendCompaction = true
-        defer #fail
-        {
-            if .batching
-            {
-                .batching = false
-                discard catch .batchStream.closeChecked()
-            }
-
-            .suspendCompaction = wasSuspended
-        }
-
         var seen: HashSet!{Guid128}
         seen.reserve(files.count)
         for ref file in files
@@ -1174,8 +1232,27 @@ impl Catalog
                 continue
             }
 
+            let expected = try itemPath(.root.toString(), id)
+            if not Path.equals(file.fullName.toString(), expected.toString())
+            {
+                fail BadParameterError{"File Store path does not match the item's stable shard path"}
+            }
             seen.add(id)
-            try .refreshPath(file.fullName.toString())
+        }
+
+        let wasSuspended = .suspendCompaction
+        .batchStream = try File.open(.path.toString(), .Append, .Write, .Zero)
+        .batching = true
+        .suspendCompaction = true
+        defer #fail
+        {
+            if .batching
+            {
+                .batching = false
+                discard catch .batchStream.closeChecked()
+            }
+
+            .suspendCompaction = wasSuspended
         }
 
         var stale: Array!{Guid128}
@@ -1192,6 +1269,11 @@ impl Catalog
             try .remove(id)
         }
 
+        for id in seen
+        {
+            try .refreshItem(id)
+        }
+
         try .batchStream.flush()
         try .batchStream.closeChecked()
         .batching = false
@@ -1202,7 +1284,7 @@ impl Catalog
         }
     }
 
-    // Rebuilds the catalogue from SCC files through a replacement log.
+    // Rebuilds the catalogue from SCC files, preserving the open snapshot on failure.
     mtd rebuild() fail
     {
         if not .initialized
@@ -1210,9 +1292,8 @@ impl Catalog
             fail BadParameterError{"File Store catalogue is not initialized"}
         }
 
-        let previousPath = .path
-        let temporaryPath = Format.toString("%.rebuild-%", previousPath, Guid128.random())
-        var ownsTemporary = false
+        let temporaryPath = Format.toString("%.rebuild-%", .path, Guid128.random())
+        var ownsTemporary = true
         defer
         {
             if ownsTemporary
@@ -1221,27 +1302,16 @@ impl Catalog
             }
         }
 
-        .path = temporaryPath
-        ownsTemporary = true
+        var replacement: Catalog
+        replacement.root = .root
+        replacement.path = temporaryPath
+        replacement.initialized = true
         try catalogAppendFileHeader(temporaryPath)
-        .clearIndexes()
-        .eventsSinceCheckpoint = 0
-        .journalBytes = 0
-        .checkpointOffset = CatalogHeaderSize
-        catch .refresh() as e
-        {
-            .path = previousPath
-            .clearIndexes()
-            .eventsSinceCheckpoint = 0
-            .journalBytes = 0
-            try .load()
-            fail e
-        }
-
-        try File.move(previousPath.toString(), temporaryPath)
+        try replacement.refresh()
+        try File.move(.path.toString(), temporaryPath)
         ownsTemporary = false
-        .path = previousPath
-        .eventsSinceCheckpoint = 0
+        replacement.path = .path
+        deref me = #move replacement
     }
 
     private mtd load() fail
@@ -1354,7 +1424,6 @@ impl Catalog
             try stream.closeChecked()
         }
 
-        .checkpointOffset = checkpointOffset
         .journalBytes = validEnd - checkpointOffset
     }
 
@@ -1412,38 +1481,19 @@ impl Catalog
     private mtd addVirtualEntry(info: *const UserInfo)
     {
         let children = .childrenByParent.findOrAdd(info.parentId)
-        if not children.value.contains(info.id)
-        {
-            children.value.add(info.id)
-        }
+        children.value.add(info.name.toLower(), info.id)
     }
 
     private mtd removeVirtualEntry(info: *const UserInfo)
     {
-        let found = .childrenByParent.tryFind(info.parentId)
-        if not found
+        let children = .childrenByParent.tryFind(info.parentId)
+        if children
         {
-            return
-        }
-
-        var removeIndex = Swag.U64.Max
-        for childId, index in found.value
-        {
-            if childId == info.id
+            children.value.remove(info.name.toLower())
+            if children.value.isEmpty()
             {
-                removeIndex = index
-                break
+                .childrenByParent.remove(info.parentId)
             }
-        }
-
-        if removeIndex != Swag.U64.Max
-        {
-            found.value.removeAtOrdered(removeIndex)
-        }
-
-        if found.value.isEmpty()
-        {
-            .childrenByParent.remove(info.parentId)
         }
     }
 
@@ -1566,28 +1616,19 @@ impl Catalog
                 }
 
                 let incoming = .reverseReferences.findOrAdd(reference.targetId)
-                if not incoming.value.contains(id)
-                {
-                    incoming.value.add(id)
-                }
+                incoming.value.add(id)
             }
 
             for tag in entry.info.tags
             {
                 let key = tag.toLower()
                 let values = .tags.findOrAdd(key)
-                if not values.value.contains(id)
-                {
-                    values.value.add(id)
-                }
+                values.value.add(id)
             }
 
             let nameKey = entry.info.name.toLower()
             let nameValues = .names.findOrAdd(nameKey)
-            if not nameValues.value.contains(id)
-            {
-                nameValues.value.add(id)
-            }
+            nameValues.value.add(id)
 
             .addVirtualEntry(ref entry.info)
 
@@ -1595,10 +1636,7 @@ impl Catalog
             {
                 let key = catalogPropertyKey(property)
                 let values = .properties.findOrAdd(key)
-                if not values.value.contains(id)
-                {
-                    values.value.add(id)
-                }
+                values.value.add(id)
             }
         }
 
@@ -1636,19 +1674,6 @@ impl Catalog
         .count = .entries.count
     }
 
-    private mtd clearIndexes()
-    {
-        .entries.clear()
-        .reverseReferences.clear()
-        .names.clear()
-        .tags.clear()
-        .childrenByParent.clear()
-        .unresolvedParents.clear()
-        .properties.clear()
-        .unresolvedTargets.clear()
-        .count = 0
-    }
-
     private mtd compactIfNeeded() fail
     {
         if .suspendCompaction or
@@ -1684,7 +1709,6 @@ impl Catalog
         try output.closeChecked()
         try File.move(previous.toString(), temporary)
         ownsTemporary = false
-        .checkpointOffset = checkpointOffset
         .journalBytes = 0
         .eventsSinceCheckpoint = 0
     }

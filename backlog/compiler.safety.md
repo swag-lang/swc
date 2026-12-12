@@ -231,13 +231,3 @@ is the current scorecard.
 - Done when: a program without unbounded constructs gets a stated stack bound, and the constructs
   that prevent one are listed by the compiler.
 - Related: compiler.safety.036, language.design.071.
-
-### compiler.safety.041 — Preserve caught value-borrow diagnostics on the ordinary guard path
-
-- Evidence: a JIT `value_borrow_edges.swg` check captures a truncated diagnostic when the
-  optional guard fast path is disabled. The same normal message copy succeeds outside panic handling.
-- Next: compare diagnostic capture and reentrant guard bookkeeping in the optimized and ordinary
-  paths. Exercise this benign failure-report fixture with the optimization disabled.
-- Done when: both guard paths preserve the same complete caught diagnostic and the focused fixture
-  checks both paths independently.
-- Related: compiler.safety.030.

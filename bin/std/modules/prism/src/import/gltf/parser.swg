@@ -764,7 +764,7 @@ impl Parser
             }
 
             // An image file is read by its decoding job; its size counts against the input
-            // limit before any job starts.
+            // limit before any job starts, unless the file is left to the renderer.
             var bytes:    [..] const u8 = ""
             var file:     String
             var fileSize: u64
@@ -778,12 +778,6 @@ impl Parser
                     fail invalidError("glTF % cannot read \"%\": %", element, image.uri, Errors.message(e))
                 }
 
-                if info.size > .options.maxInputBytes - .loadedBytes
-                {
-                    fail limitError("glTF input exceeds the limit of % bytes", .options.maxInputBytes)
-                }
-
-                .loadedBytes += info.size
                 fileSize = info.size
                 modified = info.lastWriteTime
             }
@@ -805,12 +799,20 @@ impl Parser
                 fail invalidError("glTF image % has neither a URI nor a buffer view", index)
             }
 
-            // A file a registered decoder does not read is left to the renderer that streams it.
+            // A file a registered decoder does not read is left to the renderer that streams it,
+            // within the budgets of its streaming: the import does not read it.
             if .options.deferImageFiles and not file.isEmpty() and .imageDecodings[index] != .Decoder
             {
                 .imageFiles[index] = ImageFile{#move file, 0, fileSize, modified}
                 continue
             }
+
+            if fileSize > .options.maxInputBytes - .loadedBytes
+            {
+                fail limitError("glTF input exceeds the limit of % bytes", .options.maxInputBytes)
+            }
+
+            .loadedBytes += fileSize
 
             var decoder: maybe IImageDecoder
             if .imageDecodings[index] == .Decoder

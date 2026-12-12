@@ -20,7 +20,9 @@ VARYING(6) in vec2 texCoord3;
 VARYING(7) in vec4 vertexColor;
 #endif
 
+#ifndef PASS_SHADOW
 layout(location = 0) out vec4 fragment;
+#endif
 #ifdef PASS_GBUFFER
 VARYING(8) in vec4 currentClip;
 VARYING(9) in vec4 previousClip;
@@ -106,11 +108,13 @@ void main()
     fragment = vec4(encodeOctahedral(m.n), m.perceptualRoughness, 1.0);
     motion   = vec4((currentClip.xy / currentClip.w - previousClip.xy / previousClip.w) * 0.5, 0.0, 0.0);
 #elif defined(PASS_DEPTH)
+#ifndef PASS_SHADOW
     fragment = vec4(0.0);
+#endif
 #ifdef ALPHA_MASK
     float alpha  = evaluateBaseColor(s).a;
     float cutoff = materialAlphaCutoff();
-#ifdef ALPHA_TO_COVERAGE
+#if defined(ALPHA_TO_COVERAGE) && !defined(PASS_SHADOW)
     // Coverage switches at the cutoff over about one pixel, so masked edges are anti-aliased.
     fragment.a = (alpha - cutoff) / max(fwidth(alpha), 1e-4) + 0.5;
 #else

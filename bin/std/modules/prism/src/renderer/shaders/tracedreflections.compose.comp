@@ -1,0 +1,43 @@
+// Combines denoised traced reflections with the screen-space light into the reflection input of
+// the shading. The shared temporal denoiser owns history and confidence; this pass owns coverage.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uint view;          // Record of the view buffer.
+    uint depth;         // Depth of the G-buffer.
+    uint normals;       // Normals and roughness of the G-buffer.
+    uint parameters;    // Parameters of the traced reflections.
+    uint signal;        // Denoised traced reflection light and confidence.
+    uint screen;        // Screen-space reflection light and coverage, zero when absent.
+    uint composed;      // Storage view of the reflection input of the shading.
+} pc;
+
+void main()
+{
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ScreenView view = SCREEN_VIEW(pc.view);
+    vec2 size = view.viewport.xy;
+    if (any(greaterThanEqual(p, ivec2(size))))
+        return;
+
+    vec4 screen = pc.screen != 0u ? fetchTexel(pc.screen, p, 0) : vec4(0.0);
+    GBufferSample surface = readGBuffer(pc.normals, p);
+    TracedReflectionParameters parameters = TRACED_REFLECTION_PARAMETERS(pc.parameters);
+    if (fetchTexel(pc.depth, p, 0).x >= 1.0 || surface.roughness > parameters.maxRoughness)
+    {
+        imageStore(IMAGE_RGBA16F(pc.composed), p, screen);
+        return;
+    }
+
+    vec4 traced = fetchTexel(pc.signal, p, 0);
+    if (traced.a <= 0.0)
+    {
+        imageStore(IMAGE_RGBA16F(pc.composed), p, screen);
+        return;
+    }
+
+    float share = surface.roughness <= parameters.screenRoughness ? clamp(screen.a, 0.0, 1.0) : 0.0;
+    imageStore(IMAGE_RGBA16F(pc.composed), p, vec4(mix(traced.rgb, screen.rgb, share), 1.0));
+}

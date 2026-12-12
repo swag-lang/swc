@@ -25,12 +25,35 @@ enum ReadTarget
     Device      // Into a GPU buffer the owner names by `deviceTarget`, for a source that writes there directly.
 }
 
+// One chunk of a [[Core.Streaming.Read]] whose source left its check and decompression to the
+// loader, as `Read.chunks` lists them.
+struct ReadChunk
+{
+    public
+    {
+        storedOffset: u64             // First byte of the chunk in `Read.stored`.
+        storedSize:   u64             // Bytes of the chunk as stored.
+        outputSize:   u64             // Bytes of the chunk once decompressed.
+        codec:        Codec = .None   // Storage of the chunk.
+        hash:         u64             // xxHash64 of the stored bytes.
+        skip:         u64             // Bytes of its output before the ones the read wants.
+        used:         u64             // Bytes of its output the read wants, which follow those of the chunks before it in `destination`.
+    }
+}
+
 // One byte-range read of a batch given to an [[Core.Streaming.ISource]].
 //
 // The loader fills the request fields and owns the record; the source fills the outcome and
 // hands the record back through [[Core.Streaming.CompletionQueue.push]] exactly once. A source
 // that decompresses `codec` writes `outputSize` bytes into `destination` and sets
-// `decompressed`; otherwise it writes the `size` stored bytes.
+// `decompressed`; otherwise it writes the `size` stored bytes. The bytes start at the first byte
+// of `destination`, which may be larger: a source may write past them up to its end, such as a
+// direct read rounded up to whole device blocks.
+//
+// A source that stores a range as independent chunks, each with its codec and hash, as a pack
+// does, may instead put their stored bytes in `stored` and list them in `chunks`: the loader then
+// checks and decompresses them into `destination` on a decode worker
+// ([[Core.Streaming.Read.unpackChunks]]), so that the thread completing the I/O only moves bytes.
 struct Read
 {
     public
@@ -43,10 +66,12 @@ struct Read
         target:       ReadTarget = .Staging     // Where the bytes go.
         deviceTarget: u64                       // Opaque name of the GPU buffer of a `Device` read, chosen by its owner.
         deviceOffset: u64                       // Byte offset in that buffer.
-        destination:  [..] u8 = []              // Memory of a `Staging` read, as large as the bytes it receives.
+        destination:  [..] u8 = []              // Memory of a `Staging` read, at least as large as the bytes it receives.
         decompressed: bool                      // Set by a source that decompressed the range itself.
         failed:       bool                      // Set by a source that could not read the range.
         error:        String                    // Why the read failed.
+        stored:       Array!{u8}                // Stored bytes of `chunks`, which the source moved there.
+        chunks:       Array!{ReadChunk}         // Chunks the loader checks and decompresses into `destination`; empty when the source wrote it.
     }
 
     owner: maybe *void     // The request the read belongs to.
@@ -59,6 +84,74 @@ impl Read
     {
         .failed = true
         .error  = String.from(message)
+    }
+
+    // Checks each of `chunks` against its hash and writes the bytes the read wants of it to
+    // `destination`, decompressed, one chunk after the other; then frees `stored` and `chunks`.
+    //
+    // The loader calls it on a decode worker; a caller that reads through a source without a
+    // loader calls it once the read completes. Fails with [[Core.Errors.InvalidFormatError]] when
+    // a chunk lies outside `stored` or `destination`, does not match its hash or does not
+    // decompress to its output size, and with [[Core.Errors.UnsupportedFormatError]] when its
+    // codec is one only a platform storage stack decompresses.
+    mtd unpackChunks() fail
+    {
+        var written = 0_u64
+        var inflated: Array!{u8}
+        for chunk in .chunks
+        {
+            if chunk.storedOffset > .stored.count or chunk.storedSize > .stored.count - chunk.storedOffset or
+               chunk.skip > chunk.outputSize or chunk.used > chunk.outputSize - chunk.skip or
+               chunk.used > .destination.count - written
+            {
+                fail Errors.InvalidFormatError{"a chunk lies outside the bytes of its read"}
+            }
+
+            let bytes = .stored.toSlice()[chunk.storedOffset until chunk.storedOffset + chunk.storedSize]
+            if Hash.xxHash64(bytes) != chunk.hash
+            {
+                fail Errors.InvalidFormatError{"a stored chunk is damaged"}
+            }
+
+            var target = .destination[written until written + chunk.used]
+            switch chunk.codec
+            {
+            case .None:
+                if chunk.storedSize != chunk.outputSize
+                {
+                    fail Errors.InvalidFormatError{"a stored chunk does not have its output size"}
+                }
+
+                Memory.copy(target.buffer, bytes.buffer + chunk.skip, target.count)
+
+            case .Zstd:
+                if chunk.skip == 0 and chunk.used == chunk.outputSize
+                {
+                    if try Compress.Zstd.decompressInto(target, bytes) != target.count
+                    {
+                        fail Errors.InvalidFormatError{"a stored chunk does not have its output size"}
+                    }
+                }
+                else
+                {
+                    inflated = try Compress.Zstd.decompress(bytes, chunk.outputSize)
+                    if inflated.count != chunk.outputSize
+                    {
+                        fail Errors.InvalidFormatError{"a stored chunk does not have its output size"}
+                    }
+
+                    Memory.copy(target.buffer, unwrap inflated.buffer + chunk.skip, target.count)
+                }
+
+            default:
+                fail Errors.UnsupportedFormatError{"the chunk is stored in a codec only a platform storage stack decompresses"}
+            }
+
+            written += chunk.used
+        }
+
+        .stored.free()
+        .chunks.free()
     }
 }
 

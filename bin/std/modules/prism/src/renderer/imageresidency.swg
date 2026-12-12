@@ -497,11 +497,12 @@ impl Renderer
 
 internal impl Renderer
 {
-    // Measures the demand of the streamed images that the draws of the frame read: for each
+    // Measures the demand of the streamed images that the draws of the frame may read: for each
     // draw, the screen pixels one unit of the texture coordinates covers at its nearest point,
     // from its box, its transform and the coordinates of its primitive, and the fraction of the
-    // screen its box covers. The next frame's plan reads them.
-    mtd measureImageDemand(world: *const RenderWorld, camera: OrbitCamera, width, height: u32)
+    // screen its box covers. The next frame's plan reads them. Draws of primitives whose geometry
+    // is still loading count too, so that their images load beside it.
+    mtd measureImageDemand(world: *const RenderWorld, screenArea: f32)
     {
         let streaming = .imageStreaming
         if not streaming or streaming.uses.isEmpty()
@@ -515,14 +516,10 @@ internal impl Renderer
             image.coverage = 0
         }
 
-        // Pixels a unit of length covers at a distance of one.
-        let eye        = camera.position()
-        let pixels     = cast(f32, height) * 0.5 / Math.tan(camera.verticalFov.radians * 0.5)
-        let screenArea = cast(f32, width) * height
-        for item in .drawItems
+        for item in .drawItems where item.primitive < .primitives.count and item.primitive < streaming.texelScales.count
         {
             let material = .primitives[item.primitive].material
-            if material + 1 >= streaming.useFirst.count or item.primitive >= streaming.texelScales.count
+            if material + 1 >= streaming.useFirst.count
             {
                 continue
             }
@@ -534,35 +531,22 @@ internal impl Renderer
                 continue
             }
 
-            // A deformed instance has no box per primitive.
-            let transform = world.transforms[item.instance]
-            var box       = world.boxes[item.instance]
-            if not world.isDeformed(item.instance)
-            {
-                box = world.primitiveBoxes[item.primitive].transformed(transform)
-            }
-
-            if box.isEmpty()
+            // The pixels one local unit covers at the nearest point of the box, and the share of
+            // the screen the box covers.
+            let view = .screenMeasure(world, item.instance, item.primitive, .lodPixels, screenArea)
+            if not view.seen
             {
                 continue
             }
 
-            // The pixels one local unit covers at the nearest point of the box, and the share of
-            // the screen the box covers.
-            let radius   = box.extent.length()
-            let distance = (box.center - eye).length()
-            let nearest  = Math.max(distance - radius, 0.0001)
-            let local    = pixels * largestScale(transform) / nearest
-            let span     = pixels * radius / Math.max(distance, radius)
-            let coverage = Math.min(Math.ConstF32.Pi * span * span / screenArea, 1)
             for i in first until end
             {
                 let use    = streaming.uses[i]
                 let texels = streaming.texelScales[item.primitive][Math.min(use.texCoord, 1)] * use.scale
-                let demand = Math.clamp(Math.log2(local / (texels > 0 ? texels : 1)), MinDemand, MaxDemand)
+                let demand = Math.clamp(Math.log2(view.scale / (texels > 0 ? texels : 1)), MinDemand, MaxDemand)
                 let image  = ref streaming.images[use.image]
                 image.demand   = Math.max(image.demand, demand)
-                image.coverage = Math.min(image.coverage + coverage, 1)
+                image.coverage = Math.min(image.coverage + view.coverage, 1)
             }
         }
     }

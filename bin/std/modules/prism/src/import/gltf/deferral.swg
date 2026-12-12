@@ -144,6 +144,51 @@ impl PrimitiveRecipe
 
         return result
     }
+
+    // Returns a hash of what the recipe builds from its ranges, from `seed`: two recipes of equal
+    // identity read equal ranges into the same primitive.
+    mtd const identity(seed: u64)->u64
+    {
+        var numbers: Array!{u64}
+        numbers.add(cast(u64, .primitive.indices))
+        numbers.add(cast(u64, .primitive.mode))
+        numbers.add(cast(u64, .texCoordSets))
+        numbers.add(.quantized ? 1_u64 : 0)
+        numbers.add(cast(u64, .tangentSet))
+        numbers.add(.dracoDecoder ? 1_u64 : 0)
+        for accessor in .accessors
+        {
+            numbers.add(cast(u64, accessor.bufferView))
+            numbers.add(accessor.byteOffset)
+            numbers.add(cast(u64, accessor.componentType))
+            numbers.add(accessor.normalized ? 1_u64 : 0)
+            numbers.add(accessor.count)
+            numbers.add(accessor.sparse.count)
+        }
+
+        for view in .views
+        {
+            numbers.add(view.byteOffset)
+            numbers.add(view.byteLength)
+            numbers.add(view.byteStride)
+        }
+
+        for range, index in .viewRanges
+        {
+            numbers.add(cast(u64, range))
+            numbers.add(.viewOffsets[index])
+        }
+        var result = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, numbers.storage()), numbers.count * #sizeof(u64)), seed)
+        result = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref .primitive.attributes), #sizeof(Attributes)), result)
+        let draco = ref .primitive.extensions.KHR_draco_mesh_compression
+        result = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref draco.attributes), #sizeof(Attributes)), result)
+        for accessor in .accessors
+        {
+            result = Hash.xxHash64(accessor.kind.toSlice(), result)
+        }
+
+        return result
+    }
 }
 
 // One byte range a deferred primitive reads, before the ranges of one file are merged, and

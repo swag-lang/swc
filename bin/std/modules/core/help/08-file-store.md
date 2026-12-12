@@ -45,7 +45,9 @@ and missing parent folders. Query methods use these indexes without opening SCC 
 returns an item summary with its type-specific index data and outgoing references.
 
 GUID lookup, exact name/tag/property lookup, direct folder listing, and direct dependency lookup
-are hash-indexed. Name and tag comparisons are case-folded using Core's Latin-1 casing rules.
+are hash-indexed. The catalog also uses a hash lookup to check name uniqueness within a folder.
+Query and folder listing results have no guaranteed order. Name and tag comparisons are case-folded
+using Core's Latin-1 casing rules.
 Property values are typed (text, signed integer, unsigned integer, float, or boolean) and compare
 exactly; range queries are not provided. `incomingReferences(target)` returns direct source items,
 and `outgoingReferences(source)` returns direct targets. `dependencies(id)` and `dependents(id)` walk
@@ -61,7 +63,7 @@ item. `Catalog.createFile(name, parentId)` creates an empty file item, while the
 accepts initial tags and indexed properties. Use
 `Catalog.rename(id, name, parentId)` to rename or move either item while updating its catalog indexes.
 `Catalog.addTag` and `Catalog.removeTag` update one item's searchable tags without disturbing its
-properties or type-specific index data.
+properties or type-specific index data. Both operations use the same case comparison as tag queries.
 `Catalog.refreshItem(id)` checks one stable path, and `Catalog.refresh()` performs a full
 reconciliation to find changed files and remove deleted entries. Call `refreshItem(id)` after
 external item edits when the open catalog must see them.
@@ -70,9 +72,9 @@ external item edits when the open catalog must see them.
 deletion is intentional; the catalogue then reports the remaining target GUID through
 `missingTargets()`. Folders must be empty before deletion.
 
-The database can always be regenerated from SCC files with `Catalog.rebuild()`. Full scans are
-intended for first creation, explicit reconciliation, or repair. Normal open loads the saved
-catalog and does not scan the object tree.
+Use `Catalog.rebuild()` to regenerate the database from SCC files. A failed rebuild preserves the
+open snapshot. Full scans are intended for first creation, explicit reconciliation, or repair.
+Normal open loads the saved catalog without scanning the object tree.
 
 The catalog is process-local while open. Coordinate writes from a single process and call
 `refreshItem` or `refresh` after edits made by other processes. SCC mutable payloads rely on the

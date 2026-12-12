@@ -1,0 +1,22 @@
+// Copies the resolved scene color before the transparent pass, so that the temporal
+// anti-aliasing can tell the pixels that transparent surfaces change (its reactive mask): the
+// G-buffer holds the motion of the opaque surfaces alone, and the history of a moving transparent
+// surface would otherwise follow the surface behind it.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uint  color;           // Resolved scene color.
+    uint  destination;     // Storage view of the copy.
+    uvec2 size;            // Texels of the frame.
+} pc;
+
+void main()
+{
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(uvec2(p), pc.size)))
+        return;
+
+    imageStore(IMAGE_RGBA16F(pc.destination), p, fetchTexel(pc.color, p, 0));
+}

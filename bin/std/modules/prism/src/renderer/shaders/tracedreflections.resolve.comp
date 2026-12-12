@@ -1,91 +1,107 @@
-// Turns the traced reflection rays into the light of each texel's lobe, at full resolution, with
-// the ratio estimator of stochastic reflections (Stachowiak 2015), as the screen-space resolve
-// does with its rays.
+// Turns the traced reflection rays into the light of each ray texel's lobe, at the resolution of
+// the rays, with the ratio estimator of stochastic reflections (Stachowiak 2015), as the
+// screen-space resolve does with its rays; the accumulation upsamples the result.
 //
-// Each texel reuses the rays of a few neighboring ray texels: a ray counts by this texel's BRDF
-// in its direction (from this texel to the hit, or the direction of a miss) over the density its
-// own texel drew it with, times the closeness in depth and normal of the two texels, and bright
-// rays count less (Karis), so that one firefly does not dominate. The output, in RGB, is the mean
-// light of the rays the screen-space reflections do not cover, or of every ray where they cover
-// all of them; A is 1 where rays were found, 0 elsewhere.
+// Each ray texel stands for the pixel of its block this frame, and reuses the rays of a few
+// neighboring ray texels: a ray counts by this texel's BRDF in its direction (from this texel to
+// the hit, or the direction of a miss) over the density its own texel drew it with, times the
+// closeness in depth and normal of the two texels, which the guide of the rays' resolution holds.
+// Rough lobes, whose rays spread more, reuse more rays: from `samples` for a mirror to twelve for
+// a roughness of one.
+//
+// A firefly is one ray much brighter than the others and than the display: the brightest ray is
+// bounded by sixteen times the weighted mean luminance of the other rays, but never below the
+// second brightest, so that a lobe whose rays find a bright surface more than once keeps all of
+// its light, nor below sixteen times the white of the exposure, so that sunlit hits among shaded
+// ones keep theirs. Only an isolated ray far above white is bounded, and the mean of what the
+// display shows is kept, where weights that favor dark rays (Karis) darken every lobe that mixes
+// sunlit and shaded hits. The output, in RGB, is the mean light of the rays the screen-space
+// reflections do not cover, or of every ray where they cover all of them; A is 1
+// where rays were found, 0 elsewhere.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
 PRISM_PUSH_CONSTANTS
 {
     uint view;           // Record of the view buffer.
-    uint depth;          // Depth of the G-buffer.
-    uint normals;        // Normals and roughness of the G-buffer.
+    uint guide;          // Guide of the rays' resolution.
     uint parameters;     // Parameters of the traced reflections.
     uint rays;           // Rays of the trace, sampled.
     uint radiance;       // Light of the rays, sampled.
-    uint destination;    // Storage view of the result.
+    uint destination;    // Storage view of the result, at the resolution of the rays.
     uint hitDistance;    // Storage view of the weighted mean distance to the chosen hits.
 } pc;
 
-// Offsets of the reused rays, in a disk, before the rotation of each texel.
-const vec2 Pattern[8] = vec2[8](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(-0.5, 0.87), vec2(-0.5, -0.87),
-                                vec2(0.0, 2.0), vec2(1.73, -1.0), vec2(-1.73, -1.0), vec2(2.0, 2.0));
+// Most rays a texel reuses, for the roughest lobe.
+const uint MaxSamples = 12u;
+
+// How many times the mean luminance of the other rays the brightest ray may reach.
+const float FireflyBound = 16.0;
+
+// How many times the white of the exposure the brightest ray may always reach.
+const float FireflyWhite = 16.0;
+
+// Offsets of the reused rays, in a disk, before the rotation of each texel: the first eight are
+// those of the screen-space resolve, the last four reach further for rough lobes.
+const vec2 Pattern[12] = vec2[12](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(-0.5, 0.87), vec2(-0.5, -0.87),
+                                  vec2(0.0, 2.0), vec2(1.73, -1.0), vec2(-1.73, -1.0), vec2(2.0, 2.0),
+                                  vec2(-2.6, 1.5), vec2(0.0, -3.0), vec2(2.6, -1.5), vec2(-2.0, -2.0));
 
 void main()
 {
-    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-    ScreenView view = SCREEN_VIEW(pc.view);
-    vec2 size = view.viewport.xy;
-    if (any(greaterThanEqual(p, ivec2(size))))
+    TracedReflectionParameters parameters = TRACED_REFLECTION_PARAMETERS(pc.parameters);
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(uvec2(cell), parameters.raySize)))
         return;
 
-    TracedReflectionParameters parameters = TRACED_REFLECTION_PARAMETERS(pc.parameters);
-    float d = fetchTexel(pc.depth, p, 0).x;
-    GBufferSample surface = readGBuffer(pc.normals, p);
-    if (d >= 1.0 || surface.roughness > parameters.maxRoughness)
+    SignalGuide surface = readGuide(pc.guide, cell);
+    if (surface.depth <= 0.0 || surface.roughness > parameters.maxRoughness)
     {
-        imageStore(IMAGE_RGBA16F(pc.destination), p, vec4(0.0));
-        imageStore(IMAGE_R32F(pc.hitDistance), p, vec4(0.0));
+        imageStore(IMAGE_RGBA16F(pc.destination), cell, vec4(0.0));
+        imageStore(IMAGE_R32F(pc.hitDistance), cell, vec4(0.0));
         return;
     }
 
-    uint  frame    = uint(view.camera.w);
-    int   scale    = int(parameters.scale);
-    ivec2 offset   = scale > 1 ? ivec2(frame & 1u, (frame >> 1) & 1u) : ivec2(0);
-    ivec2 last     = ivec2(size) - 1;
-    vec3  position = worldPosition(view, texelCenter(p, size), d);
-    vec3  v        = normalize(view.camera.xyz - position);
-    float depth    = linearDepth(view, d);
-    vec3  n        = surface.normal;
-    float nv       = max(dot(n, v), 1e-4);
-    float alpha    = max(surface.roughness * surface.roughness, TracedMinAlpha);
+    ScreenView view   = SCREEN_VIEW(pc.view);
+    uint       frame  = uint(view.camera.w);
+    vec2       size   = view.viewport.xy;
+    ivec2      offset = signalOffset(view, parameters.scale);
+    ivec2      p      = signalPixel(view, cell, parameters.scale, offset);
+    float      depth  = surface.depth;
+    vec3       position = worldFromLinearDepth(view, texelCenter(p, size), depth);
+    vec3       v      = normalize(view.camera.xyz - position);
+    vec3       n      = surface.normal;
+    float      nv     = max(dot(n, v), 1e-4);
+    float      alpha  = max(surface.roughness * surface.roughness, TracedMinAlpha);
+    uint       count  = min(parameters.samples + uint(round(float(MaxSamples - min(parameters.samples, MaxSamples)) * clamp(surface.roughness, 0.0, 1.0))), MaxSamples);
 
-    float angle   = interleavedGradientNoise(vec2(p), frame) * 2.0 * Pi;
+    float angle   = interleavedGradientNoise(vec2(cell), frame) * 2.0 * Pi;
     mat2  rotate  = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
-    ivec2 center  = ivec2((vec2(p - offset)) / float(scale) + 0.5);
     ivec2 rayLast = ivec2(parameters.raySize) - 1;
 
-    // Sums over every ray, and over the rays the screen does not cover.
-    vec3  all       = vec3(0.0);
-    float allWeight = 0.0;
-    vec3  missed    = vec3(0.0);
-    float missedWeight = 0.0;
-    float allDistance = 0.0;
-    float allDistanceWeight = 0.0;
-    float missedDistance = 0.0;
-    float missedDistanceWeight = 0.0;
-    for (uint k = 0u; k < parameters.samples; ++k)
+    // The weighted light of each reused ray, and whether the screen misses it.
+    vec3  lights[MaxSamples];
+    float weights[MaxSamples];
+    bool  missed[MaxSamples];
+    float distances[MaxSamples];
+    uint  found = 0u;
+    for (uint k = 0u; k < count; ++k)
     {
-        ivec2 cell = clamp(center + ivec2(round(rotate * Pattern[k] * parameters.spread)), ivec2(0), rayLast);
-        vec4  ray  = fetchTexel(pc.rays, cell, 0);
+        ivec2 other = clamp(cell + ivec2(round(rotate * Pattern[k] * parameters.spread)), ivec2(0), rayLast);
+        vec4  ray   = fetchTexel(pc.rays, other, 0);
         if (ray.w < 0.0)
             continue;
 
         // The texel that drew the ray, and how alike it is to this one.
-        ivec2 source        = min(cell * scale + offset, last);
-        float sourceD       = fetchTexel(pc.depth, source, 0).x;
-        GBufferSample other = readGBuffer(pc.normals, source);
-        float similarity    = exp(-abs(linearDepth(view, sourceD) - depth) / (0.05 * depth)) * pow(max(dot(other.normal, n), 0.0), 8.0);
+        SignalGuide source = readGuide(pc.guide, other);
+        if (source.depth <= 0.0)
+            continue;
+
+        float similarity = geometricSimilarity(depth, n, source.depth, source.normal, 0.05, 8.0);
         if (similarity < 1e-3)
             continue;
 
-        vec3  sourcePosition = worldPosition(view, texelCenter(source, size), sourceD);
+        vec3  sourcePosition = worldFromLinearDepth(view, texelCenter(signalPixel(view, other, parameters.scale, offset), size), source.depth);
         bool  hit            = ray.w > 0.5;
         vec3  sourceL        = hit ? normalize(ray.xyz - sourcePosition) : ray.xyz;
         vec3  l              = hit ? normalize(ray.xyz - position) : ray.xyz;
@@ -95,27 +111,67 @@ void main()
 
         // This texel's BRDF times the cosine, over the density of the ray where it was drawn.
         vec3  sourceV     = normalize(view.camera.xyz - sourcePosition);
-        float sourceAlpha = max(other.roughness * other.roughness, TracedMinAlpha);
-        float sourceNv    = max(dot(other.normal, sourceV), 1e-4);
-        float sourceNh    = max(dot(other.normal, normalize(sourceV + sourceL)), 0.0);
+        float sourceAlpha = max(source.roughness * source.roughness, TracedMinAlpha);
+        float sourceNv    = max(dot(source.normal, sourceV), 1e-4);
+        float sourceNh    = max(dot(source.normal, normalize(sourceV + sourceL)), 0.0);
         float density     = max(visibleNormalDensity(sourceNv, sourceNh, sourceAlpha), 1e-4);
         float nh          = max(dot(n, normalize(v + l)), 0.0);
         float value       = ggxDistribution(nh, alpha) * smithVisibility(nl, nv, alpha) * nl;
 
-        vec4  light  = fetchTexel(pc.radiance, cell, 0);
-        float tame   = 1.0 / (1.0 + dot(light.rgb, vec3(0.2126, 0.7152, 0.0722)) * view.exposure.x);
-        float weight = similarity * value / density * tame;
-        all       += light.rgb * weight;
-        allWeight += weight;
-        float distance = hit ? length(ray.xyz - position) : parameters.distance;
-        allDistance += distance * weight;
-        allDistanceWeight += weight;
-        if (light.a > 0.5)
+        vec4 light       = fetchTexel(pc.radiance, other, 0);
+        lights[found]  = light.rgb;
+        weights[found] = similarity * value / density;
+        missed[found]  = light.a > 0.5;
+        distances[found] = hit ? length(ray.xyz - position) : parameters.distance;
+        found += 1u;
+    }
+
+    // The two brightest rays, and the weighted luminance of all of them.
+    float brightest = -1.0;
+    float second    = 0.0;
+    uint  index     = 0u;
+    float sum       = 0.0;
+    float total     = 0.0;
+    for (uint k = 0u; k < found; ++k)
+    {
+        float luminance = dot(lights[k], vec3(0.2126, 0.7152, 0.0722));
+        sum   += luminance * weights[k];
+        total += weights[k];
+        if (luminance > brightest)
         {
-            missed       += light.rgb * weight;
-            missedWeight += weight;
-            missedDistance += distance * weight;
-            missedDistanceWeight += weight;
+            second    = max(brightest, 0.0);
+            brightest = luminance;
+            index     = k;
+        }
+        else
+            second = max(second, luminance);
+    }
+
+    // Bound the brightest ray by the others.
+    if (found > 1u && brightest > 0.0)
+    {
+        float others = total - weights[index];
+        float white  = FireflyWhite / max(view.exposure.x, 1e-12);
+        float bound  = others > 1e-6 * total ? max(FireflyBound * (sum - brightest * weights[index]) / others, max(second, white)) : brightest;
+        if (brightest > bound)
+            lights[index] *= bound / brightest;
+    }
+
+    // Sums over every ray, and over the rays the screen does not cover.
+    vec3  all          = vec3(0.0);
+    vec3  uncovered    = vec3(0.0);
+    float missedWeight = 0.0;
+    float allDistance     = 0.0;
+    float missedDistance  = 0.0;
+    for (uint k = 0u; k < found; ++k)
+    {
+        all += lights[k] * weights[k];
+        allDistance += distances[k] * weights[k];
+        if (missed[k])
+        {
+            uncovered    += lights[k] * weights[k];
+            missedWeight += weights[k];
+            missedDistance += distances[k] * weights[k];
         }
     }
 
@@ -123,15 +179,15 @@ void main()
     float resultDistance = 0.0;
     if (missedWeight > 0.0)
     {
-        result = vec4(missed / missedWeight, 1.0);
-        resultDistance = missedDistance / missedDistanceWeight;
+        result = vec4(uncovered / missedWeight, 1.0);
+        resultDistance = missedDistance / missedWeight;
     }
-    else if (allWeight > 0.0)
+    else if (total > 0.0)
     {
-        result = vec4(all / allWeight, 1.0);
-        resultDistance = allDistance / allDistanceWeight;
+        result = vec4(all / total, 1.0);
+        resultDistance = allDistance / total;
     }
 
-    imageStore(IMAGE_RGBA16F(pc.destination), p, result);
-    imageStore(IMAGE_R32F(pc.hitDistance), p, vec4(resultDistance));
+    imageStore(IMAGE_RGBA16F(pc.destination), cell, result);
+    imageStore(IMAGE_R32F(pc.hitDistance), cell, vec4(resultDistance));
 }

@@ -111,7 +111,8 @@ func graphicsApiNamed(source: string)->string
 // Only the device layer talks to a graphics API: no portable source of the module names one.
 #test
 {
-    let sourceRoot = unwrap Path.directoryName(testSourceRoot())
+    let testRoot   = testSourceRoot()
+    let sourceRoot = unwrap Path.directoryName(testRoot)
     var files      = expect Directory.enumerateFiles(sourceRoot, ".swg", recurse: true)
     Swag.require(files.count > 10)
     for file in files

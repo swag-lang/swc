@@ -156,6 +156,46 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     Swag.require(not renderer.rayStructures.isBuilt())
 }
 
+// At half resolution the traced reflections share the screen-space passes' guide of their rays;
+// at full resolution, which no screen-space signal uses by default, the full-resolution guide is
+// declared for them, after the trace and before the resolve.
+#test
+{
+    for variant in 2
+    {
+        var device: RecordingDevice
+        let gpu:    IDevice = ref device
+        var renderer        = expect Renderer.create(gpu)
+        renderer.settings.screenSpace.enabled          = true
+        renderer.settings.tracedReflections.enabled    = true
+        renderer.settings.tracedReflections.resolution = variant == 1 ? .Full : .Half
+        renderTracedCube(ref device, ref renderer, 2)
+        Swag.require(tracedPasses(ref renderer, "signal guide") == variant)
+        Swag.require(tracedPasses(ref renderer, "traced reflection resolve") == 1)
+        if variant == 1
+        {
+            var trace, guide, resolve: u64
+            for pass, i in renderer.graph.passes where pass.live
+            {
+                if pass.name == "traced reflection trace"
+                {
+                    trace = i
+                }
+                else if pass.name == "signal guide"
+                {
+                    guide = i
+                }
+                else if pass.name == "traced reflection resolve"
+                {
+                    resolve = i
+                }
+            }
+
+            Swag.require(trace < guide and guide < resolve)
+        }
+    }
+}
+
 // The reflections are not traced without the setting, without the screen-space lighting whose
 // G-buffer they read, or on a device without ray queries: the frame keeps the passes it had.
 #test

@@ -1205,6 +1205,7 @@ impl Renderer
             if screenSpace
             {
                 let screenSettings = me.globalIllumination.active ? nearFieldSettings(me.settings.screenSpace, me.settings.globalIllumination.probeSpacing) : me.settings.screenSpace
+                me.screenSpace.probes = probes.irradiance.isValid() ? ScreenProbes{me.globalIllumination.probeVolumeIndex(), me.globalIllumination.probeDataIndex(), probes} : ScreenProbes{}
                 forwardPass.screenLighting = me.screenSpace.declare(ref me.graph, screenSettings, gbuffer, width, height, me.temporal.valid)
                 if contactDirectionalSlot != Swag.U32.Max
                 {
@@ -1316,6 +1317,13 @@ impl Renderer
                 .write(copied, copy)
                 recorders.add(ref copyPass)
                 transparentPass.transmission = copy
+            }
+
+            // The anti-aliasing tells the pixels the transparent draws change from a copy of the
+            // opaque scene (std.prism.023).
+            if antiAliasing and me.transparentKeys.count and me.settings.screenSpace.antiAliasing.transparencyResponse > 0
+            {
+                recorders.add(me.screenSpace.declareOpaqueCopy(graph, sceneColor, width, height))
             }
 
             if me.transparentKeys.count

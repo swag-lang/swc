@@ -610,6 +610,17 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   bytes, Prism `boundary.swg` passed an invalid directory name, and the second Vulkan
   `meshstreaming.swg` case faulted in `Allocator.allocate`. All four test files pass when only
   the temporary-drop changes in `CodeGen.cpp` are reverted.
+- Evidence: three defects of that cleanup were isolated. `moveArgumentOrigin` stopped at the
+  `try`/`expect` wrapper, so a result passed to a `#fwd` parameter kept its pending drop and was
+  dropped once stored (Draco's `result.attributes.add(try convertAttribute(...))`). Operand
+  temporaries of `catch`, `unwrap`, `!` and `assume` ended right after the call, before a result
+  that borrows them was read (`gltf.document.swg:72`). Expression bodies of non-inlined
+  functions never registered their temporaries' drops. Stepping `moveArgumentOrigin` through
+  `AstErrorManagementExpr`, forwarding operand temporaries like results except under `catch`,
+  and flushing at the function's return for expression bodies passed draco, meshstreaming,
+  `borrowedtemporary.swg`, the native and JIT suites, with two new native cases reducing them.
+  Under `catch` an operand temporary is still dropped with the call before a borrowing result
+  is read.
 - Next: replay the owning-struct fixture from `c7344a2a45` and trace storage ownership when a
   fallible call result initializes a local or a borrowed view outlives the expression that
   produced its owner. Verify the four native consumer test files before restoring cleanup.

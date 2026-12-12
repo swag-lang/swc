@@ -358,6 +358,16 @@ func renderSettings(hasSceneLights: bool, mode: Prism.RenderMode, displayView: P
         result.globalIllumination.debugView = g_ViewerSettings.renderDebugView
     }
 
+    // Keep detail and hue in the highlights of a naturally lit scene.
+    if hasSceneLights and mode == .Raster and not result.neutralLighting and displayView == .None and result.globalIllumination.debugView == .None
+    {
+        result.toneMapper = .Agx
+        // Deep unlit recesses can fill much of the opening view. Meter the visible lit
+        // surfaces as well, including daylight that enters through a small opening.
+        result.autoExposure.lowPercentile = 0.30
+        result.autoExposure.highPercentile = 0.98
+    }
+
     return result
 }
 

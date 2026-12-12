@@ -72,8 +72,24 @@ modern engine that the first slice must not prevent; they are not part of that s
   Published Khronos samples for each feature are fixtures of `gltf.khronos.swg`. Animations,
   skins, morph targets and up to four `JOINTS_n`/`WEIGHTS_n` sets import (std.prism.025);
   `KHR_animation_pointer` channels are listed as ignored and skipped. Import cannot be cancelled.
+  Import cost scales with the document: NodePerformanceTest (10 002 nodes, 10 000 meshes and
+  materials, a 12.4 MB JSON chunk) imported in 4.3 s because the JSON decoder grew its arrays
+  through `Core.Reflection`, which aligned each buffer on the element size rounded up to a power
+  of two. Every array of an element above 64 bytes (`PrimitiveEntry`, `MaterialEntry`, ...) then
+  left the allocator pages for an operating-system reservation of its own, 10 004 of them, and the
+  Linux runtime finds a reservation by walking a list on every commit and release, so freeing the
+  document was quadratic. The reflection helpers now align on the largest power of two dividing
+  the size, which the size of any type is a multiple of. With `prismbench <scene> o.png 64 64 1`
+  (Release, lavapipe), `import_us` goes from 4 312 523 to 712 263 - 908 181 on NodePerformanceTest;
+  Sponza (about 0.68 s), ABeautifulGame (about 1.1 s) and FlightHelmet (0.5 - 0.8 s) do not change
+  beyond noise. `gltf.scaling.swg` imports 512 and 2 048 generated objects and bounds the
+  reservations the import makes (7 and 6 measured; it fails at once without the fix). What remains
+  on NodePerformanceTest is the generic JSON decoder (81% of the import instructions under
+  callgrind, about 22 MB/s: per-value error frames, a hash lookup per field, byte-wise stream
+  reads) and per-vertex accessor reads in `importPrimitive` (13%).
 - Next: accept a cancellation flag in `ImportOptions`, checked between buffers, images and meshes;
-  read `KHR_animation_pointer` with std.prism.025.
+  read `KHR_animation_pointer` with std.prism.025; copy tightly packed float accessors in bulk in
+  `importPrimitive` instead of decoding each vertex.
 - Done when: a cancelled import fails promptly, and every scene of the benchmark ladder whose
   extensions have decoders imports.
 - Related: std.prism.013, std.prism.024, std.prism.025, app.scope.model.001, app.scope.model.005
@@ -344,7 +360,7 @@ modern engine that the first slice must not prevent; they are not part of that s
   | BrainStem (and its Meshopt variant) | 0.0188 | 0.397 | 0.988 | Reference skinned-normal defect, as RiggedFigure (skinned mesh under a rotated node). |
   | CesiumMan | 0.0188 | 0.389 | 0.992 | Reference skinned-normal defect, as RiggedFigure. Fox, whose skinned mesh has no rotated parent, scores 0.0033 (covered 0.079). |
   | RecursiveSkeletons | 0.0164 | 0.053 | 0.997 | Was 0.0639: primitives without normals were shaded smooth; fixed in this run (flat normals, std.prism.019). The rest is edge aliasing on thin boxes. |
-  | DiffuseTransmissionPlant | 0.0139 | 0.162 | 0.989 | The two firefly point lights are animated but Prism's animation does not move light nodes: they stay at their rest positions (inside the pot) while the reference lights a leaf (std.prism.025, 022). |
+  | DiffuseTransmissionPlant | 0.0139 | 0.162 | 0.989 | The two firefly point lights are animated but Prism's animation did not move light nodes. Fixed: the pose moves every node item, lights included; now FLIP 0.0069, covered 0.078 (std.prism.025). |
   | NodePerformanceTest | 0.0137 | 0.268 | 0.838 | Thousands of sub-pixel nodes: coverage and aliasing of tiny triangles under 4x MSAA, Prism's box resolve of HDR samples (std.prism.019). |
   | CompareAnisotropy | 0.0135 | 0.134 | 0.998 | Anisotropic environment reflection at grazing angles: the rim of the second sphere (std.prism.020). |
   | IridescenceLamp | 0.0135 | 0.114 | 0.996 | Was 0.0156 with IoU 0.86 before the matte coverage. Rest: glass bulb transmission and the iridescent base (std.prism.020). |
@@ -357,10 +373,15 @@ modern engine that the first slice must not prevent; they are not part of that s
   | PointLightIntensityTest | 0.0120 | 0.073 | 0.995 | Point light falloff and colors match; errors on the small unlit labels' text and frame edges (filtering, aliasing). |
   | SpecularTest | 0.0120 | 0.072 | 0.990 | Specular spheres match closely; errors on label text and sphere edges (filtering, aliasing; std.prism.020 for the colored specular row). |
 
-  The skinned-normal defect of the reference inflates the animation tier's covered FLIP: three of
+  The skinned-normal defect of the reference inflated the animation tier's covered FLIP: three of
   its eight scenes (and BrainStem's Meshopt variant) cannot match without copying the defect.
-  Either pin a Sample Viewer release that fixes it or render those scenes with the defect
-  documented; do not change Prism to match.
+  `scenes.json` now flags those four variants with `referenceDefect: skinned-normals`, a defect
+  of the top-level `referenceDefects` that names the package and the versions that have it
+  (`@khronosgroup/gltf-viewer` 1.2.0, the vertex shader multiplying the skinned normal by the
+  mesh node's normal matrix). The scenes still render and score; the report shows the defect
+  beside them, the tier means leave them out, and `compare` lists their image changes as
+  `flagged` unless `--include-reference-defects`. Pinning a version the defect does not list
+  scores them again. Prism is not changed to match.
 - Evidence: the Sample Viewer has image-based lighting only, so it cannot judge global
   illumination. The manifest's `gi` entry adds fixtures that can: `sponza` reuses the pinned
   Sponza files under rigs the manifest owns (`noon` and `afternoon`, a 100000 lux punctual sun at
@@ -373,8 +394,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   fixtures"; baseline in std.prism.023). The direct light, which Prism computes as the reference
   does, agrees within 0.3 to 7 % under the sun and 4 to 17 % under the point light, which validates
   the conversion, the camera and the shadow maps.
-- Next: pin a Sample Viewer release without the skinned-normal defect, or mark the four affected
-  scenes in the manifest so their scores read as such. Compare frames at several animation times,
+- Next: pin a Sample Viewer release without the skinned-normal defect once one is published, and
+  drop the flag (the defect lapses by itself when the pinned version changes). Compare frames at several animation times,
   not only time zero, once the reference can be stepped the same way. Run the scenes with
   punctual lights a second time with Prism's shadows on, as their own measure, since the reference
   has none. Add Filament and Babylon.js as further references. Add the large published
@@ -512,8 +533,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   4.50 form (`src/renderer/shaders/prelude.glsl`) that a 3.30 prelude maps to names.
 - Progress: the forward shaders read texture coordinate sets 0 to 3 with `KHR_texture_transform`,
   `COLOR_0`, the three alpha modes, double-sided lighting, emissive strength and unlit, then
-  clearcoat, specular, IOR, sheen (the Charlie sheen table in the BRDF table's blue and alpha
-  channels and a Charlie-prefiltered sheen cube baked by `Prism.EnvironmentBaker`), iridescence,
+  clearcoat, specular, IOR, sheen (the Charlie sheen albedo in the BRDF table's alpha channel
+  and a Charlie-prefiltered sheen cube baked by `Prism.EnvironmentBaker`), iridescence,
   anisotropy, transmission, volume, diffuse transmission and dispersion, each a shader feature bit
   (std.prism.021). Transmission samples a copy of the opaque scene color with its mip chain,
   made by a declared render graph pass after the opaque passes, at a level chosen from roughness
@@ -546,6 +567,37 @@ modern engine that the first slice must not prevent; they are not part of that s
   test lights an 8 by 8 square in a 64 by 64 frame and checks that the chain keeps its mean
   within 0.1 percent over four levels and that the displayed total stays within 2 percent.
   Emissive surfaces also light the scene as area lights (std.prism.031).
+- Decision: the sheen is one lobe everywhere, Charlie with the visibility of Estevez and Kulla.
+  The prefiltered sheen light is scaled by that lobe's directional albedo, the same value the
+  layers under the sheen lose (`iblSheenAlbedo`), clamped to one where the visibility fit
+  overshoots at low roughness and grazing angles. Before, the light was scaled by the albedo of
+  a Charlie lobe with Ashikhmin's visibility, as the Sample Viewer does, which differs from the
+  share removed by up to a quarter of the light: under a uniform environment a white sheen over a
+  white layer reflected 1.17 of the light at sheen roughness 0.3 seen at cosine 0.2, and 0.93 at
+  roughness 1 and cosine 0.5. `tests/cases/integration/environment.swg` checks that white
+  furnace and the table against an independent integration of the lobe.
+- Evidence: the sheen differences with the reference come from the reference. Decoded, the Sample
+  Viewer's `lut_sheen_E.png` holds the sRGB encoding of this directional albedo (to three
+  decimals for sheen roughness 0.4 to 1, with the roughness clamped near 0.26 below), and the
+  viewer reads it as linear: at roughness 0.5 seen at cosine 0.5 the base layer loses 0.47 of its
+  light instead of 0.19, hence the whiter, duller fabric. Its Charlie table (`u_CharlieLUT`, baked
+  in `ibl_filtering.frag`) draws half vectors from the Charlie distribution without dividing by
+  their density, and evaluates the distribution with the perceptual roughness where the samples
+  use its square, so its sheen light is 10 to 40 percent above the integral of its own lobe (1.65
+  against 1.19 at roughness 0.1, cosine 0.05). Neither is reproduced. The consistent lobe moves
+  the four sheen scenes further from the reference (2026-12-11, FLIP and covered FLIP, before ->
+  after): SheenChair 0.0233 (0.266) -> 0.0260 (0.297), SheenWoodLeatherSofa 0.0132 (0.108) ->
+  0.0145 (0.119), ToyCar 0.0132 (0.181) -> 0.0166 (0.228), CompareSheen 0.0123 (0.117) -> 0.0149
+  (0.141); no other scene of the corpus has a sheen, and the GGX channels of the table are
+  unchanged. These scenes cannot pass the image score against this reference without copying its
+  defects; they need a reference that integrates the lobe.
+- Evidence: the anisotropic GGX (distribution, height-correlated visibility, `alphaT = mix(alpha,
+  1, strength^2)`, `alphaB = alpha`), the direction from the texture and rotation, and the bent
+  normal of the image-based term are the Sample Viewer's formulas. CompareAnisotropy's second
+  sphere still differs: on its spiral cap the reference shows bright radial wedges, Prism a darker
+  cap with concentric rings. Suspect the tangent frame on the cap, where the texture coordinates
+  converge: Prism averages face tangents per welded vertex (`computeTangents` in
+  `src/renderer/renderer.swg`), the viewer unwelds the mesh and runs MikkTSpace.
 - Next: `KHR_materials_variants` switching from the viewer; volume thickness from the scene's depth
   instead of the authored factor alone.
 - Done when: every scene of the materials tier passes the image score of std.prism.018.
@@ -998,14 +1050,30 @@ modern engine that the first slice must not prevent; they are not part of that s
   (0.692 at rest pose in the first run); Fox 0.0033, MorphStressTest 0.0046, InterpolationTest
   0.0090, AnimatedMorphCube 0.0104. RiggedFigure 0.0237, BrainStem 0.0188 and CesiumMan 0.0188 differ by
   a defect of the reference, not of Prism: the Sample Viewer turns skinned normals by the mesh
-  node's world transform a second time (std.prism.018). Defect: animation does not move the nodes
-  of punctual lights. DiffuseTransmissionPlant (FLIP 0.0139, covered 0.162) animates its two
-  firefly lights (nodes 3 and 14) from their rest positions near the pot to (0.096, 0.680, -0.041)
-  and (0.244, 0.493, 0.008) at time zero; Prism lights from the rest positions, and the leaf the
-  reference lights stays dark.
-- Next: measure the Animator on an idle machine and against the frame budget; move pose and
+  node's world transform a second time (std.prism.018).
+- Evidence: a posed node moves everything it places through one path. The render world names
+  what a node places with an internal `NodeItem` (kind, slot, generation: a mesh instance or a
+  light today) and moves it with `RenderWorld.placeItem`, the only switch on the kind;
+  extraction and refresh move existing instances and lights through it too. The rig lists its
+  items (each mesh placement with its `EXT_mesh_gpu_instancing` offset, then the light of every
+  shown node, hidden subtrees excluded as extraction does), an `AnimationInstance` holds one
+  `NodeItem` per rig item (`bind` takes the extracted ones, `attach` adds its own instances and
+  lights), and `write` places every item, then deforms the skinned and morphed instances. It
+  allocates nothing per frame, and the `Animator` batches still write disjoint slots. Tests:
+  the functional `animation.swg` firefly scene (a light under a node a clip translates and turns,
+  checked at 0, 1 and 2 s in position and direction, bound and attached, through an `Animator`);
+  the Vulkan `integration/lights.swg` case where the lit spot on the ground follows the posed
+  light from frame to frame (it fails before the change). DiffuseTransmissionPlant with
+  `-animation FirstFrame` went from FLIP 0.0139, covered 0.162, PSNR 34.1 dB to 0.0069, 0.078,
+  40.5 dB: the fireflies light the leaf as the reference does. The other animation and lighting
+  scenes and DamagedHelmet kept their image scores exactly.
+- Next: give the render world cameras and reflection probes placed by nodes, as new `NodeItem`
+  kinds, so animated cameras and probes follow their nodes (the view takes its camera from the
+  caller today); measure the Animator on an idle machine and against the frame budget; move pose and
   palette evaluation to a compute pass once the explicit device has storage buffers, keeping the
-  per-instance ranges; skin with more than four influences; read `KHR_animation_pointer`; compare
+  per-instance ranges; skin with more than four influences; read `KHR_animation_pointer` (until
+  then it stays listed in `Scene.ignoredExtensions` and its channels, animated visibility among
+  them, are dropped); compare
   frames with the glTF Sample Viewer at fixed times in the benchmark.
 - Done when: every animation-tier scene plays as in the glTF Sample Viewer, and a thousand
   skinned characters animate within frame budget.
@@ -1330,11 +1398,26 @@ modern engine that the first slice must not prevent; they are not part of that s
   Sponza from 5.9 ms to 0.55 ms (frame 417 ms to 174 ms), DamagedHelmet from 0.13 ms to 0.10 ms;
   frames are identical. Command (release prismbench, `VK_DRIVER_FILES` set to lavapipe):
   `prismbench <scene> out.png 640 360 20`.
-- Remaining encoding cost: the forward pass still writes one set per material (10 000 per frame on
-  NodePerformanceTest), and every draw still binds set 1 for its `Draw` block. Both go when the
-  forward, prepass and shadow pipelines read their material record and transforms from storage
-  buffers of the tables by indices in push constants, and their maps through `prismTexture2D`
-  (the step named in Next below).
+- Outcome (bindless forward draws): the forward, depth prepass, shadow and transparent pipelines
+  read what changes per draw through the tables. Each draw pushes `Prism.ForwardConstants` (light
+  data, draw table, material table, instance and material indices); the vertex stage reads the
+  instance's `DrawRecord` (model and normal matrices) from the frame's draw table, a storage
+  buffer written once per frame from the render world; the shaders read the `MaterialRecord`
+  from the material table, written when the materials change, and sample each map through the
+  texture and sampler table entries the record holds (`materialMap` in `material.glsl`). The
+  `Material` and `Draw` uniform blocks and the 19 material samplers are gone; set 1 keeps only
+  what a pass binds once (frame, environment, transmission source, light textures). The guard
+  in `tests/cases/integration/encoding.swg` now requires four times the draws of one material to
+  add only draws and pushes: no set written or bound. On NodePerformanceTest `submit` went from
+  132 ms to 67 ms median, frame from 1.92 s to 1.11 s (lavapipe pass times also drop: shadow 760
+  to 451 ms, forward 500 to 360 ms); Sponza `submit` 0.52 to 0.29 ms, frame 291 to 220 ms;
+  DamagedHelmet `submit` 0.13 to 0.08 ms. Frames are bit-identical on the three scenes.
+- Remaining encoding cost: about 1 us per recorded Vulkan command on lavapipe (a push, a draw and,
+  per mesh, a vertex and an index bind), on one thread: parallel translation (std.prism.014). The
+  draw table is rewritten whole every frame; an open world uploads only the instances that moved,
+  and later builds the draw list on the GPU (std.prism.012). Every pipeline switch still writes a
+  set-1 set for the per-pass bindings, since each pipeline has its own set layout: sharing one
+  layout between pipelines with the same bindings removes those writes.
 - Next: write the lighting passes against this contract (std.prism.023). Move the forward,
   background, tone mapping and environment passes from `setUniforms` and `setTexture` to push
   constants and the tables, then remove the name-bound blocks and samplers,

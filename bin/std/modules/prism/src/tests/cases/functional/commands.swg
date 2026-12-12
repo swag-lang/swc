@@ -61,8 +61,9 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
 }
 
 // A scene records a depth prepass that clears an HDR target, a forward pass that resumes it, sets
-// the frame uniforms and the light data once and draws each placed primitive after binding everything it reads, then
-// an output pass that clears the target to the background and maps the HDR target into it.
+// the frame uniforms once and draws each placed primitive after binding its buffers and pushing
+// the indices of its records, then an output pass that clears the target to the background and
+// maps the HDR target into it.
 #test
 {
     var device: RecordingDevice
@@ -90,8 +91,7 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     var indices:       bool
     var texture:       bool
     var frameUniforms: u32
-    var lightData:     u32
-    var drawUniforms:  bool
+    var constants:     bool
     var drawPipelines: Array!{u32}
     for i in 1 until commands.count - 1
     {
@@ -111,30 +111,26 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
             texture = true
 
         case .SetUniforms:
-            if command.slot == 0
+            if command.slot == ForwardPass.FrameBinding
             {
                 frameUniforms += 1
             }
-            else
-            {
-                drawUniforms = true
-            }
 
         case .SetPushConstants:
-            lightData += 1
+            constants = true
 
         case .DrawIndexed:
-            Swag.require(pipeline != 0 and vertices and indices and texture and drawUniforms)
+            Swag.require(pipeline != 0 and vertices and indices and texture and constants)
             Swag.require(command.count == 36)
             drawPipelines.add(pipeline)
-            drawUniforms = false
+            constants = false
 
         default:
             Swag.require(false, "a pass records an unexpected command")
         }
     }
 
-    Swag.require(frameUniforms == 1 and lightData == 1)
+    Swag.require(frameUniforms == 1)
     Swag.require(drawPipelines.count == 2 and drawPipelines[0] != drawPipelines[1])
 }
 

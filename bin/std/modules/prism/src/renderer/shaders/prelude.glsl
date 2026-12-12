@@ -1,11 +1,13 @@
 // Declarations shared by the forward shaders, inserted right after the `#version` line.
 //
-// Resource bindings are spelled through macros that name the set and binding of each resource:
-// set 0 for what a frame binds once (the frame constants, the environment, the transmission
-// source), set 1 for a material (its record and its maps), set 2 for a draw. The device gives the
-// blocks and samplers a pipeline lists the bindings of its own layout, by name; the numbers here
-// keep the stages of one pipeline in agreement until the forward pass moves to push constants and
-// the bindless tables (std.prism.029).
+// What a pass binds once is spelled through macros that name a set and a binding: the frame
+// constants, the environment, the transmission source and the light textures. The device gives
+// the blocks and samplers a pipeline lists the bindings of its own layout, by name; the numbers
+// here keep the stages of one pipeline in agreement.
+//
+// What changes from draw to draw reaches the shaders through the bindless tables, named by the
+// push constants of the draw: its transforms, in the frame's draw table, and its material record
+// and maps, in the renderer's material table (std.prism.029). A draw binds no descriptor set.
 #define BLOCK(set_, binding_) layout(std140, set = set_, binding = binding_)
 #define SAMPLER(set_, binding_) layout(set = set_, binding = binding_)
 #define VARYING(location_) layout(location = location_)
@@ -23,8 +25,31 @@ BLOCK(0, 0) uniform Frame
     uvec4 emissiveLighting;  // Entry of the emissive radiance of each pixel, zero for none, then the width of a row.
 };
 
-BLOCK(2, 0) uniform Draw
+// The push constants of a forward draw, as Prism.ForwardConstants packs them. The light data
+// index comes first, where the light functions read it.
+PRISM_PUSH_CONSTANTS
+{
+    uint lightDataIndex;     // Buffer table entry of the light data.
+    uint drawTable;          // Buffer table entry of the frame's draw records.
+    uint materialTable;      // Buffer table entry of the material records.
+    uint drawIndex;          // Record of the draw in the draw table.
+    uint materialIndex;      // Record of the draw's material in the material table.
+    uint probeVolumeIndex;   // Constants of the probe volume, zero when shading does not read it (probes.glsl).
+    uint probeDataIndex;     // Data of its probes.
+} prismPush;
+#define PRISM_PUSH_DECLARED 1
+
+// The transforms of one draw, as Prism.DrawRecord packs them.
+struct DrawRecord
 {
     mat4 model;
     mat4 normalMatrix;
 };
+
+PRISM_BUFFER(DrawRecords) { DrawRecord records[]; } PRISM_BUFFER_INSTANCE(prismDrawTables);
+
+// Returns the transforms of the draw.
+DrawRecord drawRecord()
+{
+    return prismBuffer(prismDrawTables, prismPush.drawTable).records[prismPush.drawIndex];
+}

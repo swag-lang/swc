@@ -273,3 +273,91 @@ func requireRotation(actual, expected: Quaternion)
 
     Swag.require(world.instanceCount() == Count + 1)
 }
+
+// A carrier moved two units along X and turned a quarter around Y over two seconds, holding a
+// firefly light one unit along its X axis, and a hidden child holding a light.
+func fireflyScene()->Scene
+{
+    var result: #returntype
+    result.lights.add(Light{kind: .Spot, intensity: 5})
+
+    var carrier = Node{name: "Carrier"}
+    carrier.children.add(1)
+    carrier.children.add(2)
+    result.nodes.add(#move carrier)
+    result.nodes.add(Node{name: "Firefly", light: 0, translation: {1, 0, 0}})
+    result.nodes.add(Node{name: "Hidden", light: 0, visible: false})
+    result.roots.add(0)
+
+    let half = Math.sqrt(0.5_f32)
+    var clip: Animation
+    clip.name = "Fly"
+    let times: [2] f32 = [0, 2]
+    var move = AnimationSampler{components: 3}
+    move.times.add(times)
+    let positions: [6] f32 = [0, 0, 0, 4, 0, 0]
+    move.values.add(positions)
+    var turn = AnimationSampler{components: 4}
+    turn.times.add(times)
+    let rotations: [8] f32 = [0, 0, 0, 1, 0, half, 0, half]
+    turn.values.add(rotations)
+    clip.samplers.add(#move move)
+    clip.samplers.add(#move turn)
+    clip.channels.add(AnimationChannel{node: 0, path: .Translation, sampler: 0})
+    clip.channels.add(AnimationChannel{node: 0, path: .Rotation, sampler: 1})
+    result.animations.add(#move clip)
+    return result
+}
+
+// A light under an animated node follows the clip, in position and direction, whether the
+// instance takes over the lights of an extracted world or adds its own; a hidden node's light
+// stays out of both.
+#test
+{
+    let scene = fireflyScene()
+    let rig   = AnimationRig.create(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    Swag.require(world.lightCount() == 1 and not world.lightOf(2).isValid())
+    let light = world.lightOf(1)
+    requireVector(world.lightPosition(light), {1, 0, 0})
+
+    // At 0, 1 and 2 seconds the carrier stands at 0, 2 and 4 along X, turned 0, 45 and 90 degrees:
+    // the light's offset (1, 0, 0) turns to (cos a, 0, -sin a), its axis -Z to (-sin a, 0, -cos a).
+    let half = Math.sqrt(0.5_f32)
+    var instance = AnimationInstance.create(ref rig)
+    instance.bind(ref world)
+    instance.players.add(AnimationPlayer{clip: 0, looping: false})
+    instance.evaluate(ref world)
+    requireVector(world.lightPosition(light), {1, 0, 0})
+    requireVector(world.lightDirection(light), {0, 0, -1})
+
+    instance.players[0].time = 1
+    instance.evaluate(ref world)
+    requireVector(world.lightPosition(light), {2 + half, 0, -half})
+    requireVector(world.lightDirection(light), {-half, 0, -half})
+
+    instance.players[0].time = 2
+    instance.evaluate(ref world)
+    requireVector(world.lightPosition(light), {4, 0, -1})
+    requireVector(world.lightDirection(light), {-1, 0, 0})
+    Swag.require(world.lightCount() == 1)
+
+    // An attached copy, placed by its root and advanced by an animator, adds its own light.
+    var copies: RenderWorld
+    var copy = AnimationInstance.create(ref rig)
+    copy.root = Matrix4x4.createTranslation({0, 10, 0})
+    copy.players.add(AnimationPlayer{clip: 0, looping: false})
+    copy.attach(ref copies)
+    Swag.require(copies.lightCount() == 1)
+    let copied = LightHandle{0, 1}
+    requireVector(copies.lightPosition(copied), {1, 10, 0})
+
+    var animator: Animator
+    let instances: [1] *AnimationInstance = [ref copy]
+    expect animator.evaluate(instances, ref copies, 1)
+    requireVector(copies.lightPosition(copied), {2 + half, 10, -half})
+
+    copy.detach(ref copies)
+    Swag.require(copies.lightCount() == 0)
+}

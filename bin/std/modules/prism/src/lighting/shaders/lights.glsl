@@ -30,12 +30,15 @@
 
 #ifdef PRISM_LIGHTS
 
+// A stage whose prelude declares a larger push constant block starts it with lightDataIndex.
+#ifndef PRISM_PUSH_DECLARED
 PRISM_PUSH_CONSTANTS
 {
     uint lightDataIndex;
     uint probeVolumeIndex;   // Constants of the probe volume, zero when shading does not read it (probes.glsl).
     uint probeDataIndex;     // Data of its probes.
 } prismPush;
+#endif
 
 PRISM_BUFFER(LightData) { uvec4 texels[]; } PRISM_BUFFER_INSTANCE(prismLightBuffers);
 

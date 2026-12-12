@@ -83,9 +83,3 @@ float visibilitySheen(float nl, float nv, float sheenRoughness)
     float alpha = max(sheenRoughness * sheenRoughness, 1e-6);
     return clamp(1.0 / ((1.0 + sheenLambda(nv, alpha) + sheenLambda(nl, alpha)) * (4.0 * nv * nl)), 0.0, 1.0);
 }
-
-// Ashikhmin visibility, the cheaper sheen visibility the image-based table integrates.
-float visibilityAshikhmin(float nl, float nv)
-{
-    return clamp(1.0 / (4.0 * (nl + nv - nl * nv)), 0.0, 1.0);
-}

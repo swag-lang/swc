@@ -518,3 +518,75 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     Swag.require(sharp < 0.08, "a point light casts a soft shadow")
     Swag.require(Math.abs(wide - 0.3 * 0.7) < 0.08, "the penumbra of a sphere light has the wrong width")
 }
+
+// A point light one meter above the ground, carried by a node that a clip moves from x = -1 to
+// x = 1 over two seconds, lights the ground under it at every time it is posed: the lit spot
+// follows the pose from one frame to the next.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    var scene = litGround([], [])
+    scene.lights.add(Light{kind: .Point, intensity: 2})
+    var carrier = Node{}
+    carrier.children.add(2)
+    scene.nodes.add(#move carrier)
+    scene.nodes.add(Node{light: 0, translation: {0, 1, 0}})
+    scene.roots.add(1)
+
+    var clip: Animation
+    var move = AnimationSampler{components: 3}
+    let times:     [2] f32 = [0, 2]
+    let positions: [6] f32 = [-1, 0, 0, 1, 0, 0]
+    move.times.add(times)
+    move.values.add(positions)
+    clip.samplers.add(#move move)
+    clip.channels.add(AnimationChannel{node: 1, path: .Translation, sampler: 0})
+    scene.animations.add(#move clip)
+
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.toneMapper           = .Clamp
+    renderer.settings.environmentIntensity = 0
+    renderer.settings.shadows.enabled      = false
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let rig  = AnimationRig.create(ref scene)
+    var pose = AnimationInstance.create(ref rig)
+    pose.bind(ref world)
+    pose.players.add(AnimationPlayer{clip: 0, looping: false})
+
+    let camera = overhead({0, 0, 0})
+    let target = expect gpu.createTarget({width: LitSize, height: LitSize})
+    defer gpu.destroyTarget(target)
+
+    // Returns the linear red of the ground at x = -1, 0 and 1, with the clip at `time`.
+    func litAt(renderer: *Renderer, world: *RenderWorld, pose: *AnimationInstance, time: f32, gpu: IDevice, target: TargetHandle, camera: OrbitCamera)->[3] f32 fail
+    {
+        pose.players[0].time = time
+        pose.evaluate(world)
+        try renderer.render(world, camera, target, {0, 0, 0, 1})
+        let image = try gpu.readTarget(target)
+        var result: #returntype
+        let grounds: [3] f32 = [-1, 0, 1]
+        for ground, index in grounds
+        {
+            let (x, y) = pixelOf(camera.viewMatrix().multiplied(camera.projectionMatrix(1)), {ground, 0, 0}, LitSize)
+            result[index] = linearRed(image, x, y)
+        }
+
+        return result
+    }
+
+    // Under the light the ground receives 2 lux, two meters aside 2 / 5^1.5 lux: the spot stands
+    // under the light's posed position, not at its rest position at the origin.
+    let start  = expect litAt(ref renderer, ref world, ref pose, 0, gpu, target, camera)
+    let middle = expect litAt(ref renderer, ref world, ref pose, 1, gpu, target, camera)
+    let end    = expect litAt(ref renderer, ref world, ref pose, 2, gpu, target, camera)
+    Swag.require(start[0] > 4 * start[2] and start[0] > start[1], "the light did not follow the pose at its start")
+    Swag.require(middle[1] > middle[0] and middle[1] > middle[2], "the light did not follow the pose in its middle")
+    Swag.require(end[2] > 4 * end[0] and end[2] > end[1], "the light did not follow the pose at its end")
+}

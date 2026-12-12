@@ -31,12 +31,25 @@ func openPooledMember(host: *Testing.HeadlessHost, explorer: *Explorer, name: st
     {
         explorer.grid.select(index)
         explorer.activate(index)
-        for preview in explorer.previews where preview.started and preview.opening
+        for 16
         {
-            preview.task.wait()
+            var pending = explorer.pendingOpen != Swag.U64.Max
+            for preview in explorer.previews where preview.started and
+                                                 (preview.opening or preview.generation != explorer.generation)
+            {
+                preview.task.wait()
+                pending = true
+            }
+
+            if not pending
+            {
+                return
+            }
+
+            host.pump()
         }
 
-        host.pump()
+        Swag.require(false, Format.toString("archive member opening did not settle: %", name))
         return
     }
 

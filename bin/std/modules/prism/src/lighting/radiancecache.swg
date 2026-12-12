@@ -19,7 +19,7 @@ struct RadianceCacheModel
 
 internal impl RadianceCacheCell
 {
-    const ProbeLimit = 16_u32
+    const ProbeLimit  = 16_u32
     const SampleLimit = 4096_u32
 
     // Converts a world position to a half-meter cell, matching the cache shader.
@@ -70,13 +70,13 @@ internal impl RadianceCacheModel
 
             if cell.position == position
             {
-                if cell.samples >= SampleLimit
+                if cell.samples >= RadianceCacheCell.SampleLimit
                 {
                     cell.samples /= 2
                 }
 
                 cell.radiance += (radiance - cell.radiance) / cast(f32, cell.samples + 1)
-                cell.samples += 1
+                cell.samples  += 1
                 return true
             }
         }
@@ -99,7 +99,7 @@ internal impl RadianceCacheModel
 
             if cell.position == position
             {
-                result^ = cell.radiance
+                deref result = cell.radiance
                 return true
             }
         }

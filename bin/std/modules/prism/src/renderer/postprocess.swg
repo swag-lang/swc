@@ -84,7 +84,7 @@ struct PostProcess
     localSourceHeight:  u32
     localWidth:         u32
     localHeight:        u32
-    metering:           bool     // Whether the previous frame metered its exposure.
+    meteredFrames:      u32      // Metering updates since the scene last changed.
     clock:              Time.Stopwatch     // Time since the previous metered frame.
 
     // Recorders of the current frame's passes.
@@ -246,7 +246,7 @@ impl PostProcess
             .chainTexels = texels
         }
 
-        if autoExposure.enabled and autoExposure.localStrength > 0 and not .localExposure.isValid()
+        if autoExposure.enabled and autoExposure.lockAfterFrames == 0 and autoExposure.localStrength > 0 and not .localExposure.isValid()
         {
             let localWidth  = Math.max((sourceWidth + LocalMapStep - 1) / LocalMapStep, 1)
             let localHeight = Math.max((sourceHeight + LocalMapStep - 1) / LocalMapStep, 1)
@@ -269,11 +269,21 @@ impl PostProcess
     // `manualScale` is the exposure the forward pass applied.
     mtd declare(graph: *RenderGraph, sceneColor: GraphResource, settings: RenderSettings, output: *ToneMapPass, recorders: *Array!{IRenderPass})
     {
-        let bloom    = settings.bloom.intensity > 0 and .levels.count > 1
-        let metering = settings.autoExposure.enabled
+        let auto = settings.autoExposure
+        let bloom = settings.bloom.intensity > 0 and .levels.count > 1
+        let metering = auto.enabled and (auto.lockAfterFrames == 0 or .meteredFrames < auto.lockAfterFrames)
+        if auto.enabled
+        {
+            output.exposure = graph.importBuffer("exposure", .exposure)
+            output.uniforms.resources[2] = .exposureEntry.index
+        }
+        else
+        {
+            .resetExposure()
+        }
+
         if not bloom and not metering
         {
-            .metering = false
             return
         }
 
@@ -307,7 +317,6 @@ impl PostProcess
         if metering
         {
             let histogram = graph.importBuffer("exposure histogram", .histogram)
-            let state     = graph.importBuffer("exposure", .exposure)
             let level     = .levels[0]
             .exposurePass = {histogramPipeline: .histogramPipeline, resolvePipeline: .resolvePipeline, histogram: histogram}
             .exposurePass.counting.tables = [.histogramEntry.index, .sourceEntry.index, .samplerEntry.index, 0]
@@ -317,10 +326,10 @@ impl PostProcess
             let metered = graph.addPass("exposure", .Compute)
             graph.read(metered, source)
             graph.write(metered, histogram)
-            graph.write(metered, state)
+            graph.write(metered, output.exposure)
             recorders.add(ref .exposurePass)
 
-            if settings.autoExposure.localStrength > 0 and .localExposure.isValid()
+            if auto.lockAfterFrames == 0 and auto.localStrength > 0 and .localExposure.isValid()
             {
                 let local = graph.importBuffer("local exposure", .localExposure)
                 .localPass = {pipeline: .localPipeline,
@@ -338,9 +347,6 @@ impl PostProcess
                 output.uniforms.local        = {Math.clamp(settings.autoExposure.localStrength, 0, 1),
                                                 cast(f32, .localSourceWidth), cast(f32, .localSourceHeight), cast(f32, LocalMapStep)}
             }
-
-            output.exposure = state
-            output.uniforms.resources[2] = .exposureEntry.index
         }
     }
 
@@ -452,6 +458,12 @@ private impl PostProcess
         .levels.clear()
     }
 
+    internal mtd resetExposure()
+    {
+        .meteredFrames = 0
+        .clock.reset()
+    }
+
     // Returns the constants of the exposure resolve of this frame, and restarts its clock.
     mtd exposureConstants(settings: RenderSettings)->ExposureConstants
     {
@@ -460,11 +472,11 @@ private impl PostProcess
         let auto = settings.autoExposure
 
         var result: #returntype
-        result.tables = [.histogramEntry.index, .exposureEntry.index, .metering ? 0 : 1, 0]
+        result.tables = [.histogramEntry.index, .exposureEntry.index, .meteredFrames == 0 ? 1 : 0, 0]
         result.range  = {MinLog2, RangeLog2, settings.exposure.scale, auto.compensation}
         result.limits = {auto.minEv100, auto.maxEv100, adaptation(seconds, auto.adaptationSpeed), auto.lowPercentile}
         result.extra  = {auto.highPercentile, 0, 0, 0}
-        .metering     = true
+        .meteredFrames = Math.min(.meteredFrames, Swag.U32.Max - 1) + 1
         return result
     }
 }

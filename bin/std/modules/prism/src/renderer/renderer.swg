@@ -606,6 +606,7 @@ impl Renderer
     {
         .release()
         defer #fail .release()
+        .post.resetExposure()
         try .globalIllumination.cache.clear(.device)
 
         for sampler in scene.samplers

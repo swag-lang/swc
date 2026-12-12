@@ -1401,6 +1401,59 @@ modern engine that the first slice must not prevent; they are not part of that s
   afternoon gallery without them reads indirect energy 0.86 and indirect rel. 0.34 (0.35 with them,
   0.30 without the traced reflections); the rest is the hit shading, whose further bounce is the
   probes' diffuse irradiance.
+- Decision: the traced reflections resolve at the resolution of their rays and the accumulation
+  upsamples them, as the screen-space signals do. The resolve reads the guide of the rays'
+  resolution (the screen-space passes' own when they declared it, a "traced reflection guide" pass
+  otherwise, after the trace) instead of the G-buffer, and rough lobes reuse more rays: `samples`
+  for a mirror, twelve at roughness one, the last four further away. The accumulation loads the
+  three by three ray texels and guides of its workgroup into shared memory and upsamples them with
+  the bilinear tent times the depth and normal similarity, then reprojects, clips and composes as
+  before. `ScreenDispatch` holds sixteen bindings, one per push constant word, since the
+  accumulation binds nine.
+- Decision: the Karis weights of the traced resolve give way to a bound of the brightest ray: by
+  sixteen times the weighted mean luminance of the other rays, but never below the second brightest
+  ray nor below sixteen times the white of the exposure. Only an isolated ray far above white is
+  bounded, so lobes that mix sunlit and shaded hits keep their mean. On the six arcade and gallery
+  views (120 frames) a bound of four times the others alone cost noon arcade indirect rel. 0.477 to
+  0.511 and energy 0.80 to 0.70, and lamp arcade 0.364 to 0.406; eight times with four times white
+  still cost noon arcade 0.477 to 0.485; sixteen and sixteen stay within 0.002 of no bound at all
+  (noon arcade 0.479, noon gallery 0.346 against 0.343). The afternoon gallery, which lost energy
+  to the Karis weights (0.90 to 0.81 in the table above), now reads indirect energy 0.98 and
+  indirect rel. 0.290 with the traced reflections (`screenRoughness` 0 and 0.6) against 1.11 and
+  0.321 without, FLIP 0.134 against 0.143; the lamp arcade keeps its gain, indirect rel. 0.433
+  without against 0.364 with, energy 0.86 against 0.94 (120 frames, current master).
+- Decision: `screenRoughness` stays 0.4. On the six arcade and gallery views, 0, 0.4 and 0.6 differ
+  by at most 0.002 in indirect rel. and 0.0005 in FLIP: Sponza's surfaces are rough enough that the
+  screen-space hits hardly ever cover a traced lobe, and 0.4 keeps the screen's exact hits where a
+  glossier scene has them. `prismbench -screen-roughness` overrides it.
+- Decision: hits keep the probes' irradiance for their diffuse part and the probes' radiance
+  toward the mirror direction for their specular part (the optional radiance-cache shading is not
+  needed: the second glossy bounce already reads the probes' radiance).
+- Progress: cost at 320x180 on lavapipe under the validation layer, the last of twelve frames
+  (`integration/tracedreflections.swg`), before then after: trace 1.6 then 1.0 ms, resolve 17.3
+  then 1.4 ms, accumulation 4.2 then 3.5 ms, the three passes 23.1 then 5.9 ms (a quarter); the
+  mirror image of the slab reads 247 red against 66 green (246 and 63 before), the floor away from
+  it 48. `functional/tracedreflections.swg` checks that half resolution shares the screen-space
+  guide and that full resolution declares its own between the trace and the resolve.
+- Progress: Sponza with the probe volume and the screen-space lighting, without then with the traced
+  reflections, 2026-12-12, lavapipe, 640x360 against the cached 256-sample reference,
+  `--frames 60`. The fifteen-view table was not re-run (benchmark budget of the campaign); the three
+  views below are the campaign's reference views; frame times are medians on a machine shared by
+  four agents. FLIP, SSIM and indirect rel. improve in all three, rel. is equal; the afternoon
+  arcade's indirect energy falls from 0.96 to 0.88 while its indirect rel. falls from 0.615 to
+  0.558, the lamp atrium's rises from 0.84 to 0.90.
+
+  | Rig | Camera | FLIP | SSIM | Rel. | Indirect rel. | Indirect energy | Frame ms |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | noon | arcade | 0.107 to 0.093 | 0.539 to 0.563 | 0.46 to 0.39 | 0.527 to 0.446 | 0.76 to 0.76 | 1136 to 1269 |
+  | afternoon | arcade | 0.027 to 0.026 | 0.831 to 0.837 | 0.53 to 0.48 | 0.615 to 0.558 | 0.96 to 0.88 | 1187 to 1015 |
+  | lamp | atrium | 0.060 to 0.059 | 0.866 to 0.869 | 0.14 to 0.14 | 0.433 to 0.415 | 0.84 to 0.90 | 1381 to 1465 |
+
+- Decision: traced reflections stay off by default for now, and turn on by default together with
+  the probe volume where ray queries exist. The numbers allow it: no scored view is worse, and the
+  three passes cost a quarter of what they did. But the hits' further bounces are the probes',
+  which are off by default too, and the setting makes every upload build the traced scene; on its
+  own, without the probes, the traced lobes would fall back to the environment and are not judged.
 - Next: find why the screen's diffuse hits near a surface read darker than the probes predict along
   them (the estimate's biased sample point, the previous frame's own deficit), with the ratio
   estimator above as the probe; judge the bent-normal lookup over probes. Speed the cold
@@ -1414,12 +1467,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   frame.
   Traced reflections: continue the screen-space rays that leave the screen or pass behind a surface
   in the traced scene from where they stopped, instead of tracing a second ray and classifying it;
-  resolve at the ray resolution and upsample in the accumulation, which halves the full-resolution
-  work; give rough lobes more reused rays (or a ray per pixel at full resolution) as their variance
-  needs; choose `screenRoughness` on Sponza; shade hits with the probes' radiance cache rather than
-  their irradiance when a second glossy bounce matters; replace the Karis weights of the resolve by
-  a firefly clamp that keeps the mean (a bound relative to the neighborhood, or tone mapping and its
-  inverse), which the sunlit views ask for.
+  find why the traced lobes of the sunlit arcades read darker than the reference (noon arcade
+  indirect energy 0.76 with or without them), with the hit shading's further bounce as the probe;
+  turn them on by default with the probe volume; re-run the fifteen views once the campaign's
+  benchmark budget allows.
   Screen-space: run the temporal passes of occlusion, reflections and diffuse light as one pass
   over three histories (one G-buffer read, one reprojection test), or at the signal resolution with
   the depth- and normal-aware upsample moved into the shading; time the passes on a GPU, where

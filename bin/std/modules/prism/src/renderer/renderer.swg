@@ -767,7 +767,8 @@ impl Renderer
                 gbufferPass.gbuffer = gbuffer
                 .write(.addPass("g-buffer"), gbuffer)
                 recorders.add(ref gbufferPass)
-                forwardPass.screenLighting = me.screenSpace.declare(ref me.graph, me.settings.screenSpace, gbuffer, targetDesc.width, targetDesc.height, me.temporal.valid)
+                let screenSettings = me.globalIllumination.active ? nearFieldSettings(me.settings.screenSpace, me.settings.globalIllumination.probeSpacing) : me.settings.screenSpace
+                forwardPass.screenLighting = me.screenSpace.declare(ref me.graph, screenSettings, gbuffer, targetDesc.width, targetDesc.height, me.temporal.valid)
                 for ref dispatch in me.screenSpace.dispatches
                 {
                     recorders.add(dispatch)

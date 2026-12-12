@@ -528,3 +528,32 @@ ships; history lives in Git, not here.
 - Done when: the original logo agrees with the browser in the wedge region and independent
   transparent-gradient cases with holes and small secondary contours retain their winding,
   visible coverage and opacity in CPU and OpenGL rendering.
+
+### std.pixel.image.082 — Stop decoder scratch from faulting fresh pages on every image
+
+- Evidence: decoding the images of three glTF scenes one after another (Release Linux, one
+  thread, one run): Sponza, 69 images mostly 1024x1024 baseline JPEG, 498 ms;
+  ABeautifulGame, 33 JPEG of 2048x2048 of which 21 progressive, 1 040 ms; FlightHelmet, 15 RGB
+  PNG of 2048x2048, 524 ms, and its KTX2 UASTC variant 333 ms. Callgrind puts a progressive
+  JPEG at 60% entropy decoding (refinement scans first) and 25% transform and color, a baseline
+  one at about 70% entropy decoding, a Paeth-filtered PNG at 65% Inflate (almost only literals,
+  3.6 bits each) and 20% unfiltering, and UASTC at 55% block decoding and 14% Zstandard
+  literals. These loops are already table driven and vectorized; what is left is latency of the
+  bit cursor and register allocation (compiler.codegen.022). Two trials changed no wall time
+  and were dropped: storing each UASTC block row as one vector instead of `Memory.copy`, and an
+  Inflate table decoding two literals per lookup, which removed 13% of the instructions of a
+  normal map but stayed as slow, the dependent lookups being the cost.
+- Evidence: page faults are a quarter to a third of the CPU time of an import. Importing
+  ABeautifulGame faults 1 005 MB (447 ms of system time against 1.33 s of user time) with its
+  images decoded in parallel (std.prism.006), 530 MB when they decode one after another, for
+  415 MB of decoded pixels and a 43 MB file. A progressive 4:4:4 JPEG of 2048x2048 allocates
+  25 MB of coefficients and clears them; decoding the 21 progressive images of that scene in a
+  row faults 548 MB for 280 MB of output and input. A program freeing three 8.4 MB buffers per
+  round refaults most of them, because the block-cache budget follows the live bytes, which drop
+  as the group is freed (runtime.allocator.005).
+- Next: count, with the per-source allocator counters of runtime.allocator.019, which decoder
+  buffers refault during a parallel import, then decide between a block cache that keeps a
+  freed group and scratch that decoders reuse across images on one worker.
+- Done when: importing ABeautifulGame with its images decoded in parallel faults within 10% of
+  its decoded pixels and input, with unchanged pixels.
+- Related: std.prism.006, std.pixel.image.054, runtime.allocator.005, runtime.allocator.019

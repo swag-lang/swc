@@ -496,8 +496,8 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     Swag.require(Math.abs(linearRed(shaded, outX, outY) - linearRed(flat, outX, outY)) < 0.03)
 }
 
-// A wide directional shadow filter must keep a sloped receiver lit. The ground is the only
-// geometry and cannot shadow itself, even when the coarse cascade changes texel alignment.
+// The ground is the only geometry and cannot shadow itself. Its shading normals tilt away
+// from its true plane, which still determines the receiver depths across the shadow filter.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -508,7 +508,13 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
 
     let sun: [1] Light = [Light{kind: .Directional, intensity: 1}]
     let place: [1] Matrix4x4 = [Matrix4x4.createLookAt({0, 0, 0}, {1, -0.3, 0}, {0, 1, 0}).inverted()]
-    let ground = litGround(sun, place)
+    var ground = litGround(sun, place)
+    let smooth = Vector3{-0.42, 0.9, 0}.normalized()
+    for ref normal in ground.meshes[0].primitives[0].normals
+    {
+        deref normal = smooth
+    }
+
     let maps = ShadowSettings{atlasSize: 512, cascadeSize: 128, cascadeDistance: 24, filterRadius: 3, normalOffset: 0.75}
     var camera = overhead({})
     for angle in [0.0_f32, 24.0, 48.0]

@@ -504,12 +504,61 @@ const vec2 LightShadowDisk[16] = vec2[16](
     vec2(-0.764746, -0.443186), vec2( 0.897134, -0.197232),
     vec2(-0.547507,  0.778772), vec2(-0.126487, -0.976090));
 
+// Receiver depths in textureGather order, starting at the bottom-left texel.
+vec4 lightReceiverDepths(float depth, vec2 slope)
+{
+    return depth + vec4(slope.y, slope.x + slope.y, slope.x, 0.0);
+}
+
+vec4 lightShadowTapWeights(vec2 f)
+{
+    return vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
+}
+
+// Each texel in the bilinear footprint compares against the plane above that texel.
+float lightShadowCompare(vec2 uv, vec3 receiver, vec2 slope, float atlasSize)
+{
+    if (all(equal(slope, vec2(0.0))))
+        return texture(lightShadowAtlas, vec3(uv, receiver.z));
+
+    vec2 f = fract(uv * atlasSize - 0.5);
+    vec4 depth = textureGather(lightShadowDepth, uv);
+    float first = receiver.z + dot(slope, (uv - receiver.xy) * atlasSize - f);
+    return dot(step(lightReceiverDepths(first, slope), depth), lightShadowTapWeights(f));
+}
+
+// With unit spacing, the nine bilinear comparisons share a four by four footprint. Each
+// interior texel has unit weight on its axis; only the outer two have fractional weights.
+float lightShadowUnitPcf(vec3 receiver, vec2 slope, vec2 atlas)
+{
+    vec2 position = receiver.xy * atlas.y - 0.5;
+    vec2 f = fract(position);
+    vec2 first = floor(position) - 1.0;
+    vec4 weightsX = vec4(1.0 - f.x, 1.0, 1.0, f.x);
+    vec4 weightsY = vec4(1.0 - f.y, 1.0, 1.0, f.y);
+    float sum = 0.0;
+    for (int y = 0; y < 4; y += 2)
+    {
+        for (int x = 0; x < 4; x += 2)
+        {
+            vec2 offset = vec2(x, y);
+            vec4 depth = textureGather(lightShadowDepth, (first + offset + 1.0) * atlas.x);
+            float firstDepth = receiver.z + dot(slope, offset - 1.0 - f);
+            vec4 w = vec4(weightsX[x] * weightsY[y + 1], weightsX[x + 1] * weightsY[y + 1],
+                         weightsX[x + 1] * weightsY[y], weightsX[x] * weightsY[y]);
+            sum += dot(step(lightReceiverDepths(firstDepth, slope), depth), w);
+        }
+    }
+
+    return sum / 9.0;
+}
+
 // Returns the fraction of shadow view `view` lit at `worldPosition`, or -1 when the point falls
 // outside the view. A punctual light filters over three by three bilinear comparisons. A light
 // of shadow radius `lightRadius` casts a contact-hardening shadow: the casters found around the
 // point give the width of the penumbra, which the comparisons then cover.
-float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distanceToLight, float lightRadius,
-                      float directionalTexel, float nextTexel, out float coverage)
+float lightShadowView(uint view, vec3 worldPosition, vec3 normal, mat2x3 footprint, float distanceToLight, float lightRadius,
+                      float directionalTexel, out float coverage)
 {
     coverage = 0.0;
     uint base   = lightSections().y + view * 7u;
@@ -542,20 +591,31 @@ float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distance
     }
 
     vec4 shadow = lightShadowParams();
-    float tapRadius = shadow.z * mix(clamp(nextTexel / params.x, 1.0, 2.0), 1.0, coverage);
+    // The overlap only blends visibility. In each map, the taps depend on the receiver's
+    // footprint, so sliding a cascade over it does not sweep through intermediate tap radii.
+    vec2 taps = vec2(shadow.z);
     vec2 texel  = vec2(shadow.x);
     vec2 low    = rect.xy + texel * 0.5;
     vec2 high   = rect.zw - texel * 0.5;
     vec2 depthSlope = vec2(0.0);
     if (!perspective)
     {
-        // A sloped receiver has a different depth under each tap. A single depth for
-        // the whole filter can turn the receiver into its own blocker on a coarser cascade.
-        // The orthographic rows are orthogonal; undo their scale to express the normal
-        // in light space. Limit the inverse at grazing incidence where the plane is edge-on.
-        vec3 plane = (mat3(toView) * normal) * vec3(vec2(params.x * shadow.y), toDepth.x);
-        float inverse = plane.z / max(plane.z * plane.z, 0.01);
+        mat3 toLightSpace = mat3(toView);
+        mat2x3 projected = toLightSpace * footprint;
+        vec3 meters = vec3(vec2(params.x * shadow.y), toDepth.x);
+        // Fit the receiver to its triangle, using the same projected derivatives as the
+        // filter. A sloped receiver needs a different comparison depth under each texel.
+        // Limit the inverse at grazing incidence where the plane is edge-on.
+        vec3 plane = cross(projected[0] * meters, projected[1] * meters);
+        if (dot(plane, plane) <= 0.0)
+            plane = (toLightSpace * normal) * meters;
+        float inverse = plane.z / max(plane.z * plane.z, max(0.01 * dot(plane, plane), 1e-30));
         depthSlope = -plane.xy * (params.x / toDepth.x) * inverse;
+
+        // A screen pixel can cover many shadow texels on a receding surface. Filter the
+        // projected pixel footprint instead of point-sampling its fine occlusion pattern.
+        vec2 halfPixel = 0.5 * shadow.y * (abs(projected[0].xy) + abs(projected[1].xy));
+        taps = clamp(halfPixel, vec2(shadow.z), vec2(max(shadow.z, 8.0)));
     }
 
     if (lightRadius > 0.0 && shadow.w > 0.0)
@@ -575,10 +635,8 @@ float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distance
             vec2 f = fract(uv * shadow.y - 0.5);
             // Compare each depth before weighting it. Interpolating the actual depths would
             // create an imaginary blocker between a caster edge and the clear value.
-            vec4 weights = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
             float firstDepth = p.z + dot(depthSlope, (uv - p.xy) * shadow.y - f);
-            vec4 receiverDepth = firstDepth + vec4(depthSlope.y, depthSlope.x + depthSlope.y, depthSlope.x, 0.0);
-            weights *= 1.0 - step(receiverDepth, depth);
+            vec4 weights = lightShadowTapWeights(f) * (1.0 - step(lightReceiverDepths(firstDepth, depthSlope), depth));
             vec4 distances = toDepth.x * depth + toDepth.y;
             if (perspective)
                 distances = 1.0 / max(distances, vec4(1e-6));
@@ -590,26 +648,27 @@ float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distance
         // the minimum radius and grow the footprint continuously as blocker coverage increases.
         float blocker = casters / max(found, 1e-6);
         float penumbra = lightPenumbraTexels(receiver, blocker, lightRadius, params.x, perspective);
-        float radius = mix(tapRadius, clamp(penumbra, tapRadius, max(tapRadius, shadow.w)), min(found, 1.0));
+        vec2 radius = mix(taps, clamp(vec2(penumbra), taps, max(taps, shadow.w)), min(found, 1.0));
         float lit    = 0.0;
         for (int i = 0; i < LightShadowDisk.length(); i++)
         {
             vec2 uv = clamp(p.xy + LightShadowDisk[i] * texel * radius, low, high);
-            float compareDepth = p.z + dot(depthSlope, (uv - p.xy) * shadow.y);
-            lit += texture(lightShadowAtlas, vec3(uv, compareDepth));
+            lit += lightShadowCompare(uv, p, depthSlope, shadow.y);
         }
 
         return lit / float(LightShadowDisk.length());
     }
+
+    if (!perspective && all(equal(taps, vec2(1.0))) && all(greaterThanEqual(p.xy - texel, low)) && all(lessThanEqual(p.xy + texel, high)))
+        return lightShadowUnitPcf(p, depthSlope, shadow.xy);
 
     float result = 0.0;
     for (int y = -1; y <= 1; y++)
     {
         for (int x = -1; x <= 1; x++)
         {
-            vec2 uv = clamp(p.xy + vec2(x, y) * texel * tapRadius, low, high);
-            float compareDepth = p.z + dot(depthSlope, (uv - p.xy) * shadow.y);
-            result += texture(lightShadowAtlas, vec3(uv, compareDepth));
+            vec2 uv = clamp(p.xy + vec2(x, y) * texel * taps, low, high);
+            result += lightShadowCompare(uv, p, depthSlope, shadow.y);
         }
     }
 
@@ -618,7 +677,7 @@ float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distance
 
 // Returns the fraction of `light` that reaches `worldPosition` past the shadow casters, one
 // without a shadow. Directional shadows select the finest usable window in light space.
-float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, float viewDepth, vec2 pixel)
+float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)
 {
     if (light.shadowView == LightNoShadow)
         return 1.0;
@@ -636,10 +695,8 @@ float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, float viewD
         for (uint cascade = 0u; cascade < light.shadowViewCount && remaining > 0.0; cascade++)
         {
             uint view = light.shadowView + cascade;
-            uint base = first + cascade * 7u;
-            float nextTexel = cascade + 1u < light.shadowViewCount ? uintBitsToFloat(lightTexel(base + 12u).x) : 0.0;
             float coverage;
-            float lit = lightShadowView(view, worldPosition, normal, 1.0, radius, directionalTexel, nextTexel, coverage);
+            float lit = lightShadowView(view, worldPosition, normal, footprint, 1.0, radius, directionalTexel, coverage);
             if (lit < 0.0)
                 continue;
 
@@ -666,8 +723,13 @@ float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, float viewD
     }
 
     float coverage;
-    float lit = lightShadowView(view, worldPosition, normal, distance, radius, 0.0, 0.0, coverage);
+    float lit = lightShadowView(view, worldPosition, normal, footprint, distance, radius, 0.0, coverage);
     return lit < 0.0 ? 1.0 : lit;
+}
+
+float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, float viewDepth, vec2 pixel)
+{
+    return lightShadow(light, worldPosition, normal, mat2x3(0.0), viewDepth);
 }
 
 #endif

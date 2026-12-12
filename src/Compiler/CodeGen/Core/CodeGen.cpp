@@ -1287,7 +1287,8 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
         }
     }
 
-    AstNodeRef flushRootRef = valueRef;
+    AstNodeRef flushRootRef      = valueRef;
+    AstNodeRef forwardedValueRef = resolvedNodeRef(valueRef);
     for (size_t up = 0;; ++up)
     {
         const AstNodeRef parentRef = visit_.parentNodeRef(up);
@@ -1313,6 +1314,27 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
 
             return;
         }
+
+        if (const auto* wrapper = parent.safeCast<AstErrorManagementExpr>())
+        {
+            const TokenId kind = token(wrapper->codeRef()).id;
+            if (kind == TokenId::KwdTry || kind == TokenId::KwdExpect)
+            {
+                const bool forwardsResult = forwardedValueRef == resolvedNodeRef(wrapper->nodeExprRef);
+                if (forwardsResult || (kind == TokenId::KwdTry && CodeGenFunctionHelpers::isOwnedCallResult(*this, valueRef)))
+                {
+                    // A value may borrow an earlier call's owned result after 'try' succeeds.
+                    // On failure the enclosing expression is abandoned and unwinds its drops.
+                    if (forwardsResult)
+                        forwardedValueRef = resolvedNodeRef(parentRef);
+                    flushRootRef = parentRef;
+                    continue;
+                }
+            }
+        }
+
+        if (const auto* paren = parent.safeCast<AstParenExpr>(); paren && forwardedValueRef == resolvedNodeRef(paren->nodeExprRef))
+            forwardedValueRef = resolvedNodeRef(parentRef);
 
         if (isLazyEvaluationNode(parent.id()))
         {

@@ -704,6 +704,7 @@ impl RenderGraph
     {
         Swag.assert(recorders.count == .passes.count, "give one recorder per declared pass")
         let compiling = .beginJob("compile graph")
+        .selectQueues(device.features())
         try .cullPasses()
         try .compile(device)
         try .reserveTimestamps(device)
@@ -759,6 +760,19 @@ impl RenderGraph
 
 private impl RenderGraph
 {
+    // Work for unavailable queues shares graphics barriers and submissions with graphics passes.
+    mtd selectQueues(features: DeviceFeatures)
+    {
+        for ref pass in .passes
+        {
+            if (pass.queue == .Compute and not features.asyncCompute) or
+               (pass.queue == .Transfer and not features.transferQueue)
+            {
+                pass.queue = .Graphics
+            }
+        }
+    }
+
     // Keeps only the passes whose writes reach an imported resource, walking back from the last.
     mtd cullPasses() fail
     {
@@ -848,8 +862,14 @@ private impl RenderGraph
             .passBarriers(cast(u32, passIndex))
             passEntry.barrierCount = cast(u32, .barriers.count) - passEntry.firstBarrier
 
-            for ref resource in .resources where resource.pooled and resource.lastUse == passIndex
+            for i in passEntry.firstAccess until passEntry.firstAccess + passEntry.accessCount
             {
+                let resource = ref .resources[.accesses[i].resource]
+                if not resource.pooled or resource.lastUse != passIndex
+                {
+                    continue
+                }
+
                 let pooled = ref .pool[resource.pooled - 1]
                 pooled.held  = false
                 pooled.state = resource.state
@@ -1241,6 +1261,7 @@ private impl RenderGraph
             let queue = .passes[index].queue
             .submitted.clear()
             .waitTickets.clear()
+            var latest: [3] SubmitTicket
             var last = index
             var scan = index
             while scan < .passes.count and (not .passes[scan].live or .passes[scan].queue == queue)
@@ -1256,11 +1277,21 @@ private impl RenderGraph
                     last = scan
                     for wait in .waits where wait.pass == scan
                     {
-                        .waitTickets.add(.passTickets[wait.producer])
+                        let ticket = .passTickets[wait.producer]
+                        let slot   = ref latest[cast(u32, ticket.queue)]
+                        if ticket.value > slot.value
+                        {
+                            deref slot = ticket
+                        }
                     }
                 }
 
                 scan += 1
+            }
+
+            for ticket in latest where ticket.isValid()
+            {
+                .waitTickets.add(ticket)
             }
 
             let ticket = try device.submit(SubmitDesc{queue: queue, lists: .submitted.toSlice(), waits: .waitTickets.toSlice()})

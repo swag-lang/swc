@@ -40,6 +40,9 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
+    let settings = Viewers.Model.g_ViewerSettings
+    defer Viewers.Model.g_ViewerSettings = settings
+    Viewers.Model.g_ViewerSettings = {}
     var host: Testing.HeadlessHost
     let window = openFramedViewerWindow(ref host, scopeTestFixturePath("glb/scene.glb"), false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "model")
@@ -51,6 +54,9 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 
     let image   = showFirstFrame(ref host, window, view)
     let rect    = view.surfaceRect()
+    let inset   = view.themeMetrics().toast_Gap
+    let hud     = image.pixelColor(cast(s32, rect.x + inset + 2), cast(s32, rect.bottom() - inset - 2))
+    Swag.require(hud.argb == view.themeColors().surface.argb, "the frame-rate box is not anchored in the lower left")
     let ground  = image.pixelColor(cast(s32, rect.x + 4), cast(s32, rect.y + 4))
     var covered = 0
     for y in 0 until 8
@@ -66,6 +72,24 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     }
 
     Swag.require(covered > 20, Format.toString("model viewer covers % sampled pixels", covered))
+
+    for 500
+    {
+        if view.framesShown > 4 and not view.views.display.timing.startsWith("--")
+        {
+            break
+        }
+
+        Threading.Thread.sleep(10_ms)
+        host.runFrames(1)
+    }
+
+    let timing = view.views.display.timing
+    Swag.require(timing.contains("FPS | CPU ") and not timing.startsWith("--") and not timing.contains("CPU --"))
+    if view.view!.frameStats().gpuTimed
+    {
+        Swag.require(not timing.contains("GPU --"))
+    }
 }
 
 // A file that is not a scene fails in the background, and the viewer keeps the reason.

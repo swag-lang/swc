@@ -110,73 +110,21 @@ func debugViewScene()->Prism.Scene
     Swag.require(views.counts.normals <= Viewers.Model.DebugViews.MaxNormals and views.counts.dropped == 0)
 }
 
-// The statistics read one statistic a line, in the order of their fields.
-#test
-{
-    let stats    = Prism.DebugDraw.Stats{lines: 301, glyphs: 80, wires: 10, blocks: 4, batches: 2, dropped: 7, bytes: 12345}
-    let text     = Viewers.Model.statisticsText(stats)
-    let expected = "lines    301\npoints   0\nrects    0\nglyphs   80\nwires    10\nsolids   0\nblocks   4\nbatches  2\ndropped  7\nbytes    12345"
-    Swag.require(text == expected, text)
-}
-
-// The statistics write nothing until shown, then their text in a box at the bottom left of the
-// view; the settings show and hide them with the other views.
-#test
-{
-    let overlay = Memory.new!{Prism.DebugDraw.Overlay}()
-    defer Memory.delete(overlay)
-    var views: Viewers.Model.DebugViews
-    views.attach(overlay)
-
-    var context: Prism.OverlayContext
-    context.width  = 800
-    context.height = 600
-    var frame: Prism.DebugDraw.Frame
-    frame.reset({})
-    var writer = frame.writer()
-    let emitter: Prism.DebugDraw.IEmitter = ref views.statistics
-    emitter.emit(ref context, ref writer)
-    Swag.require(frame.recordCount() == 0)
-
-    var settings: Viewers.Model.ViewerSettings
-    settings.setOn(.Statistics, true)
-    Swag.require(settings.statisticsVisible and settings.isOn(.Statistics) and not settings.isOn(.Bounds))
-    views.show(settings)
-    Swag.require(views.statistics.showsStatistics())
-    emitter.emit(ref context, ref writer)
-
-    // One glyph a visible character, and the box behind them.
-    var visible: u64
-    for c in Viewers.Model.statisticsText({}) where c != ' ' and c != '\n'
-    {
-        visible += 1
-    }
-
-    Swag.require(frame.recordCount() == visible + 1)
-
-    settings.setOn(.Statistics, false)
-    views.show(settings)
-    frame.reset({})
-    writer = frame.writer()
-    emitter.emit(ref context, ref writer)
-    Swag.require(frame.recordCount() == 0 and not views.statistics.showsStatistics())
-}
-
 // Every switch of the model viewer turns its own setting on and off, and has its own toggle
 // label, lens commands and binding.
 #test
 {
-    let switches: [?] Viewers.Model.ViewSwitch = [.EnvironmentBackground, .Grid, .Bounds, .Normals, .Wireframe, .Statistics, .FrameRate]
+    let switches: [?] Viewers.Model.ViewSwitch = [.EnvironmentBackground, .DebugDisplay, .Grid, .Bounds, .Normals, .Wireframe, .FrameRate, .Mode, .Log]
     var bindings: Array!{String}
     for option in switches
     {
         var settings: Viewers.Model.ViewerSettings
-        settings.setOn(option, true)
         for other in switches
         {
-            Swag.require(settings.isOn(other) == (other == option))
+            settings.setOn(other, other == option)
         }
 
+        Swag.require(settings.isOn(option))
         settings.setOn(option, false)
         Swag.require(not settings.isOn(option))
 
@@ -190,44 +138,128 @@ func debugViewScene()->Prism.Scene
     }
 
     // The inspection switches start with the grid, whose steppers follow it in the options.
-    Swag.require(Viewers.Model.InspectionSwitches[0] == .Grid and Viewers.Model.InspectionSwitches.count == 6)
+    Swag.require(Viewers.Model.InspectionSwitches[0] == .Grid and Viewers.Model.InspectionSwitches.count == 7)
 }
 
-// The frame rate reads frames per second and milliseconds a frame, smoothed over the frames: a
-// slow frame moves it a tenth of the way.
+// The frame rate keeps CPU and GPU times on one line and exposes unavailable measurements.
 #test
 {
-    Swag.require(Viewers.Model.frameRateText(16) == "fps      62.5\nms       16.0")
-    Swag.require(Viewers.Model.frameRateText(0) == "fps      0.0\nms       0.0")
+    Swag.require(Viewers.Model.frameRateText({frameMs: 16, cpuMs: 4, jobsMs: 2.5, gpuMs: 6, gpuTimed: true}) == "62.5 FPS | CPU 2.5 ms | GPU 6.0 ms")
+    Swag.require(Viewers.Model.frameRateText({}) == "-- FPS | CPU -- ms | GPU -- ms")
+    Swag.require(Viewers.Model.frameRateText({frameMs: 20, cpuMs: 4, jobsMs: 3}) == "50.0 FPS | CPU 3.0 ms | GPU -- ms")
+}
 
+// The global switch hides all readings while retaining their individual settings.
+#test
+{
     let overlay = Memory.new!{Prism.DebugDraw.Overlay}()
     defer Memory.delete(overlay)
     var views: Viewers.Model.DebugViews
     views.attach(overlay)
-    views.statistics.addPeriod(20)
-    Swag.require(views.statistics.period == 20)
-    views.statistics.addPeriod(30)
-    Swag.require(Math.isEqualEpsilon(views.statistics.period, 21, 1e-4))
 
-    // Shown alone, the frame rate writes its two lines; with the statistics, one box holds both.
+    var settings: Viewers.Model.ViewerSettings
+    Swag.require(settings.shows(.Grid) and settings.shows(.FrameRate))
+    Swag.require(not settings.shows(.Mode) and not settings.shows(.Log))
+    settings.setOn(.EnvironmentBackground, true)
+    settings.setOn(.Mode, true)
+    settings.setOn(.Log, true)
+
     var context: Prism.OverlayContext
+    context.width  = 800
     context.height = 600
+    let emitter: Prism.DebugDraw.IEmitter = ref views.display
     var frame: Prism.DebugDraw.Frame
     frame.reset({})
     var writer = frame.writer()
-    let emitter:  Prism.DebugDraw.IEmitter = ref views.statistics
-    var settings: Viewers.Model.ViewerSettings
-    settings.setOn(.FrameRate, true)
+    settings.setOn(.DebugDisplay, false)
     views.show(settings)
-    Swag.require(views.statistics.showsFrameRate() and not views.statistics.showsStatistics())
+    views.display.setLayout({background: {0, 0, 0, 1}}, 12, "Orbit")
+    views.display.post(.BottomRight, "A message")
     emitter.emit(ref context, ref writer)
-    let alone = frame.recordCount()
-    Swag.require(alone > 10)
+    Swag.require(frame.recordCount() == 0 and not settings.shows(.Grid) and settings.shows(.EnvironmentBackground))
 
-    settings.setOn(.Statistics, true)
+    settings.setOn(.DebugDisplay, true)
     views.show(settings)
-    frame.reset({})
-    writer = frame.writer()
+    views.display.setLayout({background: {0, 0, 0, 1}}, 12, "Orbit")
+    views.display.setTiming({frameMs: 16, cpuMs: 3, jobsMs: 2.5, gpuMs: 6, gpuTimed: true})
     emitter.emit(ref context, ref writer)
-    Swag.require(frame.recordCount() > alone + 50)
+    Swag.require(frame.recordCount() > 20 and settings.shows(.Grid))
+    Swag.require(views.display.frameRate and views.display.modes and views.display.logs)
+}
+
+// Persisting a disabled debug display keeps the individual drawings selected.
+#test
+{
+    var before = Viewers.Model.ViewerSettings{debugDisplayVisible: false, frameRateVisible: false,
+                                             modeVisible: true, logVisible: true, quality: .Low}
+    var fields: Serialization.Value
+    var writer: Serialization.Serializer
+    expect writer.startNamed(ref fields, true)
+    expect writer.beginSection(.Unordered)
+    expect writer.serialize("ViewerWindow.model", ref before)
+    expect writer.endSection()
+    expect writer.end()
+
+    let schema = expect Guid128.parse("d388dd30-7075-44bc-8380-ae84e55b5fdb")
+    var record = expect Serialization.Value.record(schema, 1)
+    expect record.addField(1, fields)
+    let saved = expect Serialization.TagBin.encode(ref record)
+    let decoded = expect Serialization.TagBin.decode(saved.toSlice())
+    var restored = expect decoded.field(0)
+    var after: Viewers.Model.ViewerSettings
+    var reader: Serialization.Serializer
+    expect reader.startNamed(ref restored.value, false)
+    expect reader.beginSection(.Unordered)
+    expect reader.serialize("ViewerWindow.model", ref after)
+    expect reader.endSection()
+    expect reader.end()
+
+    Swag.require(not after.debugDisplayVisible and not after.frameRateVisible)
+    Swag.require(after.gridVisible and after.modeVisible and after.logVisible and after.quality == .Low)
+}
+
+// Insets and text alignment follow all six anchors as the viewport changes.
+#test
+{
+    using Viewers.Model
+    let width: f32  = 800
+    let height: f32 = 600
+    let margin: f32 = 12
+    let anchors: [TextAnchorCount] TextAnchor = [.TopLeft, .TopCenter, .TopRight, .BottomLeft, .BottomCenter, .BottomRight]
+    let x: [3] f32 = [12, 400, 788]
+    let align: [3] Prism.DebugDraw.TextAlign = [.Left, .Center, .Right]
+    for anchor, index in anchors
+    {
+        let placed = textPlacement(anchor, width, height, margin, {})
+        let bottom = index >= 3
+        Swag.require(placed.point == Vector2{x[index % 3], bottom ? 588 : 12})
+        Swag.require(placed.style.align == align[index % 3] and placed.style.vertical == (bottom ? .Bottom : .Top))
+    }
+
+    Swag.require(textPlacement(.BottomRight, 200, 300, margin, {}).point == Vector2{188, 288})
+}
+
+// Only the newest lines remain, ordered away from the anchor and expiring independently.
+#test
+{
+    var log: Viewers.Model.DebugLog
+    log.post("lost\none\ntwo\nthree\nfour", 100, lifetime: 100)
+    log.post("five", 150, lifetime: 200)
+    var top, bottom: String
+    log.append(ref top, .TopCenter, 150)
+    log.append(ref bottom, .BottomCenter, 150)
+    Swag.require(top == "five\nfour\nthree\ntwo\none")
+    Swag.require(bottom == "one\ntwo\nthree\nfour\nfive")
+    bottom.clear()
+    log.append(ref bottom, .BottomCenter, 200)
+    Swag.require(bottom == "five")
+    bottom.clear()
+    log.append(ref bottom, .BottomCenter, 350)
+    Swag.require(bottom.isEmpty() and log.lines.isEmpty())
+
+    log.post("still here", 400, lifetime: 200)
+    log.post("a\nb\nc\nd", 400, lifetime: 20)
+    log.post("new", 420)
+    log.append(ref bottom, .BottomCenter, 420)
+    Swag.require(bottom == "still here\nnew")
 }

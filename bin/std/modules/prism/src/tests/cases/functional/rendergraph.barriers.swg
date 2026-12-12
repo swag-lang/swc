@@ -103,19 +103,24 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
     let gpu: IDevice = ref device
     let display  = expect gpu.createTarget({width: 4, height: 4})
     let particles = expect gpu.createBuffer(BufferDesc{size: 256, usage: .Storage | .Vertex}, [])
+    let bounds    = expect gpu.createBuffer(BufferDesc{size: 256, usage: .Storage}, [])
+    defer gpu.destroyBuffer(bounds)
     var graph: RenderGraph
     defer graph.release(gpu)
 
     graph.begin()
     let data  = graph.importBuffer("particles", particles)
+    let boxes = graph.importBuffer("bounds", bounds)
     let shown = graph.importTarget("display", display)
     var simulate = BarrierPass{data, false}
     var draw     = BarrierPass{shown, true}
     var count    = BarrierPass{data, false}
     let update = graph.addPass("simulate", .Compute, .Compute)
     graph.write(update, data)
+    graph.write(update, boxes)
     let render = graph.addPass("draw")
     graph.read(render, data)
+    graph.read(render, boxes)
     graph.write(render, shown)
     let tally = graph.addPass("count", .Compute)
     graph.read(tally, data)
@@ -125,7 +130,7 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
 
     // The compute pass makes the buffer writable by its shaders.
     let first = graph.barriersBefore(update)
-    Swag.require(first.count == 1 and first[0].resource == .Buffer and first[0].buffer.id == particles.id)
+    Swag.require(first.count == 2 and first[0].resource == .Buffer and first[0].buffer.id == particles.id)
     Swag.require(first[0].before == .AnyRead and first[0].after == .ShaderWrite and first[0].afterStages == .Compute)
     Swag.require(not first[0].isQueueTransfer())
 
@@ -140,7 +145,7 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
     let released = device.submissions[0].barriers.back().barrier
     Swag.require(device.submissions[0].queue == .Compute and released.isQueueTransfer() and released.toQueue == .Graphics)
 
-    // The graphics submission waits for the compute one, then runs both graphics lists.
+    // Both buffers cross queues. The graphics submission waits once and runs both lists.
     Swag.require(device.batches.count == 2)
     Swag.require(device.batches[0].queue == .Compute and device.batches[1].queue == .Graphics and device.batches[1].count == 2)
     Swag.require(device.batches[1].waits.count == 1 and device.batches[1].waits[0].queue == .Compute)
@@ -154,6 +159,39 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
     Swag.require(last.before == .ShaderRead and last.after == .AnyRead)
     Swag.require(last.beforeStages == (.Vertex | .Fragment | .Compute))
     Swag.require(device.stateOf(particles.id) == .AnyRead)
+}
+
+// Compute passes on a device with only a graphics queue share one submission with draws.
+#test
+{
+    var device: RecordingDevice
+    device.featureSet.asyncCompute = false
+    let gpu: IDevice = ref device
+    let data = expect gpu.createBuffer(BufferDesc{size: 16, usage: .Storage}, [])
+    defer gpu.destroyBuffer(data)
+    let display = expect gpu.createTarget({width: 4, height: 4})
+    defer gpu.destroyTarget(display)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+
+    graph.begin()
+    let buffer = graph.importBuffer("data", data)
+    let target = graph.importTarget("display", display)
+    let compute = graph.addPass("prepare", .Compute, .Compute)
+    graph.write(compute, buffer)
+    let draw = graph.addPass("draw")
+    graph.read(draw, buffer)
+    graph.write(draw, target)
+    var prepare = BarrierPass{buffer, false}
+    var render  = BarrierPass{target, true}
+    let recorders: [2] IRenderPass = [ref prepare, ref render]
+    expect graph.execute(gpu, recorders)
+
+    Swag.require(device.batches.count == 1)
+    let batch = device.batches.back()
+    Swag.require(batch.queue == .Graphics and batch.count == 2 and batch.waits.isEmpty())
+    let barrier = graph.barriersBefore(draw)[0]
+    Swag.require(barrier.before == .ShaderWrite and barrier.after == .ShaderRead and not barrier.isQueueTransfer())
 }
 
 // Two transient targets that share one pooled target hand it over with a barrier that waits for

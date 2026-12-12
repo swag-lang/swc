@@ -128,24 +128,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.009 — Schedule the frame as one graph of CPU jobs and GPU passes
 
-- Evidence: `Prism.Renderer.render` runs a small render graph (`src/renderer/rendergraph.swg`,
-  internal): each frame declares transient and imported targets, then passes in order with the
-  targets they read and write. Execution drops passes whose output reaches no imported target,
-  gives transient targets physical targets from a pool kept between frames (two resources whose
-  lifetimes do not overlap share one; a target unused for three frames is destroyed), records each
-  live pass into its own `Prism.CommandList` through an internal `IRenderPass`, and submits the
-  lists in order. Today's frame is forward (multisampled RGBA16F scene color and depth), optional
-  caller overlays (`Prism.IRenderOverlay`, whose passes resume the same color and depth), then output
-  (tone map into the caller's target). Culling, sorting and recording still run on the calling
-  thread, except culling, which runs as `parallel for` batches above 32 768 instance slots, and
-  `Prism.View` still runs on a raw `Threading.Thread`. The graph now records live passes as
-  `Core.Threading.TaskGraph` jobs and emits barriers and resource states (std.prism.029).
-- Next: run each pass's recording as a job of `Core.Threading.TaskGraph` (std.core.064), with
-  culling and sorting as jobs before them and submission pinned to the device thread, a
-  `Swag.Executor` replacing the thread of `Prism.View`. Derive barriers and layout transitions
-  from the declared accesses once a backend needs them (std.prism.010), with a barrier command in
-  the device contract. Add the shadow pass of std.prism.022 as a pass writing a depth target that
-  the forward pass reads, which needs depth-only targets in `Prism.TargetDesc`.
+- Evidence: `Prism.Renderer.render` declares resources and passes in execution order. The graph
+  drops passes whose writes reach neither imported resources nor histories, pools transient
+  resources, derives barriers from declared accesses, and records live passes and split draw lists
+  in parallel through `Core.Threading.TaskGraph`. Large frames also sort the opaque, transparent
+  and shadow keys independently once the device thread has resolved pipelines and assigned draw
+  indices. Pass declaration, resource compilation and submission still run in order.
+- Next: put CPU preparation and GPU recording in one task graph with submission pinned to the
+  device thread. `Prism.View` still runs on a `Threading.Thread`.
+- The built-in passes use the graphics queue. The pool reuses lifetimes in declaration order,
+  and the first use of a resource assumes the queue of that pass. Moving compute to a separate
+  queue requires dependencies for pool reuse, histories across frames and graphics uploads.
+  Compare the resulting overlap on a device with independent queues.
 - Done when: the forward renderer and a shadow pass run as such a graph, adding a pass needs no
   manual barrier or lifetime code, and CPU recording time falls as workers are added.
 - Related: std.prism.014, std.prism.015, std.prism.022, std.prism.027, std.core.064
@@ -174,7 +168,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   many thousands of objects, which a 3D viewer meets with scans and CAD exports.
 - Next: keep scene data in GPU buffers, cull with a compute pass (frustum, then occlusion
   against a hierarchical depth pyramid), and issue indirect draws. Split meshes into meshlets
-  grouped in a level-of-detail hierarchy.
+  grouped in a level-of-detail hierarchy. The screen-space lighting already builds a min-max depth
+  pyramid each frame (std.prism.023) that the occlusion test can read, and McGuire's Sponza in the
+  test fixtures (381 meshes, 262 267 triangles) is the first scene to measure the CPU frame cost
+  against. Beyond the meshlets, follow the virtualized geometry of current engines: a visibility
+  buffer (triangle and instance per pixel) resolved by one material pass per material, mesh
+  shaders where the device has them, and a compute rasterizer for clusters whose triangles are
+  smaller than a few pixels.
 - Done when: a scene of at least 50 million triangles stays interactive in Scope on a mid-range
   GPU, and the CPU frame cost does not grow with object count.
 - Related: std.prism.009, std.prism.010
@@ -483,6 +483,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   fixtures"; baseline in std.prism.023). The direct light, which Prism computes as the reference
   does, agrees within 0.3 to 7 % under the sun and 4 to 17 % under the point light, which validates
   the conversion, the camera and the shadow maps.
+- Progress: McGuire's Crytek Sponza (Computer Graphics Archive, CC BY 3.0) is now an in-repo load
+  fixture, `fixtures/glb/mcguire/crytek-sponza.glb` (10.9 MB, converted by
+  `tools/prism-sponza.py`), checked by `cases/functional/gltf.sponza.swg`; it is not scored and
+  does not replace the benchmark's Khronos Sponza or its Mitsuba reference.
 - Next: pin a Sample Viewer release without the skinned-normal defect once one is published, and
   drop the flag (the defect lapses by itself when the pinned version changes). Compare frames at several animation times,
   not only time zero, once the reference can be stepped the same way. Run the scenes with
@@ -888,7 +892,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   blend cascades, cache static shadow views, and put the bias in the shader key. Import IES
   profiles as a 1D angular texture per light; skip the cube faces behind a one-sided light;
   replace the isotropic lobe of anisotropic surfaces under area lights with an anisotropic LTC;
-  add textured rect lights (prefiltered emission image) for screens and windows.
+  add textured rect lights (prefiltered emission image) for screens and windows. Where the device
+  has ray queries, trace the sun's shadow through the shared traced scene (std.prism.023), with
+  the penumbra of its 0.53 degree disk and no cascade seams, and add screen-space contact shadows
+  for the detail the shadow maps miss. Trace the shadows of area lights the same way where PCSS
+  only approximates their penumbra. Without ray queries, replace the sun's cascades by virtual
+  shadow maps (a sparse page table of 16K by 16K texels, pages drawn when the view first needs
+  them and cached while nothing moves).
 - Done when: every lighting-tier scene and Sponza under a sun render their shadows on Vulkan
   without acne or swimming as the camera moves, and a scene with ten thousand point lights stays
   within frame budget with the clusters built on the GPU.
@@ -1770,14 +1780,38 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   1.80 s, the same with an unlimited upload budget; decoding the PNG at import (`Decoded`)
   gives its single frame at 1.24 s. The warm frame equals the cold one pixel for pixel and is
   within 52.5 dB PSNR of the `Decoded` frame (BC7 against RGBA8).
-- Stage 4 remaining: the cook runs only the mode 6 encoder (one subset), so it is slow and
-  loses quality on blocks with two colour clusters; modes 1, 3 and 7 and a faster fit would
-  help both. Devices without BC7 (ASTC, ETC2) cook RGBA8, four times larger, until Pixel has
-  those encoders. The chunk hash and the Zstandard decompression run on the I/O completion
-  thread (the ring thread on Linux), serialising them; they belong on the loader's decode
-  workers. The key trusts path, size and modification time rather than the content, and
-  nothing prunes packs that no source uses any more. The mesh buffers section is defined but
-  unused: stage 3 streams mesh ranges from the source files; generated levels will be its first content.
+- Stage 4 follow-up (done): the Pixel BC7 encoder (`textureblocks.bc7.swg`) fits mode 6 first and
+  keeps it when its squared error is within 128 per block; otherwise an opaque block also tries
+  modes 3 and 1 (two subsets, 4 and 8 steps) and a block with alpha modes 5 (separate alpha, best
+  rotation) and 7 (two subsets with alpha), keeping the smallest error. The partition is chosen
+  without fitting all 64: the texels split in two clusters along the principal axis (two k-means
+  moves), the 8 partitions nearest that split are ranked by the residual variance of their subsets
+  around their own axes, and the best is fitted. Fits are generic over channels and index bits
+  (unrolled), indices are found exactly for 2 and 3 bits, endpoints refined twice by least squares,
+  and the anchor bits fixed by mirroring. Blocks are encoded in runs of 64 on the pool. Measured on
+  the 15 FlightHelmet PNGs, level zero, 4 shared cores, mode 6 only against the new encoder: RGB
+  PSNR mean 44.7 to 47.3 dB (each image 0.2 to 4.6 dB better but the flat lens normal map, above 99
+  dB both ways; normals 34.8 to 38.4, 37.9 to 42.2, 43.8 to 47.2; occlusion-roughness-metal 41.3 to
+  45.8; the lens base colour alpha 46.0 to 48.4 dB), encode wall time 2.8 to 3.9 s and CPU time 4.9
+  to 10.0 s for all 15 (one 2048x2048 image 0.14 to 0.89 s, the noisy leather normal map the
+  slowest). Earlier stage timing showed the encode is not where a cold cook spends its seconds
+  (about 0.17 s of encode per 2048x2048 image before): the frames on lavapipe are.
+  `Streaming.PackSource` no longer checks or decompresses on the I/O completion thread: its
+  completion copies the stored chunks out of its staging block into the read (`Read.stored`,
+  `Read.chunks`, public `ReadChunk`; a block handed over instead would have to outlive the source,
+  which a renderer drops while its loader may still hold the read) and the loader runs
+  `Read.unpackChunks` (hash, then None copy or Zstandard into the destination, partial chunks
+  through scratch) on its decode worker before the decode; staging charges the stored bytes until
+  then, and `readResource` unpacks after its wait. Tests: `core` `functional/streaming/pack.swg` (a
+  read submitted to a `PackSource` holds its chunks unwritten until `unpackChunks`, which matches
+  the levels and fails a damaged chunk); `pixel` `image.blocks.bc7encode.swg` (two-gradient opaque
+  blocks choose mode 1 or 3, crossed colour and alpha ramps choose 5 or 7, each above 40 dB).
+- Stage 4 remaining: devices without BC7 (ASTC, ETC2) cook RGBA8, four times larger, until Pixel has
+  those encoders. BC5 for normal maps (and BC4 for one-channel data) would halve or quarter them at
+  better precision, but needs the material role at cook time and Z reconstruction in the shaders,
+  and glTF packs occlusion, roughness and metal into one image, so BC4 has no FlightHelmet image to
+  take. The key trusts path, size and modification time rather than the content, and nothing prunes
+  packs that no source uses any more, mesh packs of generated levels included.
 - Stage 6 (Linux done): `Streaming.FileSource` takes `FileSourceOptions` (`backend`
   `Automatic`, `Threads` or `Ring`, `threads`, `queueDepth`) and answers `backend()`. On Linux it
   creates an `io_uring` ring of its own (raw `io_uring_setup`/`io_uring_enter`, both queues in one
@@ -2108,6 +2142,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   builds an overlay declares no pass and pays nothing; deleting `src/debug/` and its tests
   leaves the module compiling. The namespace is not `Debug`, which would hide `Core.Debug` in
   generic code instantiated inside the module.
+- Outcome: screen draws are declared alongside scene overlays, then run after tone mapping and
+  screen-space debug views. The first screen draw keeps the display color and clears its depth.
+  Debug records positioned in screen pixels use that phase, including text from retained batches.
+  World-space debug draws still use the depth of the opaque scene.
 - Decision: the debug path targets the explicit device contract and Vulkan only. Its shaders are
   Vulkan GLSL 4.50 (push constants, the bindless buffer table at set 0 binding 2,
   `gl_VertexIndex`); a device without native bindless tables, storage buffers and indirect draws
@@ -2142,10 +2180,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `Overlay`, with recording-device tests for packing, blocks, budgets, rewinds, eight parallel
   writers, the declared pass and its indirect arguments. A stress test writes 4 million lines
   with 8 writers in 119 ms on 4 cores (first frame, blocks allocated), keeps the 3 million the
-  budget allows, and draws them in one indirect draw. `DebugDraw.Grid` is now an emitter: per
-  level (minor, major, coarser), the lines within the distance where they stay 3 pixels apart,
-  each  level fading out over its own distance, the colored axes through the whole grid; Swag
-  Scope adds it to a `DebugDraw.Overlay`.
+  budget allows, and draws them in one indirect draw. `DebugDraw.Grid` is a separate overlay
+  that filters lines on the infinite plane and crossfades grid levels. Three ground strips keep
+  the grid visible across the scene depth limits and let the GPU test depth before shading.
 - Progress: text. `Writer.text` and `screenText` with `TextStyle` (size, color, background color,
   padding, horizontal and vertical alignment on the anchor, pixel offset, several lines),
   `Writer.rect` and `screenRect`, and `DebugDraw.measureText`. Tests cover the font atlas, the
@@ -2187,6 +2224,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   deferred destruction, and batches drawn with no frame. A stress test fills a batch of 4
   million lines with 8 writers: the frame that uploads it takes 81 ms on the recording device,
   the next ones 0.4 ms and 250 KB of indirect arguments.
+- Evidence: the retained batch integration in `src/tests/cases/integration/debug.swg` can exhaust
+  a 16-entry Vulkan buffer table with one visible batch. Compare the descriptor lifetimes of the
+  batch's persistent storage with the allocations made for its frame slots.
 - Decision: blocks are culled on the GPU. Each block keeps, as it is written, the box around the
   anchors of its records (or the origins of its shapes), how far its records reach on screen in
   pixels, and the largest scale of its shapes; the shape buffer carries each shape's radius. A
@@ -2265,7 +2305,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the IoU is unstable. TransmissionRoughnessTest's roughest column is darker than the reference
   (std.prism.020).
 - Next: depth prepass and transparent pass in the render graph, pass-independent material
-  functions (std.prism.020), and the scene color copy for transmission.
+  functions (std.prism.020), and the scene color copy for transmission. Then replace the sort of
+  transparent draws by order-independent transparency (moment-based or weighted blended, with a
+  per-pixel k-buffer for the nearest layers), lit through the same clusters and probes as opaque
+  surfaces.
 - Done when: the transparency and transmission scenes of the benchmark match the reference
   within the benchmark thresholds, and the opaque pass shades each covered sample once.
 - Related: std.prism.009, std.prism.020, std.prism.022
@@ -2507,3 +2550,205 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   FLIP score of the path traced image, and a scene with thousands of emissive triangles lights
   at interactive frame times on a mid-range GPU.
 - Related: std.prism.019, std.prism.020, std.prism.022, std.prism.023, std.prism.029
+
+### std.prism.032 — Light outdoor scenes with a physical sky, aerial perspective and fog
+
+- Evidence: the sky is a constant radiance or an environment image, with no sun disk, no
+  atmosphere between the eye and distant surfaces, and no participating media, so sunlit scenes
+  such as Sponza's court show no light shafts and no depth haze.
+- Next: add a physical atmosphere after Hillaire 2020: transmittance, multiple scattering and
+  sky-view lookup tables in compute passes, recomputed when the sun moves. Draw the sky and sun
+  disk from them, and light the scene's environment, the probes and the traced hits with the same
+  sky. Then add a froxel volume of fog lit by the sun through its shadow map and by the probes,
+  integrated front to back and applied to opaque and transparent surfaces alike.
+- Done when: Sponza under the noon and afternoon rigs shows the sky, the sun disk, haze over
+  distance and light shafts through the arcades, and the path-traced mode renders the same
+  atmosphere as the reference the raster frame is judged against.
+- Related: std.prism.022, std.prism.023, std.prism.031
+
+### std.prism.033 — Expose and tone map high-contrast frames like a camera
+
+- Evidence: a 1280x720 render of Sponza's noon atrium with the metered exposure
+  clipped the sky and the sunlit floor nearly white and flattened the contrast between sun and
+  shade: one global exposure over a histogram average cannot hold a sunlit court and shaded
+  arcades at once.
+- Next: meter exposure with center and highlight weighting, then add local tone mapping
+  (exposure fusion of a few exposures through a Laplacian pyramid, or a bilateral grid) before the
+  AgX curve, and a color grading lookup table after it. Judge it on the noon and afternoon Sponza
+  views with exposure compensation fixed.
+- Done when: the noon atrium keeps detail in the sky, the sunlit floor and the arcades in one
+  frame without manual compensation, and the local operator does not halo along the arches.
+- Related: std.prism.023, std.prism.031
+
+### std.prism.034 — Upscale frames temporally
+
+- Evidence: the screen-space lighting, the probes and traced reflections are paid per pixel, and
+  the temporal anti-aliasing (std.prism.023) already reprojects a jittered history.
+- Next: once the anti-aliasing is settled, render below the output resolution and upscale in the
+  temporal pass (in the manner of FSR 2 or TSR): jitter scaled to the render resolution, history
+  at output resolution, reactive and transparency masks, mip bias for textures, and a
+  dynamic-resolution hook that follows the GPU frame time.
+- Done when: Sponza rendered at 67 % of 1280x720 and upscaled stays within an agreed FLIP of the
+  native frame, and the frame cost of the lighting passes falls with the render resolution.
+- Related: std.prism.023, std.prism.026
+
+### std.prism.035 — Catch lighting regressions on McGuire's Sponza
+
+- Evidence: McGuire's Sponza is an in-repository fixture that the tests only load; the lighting
+  is judged on the Khronos Sponza through the external benchmark (std.prism.018), whose corpus
+  and path-traced references live outside the repository, so a change to the lighting can
+  regress without any test failing.
+- Next: add a Vulkan integration test that renders two or three views of McGuire's Sponza at a
+  small size under a sun rig, with probes and screen-space lighting on, and checks block-averaged
+  luminance of selected regions (lit floor, arcade, gallery) against values stored beside the
+  test, with tolerances chosen from run-to-run variation on lavapipe, plus the bounce's response
+  to a sun move. Tag it `stress` if it costs more than a few seconds.
+- Done when: a change that darkens or brightens the bounced light in Sponza beyond the tolerance
+  fails a repository test without the external benchmark.
+- Related: std.prism.008, std.prism.018, std.prism.023
+
+### std.prism.036 — Gather indirect light per pixel through a radiance cache
+
+- Evidence: the probe volume (std.prism.023) gives diffuse light at its spacing, one meter in the
+  finest cascade, so contact bounces, thin occluders and glossy indirect light come from the
+  screen, which forgets what leaves it; current engines trace per pixel and resample.
+- Next: add a world-space radiance cache (hashed cells of radiance updated by the probe and
+  reflection rays, after SHaRC) that traced rays terminate in, then a final gather: screen-space
+  probes placed adaptively every 8 to 16 pixels, traced through the screen first and the traced
+  scene beyond, importance-sampled from the previous frame's radiance, and interpolated per pixel
+  with ReSTIR GI resampling of their hits. Score it against probes plus screen on Sponza.
+- Done when: Sponza's indirect light is closer to the path-traced reference than probes plus
+  screen in every view, without the arcades' dark bias, at a cost a mid-range GPU affords.
+- Related: std.prism.023, std.prism.031, std.prism.038
+
+### std.prism.037 — Light scenes with global illumination on devices without ray queries
+
+- Evidence: the probe volume, traced reflections and emissive lighting need `rayQuery`; a device
+  without it falls back to the unshadowed environment plus the screen.
+- Next: trace the probes through the software BVH of `RayScene` in compute (it already serves the
+  path tracer) at a lower ray budget, or through a global signed distance field built from the
+  meshes (cascaded clipmaps of distance, as Lumen's software path); keep parallax-corrected
+  reflection captures placed by the scene as the specular fallback; and offer probes baked offline
+  for static scenes, stored with the scene.
+- Done when: Sponza with ray queries turned off keeps the probes' bounce within an agreed error
+  of the ray-query path, at a cost a device without ray tracing affords.
+- Related: std.prism.023, std.prism.031
+
+### std.prism.038 — Denoise every traced and screen signal with one shared denoiser
+
+- Evidence: screen-space reflections, diffuse light, occlusion and traced reflections each carry
+  their own resolve, blur and temporal pass (std.prism.023), tuned apart and paid apart.
+- Next: one denoiser for every noisy signal, after ReBLUR and SVGF: demodulated diffuse and
+  specular, hit distance to size the spatial kernel, history length and confidence per pixel,
+  anti-firefly that keeps the mean, and a variance-guided spatial pass; the signals feed it
+  instead of their own filters. Then add traced shadows and traced ambient occlusion as inputs.
+- Done when: the screen and traced signals share one denoiser, Sponza's scores are no worse than
+  with the separate filters, and the passes cost less in total.
+- Related: std.prism.023, std.prism.031
+
+### std.prism.039 — Draw volumetric clouds
+
+- Evidence: a physical sky (std.prism.032) still shows an empty sky; outdoor scenes of current
+  engines raymarch clouds that shade the sun and the sky.
+- Next: raymarch a cloud layer from weather and detail noise textures (after Schneider's Nubis
+  and Hillaire's cloud model), lit by the sun with multiple-scattering approximation and by the
+  sky, reprojected over frames at a quarter of the pixels; cast the clouds' shadow onto the scene
+  and the fog through a shadow texture.
+- Done when: a sunlit scene shows clouds that move, light and shadow the ground consistently, at
+  a cost a mid-range GPU affords.
+- Related: std.prism.032
+
+### std.prism.040 — Shade skin, hair and dense translucent materials
+
+- Evidence: the material model covers the ratified glTF extensions (std.prism.020), including
+  diffuse transmission and volume, but light does not scatter under a surface across pixels, and
+  strands have no hair model.
+- Next: subsurface scattering for skin, wax and marble: a screen-space Burley diffusion profile
+  pass on the diffuse light of marked materials, with the path tracer's random-walk scattering
+  as its reference; then a hair BSDF (Marschner, with the dual-scattering approximation) for
+  strand geometry and cards.
+- Done when: a skin and a marble test scene match the path-traced reference within the
+  benchmark's thresholds, and a strand head renders with highlights that move with the light.
+- Related: std.prism.020, std.prism.031
+
+### std.prism.041 — Render camera effects like a physical camera
+
+- Evidence: the frame ends with bloom, exposure and a tone curve; depth of field, motion blur and
+  lens artifacts are missing, though the G-buffer already holds depth and motion.
+- Next: gather-based depth of field with a physical aperture and focus distance (near and far
+  fields at half resolution, bokeh by scatter-as-gather), reconstruction-filter motion blur
+  (McGuire 2012) from the motion vectors and tiles of maximum motion, then optional chromatic
+  aberration, vignetting and film grain, all after the anti-aliasing and before tone mapping.
+- Done when: a moving camera and moving objects show depth of field and motion blur that match
+  the path tracer's camera model at matching settings, without halos at depth edges.
+- Related: std.prism.023, std.prism.033
+
+### std.prism.042 — Present to HDR displays through a wide-gamut color pipeline
+
+- Evidence: frames are tone mapped to standard dynamic range sRGB; HDR displays and wide gamuts
+  receive the same image.
+- Next: present through an HDR10 (PQ, Rec. 2020) or scRGB swapchain where the display reports
+  HDR, with a tone mapper that targets the display's peak luminance and an SDR path that stays as
+  today; keep the working color space explicit (linear Rec. 709 today, Rec. 2020 as an option)
+  and convert material colors at import.
+- Done when: a scene presented on an HDR display shows highlights above SDR white without
+  shifting mid-tones, and the SDR output is unchanged.
+- Related: std.prism.033, std.screen.005
+
+### std.prism.043 — Project decals onto surfaces
+
+- Evidence: there is no way to add stains, signs or damage to surfaces without editing meshes,
+  which scene authors and games rely on.
+- Next: clustered decals: oriented boxes binned in the light clusters, sampled in the material
+  functions before lighting with their base color, normal, roughness and emission, blended by
+  their own masks and angle fade.
+- Done when: decals placed on Sponza's walls and floor shade like the surfaces under them, follow
+  their normals, and cost per pixel only where they lie.
+- Related: std.prism.022
+
+### std.prism.044 — Overlap compute with graphics and alias transient memory
+
+- Evidence: every pass runs on one queue in graph order, and the render graph pools transient
+  resources without sharing memory between those whose lifetimes do not overlap; the screen-space,
+  probe and traced passes add many large transient textures.
+- Next: schedule compute passes without a graphics dependency (probe updates, histograms, light
+  clusters, the next frame's acceleration structure build) on an asynchronous compute queue with
+  cross-queue synchronization derived by the graph, and alias the memory of transient resources
+  by lifetime within the frame.
+- Done when: on a GPU with an asynchronous compute queue the frame time falls measurably on
+  Sponza with all lighting on, and the peak transient memory of a frame is reported and lower.
+- Related: std.prism.009, std.prism.026, std.prism.029
+
+### std.prism.045 — Cut the cost of shading each pixel
+
+- Evidence: lighting passes run every shading operation in 32-bit floating point at full rate on
+  every pixel, whatever its content.
+- Next: variable rate shading where the device supports it, with a rate image from luminance
+  contrast and motion; 16-bit arithmetic and subgroup operations in the hot compute passes
+  (blurs, resolves, probe blends); and a measured occupancy budget per shader.
+- Done when: the forward pass and the lighting passes cost measurably less on a GPU at no visible
+  loss on Sponza (FLIP against the full-rate frame below an agreed threshold).
+- Related: std.prism.026, std.prism.034
+
+### std.prism.046 — Sample textures through virtual texturing
+
+- Evidence: streaming loads whole mip levels by priority (std.prism.024); scenes with many large
+  textures still hold texels the view never samples.
+- Next: sparse textures or an indirection page table of 128 by 128 texel pages, filled from the
+  pages a feedback pass records as sampled, with tile-based transcoding from the cooked pack and
+  a fixed physical page cache.
+- Done when: a scene whose textures exceed GPU memory several times renders without visible
+  blur at the camera, within a fixed texture memory budget.
+- Related: std.prism.024
+
+### std.prism.047 — Render particles and volumetric effects lit like the scene
+
+- Evidence: Prism draws meshes, but smoke, fire, sparks and dust, which games and visualizations
+  need, have no path, and transparent surfaces miss the volumetric lighting of the scene.
+- Next: GPU-simulated particle buffers drawn as soft particles (depth-faded billboards and
+  meshes), lit per vertex or per tile from the light clusters, the probes and the fog volume
+  (std.prism.032), sorted or drawn through the order-independent transparency of
+  std.prism.028, with flipbook motion vectors for the temporal passes.
+- Done when: a smoke and fire test scene renders lit by the scene's lights and probes, casts no
+  temporal ghosting, and costs in proportion to its particles.
+- Related: std.prism.028, std.prism.032

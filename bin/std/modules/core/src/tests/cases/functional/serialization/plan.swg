@@ -16,10 +16,17 @@ struct EmptyPlanKey
     value: s32
 }
 
+#[Swag.AttrUsage(Swag.AttributeUsage.StructVariable)]
+attr DisplayCategory(name: string)
+
 struct PlanLookupProbe
 {
+    #[DisplayCategory("Presentation")]
     #[Serialization.Key("wire-value")]
     value: s32
+
+    #[DisplayCategory("Presentation")]
+    plain: s32
 }
 
 func buildSerializationPlan(type: typeinfo) fail
@@ -58,9 +65,10 @@ func lookupProbePlan()->*const Serialization.Plan fail
 #test
 {
     let plan = expect lookupProbePlan()
-    Swag.require(plan.fields.count == 1)
+    Swag.require(plan.fields.count == 2)
 
     let field = plan.fieldByKey("wire-value")
     Swag.require(field != null and field.key == "wire-value")
+    Swag.require(plan.fieldByKey("plain") != null and plan.fieldByKey("Presentation") == null)
     Swag.require(plan.fieldByKey("missing") == null)
 }

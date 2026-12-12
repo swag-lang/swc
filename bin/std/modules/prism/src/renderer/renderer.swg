@@ -92,10 +92,10 @@ struct RendererOptions
 // transparent ones back to front, then runs a graph of passes: one per shadow view, drawing the
 // opaque and masked casters culled against it into the shadow atlas, a depth prepass of the opaque
 // and masked draws, the forward pass that shades them (and draws the environment behind them when
-// asked), caller overlays, a copy of the opaque scene for transmission, the transparent pass,
+// asked), scene overlays, a copy of the opaque scene for transmission, the transparent pass,
 // bloom and metered exposure when [[Prism.RenderSettings]] asks for them, and the output pass
-// that tone maps the linear, pre-exposed scene color with
-// [[Prism.RenderSettings.toneMapper]], encodes it as sRGB and composites it over the background.
+// that tone maps the linear, pre-exposed scene color with [[Prism.RenderSettings.toneMapper]],
+// encodes it as sRGB and composites it over the background. Screen overlays draw over the result.
 //
 // Every frame is measured by the renderer's [[Prism.FrameProfiler]]: each job above, the
 // recording of each pass and the submission on the CPU, each pass on the GPU, and
@@ -139,6 +139,7 @@ struct Renderer
     graph:              RenderGraph
     frames:             FrameRing                // Frames the GPU may still run, whose slot the overlays index.
     overlayRecorders:   Array!{OverlayRecorder}  // Recorders of the passes the overlays declared.
+    overlayScreen:      OverlayScreenPasses
     lighting:           bool                     // Whether the device reads the light grid: frames shade punctual lights.
     lightGrid:          LightGrid                // Lights of the current frame, by cluster.
     shadows:            ShadowMaps               // Shadow views of the current frame and their atlas.
@@ -201,6 +202,8 @@ impl Renderer
     // Instance slots one culling job tests. A world of fewer slots than two jobs is culled on the
     // calling thread, where distributing would cost more than it saves.
     internal const CullBatch = 16384_u64
+
+    private const ParallelSortDraws = 8192_u64
 
     // Pipelines of a primitive before any is resolved.
     private const Unresolved: [20] u32 = [PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
@@ -710,10 +713,11 @@ impl Renderer
     // `world` must come from the scene last uploaded; instances placing a mesh the renderer does
     // not hold are skipped. `background` is a display color, shown as is where nothing is drawn
     // unless the settings show the environment there. The image fills the whole target, whose
-    // aspect ratio the projection follows. Each overlay declares its passes after the opaque
-    // scene, in order; see [[Prism.IRenderOverlay]]. In [[Prism.RenderMode.PathTraced]], the
-    // frame adds paths to the average of the path tracer instead, and overlays are not drawn. The
-    // first frame without an environment bakes the studio ([[Prism.Environment.studioImage]]).
+    // aspect ratio the projection follows. Scene overlays draw after the opaque scene and screen
+    // overlays draw into the final display. See [[Prism.IRenderOverlay]]. In
+    // [[Prism.RenderMode.PathTraced]], the frame adds paths to the average of the path tracer
+    // instead, and overlays are not drawn. The first frame without an environment bakes the
+    // studio ([[Prism.Environment.studioImage]]).
     // Fails when an overlay fails, when a pipeline the frame needs does not compile, or when the
     // device fails.
     //
@@ -797,9 +801,9 @@ impl Renderer
             profiler.endJob(measuring)
         }
 
-        let sorting = profiler.beginJob("sort")
-        try .sortDraws(world, eye, forward)
-        profiler.endJob(sorting)
+        let draws = profiler.beginJob("prepare draws")
+        try .prepareDraws(world, eye, forward)
+        profiler.endJob(draws)
 
         let deforming = profiler.beginJob("deformation upload")
         try .deformation.uploadFrame(.device, world)
@@ -822,6 +826,10 @@ impl Renderer
                 frame.lightColor = {}
             }
         }
+
+        let sorting = profiler.beginJob("sort")
+        .sortPassDraws(shadowViews)
+        profiler.endJob(sorting)
 
         // The traced scene of the frame, for the emissive lighting and the probes.
         let tracing  = profiler.beginJob("traced scene")
@@ -909,6 +917,7 @@ impl Renderer
         var shadowRecorders: Array!{IRenderPass}
         var recorders: Array!{IRenderPass}
         .overlayRecorders.clear()
+        .overlayScreen.clear()
         with let graph = ref .graph
         {
             .begin()
@@ -1086,7 +1095,8 @@ impl Renderer
             }
 
             // Overlays declare their passes over the opaque scene, before anything is recorded.
-            var overlayGraph = OverlayGraph{graph: ref me.graph, color: sceneColor, recorders: ref me.overlayRecorders}
+            var overlayGraph = OverlayGraph{graph: graph, color: sceneColor,
+                                            recorders: ref me.overlayRecorders, screen: ref me.overlayScreen}
             for overlay in overlays
             {
                 try overlay.declare(me.device, ref overlayContext, ref overlayGraph)
@@ -1180,6 +1190,8 @@ impl Renderer
                     recorders.add(debug)
                 }
             }
+
+            me.overlayScreen.declare(graph, display, ref recorders)
         }
 
         shadowRecorders.add(recorders.toSlice())
@@ -1541,8 +1553,34 @@ private impl Renderer
             .drawPipelines.add(DrawPipelines{pipeline, PipelineCache.Missing, PipelineCache.Missing, level})
             view.keys.add(((cast(u64, pipeline) & PipelineMask) << PipelineShift) | ((gpu.material & MaterialMask) << MaterialShift) | index)
         }
+    }
 
-        Slice.sort(view.keys.toSlice())
+    // The device thread resolves pipelines and assigns draw indices. Each pass then sorts its
+    // own keys, without touching the draw table or another pass's keys.
+    mtd sortPassDraws(shadowViews: u64)
+    {
+        if .drawItems.count < ParallelSortDraws or (not shadowViews and .transparentKeys.isEmpty())
+        {
+            .drawKeys.sort()
+            .transparentKeys.sort()
+            for index in shadowViews
+            {
+                .shadows.views[index].keys.sort()
+            }
+
+            return
+        }
+
+        let renderer = me
+        parallel for |renderer| index in shadowViews + 2
+        {
+            switch index
+            {
+            case 0:  renderer.drawKeys.sort()
+            case 1:  renderer.transparentKeys.sort()
+            default: renderer.shadows.views[index - 2].keys.sort()
+            }
+        }
     }
 
     // Prepares the probe volume of the frame around `eye` when the settings ask for it, or releases
@@ -1786,10 +1824,8 @@ private impl Renderer
         }
     }
 
-    // Drops the draws of primitives the renderer does not hold or whose geometry is not resident
-    // yet, resolves the pipelines of the others, then orders them: opaque draws by pipeline and material, transparent ones from the
-    // farthest to the nearest along `forward` from `eye`.
-    mtd sortDraws(world: *const RenderWorld, eye, forward: Vector3) fail
+    // Compacts resident draws, resolves their pipelines, and builds the sort keys for each pass.
+    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3) fail
     {
         // Pipelines resolved for another sample count select another alpha-to-coverage state.
         let multisample = .settings.samples > 1
@@ -1839,8 +1875,6 @@ private impl Renderer
         }
 
         .drawItems.resize(kept)
-        Slice.sort(.drawKeys.toSlice())
-        Slice.sort(.transparentKeys.toSlice())
     }
 }
 

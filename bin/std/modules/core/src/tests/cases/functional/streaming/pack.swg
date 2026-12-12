@@ -274,3 +274,62 @@ func parses(bytes: [..] const u8)->bool
     Swag.require(loader.state(request) == .Failed)
     loader.release(request)
 }
+
+// A pack source completes a read with its stored chunks and does not decompress them: the read
+// is unpacked afterwards, where its owner chooses, partial chunks at both ends included; a damaged
+// chunk fails only then.
+#test
+{
+    let pack    = testPack()
+    let index   = expect Streaming.PackIndex.parse(pack.bytes.toSlice())
+    let texture = index.find("texture")
+    let size    = index.resourceSize(texture)
+    var memory: Streaming.MemorySource
+    memory.add("pack", pack.bytes.toSlice())
+    var source: Streaming.PackSource
+    source.open(index, "pack", ref memory)
+
+    // From inside the first large level to inside the last one, across every chunk between.
+    let offset = 1000_u64
+    let count  = size - 2000
+    var bytes: Array!{u8}
+    bytes.resize(count)
+    var read = Streaming.Read{resource: "texture", offset: offset, size: count, outputSize: count, destination: bytes.toSlice()}
+    var completions: Streaming.CompletionQueue
+    let reads: [1] *Streaming.Read = [ref read]
+    let inner: Streaming.ISource = ref source
+    inner.submit(reads, ref completions)
+    let queue = ref completions
+    Swag.helpUntil(func|queue|()->bool
+    {
+        queue.mutex.lock()
+        defer queue.mutex.unlock()
+        return queue.reads.count != 0
+    })
+    Swag.helpUntil(func|queue|()->bool => queue.active.load() == 0)
+
+    Swag.require(not read.failed and read.chunks.count > 2 and read.stored.count != 0)
+    Swag.require(read.chunks[0].skip != 0 and read.chunks.back().used < read.chunks.back().outputSize)
+    var compressed = false
+    for chunk in read.chunks
+    {
+        compressed = compressed or chunk.codec == .Zstd
+    }
+
+    Swag.require(compressed)
+    for byte in bytes
+    {
+        Swag.require(byte == 0, "nothing is written before the read is unpacked")
+    }
+
+    var unpacked = read
+    expect unpacked.unpackChunks()
+    Swag.require(unpacked.chunks.count == 0 and unpacked.stored.count == 0)
+    Swag.require(bytes.toSlice() == expected(pack.levels.toSlice(), offset, count).toSlice())
+
+    var damaged = read
+    damaged.stored[damaged.chunks[1].storedOffset + 3] ^= 0x40
+    var failure: Swag.Error
+    discard catch damaged.unpackChunks() into failure
+    Swag.require(failure.value() is Errors.InvalidFormatError)
+}

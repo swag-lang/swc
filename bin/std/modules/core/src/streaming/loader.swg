@@ -12,13 +12,13 @@ its owner uses, such as the GPU blocks of one texture level. A request of zero b
 nothing: its decode composes the data of the requests it depends on, such as a mesh built from the
 byte ranges of its vertex arrays. The loader reads the most urgent
 requests first, a bounded number at a time and within a staging memory budget, gives the reads to
-their source in batches, decompresses what the source did not, decodes on the runtime pool at
-`Background` priority, and delivers the results through [[Core.Streaming.Loader.pump]], on the
-thread that calls it, typically once per frame. Nothing waits: between two pumps, each stage
-starts on the thread that finished the previous one. Reads land in page-aligned staging memory
-that the loader keeps from one read to the next, within its budget, so a read does not pay the
-page faults of fresh memory; a range with nothing to decode or inflate is ready as it lands and is
-delivered from that memory.
+their source in batches, then, on the runtime pool at `Background` priority, checks and
+decompresses what the source did not and decodes, and delivers the results through
+[[Core.Streaming.Loader.pump]], on the thread that calls it, typically once per frame. Nothing
+waits: between two pumps, each stage starts on the thread that finished the previous one. Reads
+land in page-aligned staging memory that the loader keeps from one read to the next, within its
+budget, so a read does not pay the page faults of fresh memory; a range with nothing to check,
+decode or inflate is ready as it lands and is delivered from that memory.
 
 Each call to [[Core.Streaming.Loader.request]] returns a handle that its holder releases with
 [[Core.Streaming.Loader.release]]. Requests with the same nonzero `key` share one load: each
@@ -757,6 +757,8 @@ private impl Loader
         entry.read.decompressed = false
         entry.read.failed = false
         entry.read.error.clear()
+        entry.read.stored.free()
+        entry.read.chunks.free()
         entry.error.clear()
         entry.failOnRead = false
         entry.decode = null
@@ -1059,6 +1061,12 @@ private impl Loader
                     continue
                 }
 
+                // Chunks the source left to check and decompress hold their stored bytes until the decode.
+                if read.chunks.count
+                {
+                    .chargeStaging(entry, entry.charged + read.stored.count)
+                }
+
                 entry.state      = .Waiting
                 entry.heapIndex  = Swag.U64.Max
                 .statistics.waiting += 1
@@ -1067,8 +1075,8 @@ private impl Loader
                     continue
                 }
 
-                // Bytes with nothing to decode or inflate are the data as they land: no task runs.
-                if not entry.decode and (entry.read.codec == .None or entry.read.decompressed)
+                // Bytes with nothing to check, decode or inflate are the data as they land: no task runs.
+                if not entry.decode and not entry.read.chunks.count and (entry.read.codec == .None or entry.read.decompressed)
                 {
                     .statistics.waiting -= 1
                     entry.resultStaged = true
@@ -1168,7 +1176,11 @@ private impl Loader
             var error: Swag.Error
             catch
             {
-                if inflates
+                if entry.read.chunks.count
+                {
+                    try entry.read.unpackChunks()
+                }
+                else if inflates
                 {
                     let written = try Compress.Zstd.decompressInto(inflated.bytes(entry.read.outputSize), input)
                     if written != entry.read.outputSize
@@ -1233,6 +1245,7 @@ private impl Loader
                 else
                 {
                     entry.resultStaged = entry.staged.memory != null
+                    .chargeStaging(entry, entry.read.outputSize)
                 }
 
                 .finishReady(entry)

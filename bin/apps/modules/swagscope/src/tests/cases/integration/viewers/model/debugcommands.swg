@@ -20,10 +20,8 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     return false
 }
 
-// The scene opens with its inspection drawings written and hidden; each lens row shows its
-// drawing, then reads as the command that hides it, and asks for a new frame. The first page of
-// the options links to the light, the grid, the overlays and the performance drawings, each
-// summarized, and each page holds its own rows.
+// The grid and frame rate are visible on first open. Each lens command controls one drawing,
+// and the debug display switch hides them together while preserving individual choices.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -32,12 +30,17 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     Viewers.Model.g_ViewerSettings = {}
 
     var host: Testing.HeadlessHost
-    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("glb/scene.glb"), false)
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("glb/scene.glb"), true, width: ViewerWindow.MinWidth)
+    expect host.app.setLanguage("fr")
+    defer discard catch host.app.setLanguage(ReferenceLanguage)
     let view   = assume cast(*Viewers.Model.ModelView, window.currentView)
     Swag.require(view.views.bounds.id != 0 and view.views.counts.boxes >= 2)
-    Swag.require(view.views.counts.wires != 0 and not view.views.statistics.showsStatistics())
+    Swag.require(view.views.counts.wires != 0)
+    Swag.require(view.gridSettings().visible and view.views.display.frameRate)
 
     let strings = Viewers.Model.texts()
+    Swag.require(strings.ui_DebugDisplay == "Affichage de débogage")
+    Swag.require(Viewers.Model.frameRateText({frameMs: 16}) == "62.5 i/s | CPU -- ms | GPU -- ms")
     discard host.render(window)
     Swag.require(not view.stale)
     Swag.require(not runModelLensRow(ref host, view, strings.cmd_ShowBounds))
@@ -49,10 +52,16 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     discard runModelLensRow(ref host, view, strings.cmd_ShowWireframe)
     Swag.require(Viewers.Model.g_ViewerSettings.normalsVisible and Viewers.Model.g_ViewerSettings.wireframeVisible)
 
-    discard runModelLensRow(ref host, view, strings.cmd_ShowStatistics)
-    Swag.require(Viewers.Model.g_ViewerSettings.statisticsVisible and view.views.statistics.showsStatistics())
-    discard runModelLensRow(ref host, view, strings.cmd_HideStatistics)
-    Swag.require(not view.views.statistics.showsStatistics())
+    discard runModelLensRow(ref host, view, strings.cmd_ShowModeLabel)
+    discard runModelLensRow(ref host, view, strings.cmd_ShowDebugLog)
+    Swag.require(view.views.display.modes and view.views.display.logs)
+    Swag.require(view.modeLabel() == strings.mode_Wireframe)
+    Swag.require(runModelLensRow(ref host, view, strings.cmd_HideDebugDisplay))
+    Swag.require(not view.gridSettings().visible and not view.views.display.frameRate and not view.views.display.modes and not view.views.display.logs)
+    Swag.require(not runModelLensRow(ref host, view, strings.cmd_ShowDebugDisplay))
+    Swag.require(view.gridSettings().visible and view.views.display.frameRate and view.views.display.modes and view.views.display.logs)
+    discard runModelLensRow(ref host, view, strings.cmd_HideModeLabel)
+    discard runModelLensRow(ref host, view, strings.cmd_HideDebugLog)
 
     discard runModelLensRow(ref host, view, strings.cmd_ShowEnvironmentBackground)
     Swag.require(Viewers.Model.g_ViewerSettings.environmentBackground)
@@ -62,20 +71,22 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     var page: OptionSheet.Page
     view.describeOptions(ref page)
     let rows = page.rows.toSlice()
-    Swag.require(rows.count >= 4)
-    for row in rows
+    Swag.require(rows.count >= 5 and rows[0].kind == .Toggle)
+    Swag.require(rows[0].label.text == strings.ui_DebugDisplay and rows[0].checked)
+    for row in rows[1 to]
     {
         Swag.require(row.kind == .Link)
     }
 
-    Swag.require(rows[0].label.text == strings.ui_Light and
-                 rows[0].value.text == Viewers.Model.exposureText(Viewers.Model.g_ViewerSettings.exposureStops))
-    Swag.require(rows[1].label.text == strings.ui_Grid)
-    Swag.require(rows[2].label.text == strings.ui_Overlays and rows[2].value.text == Format.toString(strings.ui_SwitchesOn, 2))
-    Swag.require(rows[3].label.text == strings.ui_Performance and rows[3].value.text == strings.ui_Off)
+    Swag.require(rows[1].label.text == strings.ui_Light and
+                 rows[1].value.text == Viewers.Model.exposureText(Viewers.Model.g_ViewerSettings.exposureStops))
+    Swag.require(rows[2].label.text == strings.ui_Grid)
+    Swag.require(rows[3].label.text == strings.ui_Overlays and rows[3].value.text == Format.toString(strings.ui_SwitchesOn, 2))
+    Swag.require(rows[4].label.text == strings.ui_Performance and
+                 rows[4].value.text == Format.toString(strings.ui_QualitySummary, strings.ui_QualityHigh, strings.ui_FrameRate))
 
     var light: OptionSheet.Page
-    rows[0].buildLink(ref light)
+    rows[1].buildLink(ref light)
     let lightRows = light.rows.toSlice()
     Swag.require(lightRows.count == 3 and
                  lightRows[0].kind == .Toggle and
@@ -84,7 +95,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
                  lightRows[2].kind == .Stepper)
 
     var grid: OptionSheet.Page
-    rows[1].buildLink(ref grid)
+    rows[2].buildLink(ref grid)
     let gridRows = grid.rows.toSlice()
     Swag.require(gridRows.count == 3 and
                  gridRows[0].label.text == strings.ui_Grid and
@@ -92,26 +103,25 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
                  gridRows[2].kind == .Stepper)
 
     var overlays: OptionSheet.Page
-    rows[2].buildLink(ref overlays)
+    rows[3].buildLink(ref overlays)
     let overlayRows = overlays.rows.toSlice()
-    Swag.require(overlayRows.count == 3 and
+    Swag.require(overlayRows.count == 5 and
                  overlayRows[0].label.text == strings.ui_Bounds and
                  not overlayRows[0].checked and
                  overlayRows[1].label.text == strings.ui_Normals and
                  overlayRows[1].checked and
                  overlayRows[2].label.text == strings.ui_Wireframe and
-                 overlayRows[2].checked)
+                 overlayRows[2].checked and
+                 overlayRows[3].label.text == strings.ui_ModeLabel and
+                 overlayRows[4].label.text == strings.ui_DebugLog)
 
     var performance: OptionSheet.Page
-    rows[3].buildLink(ref performance)
+    rows[4].buildLink(ref performance)
     let performanceRows = performance.rows.toSlice()
-    Swag.require(performanceRows.count == 2 and
-                 performanceRows[0].label.text == strings.ui_Statistics and
-                 not performanceRows[0].checked and
-                 performanceRows[1].label.text == strings.ui_FrameRate and
-                 not performanceRows[1].checked)
+    Swag.require(performanceRows.count == 6 and performanceRows[0].label.text == strings.ui_RenderQuality)
+    Swag.require(performanceRows[3].kind == .Choice and performanceRows[3].label.text == strings.ui_QualityHigh and performanceRows[3].checked)
+    Swag.require(performanceRows[5].kind == .Toggle and performanceRows[5].label.text == strings.ui_FrameRate and performanceRows[5].checked)
 
-    // The frame rate joins the statistics in the text of the view.
-    discard runModelLensRow(ref host, view, strings.cmd_ShowFrameRate)
-    Swag.require(Viewers.Model.g_ViewerSettings.frameRateVisible and view.views.statistics.showsFrameRate())
+    discard runModelLensRow(ref host, view, strings.cmd_HideFrameRate)
+    Swag.require(not Viewers.Model.g_ViewerSettings.frameRateVisible and not view.views.display.frameRate)
 }

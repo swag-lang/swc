@@ -7,7 +7,7 @@ Test fixtures live under `fixtures/<extension>/`; file names use lowercase kebab
 
 The fixtures at the top of this directory are generated for this repository and use its license.
 The fixtures in `khronos/` are unmodified sample models published by the Khronos Group; their
-sources and licenses follow.
+sources and licenses follow, with those of the converted model in `mcguire/`.
 
 ## Repository-generated fixtures
 
@@ -117,6 +117,46 @@ reference triangles within quantization.
 
 The SunglassesKhronos mesh carries no logo; the Khronos marks of that model are in its textures,
 which are not included.
+
+## McGuire's Crytek Sponza
+
+`glb/mcguire/crytek-sponza.glb` (10,853,188 bytes) is the Crytek Sponza of Morgan McGuire's
+Computer Graphics Archive, converted from its OBJ, MTL and PNG textures to one GLB by
+`tools/prism-sponza.py`. `cases/functional/gltf.sponza.swg` loads it and checks its structure; it
+is a load fixture, neither rendered nor scored. It has 381 nodes and meshes (one per OBJ group),
+393 primitives, 25 materials, 34 embedded images (21 JPEG, 13 PNG), 262,267 triangles and
+184,406 vertices, and spans (-19.21, -1.26, -11.83) to (18.00, 14.29, 11.05) meters, +Y up.
+
+- Source: <https://casual-effects.com/g3d/data10/common/model/crytek_sponza/sponza.zip>, listed
+  on the archive's index <https://casual-effects.com/data> as "Crytek Sponza", updated 2016-06-28.
+- Source SHA-256: `da005cbee0be2df2abc8513f3ceb61bcb6f69aac112babcd9c00169a27c2770c`
+  (80,113,441 bytes).
+- Retrieved: 2026-12-12.
+- Author: Frank Meinl, Crytek (2010), after Marko Dabrovic's original Sponza (2002); corrections,
+  masks and bump maps by Morgan McGuire.
+- Licence: [Creative Commons Attribution 3.0](https://creativecommons.org/licenses/by/3.0/), as
+  the archive's entry states: "License: CC BY 3.0", "&copy; 2010 Frank Meinl, Crytek". The
+  zip's `copyright.txt` adds that the model "is donated to the public for radiosity".
+- Attribution: Crytek Sponza by Frank Meinl, Crytek, from Morgan McGuire's Computer Graphics
+  Archive, <https://casual-effects.com/data>. Modified: converted to glTF, rescaled to meters,
+  textures scaled down and re-encoded, height maps turned into normal maps.
+- SHA-256: `3387ade07a3185790359843c0c39c6c185ec4abd6469d0c3e82c83f621a8fa4b`.
+
+The conversion keeps every triangle and texture coordinate of the OBJ. Positions are scaled by
+0.01 (centimeters to meters), with the OBJ's +Y up kept. Every material is a dielectric of
+roughness 1, since the MTL's specular colors are at most 0.1; its `map_Ks` maps are not read.
+`map_Kd` is the base color, as JPEG at most 512 texels on a side. The three materials with `map_d`
+(`leaf`, `Material__57` and `chain`) are `MASK` with a cutoff of 0.5 and double-sided, their
+base color an RGBA PNG whose alpha is the mask. The ten `map_bump` height maps become tangent-space
+normal maps, as 256-texel PNG. `Material__47`, which has no texture, keeps its `Kd`. The script's
+docstring states every rule. To reproduce the file byte for byte (Python 3.13.18, numpy 2.5.3,
+Pillow 13.0.0.post1):
+
+```
+curl -LO https://casual-effects.com/g3d/data10/common/model/crytek_sponza/sponza.zip
+unzip sponza.zip -d sponza
+python3 tools/prism-sponza.py --source sponza --output crytek-sponza.glb
+```
 
 ## FlightHelmet BasisLZ texture
 

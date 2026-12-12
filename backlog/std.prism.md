@@ -483,10 +483,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   fixtures"; baseline in std.prism.023). The direct light, which Prism computes as the reference
   does, agrees within 0.3 to 7 % under the sun and 4 to 17 % under the point light, which validates
   the conversion, the camera and the shadow maps.
-- Progress: McGuire's Crytek Sponza (Computer Graphics Archive, CC BY 3.0) is now an in-repo load
-  fixture, `fixtures/glb/mcguire/crytek-sponza.glb` (10.9 MB, converted by
-  `tools/prism-sponza.py`), checked by `cases/functional/gltf.sponza.swg`; it is not scored and
-  does not replace the benchmark's Khronos Sponza or its Mitsuba reference.
+- McGuire's Crytek Sponza has its own in-repository Vulkan lighting benchmark. The external
+  quality ladder uses Khronos Sponza and its Mitsuba reference.
 - Next: pin a Sample Viewer release without the skinned-normal defect once one is published, and
   drop the flag (the defect lapses by itself when the pinned version changes). Compare frames at several animation times,
   not only time zero, once the reference can be stepped the same way. Run the scenes with
@@ -1101,15 +1099,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   next over their last cell, the last one fades out one cell beyond its probes, and the environment
   lights what no cascade covers. Four compute passes of the frame graph, in `lighting/`: trace,
   relocation and classification, irradiance blend, distance blend.
-- Decision: one traced scene. `RayScene` (std.prism.031) keeps the triangles, materials, instances,
-  lights, emissive triangles and alias tables; `RayTracingScene` (`renderer/raytracingscene.swg`)
-  is its hardware acceleration on devices with ray queries: a bottom level per traced primitive over
-  `RayScene`'s vertices and triangle records (opaque unless masked), and a top level rebuilt each
-  frame from its instances, whose custom index is the `RayScene` instance. `traceClosest` and
-  `traceAny` of `raytrace.glsl` run ray queries when the frame constants name a top level
-  (`TraceFrameData.structures`) and walk the software BVH otherwise, so the path tracer, the
-  emissive lighting and the probe trace share the scene and the hit records. A masked candidate is
-  tested in the query loop with the same alpha test as the software walk.
+- Decision: one traced scene. `RayScene` (std.prism.031) keeps the triangles, materials,
+  instances and lights. The probes walk its BVH in compute, including the shadow rays they
+  launch after a hit. For path tracing, emissive lighting and traced reflections,
+  `RayTracingScene` provides hardware acceleration on devices with ray queries. The hardware
+  path for probe rays returned almost no bounce for Crytek Sponza on Intel Arc 101.8860, while
+  the compute traversal passed the test with the same cameras and lights. A masked candidate
+  uses the same alpha test in both traversals.
 - Decision: a probe ray that hits a surface brings its emission plus its diffuse light: the punctual
   lights with traced shadows, the probes themselves (every further bounce), and the environment
   times one minus the probes' coverage; one-sided back faces store a negative distance a fifth of
@@ -1810,8 +1806,38 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   those encoders. BC5 for normal maps (and BC4 for one-channel data) would halve or quarter them at
   better precision, but needs the material role at cook time and Z reconstruction in the shaders,
   and glTF packs occlusion, roughness and metal into one image, so BC4 has no FlightHelmet image to
-  take. The key trusts path, size and modification time rather than the content, and nothing prunes
-  packs that no source uses any more, mesh packs of generated levels included.
+  take.
+- Stage 4b (done): the three cookers run on the core cook cache (std.core.067). Textures
+  (`prism-texture`), mesh levels (`prism-mesh`) and environments and the BRDF table
+  (`prism-environment`, `prism-brdf`) are results of `Core.Cook.Cache`, keyed by the MD5 of the
+  content of their sources (the image file, the byte ranges of a primitive, the panorama's
+  pixels), their parameters and the compiler build, never by path or time; packs of the earlier
+  names and producers are not found. An image or primitive starts with a lookup through its
+  loader (`Cache.requestLookup`): known sources are keyed from the source index, others hashed
+  on the loader workers, then the key is found in the tiers or cooked; a damaged pack is removed
+  and cooked again. `Prism.CookOptions` (`RendererOptions.cook`) replaces `cacheDirectory` and
+  `diskCache`: `enabled`, `directory` (default `swag-prism/cache` under the temporary directory,
+  none in tests), `shared` with `sharedAccess` and `copyShared`, `localBudget` (4 GiB, LRU),
+  `sharedTimeout`, `racyWindow`, `onDemand` (cook what no tier holds, or stream the source
+  as it is), and `textures`, `meshes`, `environments`. `Renderer.cookStats` reports the cache;
+  `prismbench` takes `-cache-directory`, `-shared-cache` and `-cook-on-demand` and prints the
+  hits, misses and bytes hashed. The BC7 agent's alternative (stream a key-matching pack first,
+  verify the source afterwards at low priority) was weighed: with the source index a warm start
+  hashes nothing, so the content check costs about 2 us a file and needs no later recook; a cold
+  start hashes each source once at about 600 MB/s before its lookup.
+- Measured (stage 4b, prismbench `-load Streamed` 640x480 on lavapipe, 4 shared cores, one run
+  each): FlightHelmet glTF, cold (empty local tier) first frame 1.20 s, data ready 7.75 s, full
+  detail 8.38 s, 45.1 MB of PNG hashed, 17 results published (48 MB); warm local first frame
+  0.56 s, full detail 2.55 s, nothing hashed, 17 local hits; shared only (a second machine's
+  empty local tier, a shared directory a first machine published to) first frame 0.55 s, full
+  detail 2.24 s, 17 shared hits copied local, the sources hashed once into its own index.
+  Sponza with `-defer-meshes`: cold first frame 0.43 s, meshes ready 16.8 s, full detail 17.4 s,
+  174 results (87 MB), 248 source ranges hashed (53.4 MB); warm first frame 0.10 s, meshes ready
+  1.09 s, full detail 1.33 s; shared only first frame 0.08 s, meshes ready 1.05 s, full detail
+  1.61 s, 170 shared hits.
+- Stage 4b remaining: shader compilation as a fourth cooker with a shipped fallback
+  (std.core.067); a scene cooked ahead of time by a tool through `Cook.Graph`; a cold start
+  could stream the source while hashing it instead of hashing before the lookup.
 - Stage 6 (Linux done): `Streaming.FileSource` takes `FileSourceOptions` (`backend`
   `Automatic`, `Threads` or `Ring`, `threads`, `queueDepth`) and answers `backend()`. On Linux it
   creates an `io_uring` ring of its own (raw `io_uring_setup`/`io_uring_enter`, both queues in one
@@ -2592,19 +2618,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   native frame, and the frame cost of the lighting passes falls with the render resolution.
 - Related: std.prism.023, std.prism.026
 
-### std.prism.035 — Catch lighting regressions on McGuire's Sponza
+### std.prism.035 — Check Sponza's response to a moving sun
 
-- Evidence: McGuire's Sponza is an in-repository fixture that the tests only load; the lighting
-  is judged on the Khronos Sponza through the external benchmark (std.prism.018), whose corpus
-  and path-traced references live outside the repository, so a change to the lighting can
-  regress without any test failing.
-- Next: add a Vulkan integration test that renders two or three views of McGuire's Sponza at a
-  small size under a sun rig, with probes and screen-space lighting on, and checks block-averaged
-  luminance of selected regions (lit floor, arcade, gallery) against values stored beside the
-  test, with tolerances chosen from run-to-run variation on lavapipe, plus the bounce's response
-  to a sun move. Tag it `stress` if it costs more than a few seconds.
-- Done when: a change that darkens or brightens the bounced light in Sponza beyond the tolerance
-  fails a repository test without the external benchmark.
+- Evidence: the in-repository Sponza integration checks direct illumination and probe bounce
+  for its authored lighting rig and both cameras. It cannot catch a stale indirect image
+  after the sun direction changes.
+- Next: move the fixture's sun during the Vulkan integration, measure the response in
+  the gallery and arcade patches, and check the new steady values and the convergence time.
+- Done when: bouncing the old sun past a bounded number of updates fails the test without
+  the external benchmark.
 - Related: std.prism.008, std.prism.018, std.prism.023
 
 ### std.prism.036 — Gather indirect light per pixel through a radiance cache
@@ -2709,24 +2731,27 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.044 — Overlap compute with graphics and alias transient memory
 
-- Evidence: every pass runs on one queue in graph order, and the render graph pools transient
-  resources without sharing memory between those whose lifetimes do not overlap; the screen-space,
-  probe and traced passes add many large transient textures.
-- Next: schedule compute passes without a graphics dependency (probe updates, histograms, light
-  clusters, the next frame's acceleration structure build) on an asynchronous compute queue with
-  cross-queue synchronization derived by the graph, and alias the memory of transient resources
-  by lifetime within the frame.
+- Evidence: the render graph derives cross-queue waits, and the Vulkan device uses a dedicated
+  compute queue when available. Ray scene bottom and top level builds now use that queue; other
+  compute passes still run on graphics. The graph reuses transient handles only for matching
+  descriptions, while Vulkan allocations remain separate even when resource lifetimes do not
+  overlap.
+- Next: compare Sponza frame and pass timings on a GPU with `asyncCompute`, then route only other
+  passes with an independent graphics window. Measure peak transient memory and implement aliasing
+  by lifetime without extending resource usage across frames.
 - Done when: on a GPU with an asynchronous compute queue the frame time falls measurably on
   Sponza with all lighting on, and the peak transient memory of a frame is reported and lower.
 - Related: std.prism.009, std.prism.026, std.prism.029
 
 ### std.prism.045 — Cut the cost of shading each pixel
 
-- Evidence: lighting passes run every shading operation in 32-bit floating point at full rate on
-  every pixel, whatever its content.
-- Next: variable rate shading where the device supports it, with a rate image from luminance
-  contrast and motion; 16-bit arithmetic and subgroup operations in the hot compute passes
-  (blurs, resolves, probe blends); and a measured occupancy budget per shader.
+- Evidence: `RenderQuality` now varies multisampling, shadow budgets, screen-space steps and
+  resolution, and diffuse probe ray budgets. The forward shader and the remaining screen-space
+  compute passes still shade at full rate; precision and subgroup work are not selected by quality.
+- Next: benchmark Sponza at each preset and identify the remaining pixel cost per tier. Then test
+  one device-gated shading-rate, 16-bit or subgroup optimization at the quality levels where its
+  visual tradeoff fits; retain a full-rate comparison for each affected preset and track shader
+  occupancy.
 - Done when: the forward pass and the lighting passes cost measurably less on a GPU at no visible
   loss on Sponza (FLIP against the full-rate frame below an agreed threshold).
 - Related: std.prism.026, std.prism.034

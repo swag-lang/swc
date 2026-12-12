@@ -14,6 +14,7 @@ struct FileInfo
         lastAccessTime: DateTime             // Last access time, in UTC
         lastWriteTime:  DateTime             // Last modification time, in UTC
         size:           u64                  // Size of the file in bytes, zero for a directory
+        identity:       u64                  // Identity of the file on its machine (inode and device on Linux), zero where the system reports none
     }
 }
 

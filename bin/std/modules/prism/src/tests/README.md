@@ -120,12 +120,27 @@ which are not included.
 
 ## McGuire's Crytek Sponza
 
-`glb/mcguire/crytek-sponza.glb` (10,853,188 bytes) is the Crytek Sponza of Morgan McGuire's
+`glb/mcguire/crytek-sponza.glb` (10,854,376 bytes) is the Crytek Sponza of Morgan McGuire's
 Computer Graphics Archive, converted from its OBJ, MTL and PNG textures to one GLB by
-`tools/prism-sponza.py`. `cases/functional/gltf.sponza.swg` loads it and checks its structure; it
-is a load fixture, neither rendered nor scored. It has 381 nodes and meshes (one per OBJ group),
-393 primitives, 25 materials, 34 embedded images (21 JPEG, 13 PNG), 262,267 triangles and
-184,406 vertices, and spans (-19.21, -1.26, -11.83) to (18.00, 14.29, 11.05) meters, +Y up.
+`tools/prism-sponza.py`. It has 381 mesh nodes, three light nodes and two perspective cameras.
+The 393 primitives use 25 materials and 34 embedded images (21 JPEG, 13 PNG), with 262,267
+triangles and 184,406 vertices spanning (-19.21, -1.26, -11.83) to (18.00, 14.29, 11.05)
+meters, +Y up.
+
+The first camera looks down the atrium and the second looks across the upper gallery.
+A directional sun enters through the roof and two point lights illuminate the arcades.
+The lights are authored for unit exposure and a black lighting environment.
+
+`cases/functional/gltf.sponza.swg` checks the import, including both camera poses.
+`cases/integration/sponza.swg` uses the embedded lights and cameras on Vulkan at 192×108.
+It renders the direct light and then accumulates 36 frames of probe updates for each camera. It checks
+average display luminance in patches of the sunlit floor, the lamp-lit arch, the shaded arcade
+and the gallery floor. The lighting environment is black in both runs and screen-space diffuse
+light is off to isolate the probe contribution.
+
+```powershell
+tools/std.bat test prism -bc release --test-file src/tests/cases/integration/sponza.swg --test-tag integration.renderer.vulkan --run-timeout 120
+```
 
 - Source: <https://casual-effects.com/g3d/data10/common/model/crytek_sponza/sponza.zip>, listed
   on the archive's index <https://casual-effects.com/data> as "Crytek Sponza", updated 2016-06-28.
@@ -139,8 +154,8 @@ is a load fixture, neither rendered nor scored. It has 381 nodes and meshes (one
   zip's `copyright.txt` adds that the model "is donated to the public for radiosity".
 - Attribution: Crytek Sponza by Frank Meinl, Crytek, from Morgan McGuire's Computer Graphics
   Archive, <https://casual-effects.com/data>. Modified: converted to glTF, rescaled to meters,
-  textures scaled down and re-encoded, height maps turned into normal maps.
-- SHA-256: `3387ade07a3185790359843c0c39c6c185ec4abd6469d0c3e82c83f621a8fa4b`.
+  textures scaled down and re-encoded, height maps turned into normal maps, lights and cameras authored.
+- SHA-256: `c832ee189d5e45a6ec57cddcdb00286bc8050e1a90f6444f65641feaec77cde0`.
 
 The conversion keeps every triangle and texture coordinate of the OBJ. Positions are scaled by
 0.01 (centimeters to meters), with the OBJ's +Y up kept. Every material is a dielectric of

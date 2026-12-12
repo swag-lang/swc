@@ -309,13 +309,15 @@ func streamedSquare(path: string)->Prism.Scene
     // The first renderer cooks the PNG and draws its cooked levels at once.
     var cold: Pixel.Image
     var packPath: String
+    var packKey:  Cook.Key
     scope
     {
-        var renderer = expect Prism.Renderer.create(gpu, {cacheDirectory: directory})
+        var renderer = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
         var scene    = streamedSquare(path)
         expect renderer.upload(ref scene)
-        packPath = renderer.imageStreaming!.cookPath(ref renderer.imageStreaming.images[0])
         cold = drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1)
+        packKey  = renderer.imageStreaming!.images[0].cook.key
+        packPath = renderer.cookCache!.localPath(TextureCook.cooker(), packKey)
         Swag.require(renderer.imageStreamingStats().changes == 1 and File.exists(packPath))
     }
 
@@ -323,15 +325,15 @@ func streamedSquare(path: string)->Prism.Scene
     let blocks = gpu.features().samplesFormat(.Bc7) and gpu.features().samplesFormat(.Bc7Srgb)
     let index  = expect Streaming.PackIndex.load(packPath)
     let texture = index.find("texture")
-    Swag.require(index.producer == cookedProducer() and index.partCount(texture) == 9)
-    let cook   = TextureCook.create(true, streamedSquare(path).imageFiles[0], blocks, true, false)
-    Swag.require(index.key == cook.key)
+    Swag.require(index.producer == TextureCook.cooker().producer() and index.partCount(texture) == 9)
+    let cook   = TextureCook.create(true, blocks, true, false)
+    Swag.require(index.key == packKey.value64())
     let source = expect Pixel.Image.decode((expect File.readAllBytes(path.toString())).toSlice())
     let cooked = expect cook.cook(source)
     Swag.require(cooked.format == (blocks ? Prism.TextureFormat.Bc7 : .Rgba8) and cooked.levels.count == 9)
 
     // The second renderer streams the pack: the tail (levels 2 to 8), then levels 1 and 0.
-    var renderer = expect Prism.Renderer.create(gpu, {cacheDirectory: directory})
+    var renderer = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
     renderer.setImageUploadBudget(1)
     var scene = streamedSquare(path)
     expect renderer.upload(ref scene)

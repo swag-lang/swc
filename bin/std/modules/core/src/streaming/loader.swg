@@ -123,6 +123,7 @@ struct RequestDesc
         key:        u64                         // Identity shared by identical requests, which then load once; zero for none.
         after:      [..] const Request = []     // Requests whose data the decode reads; they must be ready first.
         decode:     maybe func||(*DecodeContext) fail     // Turns the bytes read into the data delivered; null delivers them as read.
+        parameters: [..] const u8 = []              // Bytes the loader keeps for the decode ([[Core.Streaming.DecodeContext.parameters]]), for what does not fit in the captures of its closure.
     }
 }
 
@@ -135,8 +136,9 @@ struct DecodeContext
 {
     public
     {
-        input:  [..] const u8 = ""   // The bytes read, decompressed.
-        output: Array!{u8}           // The data delivered; empty until the function fills it.
+        input:      [..] const u8 = ""   // The bytes read, decompressed.
+        parameters: [..] const u8 = ""   // The parameters of the request, as [[Core.Streaming.RequestDesc.parameters]] gave them.
+        output:     Array!{u8}           // The data delivered; empty until the function fills it.
     }
 
     dependencies: Array!{[..] const u8}
@@ -198,6 +200,7 @@ struct LoadEntry
     staged:       StagingBlock            // Staging memory the read lands in.
     resultStaged: bool                    // The data delivered is the first `read.outputSize` bytes of `staged`.
     output:       Array!{u8}              // Data delivered by a decode.
+    parameters:   Array!{u8}              // Parameters of the decode, kept until the entry is freed.
     charged:      u64                     // Staging bytes charged to the budget.
     error:        String
     tickets:      Array!{u32}             // Tickets that hold this entry.
@@ -516,6 +519,7 @@ private impl Loader
         entry.read.size       = desc.size
         entry.read.codec      = desc.codec
         entry.read.outputSize = desc.codec == .None ? desc.size : desc.outputSize
+        entry.parameters.add(desc.parameters)
         .sequence += 1
         if desc.key
         {
@@ -747,6 +751,7 @@ private impl Loader
         .chargeStaging(entry, 0)
         .releaseStaged(entry)
         entry.output.free()
+        entry.parameters.free()
         entry.read.resource.clear()
         entry.read.destination = []
         entry.read.decompressed = false
@@ -1145,7 +1150,8 @@ private impl Loader
     {
         var inflated: StagingBlock
         var context:  DecodeContext
-        context.entry = entry
+        context.entry      = entry
+        context.parameters = entry.parameters.toSlice()
         var failure: String
         if not entry.cancelled.isRaised()
         {

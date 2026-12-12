@@ -127,6 +127,8 @@ internal struct StreamedMesh
     mesh:      u32                                // Index of its mesh in the scene.
     file:      PrimitiveFile                      // Where its geometry is read; its address is captured by the decodes.
     cook:      MeshCook                           // How it is cooked into a pack of levels of detail.
+    cookPath:  String                             // File of its pack, once a lookup found it.
+    looking:   bool                               // Whether `head` is the lookup of its pack.
     stage:     StreamedMeshStage
     head:      Streaming.Request                  // The first bytes of its pack, while they are read.
     request:   Streaming.Request                  // Its whole geometry, decoded or cooked.
@@ -152,7 +154,7 @@ internal struct MeshDelivery
 // Reads the primitives of a scene that the importer left in their files, decodes them into
 // vertex streams on loader workers, and holds them until a frame writes them (std.prism.024).
 //
-// With a cache directory, each primitive is cooked once into a pack of levels of detail
+// With a cook cache, each primitive is cooked once into a pack of levels of detail
 // ([[MeshCook]]): the first run reads and decodes its ranges, simplifies the levels on a worker,
 // writes the pack and uploads every level; later runs read the index of the pack, then the
 // coarsest level, then each finer level the screen asks for, as the frames measure them. Without
@@ -161,7 +163,8 @@ internal struct MeshStreaming
 {
     loader:      Streaming.Loader
     source:      Streaming.FileSource
-    directory:   String                        // Where primitives are cooked; empty for none.
+    cache:       maybe *Cook.Cache             // Where primitives are cooked; null for none. Borrowed from the renderer.
+    onDemand:    bool                          // Whether a primitive missing from the cache is cooked, or read whole without cooking.
     meshes:      Array!{StreamedMesh}          // Never resized while a load is held: the decodes read their files in place.
     owners:      HashTable!{u64, u32}          // Streamed primitive of each held request, by request id.
     ready:       Array!{MeshDelivery}          // Deliveries not yet written, oldest first.
@@ -194,12 +197,13 @@ internal impl MeshStreaming
     // Change of priority, in powers of two, below which a load keeps the one it was given.
     const PriorityStep = 0.25_f32
 
-    func create(directory: string)->*MeshStreaming
+    func create(cache: maybe *Cook.Cache, onDemand: bool)->*MeshStreaming
     {
         let result = Memory.new!{MeshStreaming}()
-        result.source    = Streaming.FileSource.create()
-        result.loader    = loaderOf()
-        result.directory = String.from(directory)
+        result.source   = Streaming.FileSource.create()
+        result.loader   = loaderOf()
+        result.cache    = cache
+        result.onDemand = onDemand
         return result
     }
 
@@ -241,10 +245,9 @@ internal impl MeshStreaming
             .byPrimitive[primitive] = NotStreamed
         }
 
-        var stamps: HashTable!{String, u64}
         for ref streamed, index in .meshes
         {
-            streamed.cook = MeshCook.create(.directory.count != 0, ref streamed.file, ref stamps)
+            streamed.cook = MeshCook{enabled: .cache != null}
             .byPrimitive[streamed.primitive] = cast(u32, index)
             .begin(cast(u32, index))
         }
@@ -267,8 +270,35 @@ internal impl MeshStreaming
             return
         }
 
-        streamed.stage = .Header
-        .requestHead(index, Streaming.Pack.Alignment)
+        // Hashes the ranges unless the source index knows them, then finds the key in the tiers.
+        streamed.stage     = .Header
+        streamed.looking   = true
+        streamed.requested = .coarsePriority(streamed)
+        .forget(streamed.head)
+        streamed.head = (unwrap .cache).requestLookup(ref .loader, ref .source, MeshCook.recipe(ref streamed.file), streamed.requested)
+        .owners.add(streamed.head.id(), index)
+    }
+
+    // Takes the lookup of the pack of a primitive: reads the index of the pack found, or cooks
+    // the primitive, or reads it whole without cooking when nothing is cooked on demand.
+    mtd readLookup(index: u32)
+    {
+        let streamed = ref .meshes[index]
+        streamed.looking = false
+        let lookup = catch Cook.Lookup.decode(.loader.data(streamed.head)) orelse Cook.Lookup{}
+        streamed.cook.key = lookup.key
+        if lookup.isHit()
+        {
+            streamed.cookPath = lookup.path
+            .requestHead(index, Streaming.Pack.Alignment)
+            return
+        }
+
+        // A primitive read without cooking is delivered whole, without levels.
+        let cooking = .onDemand and not lookup.key.isEmpty()
+        streamed.cook.enabled = cooking
+        .stop(index)
+        .loadWhole(index, cooking)
     }
 
     // Requests the first `size` bytes of the pack of a primitive; the index of a mesh pack fits
@@ -279,7 +309,7 @@ internal impl MeshStreaming
         .forget(streamed.head)
         streamed.requested = .coarsePriority(streamed)
         streamed.head      = .loader.request({source: ref .source,
-                                              resource: streamed.cook.path(.directory).toString(),
+                                              resource: streamed.cookPath.toString(),
                                               size: size,
                                               priority: streamed.requested})
         .owners.add(streamed.head.id(), index)
@@ -316,12 +346,12 @@ internal impl MeshStreaming
         var build: func||(*Streaming.DecodeContext) fail
         if cooking
         {
-            // The directory lives in the streaming state, which waits for every decode.
-            let cook      = streamed.cook
-            let directory = ref .directory
-            build = func|file, cook, directory|(context: *Streaming.DecodeContext) fail
+            // The cache belongs to the renderer, which waits for every decode.
+            let cook  = streamed.cook
+            let cache = unwrap .cache
+            build = func|file, cook, cache|(context: *Streaming.DecodeContext) fail
             {
-                try decodeCookedMesh(context, file, cook, directory.toString())
+                try decodeCookedMesh(context, file, cook, cache)
             }
         }
         else
@@ -412,7 +442,7 @@ internal impl MeshStreaming
         }
 
         let resource = pack.find(MeshCook.Resource)
-        if pack.producer != cookedProducer() or pack.key != streamed.cook.key or resource == Streaming.Pack.NoResource or
+        if pack.producer != MeshCook.cooker().producer() or pack.key != streamed.cook.key.value64() or resource == Streaming.Pack.NoResource or
            pack.resourceKind(resource) != cast(u32, CookedSection.MeshBuffers)
         {
             .recook(index)
@@ -449,7 +479,7 @@ internal impl MeshStreaming
 
         streamed.levels = #move parsed
         streamed.pack   = Memory.new!{Streaming.PackSource}()
-        streamed.pack.open(pack, streamed.cook.path(.directory), ref .source)
+        streamed.pack.open(pack, streamed.cookPath, ref .source)
         streamed.stage = .Levels
         .updateLevels(index)
     }
@@ -466,7 +496,7 @@ internal impl MeshStreaming
             streamed.pack = null
         }
 
-        catch File.delete(streamed.cook.path(.directory).toString())
+        (unwrap .cache).remove(MeshCook.cooker(), streamed.cook.key)
         .loadWhole(index, true)
     }
 
@@ -484,6 +514,24 @@ internal impl MeshStreaming
         let ready    = .loader.state(request) == .Ready
         if request == streamed.head
         {
+            if streamed.looking
+            {
+                if ready
+                {
+                    .readLookup(index)
+                }
+                else
+                {
+                    // A lookup that failed has no key to publish under.
+                    streamed.looking      = false
+                    streamed.cook.enabled = false
+                    .stop(index)
+                    .loadWhole(index, false)
+                }
+
+                return
+            }
+
             if ready
             {
                 .readHeader(index)
@@ -857,7 +905,7 @@ internal impl Renderer
                 {
                     if not .meshStreaming
                     {
-                        .meshStreaming = MeshStreaming.create(.baker.cache.directory)
+                        .meshStreaming = MeshStreaming.create(.cooking.meshes ? .cookCache : null, .cooking.onDemand)
                     }
 
                     .meshStreaming.meshes.add(StreamedMesh{primitive: index, mesh: cast(u32, meshIndex), file: primitive.deferred})

@@ -47,6 +47,17 @@ python3 tools/render-benchmark/run.py run --corpus "$bench/corpus" --cache "$ben
   --driver "$bench/out/prismbench" --output "$bench/report"
 ```
 
+The checked-in Crytek Sponza also runs without an external corpus. From the repository
+root, render its first authored camera after 48 steady frames:
+
+```sh
+"$bench/out/prismbench" "$PWD/bin/std/modules/prism/src/tests/fixtures/glb/mcguire/crytek-sponza.glb" \
+  "$bench/sponza-atrium.png" 800 450 48 -camera-index 0 -gi true -environment-intensity 0 -screen-space true
+```
+
+Use camera index 1 for the upper gallery. A zero environment intensity leaves the fixture's
+sun and point lights as the sources of both direct and indirect light.
+
 Repeat `--tier name` or `--scene name` to select scenes. `--width`, `--height` and `--frames`
 set the frame size and the number of steady frames measured after the first. `run` first renders
 the reference images missing from the cache, then measures Prism scene by scene; without
@@ -183,14 +194,20 @@ costs time, so keep it for a correctness pass and measure times without it.
 `prismbench` prints, besides the times `run.py` compares, `device_us` (opening the device and the
 renderer), `environment_us` (decoding and baking the panorama, in a frame of its own before the
 scene), and the scene's light, animation and posed clip counts. The renderer keeps what it bakes
-in its disk cache (`swag-prism/cache` under the temporary directory, see
-`Prism.RendererOptions`): after the first run, `environment_us` and `device_us` measure reading
-the panorama's cubes and the BRDF table back. Delete that directory to measure a bake. With
-`-load Streamed`, PNG and JPEG textures are cooked into the same directory on the first run
-(`texture-*.swagpack`) and streamed by level from it afterwards; delete those files to measure a
-cook. With `-defer-meshes` as well, each streamed primitive is cooked there into levels of detail
-(`mesh-*.swagpack`) on the first run and streamed coarsest first afterwards; `-farFactor` places
-the camera that many times farther and `-meshLevelError` sets the pixels a drawn level's error may
+and cooks in its cook cache (`swag-prism/cache` under the temporary directory, see
+`Prism.CookOptions`), under keys that hash the content of the sources: after the first run,
+`environment_us` and `device_us` measure reading the panorama's cubes and the BRDF table back.
+Delete that directory to measure a bake; a loading measure or a rig
+can name another one with `-cache-directory`. With
+`-load Streamed`, PNG and JPEG textures are cooked into it on the first run
+(`prism-texture-*.swagpack`) and streamed by level from it afterwards. With `-defer-meshes` as
+well, each streamed primitive is cooked there into levels of detail (`prism-mesh-*.swagpack`) on
+the first run and streamed coarsest first afterwards. `-shared-cache` adds a shared tier, such as
+a directory on a network share, searched after the local one and published to; `-cook-on-demand
+false` uses the sources as they are when no tier holds their cook. The loading line counts the
+cache's `cook_local_hits`, `cook_shared_hits`, `cook_misses` and the `sources_hashed` and
+`source_bytes_hashed` a warm start avoids. `-farFactor` places the camera that many times farther
+and `-meshLevelError` sets the pixels a drawn level's error may
 cover, and the result line counts `drawn_triangles` and `mesh_resident_bytes`.
 
 ## Metrics

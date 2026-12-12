@@ -1,0 +1,264 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Swag
+
+// Kinds of the assets of the test hierarchy: a scene declares its materials; a material is a file
+// listing its textures, which it discovers as it cooks; a texture is a file.
+enum TestKind
+{
+    Texture
+    Material
+    Scene
+}
+
+struct TestAsset
+{
+    kind:     TestKind
+    file:     String
+    declared: Array!{String}
+}
+
+// Cooks one kind of the test assets, counting what it cooked.
+struct TestCooker
+{
+    kind:   TestKind
+    assets: maybe *TestAssets
+}
+
+// The assets of the test, by name, and the cooks of each.
+#[Swag.NoCopy]
+struct TestAssets
+{
+    assets:   HashTable!{String, TestAsset}
+    cookers:  [3] TestCooker
+    mutex:    Mutex
+    cooks:    HashTable!{String, u32}
+}
+
+impl TestAssets
+{
+    mtd setup()
+    {
+        let kinds: [3] TestKind = [.Texture, .Material, .Scene]
+        for kind, index in kinds
+        {
+            .cookers[index] = {kind, me}
+        }
+    }
+
+    mtd add(name: string, kind: TestKind, file: string, declared: [..] const string = [])
+    {
+        var asset = TestAsset{kind: kind, file: file}
+        for dependency in declared
+        {
+            asset.declared.add(dependency)
+        }
+
+        .assets.add(name, asset)
+    }
+
+    mtd cooked(name: string)->u32
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        return .cooks.getOrDefault(name, 0)
+    }
+
+    mtd count(name: string)
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        .cooks.findOrAdd(name).value += 1
+    }
+}
+
+impl Cook.IAssetProvider for TestAssets
+{
+    mtd impl describe(name: string, recipe: *Cook.Recipe)->Cook.ICooker fail
+    {
+        let found = .assets.tryFind(name)
+        if not found
+        {
+            fail Errors.InvalidFormatError{"no such asset"}
+        }
+
+        recipe.addInput(found.value.file)
+        for dependency in found.value.declared
+        {
+            recipe.addDependency(deref dependency)
+        }
+
+        return ref .cookers[cast(u32, found.value.kind)]
+    }
+}
+
+impl Cook.ICooker for TestCooker
+{
+    mtd impl identity()->Cook.Cooker
+    {
+        switch .kind
+        {
+        case .Texture:  return {name: "texture", version: 1}
+        case .Material: return {name: "material", version: 1}
+        default:        return {name: "scene", version: 1}
+        }
+    }
+
+    mtd impl cook(context: *Cook.CookContext) fail
+    {
+        let content = try context.read(0)
+        var result: String = cast(string, content.toSlice())
+        switch .kind
+        {
+        case .Texture:
+            if result == "broken"
+            {
+                fail Errors.InvalidFormatError{"the texture is broken"}
+            }
+
+        case .Material:
+            // The textures are known once the file is read.
+            for line in Tokenize.splitLines(cast(string, content.toSlice()))
+            {
+                let path  = try context.dependency(line)
+                let index = try Streaming.PackIndex.load(path)
+                result += Format.toString(" %:%", line, index.resourceSize(0))
+            }
+
+        default:
+            for dependency in context.recipe().dependencies
+            {
+                discard try context.dependency(deref dependency)
+            }
+        }
+
+        let parts: [1] [..] const u8 = [result.toSlice()]
+        context.pack.add(1, "data", parts)
+        .assets?.count(context.asset)
+    }
+}
+
+// Writes the files of the hierarchy and describes its assets.
+func testHierarchy(assets: *TestAssets, directory: *const CookDirectory)
+{
+    assets.setup()
+    writeCookText(directory.file("texA.txt"), "alpha")
+    writeCookText(directory.file("texB.txt"), "beta")
+    writeCookText(directory.file("texShared.txt"), "shared")
+    writeCookText(directory.file("matA.txt"), "texA\ntexShared")
+    writeCookText(directory.file("matB.txt"), "texB\ntexShared")
+    writeCookText(directory.file("scene.txt"), "scene")
+    assets.add("texA", .Texture, directory.file("texA.txt"))
+    assets.add("texB", .Texture, directory.file("texB.txt"))
+    assets.add("texShared", .Texture, directory.file("texShared.txt"))
+    assets.add("matA", .Material, directory.file("matA.txt"))
+    assets.add("matB", .Material, directory.file("matB.txt"))
+    let materials: [2] string = ["matA", "matB"]
+    assets.add("scene", .Scene, directory.file("scene.txt"), materials)
+}
+
+// Cooks `name` in a new graph and returns the graph's counters.
+func cookAsset(cache: *Cook.Cache, assets: *TestAssets, name: string)->{stats: Cook.GraphStats, result: Cook.AssetResult}
+{
+    var graph = Cook.Graph.create(cache, assets)
+    graph.add(name)
+    graph.run()
+    var result: #returntype
+    result.stats  = graph.stats()
+    result.result = graph.result(name)
+    return result
+}
+
+// A three-level hierarchy: the dependencies cook first, a shared child once; a second run finds
+// everything, keying the materials from their manifests; a changed leaf cooks exactly its
+// ancestors again, which the reverse index tells without cooking.
+#test
+{
+    let directory = CookDirectory.create("cookgraph")
+    let cachePath = directory.file("cache")
+    let tiers: [1] Cook.Tier = [{path: cachePath}]
+    var cache: Cook.Cache
+    cache.open({tiers: tiers, racyWindow: 0})
+    var assets: TestAssets
+    testHierarchy(ref assets, directory)
+
+    let cold = cookAsset(ref cache, ref assets, "scene")
+    Swag.require(cold.result.state == .Done and cold.result.cooked)
+    Swag.require(cold.stats.assets == 6 and cold.stats.cooked == 6 and cold.stats.found == 0 and cold.stats.restarts >= 2)
+    for name in ["texA", "texB", "texShared", "matA", "matB", "scene"]
+    {
+        Swag.require(assets.cooked(name) == 1)
+    }
+
+    let content = expect File.readAllBytes(cold.result.path)
+    let index   = expect Streaming.PackIndex.parse(content.toSlice())
+    Swag.require(index.key == cold.result.key.value64())
+
+    // Warm: found, the materials keyed from their manifests without cooking.
+    let warm = cookAsset(ref cache, ref assets, "scene")
+    Swag.require(warm.result.state == .Done and not warm.result.cooked and warm.result.key == cold.result.key)
+    Swag.require(warm.stats.assets == 6 and warm.stats.found == 6 and warm.stats.cooked == 0)
+    Swag.require(assets.cooked("matA") == 1 and assets.cooked("scene") == 1)
+
+    // What a change of texA affects, from the manifests alone.
+    let reverse  = Cook.ReverseIndex.build(cache.manifests().toSlice())
+    let affected = reverse.affectedBy(directory.file("texA.txt"))
+    Swag.require(affected.count == 3)
+    for name in affected
+    {
+        Swag.require(deref name == "texA" or deref name == "matA" or deref name == "scene")
+    }
+
+    let above = reverse.ancestorsOf("texShared")
+    Swag.require(above.count == 3)
+
+    // texA changes: texA, matA and the scene cook again, nothing else.
+    writeCookText(directory.file("texA.txt"), "alpha, changed")
+    let changed = cookAsset(ref cache, ref assets, "scene")
+    Swag.require(changed.result.state == .Done and changed.result.key != cold.result.key)
+    Swag.require(changed.stats.cooked == 3 and changed.stats.found == 3)
+    Swag.require(assets.cooked("texA") == 2 and assets.cooked("matA") == 2 and assets.cooked("scene") == 2)
+    Swag.require(assets.cooked("texB") == 1 and assets.cooked("matB") == 1 and assets.cooked("texShared") == 1)
+}
+
+// A cycle, declared or discovered, fails with the cycle in its error; a failing child fails its
+// parents with the chain down to it; an unknown asset fails.
+#test
+{
+    let directory = CookDirectory.create("cookgraphfail")
+    let cachePath = directory.file("cache")
+    let tiers: [1] Cook.Tier = [{path: cachePath}]
+    var cache: Cook.Cache
+    cache.open({tiers: tiers, racyWindow: 0})
+    var assets: TestAssets
+    testHierarchy(ref assets, directory)
+
+    writeCookText(directory.file("cycle.txt"), "cycle")
+    let cycleB: [1] string = ["cycB"]
+    let cycleA: [1] string = ["cycA"]
+    assets.add("cycA", .Scene, directory.file("cycle.txt"), cycleB)
+    assets.add("cycB", .Scene, directory.file("cycle.txt"), cycleA)
+    let cycle = cookAsset(ref cache, ref assets, "cycA")
+    Swag.require(cycle.result.state == .Failed)
+    Swag.require(Utf8.contains(cycle.result.error, "a cycle of dependencies: cycA -> cycB -> cycA"))
+
+    writeCookText(directory.file("self.txt"), "matSelf")
+    assets.add("matSelf", .Material, directory.file("self.txt"))
+    let selfCycle = cookAsset(ref cache, ref assets, "matSelf")
+    Swag.require(selfCycle.result.state == .Failed and Utf8.contains(selfCycle.result.error, "a cycle of dependencies: matSelf"))
+
+    writeCookText(directory.file("broken.txt"), "broken")
+    writeCookText(directory.file("matBad.txt"), "texA\ntexBad")
+    assets.add("texBad", .Texture, directory.file("broken.txt"))
+    assets.add("matBad", .Material, directory.file("matBad.txt"))
+    let bad: [1] string = ["matBad"]
+    assets.add("sceneBad", .Scene, directory.file("scene.txt"), bad)
+    let failed = cookAsset(ref cache, ref assets, "sceneBad")
+    Swag.require(failed.result.state == .Failed)
+    Swag.require(failed.result.error == "sceneBad -> matBad -> texBad: the texture is broken")
+    Swag.require(failed.stats.failed == 3 and assets.cooked("texA") == 1)
+
+    let unknown = cookAsset(ref cache, ref assets, "nothing")
+    Swag.require(unknown.result.state == .Failed and unknown.result.error == "nothing: no such asset")
+}

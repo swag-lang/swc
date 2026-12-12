@@ -182,8 +182,7 @@ impl GlobalIllumination
         .volume          = {}
     }
 
-    // Reports whether `device` can trace and update probes: compute, storage textures and ray
-    // queries.
+    // Reports whether `device` can trace the scene's BVH and update the irradiance maps on the GPU.
     func isSupported(device: IDevice)->bool
     {
         return supports(device.features())
@@ -278,9 +277,8 @@ impl GlobalIllumination
     }
 
     // Adds the passes of the update of the frame to `graph` and their recorders to `recorders`.
-    // The trace walks the traced scene of the tables `trace`, after the pass that builds `top`, its
-    // top level, when the frame builds one. Returns the resources the shading passes read.
-    mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass}, trace: TraceConstants, top: GraphResource)->ProbeResources
+    // The trace walks the scene's BVH in the tables `trace`. Returns the resources shading reads.
+    mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass}, trace: TraceConstants)->ProbeResources
     {
         var result: #returntype
         result.irradiance = graph.importTexture("probe irradiance", .irradiance, .ShaderRead)
@@ -291,11 +289,6 @@ impl GlobalIllumination
 
         .trace = trace
         let traced = graph.addPass("probe trace", .Compute)
-        if top.isValid()
-        {
-            graph.read(traced, top)
-        }
-
         graph.read(traced, result.irradiance)
         graph.read(traced, result.visibility)
         graph.read(traced, result.data)

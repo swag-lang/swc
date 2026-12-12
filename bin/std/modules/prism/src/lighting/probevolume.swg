@@ -22,9 +22,10 @@ enum ProbeDebugView
 // the result into each probe's irradiance and distance maps, keeping `hysteresis` of the previous
 // value. Points outside every cascade keep the environment's diffuse light.
 //
-// The volumes need compute shaders, storage buffers and storage textures. Probe rays use hardware
-// ray queries when available and the renderer's software BVH otherwise; the software path is much
-// slower, so lower [[Prism.GlobalIlluminationSettings.rayBudget]] on devices without ray queries.
+// The volumes trace Prism's BVH in compute shaders. They need storage buffers and storage
+// textures ([[Prism.DeviceFeatures.storageBuffers]] and [[Prism.DeviceFeatures.storageTextures]]).
+// Hardware ray queries accelerate the trace when available; the software BVH is much slower, so
+// lower [[Prism.GlobalIlluminationSettings.rayBudget]] on devices without them.
 struct GlobalIlluminationSettings
 {
     public

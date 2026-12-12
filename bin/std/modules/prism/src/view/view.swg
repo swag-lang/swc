@@ -348,6 +348,8 @@ private impl View
             return
         }
 
+        renderer.retainShadowAtlas = true
+        var swappedPipelines = 0_u32
         view.pathTracingSupported = RayScene.isSupported(device)
         view.screenSpaceLightingSupported = ScreenSpaceLighting.supports(device.features())
         view.ready.signal()
@@ -516,6 +518,7 @@ private impl View
                 pose.players.clear()
                 pose.players.add(players.toSlice())
                 pose.evaluate(ref world)
+                renderer.shadows.retainedViews = 0
                 profiler.endJob(animating)
                 posed = true
             }
@@ -531,6 +534,25 @@ private impl View
                 {
                     failure = Format.toString("cannot prepare path tracing: %", Errors.message(error))
                 }
+            }
+
+            // A completed shader cook can replace a mask fallback between submissions.
+            // Redraw its depth before trusting tiles produced by the previous pipeline.
+            if view.fallbacks
+            {
+                let shaders = vulkan.stats()
+                if shaders.pendingPipelines or shaders.swappedPipelines != swappedPipelines
+                {
+                    renderer.shadows.retainedViews = 0
+                }
+
+                swappedPipelines = shaders.swappedPipelines
+            }
+
+            if renderer.settings.shadows.depthBias != request.settings.shadows.depthBias or
+               renderer.settings.shadows.slopeBias != request.settings.shadows.slopeBias
+            {
+                renderer.shadows.retainedViews = 0
             }
 
             var frame: Pixel.Image

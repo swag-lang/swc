@@ -849,7 +849,7 @@ private impl RenderGraph
                 }
                 else if resource.transient and not resource.pooled
                 {
-                    let entry  = try .acquire(device, resource)
+                    let entry  = try .acquire(device, resource, passEntry.queue)
                     let pooled = .pool[entry]
                     resource.pooled   = entry + 1
                     resource.physical = pooled.handle
@@ -1241,13 +1241,14 @@ private impl RenderGraph
         }
     }
 
-    // Submits the live lists in order, one submission per run of passes on one queue, each waiting
-    // for the submissions of other queues it depends on.
+    // Batches consecutive lists on one queue until a pass needs a new cross-queue wait.
     mtd submit(device: IDevice) fail
     {
         .tickets.clear()
         .passTickets.clear()
         .passTickets.resize(.passes.count)
+        var ordered: [3, 3] u64     // Producer timeline values each consuming queue already waits on.
+        var nextWait = 0_u64
         var index = 0_u64
         while index < .passes.count
         {
@@ -1257,17 +1258,46 @@ private impl RenderGraph
                 continue
             }
 
-            // Gather the run of live passes on this queue.
             let queue = .passes[index].queue
+            let consumer = cast(u32, queue)
             .submitted.clear()
             .waitTickets.clear()
-            var latest: [3] SubmitTicket
             var last = index
             var scan = index
             while scan < .passes.count and (not .passes[scan].live or .passes[scan].queue == queue)
             {
                 if .passes[scan].live
                 {
+                    // The compiler emits waits in consumer pass order. Keep the independent prefix
+                    // runnable and put a new timeline wait on the first pass that actually needs it.
+                    var latest: [3] SubmitTicket
+                    var endWait = nextWait
+                    var needsWait = false
+                    while endWait < .waits.count and .waits[endWait].pass == scan
+                    {
+                        let ticket = .passTickets[.waits[endWait].producer]
+                        let producer = cast(u32, ticket.queue)
+                        if ticket.value > ordered[consumer, producer] and ticket.value > latest[producer].value
+                        {
+                            latest[producer] = ticket
+                            needsWait = true
+                        }
+
+                        endWait += 1
+                    }
+
+                    if needsWait and scan != index
+                    {
+                        break
+                    }
+
+                    nextWait = endWait
+                    for ticket in latest where ticket.isValid()
+                    {
+                        .waitTickets.add(ticket)
+                        ordered[consumer, cast(u32, ticket.queue)] = ticket.value
+                    }
+
                     let passEntry = .passes[scan]
                     for part in passEntry.listCount
                     {
@@ -1275,23 +1305,9 @@ private impl RenderGraph
                     }
 
                     last = scan
-                    for wait in .waits where wait.pass == scan
-                    {
-                        let ticket = .passTickets[wait.producer]
-                        let slot   = ref latest[cast(u32, ticket.queue)]
-                        if ticket.value > slot.value
-                        {
-                            deref slot = ticket
-                        }
-                    }
                 }
 
                 scan += 1
-            }
-
-            for ticket in latest where ticket.isValid()
-            {
-                .waitTickets.add(ticket)
             }
 
             let ticket = try device.submit(SubmitDesc{queue: queue, lists: .submitted.toSlice(), waits: .waitTickets.toSlice()})
@@ -1344,10 +1360,11 @@ private impl RenderGraph
 
     // Returns the index of a free pooled resource matching transient `resource`, creating one
     // when none is, with its descriptors when the resource asks for them.
-    mtd acquire(device: IDevice, resource: *const GraphResourceEntry)->u32 fail
+    mtd acquire(device: IDevice, resource: *const GraphResourceEntry, queue: QueueKind)->u32 fail
     {
         var found = Swag.U32.Max
-        for ref pooled, index in .pool where not pooled.held and pooled.kind == resource.kind
+        // On another queue the previous logical lifetime can still be executing.
+        for ref pooled, index in .pool where not pooled.held and pooled.kind == resource.kind and pooled.state.queue == queue
         {
             var same: bool
             switch resource.kind

@@ -306,6 +306,61 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     Swag.require(Math.abs(linearRed(unshadowed, litX, litY) - inLight) < 0.03)
 }
 
+// Moving the camera shifts the sun's near cascades, while the point light keeps its six
+// tiles. A partial redraw must preserve their depths through the render graph transition.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let lights: [2] Light = [{kind: .Directional, intensity: 1}, {kind: .Point, intensity: 8, range: 20}]
+    let places: [2] Matrix4x4 = [Matrix4x4.createLookAt({}, {1, -1, 0}, {0, 1, 0}).inverted(),
+                                 Matrix4x4.createTranslation({-2, 3, 0})]
+    let scene = litGround(lights, places, occluder: true)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var renderer = expect Renderer.create(gpu)
+    renderer.retainShadowAtlas = true
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.environmentIntensity = 0
+    with ref renderer.settings.shadows
+    {
+        .atlasSize = 1024
+        .cascadeSize = 256
+        .cascadeDistance = 10
+        .localMinSize = 128
+        .localMaxSize = 128
+    }
+
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: 96, height: 64})
+    defer gpu.destroyTarget(target)
+    let black = Vector4{0, 0, 0, 1}
+    var camera = overhead({})
+    expect renderer.render(ref world, camera, target, black)
+    let first = expect gpu.readTarget(target)
+    expect renderer.render(ref world, camera, target, black)
+    let still = expect gpu.readTarget(target)
+    Swag.require(renderer.shadowTriangles == 0 and still.pixels.toSlice() == first.pixels.toSlice())
+
+    camera.target.x += 3
+    expect renderer.render(ref world, camera, target, black)
+    let moved = expect gpu.readTarget(target)
+    var reused = 0_u64
+    for i in renderer.shadows.viewCount where renderer.shadows.views[i].retained
+    {
+        reused += 1
+    }
+
+    Swag.require(reused >= 6 and reused < renderer.shadows.viewCount)
+    renderer.retainShadowAtlas = false
+    expect renderer.render(ref world, camera, target, black)
+    let redrawn = expect gpu.readTarget(target)
+    Swag.require(renderer.shadowTriangles > 0 and moved.pixels.toSlice() == redrawn.pixels.toSlice())
+}
+
 // Returns the radiance the white rough ground at the origin reflects toward `v` from an emitter
 // of luminance `luminance`, facing down at height `height`: the rectangle of half sides `halfX`
 // and `halfZ`, or the disk of radius `halfX` for `disk`, by brute-force integration.

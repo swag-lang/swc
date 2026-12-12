@@ -887,7 +887,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   not move (std.prism.025). Shadows have no reference in this benchmark.
 - Next: run the lighting-tier and Sponza-with-sun scenes on Vulkan, then build the clusters in
   a compute pass with the CPU build as its reference, keep one light buffer per frame in flight,
-  blend cascades, cache static shadow views, and put the bias in the shader key. Import IES
+  blend cascades, extend static shadow reuse to mutable render worlds and streamed casters,
+  and put the bias in the shader key. Import IES
   profiles as a 1D angular texture per light; skip the cube faces behind a one-sided light;
   replace the isotropic lobe of anisotropic surfaces under area lights with an anisotropic LTC;
   add textured rect lights (prefiltered emission image) for screens and windows. Where the device
@@ -3279,13 +3280,19 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 ### std.prism.044 — Overlap compute with graphics and alias transient memory
 
 - Evidence: the render graph derives cross-queue waits, and the Vulkan device uses a dedicated
-  compute queue when available. Ray scene bottom and top level builds now use that queue; other
-  compute passes still run on graphics. The graph reuses transient handles only for matching
-  descriptions, while Vulkan allocations remain separate even when resource lifetimes do not
-  overlap.
-- Next: compare Sponza frame and pass timings on a GPU with `asyncCompute`, then route only other
-  passes with an independent graphics window. Measure peak transient memory and implement aliasing
-  by lifetime without extending resource usage across frames.
+  compute queue when available. Independent graphics passes can submit ahead of the first pass
+  that waits on compute. Ray scene bottom and top level builds use the compute queue. The probe
+  update and G-buffer still use graphics. On Sponza's atrium at 640x360 High, lavapipe spends
+  about 60 ms tracing probes and 51 ms drawing the G-buffer. It exposes one queue.
+  Reuse of transient handles requires matching descriptions and the same queue at handover.
+  Vulkan allocations remain separate even when resource lifetimes do not overlap. On first use
+  of an imported resource the graph starts on the consuming queue. Its wait list covers only
+  producers declared in the same frame; Vulkan uploads run outside that graph on graphics.
+- Next: validate upload-to-build and previous-frame read-to-rebuild dependencies for the ray
+  scene on distinct queue families. Measure overlap between the probe update and the G-buffer
+  on a GPU with `asyncCompute`, including the previous frame's probe reads. Compare total frame time.
+  Measure peak transient memory and implement aliasing by lifetime without extending resource
+  usage across frames.
 - Done when: on a GPU with an asynchronous compute queue the frame time falls measurably on
   Sponza with all lighting on, and the peak transient memory of a frame is reported and lower.
 - Related: std.prism.009, std.prism.026, std.prism.029

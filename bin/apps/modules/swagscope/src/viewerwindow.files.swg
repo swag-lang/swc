@@ -274,6 +274,7 @@ impl ViewerWindow
             .pinnedFolders.removeAtOrdered(index)
             catch .saveState()
             .home.refresh()
+            .explorer?.refreshPinnedFolderButton()
             return
         }
 
@@ -293,6 +294,7 @@ impl ViewerWindow
         .pinnedFolders.insertAt(0, #move absolute)
         catch .saveState()
         .home.refresh()
+        .explorer?.refreshPinnedFolderButton()
     }
 
     mtd unpinFolder(location: string)
@@ -302,6 +304,7 @@ impl ViewerWindow
             .pinnedFolders.removeAtOrdered(index)
             catch .saveState()
             .home.refresh()
+            .explorer?.refreshPinnedFolderButton()
             return
         }
     }

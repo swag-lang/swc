@@ -153,6 +153,7 @@ internal struct ShadowView
     viewProjection: Matrix4x4         // World to the clip space of the view, for row vectors.
     planes:         CullPlanes
     tile:           AtlasTile
+    retained:       bool              // The last frame already drew this projection into this tile.
     items:          Array!{DrawItem}  // Casters kept by culling, kept between frames.
     keys:           Array!{u64}       // Draw keys of the casters the renderer draws, sorted by pipeline and material.
 }
@@ -181,6 +182,8 @@ internal struct ShadowMaps
     allocator: ShadowAtlas
     views:     Array!{ShadowView}      // Views of the frame, then views kept for their storage.
     viewCount: u64
+    retainedViews: u64                // Valid prefix of the previous layout, zero after the casters change.
+    mipBias:       f32                // Texture bias used to draw masked casters in that layout.
     requests:  Array!{ShadowRequest}
     jobs:      Threading.TaskGraph
     cascadeEye: Vector3
@@ -211,6 +214,7 @@ internal impl ShadowMaps
     mtd resetCascadeEye()
     {
         .cascadeEyePlaced = false
+        .retainedViews    = 0
     }
 
     // Creates the atlas of `settings` on `device`, again when its size changed.
@@ -255,13 +259,13 @@ internal impl ShadowMaps
         .planLocalLights(grid, settings)
     }
 
-    // Culls `world` against every planned view.
+    // Culls `world` against the views whose tiles need drawing.
     mtd cull(world: *const RenderWorld)
     {
         let slots = world.slotCount()
         if slots * .viewCount < ParallelSlots
         {
-            for index in .viewCount
+            for index in .viewCount where not .views[index].retained
             {
                 let view = ref .views[index]
                 view.items.clear()
@@ -273,7 +277,7 @@ internal impl ShadowMaps
 
         let maps = me
         .jobs.reset()
-        for index in .viewCount
+        for index in .viewCount where not .views[index].retained
         {
             discard .jobs.add(func|maps, world, slots, index|(_)
             {
@@ -354,6 +358,8 @@ private impl ShadowMaps
 
         with let view = ref .views[.viewCount]
         {
+            .retained = me.viewCount < me.retainedViews and .tile.x == tile.x and .tile.y == tile.y and .tile.size == tile.size and
+                        .viewProjection.m == viewProjection.m
             .viewProjection = viewProjection
             .planes         = CullPlanes.from(viewProjection)
             .tile           = tile

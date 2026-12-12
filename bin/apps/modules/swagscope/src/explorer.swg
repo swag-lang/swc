@@ -154,10 +154,10 @@ struct ExplorerTemporary
 // Owns exploration independently of the file currently being viewed.
 //
 // The cell header holds, on one line, the navigation of its own history, the path, a chip per
-// active filter, the View button opening the options of the listing and the search glyph that
-// opens the filename field in place. A quiet foot under the listing counts what it holds and
-// what is chosen. The online media choices — everything else is an entry of the window's lens,
-// and the item chosen is described in the window's sheet.
+// active filter, the View button, the pin toggle and the search glyph that opens the filename
+// field in place. A quiet foot under the listing counts what it holds and what is chosen. The
+// online media choices — everything else is an entry of the window's lens, and the item chosen
+// is described in the window's sheet.
 struct Explorer
 {
     using wnd: Wnd
@@ -173,6 +173,7 @@ struct Explorer
         failure:       *ViewerErrorView
         extractAll:    *IconButton
         modeMenu:      *IconButton     // The View button, naming how the listing is shown.
+        pinFolder:     *IconButton
         backButton:    *IconButton
         forwardButton: *IconButton
         upButton:      *IconButton
@@ -619,6 +620,12 @@ impl Explorer
             .resize(0, ControlSize)
             .toolTip    = appStrings().explore_View
             .sigPressed += func|view = me|(_) { view.showModeMenu() }
+        }
+
+        with .pinFolder = IconButton.createQuiet(.tools, ViewerCommands.PinFolder, menu: false)
+        {
+            .layoutSpec.alignY = .Center
+            .resize(ControlSize, ControlSize)
         }
 
         with .searchButton = IconButton.createQuiet(.tools, menu: false)

@@ -55,11 +55,12 @@ void main()
         discard;
 
     float clipDepth = clip.z / clip.w;
-    // Prism uses Vulkan's negative-one-to-one clip depth. The depth attachment still stores
-    // zero-to-one values, so map after clipping the intersection to the camera frustum.
-    if (clipDepth < -1.0 || clipDepth > 1.0)
+    // Keep near-plane clipping, but do not discard at the far plane: this is an infinite grid,
+    // so distant intersections must still cover the viewport. Clamp its depth behind scene
+    // geometry instead of allowing an invalid fragment depth.
+    if (clipDepth < -1.0)
         discard;
-    gl_FragDepth = clipDepth * 0.5 + 0.5;
+    gl_FragDepth = min(clipDepth * 0.5 + 0.5, 0.999999);
 
     float pixelsPerWorldUnit = max(max(abs(dFdx(world.x)), abs(dFdy(world.x))),
                                    max(abs(dFdx(world.z)), abs(dFdy(world.z))));

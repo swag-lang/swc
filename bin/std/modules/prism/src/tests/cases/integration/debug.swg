@@ -115,6 +115,33 @@ func gridOcclusionScene()->Scene
         Swag.require(axis.g > 20 and axis.r < 15 and axis.b < 15,
                      "the infinite grid axis is clipped before reaching the visible ground")
     }
+
+    // At this zoom, the ground point is still inside the camera frustum but beyond its finite
+    // far plane. The infinite grid must remain visible there, while scene geometry stays depth
+    // tested as above.
+    camera.distance    = 200
+    camera.sceneRadius = 1
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    let zoomedOut = expect gpu.readTarget(target)
+    let (farX, farY) = pixelOf(camera, {50, 0, 0})
+    Swag.require(farX >= 0 and farX < cast(s32, DebugSize) and farY >= 0 and farY < cast(s32, DebugSize),
+                 "the far-plane test point must be inside the camera frustum")
+    var farAxis = Pixel.Color{}
+    for offsetY in 5
+    {
+        for offsetX in 5
+        {
+            let x = Math.clamp(farX + cast(s32, offsetX) - 2, 0, cast(s32, DebugSize) - 1)
+            let y = Math.clamp(farY + cast(s32, offsetY) - 2, 0, cast(s32, DebugSize) - 1)
+            let pixel = zoomedOut.pixelColor(x, y)
+            if pixel.g > farAxis.g
+            {
+                farAxis = pixel
+            }
+        }
+    }
+    Swag.require(farAxis.g > 20 and farAxis.r < 15 and farAxis.b < 15,
+                 "the infinite grid is clipped by the finite far plane")
 }
 
 // The debug overlay draws a solid shape from the shape buffer and a line from its records over

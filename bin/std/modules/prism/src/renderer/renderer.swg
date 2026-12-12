@@ -1173,8 +1173,9 @@ impl Renderer
         }
 
         var filterTargets: Array!{GraphResource}
-        var shadowRecorders: Array!{IRenderPass}
         var recorders: Array!{IRenderPass}
+        // The previous frame predicts the number of passes without keeping borrowed pointers.
+        recorders.reserve(.graph.passes.count)
         .overlayRecorders.clear()
         .overlayOutput.clear()
         .overlayScreen.clear()
@@ -1212,7 +1213,7 @@ impl Renderer
                         .write(pass, filter)
                         .splitPass(pass, cast(u32, view.filterKeys.count))
                         filterPasses.add(ShadowFilterPass{me, world, view, lightFrame, filter})
-                        shadowRecorders.add(filterPasses.backPtr())
+                        recorders.add(filterPasses.backPtr())
                     }
                 }
 
@@ -1222,7 +1223,7 @@ impl Renderer
                     let shadow = .addPass("shadow")
                     .use(shadow, atlas, .DepthTarget)
                     .splitPass(shadow, pass.itemCount())
-                    shadowRecorders.add(pass)
+                    recorders.add(pass)
                 }
             }
 
@@ -1543,11 +1544,10 @@ impl Renderer
             me.overlayScreen.declare(graph, display, ref recorders)
         }
 
-        shadowRecorders.add(recorders.toSlice())
         profiler.endJob(declaring)
 
         .graph.profiler = profiler
-        try .graph.execute(.device, shadowRecorders.toSlice())
+        try .graph.execute(.device, recorders.toSlice())
         .shadows.retainedViews = retainShadows ? shadowViews : 0
         for ticket in .graph.submissions()
         {

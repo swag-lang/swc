@@ -937,9 +937,10 @@ private impl Loader
             .startRead(entry, batch)
         }
 
-        // Data that only dependent requests hold cannot be released by any owner: when nothing is
-        // in flight to free memory, a request linked by a dependency starts beyond the budget, so
-        // that the chain completes and releases what it holds.
+        // Data held for requests that depend on it is not released before they complete: when
+        // nothing is in flight to free memory, a request linked by a dependency starts beyond the
+        // budget if it fits beside the other data, so that the chain completes. Data its owners
+        // hold still stops it, as it stops every read, until they release some.
         if .readQueue.count and .readsInFlight == 0 and .decodesInFlight == 0 and .statistics.stagingBytes
         {
             var chosen: maybe *LoadEntry
@@ -953,7 +954,17 @@ private impl Loader
 
             if chosen
             {
-                .startRead(chosen, batch)
+                var forDependents = 0_u64
+                for entry in .entries where entry.live and entry.dependents.count
+                {
+                    forDependents += entry.charged
+                }
+
+                let others = .statistics.stagingBytes - forDependents
+                if not others or others + chosen.read.size <= .options.stagingBudget
+                {
+                    .startRead(chosen, batch)
+                }
             }
         }
     }

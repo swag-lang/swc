@@ -299,6 +299,40 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     loader.release(b)
 }
 
+// A request linked by a dependency starts beyond the budget when only the data held for its chain
+// fills it, and waits like any read while its owners hold the rest.
+#test
+{
+    var source: Streaming.MemorySource
+    source.add("held", "HHHH")
+    source.add("header", "hh")
+    source.add("body", "bbb")
+    let joined = func(context: *Streaming.DecodeContext)
+    {
+        context.output.add(context.dependency(0))
+        context.output.add(context.input)
+    }
+
+    var loader = Streaming.Loader.create({manual: true, stagingBudget: 4})
+    let held = loader.request({source: ref source, resource: "held", size: 4})
+    loader.waitFor(held)
+    let header = loader.request({source: ref source, resource: "header", size: 2})
+    var after: [1] Streaming.Request = [header]
+    let body = loader.request({source: ref source, resource: "body", size: 3, after: after, decode: joined})
+    for 3
+    {
+        discard pumped(ref loader)
+    }
+
+    Swag.require(loader.state(header) == .Queued and loader.state(body) == .Queued)
+    loader.release(held)
+    loader.waitFor(body)
+    Swag.require(cast(string, loader.data(body)) == "hhbbb" and loader.stats().peakStagingBytes == 7)
+    loader.release(header)
+    loader.release(body)
+    Swag.require(loader.stats().stagingBytes == 0)
+}
+
 // A Zstandard range is decompressed before it is delivered.
 #test
 {

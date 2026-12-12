@@ -45,7 +45,7 @@ func readCookedResource(path: string, key: u64, section: CookedSection, name: st
         return result
     }
 
-    var files  = Streaming.FileSource.create(1)
+    var files  = Streaming.FileSource.create({threads: 1})
     var source: Streaming.PackSource
     source.open(index, path, ref files)
     return catch source.readResource(name) orelse Array!{u8}{}

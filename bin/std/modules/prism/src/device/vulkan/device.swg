@@ -453,7 +453,9 @@ internal impl VulkanDevice
                             hasExtension(extensions, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME)
         var probeQuery = VkPhysicalDeviceRayQueryFeaturesKHR{}
         var probeAccel = VkPhysicalDeviceAccelerationStructureFeaturesKHR{pNext: ref probeQuery}
-        var probe12    = VkPhysicalDeviceVulkan12Features{pNext: rayExtensions ? ref probeAccel : null}
+        var probe13    = VkPhysicalDeviceVulkan13Features{}
+        var probe12    = VkPhysicalDeviceVulkan12Features{pNext: ref probe13}
+        probe13.pNext  = rayExtensions ? ref probeAccel : null
         var probe      = VkPhysicalDeviceFeatures2{pNext: ref probe12}
         .vki.vkGetPhysicalDeviceFeatures2(.physical, ref probe)
         .deviceAddress = probe12.bufferDeviceAddress != 0
@@ -479,6 +481,7 @@ internal impl VulkanDevice
             .pNext = ref clipControl
             .dynamicRendering = VK_TRUE
             .synchronization2 = VK_TRUE
+            .shaderDemoteToHelperInvocation = probe13.shaderDemoteToHelperInvocation
         }
 
         with var features12: VkPhysicalDeviceVulkan12Features

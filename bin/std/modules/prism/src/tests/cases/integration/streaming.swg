@@ -3,130 +3,6 @@
 
 using Core, Core.Math
 
-// Side of level zero of the written texture, and its levels: 256 down to 1.
-const StreamedSide   = 256_u32
-const StreamedLevels = 9_u32
-
-// Returns the color every texel of level `level` of the written texture holds.
-func levelColor(level: u32)->[4] u8 => [cast(u8, 20 + level * 26), cast(u8, 230 - level * 24), cast(u8, (level * 97) % 256), 255]
-
-// Appends `value` to `bytes`, least significant byte first.
-func appendLittle(bytes: *Array!{u8}, value: u64, size: u32)
-{
-    for index in size
-    {
-        bytes.add(cast(u8, (value >> (index * 8)) & 0xFF))
-    }
-}
-
-// Writes a KTX2 file of RGBA8 texels, `StreamedSide` texels wide with `StreamedLevels` levels,
-// each level of one color, stored smallest first as KTX2 writers store them, and returns its
-// path. Its data format descriptor is the one Pixel writes for an RGBA8 image.
-func writeLevelsFile()->String
-{
-    let single  = Pixel.Image.create(1, 1, .RGBA8)
-    let encoded = expect single.encode("single.ktx2")
-    let path    = Path.combine(Env.getSpecialDirectory(Env.SpecialDirectory.Temp).toString(), Format.toString("swag_prism_streaming_%.ktx2", Guid64.random().toString()))
-    discard expect File.writeAllBytes(path.toString(), encoded)
-    let original  = expect File.readAllBytes(path.toString())
-    let raw       = unwrap original.buffer
-    let header    = cast([*] const u32, raw)
-    let dfdOffset = header[12]
-    let dfdLength = header[13]
-
-    var bytes: Array!{u8}
-    bytes.add(Swag.makeSlice(cast([*] const u8, raw), 12))
-    appendLittle(ref bytes, header[3], 4)
-    appendLittle(ref bytes, header[4], 4)
-    appendLittle(ref bytes, StreamedSide, 4)
-    appendLittle(ref bytes, StreamedSide, 4)
-    appendLittle(ref bytes, 0, 4)
-    appendLittle(ref bytes, 0, 4)
-    appendLittle(ref bytes, 1, 4)
-    appendLittle(ref bytes, StreamedLevels, 4)
-    appendLittle(ref bytes, 0, 4)
-    let newDfdOffset = 80 + StreamedLevels * 24
-    appendLittle(ref bytes, newDfdOffset, 4)
-    appendLittle(ref bytes, dfdLength, 4)
-    appendLittle(ref bytes, 0, 4)
-    appendLittle(ref bytes, 0, 4)
-    appendLittle(ref bytes, 0, 8)
-    appendLittle(ref bytes, 0, 8)
-
-    // Levels follow the descriptor, smallest first.
-    var offsets: [StreamedLevels] u64
-    var offset = (cast(u64, newDfdOffset + dfdLength) + 3) & ~3_u64
-    for index in StreamedLevels
-    {
-        let level = StreamedLevels - 1 - index
-        let side  = cast(u64, StreamedSide >> level)
-        offsets[level] = offset
-        offset += side * side * 4
-    }
-
-    for level in StreamedLevels
-    {
-        let side = cast(u64, StreamedSide >> level)
-        appendLittle(ref bytes, offsets[level], 8)
-        appendLittle(ref bytes, side * side * 4, 8)
-        appendLittle(ref bytes, side * side * 4, 8)
-    }
-
-    bytes.add(Swag.makeSlice(cast([*] const u8, raw) + dfdOffset, dfdLength))
-    while bytes.count < offsets[StreamedLevels - 1]
-    {
-        bytes.add(0)
-    }
-
-    for index in StreamedLevels
-    {
-        let level = StreamedLevels - 1 - index
-        let side  = StreamedSide >> level
-        let color = levelColor(level)
-        for side * side
-        {
-            bytes.add(color)
-        }
-    }
-
-    discard expect File.writeAllBytes(path.toString(), bytes.toSlice())
-    return path
-}
-
-// Builds a scene of one unlit square facing +Z, two units wide, whose base color reads image
-// zero through `sampler`.
-func texturedSquare(sampler: Prism.Sampler)->Prism.Scene
-{
-    var result: #returntype
-    var primitive: Prism.Primitive
-    let corners: [4] Vector3 = [{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}]
-    primitive.positions.add(corners)
-    for 4
-    {
-        primitive.normals.add({0, 0, 1})
-    }
-
-    let upright: [4] Vector2 = [{0, 1}, {1, 1}, {1, 0}, {0, 0}]
-    var coordinates: Array!{Vector2}
-    coordinates.add(upright)
-    primitive.texCoordSets.add(#move coordinates)
-    let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
-    primitive.indices.add(indices)
-    primitive.material = 0
-
-    var mesh: Prism.Mesh
-    mesh.primitives.add(#move primitive)
-    result.meshes.add(#move mesh)
-    var material = Prism.Material{unlit: true}
-    material.setTexture(.BaseColor, {texture: 0})
-    result.materials.add(material)
-    result.samplers.add(sampler)
-    result.textures.add(Prism.Texture{image: 0, sampler: 0})
-    result.nodes.add(Prism.Node{mesh: 0})
-    result.roots.add(0)
-    return result
-}
-
 // Draws the uploaded `scene` once into `target` and reads the result.
 func drawFrame(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Prism.Scene, target: Prism.TargetHandle)->Pixel.Image
 {
@@ -217,14 +93,7 @@ func requireSameFrame(a, b: Pixel.Image)
 
     // Each level of the final texture holds the codes of its own color: the delivered levels
     // were written and the resident ones copied.
-    let texture = renderer.colorTextures[0]
-    for level in StreamedLevels
-    {
-        let image = expect gpu.readTexture({texture, level})
-        Swag.require(image.width == cast(s32, StreamedSide >> level))
-        let color = levelColor(level)
-        requireTexel(image, 0, 0, {color[0] / 255.0, color[1] / 255.0, color[2] / 255.0, 1}, 0.002)
-    }
+    requireLevels(gpu, ref renderer, 0, 0, 0)
 
     // Every level was read once, and nothing stays held.
     Swag.require(stats.loader.completed == 3 and stats.loader.stagingBytes == 0)
@@ -317,6 +186,74 @@ func requireSameFrame(a, b: Pixel.Image)
     Swag.require(decoded.compressedImages[0].levels == 7)
     expect renderer.upload(ref decoded)
     requireSameFrame(streamed, drawFrame(gpu, ref renderer, ref decoded, target))
+}
+
+// Requires each level of the color texture of image `image` to hold the codes of the color of
+// the file level it comes from: `first` is the file level of its level zero.
+func requireLevels(gpu: Prism.IDevice, renderer: *Prism.Renderer, image, first, tint: u32)
+{
+    let texture = renderer.colorTextures[image]
+    for level in LevelsFileLevels - first
+    {
+        let read = expect gpu.readTexture({texture, level})
+        Swag.require(read.width == cast(s32, LevelsFileSide >> (first + level)))
+        let color = levelColor(first + level, tint)
+        requireTexel(read, 0, 0, {color[0] / 255.0, color[1] / 255.0, color[2] / 255.0, 1}, 0.002)
+    }
+}
+
+// Under a memory budget that holds both tails and one level zero, the image the camera sees gets
+// its level zero. When the camera turns to the other image, the first drops its level zero on
+// the GPU, its other levels copied intact, and gains it again, read anew, when the camera comes
+// back: each frame shows the finest level resident, and every level holds its own content.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let first  = writeLevelsFile(0)
+    let second = writeLevelsFile(1)
+    defer
+    {
+        catch File.delete(first.toString())
+        catch File.delete(second.toString())
+    }
+
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.toneMapper = .Clamp
+    let budget = 2 * 87_380_u64 + 262_144 + 4096
+    renderer.setImageMemoryBudget(budget)
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+
+    var scene = texturedSquares(2, {magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .None})
+    addImageFile(ref scene, first)
+    addImageFile(ref scene, second)
+    expect renderer.upload(ref scene)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+
+    var camera: Prism.OrbitCamera
+    camera.fit(squareBounds(0))
+    drawViewUntil(ref renderer, ref world, camera, target, budget, func(renderer: *Prism.Renderer)->bool => streamed(renderer, 0).stage == .Complete and streamed(renderer, 1).resident == 1)
+    Swag.require(centerDistance(expect gpu.readTarget(target), levelColor(0, 0)) <= 2)
+    requireLevels(gpu, ref renderer, 0, 0, 0)
+    requireLevels(gpu, ref renderer, 1, 1, 1)
+
+    camera.fit(squareBounds(1))
+    drawViewUntil(ref renderer, ref world, camera, target, budget, func(renderer: *Prism.Renderer)->bool => streamed(renderer, 1).stage == .Complete)
+    Swag.require(centerDistance(expect gpu.readTarget(target), levelColor(0, 1)) <= 2)
+    Swag.require(renderer.imageStreamingStats().evicted == 1)
+    requireLevels(gpu, ref renderer, 0, 1, 0)
+    requireLevels(gpu, ref renderer, 1, 0, 1)
+
+    camera.fit(squareBounds(0))
+    drawViewUntil(ref renderer, ref world, camera, target, budget, func(renderer: *Prism.Renderer)->bool => streamed(renderer, 0).stage == .Complete)
+    Swag.require(centerDistance(expect gpu.readTarget(target), levelColor(0, 0)) <= 2)
+    Swag.require(renderer.imageStreamingStats().evicted == 2)
+    requireLevels(gpu, ref renderer, 0, 0, 0)
+    requireLevels(gpu, ref renderer, 1, 1, 1)
 }
 
 // Writes a PNG of `width` by `height` texels of smooth gradients crossed by a checker, and

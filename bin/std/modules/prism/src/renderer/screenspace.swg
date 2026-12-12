@@ -280,7 +280,14 @@ impl ScreenSpaceLighting
     // Reports whether a device with `features` runs the screen-space passes.
     func supports(features: DeviceFeatures)->bool
     {
-        return features.compute and features.storageTextures and features.storageBuffers and features.sampledDepth and features.maxColorImages >= 2
+        return features.compute and
+               features.storageTextures and
+               features.storageBuffers and
+               features.sampledDepth and
+               features.maxColorImages >= 2 and
+               features.maxBindlessTextures >= 32 and
+               features.maxBindlessStorageTextures >= 32 and
+               features.maxBindlessBuffers >= 32
     }
 
     // Returns the source of a screen-space stage: the version line, `defines`, the shared

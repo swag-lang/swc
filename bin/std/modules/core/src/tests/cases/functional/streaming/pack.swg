@@ -252,7 +252,7 @@ func parses(bytes: [..] const u8)->bool
 
     let index = expect Streaming.PackIndex.load(path)
     Swag.require(index.key == 3)
-    var files = Streaming.FileSource.create(1)
+    var files = Streaming.FileSource.create({threads: 1})
     var source: Streaming.PackSource
     source.open(index, path, ref files)
     let bytes  = expect source.readResource("texture")

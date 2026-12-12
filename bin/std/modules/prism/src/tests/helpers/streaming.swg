@@ -1,0 +1,187 @@
+#global if #command == Swag.CompilerCommand.Test
+#global internal
+
+using Core, Core.Math
+
+// Builders of the files and scenes the image streaming tests read.
+
+// Distance between the centers of two squares of `texturedSquares`: far enough that a camera
+// framing one does not see the next.
+const SquareSpacing = 100_f32
+
+// Side of level zero of the written texture, and its levels: 256 down to 1.
+const LevelsFileSide   = 256_u32
+const LevelsFileLevels = 9_u32
+
+// Returns the color every texel of level `level` of a written texture holds; `tint` tells the
+// textures of one scene apart.
+func levelColor(level: u32, tint: u32 = 0)->[4] u8 => [cast(u8, 20 + level * 26), cast(u8, 230 - level * 24), cast(u8, (level * 97 + tint * 41) % 256), 255]
+
+// Appends `value` to `bytes`, least significant byte first.
+func appendLittle(bytes: *Array!{u8}, value: u64, size: u32)
+{
+    for index in size
+    {
+        bytes.add(cast(u8, (value >> (index * 8)) & 0xFF))
+    }
+}
+
+// Writes a KTX2 file of RGBA8 texels, `LevelsFileSide` texels wide with `LevelsFileLevels` levels,
+// each level of one color, stored smallest first as KTX2 writers store them, and returns its
+// path. Its data format descriptor is the one Pixel writes for an RGBA8 image. Its colors are
+// those of `levelColor` with `tint`.
+func writeLevelsFile(tint: u32 = 0)->String
+{
+    let single  = Pixel.Image.create(1, 1, .RGBA8)
+    let encoded = expect single.encode("single.ktx2")
+    let path    = Path.combine(Env.getSpecialDirectory(Env.SpecialDirectory.Temp).toString(), Format.toString("swag_prism_streaming_%.ktx2", Guid64.random().toString()))
+    discard expect File.writeAllBytes(path.toString(), encoded)
+    let original  = expect File.readAllBytes(path.toString())
+    let raw       = unwrap original.buffer
+    let header    = cast([*] const u32, raw)
+    let dfdOffset = header[12]
+    let dfdLength = header[13]
+
+    var bytes: Array!{u8}
+    bytes.add(Swag.makeSlice(cast([*] const u8, raw), 12))
+    appendLittle(ref bytes, header[3], 4)
+    appendLittle(ref bytes, header[4], 4)
+    appendLittle(ref bytes, LevelsFileSide, 4)
+    appendLittle(ref bytes, LevelsFileSide, 4)
+    appendLittle(ref bytes, 0, 4)
+    appendLittle(ref bytes, 0, 4)
+    appendLittle(ref bytes, 1, 4)
+    appendLittle(ref bytes, LevelsFileLevels, 4)
+    appendLittle(ref bytes, 0, 4)
+    let newDfdOffset = 80 + LevelsFileLevels * 24
+    appendLittle(ref bytes, newDfdOffset, 4)
+    appendLittle(ref bytes, dfdLength, 4)
+    appendLittle(ref bytes, 0, 4)
+    appendLittle(ref bytes, 0, 4)
+    appendLittle(ref bytes, 0, 8)
+    appendLittle(ref bytes, 0, 8)
+
+    // Levels follow the descriptor, smallest first.
+    var offsets: [LevelsFileLevels] u64
+    var offset = (cast(u64, newDfdOffset + dfdLength) + 3) & ~3_u64
+    for index in LevelsFileLevels
+    {
+        let level = LevelsFileLevels - 1 - index
+        let side  = cast(u64, LevelsFileSide >> level)
+        offsets[level] = offset
+        offset += side * side * 4
+    }
+
+    for level in LevelsFileLevels
+    {
+        let side = cast(u64, LevelsFileSide >> level)
+        appendLittle(ref bytes, offsets[level], 8)
+        appendLittle(ref bytes, side * side * 4, 8)
+        appendLittle(ref bytes, side * side * 4, 8)
+    }
+
+    bytes.add(Swag.makeSlice(cast([*] const u8, raw) + dfdOffset, dfdLength))
+    while bytes.count < offsets[LevelsFileLevels - 1]
+    {
+        bytes.add(0)
+    }
+
+    for index in LevelsFileLevels
+    {
+        let level = LevelsFileLevels - 1 - index
+        let side  = LevelsFileSide >> level
+        let color = levelColor(level, tint)
+        for side * side
+        {
+            bytes.add(color)
+        }
+    }
+
+    discard expect File.writeAllBytes(path.toString(), bytes.toSlice())
+    return path
+}
+
+// Builds a scene of one unlit square facing +Z, two units wide, whose base color reads image
+// zero through `sampler`.
+func texturedSquare(sampler: Prism.Sampler)->Prism.Scene => texturedSquares(1, sampler)
+
+// Builds a scene of `count` unlit squares facing +Z, two units wide, square `i` centered at
+// `i * SquareSpacing` along X, whose base color reads image `i` through `sampler`. The images
+// are left to the caller.
+func texturedSquares(count: u32, sampler: Prism.Sampler)->Prism.Scene
+{
+    var result: #returntype
+    result.samplers.add(sampler)
+    for square in count
+    {
+        var primitive: Prism.Primitive
+        let corners: [4] Vector3 = [{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}]
+        primitive.positions.add(corners)
+        for 4
+        {
+            primitive.normals.add({0, 0, 1})
+        }
+
+        let upright: [4] Vector2 = [{0, 1}, {1, 1}, {1, 0}, {0, 0}]
+        var coordinates: Array!{Vector2}
+        coordinates.add(upright)
+        primitive.texCoordSets.add(#move coordinates)
+        let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
+        primitive.indices.add(indices)
+        primitive.material = square
+
+        var mesh: Prism.Mesh
+        mesh.primitives.add(#move primitive)
+        result.meshes.add(#move mesh)
+        var material = Prism.Material{unlit: true}
+        material.setTexture(.BaseColor, {texture: square})
+        result.materials.add(material)
+        result.textures.add(Prism.Texture{image: square, sampler: 0})
+        result.nodes.add(Prism.Node{translation: {cast(f32, square) * SquareSpacing, 0, 0}, mesh: square})
+        result.roots.add(square)
+    }
+
+    return result
+}
+
+// Returns the bounds of square `square` of a scene of `texturedSquares`.
+func squareBounds(square: u32)->Prism.Bounds
+{
+    var result: #returntype
+    let center = Vector3{cast(f32, square) * SquareSpacing, 0, 0}
+    result.add(center - Vector3{1, 1, 0})
+    result.add(center + Vector3{1, 1, 0})
+    return result
+}
+
+// Adds image file `path` to `scene` as its next image, to stream.
+func addImageFile(scene: *Prism.Scene, path: String)
+{
+    let info = expect File.info(path.toString())
+    scene.images.add(Pixel.Image{})
+    scene.imageFiles.add(Prism.ImageFile{path, 0, info.size})
+}
+
+// Returns the state of image `image` the renderer streams.
+func streamed(renderer: *Prism.Renderer, image: u32)->*StreamedImage => ref (unwrap renderer.imageStreaming).images[image]
+
+// Draws frames of `world` seen by `camera` into `target` until `done` holds and the loader reads
+// and decodes nothing, requiring after each frame that the streamed images hold at most
+// `budget` bytes of GPU memory.
+func drawViewUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, budget: u64, done: func(*Prism.Renderer)->bool)
+{
+    for 10000
+    {
+        expect renderer.render(world, camera, target, {0, 0, 0, 1})
+        let stats = renderer.imageStreamingStats()
+        Swag.require(stats.resident <= budget, "the streamed images exceed their memory budget")
+        if done(renderer) and stats.loader.reading == 0 and stats.loader.decoding == 0
+        {
+            return
+        }
+
+        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+    }
+
+    Swag.require(false, "the streamed images did not settle")
+}

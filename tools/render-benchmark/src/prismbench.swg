@@ -9,7 +9,9 @@ using Core, Core.Math
 // rotation, the exposure and tone mapper, no headlight, and the pose of the first animation frame.
 //
 // `-sky` selects a lighting rig instead: a constant sky, a sun and point lights, in photometric
-// units, under the exposure `-exposure`. See [[measureRig]].
+// units, under the exposure `-exposure`. See [[measureRig]]. `-before-sun` and `-before-frames`
+// first render the rig with the sun elsewhere, so that the measured frames show how the light
+// follows a change of the sun.
 struct Options
 {
     target:               Array!{f32}                        // Point the camera looks at, x y z.
@@ -27,6 +29,7 @@ struct Options
     headlight:            f32                                // Irradiance of the camera-following light; zero for none.
     shadows:              bool = true                        // Whether punctual lights cast shadows.
     screenSpace:          bool                               // Whether the screen-space lighting runs: occlusion, reflections and diffuse light.
+    tracedReflections:    bool                               // Whether reflections are traced through the scene too, with `-screen-space`, where the device traces rays.
     animation:            Pose = .Rest                       // Pose the scene is drawn in.
     matte:                String                             // Where to save one more frame, cleared to opaque white, after the measured ones.
     sky:                  Array!{f32}                        // Radiance r g b of a constant sky, in candela per square meter.
@@ -34,8 +37,14 @@ struct Options
     points:               Array!{f32}                        // Point lights: position x y z, then intensity r g b in candela, per light.
     stops:                Array!{f32}                        // Exposure offsets, in stops, of the linear frames saved by a rig.
     gi:                   bool                               // Whether a rig lights with Prism's probe volume, where the device traces rays.
+    giHysteresis:         f32 = -1                           // Hysteresis of the probe volume; negative for Prism's default.
+    giBudget:             u32                                // Rays the probe volume traces per frame; zero for Prism's default.
+    beforeSun:            Array!{f32}                        // Direction toward the sun x y z of the frames before the change, with `-before-frames`.
+    beforeFrames:         u32                                // Frames rendered with the sun along `-before-sun` before the measured ones.
     load:                 Loading = .Measure                 // How the scene's images reach the GPU in a loading measure.
     uploadBudget:         u32                                // MiB of streamed levels a frame writes in a loading measure; zero for the renderer's default.
+    memoryBudget:         u32                                // MiB of GPU memory streamed images hold in a loading measure; zero for the renderer's default.
+    orbitFrames:          u32                                // Frames of a turn around the scene after full detail in a loading measure, the budget checked on each.
 }
 
 // What `-load` measures: the time from the start of the import to the first frame and to the
@@ -92,6 +101,7 @@ func renderSettings(options: Options)->Prism.RenderSettings
     result.shadows.enabled      = options.shadows
     result.screenSpace.enabled  = options.screenSpace
     result.screenSpace.diffuse.enabled = options.screenSpace
+    result.tracedReflections.enabled   = options.tracedReflections
     return result
 }
 
@@ -283,8 +293,12 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
 // Measures how long `path` takes to load as `options.load` says: from the start of the import to
 // the end of the first frame, read back, and to the end of the first frame drawn with every image
 // at full detail. Decoded and block images are at full detail in the first frame; streamed ones
-// reach it over the following frames, drawn back to back, and `data_ready_us` tells when the
-// loader had read and decoded every level. The last frame is saved to `output`.
+// reach it over the following frames, drawn back to back: full detail is then every image holding
+// the levels the memory budget (`-memoryBudget`) gives it, `visible_detail_us` tells when the
+// images the frame draws first did, and `data_ready_us` when the loader had read and decoded
+// every level. `-orbitFrames` then turns the camera around the scene in that many frames, and
+// `peak_resident` is the most GPU memory the streamed images held over every frame. The full
+// detail frame is saved to `output`.
 func measureLoading(path, output: string, width, height: u32, options: Options, stage: *string) fail
 {
     var watch: Time.Stopwatch
@@ -300,6 +314,11 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     if options.uploadBudget
     {
         renderer.setImageUploadBudget(cast(u64, options.uploadBudget) * 1024 * 1024)
+    }
+
+    if options.memoryBudget
+    {
+        renderer.setImageMemoryBudget(cast(u64, options.memoryBudget) * 1024 * 1024)
     }
 
     let opened = watch.elapsedMicroseconds()
@@ -328,20 +347,32 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     var image = try renderFrame(device, ref renderer, world, camera, target, background)
     let first = watch.elapsedMicroseconds()
 
+    // Full detail: every image holds the levels the memory budget gives it, and nothing loads.
     deref stage = "full detail"
-    var frames = 1_u64
-    var ready  = first
-    var loaded = false
+    var frames  = 1_u64
+    var ready   = first
+    var visible = first
+    var loaded  = false
+    var shown   = false
+    var peak    = renderer.imageStreamingStats().resident
     for
     {
         let stats = renderer.imageStreamingStats()
-        if not loaded and stats.loader.queued + stats.loader.reading + stats.loader.waiting + stats.loader.decoding == 0
+        peak = Math.max(peak, stats.resident)
+        let idle = stats.loader.queued + stats.loader.reading + stats.loader.waiting + stats.loader.decoding == 0
+        if not loaded and idle
         {
             ready  = watch.elapsedMicroseconds()
             loaded = true
         }
 
-        if stats.complete + stats.failed == stats.images
+        if not shown and stats.visible != 0 and stats.visibleSettled == stats.visible
+        {
+            visible = frames > 1 ? watch.elapsedMicroseconds() : first
+            shown   = true
+        }
+
+        if stats.settled == stats.images and idle
         {
             break
         }
@@ -351,14 +382,28 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     }
 
     image = try device.readTarget(target)
-    let full  = frames > 1 ? watch.elapsedMicroseconds() : first
-    let stats = renderer.imageStreamingStats()
+    let full = frames > 1 ? watch.elapsedMicroseconds() : first
+
+    // A turn around the scene: the images the camera faces change, within the same budget.
+    deref stage = "orbit"
+    var orbit = camera
+    watch.restart()
+    for options.orbitFrames
+    {
+        orbit.orbit(Angle.fromDegrees(360.0 / options.orbitFrames), Angle.fromDegrees(0))
+        try renderer.render(world, orbit, target, background)
+        peak = Math.max(peak, renderer.imageStreamingStats().resident)
+    }
+
+    let orbited = watch.elapsedMicroseconds()
+    let stats   = renderer.imageStreamingStats()
 
     deref stage = "save"
     try image.save(output)
     Console.println("ok load=", options.load, " device_us=", opened, " import_us=", imported, " upload_us=", uploaded,
                     " first_frame_us=", first, " data_ready_us=", frames > 1 ? ready : first, " full_detail_us=", full, " frames_to_full=", frames,
-                    " streamed=", stats.images, " failed=", stats.failed, " changes=", stats.changes,
+                    " visible_detail_us=", visible, " streamed=", stats.images, " failed=", stats.failed, " changes=", stats.changes,
+                    " evicted=", stats.evicted, " resident=", stats.resident, " peak_resident=", peak, " orbit_us=", orbited,
                     " bytes_read=", stats.loader.bytesRead, " peak_staging=", stats.loader.peakStagingBytes)
 }
 
@@ -404,9 +449,11 @@ func constantSky(radiance: Vector3)->Pixel.Image
     return result
 }
 
-// Adds the sun and the point lights of `options` to `world`.
-func addRigLights(world: *Prism.RenderWorld, options: Options) fail
+// Adds the sun and the point lights of `options` to `world`, and returns the sun's handle, zero
+// without a sun.
+func addRigLights(world: *Prism.RenderWorld, options: Options)->Prism.LightHandle fail
 {
+    var result: Prism.LightHandle
     if options.sun.count != 0 and options.sun.count != 6
     {
         fail Errors.BadParameterError{"-sun needs a direction x y z and an illuminance r g b"}
@@ -421,7 +468,7 @@ func addRigLights(world: *Prism.RenderWorld, options: Options) fail
     {
         let toward = Vector3{options.sun[0], options.sun[1], options.sun[2]}
         let color  = Vector3{options.sun[3], options.sun[4], options.sun[5]}
-        discard world.addLight({kind: .Directional, color: color, intensity: 1}, lightTransform({}, toward * -1))
+        result = world.addLight({kind: .Directional, color: color, intensity: 1}, lightTransform({}, toward * -1))
     }
 
     for light in options.points.count / 6
@@ -432,6 +479,8 @@ func addRigLights(world: *Prism.RenderWorld, options: Options) fail
         let color    = Vector3{values[first + 3], values[first + 4], values[first + 5]}
         discard world.addLight({kind: .Point, color: color, intensity: 1}, lightTransform(position, {0, -1, 0}))
     }
+
+    return result
 }
 
 // Renders one frame of `world` into `target` and reads it back.
@@ -488,13 +537,24 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     settings.exposure                   = {options.exposure}
     settings.background                 = .Environment
     settings.globalIllumination.enabled = options.gi
+    if options.giHysteresis >= 0
+    {
+        settings.globalIllumination.hysteresis = options.giHysteresis
+    }
+
+    if options.giBudget
+    {
+        settings.globalIllumination.rayBudget = options.giBudget
+    }
+
     settings.screenSpace.enabled         = options.screenSpace
     settings.screenSpace.diffuse.enabled = options.screenSpace
+    settings.tracedReflections.enabled   = options.tracedReflections
     renderer.settings                   = settings
 
     var world: Prism.RenderWorld
     world.extract(scene)
-    try addRigLights(ref world, options)
+    let sun = try addRigLights(ref world, options)
     try renderer.upload(scene)
     let opened = watch.elapsedMicroseconds()
     let background = Vector4{0, 0, 0, 0}
@@ -504,6 +564,24 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     watch.restart()
     var image = try renderFrame(device, ref renderer, world, camera, target, background)
     let first = watch.elapsedMicroseconds()
+
+    // The sun before the change, then the rig's: the first light of the rig is its sun.
+    if options.beforeFrames
+    {
+        deref stage = "frames before"
+        if options.beforeSun.count != 3 or not sun.isValid()
+        {
+            fail Errors.BadParameterError{"-before-frames needs -before-sun x y z and a rig with a sun"}
+        }
+
+        world.setLightTransform(sun, lightTransform({}, Vector3{options.beforeSun[0], options.beforeSun[1], options.beforeSun[2]} * -1))
+        for options.beforeFrames
+        {
+            image = try renderFrame(device, ref renderer, world, camera, target, background)
+        }
+
+        world.setLightTransform(sun, lightTransform({}, Vector3{options.sun[0], options.sun[1], options.sun[2]} * -1))
+    }
 
     deref stage = "frames"
     var samples: Array!{u64}

@@ -40,6 +40,10 @@ impl TextureCook
     // Name of the resource of a cooked texture in its pack.
     const Resource = "texture"
 
+    // Vulkan formats of the cooked levels, as a level index states its stored format.
+    const VkFormatRgba8 = 37_u32
+    const VkFormatBc7   = 145_u32
+
     // Returns how image `file` is cooked for a device that samples BC7 or not, into a pack when
     // `enabled`.
     func create(enabled: bool, file: ImageFile, blocks, colorUse, dataUse: bool)->TextureCook
@@ -316,7 +320,7 @@ internal impl ImageStreaming
     mtd requestCookedHead(image: *StreamedImage, size: u64)
     {
         .loader.release(image.head)
-        image.head = .loader.request({source: ref .source, resource: .cookPath(image).toString(), size: size, priority: image.priority + TailPriority})
+        image.head = .loader.request({source: ref .source, resource: .cookPath(image).toString(), size: size, priority: .headPriority(image)})
     }
 
     // Reads the whole file of an image and cooks it again, when its pack is missing or is not the
@@ -394,7 +398,7 @@ internal impl ImageStreaming
         var descriptor: CookedTextureDescriptor
         Memory.copy(ref descriptor, index.descriptor(resource).buffer, #sizeof(CookedTextureDescriptor))
         let format = TextureCook.formatOf(descriptor.format)
-        var levels = LevelIndex{descriptor.width, descriptor.height, descriptor.levels}
+        var levels = LevelIndex{descriptor.width, descriptor.height, descriptor.levels, format == .Bc7 ? TextureCook.VkFormatBc7 : TextureCook.VkFormatRgba8}
         if index.partCount(resource) != descriptor.levels
         {
             .recook(image)

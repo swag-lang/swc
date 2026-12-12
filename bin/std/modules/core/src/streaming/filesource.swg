@@ -3,21 +3,46 @@
 
 using Swag
 
+// How a [[Core.Streaming.FileSource]] performs its reads.
+enum FileSourceBackend
+{
+    Automatic     // The I/O ring of the system where it is available, else threads.
+    Threads       // Blocking reads on I/O threads of the source's own.
+    Ring          // The I/O ring of the system, `io_uring` on Linux; where it is unavailable, reads fail.
+}
+
+// Settings of a [[Core.Streaming.FileSource]].
+//
+// `queueDepth` bounds the reads the ring keeps in flight; the system may round it up, and a depth
+// it refuses (above 32768 entries on Linux) makes the ring unavailable.
+struct FileSourceOptions
+{
+    public
+    {
+        backend:    FileSourceBackend = .Automatic     // How the reads are performed.
+        threads:    u32               = 2              // I/O threads of the `Threads` backend, at least one.
+        queueDepth: u32               = 256            // Entries of the ring, one of which waits for new work.
+    }
+
+    maxReadBytes: u64 = 1024 * 1024 * 1024     // Largest range of one ring operation; larger ones take several.
+}
+
 // Reads byte ranges of files, the resource name being the path.
 //
-// Each batch is spread over a few I/O threads of the source's own, so that no worker of the
-// runtime pool blocks on the disk; each thread keeps the files it read last open. Completions are
-// pushed in batches, one per thread and pass over its queue. It decompresses no codec. The
-// threads start with the first batch and stop when the source is destroyed, after the reads it
-// was given.
-//
-// The batch interface is the one of `io_uring` and of the Windows I/O rings: either can replace
-// the threads without a change for the loader.
+// On Linux, the source submits each batch to an `io_uring` ring of its own and harvests the
+// completions in batches, from one I/O thread that also opens the files; elsewhere, or where the
+// kernel refuses the ring, it spreads each batch over a few I/O threads doing blocking reads.
+// Either way no worker of the runtime pool blocks on the disk, completions are pushed in batches,
+// and each thread keeps the files it read last open. It decompresses no codec. A range that
+// passes the end of its file fails. The threads start with the first batch and stop when the
+// source is destroyed, after the reads it was given.
 #[Swag.NoCopy]
 struct FileSource
 {
+    options:   FileSourceOptions
+    ring:      maybe *FileRing
+    ringError: String              // Why a required ring is unavailable.
     lanes:     Array!{*FileLane}
-    laneCount: u32 = 2
     next:      u32
 }
 
@@ -52,18 +77,57 @@ struct FileLaneFile
 
 impl FileSource
 {
-    // Creates a file source reading on `threads` I/O threads, at least one.
-    func create(threads: u32 = 2)->FileSource => {laneCount: Math.max(threads, 1)}
+    // Creates a file source with `options`.
+    //
+    // The ring, when one is used, is created here; the threads start with the first batch.
+    func create(options: FileSourceOptions = {})->FileSource
+    {
+        var result: #returntype
+        result.options         = options
+        result.options.threads = Math.max(options.threads, 1)
 
-    // Stops the I/O threads once they have completed the reads they were given.
+        // A compile-time run has no threads to run a ring on.
+        if options.backend == .Threads or Swag.jit()
+        {
+            return result
+        }
+
+        result.ring = catch FileRing.create(result.options) as e
+        {
+            result.ringError = Format.toString("the I/O ring is unavailable: %", Errors.message(e))
+            return result
+        }
+
+        return result
+    }
+
+    // Stops the ring or the I/O threads once they have completed the reads they were given.
     mtd opDrop()
     {
+        if let ring = .ring
+        {
+            Memory.delete(ring)
+        }
+
         for lane in .lanes
         {
             lane.work.wait()
             lane.executor.close()
             Memory.delete(lane)
         }
+    }
+
+    // Returns how the reads are performed: `Ring` or `Threads`, never `Automatic`.
+    //
+    // A source created for `Ring` where the ring is unavailable answers `Ring`, and fails its reads.
+    mtd const backend()->FileSourceBackend
+    {
+        if .ring or .options.backend == .Ring
+        {
+            return .Ring
+        }
+
+        return .Threads
     }
 }
 
@@ -73,9 +137,26 @@ impl ISource for FileSource
 
     mtd impl submit(reads: [..] *Read, completions: *CompletionQueue)
     {
+        if let ring = .ring
+        {
+            ring.post(reads, completions)
+            return
+        }
+
+        if .options.backend == .Ring
+        {
+            for read in reads
+            {
+                read.setFailed(.ringError)
+            }
+
+            completions.push(reads)
+            return
+        }
+
         if not .lanes.count
         {
-            for .laneCount
+            for .options.threads
             {
                 let lane = Memory.new!{FileLane}()
                 lane.executor.start(.Background)

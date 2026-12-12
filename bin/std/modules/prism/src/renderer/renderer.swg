@@ -120,7 +120,7 @@ struct Renderer
     dataEntries:        Array!{Descriptor}       // Texture table entry of each of `dataTextures`.
     defaultEntry:       Descriptor               // Sampler table entry of `defaultSampler`.
     materialBuffer:     ElementArray             // `materialTable` on the GPU, read by the forward shaders.
-    materialsChanged:   bool                     // Whether `materialBuffer` must be written again.
+    materialsDirty:     DirtyRecords             // Records of `materialTable` that `materialBuffer` does not hold yet.
     drawTable:          ElementArray             // Each instance's `DrawRecord` for the frame.
     drawRecords:        Array!{DrawRecord}       // Staging of `drawTable`, as last uploaded, kept between frames.
     multisample:        bool                     // Whether the resolved pipelines of `primitives` assume several samples.
@@ -142,8 +142,10 @@ struct Renderer
     temporal:           TemporalState            // The previous frame, for the screen-space passes.
     screenSpace:        ScreenSpaceLighting      // Screen-space lighting, where the device runs it.
     screenSpaceFrame:   bool                     // Whether the current frame runs the screen-space passes.
+    tracedReflections:  TracedReflections        // Reflections traced through `rayStructures`, beside the screen-space ones.
     imageStreaming:     maybe *ImageStreaming    // Images streamed from their files, created by the first upload that has one.
     imageUploadBudget:  u64 = 64 * 1024 * 1024   // Bytes of streamed image levels a frame writes, beyond its first change.
+    imageMemoryBudget:  u64 = 1024 * 1024 * 1024 // Bytes of GPU memory the streamed images hold.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
     drawItems:       Array!{DrawItem}            // Draws the camera sees, then the casters of each shadow view.
@@ -280,6 +282,7 @@ impl Renderer
         .frameProfiler.release(.device)
         .graph.release(.device)
         .screenSpace.release(.device)
+        .tracedReflections.release(.device)
         .pipelines.release(.device)
         .device.destroyPipeline(.toneMapPipeline)
         .device.destroyPipeline(.backgroundPipeline)
@@ -410,7 +413,7 @@ impl Renderer
         .materialTable.clear()
         .materials.add(.gpuMaterial(null, {}))
         .materialTable.add(MaterialRecord.from({}))
-        .materialsChanged = true
+        .materialsDirty.markAll()
     }
 
     // Copies the geometry, images, samplers and materials of `scene` to the GPU, replacing the
@@ -425,7 +428,9 @@ impl Renderer
     // Images the importer left in their files ([[Prism.Scene.imageFiles]]) are streamed instead:
     // each is drawn with a neutral texel until the smallest levels of its file arrive, then gains
     // its finer levels over the following frames, level zero last, read and decoded in the
-    // background ([[Prism.Renderer.imageStreamingStats]], [[Prism.Renderer.setImagePriority]]).
+    // background, those the frames show most magnified first, within a budget of GPU memory
+    // ([[Prism.Renderer.imageStreamingStats]], [[Prism.Renderer.setImagePriority]],
+    // [[Prism.Renderer.setImageMemoryBudget]]).
     // KTX2 files stream by level, as blocks the device samples when it can; other files arrive
     // whole, with a mip chain the device builds.
     mtd upload(scene: *const Scene) fail
@@ -575,8 +580,9 @@ impl Renderer
 
         // The traced passes need the scene in their own form, built only when they are on; with
         // ray queries, they trace its acceleration structures.
-        let probes = .settings.globalIllumination.enabled and GlobalIllumination.isSupported(.device)
-        if RayScene.isSupported(.device) and (.settings.mode == .PathTraced or .settings.emissiveLights or probes)
+        let probes   = .settings.globalIllumination.enabled and GlobalIllumination.isSupported(.device)
+        let reflects = .settings.tracedReflections.enabled and TracedReflections.supports(.device.features())
+        if RayScene.isSupported(.device) and (.settings.mode == .PathTraced or .settings.emissiveLights or probes or reflects)
         {
             try .rayScene.upload(.device, scene, me)
             if RayTracingScene.isSupported(.device)
@@ -689,6 +695,14 @@ impl Renderer
         try .sortDraws(world, eye, forward)
         profiler.endJob(sorting)
 
+        // What the streamed images need, for the next frame's plan.
+        if .imageStreaming
+        {
+            let measuring = profiler.beginJob("image demand")
+            .measureImageDemand(world, camera, targetDesc.width, targetDesc.height)
+            profiler.endJob(measuring)
+        }
+
         let deforming = profiler.beginJob("deformation upload")
         try .deformation.uploadFrame(.device, world)
         profiler.endJob(deforming)
@@ -715,6 +729,7 @@ impl Renderer
         let tracing  = profiler.beginJob("traced scene")
         let emissive = try .prepareEmissiveLighting(world, frame, toLight, targetDesc.width, targetDesc.height)
         let traces   = try .prepareProbeTracing(world, frame, toLight, emissive)
+        let reflects = screenSpace and try .prepareReflectionTracing(world, frame, toLight, emissive or traces, targetDesc.width, targetDesc.height)
         profiler.endJob(tracing)
         if emissive
         {
@@ -822,7 +837,7 @@ impl Renderer
             // The traced scene: its acceleration structures, when the frame builds them, for the
             // passes that trace it.
             var top: GraphResource
-            if emissive or traces
+            if emissive or traces or reflects
             {
                 top = me.rayStructures.declare(graph, ref recorders)
             }
@@ -900,6 +915,24 @@ impl Renderer
                 let screenSettings = me.globalIllumination.active ? nearFieldSettings(me.settings.screenSpace, me.settings.globalIllumination.probeSpacing) : me.settings.screenSpace
                 forwardPass.screenLighting = me.screenSpace.declare(ref me.graph, screenSettings, gbuffer, targetDesc.width, targetDesc.height, me.temporal.valid)
                 for ref dispatch in me.screenSpace.dispatches
+                {
+                    recorders.add(dispatch)
+                }
+            }
+
+            // Traced reflections (std.prism.023): rays through the traced scene for the rough
+            // lobes and for the rays the screen misses, composed with the screen-space reflections
+            // into the reflection input of the shading.
+            if reflects
+            {
+                with forwardPass.screenLighting
+                {
+                    .reflections = me.tracedReflections.declare(graph, ref me.screenSpace, me.settings.screenSpace, .reflections, me.rayScene.constants(), top, probes,
+                                                                me.globalIllumination.probeVolumeIndex(), targetDesc.width, targetDesc.height, me.temporal.valid)
+                }
+
+                recorders.add(ref me.tracedReflections.trace)
+                for ref dispatch in me.tracedReflections.dispatches
                 {
                     recorders.add(dispatch)
                 }
@@ -1109,20 +1142,15 @@ private impl Renderer
         record.maps = gpu.maps
         .materials.add(gpu)
         .materialTable.add(record)
-        .materialsChanged = true
+        .materialsDirty.markAll()
     }
 
-    // Writes the material table when it changed, and the draw records of the instances of `world`
+    // Writes the records of the material table that changed, and the draw records of the instances of `world`
     // that changed into the frame's draw table: one range, from the first changed record to the
     // last, so a frame that moves a few instances uploads a few records.
     mtd uploadTables(world: *const RenderWorld) fail
     {
-        if .materialsChanged
-        {
-            let records = .materialTable.toSlice()
-            try .materialBuffer.write(.device, Swag.makeSlice(cast([*] const Vector4, cast([*] const u8, records.buffer)), records.count * #sizeof(MaterialRecord) / #sizeof(Vector4)))
-            .materialsChanged = false
-        }
+        try .materialsDirty.write(.device, ref .materialBuffer, elementsOf(.materialTable.toSlice()), #sizeof(MaterialRecord) / #sizeof(Vector4))
 
         let count = world.transforms.count
         if not count
@@ -1490,6 +1518,32 @@ private impl Renderer
         return true
     }
 
+    // Prepares the traced reflections of a frame of `width` by `height` pixels seen through
+    // `frame`, and the traced scene for their trace unless the emissive lighting or the probes,
+    // when `prepared`, already did. Returns whether the frame traces them: when the settings ask
+    // for them, the device can, and the scene was uploaded for tracing with ray queries.
+    mtd prepareReflectionTracing(world: *const RenderWorld, frame: FrameUniforms, toLight: Vector3, prepared: bool, width, height: u32)->bool fail
+    {
+        let settings = .settings.tracedReflections
+        if not settings.enabled or not TracedReflections.supports(.device.features()) or not .rayScene.uploaded or not .rayStructures.isBuilt()
+        {
+            return false
+        }
+
+        try .tracedReflections.prepare(.device, settings, .settings.screenSpace, width, height)
+        if not prepared
+        {
+            var traced: TraceFrameData
+            traced.viewProjection         = frame.viewProjection
+            traced.inverseViewProjection  = frame.inverseViewProjection
+            traced.previousViewProjection = frame.viewProjection
+            traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
+            try .prepareTracedFrame(world, traced, toLight)
+        }
+
+        return true
+    }
+
     // Prepares the emissive lighting of a frame seen through `frame`, whose headlight shines
     // toward -`toLight`. Returns whether the frame runs it: when the settings ask for it and the
     // traced scene holds emissive triangles.
@@ -1689,7 +1743,7 @@ private impl Renderer
 }
 
 // Returns bits of `value` that sort as the value does, negative values included.
-private func orderedBits(value: f32)->u32
+internal func orderedBits(value: f32)->u32
 {
     let bits = cast #bit (u32, value)
     return (bits & 0x8000_0000) ? ~bits : bits | 0x8000_0000

@@ -684,7 +684,7 @@ vec3 traceEnvironmentRadiance(vec3 direction)
 {
     vec4 environment = traceFrame.environment;
     uint cube        = floatBitsToUint(environment.y);
-    if (cube == 0u)
+    if (cube == 0u || environment.x == 0.0)
         return vec3(0.0);
     vec3 d = (traceFrame.environmentRotation * vec4(direction, 0.0)).xyz;
     return textureLod(prismTextureCube(none, cube, floatBitsToUint(environment.z)), d, 0.0).rgb * environment.x;

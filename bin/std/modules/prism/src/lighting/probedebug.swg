@@ -87,7 +87,7 @@ impl ProbeDebug
 
 impl IRenderPass for ProbeDebug
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         commands.resumePass(graph.target(.color))
         commands.setPipeline(.pipeline)

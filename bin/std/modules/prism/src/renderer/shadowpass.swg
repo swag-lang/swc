@@ -6,6 +6,7 @@ using Core, Core.Math
 //
 // The renderer declares one such pass per view, each writing the atlas, before the passes that
 // read it, so each view records into its own command list and can be recorded by its own job.
+// A view of many casters is split into parts recorded in parallel, one item per caster.
 // Casters are the draws culling kept against the view's frustum, drawn with the forward
 // pipelines of [[ShadingPass.Shadow]] through `recordDraws`: depth only, both faces, the depth
 // bias of [[Prism.ShadowSettings]], masked materials tested against their cutoff, and skinned or
@@ -19,14 +20,20 @@ struct ShadowPass
     atlas:    GraphResource       // Shadow atlas it draws into.
 }
 
+impl ShadowPass
+{
+    // Returns the items of the pass: its casters.
+    mtd const itemCount()->u32 => cast(u32, .view.keys.count)
+}
+
 impl IRenderPass for ShadowPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
         let tile = .view.tile
         commands.beginDepthPass({graph.texture(.atlas)}, {tile.x, tile.y, tile.size, tile.size})
         commands.setUniforms(ForwardPass.FrameBinding, .frame)
-        recordDraws(.renderer, .world, .view.keys.toSlice(), .Shadow, commands)
+        recordDraws(.renderer, .world, .view.keys.toSlice()[items.first until items.first + items.count], .Shadow, commands)
         commands.endPass()
     }
 }

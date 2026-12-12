@@ -83,7 +83,7 @@ struct FillPass
 
 impl IRenderPass for FillPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         commands.beginPass(graph.target(.resource), .color)
         commands.endPass()

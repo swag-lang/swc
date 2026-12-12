@@ -240,8 +240,57 @@ modern engine that the first slice must not prevent; they are not part of that s
   under the threshold (0.25 to 0.3 ms and 0.08 to 0.12 ms, noise). Images are bit-identical.
   The gain is bounded by the largest list: the shadow and forward passes of NodePerformanceTest
   each hold about 10 000 draws in one list.
-- Next: split a large pass into several lists recorded by parallel jobs (ranges of the draw
-  list), so translation spreads over more than the few heavy passes; measure on an idle machine.
+- Outcome (split passes): a pass of many draws is recorded and translated as several parts.
+  `RenderGraph.splitPass` declares the item count of a pass, and `IRenderPass.record` receives
+  the range of items (`GraphItems`) its list records: the whole pass, or one part. The graph
+  splits a declared pass into `items / itemsPerList` parts (`RenderSettings.drawsPerList`, 2048
+  by default, zero for whole passes), gives each part its own list and job, the barriers before
+  the pass and its opening timestamp to the first part, and those after it to the last. The
+  shadow, depth prepass, G-buffer, forward (the environment is its last item) and transparent
+  passes are split. The device contract gains `CommandList.declareSuspended` and
+  `declareResumed`: consecutive explicit lists of one submission that run as one pass, each part
+  beginning it with the same command and nothing but state changes between parts. Vulkan maps
+  them to `VK_RENDERING_SUSPENDING_BIT` and `VK_RENDERING_RESUMING_BIT` of dynamic rendering, so
+  the clear and the multisample resolve happen once and a tiled GPU keeps the pass on chip;
+  Direct3D 12 has the same suspending and resuming render pass flags. This was chosen over
+  secondary command buffers because it keeps one primary command buffer per list, the unit the
+  device already translates in parallel. `submit` checks the sequence, the encoder fails a
+  barrier, dispatch, copy, timestamp or pass between parts, and only the last command buffer of
+  a submission ends with the host barrier. Each parallel job now resets and begins its own
+  command buffer (resetting a lavapipe buffer of 10 000 draws cost up to tens of ms on the
+  submitting thread), and `recordList` reads only the barrier data of a list without builds.
+  With it, the renderer uploads only the range of draw records that changed since the last frame
+  (`ElementArray.writeAt`), and the forward and transparent passes bind the light textures with
+  `LightGrid.bindTextures`, without the `LightConstants` push that every draw's
+  `ForwardConstants` overrides.
+  Guards: `tests/cases/functional/commandlist.parallel.swg` (part ranges, suspended and resumed
+  lists, barriers in the first and last part, draws in order) and
+  `tests/cases/integration/encoding.swg` (a pass split in four on a 4x multisampled target gives
+  the pixels of the whole pass in order and in parallel; invalid sequences are refused; a lit
+  frame with blended surfaces split into parts of seven draws is bit-identical to the whole
+  frame, same draws, at least 24 more lists, no validation message).
+- Evidence (split passes): Release `prismbench <scene> out.png 640 360 10`, lavapipe, 4 cores
+  shared at a load average of 3 to 20 (the machine rebooted mid-campaign), builds alternated
+  run by run. NodePerformanceTest `submit` in the quietest runs: 27 to 32 ms before, 20 to 24 ms
+  with the device changes alone (`drawsPerList` zero), 19 to 21 ms split; medians over six runs
+  are dominated by load (32 to 45 ms before, 34 to 53 ms after). Instrumented translation of one
+  frame: the longest job falls from 22 to 43 ms (the shadow list, 40 000 commands) to 12 to 20 ms
+  (parts of 10 000), but the wall time of the jobs stays 30 to 50 ms, close to their summed time
+  over the cores the other sessions leave: on this machine translation is bound by free cores,
+  and the split pays where more are idle. Serial translation of the same frame takes 55 to 83 ms.
+  `draw table upload` falls from 1.7 ms to 0.22 ms (Sponza 0.07 ms to 0.001 ms). Sponza
+  `submit` moves from 0.24 to 0.33 ms while the upload it no longer flushes disappears (their sum
+  is unchanged); DamagedHelmet is unchanged at 0.07 ms. Images are bit-identical on the three
+  scenes. Lavapipe frame times are within noise.
+- Validation layer: layers up to at least 1.4.304 (1.3.275 here) report the list after a part
+  that both resumes and suspends as `VUID-VkSubmitInfo2-commandBuffer-06192`, because their
+  `vkQueueSubmit2` path marks the suspension before checking the resumption (their main branch
+  fixed the order). The device drops that one message; `submit` checks the rule itself. Remove
+  the filter once the installed layer carries the fix.
+- Lead: a steady frame of the encoding test grid with a sun and blended cubes counts one
+  `stateMismatches`, split or not; the plain grid counts none. Find the barrier.
+- Next: measure on an idle machine with more cores, where the largest list, not the core count,
+  bounds translation; then cut the cost per translated command (about 1 us on lavapipe).
 - Related: std.prism.009, std.prism.012, std.prism.015
 
 ### std.prism.015 — Render from an extracted render world
@@ -1583,8 +1632,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   DamagedHelmet `submit` 0.13 to 0.08 ms. Frames are bit-identical on the three scenes.
 - Remaining encoding cost: about 1 us per recorded Vulkan command on lavapipe (a push, a draw and,
   per mesh, a vertex and an index bind), on one thread: parallel translation (std.prism.014). The
-  draw table is rewritten whole every frame; an open world uploads only the instances that moved,
-  and later builds the draw list on the GPU (std.prism.012). Every pipeline switch still writes a
+  draw table uploads only the range of records that changed since the last frame; an open world
+  later builds the draw list on the GPU (std.prism.012). Every pipeline switch still writes a
   set-1 set for the per-pass bindings, since each pipeline has its own set layout: sharing one
   layout between pipelines with the same bindings removes those writes.
 - Next: write the lighting passes against this contract (std.prism.023). Move the forward,

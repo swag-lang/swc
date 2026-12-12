@@ -34,7 +34,7 @@ struct PaintPass
 
 impl IRenderPass for PaintPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         commands.beginPass(graph.target(.color), {})
         commands.setPipeline(.pipeline)

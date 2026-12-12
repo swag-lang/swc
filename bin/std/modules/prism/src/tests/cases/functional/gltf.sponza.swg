@@ -4,17 +4,17 @@
 using Core, Core.Math
 
 // Imports Morgan McGuire's Crytek Sponza, `fixtures/glb/mcguire/crytek-sponza.glb`: a real scene
-// of 262,267 triangles in 381 meshes, 25 materials and 34 embedded JPEG and PNG images, converted
+// of 262,267 triangles in 381 meshes, 25 materials and 42 embedded JPEG and PNG images, converted
 // from the archive's OBJ by `tools/prism-sponza.py`. The expected values are read from the file's
 // own JSON: one mesh per OBJ group, triangle counts summed over the index
 // accessors, and the box joining the declared bounds of every POSITION accessor, in meters.
 #test
 {
     let scene = expect Scene.load(testFixturePath("mcguire/crytek-sponza.glb"))
-    requireCounts(scene, 386, 381, 25, 34, 262267)
+    requireCounts(scene, 386, 381, 25, 42, 262267)
     requireBounds(scene, {-19.209459, -1.264425, -11.828071}, {17.999081, 14.294332, 11.054260})
     Swag.require(scene.roots.count == 386)
-    Swag.require(scene.textures.count == 34)
+    Swag.require(scene.textures.count == 42)
     Swag.require(scene.ignoredExtensions.isEmpty())
 
     Swag.require(scene.lights.count == 3 and scene.cameras.count == 2)
@@ -28,27 +28,35 @@ using Core, Core.Math
     camera.fitScene(ref scene, 1)
     requireVector(camera.position(), {7.4, 6.6, 3.15})
 
-    // Every texture reads an image that decoded, at most 512 texels on a side.
+    // Every texture reads an embedded image that decoded.
     for texture in scene.textures
     {
         Swag.require(texture.image < scene.images.count)
         let image = ref scene.images[texture.image]
-        Swag.require(image.width > 0 and image.width <= 512)
-        Swag.require(image.height > 0 and image.height <= 512)
+        Swag.require(image.width > 0 and image.width <= 1024)
+        Swag.require(image.height > 0 and image.height <= 1024)
         Swag.require(not image.pixels.isEmpty())
     }
 
-    // Every material but one reads a base color texture, ten read a normal map.
+    // Check the authored surfaces as well as texture decoding.
     var baseColors = 0
     var normals    = 0
+    var roughnessMaps = 0
+    var woven = 0
     for material in scene.materials
     {
         baseColors += scene.imageOf(material.texture(.BaseColor)) != NoImage ? 1 : 0
         normals    += scene.imageOf(material.texture(.Normal)) != NoImage ? 1 : 0
+        roughnessMaps += scene.imageOf(material.texture(.MetallicRoughness)) != NoImage ? 1 : 0
+        woven += material.sheen.color.x > 0 ? 1 : 0
     }
 
     Swag.require(baseColors == 24)
-    Swag.require(normals == 10)
+    Swag.require(normals == 11 and roughnessMaps == 7 and woven == 6)
+    let floor = ref scene.materials[materialNamed(scene, "floor")]
+    Swag.require(floor.metallic == 0 and scene.images[scene.imageOf(floor.texture(.BaseColor))].width == 1024)
+    Swag.require(scene.imageOf(floor.texture(.MetallicRoughness)) != NoImage)
+    Swag.require(scene.materials[materialNamed(scene, "chain")].metallic == 1)
     Swag.require(scene.imageOf(scene.materials[materialNamed(scene, "Material__47")].texture(.BaseColor)) == NoImage)
 
     // Leaves, plants and chains are cut out of their base color's alpha, on both faces.

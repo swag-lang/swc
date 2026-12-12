@@ -161,10 +161,10 @@ which are not included.
 
 ## McGuire's Crytek Sponza
 
-`glb/mcguire/crytek-sponza.glb` (10,854,376 bytes) is the Crytek Sponza of Morgan McGuire's
+`glb/mcguire/crytek-sponza.glb` (20,173,060 bytes) is the Crytek Sponza of Morgan McGuire's
 Computer Graphics Archive, converted from its OBJ, MTL and PNG textures to one GLB by
 `tools/prism-sponza.py`. It has 381 mesh nodes, three light nodes and two perspective cameras.
-The 393 primitives use 25 materials and 34 embedded images (21 JPEG, 13 PNG), with 262,267
+The 393 primitives use 25 materials and 42 embedded images (21 JPEG, 21 PNG), with 262,267
 triangles and 184,406 vertices spanning (-19.21, -1.26, -11.83) to (18.00, 14.29, 11.05)
 meters, +Y up.
 
@@ -174,7 +174,7 @@ The lights are authored for unit exposure and a black lighting environment.
 
 `cases/functional/gltf.sponza.swg` checks the import, including both camera poses.
 `cases/integration/sponza.swg` uses the embedded lights and cameras on Vulkan at 192×108.
-It renders the direct light and then accumulates 72 frames of probe updates for each camera. It checks
+It renders the direct light and then accumulates 240 frames of probe updates for each camera. It checks
 average display luminance in patches of the sunlit floor, the lamp-lit arch, the shaded arcade
 and the gallery floor. The lighting environment is black in both runs and screen-space diffuse
 light is off to isolate the probe contribution.
@@ -201,17 +201,17 @@ tools/std.bat test prism -bc release --test-file src/tests/cases/integration/spo
 - Attribution: Crytek Sponza by Frank Meinl, Crytek, from Morgan McGuire's Computer Graphics
   Archive, <https://casual-effects.com/data>. Modified: converted to glTF, rescaled to meters,
   textures scaled down and re-encoded, height maps turned into normal maps, lights and cameras authored.
-- SHA-256: `c832ee189d5e45a6ec57cddcdb00286bc8050e1a90f6444f65641feaec77cde0`.
+- SHA-256: `7db6f9e182ce6d1a071b2afc53e38d49e1424ff75894f1d9a4a66e271b4f4cbc`.
 
 The conversion keeps every triangle and texture coordinate of the OBJ. Positions are scaled by
-0.01 (centimeters to meters), with the OBJ's +Y up kept. Every material is a dielectric of
-roughness 1, since the MTL's specular colors are at most 0.1; its `map_Ks` maps are not read.
-`map_Kd` is the base color, as JPEG at most 512 texels on a side. The three materials with `map_d`
+0.01 (centimeters to meters), with the OBJ's +Y up kept. Seven source masks modulate roughness
+across the paving, bricks, arches, columns and round vases. The iron chain is metallic and six
+woven fabrics use `KHR_materials_sheen`. The masked foliage and fabrics have authored albedo factors.
+`map_Kd` is the base color, as JPEG at most 1024 texels on a side. The three materials with `map_d`
 (`leaf`, `Material__57` and `chain`) are `MASK` with a cutoff of 0.5 and double-sided, their
-base color an RGBA PNG whose alpha is the mask. The ten `map_bump` height maps become tangent-space
-normal maps, as 256-texel PNG. `Material__47`, which has no texture, keeps its `Kd`. The script's
-docstring states every rule. To reproduce the file byte for byte (Python 3.13.18, numpy 2.5.3,
-Pillow 13.0.0.post1):
+base color an RGBA PNG whose alpha is the mask. The ten `map_bump` height maps and the archive's
+arch height map become tangent-space normals at up to 512 texels. `Material__47` keeps its `Kd`.
+The checked-in file was generated with Python 3.10.11, numpy 2.2.6 and Pillow 12.3.0.
 
 ```
 curl -LO https://casual-effects.com/g3d/data10/common/model/crytek_sponza/sponza.zip

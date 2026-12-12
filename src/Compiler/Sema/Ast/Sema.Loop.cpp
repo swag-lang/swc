@@ -29,10 +29,11 @@ namespace
         return SemaHelpers::withoutLookupOverride(sema, [&]() -> T& { return SemaHelpers::registerSymbol<T>(sema, node, tokNameRef); });
     }
 
-    template<typename T>
-    T& registerUniqueLoopScopeSymbol(Sema& sema, const AstNode& node, std::string_view name)
+    SymbolVariable& registerLoopTemporary(Sema& sema, const AstNode& node, std::string_view name)
     {
-        return SemaHelpers::withoutLookupOverride(sema, [&]() -> T& { return SemaHelpers::registerUniqueSymbol<T>(sema, node, name); });
+        auto& symbol = SemaHelpers::withoutLookupOverride(sema, [&]() -> SymbolVariable& { return SemaHelpers::registerUniqueSymbol<SymbolVariable>(sema, node, name); });
+        symbol.markCompilerTemporary();
+        return symbol;
     }
 
     bool assignmentWritesSymbol(Sema& sema, AstNodeRef targetRef, const SymbolVariable& symbol)
@@ -567,11 +568,11 @@ Result AstForeachStmt::semaPreNodeChild(Sema& sema, const AstNodeRef& childRef) 
         }
 
         const size_t stateIndex = symbols.size();
-        auto&        stateSym   = getOrCreateLoopLocalSymbol(pl, stateIndex, [&]() -> SymbolVariable& { return registerUniqueLoopScopeSymbol<SymbolVariable>(sema, *this, "foreach_state"); });
+        auto&        stateSym   = getOrCreateLoopLocalSymbol(pl, stateIndex, [&]() -> SymbolVariable& { return registerLoopTemporary(sema, *this, "foreach_state"); });
         SWC_RESULT(ensureLoopLocalStorage(sema, stateSym, foreachInternalArrayType(sema, sema.typeMgr().typeU64(), 3)));
         symbols.push_back(&stateSym);
 
-        auto& sourceSpillSym = getOrCreateLoopLocalSymbol(pl, stateIndex + 1, [&]() -> SymbolVariable& { return registerUniqueLoopScopeSymbol<SymbolVariable>(sema, *this, "foreach_source_spill"); });
+        auto& sourceSpillSym = getOrCreateLoopLocalSymbol(pl, stateIndex + 1, [&]() -> SymbolVariable& { return registerLoopTemporary(sema, *this, "foreach_source_spill"); });
         SWC_RESULT(ensureLoopLocalStorage(sema, sourceSpillSym, foreachInternalArrayType(sema, sema.typeMgr().typeU8(), 8)));
         symbols.push_back(&sourceSpillSym);
 

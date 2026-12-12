@@ -114,6 +114,10 @@ public:
     bool isUnnamed() const noexcept { return hasState(StateE::Unnamed, std::memory_order_relaxed); }
     void setUnnamed() noexcept { setState(StateE::Unnamed, std::memory_order_relaxed); }
 
+    // Lowered expressions can own a local slot without introducing a source variable.
+    bool isCompilerTemporary() const noexcept { return hasState(StateE::CompilerTemporary, std::memory_order_relaxed); }
+    void markCompilerTemporary() noexcept { setState(StateE::CompilerTemporary, std::memory_order_relaxed); }
+
     // The unused check covers inline locals named in caller code or through call-site
     // aliases. callerNameRef records #code aliases and opVisit iterator names.
     bool          isInlineExpansion() const noexcept { return hasState(StateE::InlineExpansion, std::memory_order_relaxed); }
@@ -184,6 +188,7 @@ private:
         InlineExpansion      = 1 << 6,
         MemberReadOnly       = 1 << 7,
         InlineBound          = 1 << 8,
+        CompilerTemporary    = 1 << 9,
     };
 
     bool hasState(StateE state, std::memory_order order) const noexcept { return (state_.load(order) & static_cast<uint16_t>(state)) != 0; }

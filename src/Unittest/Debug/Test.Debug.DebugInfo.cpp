@@ -1538,7 +1538,7 @@ func incrementForDebugInfo(value: *s32)
 }
 SWC_TEST_END()
 
-SWC_TEST_BEGIN(DebugInfo_RuntimeStorageLocalsStayOutOfCodeView)
+SWC_TEST_BEGIN(DebugInfo_CompilerTemporariesStayOutOfCodeView)
 {
     // "visible" escapes so that it keeps its stack home: a local the optimizer promotes to a
     // register takes the frame base with it once nothing else addresses the frame.
@@ -1560,9 +1560,16 @@ func debugInfoRuntimeStorageLeft(value: *DebugInfoRuntimeStoragePair)->s32
     var visible: DebugInfoRuntimeStoragePair = {left: 1, right: 2}
     Swag.require(debugInfoRuntimeStorageRead({left: 3, right: 4}) == 7)
     Swag.require(debugInfoRuntimeStorageLeft(ref visible) == 1)
+    var total: s32
+    let values = [visible.left, visible.right]
+    for value in values
+    {
+        total += value
+    }
+    Swag.require(total == 3)
 }
 )";
-    const fs::path                    sourcePath = Unittest::makeTestSourcePath("DebugInfo", "RuntimeStorageLocalsStayOutOfCodeView");
+    const fs::path                    sourcePath = Unittest::makeTestSourcePath("DebugInfo", "CompilerTemporariesStayOutOfCodeView");
 
     CommandLine cmdLine;
     cmdLine.command     = CommandKind::Test;
@@ -1620,6 +1627,7 @@ func debugInfoRuntimeStorageLeft(value: *DebugInfoRuntimeStoragePair)->s32
 
     uint32_t expectedLocalRecords      = 0;
     uint32_t runtimeStorageStackLocals = 0;
+    uint32_t compilerTemporaries       = 0;
     for (const SymbolVariable* local : testFn->localVariables())
     {
         if (!local)
@@ -1633,12 +1641,18 @@ func debugInfoRuntimeStorageLeft(value: *DebugInfoRuntimeStoragePair)->s32
             continue;
         }
 
+        if (local->isCompilerTemporary())
+        {
+            compilerTemporaries++;
+            continue;
+        }
+
         if (!local->idRef().isValid() || local->typeRef().isInvalid() || local->name(compilerCtx).empty())
             continue;
         expectedLocalRecords++;
     }
 
-    if (!runtimeStorageStackLocals || !expectedLocalRecords)
+    if (!runtimeStorageStackLocals || !compilerTemporaries || !expectedLocalRecords)
         return Result::Error;
 
     const std::array      functions = {functionInfo};

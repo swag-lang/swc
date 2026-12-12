@@ -432,7 +432,9 @@ backends are the supported architecture. Refresh measurements before using them 
   workers on both the reference and the current compiler.
 - Next: compare the provider's function lists before building the shared and static libraries.
   Trace the first differing pass in the Pixel functions and identify which consumers observe
-  incomplete write summaries. Recheck the reported debug line-table variation with `--debug`.
+  incomplete write summaries.
+- Progress: debug records omit synthetic inline results and loop storage. Those slots
+  carried scheduler-dependent names into the DWARF variable records.
 - Done when: repeated parallel `gui` rebuilds produce byte-identical artifacts under both
   compiler executables.
 - Related: compiler.build.003, compiler.build.030.

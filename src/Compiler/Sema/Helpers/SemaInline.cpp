@@ -2418,6 +2418,7 @@ namespace
         const SymbolFlags   flags    = sema.frame().flagsForCurrentAccess();
         const IdentifierRef idRef    = SemaHelpers::getUniqueIdentifier(sema, "__inline_result");
         auto*               symVar   = Symbol::make<SymbolVariable>(ctx, &callNode, callNode.tokRef(), idRef, flags);
+        symVar->markCompilerTemporary();
         symVar->addExtraFlag(SymbolVariableFlagsE::Initialized);
         symVar->setTypeRef(typeRef);
         symVar->setDeclared(ctx);

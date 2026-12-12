@@ -29,7 +29,7 @@ namespace
     {
         if (!symbol.idRef().isValid() || symbol.typeRef().isInvalid())
             return false;
-        if (symbol.hasExtraFlag(SymbolVariableFlagsE::RuntimeStorage))
+        if (symbol.hasExtraFlag(SymbolVariableFlagsE::RuntimeStorage) || symbol.isCompilerTemporary())
             return false;
         return !symbol.name(ctx).empty();
     }

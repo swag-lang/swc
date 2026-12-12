@@ -142,7 +142,7 @@ internal impl ProbeVolume
     }
 
     // Pins each axis that can cover `bounds` with a full interpolation cell on both ends.
-    // Other axes follow `eye` in whole cells, with hysteresis around each cell boundary.
+    // Other axes follow the nearest point of the scene to `eye` in whole cells with hysteresis.
     #[Swag.Discardable]
     mtd follow(eye: Vector3, bounds: Bounds = {})->u32
     {
@@ -156,8 +156,10 @@ internal impl ProbeVolume
             let point: [3] f32 = [eye.x, eye.y, eye.z]
             for axis in 3
             {
-                let center = point[axis] / spacing
-                let half = cast(s32, .counts[axis] / 2)
+                let focus = bounded ? Math.clamp(point[axis], low[axis], high[axis]) : point[axis]
+                let center = focus / spacing
+                // Two probes have a single interpolation cell. Place it around the focus.
+                let half = .counts[axis] == 2 ? 0 : cast(s32, .counts[axis] / 2)
                 let previous = .origins[cascade][axis]
                 var origin = Math.floorS32(center) - half
                 if .placed

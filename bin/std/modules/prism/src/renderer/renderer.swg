@@ -213,7 +213,6 @@ struct Renderer
     retainShadowAtlas:  bool                     // A View owns the world and invalidates the atlas whenever it poses it.
     shadows:            ShadowMaps               // Shadow views of the current frame and their atlas.
     globalIllumination: GlobalIllumination       // Probe volume of the diffuse indirect light (std.prism.023).
-    probeBounds:        Bounds                   // Bounds used to keep probes anchored during camera motion.
     rayStructures:      RayTracingScene          // Acceleration structures of `rayScene`, on devices with ray queries.
     postProcessing:     bool                     // Whether the current frame runs `post`.
     post:               PostProcess              // Bloom and metered exposure, created by the first frame that asks for them.
@@ -758,7 +757,6 @@ impl Renderer
         let probes   = .settings.globalIllumination.enabled and GlobalIllumination.isSupported(.device)
         let reflects = .settings.tracedReflections.enabled and TracedReflections.supports(.device.features())
         let hardware = .settings.mode == .PathTraced or .settings.emissiveLights or reflects
-        .probeBounds = probes ? scene.bounds() : Bounds{}
         let traced   = RayScene.isSupported(.device) and (hardware or probes)
 
         // Primitives the importer left in their files stream in over the following frames; a
@@ -944,9 +942,16 @@ impl Renderer
         // Screen-space lighting (std.prism.023) needs the previous frame, and a jitter when asked.
         // The temporal upscaler reads its G-buffer, and resolves the jitter in place of the
         // anti-aliasing.
+        var lightingBounds: Bounds
         if not neutral
         {
-            try .prepareGlobalIllumination(eye)
+            // Probes and shadows enclose the live instances, including moved and deformed meshes.
+            if .lighting and (.settings.globalIllumination.enabled or (.settings.shadows.enabled and world.lightCount() != 0))
+            {
+                lightingBounds = world.bounds()
+            }
+
+            try .prepareGlobalIllumination(eye, lightingBounds)
         }
 
         let probeDebug        = not neutral and .globalIllumination.active ? .settings.globalIllumination.debugView : ProbeDebugView.None
@@ -1016,7 +1021,7 @@ impl Renderer
         if .lighting and not neutral
         {
             let lights = profiler.beginJob("lights")
-            shadowViews = try .prepareLights(world, camera, aspect, width, height, lights)
+            shadowViews = try .prepareLights(world, lightingBounds, camera, aspect, width, height, lights)
             profiler.endJob(lights)
             if world.lightCount()
             {
@@ -1947,7 +1952,7 @@ private impl Renderer
     // Builds the light grid of the frame, then plans and culls its shadow views within the budget
     // of the settings, adds their casters to the draw lists, and uploads the light data. Returns
     // the number of shadow views to draw.
-    mtd prepareLights(world: *const RenderWorld, camera: OrbitCamera, aspect: f32, width, height: u32, job: ProfileJob)->u64 fail
+    mtd prepareLights(world: *const RenderWorld, bounds: Bounds, camera: OrbitCamera, aspect: f32, width, height: u32, job: ProfileJob)->u64 fail
     {
         let range = camera.depthRange()
         var view: LightView
@@ -1967,7 +1972,7 @@ private impl Renderer
         {
             let shadowing = .frameProfiler.beginJob("shadow culling", job)
             try .shadows.prepare(.device, .settings.shadows)
-            .shadows.plan(ref .lightGrid, .settings.shadows, world.bounds())
+            .shadows.plan(ref .lightGrid, .settings.shadows, bounds)
             .shadows.cull(world)
             .frameProfiler.endJob(shadowing)
             views = .shadows.viewCount
@@ -2041,14 +2046,14 @@ private impl Renderer
 
     // Places the probe volume of the frame when the settings ask for it, or releases
     // it. The shading passes read it, so their pipelines are resolved again when that changes.
-    mtd prepareGlobalIllumination(eye: Vector3) fail
+    mtd prepareGlobalIllumination(eye: Vector3, bounds: Bounds) fail
     {
         let wanted = .settings.globalIllumination.enabled and .lighting and GlobalIllumination.isSupported(.device)
         let before = .globalIllumination.active
         if wanted
         {
             try .globalIllumination.prepare(.device, .settings.globalIllumination)
-            .globalIllumination.beginFrame(.settings.globalIllumination, eye, .probeBounds)
+            .globalIllumination.beginFrame(.settings.globalIllumination, eye, bounds)
         }
         else if before
         {

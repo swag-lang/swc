@@ -169,3 +169,84 @@ func emissiveReceiver(image: *const Pixel.Image, left: s32)->f32
     Console.printf("Emissive wall: light reflected by polished metal %\n", bounce / 100)
     Swag.require(bounce / 100 > 10, "a polished metal lost the incident light from local emissive surfaces")
 }
+
+// Project a small patch in world space so the same material is measured in each view.
+func emissiveWorldPatch(image: *const Pixel.Image, camera: OrbitCamera, point: Vector3)->f32
+{
+    let aspect = cast(f32, image.width) / cast(f32, image.height)
+    let ndc = camera.viewMatrix().multiplied(camera.projectionMatrix(aspect)).transformPoint(point)
+    let px = cast(s32, (1 + ndc.x) * 0.5 * image.width)
+    let py = cast(s32, (1 - ndc.y) * 0.5 * image.height)
+    var sum = 0.0_f32
+    for y in py - 1 to py + 1
+    {
+        for x in px - 1 to px + 1
+        {
+            sum += emissiveLuma(image.pixelColor(x, y))
+        }
+    }
+    return sum / 9
+}
+
+// The back wall above the strongest emitter stays visible as the eye rises out of
+// the scene. Its finest probe cascade must keep lighting the wall throughout the orbit.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu) or not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    let scene = expect Scene.load(testFixturePath("khronos/emissive-strength-test.glb"))
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 480, height: 320})
+    defer gpu.destroyTarget(target)
+    let black = Vector4{0, 0, 0, 1}
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.setQuality(.High)
+    renderer.settings.autoExposure.enabled = false
+    renderer.settings.environmentIntensity = 0
+    renderer.settings.bloom.intensity = 0
+    expect renderer.upload(ref scene)
+
+    let receiver = Vector3{6.22, 1.38, -2}
+    let emitter = Vector3{6, 0, 0.5}
+    var camera: OrbitCamera
+    camera.fitScene(ref scene)
+    camera.distance = 16
+    camera.target = receiver
+    for 160
+    {
+        expect renderer.render(ref world, camera, target, black)
+    }
+
+    let initial = expect gpu.readTarget(target)
+    let bounce = emissiveWorldPatch(ref initial, camera, receiver)
+    let emission = emissiveWorldPatch(ref initial, camera, emitter)
+    Swag.require(bounce > 100 and emission > bounce)
+
+    var lowest = bounce
+    var highest = bounce
+    var emissionDelta = 0.0_f32
+    // Include consecutive frames on both arcs and a hold at the top, where the old
+    // camera-centered volume eventually lost over two thirds of the wall luminance.
+    for frame in 140
+    {
+        let pitch = Math.clamp(Math.min(frame + 1, 139 - frame), 0, 38)
+        camera.pitch = Angle.fromDegrees(cast(f32, pitch))
+        expect renderer.render(ref world, camera, target, black)
+        let image = expect gpu.readTarget(target)
+        let light = emissiveWorldPatch(ref image, camera, receiver)
+        lowest = Math.min(lowest, light)
+        highest = Math.max(highest, light)
+        emissionDelta = Math.max(emissionDelta, Math.abs(emissiveWorldPatch(ref image, camera, emitter) - emission))
+    }
+    Console.printf("Emissive orbit: wall range % to %, emitter drift %\n", lowest, highest, emissionDelta)
+    Swag.require(highest - lowest < 12, "orbiting the emitter changes the diffuse light on the same wall patch")
+    Swag.require(emissionDelta < 5, "the emitter radiance changes with viewing elevation")
+}

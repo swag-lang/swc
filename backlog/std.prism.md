@@ -905,6 +905,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.023 — Light scenes with real-time global illumination
 
+- On Khronos Emissive Strength Test, raising the orbit camera pulled the finest probes outside
+  the scene. The same back-wall patch ranged from 57 to 168 on an 8-bit luminance scale while
+  the cube itself stayed constant. Scrolling cascades now follow the nearest point of the live
+  geometry bounds to the eye. Across 140 consecutive High Vulkan frames rising to 38 degrees,
+  holding, and returning, the patch stayed between 163 and 168 with fixed exposure. The
+  regression measures the wall and the emitter separately. The Sponza orbit and travel tests
+  still pass.
 - Evidence: indirect light is the environment, unshadowed: Prism lights an arcade under the sky as
   if it stood in the open. Interiors such as Sponza need bounce light, occlusion and reflections
   that follow the lights and geometry as they change.

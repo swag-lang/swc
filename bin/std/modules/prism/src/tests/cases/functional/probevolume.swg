@@ -52,6 +52,26 @@ func smallVolume()->ProbeVolume
     }
 }
 
+// The outermost cells stay on a long scene's ends even with the smallest supported
+// grid. Moving the scene changes those limits.
+#test
+{
+    var settings: GlobalIlluminationSettings
+    settings.probeCounts = [2, 4, 4]
+    var volume: ProbeVolume
+    volume.setLayout(settings)
+    var bounds = Bounds{min: {-12.5, -12.5, -12.5}, max: {12.5, 12.5, 12.5}}
+    volume.follow({100, 100, 100}, bounds)
+    Swag.require(volume.origins[0][0] == 12 and volume.origins[0][1] == 10)
+    Swag.require(volume.follow({150, 150, 150}, bounds) == 0)
+    volume.follow({-100, -100, -100}, bounds)
+    Swag.require(volume.origins[0][0] == -13 and volume.origins[0][1] == -15)
+    bounds.min.x += 50
+    bounds.max.x += 50
+    volume.follow({-100, -100, -100}, bounds)
+    Swag.require(volume.origins[0][0] == 37)
+}
+
 // Every probe has one storage slot, one grid coordinate inside its cascade and one atlas tile.
 #test
 {

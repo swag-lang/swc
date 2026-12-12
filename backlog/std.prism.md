@@ -3122,6 +3122,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   texels wide at half size stays within 6 of 255 where the spatial upscale is near 19, and bars
   under one render texel within 4 where it is near 10; slanted thin bars still zigzag by one
   output texel where both neighbors of the line take locks.
+- Evidence: the stationary-fence Vulkan integration still exceeds its mean-distance limit of 8
+  on Linux lavapipe with validation enabled: 13.32 temporal, 20.67 spatial and 13.21 sharpened.
+  This case also failed before the history-test change. The four other upscaling cases pass
+  when run independently of the stationary-fence case.
 - Next: keep one lock per thin line across its width (the locks of a texel's horizontal or
   vertical neighbors with the same luminance could yield to the nearest sample), reject
   disoccluded history by depth, add reactive and transparency masks for the transparent pass and

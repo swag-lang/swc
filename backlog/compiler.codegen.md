@@ -633,6 +633,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   A stored or returned pointer, string, or slice keeps its existing lifetime until semantic
   analysis can track the borrow. The same applies to views in records, arrays and dynamic
   descriptors. This preserves the JPEG encoder aliases and TagBin codec.
+- Evidence: the implicit-conversion fixture still retains the inner `expect` result when its
+  fallible consumer is itself wrapped in `expect` or `catch`. The consumer's scalar return
+  does not prove that the argument is dead: a variant that stores the view in a global while
+  returning its length needs the owner to survive the call.
 - Next: replay the remaining owning-struct fixture from `c7344a2a45` and trace ownership of
   stored views and operands evaluated under `catch`.
 - Done when: both reduced calls destroy the temporary exactly once on success and failure,

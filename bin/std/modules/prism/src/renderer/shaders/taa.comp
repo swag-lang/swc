@@ -65,6 +65,17 @@ void main()
     // Gather the current color at the unjittered output position. Without this shift,
     // a texture edge moves with the jitter even while geometry and history are still.
     vec4  current = sampleTexture(pc.color, view.samplers.y, uv + view.jitter.xy * 0.5, 0.0);
+    bool masked = (pc.flags & Reactive) != 0u;
+    bool cut = (pc.flags & CutTested) != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.5;
+    bool valid = (pc.flags & HistoryValid) != 0u && !cut;
+    // Without history the jitter-corrected sample is final. Transparent
+    // draws still need to publish their mask for the next frame.
+    if (!valid && !masked)
+    {
+        imageStore(IMAGE_RGBA16F(pc.destination), p, current);
+        return;
+    }
+
     vec4  m1      = vec4(0.0);
     vec4  m2      = vec4(0.0);
     vec4  low     = vec4(1e30);
@@ -72,7 +83,6 @@ void main()
     ivec2 closest = p;
     float centerDepth = fetchTexel(pc.depth, p, 0).x;
     float nearest = centerDepth;
-    bool  masked  = (pc.flags & Reactive) != 0u;
     float change  = 0.0;
     for (int y = -1; y <= 1; ++y)
     {
@@ -141,8 +151,7 @@ void main()
     // At a stationary silhouette, jitter intentionally samples both surfaces. A full
     // depth rejection there would replace the accumulated edge with a new raw sample.
     bool reprojected = any(greaterThan(abs(motion * size), vec2(0.25)));
-    bool cut         = (pc.flags & CutTested) != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.5;
-    if ((pc.flags & HistoryValid) != 0u && !cut && !uncovered && expectedDepth > 0.0 &&
+    if (valid && !uncovered && expectedDepth > 0.0 &&
         all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))) &&
         (!reprojected || historyDepthMatches(view, pc.previousDepth, previousDepthUV, expectedDepth, pc.depthTolerance)))
     {

@@ -153,15 +153,6 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
 }
 
-// Returns a renderer on `device` already lit by the studio, which a first frame would otherwise
-// bake, so that what a test counts after its creation comes from the scene alone.
-func studioRenderer(device: *RecordingDevice)->Renderer
-{
-    var result = expect Renderer.create(device)
-    expect result.setEnvironment(Environment.studioImage(), Renderer.StudioOptions)
-    return result
-}
-
 // Each image gets one texture per role materials read it in, sRGB for colors and linear for
 // data; a material binds only the textures it has, each with the device sampler of its glTF
 // sampler, and its shader is compiled for exactly those textures.

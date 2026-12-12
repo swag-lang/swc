@@ -41,6 +41,51 @@ impl OrbitCamera
         .distance = .sceneRadius / Math.sin(.verticalFov.radians * 0.5) * 1.1
     }
 
+    // Frames the scene from its first visible perspective camera, or from the bounds.
+    //
+    // Pass a camera index to select a different authored view. The orbit keeps the authored
+    // position, heading and vertical field of view, and uses world +Y as up. Returns whether
+    // an authored camera was used.
+    #[Swag.Discardable]
+    mtd fitScene(scene: *const Scene, cameraIndex = NoCamera)->bool
+    {
+        .fit(scene.bounds())
+        if scene.cameras.isEmpty()
+        {
+            return false
+        }
+
+        let reached = scene.reachedNodes()
+        let transforms = scene.worldTransforms()
+        for node, index in scene.nodes where reached[index] and node.camera < scene.cameras.count
+        {
+            let camera = ref scene.cameras[node.camera]
+            if camera.kind != .Perspective or (cameraIndex != NoCamera and node.camera != cameraIndex)
+            {
+                continue
+            }
+
+            let transform = ref transforms[index]
+            let eye = transform.transformPoint({})
+            let back = eye - transform.transformPoint({0, 0, -1})
+            if back.isZero()
+            {
+                continue
+            }
+
+            let direction = back.normalized()
+            let elevation = Math.toDegrees(Math.asin(Math.clamp(direction.y, -1, 1)))
+            .yaw         = Angle.fromRadians(Math.atan2(direction.x, direction.z))
+            .pitch       = Angle.fromDegrees(Math.clamp(elevation, -MaxPitch, MaxPitch))
+            .verticalFov = camera.verticalFov
+            .distance    = Math.max((eye - .target).dot(direction), .sceneRadius * 0.1)
+            .target      = eye - .offset()
+            return true
+        }
+
+        return false
+    }
+
     // Turns the camera around the target by `yaw` and `pitch`.
     mtd orbit(yaw, pitch: Angle)
     {
@@ -55,10 +100,12 @@ impl OrbitCamera
     }
 
     // Returns the camera position in world space.
-    mtd const position()->Vector3
+    mtd const position()->Vector3 => .target + .offset()
+
+    private mtd const offset()->Vector3
     {
         let direction = Vector3{.pitch.cos() * .yaw.sin(), .pitch.sin(), .pitch.cos() * .yaw.cos()}
-        return .target + direction * .distance
+        return direction * .distance
     }
 
     // Returns the transform from world space to camera space.

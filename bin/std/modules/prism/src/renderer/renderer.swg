@@ -611,14 +611,15 @@ impl Renderer
         // Primitives the importer left in their files stream in over the following frames.
         .startMeshStreaming(scene)
 
-        // The traced passes need the scene in their own form, built only when they are on; with
-        // ray queries, they trace its acceleration structures.
+        // Probe tracing walks the scene's GPU BVH. Path tracing and the other traced passes
+        // can also use hardware acceleration structures.
         let probes   = .settings.globalIllumination.enabled and GlobalIllumination.isSupported(.device)
         let reflects = .settings.tracedReflections.enabled and TracedReflections.supports(.device.features())
-        if RayScene.isSupported(.device) and (.settings.mode == .PathTraced or .settings.emissiveLights or probes or reflects)
+        let hardware = .settings.mode == .PathTraced or .settings.emissiveLights or reflects
+        if RayScene.isSupported(.device) and (hardware or probes)
         {
             try .rayScene.upload(.device, scene, me)
-            if RayTracingScene.isSupported(.device)
+            if hardware and RayTracingScene.isSupported(.device)
             {
                 try .rayStructures.build(.device, ref .rayScene)
             }
@@ -944,7 +945,7 @@ impl Renderer
             // The traced scene: its acceleration structures, when the frame builds them, for the
             // passes that trace it.
             var top: GraphResource
-            if emissive or traces or reflects
+            if emissive or reflects
             {
                 top = me.rayStructures.declare(graph, ref recorders)
             }
@@ -956,7 +957,7 @@ impl Renderer
             {
                 if traces
                 {
-                    probes = me.globalIllumination.declare(graph, ref recorders, me.rayScene.constants(), top)
+                    probes = me.globalIllumination.declare(graph, ref recorders, me.rayScene.constants())
                 }
                 else
                 {

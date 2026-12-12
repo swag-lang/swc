@@ -36,9 +36,9 @@ struct Chunk
 {
     public
     {
-        fileOffset: u64       // First byte of the chunk in the file, a multiple of [[Assets.Alignment]].
+        fileOffset: u64       // First byte of the chunk in the file, a multiple of [[Assets.Streaming.Pack.Alignment]].
         storedSize: u32       // Bytes of the chunk in the file.
-        outputSize: u32       // Bytes of the chunk once decompressed, at most [[Assets.ChunkSize]].
+        outputSize: u32       // Bytes of the chunk once decompressed, at most [[Assets.Streaming.Pack.ChunkSize]].
         codec:      Codec     // Storage of the chunk.
         start:      u64       // First byte of the chunk in its resource, once decompressed.
     }

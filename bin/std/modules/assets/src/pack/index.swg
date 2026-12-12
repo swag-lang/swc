@@ -5,7 +5,7 @@ using Swag, Core, Assets.Streaming
 
 // The header and tables of a pack, parsed from the start of its file.
 //
-// A loader reads the first [[Assets.HeaderSize]] bytes, asks
+// A loader reads the first [[Assets.Streaming.Pack.HeaderSize]] bytes, asks
 // [[Assets.Streaming.Pack.Index.indexSize]] how many bytes the index needs, reads them, and parses
 // them; [[Assets.Streaming.Pack.Index.load]] does it at once from a file.
 struct Index
@@ -28,7 +28,7 @@ struct Index
 impl Index
 {
     // Returns how many bytes from the start of the file hold the index, given at least its first
-    // [[Assets.HeaderSize]] bytes.
+    // [[Assets.Streaming.Pack.HeaderSize]] bytes.
     //
     // Fails with [[Core.Errors.InvalidFormatError]] when `prefix` is shorter or is not a pack, and
     // with [[Core.Errors.UnsupportedFormatError]] when the pack has another format version.
@@ -151,8 +151,7 @@ impl Index
     // Returns the number of resources.
     mtd const resourceCount()->u32 => cast(u32, .resources.count)
 
-    // Returns the index of resource `name`, or [[Assets.NoResource]] when the pack
-    // has none of that name.
+    // Returns the index of resource `name`, or [[Assets.Streaming.Pack.NoResource]] when absent.
     mtd const find(name: string)->u32
     {
         let found = .byName.tryFind(name)

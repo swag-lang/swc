@@ -25,8 +25,9 @@ enum ReadTarget
     Device      // Into a GPU buffer the owner names by `deviceTarget`, for a source that writes there directly.
 }
 
-// One chunk of a [[Assets.Streaming.Read]] whose source left its check and decompression to the
-// loader, as `Read.chunks` lists them.
+// One chunk of a [[Assets.Streaming.Read]] left to the loader to check and decompress.
+//
+// A source that does neither lists the chunks of a read in `Read.chunks`.
 struct ReadChunk
 {
     public
@@ -219,8 +220,10 @@ interface ISource
     // Returns whether the source decompresses `codec` itself, into the destination of the read.
     mtd decompresses(codec: Codec)->bool
 
-    // Starts every read of `reads`; each is pushed to `completions` once it has completed or
-    // failed, from any thread, possibly before `submit` returns.
+    // Starts every read of `reads`.
+    //
+    // Each read is pushed to `completions` once it has completed or failed, from any thread,
+    // possibly before `submit` returns.
     mtd submit(reads: [..] *Read, completions: *CompletionQueue)
 }
 

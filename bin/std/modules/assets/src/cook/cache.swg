@@ -60,7 +60,7 @@ struct Lookup
 {
     public
     {
-        key:  Key
+        key:  Key                 // Key the lookup searched for.
         path: String              // File of the result; empty for a miss.
         tier: u32 = NoTier        // Tier of the file.
     }
@@ -101,9 +101,9 @@ struct CacheEntry
 {
     public
     {
-        path:    String
+        path:    String              // File of the result.
         cooker:  String              // Name of its cooker.
-        key:     Key
+        key:     Key                 // Key of its content.
         size:    u64                 // Bytes of the file.
         lastUse: Time.DateTime       // Last time it was written or found, in a local tier.
     }
@@ -224,8 +224,10 @@ impl Cache
     // Name of the file of the source index in the first writable local tier.
     const SourceIndexName = "sources.cookindex"
 
-    // Opens the cache on the tiers of `options`, loads the source index of the first writable
-    // local tier, and evicts what its budget does not hold.
+    // Opens the cache on the tiers of `options`.
+    //
+    // It loads the source index of the first writable local tier and evicts what the budget does
+    // not hold.
     mtd open(options: CacheOptions)
     {
         .options       = options
@@ -276,8 +278,9 @@ impl Cache
     // Returns the source index of the cache.
     mtd sourceIndex()->*SourceIndex => ref .sources
 
-    // Registers `cooker`, so that no other version of a cooker of its name is used in this
-    // process; registering it again does nothing.
+    // Registers `cooker` as the only version of its name in this process.
+    //
+    // Registering it again does nothing.
     mtd register(cooker: Cooker)
     {
         .mutex.lock()
@@ -294,8 +297,10 @@ impl Cache
     // Returns the name of the file of the result of `cooker` under `key`.
     func fileName(cooker: Cooker, key: Key)->String => resultName(cooker.name, key, PackExtension)
 
-    // Returns the path the result of `cooker` under `key` has in the first writable local tier,
-    // whether it is there or not; empty when no local tier is writable.
+    // Returns the path of a result in the first writable local tier.
+    //
+    // The path is that of the result of `cooker` under `key`, whether the tier holds it or not;
+    // it is empty when no local tier is writable.
     mtd const localPath(cooker: Cooker, key: Key)->String
     {
         for tier in .tiers where not tier.shared and tier.access != .Read
@@ -306,8 +311,9 @@ impl Cache
         return {}
     }
 
-    // Returns the key of `recipe`, whose dependencies must be none, hashing the inputs the source
-    // index does not know; waits for the files to be read.
+    // Returns the key of `recipe`, which must have no dependencies.
+    //
+    // Inputs the source index does not know are read and hashed before it returns.
     mtd keyOf(recipe: Recipe)->Key fail
     {
         Swag.assert(recipe.dependencies.isEmpty(), "a recipe with dependencies is keyed by a graph")
@@ -320,8 +326,9 @@ impl Cache
         return recipe.sourceKey(digests.toSlice(), [])
     }
 
-    // Finds the result of `cooker` under `key` in the tiers, in order; waits for a shared tier at
-    // most [[Assets.Cook.CacheOptions.sharedTimeout]].
+    // Finds the result of `cooker` under `key` in the tiers, in order.
+    //
+    // A shared tier is waited for at most [[Assets.Cook.CacheOptions.sharedTimeout]].
     mtd lookup(cooker: Cooker, key: Key)->Lookup
     {
         var result = Lookup{key: key}
@@ -337,16 +344,18 @@ impl Cache
         return result
     }
 
-    // Writes `pack`, the result of `cooker` under `key`, to every writable tier: at once to the
-    // local ones, in the background to the shared ones. Failures are ignored: the cache only saves
-    // time.
+    // Writes `pack`, the result of `cooker` under `key`, to every writable tier.
+    //
+    // The local tiers are written at once and the shared ones in the background. Failures are
+    // ignored: the cache only saves time.
     mtd publish(cooker: Cooker, key: Key, pack: [..] const u8)
     {
         .put(fileName(cooker, key), pack)
     }
 
-    // Removes the result of `cooker` under `key` from the writable local tiers, when a reader
-    // found it damaged after the lookup.
+    // Removes the result of `cooker` under `key` from the writable local tiers.
+    //
+    // A reader calls it when it finds a result damaged after the lookup.
     mtd remove(cooker: Cooker, key: Key)
     {
         let name = fileName(cooker, key)
@@ -360,8 +369,9 @@ impl Cache
         .counters.damaged += 1
     }
 
-    // Returns the manifest of the result of `cooker` whose source key is `sourceKey`, if a tier
-    // holds a valid one.
+    // Returns the manifest of the result of `cooker` whose source key is `sourceKey`.
+    //
+    // `found` is false when no tier holds a valid one.
     mtd readManifest(cooker: Cooker, sourceKey: Key)->{found: bool, manifest: Manifest}
     {
         var result: #returntype
@@ -432,8 +442,10 @@ impl Cache
         return result
     }
 
-    // Evicts from each writable local tier the least recently used results beyond the budget,
-    // and the temporary files that writes interrupted an hour ago or more.
+    // Evicts what the budget of the writable local tiers does not hold.
+    //
+    // The least recently used results go first, down to 90% of the budget, with the temporary
+    // files that writes interrupted an hour ago or more.
     mtd evict()
     {
         for tier in .tiers where not tier.shared and tier.access != .Read

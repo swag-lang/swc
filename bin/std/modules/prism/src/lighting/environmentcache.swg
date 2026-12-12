@@ -15,7 +15,7 @@ struct EnvironmentCacheStats
 }
 
 // Results of an [[Prism.EnvironmentBaker]] kept in the cook cache of the renderer
-// ([[Assets.Cook.Cache]], std.core.067), so that a later process reads them back instead of
+// ([[Assets.Cook.Cache]], std.assets.001), so that a later process reads them back instead of
 // computing them again (std.prism.019).
 //
 // A result is a pack of one resource, in the environment or BRDF table section, whose payload the

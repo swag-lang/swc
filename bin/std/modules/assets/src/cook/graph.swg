@@ -27,8 +27,10 @@ interface ICooker
 // Describes the assets of a [[Assets.Cook.Graph]] by name.
 interface IAssetProvider
 {
-    // Fills `recipe` with the inputs, parameters and declared dependencies of asset `name`, and
-    // returns its cooker. Fails when there is no such asset.
+    // Describes asset `name` in `recipe` and returns its cooker.
+    //
+    // The recipe receives the inputs, parameters and declared dependencies of the asset. Fails
+    // when there is no such asset.
     mtd describe(name: string, recipe: *Recipe)->ICooker fail
 }
 
@@ -102,8 +104,8 @@ struct AssetResult
 {
     public
     {
-        state:  AssetState
-        key:    Key
+        state:  AssetState     // Where the asset stands.
+        key:    Key            // Key of its result.
         path:   String     // File of its result.
         cooked: bool       // Whether it was cooked by this graph, rather than found.
         error:  String     // Why it failed: the chain of assets from it down to the first failure.
@@ -883,8 +885,9 @@ impl ReverseIndex
         return result
     }
 
-    // Returns the assets whose key changes when the file `path` changes: those that read it, then
-    // every asset that depends on them, each once.
+    // Returns the assets whose key changes when the file `path` changes.
+    //
+    // They are the assets that read it, then every asset that depends on them, each once.
     mtd const affectedBy(path: string)->Array!{String}
     {
         var result: #returntype

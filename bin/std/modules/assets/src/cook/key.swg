@@ -22,8 +22,7 @@ struct Cooker
 
 impl Cooker
 {
-    // Returns the identity a pack of this cooker carries as its producer
-    // ([[Assets.Streaming.Pack.Index.producer]]).
+    // Returns the producer identity a pack of this cooker carries ([[Assets.Streaming.Pack.Index.producer]]).
     mtd const producer()->u64
     {
         let version: [1] u32 = [.version]
@@ -57,8 +56,9 @@ impl Key
     // Returns the key as 32 lowercase hexadecimal digits.
     mtd const toString()->String => Hash.Md5.toString(.digest)
 
-    // Returns the first 8 bytes of the key as a little-endian number: the key a pack stores in
-    // its header ([[Assets.Streaming.Pack.Index.key]]).
+    // Returns the first 8 bytes of the key as a little-endian number.
+    //
+    // It is the key a pack stores in its header ([[Assets.Streaming.Pack.Index.key]]).
     mtd const value64()->u64
     {
         var result: u64
@@ -114,7 +114,7 @@ private impl Key
 // Computes a [[Assets.Cook.Key]] from labelled values, in order.
 //
 // Each value is written with its label and its size, so that no two sequences of values give the
-// same bytes to the digest. [[Assets.Cook.Recipe.keyOf]] uses it; a cooker that computes a key from
+// same bytes to the digest. [[Assets.Cook.Recipe.sourceKey]] uses it; a cooker that computes a key from
 // data in memory, such as an image it was given, uses it directly.
 //
 // ```swag

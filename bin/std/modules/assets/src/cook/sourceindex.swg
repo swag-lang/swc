@@ -84,9 +84,11 @@ impl SourceIndex
     // Bytes read at once while hashing a range.
     const BlockSize = 1024 * 1024_u64
 
-    // Opens the index saved in `path`, empty when there is none or it cannot be read; an empty
-    // `path` keeps the index in memory. `racyWindow` is the precision of the write times, in
-    // milliseconds, that a source must be older than for its digest to be recorded.
+    // Opens the index saved in `path`.
+    //
+    // The index is empty when there is none or it cannot be read; an empty `path` keeps it in
+    // memory. `racyWindow` is the precision of the write times, in milliseconds, that a source
+    // must be older than for its digest to be recorded.
     mtd open(path: string, racyWindow: u32)
     {
         .path      = path
@@ -135,8 +137,9 @@ impl SourceIndex
         return result
     }
 
-    // Records that `input` had `digest` under `stamp`, hashed at `hashedAt` (ticks); a racy
-    // stamp, or an unknown write time, is forgotten instead.
+    // Records that `input` had `digest` under `stamp`, hashed at `hashedAt` (ticks).
+    //
+    // A racy stamp, or an unknown write time, is forgotten instead.
     mtd record(input: Input, stamp: SourceStamp, digest: Hash.Md5.Digest, hashedAt: u64)
     {
         .mutex.lock()
@@ -181,8 +184,10 @@ impl SourceIndex
         return digest
     }
 
-    // Returns the digest of `bytes`, read from `input`, and records it under `stamp`, taken before
-    // the bytes were read, when the file still has that stamp.
+    // Returns the digest of `bytes`, read from `input`, and records it.
+    //
+    // The digest is recorded under `stamp`, taken before the bytes were read, when the file still
+    // has that stamp.
     mtd digestRead(input: Input, stamp: SourceStamp, bytes: [..] const u8, hashedAt: u64)->Hash.Md5.Digest
     {
         let digest = Hash.Md5.compute(bytes)

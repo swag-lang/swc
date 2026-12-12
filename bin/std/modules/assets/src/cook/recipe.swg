@@ -15,7 +15,7 @@ struct Recipe
 {
     public
     {
-        cooker:       Cooker
+        cooker:       Cooker              // What cooks the result, by name and version.
         inputs:       Array!{Input}       // Source ranges read, in order.
         parameters:   Array!{u8}          // Labelled values, as [[Assets.Cook.Recipe.addParameter]] wrote them.
         dependencies: Array!{String}      // Names of the assets of a graph this cook depends on, known before it cooks.
@@ -79,8 +79,10 @@ impl Recipe
         return builder.finish()
     }
 
-    // Returns the key of a result of source key `source` that discovered dependencies of keys
-    // `discovered` while it cooked; `source` itself when it discovered none.
+    // Returns the final key of a result from its source key and its discovered dependencies.
+    //
+    // `discovered` holds the keys of the dependencies the cook discovered; the result is `source`
+    // itself when it discovered none.
     mtd const finalKey(source: Key, discovered: [..] const Key)->Key
     {
         if discovered.count == 0

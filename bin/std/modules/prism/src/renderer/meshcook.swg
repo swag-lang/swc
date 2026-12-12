@@ -11,7 +11,7 @@ using Core, Core.Math, Assets
 // simplified by [[Prism.MeshSimplifier]] with seams and borders locked.
 //
 // The pack is a result of the cooker `prism-mesh` in the cook cache of the renderer
-// ([[Assets.Cook.Cache]], std.core.067): its key hashes the content of the ranges, how they are
+// ([[Assets.Cook.Cache]], std.assets.001): its key hashes the content of the ranges, how they are
 // decoded, and the build. A cook is plain data, captured by the decode that cooks; the cache
 // belongs to the renderer, which outlives the decodes.
 struct MeshCook

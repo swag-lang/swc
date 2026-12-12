@@ -91,8 +91,9 @@ impl Request
     // Returns whether both handles name the same claim.
     mtd const opEquals(other: Request)->bool => .index == other.index and .generation == other.generation
 
-    // Returns a number that differs between the handles of one loader, to key a table of what
-    // their holders attach to them.
+    // Returns a number that differs between the handles of one loader.
+    //
+    // Holders use it to key a table of what they attach to their handles.
     mtd const id()->u64 => (cast(u64, .generation) << 32) | .index
 }
 
@@ -346,8 +347,9 @@ impl Loader
         return entry ? entry.state : .Released
     }
 
-    // Returns the data of a ready load, empty otherwise. It stays valid until the handle is
-    // released.
+    // Returns the data of a ready load, empty otherwise.
+    //
+    // The data stays valid until the handle is released.
     mtd data(request: Request)->[..] const u8
     {
         .mutex.lock()
@@ -380,8 +382,9 @@ impl Loader
         return result
     }
 
-    // Returns whether no load is queued, read or decoded: every request is ready, failed or
-    // released.
+    // Returns whether no load is queued, read or decoded.
+    //
+    // Every request is then ready, failed or released.
     mtd isIdle()->bool
     {
         .mutex.lock()

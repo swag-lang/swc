@@ -20,6 +20,7 @@ that library's `bin` directory.
 | Module | Namespace | Purpose |
 |---|---|---|
 | [std.core](std.core.html) | `Core` | Collections, strings, files, paths, serialization, math, time, concurrency, diagnostics, input, and host services |
+| [std.assets](std.assets.html) | `Assets` | Resource streaming by priority in batched I/O, cooked packs read by byte range, and asset cooking by content into shared tiers |
 | [std.pixel](std.pixel.html) | `Pixel` | Images, codecs, transforms, vector drawing, text layout, brushes, paths, and OpenGL rendering |
 | [std.gui](std.gui.html) | `Gui`, `Pdf` | Native desktop applications, surfaces, controls, layouts, events, themes, dialogs, document engines, and actions |
 | [std.audio](std.audio.html) | `Audio` | WAV loading, decoding, streaming, voices, buses, codecs, and process-wide playback |

@@ -9,7 +9,7 @@ using Swag, Core, Assets.Streaming
 // The resource of a read is the name of a resource of the pack, its range counts bytes of that
 // resource once decompressed, and its codec is `None`. Each batch becomes one batch of reads of
 // the inner source, one read per range of consecutive chunks, into page-aligned staging memory the
-// source keeps from one read to the next. Chunks start on [[Assets.Alignment]]
+// source keeps from one read to the next. Chunks start on [[Assets.Streaming.Pack.Alignment]]
 // boundaries, so an inner source that reads past the page cache can read them (see
 // [[Assets.Streaming.FileSourceOptions.direct]]). As they complete, the stored chunks are copied
 // to the read (`Read.stored` and `Read.chunks`) and the read returns to its loader, which checks
@@ -52,8 +52,9 @@ struct SourceRead
 
 impl Source
 {
-    // Serves the pack whose index is `index`, stored in resource `path` of `inner`, which must
-    // outlive the source. Opens a source that has not been given a read yet.
+    // Serves the pack whose index is `index`, stored in resource `path` of `inner`.
+    //
+    // `inner` must outlive the source. Open a source before it is given a read.
     mtd open(index: Index, path: string, inner: ISource)
     {
         .index = index

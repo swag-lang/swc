@@ -8,7 +8,7 @@ using Core, Core.Math, Assets
 // descriptor gives the format and the size of level zero ([[CookedTextureDescriptor]]).
 //
 // The pack is a result of the cooker `prism-texture` in the cook cache of the renderer
-// ([[Assets.Cook.Cache]], std.core.067): its key hashes the content of the file, the format, the
+// ([[Assets.Cook.Cache]], std.assets.001): its key hashes the content of the file, the format, the
 // filtering and the build. A cook is plain data, captured by the decode that cooks; the cache
 // belongs to the renderer, which outlives the decodes.
 struct TextureCook

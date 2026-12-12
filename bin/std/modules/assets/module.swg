@@ -5,18 +5,20 @@ content, into tiers of results shared between machines. It depends only on Core 
 graphics, audio or other device: a renderer, an audio engine, a physics or gameplay data loader,
 a tool or a server without a GPU each plug their own resource kinds in.
 
-- [[Assets.Streaming]] schedules reads. A [[Assets.Streaming.Loader]] takes requests for byte
+- [[Assets.Streaming]] schedules reads. [[Assets.Streaming.Loader]] takes requests for byte
   ranges of named resources, each with a priority, dependencies, a coalescing key and an optional
-  decode function, reads them in batches through an [[Assets.Streaming.ISource]] (a
-  [[Assets.Streaming.FileSource]] on `io_uring` or I/O threads, a
+  decode function, reads them in batches through an [[Assets.Streaming.ISource]]
+  ([[Assets.Streaming.FileSource]] on `io_uring` or I/O threads,
   [[Assets.Streaming.MemorySource]]), decodes them on worker threads and delivers them through
   [[Assets.Streaming.Loader.pump]] on the thread the owner chooses.
-- [[Assets.Streaming.Pack]] is the cooked container: one versioned file of named resources cut in chunks
-  that are each compressed and checked alone, so that any range is read and decompressed chunk
-  by chunk. [[Assets.Streaming.Pack.Writer]] writes one, [[Assets.Streaming.Pack.Index]] reads its tables and
-  [[Assets.Streaming.Pack.Source]] serves it to a loader.
-- [[Assets.Cook]] derives packs from sources. A [[Assets.Cook.Cache]] finds a result by a key
-  that hashes the content of its inputs in local, baked and shared tiers, and a
+- [[Assets.Streaming.Pack]] is the cooked container, the storage counterpart of a source: one
+  versioned file of named resources cut in chunks that are each compressed and checked alone, so
+  that any range is read and decompressed chunk by chunk.
+  [[Assets.Streaming.Pack.Writer]] writes one, [[Assets.Streaming.Pack.Index]] reads its tables
+  and [[Assets.Streaming.Pack.Source]] serves it to a loader. The guide below describes the
+  format.
+- [[Assets.Cook]] derives packs from sources. [[Assets.Cook.Cache]] finds a result by a key
+  that hashes the content of its inputs in local, baked and shared tiers, and
   [[Assets.Cook.Graph]] cooks a hierarchy of assets, dependencies first, each key once.
 
 ```swag

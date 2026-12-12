@@ -29,3 +29,20 @@
     Swag.require(AccessColor.keyOf(s) == 5)
 }
 
+#test
+{
+    discard AccessColor.secretCode(AccessColor.Red)     // swc-expected-error {{sema_err_method_private}}
+}
+
+#test
+{
+    discard ref AccessColor.secretCode     // swc-expected-error {{sema_err_method_private}}
+}
+
+#test
+{
+    const visiblePick = #run AccessColor.pick(1_s32)
+    const localPick   = #run AccessColor.pickLocal()
+    #assert(visiblePick == 9)
+    #assert(localPick == 3)
+}

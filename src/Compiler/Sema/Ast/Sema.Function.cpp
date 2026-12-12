@@ -1039,6 +1039,32 @@ namespace
         return Result::Continue;
     }
 
+    Result checkReturnedMoveParameter(Sema& sema, AstNodeRef exprRef, TypeRef returnTypeRef)
+    {
+        while (const auto* paren = sema.node(exprRef).safeCast<AstParenExpr>())
+            exprRef = paren->nodeExprRef;
+
+        const auto* move = sema.node(exprRef).safeCast<AstUnaryExpr>();
+        if (!move || !isMoveTransferToken(sema.token(move->codeRef()).id))
+            return Result::Continue;
+
+        const auto* symbol = sema.viewSymbol(move->nodeExprRef).sym();
+        const auto* param  = symbol ? symbol->safeCast<SymbolVariable>() : nullptr;
+        if (!param || !param->hasExtraFlag(SymbolVariableFlagsE::Parameter))
+            return Result::Continue;
+
+        const TypeInfo& paramType = param->type(sema.ctx());
+        if (!paramType.isMoveReference())
+            return Result::Continue;
+
+        const TypeRef valueTypeRef = paramType.payloadTypeRef();
+        if (sema.typeMgr().unwrapAlias(sema.ctx(), valueTypeRef) != sema.typeMgr().unwrapAlias(sema.ctx(), returnTypeRef))
+            return Result::Continue;
+
+        // The parameter refers to a caller's object, which will still be dropped after the return.
+        return SemaCheck::checkMoveSourceCanReset(sema, exprRef, valueTypeRef, AstModifierFlagsE::Move);
+    }
+
     Result validateReturnStatementValue(Sema& sema, AstNodeRef returnRef, AstNodeRef exprRef, TypeRef returnTypeRef)
     {
         SWC_ASSERT(returnTypeRef.isValid());
@@ -1073,6 +1099,8 @@ namespace
 
                 return Result::Error;
             }
+
+            SWC_RESULT(checkReturnedMoveParameter(sema, exprRef, returnTypeRef));
 
             SemaNodeView view = sema.viewNodeTypeConstant(exprRef);
             if (returnType.isAnyTypeInfo(sema.ctx()))

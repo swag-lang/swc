@@ -163,6 +163,7 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
 
         window.onlineMovies = true
         window.onlineMusic  = true
+        explorer.setKindFilter(.All)
         explorer.setKindFilter(.Videos)
         explorer.forceBoard(true, .Grid)
         explorer.setArtworkSource(.Local)

@@ -57,6 +57,12 @@ func passNarrow(value: #move Narrow)->Narrow
     return #move value
 }
 
+#[Swag.NoInline]
+func passParenthesized(value: #move Wide)->Wide
+{
+    return (#move value)
+}
+
 #[Swag.Inline]
 func passInline(value: #move Wide)->Wide
 {
@@ -89,6 +95,19 @@ func forwardFallible(ok: bool)->Wide fail
         var source = Wide{id: 1}
         let result = passWide(#move source)
         Swag.require(result.id == 1)
+        Swag.require(source.id == 0)
+    }
+    Swag.require(g_drops == 1)
+}
+
+#test
+{
+    g_drops = 0
+    scope
+    {
+        var source = Wide{id: 6}
+        let result = passParenthesized(#move source)
+        Swag.require(result.id == 6)
         Swag.require(source.id == 0)
     }
     Swag.require(g_drops == 1)

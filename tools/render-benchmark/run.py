@@ -982,6 +982,7 @@ def gi_score(prism, reference):
                "ratio": benchimage.energy_ratio(*full),
                "direct_flip": float(benchimage.flip(*direct_display).mean()),
                "direct_rel": benchimage.relative_error(*direct, scale=full[0]),
+               "direct_ratio": benchimage.energy_ratio(*direct),
                "indirect_rel": benchimage.relative_error(*indirect),
                "indirect_ratio": benchimage.energy_ratio(*indirect)}
     return {key: round(value, 5) for key, value in metrics.items()}, errors
@@ -1056,7 +1057,8 @@ def gi_run(args, manifest):
                 metrics = result.get("metrics")
                 if metrics:
                     status += (f" flip={metrics['flip']:.4f} rel={metrics['rel']:.4f} direct_rel={metrics['direct_rel']:.4f}"
-                               f" indirect_rel={metrics['indirect_rel']:.4f} indirect_ratio={metrics['indirect_ratio']:.3f}")
+                               f" indirect_rel={metrics['indirect_rel']:.4f} indirect_ratio={metrics['indirect_ratio']:.3f}"
+                               f" ratio={metrics['ratio']:.3f} direct_ratio={metrics['direct_ratio']:.3f}")
                 elif result["reference"] != "ok":
                     status += f" (reference: {result['reference']})"
                 print(f"[{index + 1}/{len(jobs)}] {job['fixture']}/{job['rig']['name']}/{job['cameraName']} {status}",

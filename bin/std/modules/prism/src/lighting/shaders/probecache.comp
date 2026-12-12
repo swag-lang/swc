@@ -4,11 +4,21 @@ layout(local_size_x = 64, local_size_y = 1) in;
 
 void main()
 {
-    uvec4 rays = probeVolumeTexel(1u);
-    uint  ray  = gl_GlobalInvocationID.x;
-    uint  slot = ray / rays.x;
+    // The probes of the schedule that trace every ray come first, then those that trace their
+    // fixed rays only (`probecommon.glsl`).
+    uvec4 rays     = probeVolumeTexel(1u);
+    uvec2 listed   = probeListed();
+    uint  ray      = gl_GlobalInvocationID.x;
+    uint  slot     = ray / rays.x;
     uint  rayIndex = ray % rays.x;
-    if (slot >= rays.w)
+    if (ray >= listed.x * rays.x)
+    {
+        uint partial = ray - listed.x * rays.x;
+        slot     = listed.x + partial / rays.y;
+        rayIndex = partial % rays.y;
+    }
+
+    if (slot >= listed.x + listed.y)
         return;
 
     uint  probe = probeOfSlot(slot);

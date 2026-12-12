@@ -123,7 +123,19 @@ void main()
 #endif
 #endif
 #else
-    vec4 shaded = shadeSurface(s);
+    vec4 shaded;
+    if (exposure.y > 0.0)
+    {
+        shaded = evaluateBaseColor(s);
+        // Lift dark materials and keep enough camera-facing shading to read the shape.
+        vec3 view = normalize(cameraPosition.xyz - s.position);
+        float facing = abs(dot(normalize(s.normal), view));
+        shaded.rgb = mix(shaded.rgb, vec3(1.0), 0.18) * mix(0.72, 1.0, facing);
+    }
+    else
+    {
+        shaded = shadeSurface(s);
+    }
 #if defined(ALPHA_MASK) && defined(PASS_TRANSPARENT)
     // A masked surface that refracts has no prepass to cut it out.
     if (shaded.a < materialAlphaCutoff())
@@ -134,7 +146,8 @@ void main()
     fragment = vec4(shaded.rgb * exposure.x * shaded.a, shaded.a);
 #else
 #if defined(PASS_OPAQUE)
-    shaded.rgb += emissiveLight(s.position);
+    if (exposure.y == 0.0)
+        shaded.rgb += emissiveLight(s.position);
 #endif
     fragment = vec4(shaded.rgb * exposure.x, 1.0);
 #endif

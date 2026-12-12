@@ -226,6 +226,7 @@ struct RenderSettings
         environmentIntensity: f32 = 1                     // Scale of the environment's radiance, linear.
         environmentRotation:  Angle                       // Counter-clockwise turn of the environment about +Y, seen from above.
         headlight:            f32                         // Irradiance of the headlight on a surface facing it; zero for none.
+        neutralLighting:      bool                        // Inspects base colors with a bright, shadow-free camera light, independent of the scene and exposure.
         shadows:              ShadowSettings              // Shadows of the scene's punctual lights.
         globalIllumination:   GlobalIlluminationSettings  // Diffuse indirect light from ray-traced probe volumes.
         screenSpace:          ScreenSpaceSettings         // Ambient occlusion, reflections and diffuse light from the screen (std.prism.023).

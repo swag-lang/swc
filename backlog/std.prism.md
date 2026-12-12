@@ -2707,14 +2707,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.034 — Upscale frames temporally
 
-- Evidence: the screen-space lighting, the probes and traced reflections are paid per pixel, and
-  the temporal anti-aliasing (std.prism.023) already reprojects a jittered history.
-- Next: once the anti-aliasing is settled, render below the output resolution and upscale in the
-  temporal pass (in the manner of FSR 2 or TSR): jitter scaled to the render resolution, history
-  at output resolution, reactive and transparency masks, mip bias for textures, and a
-  dynamic-resolution hook that follows the GPU frame time.
+- Evidence: the scene passes render at a render size bounded by a pixel budget per quality level,
+  moved by dynamic resolution, and the temporal upscaler (`upscale.comp`) brings them to the
+  output size before sharpening, post-processing and the screen overlays. On a fence of bars a few
+  render texels wide at half size it stays within 5 of 255 of the native frame where the spatial
+  upscale is near 18; bars under one render texel still come out dotted.
+- Next: keep sub-texel features through locks (as FSR 2 does) instead of the static widening of
+  the clip box, reject disoccluded history by depth, add reactive and transparency masks for the
+  transparent pass and animated textures, and measure the cost of the lighting passes against the
+  render size on Sponza.
 - Done when: Sponza rendered at 67 % of 1280x720 and upscaled stays within an agreed FLIP of the
-  native frame, and the frame cost of the lighting passes falls with the render resolution.
+  native frame, thin geometry does not shimmer under a moving camera, and the frame cost of the
+  lighting passes falls with the render resolution.
 - Related: std.prism.023, std.prism.026
 
 ### std.prism.035 — Check Sponza's response to a moving sun
@@ -2732,12 +2736,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 - Evidence: the probe volume (std.prism.023) gives diffuse light at its spacing, one meter in the
   finest cascade, so contact bounces, thin occluders and glossy indirect light come from the
-  screen, which forgets what leaves it. A persistent hashed cache now gathers probe-ray hits, but
-  there is no per-pixel final gather or Sponza comparison against path tracing.
-- Next: update the cache from reflection rays, then add a final gather with adaptive screen-space
-  probes placed every 8 to 16 pixels, traced through the screen first and the traced scene beyond,
-  importance-sampled from the previous frame's radiance, and interpolated per pixel with ReSTIR GI
-  resampling of their hits. Score it against probes plus screen on Sponza.
+  screen, which forgets what leaves it. A persistent hashed cache gathers probe-ray hits and
+  traced-reflection hits. A Vulkan integration test enables the optional cache and passes with the
+  validation layer; the Sponza traced-reflection pipeline also compiles and renders on lavapipe.
+  On its noon arcade view at 640x360, 32 spp and 120 steady frames, this change keeps indirect
+  relative error at 1.058 versus 1.057 on the synchronized `HEAD`; the reference noise is 0.225.
+  There is still no per-pixel final gather or comparison across the Sponza views.
+- Next: add a final gather with adaptive screen-space probes placed every 8 to 16 pixels, traced
+  through the screen first and the traced scene beyond, importance-sampled from the previous
+  frame's radiance, and interpolated per pixel with ReSTIR GI resampling of their hits. Score it
+  against probes plus screen on Sponza.
 - Done when: Sponza's indirect light is closer to the path-traced reference than probes plus
   screen in every view, without the arcades' dark bias, at a cost a mid-range GPU affords.
 - Related: std.prism.023, std.prism.031, std.prism.038
@@ -2745,9 +2753,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 ### std.prism.037 — Light scenes with global illumination on devices without ray queries
 
 - Evidence: `RayScene` and the trace shader already provide software BVH traversal, and probes now
-  use it when `rayQuery` is absent. Traced reflections still require ray queries; there is no
-  lower-budget Sponza comparison, scene reflection capture, or offline probe bake.
-- Next: measure a lower probe-ray budget on a ray-query-free device against the ray-query path on
+  use it when `rayQuery` is absent; the renderer's functional test covers probe tracing with that
+  feature disabled. Vulkan lavapipe 25.0.7 on this machine exposes `VK_KHR_ray_query`, so its
+  640x360 noon arcade run measures the ray-query path: lowering the probe budget from 131072 to
+  16384 changes median frame time from 633 ms to 530 ms, but indirect relative error rises from
+  1.058 to 5.128 after 120 frames. This does not measure the software-BVH path on a ray-query-free
+  device. Traced reflections still require ray queries; there is no scene reflection capture or
+  offline probe bake.
+- Next: compare lower probe-ray budgets on a ray-query-free device with the ray-query path on
   Sponza, then add parallax-corrected reflection captures and offline-baked probes for static
   scenes.
 - Done when: Sponza with ray queries turned off keeps the probes' bounce within an agreed error
@@ -2757,13 +2770,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 ### std.prism.038 — Denoise every traced and screen signal with one shared denoiser
 
 - Evidence: screen-space reflections, diffuse light and occlusion share the temporal screen pass;
-  traced reflections now use it too, followed by their own composition pass. Diffuse still has a
-  separate bilateral blur, and the shared pass has no hit-distance kernel, history length,
-  confidence model, or variance-guided spatial pass.
-- Next: demodulate diffuse and specular, guide a shared spatial kernel by hit distance, track
-  history length and confidence, add mean-preserving anti-firefly handling and a variance-guided
-  spatial pass, then feed screen and traced signals through that denoiser. Add traced shadows and
-  traced ambient occlusion after validating Sponza scores and total pass cost.
+  traced reflections now use it too, followed by their own composition pass. The temporal pass
+  tracks per-pixel history length and adapts its blend to the depth/normal support of the current
+  neighborhood, while keeping reflection coverage in its own alpha channel. Diffuse now uses the
+  same edge-aware upsample filter. On lavapipe Sponza noon arcade at 640x360, 32 spp and 120
+  steady frames, this change moves indirect relative error from 1.057 to 1.058; frame median moves
+  from 590 ms to 633 ms and first-frame time from 7.56 s to 1.78 s. The image scores are within
+  the path tracer's 0.225 reference noise, and the steady-frame cost did not improve in this run.
+  This is one CPU Vulkan view, not a mid-range GPU measurement. The shared denoiser still lacks a
+  hit-distance kernel, persistent confidence, mean-preserving anti-firefly handling, and a
+  variance-guided spatial pass.
+- Next: demodulate diffuse and specular, guide a shared spatial kernel by hit distance, add
+  persistent confidence, mean-preserving anti-firefly handling and a variance-guided spatial pass,
+  then feed screen and traced signals through that denoiser. Add traced shadows and traced ambient
+  occlusion after validating Sponza scores and total pass cost across views.
 - Done when: the screen and traced signals share one denoiser, Sponza's scores are no worse than
   with the separate filters, and the passes cost less in total.
 - Related: std.prism.023, std.prism.031

@@ -7,14 +7,17 @@ struct OverlayContext
 {
     public
     {
-        viewProjection:        Matrix4x4     // World to clip space, for row vectors.
+        viewProjection:        Matrix4x4     // World to clip space, for row vectors, jittered as the scene draws.
         inverseViewProjection: Matrix4x4     // Clip to world space, for row vectors.
+        outputViewProjection:  Matrix4x4     // World to clip space without jitter, for output and screen draws.
         eye:                   Vector3       // Camera position in world space.
         nearPlane:             f32           // Distance of the near clip plane from the camera.
         farPlane:              f32           // Distance of the far clip plane from the camera.
         exposure:              f32           // Exposure scale the scene color is stored with.
-        width:                 u32           // Width of the scene color, in pixels.
-        height:                u32           // Height of the scene color, in pixels.
+        width:                 u32           // Width of the scene color, at the render size, in pixels.
+        height:                u32           // Height of the scene color, at the render size, in pixels.
+        outputWidth:           u32           // Width of the output color and of the display, in pixels.
+        outputHeight:          u32           // Height of the output color and of the display, in pixels.
         frameSlot:             u32           // Slot of the frame among those in flight, below `framesInFlight`.
         framesInFlight:        u32           // Frames the GPU may still be running; at least one.
         frameIndex:            u64           // Frames rendered before this one.
@@ -28,12 +31,25 @@ struct OverlayContext
 // through an [[Prism.OverlayGraph]], with the buffers they read and write, so that the graph
 // orders them, places their barriers and records them in parallel with the other passes. A
 // [[Prism.Renderer]] declares them after the forward pass, overlay after overlay in the order
-// given. Draw passes declared with [[Prism.OverlayGraph.addDraw]] keep the multisampled scene
-// color and depth. Their colors go through the frame's exposure and tone mapping. Multiply linear
-// radiance by [[Prism.OverlayContext.exposure]] and write it premultiplied by alpha, which the output pass
-// reads as coverage. Passes declared with [[Prism.OverlayGraph.addScreenDraw]] draw after the
-// frame's output and debug views, using the final display color. A frame without overlays
-// declares no overlay pass.
+// given.
+//
+// A frame has three stages, at two sizes ([[Prism.ResolutionSettings]]), and an overlay draws in
+// the one its content belongs to:
+//
+// - Draw passes declared with [[Prism.OverlayGraph.addDraw]] keep the multisampled scene color
+//   and depth at the render size, with the jittered projection of the scene: what they draw is
+//   upscaled, anti-aliased and lit like the scene. Their colors go through the frame's exposure
+//   and tone mapping. Multiply linear radiance by [[Prism.OverlayContext.exposure]] and write it
+//   premultiplied by alpha, which the output pass reads as coverage.
+// - Passes declared with [[Prism.OverlayGraph.addOutputDraw]] draw after the upscale, into the
+//   single-sampled `Rgba16Float` output color of the output size, before post-processing and tone
+//   mapping, with depth cleared to 1 before the first of them: linear light that must stay sharp
+//   at the output size, such as world-space markers or lens elements, drawn with
+//   [[Prism.OverlayContext.outputViewProjection]].
+// - Passes declared with [[Prism.OverlayGraph.addScreenDraw]] draw after the frame's output and
+//   debug views, into the final display color of the output size: the HUD.
+//
+// A frame without overlays declares no overlay pass.
 //
 // `declare` and `release` run on the thread that owns the device. Per-frame data an overlay writes
 // for the GPU, such as a region of an upload buffer, is indexed by
@@ -66,7 +82,8 @@ interface IOverlayRecorder
 struct OverlayPass
 {
     id:     GraphPass
-    screen: u32
+    output: u32     // One more than the index of an output draw, zero for another pass.
+    screen: u32     // One more than the index of a screen draw, zero for another pass.
 }
 
 // Names a buffer an overlay declared in an [[Prism.OverlayGraph]].
@@ -95,7 +112,8 @@ struct OverlayGraph
     graph:     *RenderGraph
     color:     GraphResource     // The scene color and depth draw passes keep.
     recorders: *Array!{OverlayRecorder}
-    screen:    *OverlayScreenPasses
+    output:    *OverlayLatePasses     // Draws into the output color, after the upscale.
+    screen:    *OverlayLatePasses     // Draws into the display, after the output pass.
 }
 
 impl OverlayGraph
@@ -116,11 +134,24 @@ impl OverlayGraph
         return {pass}
     }
 
+    // Declares a pass that draws into the output color, after the upscale and before
+    // post-processing and tone mapping, with `recorder`.
+    //
+    // Output draws keep the upscaled scene color, a single-sampled `Rgba16Float` target of
+    // [[Prism.OverlayContext.outputWidth]] by [[Prism.OverlayContext.outputHeight]] pixels, and use
+    // depth cleared to 1 before the first output draw. They run in declaration order. Write linear
+    // radiance multiplied by [[Prism.OverlayContext.exposure]], premultiplied by alpha.
+    mtd addOutputDraw(name: string, recorder: IOverlayRecorder)->OverlayPass
+    {
+        .output.draws.add({name: name, draw: {recorder: recorder}, firstUse: .output.uses.count})
+        return {output: cast(u32, .output.draws.count)}
+    }
+
     // Declares a pass that draws directly into the final display, with `recorder`.
     //
     // Screen draws keep the output color, including debug views, and use depth cleared to 1
-    // before the first screen draw. They run in declaration order. Write premultiplied display
-    // colors to blend with the output.
+    // before the first screen draw. They run in declaration order, at the output size whatever the
+    // render size. Write premultiplied display colors to blend with the output.
     mtd addScreenDraw(name: string, recorder: IOverlayRecorder)->OverlayPass
     {
         .screen.draws.add({name: name, draw: {recorder: recorder}, firstUse: .screen.uses.count})
@@ -157,6 +188,12 @@ impl OverlayGraph
             .screen.uses.add({buffer.id, graphUsage})
             .screen.draws.backPtr().useCount += 1
         }
+        else if pass.output
+        {
+            Swag.assert(pass.output == .output.draws.count, "declare the accesses of an output draw right after the pass")
+            .output.uses.add({buffer.id, graphUsage})
+            .output.draws.backPtr().useCount += 1
+        }
         else
         {
             .graph.use(pass.id, buffer.id, graphUsage)
@@ -164,13 +201,16 @@ impl OverlayGraph
     }
 }
 
-internal struct OverlayScreenPasses
+// Draw passes of the overlays that the renderer declares later in the frame than the overlays,
+// into a target that exists only then: the output color after the upscale, or the display after
+// the output pass.
+internal struct OverlayLatePasses
 {
-    draws: Array!{OverlayScreenDraw}
-    uses:  Array!{OverlayScreenUse}
+    draws: Array!{OverlayLateDraw}
+    uses:  Array!{OverlayLateUse}
 }
 
-internal impl OverlayScreenPasses
+internal impl OverlayLatePasses
 {
     mtd clear()
     {
@@ -178,26 +218,27 @@ internal impl OverlayScreenPasses
         .uses.clear()
     }
 
-    mtd declare(graph: *RenderGraph, display: GraphResource, recorders: *Array!{IRenderPass})
+    // Declares the draws into `target`, in order, the first one clearing its depth.
+    mtd declare(graph: *RenderGraph, target: GraphResource, recorders: *Array!{IRenderPass})
     {
         for ref entry, index in .draws
         {
             let pass = graph.addPass(entry.name)
-            graph.read(pass, display)
-            graph.write(pass, display)
+            graph.read(pass, target)
+            graph.write(pass, target)
             for access in .uses.toSlice()[entry.firstUse until entry.firstUse + entry.useCount]
             {
                 graph.use(pass, access.resource, access.usage)
             }
 
-            entry.draw.color = display
+            entry.draw.color = target
             entry.draw.clearDepth = index == 0
             recorders.add(ref entry.draw)
         }
     }
 }
 
-internal struct OverlayScreenDraw
+internal struct OverlayLateDraw
 {
     name:     string
     draw:     OverlayRecorder
@@ -205,7 +246,7 @@ internal struct OverlayScreenDraw
     useCount: u64
 }
 
-internal struct OverlayScreenUse
+internal struct OverlayLateUse
 {
     resource: GraphResource
     usage:    GraphUsage

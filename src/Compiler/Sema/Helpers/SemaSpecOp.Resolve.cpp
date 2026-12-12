@@ -1405,11 +1405,10 @@ Result SemaSpecOp::tryResolveSlice(Sema& sema, const AstIndexExpr& node, const S
         }
     }
 
+    // A declared slice operator owns this access. Report a receiver mismatch
+    // before native pointer slicing can reinterpret the container as an element.
     if (!matched)
-        SWC_RESULT(matchSyntheticCall(sema, candidates.span(), args, node.nodeExprRef, true, resolvedArgs, matched));
-
-    if (!matched)
-        return Result::Continue;
+        SWC_RESULT(matchSyntheticCall(sema, candidates.span(), args, node.nodeExprRef, false, resolvedArgs, matched));
 
     sema.setResolvedCallArguments(sema.curNodeRef(), resolvedArgs);
 

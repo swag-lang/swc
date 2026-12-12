@@ -108,6 +108,63 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
     return result
 }
 
+// The optional radiance cache is imported once, then its probe pass writes it in the frame graph.
+#[Swag.TestTag("integration.renderer.vulkan.radiancecache")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    var scene = cornellRoom(5)
+    var renderer = expect giRenderer(gpu, [4, 2, 4], 1)
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.tracedReflections.enabled = gpu.features().rayQuery
+    renderer.settings.globalIllumination.useRadianceCache = true
+    expect renderer.upload(ref scene)
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: GiSize, height: GiSize})
+    defer gpu.destroyTarget(target)
+    let camera = giCamera({}, 5)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+
+    Swag.require(renderer.globalIllumination.cache.buffer.isValid())
+    var cacheWriters: Array!{string}
+    for pass in renderer.graph.passes where pass.live
+    {
+        for access in renderer.graph.accesses[pass.firstAccess until pass.firstAccess + pass.accessCount]
+        {
+            if access.usage == .StorageWrite and renderer.graph.resources[access.resource].name == "probe radiance cache"
+            {
+                cacheWriters.add(pass.name)
+            }
+        }
+    }
+
+    Swag.require(cacheWriters.contains("probe radiance cache"), "the frame graph includes the optional probe cache writer")
+    if renderer.settings.tracedReflections.enabled
+    {
+        Swag.require(cacheWriters.contains("traced reflection trace"), "reflections write their hits to the shared cache")
+        var cacheOrdered = false
+        let cacheBuffer = renderer.globalIllumination.cache.buffer
+        for pass, i in renderer.graph.passes where pass.live and pass.name == "traced reflection trace"
+        {
+            for barrier in renderer.graph.barriersBefore({cast(u32, i + 1)}) where barrier.resource == .Buffer and barrier.buffer.id == cacheBuffer.id
+            {
+                cacheOrdered = barrier.before == .ShaderWrite and barrier.after == .ShaderWrite
+            }
+        }
+
+        Swag.require(cacheOrdered, "the frame graph orders probe and reflection writes to the cache")
+    }
+}
+
 // Returns the linear value of `channel` of the pixel at `x`, `y`, decoded from sRGB.
 func giLinear(image: Pixel.Image, x, y: s32, channel: u32 = 0)->f32
 {

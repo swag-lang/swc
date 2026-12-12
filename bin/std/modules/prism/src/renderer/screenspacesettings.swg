@@ -89,10 +89,27 @@ struct TemporalSettings
 {
     public
     {
-        jitter:         bool                       // Whether the projection moves by a sub-pixel Halton offset each frame, for an anti-aliasing pass to resolve; none does yet.
+        jitter:         bool                       // Whether the projection moves by a sub-pixel Halton offset each frame; it does whenever the anti-aliasing pass runs.
         blend:          f32 = 0.1                  // Weight of the current frame in a steady state, from 0 to 1.
         depthTolerance: f32 = 0.05                 // Relative change of depth past which a pixel's history is dropped.
         clipGamma:      f32 = 1.25                 // Deviations of the current neighborhood a reflection's history may stay from its mean.
+    }
+}
+
+// Temporal anti-aliasing: the projection moves by a sub-pixel Halton offset each frame, and a
+// pass after the lighting, before post-processing, resolves the offsets over frames.
+//
+// It reprojects its history with the motion of the G-buffer, clips it to the neighborhood of the
+// current frame in YCoCg so that moving objects do not leave trails, and reads it with a
+// Catmull-Rom filter, which keeps the image sharp. It runs with the screen-space passes, which
+// draw the G-buffer, and works on the resolved scene color, whatever its samples.
+struct AntiAliasingSettings
+{
+    public
+    {
+        enabled:   bool                 // Whether frames are jittered and resolved over time; off by default.
+        blend:     f32 = 0.1            // Weight of the current frame in a steady state, from 0 to 1.
+        clipGamma: f32 = 1              // Deviations of the current neighborhood the history may stay from its mean: lower ghosts less and flickers more.
     }
 }
 
@@ -103,18 +120,21 @@ struct TemporalSettings
 // The techniques run on a device with compute, storage textures, sampled depth and several color
 // images per target; elsewhere, and while `enabled` is false, frames are lit by the environment
 // alone, as without them. They work at one sample per pixel whatever the samples of the scene
-// color, and every multisampled pixel reads the result of its pixel. They are off by default:
-// their histories make each frame depend on the frames before it, and reflections and diffuse
-// light start on the second frame drawn with them.
+// color, and every multisampled pixel reads the result of its pixel; a single-sampled frame takes
+// the depth of their G-buffer instead of drawing a depth prepass. They are on by default, with
+// occlusion and reflections: their histories make each frame depend on the frames before it, and
+// reflections and diffuse light start on the second frame drawn with them, so a program or a test
+// that compares frames turns them off.
 struct ScreenSpaceSettings
 {
     public
     {
-        enabled:      bool                            // Whether frames compute the screen-space lighting at all, where the device can; off by default.
+        enabled:      bool = true                     // Whether frames compute the screen-space lighting at all, where the device can.
         occlusion:    AmbientOcclusionSettings
         reflections:  ReflectionSettings
         diffuse:      IndirectDiffuseSettings
         temporal:     TemporalSettings
+        antiAliasing: AntiAliasingSettings            // Temporal anti-aliasing of the lit frame.
         debugView:    ScreenSpaceDebugView = .None    // What the frame shows instead of its lit image.
         motionRange:  f32 = 0.05                      // Motion, in texture units, that the motion debug view shows at full intensity.
     }

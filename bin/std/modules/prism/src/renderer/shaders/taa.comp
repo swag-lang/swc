@@ -1,0 +1,140 @@
+// Temporal anti-aliasing (Karis 2014, with the variance clipping of Salvi 2016): resolves the
+// sub-pixel jitter of the projection over frames, after lighting and before post-processing.
+//
+// Each texel takes the motion of the nearest surface of its three by three neighborhood, so that
+// the edges of a moving object carry its motion, and reads the history there with a Catmull-Rom
+// filter of five bilinear taps, which keeps it sharp under resampling. The history is clipped
+// toward the mean of the current neighborhood, in YCoCg and coverage, within `clipGamma`
+// deviations and its bounding box, so that what the scene no longer shows cannot ghost; then the
+// current color is blended in with weights that divide by luminance, so that a bright sample does
+// not flicker. The scene color holds pre-exposed linear radiance premultiplied by its coverage;
+// the history follows a change of exposure by its ratio. Background texels, which the G-buffer
+// gives no motion, move with the camera at the far plane.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uint  view;            // Record of the view buffer.
+    uint  color;           // Resolved scene color of this frame.
+    uint  depth;           // Depth of the G-buffer.
+    uint  motion;          // Motion of the G-buffer: current minus previous texture coordinates.
+    uint  history;         // Previous image of the history, sampled.
+    uint  destination;     // Storage view of the current image of the history.
+    uint  historyValid;    // Whether the previous image holds the last frame's result.
+    float blend;           // Weight of the current frame in a steady state.
+    float clipGamma;       // Deviations of the neighborhood the history may stay from its mean.
+} pc;
+
+vec4 toYCoCg(vec4 c)
+{
+    return vec4(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b, c.a);
+}
+
+vec4 fromYCoCg(vec4 c)
+{
+    return vec4(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z, c.a);
+}
+
+// Samples the history at `uv` with a Catmull-Rom filter, as five bilinear taps (Jimenez 2016):
+// the corners of the four by four footprint, whose weights are smallest, are left out.
+vec4 sampleCatmullRom(ScreenView view, vec2 uv, vec2 size)
+{
+    vec2 position = uv * size;
+    vec2 center   = floor(position - 0.5) + 0.5;
+    vec2 f        = position - center;
+    vec2 w0       = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1       = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2       = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3       = f * f * (-0.5 + 0.5 * f);
+    vec2 w12      = w1 + w2;
+    vec2 t0       = (center - 1.0) / size;
+    vec2 t3       = (center + 2.0) / size;
+    vec2 t12      = (center + w2 / w12) / size;
+    uint linear   = view.samplers.y;
+
+    vec4  result = sampleTexture(pc.history, linear, vec2(t12.x, t0.y), 0.0) * (w12.x * w0.y);
+    result      += sampleTexture(pc.history, linear, vec2(t0.x, t12.y), 0.0) * (w0.x * w12.y);
+    result      += sampleTexture(pc.history, linear, t12, 0.0) * (w12.x * w12.y);
+    result      += sampleTexture(pc.history, linear, vec2(t3.x, t12.y), 0.0) * (w3.x * w12.y);
+    result      += sampleTexture(pc.history, linear, vec2(t12.x, t3.y), 0.0) * (w12.x * w3.y);
+    float total  = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    return result / total;
+}
+
+void main()
+{
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ScreenView view = SCREEN_VIEW(pc.view);
+    vec2 size = view.viewport.xy;
+    if (any(greaterThanEqual(p, ivec2(size))))
+        return;
+
+    // The current neighborhood: its moments in YCoCg and coverage, its bounds, and its nearest
+    // surface.
+    ivec2 last    = ivec2(size) - 1;
+    vec4  current = fetchTexel(pc.color, p, 0);
+    vec4  m1      = vec4(0.0);
+    vec4  m2      = vec4(0.0);
+    vec4  low     = vec4(1e30);
+    vec4  high    = vec4(-1e30);
+    ivec2 closest = p;
+    float nearest = 2.0;
+    for (int y = -1; y <= 1; ++y)
+    {
+        for (int x = -1; x <= 1; ++x)
+        {
+            ivec2 q     = clamp(p + ivec2(x, y), ivec2(0), last);
+            vec4  value = toYCoCg(fetchTexel(pc.color, q, 0));
+            m1  += value;
+            m2  += value * value;
+            low  = min(low, value);
+            high = max(high, value);
+
+            float d = fetchTexel(pc.depth, q, 0).x;
+            if (d < nearest)
+            {
+                nearest = d;
+                closest = q;
+            }
+        }
+    }
+
+    vec4 result = current;
+    vec2 uv     = texelCenter(p, size);
+    vec2 motion = fetchTexel(pc.motion, closest, 0).xy;
+    if (nearest >= 1.0)
+    {
+        // The background moves with the camera: reproject its point on the far plane, without
+        // this frame's jitter.
+        vec3 world = worldPosition(view, uv, 1.0);
+        motion = uv - view.jitter.xy * 0.5 - previousCoordinates(view, world);
+    }
+
+    vec2 previous = uv - motion;
+    if (pc.historyValid != 0u && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
+    {
+        vec4 mean      = m1 / 9.0;
+        vec4 deviation = sqrt(max(m2 / 9.0 - mean * mean, vec4(0.0)));
+        vec4 history   = max(sampleCatmullRom(view, previous, size), vec4(0.0));
+        history.rgb   *= view.exposure.z;
+
+        // Clip toward the mean, within the deviations and the bounds of the neighborhood.
+        vec4  boxLow   = max(low, mean - deviation * pc.clipGamma);
+        vec4  boxHigh  = min(high, mean + deviation * pc.clipGamma);
+        vec4  center   = (boxLow + boxHigh) * 0.5;
+        vec4  extent   = max((boxHigh - boxLow) * 0.5, vec4(1e-5));
+        vec4  offset   = toYCoCg(history) - center;
+        vec4  units    = abs(offset / extent);
+        float worst    = max(max(units.x, units.y), max(units.z, units.w));
+        vec4  clipped  = worst > 1.0 ? center + offset / worst : center + offset;
+        history = max(fromYCoCg(clipped), vec4(0.0));
+
+        // Blend with weights that divide by luminance, so that bright samples do not flicker.
+        float currentWeight = pc.blend / (1.0 + dot(current.rgb, vec3(0.2126, 0.7152, 0.0722)));
+        float historyWeight = (1.0 - pc.blend) / (1.0 + dot(history.rgb, vec3(0.2126, 0.7152, 0.0722)));
+        result = (current * currentWeight + history * historyWeight) / (currentWeight + historyWeight);
+    }
+
+    imageStore(IMAGE_RGBA16F(pc.destination), p, result);
+}

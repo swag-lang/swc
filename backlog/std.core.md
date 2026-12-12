@@ -397,3 +397,46 @@ acting on an entry that proposes a boundary change.
   completes, without waiting, and a profile of one frame lists its jobs with their threads and
   times.
 - Related: language.parallelism.017, std.prism.009
+
+### std.core.065 — Decode typed JSON close to the speed of the input
+
+- Evidence: `Serialization.Read.Json` validates the outermost object once and records every
+  container, string and property range of the document; nested objects reuse those ranges instead
+  of scanning again. A property is found by a linear search up to 16 properties and through a hash
+  table above, and `Decoder!{Read.Json}` resolves the properties of an object against the field
+  table of its plan in one pass (`matchPlanFields`, `beginPlanField`), so the happy path pushes no
+  error frame per value and hashes no field name. The reader reads its input slice directly, a
+  decoder keeps its recent plans without the shared lock, and errors, their messages and their
+  positions are unchanged: a differential harness over 51 053 mutated documents (a probe document
+  and a glTF document) printed the same values and errors before and after, and
+  `tests/cases/functional/serialization/json.swg` covers nested index reuse, escaped keys and
+  duplicate properties in small and large objects. Decoding the 12.4 MB JSON chunk of
+  NodePerformanceTest into the Prism glTF document takes 1.02 G instructions under callgrind
+  instead of 2.86 G, and 144 - 162 ms instead of 267 - 318 ms in Release (about 86 MB/s instead of
+  42). What remains: the validation scan of the outermost object (a third of the instructions),
+  dynamic arrays grown element by element through `Core.Reflection` (9%), matching properties to
+  plan fields (8%), generic inline helpers of the reader that a consumer module does not inline,
+  and the error handlers kept around struct and sequence reads.
+- Next: reserve a dynamic array from the element count the scan recorded; fold the matching of
+  properties into the scan for objects decoded by a plan; specialize scalar reads of a sequence
+  of one primitive type.
+- Done when: a document of the NodePerformanceTest shape decodes at 150 MB/s or more in Release,
+  with error messages and positions unchanged.
+- Related: std.core.061, std.prism.006
+
+### std.core.066 — Implement the Swag File Store catalogue and SCC records
+
+- Evidence: `Core.FileStore` now writes stable GUID-sharded `.scc` items with searchable user
+  metadata, typed properties, and crash-recoverable fixed-width references. Virtual folders are
+  GUID items too; each child stores only its parent GUID, so empty folders exist and renaming a
+  folder does not rewrite descendants. `Catalog` persists compact checksummed records, rebuilds
+  from the item tree, and maintains in-memory hash indexes for metadata and dependency queries.
+  `Core.Scc` supports mutable payload chunks and bounded in-place writes. The implementation and
+  current query/update contract are documented in
+  [`08-file-store.md`](../bin/std/modules/core/help/08-file-store.md).
+- Next: add a tagged scale-boundary case for fast open, indexed lookups, incremental refresh, and
+  full rebuild over hundreds of thousands of items. Build `Core.FileStore` as an API documentation
+  check.
+- Done when: focused and stress coverage validates those behaviors and demonstrates catalog open,
+  indexed lookups, incremental refresh, and rebuild at hundreds of thousands of items without an
+  external database dependency.

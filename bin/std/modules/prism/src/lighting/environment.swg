@@ -20,6 +20,7 @@ struct EnvironmentBakerOptions
     {
         brdfTableSize:    u32 = 256     // Side of the split-sum BRDF table, in texels.
         brdfTableSamples: u32 = 512     // GGX samples integrated per texel of the table.
+        cacheDirectory:   string = ""   // Directory where the baker keeps what it computes, to read it back instead of computing it again; empty keeps nothing on disk.
     }
 }
 
@@ -218,11 +219,20 @@ private struct FilterUniforms
 // prefilters it with the same passes, inside its frame. Every pass draws through the device
 // contract, without compute shaders.
 //
+// With [[Prism.EnvironmentBakerOptions.cacheDirectory]], the baker writes the BRDF table and each
+// environment it bakes to a file of that directory, and reads them back instead of computing them
+// again, in this process or a later one: a known environment then costs a file read and an
+// upload. A file is used only when it was written for the same image, options, device and driver,
+// and filter shaders, by the same version of the format; any other file, damaged or not, is
+// computed again and replaced.
+//
 // The baker borrows the device, which must outlive it, and releases what it created when dropped.
 #[Swag.NoCopy]
 struct EnvironmentBaker
 {
     device:             IDevice
+    cache:              EnvironmentCache
+    environmentSeed:    u64     // Hash of the device and the filter shaders, which every environment depends on.
     equirectPipeline:   PipelineHandle
     specularPipeline:   PipelineHandle
     irradiancePipeline: PipelineHandle
@@ -255,7 +265,8 @@ impl EnvironmentBaker
     // default argument is compiled where the method is called.
     const HalfMax = 65504.0
 
-    // Creates a baker on `device`: compiles its passes, then integrates the BRDF table.
+    // Creates a baker on `device`: compiles its passes, then integrates the BRDF table, or reads
+    // it from the cache directory of `options`.
     func create(device: IDevice, options: EnvironmentBakerOptions = {})->EnvironmentBaker fail
     {
         if not options.brdfTableSize or not options.brdfTableSamples
@@ -263,32 +274,28 @@ impl EnvironmentBaker
             fail Errors.BadParameterError{"the BRDF table needs a size and samples"}
         }
 
+        // What is cached depends on the device and its driver, and on the shaders that computed it.
+        let features = device.features()
+        let identity = features.identity.count ? features.identity : features.name
+        let filterSources: [8] string = [cast(string, VertexShader), cast(string, BrdfSource), cast(string, FilterSource), Environment.glslSource(),
+                                         cast(string, EquirectShader), cast(string, SpecularShader), cast(string, IrradianceShader), cast(string, SheenShader)]
+        let tableSources: [4] string = [cast(string, VertexShader), cast(string, BrdfSource), cast(string, FilterSource), cast(string, BrdfShader)]
+
         var result = EnvironmentBaker{device: device}
+        result.cache.directory = String.from(options.cacheDirectory)
+        result.environmentSeed = sourcesHash(identity, filterSources)
+
         result.equirectPipeline   = try result.createPass(cast(string, EquirectShader), withIbl: false)
         result.specularPipeline   = try result.createPass(cast(string, SpecularShader), withIbl: false)
         result.irradiancePipeline = try result.createPass(cast(string, IrradianceShader), withIbl: true)
         result.sheenPipeline      = try result.createPass(cast(string, SheenShader), withIbl: false)
-        let brdfPipeline = try result.createPass(cast(string, BrdfShader), withIbl: false)
-        defer device.destroyPipeline(brdfPipeline)
 
         result.equirectSampler = try device.createSampler({addressV: .ClampToEdge, mipFilter: .None})
         result.cubeSampler     = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, addressW: .ClampToEdge})
         result.tableSampler    = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, addressW: .ClampToEdge, mipFilter: .None})
 
-        let size = options.brdfTableSize
-        result.brdfTable = try device.createTexture({width: size, height: size, format: .Rgba16Float, mipmaps: false, renderable: true}, [])
-        with result.commands
-        {
-            .clear()
-            .beginTexturePass({result.brdfTable}, {})
-            .setPipeline(brdfPipeline)
-            .setUniforms(0, FilterUniforms{[0, cast(s32, options.brdfTableSamples), 0, 0], {0, 0, cast(f32, size), HalfMax}})
-            .draw(3)
-            .endPass()
-            .barrier(Barrier.ofTexture(result.brdfTable, .ColorTarget, .ShaderRead))
-        }
-
-        try device.submit(ref result.commands)
+        let shape: [2] u32 = [options.brdfTableSize, options.brdfTableSamples]
+        try result.createBrdfTable(options.brdfTableSize, options.brdfTableSamples, Hash.xxHash64(bytesOf(shape), sourcesHash(identity, tableSources)))
         return result
     }
 
@@ -309,8 +316,10 @@ impl EnvironmentBaker
     // The image holds linear radiance, as [[Pixel.Image]] decodes Radiance `.hdr` and OpenEXR
     // files: its top row looks at the zenith, its center column toward +X and its left and right
     // edges toward -X, with +Z a quarter of the width right of the center. Radiance beyond the
-    // range of `options.format` is clamped. Waits for nothing: the textures are ready for the
-    // commands submitted after this call.
+    // range of `options.format` is clamped. Without a cache directory, waits for nothing: the
+    // textures are ready for the commands submitted after this call. With one, an environment
+    // found there is read and uploaded instead of baked, and one that is not is baked, then read
+    // back from the device, which waits for it, and written there.
     mtd bake(image: Pixel.Image, options: EnvironmentOptions = {})->Environment fail
     {
         if image.width < 2 or image.height < 1
@@ -323,16 +332,6 @@ impl EnvironmentBaker
             fail Errors.BadParameterError{"environment cubes are Rgba16Float or Rgba32Float"}
         }
 
-        // Rows go to the device first row first, as they go to the screen.
-        var pixels = image.convertedTo(.RGBAF32)
-        pixels.flip()
-        let equirect = try .device.createTexture({width: cast(u32, image.width),
-                                                  height: cast(u32, image.height),
-                                                  format: .Rgba32Float,
-                                                  mipmaps: false},
-                                                 pixels.pixels.toSlice())
-        defer .device.destroyTexture(equirect)
-
         var cubeSize = options.cubeSize
         if not cubeSize
         {
@@ -342,6 +341,27 @@ impl EnvironmentBaker
                 cubeSize *= 2
             }
         }
+
+        var key = 0_u64
+        if .cache.enabled()
+        {
+            key = .environmentKey(image, options)
+            var cached = Environment{device: .device}
+            if catch .readEnvironment(key, options, cubeSize, ref cached) orelse false
+            {
+                return cached
+            }
+        }
+
+        // Rows go to the device first row first, as they go to the screen.
+        var pixels = image.convertedTo(.RGBAF32)
+        pixels.flip()
+        let equirect = try .device.createTexture({width: cast(u32, image.width),
+                                                  height: cast(u32, image.height),
+                                                  format: .Rgba32Float,
+                                                  mipmaps: false},
+                                                 pixels.pixels.toSlice())
+        defer .device.destroyTexture(equirect)
 
         var result = Environment{device: .device}
         result.radiance = try createCube(.device, cubeSize, 0, options.format)
@@ -356,6 +376,11 @@ impl EnvironmentBaker
         .recordSheen(ref .commands, result.radiance, result.sheen, options.sheenSamples)
         .recordIrradiance(ref .commands, result.radiance, result.irradiance, options.irradianceSize)
         try .device.submit(ref .commands)
+        if .cache.enabled()
+        {
+            .writeEnvironment(key, result, options.format)
+        }
+
         return result
     }
 
@@ -523,6 +548,180 @@ impl EnvironmentBaker
     func createIrradiance(device: IDevice)->TextureHandle fail
     {
         return try device.createTexture({width: 9, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
+    }
+}
+
+// The cache of the baker (std.prism.019).
+internal impl EnvironmentBaker
+{
+    // Bytes of the layout that starts the payload of an environment file: the format, then the
+    // size and levels of the radiance, specular and sheen cubes, then zero.
+    const LayoutBytes: u64 = 8 * #sizeof(u32)
+
+    // Bytes of the harmonics in an environment file: nine RGBA32 float texels.
+    const IrradianceBytes: u64 = 9 * 16
+
+    // Returns the bytes of `values`.
+    func bytesOf!{T}(values: [..] const T)->[..] const u8 => Swag.makeSlice(cast([*] const u8, values.buffer), values.count * #sizeof(T))
+
+    // Returns a hash of the identity of a device and of shader sources.
+    func sourcesHash(identity: string, sources: [..] const string)->u64
+    {
+        var result = Hash.xxHash64(identity)
+        for source in sources
+        {
+            result = Hash.xxHash64(source, result)
+        }
+
+        return result
+    }
+
+    // Returns the key of the environment baked from `image` with `options` in the cache.
+    mtd const environmentKey(image: Pixel.Image, options: EnvironmentOptions)->u64
+    {
+        let shape: [3] u32 = [cast(u32, image.width), cast(u32, image.height), cast(u32, image.pixelFormat)]
+        var result = Hash.xxHash64(image.pixels.toSlice(), .environmentSeed)
+        result = Hash.xxHash64(bytesOf(shape), result)
+        return Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref options), #sizeof(EnvironmentOptions)), result)
+    }
+
+    // Returns the layout of the payload of the file of `environment`.
+    func layoutOf(environment: *const Environment, format: TextureFormat)->[8] u32
+    {
+        with environment
+        {
+            return [cast(u32, format), .radiance.size, .radiance.levels, .specular.size, .specular.levels, .sheen.size, .sheen.levels, 0]
+        }
+    }
+
+    // Returns the texel bytes of every level of `cube`, in `format`.
+    func cubeBytes(cube: CubeMap, format: TextureFormat)->u64
+    {
+        var result = 0_u64
+        for level in cube.levels
+        {
+            let size = cast(u64, Math.max(cube.size >> level, 1))
+            result += 6 * size * size * format.bytesPerTexel()
+        }
+
+        return result
+    }
+
+    // Creates the BRDF table, read from the cache under `key` or integrated with `samples` per texel.
+    mtd createBrdfTable(size, samples: u32, key: u64) fail
+    {
+        let desc   = TextureDesc{width: size, height: size, format: .Rgba16Float, mipmaps: false, renderable: true}
+        let cached = .cache.read(.BrdfTable, key)
+        if cached.count == cast(u64, size) * size * desc.format.bytesPerTexel()
+        {
+            .brdfTable = try .device.createTexture(desc, cached.toSlice())
+            return
+        }
+
+        .brdfTable = try .device.createTexture(desc, [])
+        let pipeline = try .createPass(cast(string, BrdfShader), withIbl: false)
+        defer .device.destroyPipeline(pipeline)
+        with .commands
+        {
+            .clear()
+            .beginTexturePass({me.brdfTable}, {})
+            .setPipeline(pipeline)
+            .setUniforms(0, FilterUniforms{[0, cast(s32, samples), 0, 0], {0, 0, cast(f32, size), HalfMax}})
+            .draw(3)
+            .endPass()
+            .barrier(Barrier.ofTexture(me.brdfTable, .ColorTarget, .ShaderRead))
+        }
+
+        try .device.submit(ref .commands)
+        if .cache.enabled()
+        {
+            var payload: Array!{u8}
+            catch appendTexels(ref payload, .device, {.brdfTable}, desc.format)
+            {
+                return
+            }
+
+            .cache.write(.BrdfTable, key, payload.toSlice())
+        }
+    }
+
+    // Fills `result` with the environment of `key` read from the cache, and returns whether the
+    // cache held one with the cubes `options` give for `cubeSize`.
+    mtd readEnvironment(key: u64, options: EnvironmentOptions, cubeSize: u32, result: *Environment)->bool fail
+    {
+        let payload = .cache.read(.Environment, key)
+        if payload.isEmpty()
+        {
+            return false
+        }
+
+        result.radiance   = try createCube(.device, cubeSize, 0, options.format)
+        result.specular   = try createSpecularCube(.device, Math.min(options.specularSize, cubeSize), options.specularLowestSize, options.format)
+        result.sheen      = try createSpecularCube(.device, Math.min(options.sheenSize, cubeSize), options.specularLowestSize, options.format)
+        result.irradiance = try createIrradiance(.device)
+
+        let cubes: [3] CubeMap = [result.radiance, result.specular, result.sheen]
+        let layout = layoutOf(result, options.format)
+        var bytes  = LayoutBytes + IrradianceBytes
+        for cube in cubes
+        {
+            bytes += cubeBytes(cube, options.format)
+        }
+
+        if payload.count != bytes or Memory.compare(unwrap payload.buffer, layout.buffer, LayoutBytes) != 0
+        {
+            return false
+        }
+
+        let texels = payload.toSlice()
+        var offset = LayoutBytes
+        try .device.writeTexture({result.irradiance}, texels[offset until offset + IrradianceBytes])
+        offset += IrradianceBytes
+        for cube in cubes
+        {
+            for level in cube.levels
+            {
+                let size  = cast(u64, Math.max(cube.size >> level, 1))
+                let count = size * size * options.format.bytesPerTexel()
+                for face in 6
+                {
+                    try .device.writeTexture({cube.texture, level, face}, texels[offset until offset + count])
+                    offset += count
+                }
+            }
+        }
+
+        return true
+    }
+
+    // Reads `environment`, whose cubes are in `format`, back from the device and writes it to the
+    // cache under `key`; does nothing when the device cannot read it back.
+    mtd writeEnvironment(key: u64, environment: *const Environment, format: TextureFormat)
+    {
+        let cubes: [3] CubeMap = [environment.radiance, environment.specular, environment.sheen]
+        var payload: Array!{u8}
+        payload.reserve(LayoutBytes + IrradianceBytes + cubeBytes(cubes[0], format) + cubeBytes(cubes[1], format) + cubeBytes(cubes[2], format))
+        appendValue(ref payload, layoutOf(environment, format))
+        catch appendTexels(ref payload, .device, {environment.irradiance}, .Rgba32Float)
+        {
+            return
+        }
+
+        for cube in cubes
+        {
+            for level in cube.levels
+            {
+                for face in 6
+                {
+                    catch appendTexels(ref payload, .device, {cube.texture, level, face}, format)
+                    {
+                        return
+                    }
+                }
+            }
+        }
+
+        .cache.write(.Environment, key, payload.toSlice())
     }
 }
 

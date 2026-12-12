@@ -81,6 +81,7 @@ func renderOnce(device: *RecordingDevice, overlay: *DebugDraw.Overlay)->Array!{C
 
     let gpu: IDevice = device
     var renderer     = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)

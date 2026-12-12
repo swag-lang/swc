@@ -135,7 +135,22 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
 
 - `submit`: each list of one submission is recorded into its own primary command buffer; they
   are submitted together with `vkQueueSubmit2`, timeline waits for `desc.waits` and a signal of
-  the next value.
+  the next value. When every list is explicit and they hold at least `ParallelEncodeCommands`
+  commands, the record of states first follows their barriers in list order (`recordList`), then
+  each list is translated by a job of the device task graph into a command buffer of its own
+  lane: one command pool per list index of a queue, the job resetting and beginning its buffer.
+  The transient chunks, the legacy descriptor pools, pipeline variants and pass views are shared
+  under `encodeLock`. Only the last command buffer of a submission ends with the barrier that
+  makes its writes visible to the host.
+- Split passes: the begin command of the first pass of a resumed list gets
+  `VK_RENDERING_RESUMING_BIT`, and that of the last pass of a suspended list
+  `VK_RENDERING_SUSPENDING_BIT`; a resumed part of a multisampled pass skips the barrier that
+  orders the writes of the multisampled images. `submit` checks that a suspended list is followed
+  by a resumed one and that both are explicit, and the encoder fails a barrier, dispatch, copy,
+  timestamp or other pass between two parts. The validation layers through 1.4.304 report the
+  list after a part that resumes and suspends as resuming nothing
+  (`VUID-VkSubmitInfo2-commandBuffer-06192`, the `vkQueueSubmit2` path updates its tracking
+  before checking it); the device drops that one report, whose rule `submit` checks itself.
 - The encoder records a command only for a state that changes: the pipeline variant, each vertex
   buffer binding, the index buffer, the legacy set and the push constants are compared with what
   the command buffer has. `stats()` counts draws, binds and set writes, so tests check the
@@ -171,6 +186,5 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
 
 ## Not done yet
 
-- Lists of one submission are encoded on one thread, not as parallel jobs.
 - Reversed depth, and the move of the passes from set 1 to push constants and the tables.
 - `VK_KHR_push_descriptor` is in the bindings but unused: transient sets work everywhere.

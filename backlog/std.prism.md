@@ -83,16 +83,39 @@ modern engine that the first slice must not prevent; they are not part of that s
   (Release, lavapipe), `import_us` goes from 4 312 523 to 712 263 - 908 181 on NodePerformanceTest;
   Sponza (about 0.68 s), ABeautifulGame (about 1.1 s) and FlightHelmet (0.5 - 0.8 s) do not change
   beyond noise. `gltf.scaling.swg` imports 512 and 2 048 generated objects and bounds the
-  reservations the import makes (7 and 6 measured; it fails at once without the fix). What remains
-  on NodePerformanceTest is the generic JSON decoder (81% of the import instructions under
-  callgrind, about 22 MB/s: per-value error frames, a hash lookup per field, byte-wise stream
-  reads) and per-vertex accessor reads in `importPrimitive` (13%).
+  reservations the import makes (7 and 6 measured; it fails at once without the fix). The
+  generic JSON decoder then took 81% of the import instructions; it now reads objects from one
+  index built over the document and resolves struct fields by plan index (std.core.065), which
+  halves the instructions of the decode. `importPrimitive` copies tightly packed float attributes
+  in one block and strided ones per element (`AccessorData.appendVectors`), and reads indices with
+  the component switch out of the loop, checking only the largest index against the vertex count
+  (`appendIndices`); `gltf.accessors.swg` covers interleaved, packed and out-of-range cases. Best
+  of five `import_us` with `prismbench <scene> o.png 16 16 1` (Release, lavapipe), before and
+  after, in two interleaved runs on a loaded four-core machine: NodePerformanceTest 395 908 and
+  441 638 against 238 975 and 252 619; ABeautifulGame (954 296 and 978 587 against 1 004 334 and
+  911 289) and Sponza (569 339 and 591 903 against 603 767 and 592 516) do not change beyond
+  noise, image decoding dominating them. The importer now finds where every image is, then
+  reads and decodes each one as a job of a `Threading.TaskGraph` (`ImageDecodes`,
+  `src/import/gltf/imagedecodes.swg`), largest first, while materials, meshes, nodes and
+  animations import on the calling thread. A job reads its external file itself and frees the
+  encoded bytes once decoded; the file size counts against `maxInputBytes` before any job
+  starts, and the failure of the lowest image index is reported whatever order the jobs ran in
+  (`gltf.images.swg`). Registered image decoders are therefore called concurrently. The 132
+  images of the four scenes below hash the same as a lone `Pixel.Image.decode` of each file.
+  Best and median of five alternating `import_us` with `prismbench <scene> o.png 16 16 1`
+  (Release, lavapipe, four cores, load average under 2), before and after: Sponza 576 521 /
+  645 674 against 207 755 / 215 010; ABeautifulGame 937 980 / 1 091 006 against 381 457 /
+  741 446; FlightHelmet 534 568 / 605 250 against 200 138 / 226 586; FlightHelmet KTX2
+  311 986 / 352 608 against 160 030 / 329 830. Under a load average of 8 the gain shrinks
+  (best of seven: 524 180 against 319 266, 847 291 against 643 727, 516 209 against 213 091,
+  338 049 against 230 342). Decoding the images one after another takes 498, 1 040, 524 and
+  333 ms of one core; the decoders themselves and the page faults that parallel decoding
+  doubles are std.pixel.image.082.
 - Next: accept a cancellation flag in `ImportOptions`, checked between buffers, images and meshes;
-  read `KHR_animation_pointer` with std.prism.025; copy tightly packed float accessors in bulk in
-  `importPrimitive` instead of decoding each vertex.
+  read `KHR_animation_pointer` with std.prism.025.
 - Done when: a cancelled import fails promptly, and every scene of the benchmark ladder whose
   extensions have decoders imports.
-- Related: std.prism.013, std.prism.024, std.prism.025, app.scope.model.001, app.scope.model.005
+- Related: std.prism.013, std.prism.024, std.prism.025, std.pixel.image.082, app.scope.model.001, app.scope.model.005
 
 ### std.prism.008 — Render deterministically without a GPU for tests
 
@@ -198,6 +221,76 @@ modern engine that the first slice must not prevent; they are not part of that s
   command buffer from a command pool per worker. The device state the encoder mutates must first
   become per job: transient memory and descriptor pools per worker, and the resource state record
   updated by explicit barriers in list order before or after the parallel part.
+- Outcome (parallel translation): when every list of a submission is explicit and together they
+  hold at least 1024 commands, `VulkanDevice.submit` first moves the resource state record
+  through their barriers in list order (`recordList`, which also counts `stateMismatches` and
+  checks acceleration structure updates), then translates each list as a job of a device-owned
+  `Threading.TaskGraph` into a command buffer of its own lane, a command pool per list index of a
+  queue. Translating an explicit list now reads and writes no record; mipmap blits take their
+  states from the `CopyDest` contract. What jobs still share (transient chunks, legacy descriptor
+  pools, pipeline variants, pass views) sits behind one device mutex, taken only on a miss or a
+  legacy set. Counters merge after the jobs join; `stats().parallelLists` counts lists translated
+  in parallel. Smaller submissions and those with a tracked list translate in order, as before.
+  Guarded in `tests/cases/integration/encoding.swg`: four explicit lists that each sample the
+  target of the list before translate in parallel with no state mismatch, and a renderer frame
+  forced parallel records the same draws, set writes and push constants as in order.
+- Evidence (parallel translation): Release `prismbench`, 640x360, lavapipe, 4 shared cores at a
+  load average of 10 to 12 from other sessions. NodePerformanceTest `submit` median 57 to 75 ms
+  in order against 44 to 56 ms in parallel across alternating runs; Sponza and DamagedHelmet stay
+  under the threshold (0.25 to 0.3 ms and 0.08 to 0.12 ms, noise). Images are bit-identical.
+  The gain is bounded by the largest list: the shadow and forward passes of NodePerformanceTest
+  each hold about 10 000 draws in one list.
+- Outcome (split passes): a pass of many draws is recorded and translated as several parts.
+  `RenderGraph.splitPass` declares the item count of a pass, and `IRenderPass.record` receives
+  the range of items (`GraphItems`) its list records: the whole pass, or one part. The graph
+  splits a declared pass into `items / itemsPerList` parts (`RenderSettings.drawsPerList`, 2048
+  by default, zero for whole passes), gives each part its own list and job, the barriers before
+  the pass and its opening timestamp to the first part, and those after it to the last. The
+  shadow, depth prepass, G-buffer, forward (the environment is its last item) and transparent
+  passes are split. The device contract gains `CommandList.declareSuspended` and
+  `declareResumed`: consecutive explicit lists of one submission that run as one pass, each part
+  beginning it with the same command and nothing but state changes between parts. Vulkan maps
+  them to `VK_RENDERING_SUSPENDING_BIT` and `VK_RENDERING_RESUMING_BIT` of dynamic rendering, so
+  the clear and the multisample resolve happen once and a tiled GPU keeps the pass on chip;
+  Direct3D 12 has the same suspending and resuming render pass flags. This was chosen over
+  secondary command buffers because it keeps one primary command buffer per list, the unit the
+  device already translates in parallel. `submit` checks the sequence, the encoder fails a
+  barrier, dispatch, copy, timestamp or pass between parts, and only the last command buffer of
+  a submission ends with the host barrier. Each parallel job now resets and begins its own
+  command buffer (resetting a lavapipe buffer of 10 000 draws cost up to tens of ms on the
+  submitting thread), and `recordList` reads only the barrier data of a list without builds.
+  With it, the renderer uploads only the range of draw records that changed since the last frame
+  (`ElementArray.writeAt`), and the forward and transparent passes bind the light textures with
+  `LightGrid.bindTextures`, without the `LightConstants` push that every draw's
+  `ForwardConstants` overrides.
+  Guards: `tests/cases/functional/commandlist.parallel.swg` (part ranges, suspended and resumed
+  lists, barriers in the first and last part, draws in order) and
+  `tests/cases/integration/encoding.swg` (a pass split in four on a 4x multisampled target gives
+  the pixels of the whole pass in order and in parallel; invalid sequences are refused; a lit
+  frame with blended surfaces split into parts of seven draws is bit-identical to the whole
+  frame, same draws, at least 24 more lists, no validation message).
+- Evidence (split passes): Release `prismbench <scene> out.png 640 360 10`, lavapipe, 4 cores
+  shared at a load average of 3 to 20 (the machine rebooted mid-campaign), builds alternated
+  run by run. NodePerformanceTest `submit` in the quietest runs: 27 to 32 ms before, 20 to 24 ms
+  with the device changes alone (`drawsPerList` zero), 19 to 21 ms split; medians over six runs
+  are dominated by load (32 to 45 ms before, 34 to 53 ms after). Instrumented translation of one
+  frame: the longest job falls from 22 to 43 ms (the shadow list, 40 000 commands) to 12 to 20 ms
+  (parts of 10 000), but the wall time of the jobs stays 30 to 50 ms, close to their summed time
+  over the cores the other sessions leave: on this machine translation is bound by free cores,
+  and the split pays where more are idle. Serial translation of the same frame takes 55 to 83 ms.
+  `draw table upload` falls from 1.7 ms to 0.22 ms (Sponza 0.07 ms to 0.001 ms). Sponza
+  `submit` moves from 0.24 to 0.33 ms while the upload it no longer flushes disappears (their sum
+  is unchanged); DamagedHelmet is unchanged at 0.07 ms. Images are bit-identical on the three
+  scenes. Lavapipe frame times are within noise.
+- Validation layer: layers up to at least 1.4.304 (1.3.275 here) report the list after a part
+  that both resumes and suspends as `VUID-VkSubmitInfo2-commandBuffer-06192`, because their
+  `vkQueueSubmit2` path marks the suspension before checking the resumption (their main branch
+  fixed the order). The device drops that one message; `submit` checks the rule itself. Remove
+  the filter once the installed layer carries the fix.
+- Lead: a steady frame of the encoding test grid with a sun and blended cubes counts one
+  `stateMismatches`, split or not; the plain grid counts none. Find the barrier.
+- Next: measure on an idle machine with more cores, where the largest list, not the core count,
+  bounds translation; then cut the cost per translated command (about 1 us on lavapipe).
 - Related: std.prism.009, std.prism.012, std.prism.015
 
 ### std.prism.015 — Render from an extracted render world
@@ -485,10 +578,37 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Cost: baking on lavapipe (4 shared cores), each step submitted and waited for: Cannon_Exterior
   (1024 by 512, 256-texel cubes) loads in 5 ms, uploads and draws its radiance cube with mips in
   35 ms, prefilters its specular cube in 1.1 s (2.5 to 2.75 s with the former 1024 samples), its
-  sheen cube in 55 ms and its harmonics in 3 ms. Opening a `Prism.Renderer` costs the baker's
-  BRDF table (256 texels, 512 samples, about 200 ms) and the studio (generated in 2 ms, prefiltered
-  in 0.26 s, 0.6 s before), even when the caller sets another environment before the first frame.
-  On a GPU each of these is a few milliseconds; the numbers order the work, not its absolute cost.
+  sheen cube in 55 ms and its harmonics in 3 ms; the BRDF table (256 texels, 512 samples) takes
+  about 200 ms and the studio 0.26 s. On a GPU each of these is a few milliseconds; the numbers
+  order the work, not its absolute cost.
+- Decision: baked environments and the BRDF table are cached on disk
+  (`Prism.EnvironmentBakerOptions.cacheDirectory`, `src/lighting/environmentcache.swg`), one
+  versioned file per result: a header (magic, version, kind, key, payload size and xxHash64), then
+  the radiance, specular and sheen cubes in their format (16-bit floats by default) and the
+  harmonics. The key hashes the image, the options, the device identity
+  (`Prism.DeviceFeatures.identity`: vendor, device, driver version) and the filter shader sources,
+  so another driver or shader never reads a stale result; a file of another version or key, or a
+  damaged one, is baked again and replaced through a temporary file renamed over it. A cached
+  environment costs a file read and an upload on the renderer's thread, bit-identical to the bake
+  (Vulkan tests compare every texel). `Prism.RendererOptions` puts the cache under
+  `swag-prism/environments` in the temporary directory, beside the device's SPIR-V and pipeline
+  caches; a test run keeps none unless it names a directory. The renderer bakes the studio at the
+  first frame without an environment, not in `Renderer.create`. Measured on lavapipe with
+  DamagedHelmet at 640 by 360 under Cannon_Exterior (`prismbench -environment`, quiet machine,
+  three runs each): device open and renderer 0.25 s, environment 1.05 to 1.3 s before; 0.23 to
+  0.27 s and 0.87 to 1.09 s on a cold cache; 0.11 s and 0.05 s once cached. `Renderer.create`
+  alone: about 125 ms before (the BRDF table and the studio submitted, not waited for), 115 ms
+  cold, 3.5 ms cached; a first frame lit by the studio 0.28 s cold (the bake, then reading it
+  back for the file) and 34 ms cached. A cold bake now waits for the GPU to read the result back:
+  the cost the old path hid behind other work.
+- Decision: the sheen filter draws half vectors from the Charlie lobe truncated at 45 degrees,
+  the only ones that reflect the normal above the horizon (sampled whole, all but 2% of the
+  samples were wasted at a sheen roughness of a third), and reads the radiance one level finer
+  than the footprint. Against the converged integral for a 7-degree sun of radiance 40 (levels 1
+  to 3 of a 32-texel cube): 8192 samples err by 26/4.9/2.8% before and 0.47/0.28/0.23% now; the
+  default 64 samples by 59/40/36% before and 24/26/26% now, the noise of the samples on the sun
+  (16% with 128, 9% with 256). CompareSheen goes from FLIP 0.0149 to 0.0145 against the Sample
+  Viewer; SheenChair, SheenWoodLeatherSofa and ToyCar move within 0.0002.
 - Progress: `Prism.ToneMapper.Agx` adds AgX (Sobotka's base transform, Wrensch's polynomial fit
   of its sigmoid, default look), with a Vulkan test that a gray ramp from -8 to +3 stops maps
   monotonically and that colors match a CPU reference. `Prism.RenderSettings.autoExposure`
@@ -499,13 +619,12 @@ modern engine that the first slice must not prevent; they are not part of that s
   so nothing goes back to the CPU. Off by default: manual exposure stays the reference. A Vulkan
   test checks the stored EV100 against a CPU meter of the same histogram for a uniform and a
   split image, within 0.001 EV.
-- Next: cache baked environments on disk in a versioned container (specular, sheen and radiance
-  cubes as 16-bit floats, harmonics), keyed by the hash of the image, the options, the device name
-  and the filter shader sources, written once after a bake and read on the renderer's thread so that
-  a known environment costs an upload; cache the BRDF table the same way (it depends only on its
-  options and shaders); bake the studio lazily, at the first frame that has no environment, so that
-  `Renderer.create` and a caller that sets its own environment never pay for it; apply the finer
-  footprint to the sheen cube. Resolve the scene color with
+- Next: bound the environment cache on disk (each Cannon_Exterior file is 9.4 MB, the studio
+  2.4 MB; files of an older key stay until removed): evict the least recently used files past a
+  size budget. Read the cubes back without converting them to 32-bit images (a raw readback in the
+  device contract) and write the file off the renderer's thread, so that a cold bake costs no more
+  than before. Raise the sheen samples, or spend them by level as the specular filter does, once
+  measured on fabric scenes (64 samples still err by a quarter on a small sun). Resolve the scene color with
   tone-mapped weights (or a custom resolve) so bright edges do not alias, which a box resolve of HDR
   values does. Extract the sun of an HDR environment into a directional light instead of clamping
   radiance beyond the 16-bit float range (which would also remove the sun aliasing above), and
@@ -819,20 +938,34 @@ modern engine that the first slice must not prevent; they are not part of that s
   `Rg16Float`, and a sampled depth. Motion uses the previous transform of each instance slot (kept
   with its generation by the renderer's `TemporalState`, since the render world is const during a
   frame), the previous view, and for skinned and morphed draws the previous frame's joint matrices
-  and weights, which `DeformationResources` keeps in a second element array. Copying the depth of
-  a single-sampled prepass instead is left for later; the G-buffer stays independent of MSAA.
+  and weights, which `DeformationResources` keeps in a second element array. The G-buffer stays
+  independent of MSAA; a single-sampled frame draws it before the scene color and copies its depth
+  into the scene color with a full-screen pass (`shaders/depthcopy.frag`, `gl_FragDepth` from the
+  sampled 32-bit depth, bit for bit) instead of a depth prepass, so the opaque draws rasterize
+  their depth once. The G-buffer and forward vertex stages share `invariant gl_Position`, so the
+  forward pass's test for equality keeps exactly the fragments a prepass keeps; a multisampled
+  frame keeps its prepass.
 - Decision: the passes are compute passes of the render graph, one recorder type
   (`ScreenDispatch`) whose descriptors are filled from the graph during execution, each in its own
   pass so that the graph derives every barrier: the hierarchical depth (min and max, `Rg32Float`,
   first level half the next power of two, `HzbLayout`) builds one level per pass and its first
   level writes the linear depth history; GTAO (Jimenez et al. 2016: horizon search per slice,
   closed-form cosine-weighted integral, bent normal, multiple-bounce fit) at half or full
-  resolution, a 5x5 edge-aware blur and a temporal pass with min-max clamping; reflections drawn
-  from the GGX distribution of visible normals (Heitz 2018), traced through the hierarchical depth,
-  resolved at full resolution by reusing the rays of neighbors with the ratio estimator (sum of
-  f/pdf times light over sum of f/pdf, Stachowiak 2015) and Karis weighting, the light read from
-  the previous frame's lit scene at the reprojected hit, then a temporal pass clipping in YCoCg;
-  diffuse light with the same tracer and resolve over cosine rays, a blur, and the temporal pass.
+  resolution, then a temporal pass with min-max clamping whose upsample also blurs it (a Gaussian
+  of one signal texel over three by three texels, weighted by depth and normal: the blur fused into
+  the accumulation); reflections drawn from the GGX distribution of visible normals (Heitz 2018),
+  traced through the hierarchical depth, resolved at the resolution of the rays by reusing the rays
+  of neighbors with the ratio estimator (sum of f/pdf times light over sum of f/pdf, Stachowiak
+  2015) and Karis weighting, the light read from the previous frame's lit scene at the reprojected
+  hit, then a temporal pass clipping in YCoCg; diffuse light with the same tracer and resolve over
+  cosine rays, a 5x5 edge-aware blur at the ray resolution, and the temporal pass. Only the temporal
+  passes work at full resolution: they upsample from the three by three signal texels around each
+  pixel, by the bilinear tent (with a small floor, so that a matching texel further away stands in
+  where the nearest ones lie on another surface) times closeness in depth and normal. A guide of
+  each signal resolution (`shaders/guide.comp`, `Rgba32Float`: linear depth, octahedral normal and
+  roughness of the pixel each signal texel stands for this frame) replaces the G-buffer reads of
+  the resolves, the blur and the upsample, and the blur and temporal passes load their texels and
+  guides once per workgroup into shared memory.
   Histories are graph histories: linear depth, lit scene with mips (copied after the transparent
   pass), occlusion, reflections, diffuse light; a frame of another size or after a frame without
   the passes starts them over. Reflections and diffuse light start on the second frame.
@@ -849,14 +982,30 @@ modern engine that the first slice must not prevent; they are not part of that s
   normal times `min(visibility, 1 - h)`, and without it the fallback times the multiple-bounce
   visibility. Probes (worldgi) replace the fallback hooks (`indirectDiffuseFallback`,
   `indirectSpecularFallback`) and take the misses of the rays; the screen keeps what it sees.
-- Decision: `RenderSettings.screenSpace` (`ScreenSpaceSettings`) turns the passes on per frame
-  (off by default: the histories make each frame depend on the frames before it, which the tests of
-  frame equality and of exact pass lists do not expect), with occlusion, reflection, diffuse and
+- Decision: `RenderSettings.screenSpace` (`ScreenSpaceSettings`) turns the passes on per frame,
+  with occlusion, reflection, diffuse and
   temporal settings and a debug view (occlusion, bent normals, reflections, diffuse light, hit
   coverage, motion, normals, roughness) drawn over the display after the output pass. They run where
   the device has compute, storage textures, storage buffers, sampled depth and two color images; the
-  frame graph is unchanged elsewhere. A Halton jitter of the projection exists
-  (`TemporalSettings.jitter`, off) for a TAA pass that is not written.
+  frame graph is unchanged elsewhere.
+- Decision: the screen-space passes are on by default (`ScreenSpaceSettings.enabled`, occlusion and
+  reflections; diffuse light stays opt-in), decided 2026-12-12 once every test that compares frames
+  or exact pass lists sets the setting itself (56 renderer creations in the functional, integration
+  and stress suites, and the View tests through `frameEqualitySettings`), and the functional (252)
+  and Vulkan integration (76) suites passed with the default on. A program or test that compares
+  frames turns them off: the histories make each frame depend on the ones before it. The render
+  benchmark sets the setting from its options, so its direct and GI baselines are unchanged.
+- Decision: temporal anti-aliasing (`ScreenSpaceSettings.antiAliasing`, `AntiAliasingSettings`, off
+  by default) resolves the Halton jitter of the projection, which it turns on: a compute pass
+  (`shaders/taa.comp`) after the transparent pass and the lit scene copy, before post-processing,
+  reads the resolved scene color (a target declared with descriptors, multisampled or not), takes
+  the motion of the nearest surface of the three by three neighborhood (the background reprojected
+  at the far plane), reads its history (graph history "anti-aliased scene") with a Catmull-Rom
+  filter of five bilinear taps, clips it toward the neighborhood's mean in YCoCg and coverage
+  within `clipGamma` deviations and its bounds (Salvi), scales it by the exposure ratio, and blends
+  with weights divided by luminance (Karis 2014). Post-processing and the output pass read the
+  anti-aliased texture (`bindColor`). It needs the G-buffer's motion, so it runs with the
+  screen-space passes.
 - Progress: on lavapipe under the validation layer (no message), `integration/screenspace.swg`
   checks that the occlusion darkens the inner corner of a floor and a wall (debug view: visibility
   0.77 at the corner against 0.99 on the open floor) and the lit corner (189 to 121 of 255 in red)
@@ -867,7 +1016,17 @@ modern engine that the first slice must not prevent; they are not part of that s
   reprojection, the previous transforms by slot and generation, the hierarchical depth sizes, the
   slice integral, the multiple-bounce fit, the specular occlusion, and the graph on the recording
   device: the passes of the first and second frames, the histories, the G-buffer target, nothing
-  without the setting or without storage textures, and the restart after a resize.
+  without the setting or without storage textures, and the restart after a resize; that every
+  pass before the histories writes at the signal resolution, that a single-sampled frame has a
+  depth copy and no prepass and a multisampled one the reverse, and that anti-aliasing jitters the
+  frame and the output reads its history, with one or four samples.
+- Progress: on lavapipe under the validation layer (no message), the depth copy shows exactly the
+  frame of the depth prepass (0 pixels differ, two materials, overlapping boxes); temporal
+  anti-aliasing of a glowing box against black, after 16 frames, gives 78 partly covered edge
+  pixels against 84 with four samples per pixel and 0 single-sampled, within 32 of 255 of the
+  four-sample value on average, and keeps the inside exact; a glowing cube resting 12 frames then
+  moving 0.35 m per frame leaves no trail where it rested and where it passed (71 of 255 with and
+  without anti-aliasing) and shows at once where it arrived (250 and 250).
 - Progress: cost of each pass on lavapipe at 320x180 (four shared cores, the last frame of twelve,
   occlusion, reflections and diffuse light at half resolution, a room of four boxes): G-buffer
   0.62 ms, hierarchical depth 1.64 ms (all levels), GTAO 1.11 ms, its blur 2.11 ms, its temporal
@@ -875,7 +1034,27 @@ modern engine that the first slice must not prevent; they are not part of that s
   resolve 5.29 ms, blur 4.67 ms, temporal 2.63 ms, lit scene copy 1.29 ms; the frame's GPU median is
   44.3 ms against 4.2 ms without. lavapipe runs compute on the CPU, so these weigh the passes
   against each other, not against a GPU; the full-resolution passes (resolves, blurs, temporal
-  passes) dominate.
+  passes) dominated.
+- Progress: the same scene after the resolves, the diffuse blur and the guides moved to the ray
+  resolution and the occlusion blur into its temporal pass, 2026-12-12, measured as each pass's
+  shortest time over 40 frames after 8 of warm-up (the cost test now keeps minima, which other work
+  only lengthens), the best of two runs alternating the master build and this one on a machine at a
+  load of about 20 on four cores: G-buffer 0.83 to 0.83 ms, hierarchical depth 1.09 to 1.17, guide
+  (new) 0.25, GTAO 1.91 to 1.84, its blur 2.39 to none, its temporal pass 2.48 to 3.32, reflection
+  trace 2.54 to 2.84, resolve 5.83 to 1.80, temporal 2.59 to 4.17, diffuse trace 2.55 to 2.70,
+  resolve 21.0 to 5.17, blur 19.8 to 0.96, temporal 2.54 to 3.45, lit scene copy 0.90 to 0.92. The
+  passes that were at full resolution (resolves, blurs, temporal passes) fall from 56.6 to 18.9 ms,
+  the screen-space passes from 65.6 to 28.6 ms, the frame's best GPU time from 150 to 92 ms (10 ms
+  without the passes). The load inflates the heavy passes of the master build most (its diffuse
+  resolve and blur measured 10.7 and 4.8 ms in a quieter run), so the ratio is uncertain, not its
+  direction. The temporal passes cost more than before: nine guided taps and a shared tile.
+- Progress: the `sponza` fixture with probes and screen (`gi-run --frames 120`, `-gi` and
+  `-screen-space`), 2026-12-12, master build to this one: noon atrium FLIP 0.0745 to 0.0749, SSIM
+  0.788 to 0.789, PSNR 30.22 to 30.21 dB, Rel. 0.0881 to 0.0879, indirect rel. 0.153 to 0.152,
+  indirect energy 0.953 to 0.952; lamp atrium FLIP 0.0598 to 0.0599, SSIM 0.867 to 0.867, PSNR
+  29.94 to 29.94 dB, Rel. 0.1405 to 0.1406, indirect rel. 0.445 to 0.444, indirect energy 0.870 to
+  0.867. The master build reproduces the earlier table exactly; the screen-space change is
+  neutral in quality.
 - Progress: the `sponza` fixture with the screen-space passes on (`gi-run --prism-option=-screen-space
   --prism-option=true`, occlusion, reflections and diffuse light at their defaults, five steady
   frames), 2026-12-11, lavapipe, 640x360 against the cached 256-sample reference, four views:
@@ -1063,10 +1242,14 @@ modern engine that the first slice must not prevent; they are not part of that s
   for the rough and missed lobes; amortize the irradiance blend (a probe per workgroup with its rays
   in shared memory); measure convergence against frames and the ray budget, and lower the default
   hysteresis or prioritize fresh probes; explain the second pipeline that draws nothing.
-  Screen-space: halve the cost of the full-resolution passes (resolve at the ray resolution and
-  upsample in the temporal pass, fuse the occlusion blur into its temporal pass), a TAA pass that
-  resolves the jitter, the depth of a single-sampled prepass reused as the G-buffer depth, and turn
-  the passes on by default once the suites that compare frames set them explicitly. Render the pinned 1280x720, 1024-sample reference
+  Screen-space: run the temporal passes of occlusion, reflections and diffuse light as one pass
+  over three histories (one G-buffer read, one reprojection test), or at the signal resolution with
+  the depth- and normal-aware upsample moved into the shading; time the passes on a GPU, where
+  the shared tiles should pay, and on an idle machine for a firm ratio; give transparent surfaces
+  motion (or a reactive mask) for the anti-aliasing, and a sharpening pass after it if the
+  Catmull-Rom fetch proves soft; tell the anti-aliasing of a cut (camera jump) by the depth history
+  rather than by clipping alone; turn anti-aliasing on by default with single sampling once it is
+  judged against MSAA on Sponza. Render the pinned 1280x720, 1024-sample reference
   once on a workstation and keep its cache, and time the passes on a GPU.
 - Done when: in Sponza, moving the sun changes the bounced light in the galleries within a few
   frames, at interactive frame times on a mid-range GPU, and the image stays close to the path-
@@ -1127,8 +1310,32 @@ modern engine that the first slice must not prevent; they are not part of that s
   gathered once, rANS decoded in registers and SIMD for its tables and zigzag decoding. `decode` takes
   `Limits` on faces, points and bytes, and `Draco.GltfDecoder` implements
   `Gltf.IPrimitiveDecoder` for `KHR_draco_mesh_compression`, which the glTF importer uses
-  unless another decoder is registered. Missing: BC7, ASTC and ETC2 upload through the device
-  contract.
+  unless another decoder is registered. The device contract takes block formats:
+  `TextureFormat` has BC1 to BC7 (BC6H unsigned and signed), ASTC 4x4 and ETC2 (RGB and RGBA)
+  with their sRGB variants, `DeviceFeatures` says which of the three families (BC, ASTC, ETC2) the device samples and
+  `preferredTextureCompression` picks BC7, then ASTC, then ETC2. `createTexture` takes every
+  level of a compressed texture, largest first, and `writeTexture` takes whole blocks; compressed
+  textures are never renderable, 3D or read back. The Vulkan device enables the BC, ASTC LDR and
+  ETC2 features and reports one only when both encodings can be sampled, filtered and copied
+  into. `ImportOptions.textureCompression` makes the glTF importer keep, next to the RGBA8 image,
+  the transcoded block chain of each KTX2 image (`Scene.compressedImages`), and the stored chain
+  of a KTX2 or DDS texture of BC, ASTC or ETC2 blocks, turned top-down by
+  `Pixel.CompressedTextureSource.turnTopDown`; `Renderer.upload` uploads that chain when the
+  device samples its format, else the RGBA8 image. A color read needs an sRGB variant, so BC4,
+  BC5 and BC6H blocks go up only for data reads, and BC4 reads as red on the GPU and as gray when
+  decoded, so its blocks go up only for images every material reads through its red channel.
+  Pixel extracts BC6H blocks from DDS and KTX2 and decodes them to RGB half floats. HDR
+  environment panoramas are still baked from decoded images.
+  A recording test checks the contract, the import of the FlightHelmet lenses KTX2 to each target
+  and the fallback; an integration test (`integration/compressedtextures.swg`) draws each format
+  the device samples and compares it with the CPU decode: the transcoded lenses texture within 1,
+  BC1 to BC5 within 2 (BC3 alpha, BC4 and BC5 interpolation rounds differently across decoders),
+  BC6H exactly. It passes on lavapipe (Mesa 25.2, Linux) for BC7 and BC1 to BC6H under the
+  validation layer; lavapipe has no ASTC or ETC2, which still wait for a GPU.
+  Pixel's OpenGL renderer uploads BC1 to BC7 blocks directly, BC6H included as RGB half floats:
+  blocks that cannot turn bottom-up go up top-down, and the base shader flips their vertical
+  texture coordinate while readback reverses their rows. It keeps decoding ETC2 and ASTC on the
+  CPU.
 - Next: speed up the meshopt attribute codec with the byte-shuffle group
   decode of the reference SIMD path through `Math.Simd`. Then load through background I/O jobs
   of the task graph (std.core.064) whose priority comes from screen coverage and distance,
@@ -1543,8 +1750,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   DamagedHelmet `submit` 0.13 to 0.08 ms. Frames are bit-identical on the three scenes.
 - Remaining encoding cost: about 1 us per recorded Vulkan command on lavapipe (a push, a draw and,
   per mesh, a vertex and an index bind), on one thread: parallel translation (std.prism.014). The
-  draw table is rewritten whole every frame; an open world uploads only the instances that moved,
-  and later builds the draw list on the GPU (std.prism.012). Every pipeline switch still writes a
+  draw table uploads only the range of records that changed since the last frame; an open world
+  later builds the draw list on the GPU (std.prism.012). Every pipeline switch still writes a
   set-1 set for the per-pass bindings, since each pipeline has its own set layout: sharing one
   layout between pipelines with the same bindings removes those writes.
 - Next: write the lighting passes against this contract (std.prism.023). Move the forward,

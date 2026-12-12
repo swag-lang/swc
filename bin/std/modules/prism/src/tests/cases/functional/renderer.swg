@@ -192,7 +192,8 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     place(ref scene, triangle(1))
 
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
+    var renderer = studioRenderer(ref device)
+    renderer.settings.screenSpace.enabled = false
     let before = device.textures.count
     render(ref device, ref renderer, ref scene)
 
@@ -251,6 +252,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
     render(ref device, ref renderer, ref scene)
 
     let draws = recordedDraws(device)
@@ -279,6 +281,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
     render(ref device, ref renderer, ref scene)
 
     let draws = recordedDraws(device)
@@ -327,6 +330,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
     render(ref device, ref renderer, ref scene)
 
     // Draws are sorted by pipeline, and a primitive without normals has its own: take them back
@@ -363,7 +367,8 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 #test
 {
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
+    var renderer = studioRenderer(ref device)
+    renderer.settings.screenSpace.enabled = false
 
     // Measured frames would add a query pool per frame in flight.
     renderer.profiler().setEnabled(false)
@@ -407,7 +412,8 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 #test
 {
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
+    var renderer = studioRenderer(ref device)
+    renderer.settings.screenSpace.enabled = false
 
     var scene: Scene
     place(ref scene, triangle(NoMaterial))
@@ -445,6 +451,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
     renderer.settings.exposure   = Exposure.fromEv100(2)
     renderer.settings.toneMapper = .Aces
     render(ref device, ref renderer, ref scene)
@@ -474,6 +481,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
     render(ref device, ref renderer, ref scene)
 
     // Prepass, forward, transparent, and output.
@@ -521,6 +529,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
     render(ref device, ref renderer, ref scene)
 
     var camera: OrbitCamera
@@ -560,6 +569,7 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
 
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
     render(ref device, ref renderer, ref scene)
 
     // Prepass, forward, copy, transparent, and output.
@@ -591,6 +601,7 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
     var blitting: RecordingDevice
     blitting.featureSet.storageTextures = false
     var blitted = expect Renderer.create(ref blitting)
+    blitted.settings.screenSpace.enabled = false
     render(ref blitting, ref blitted, ref scene)
     let blits = blitting.framePasses()[2].commands
     Swag.require(countOf(blits, .Dispatch) == 0 and countOf(blits, .GenerateMipmaps) == 1)
@@ -610,6 +621,7 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
 
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
     render(ref device, ref renderer, ref scene)
 
     // The second frame takes the second frame slot, with its own timestamp queries.
@@ -626,4 +638,35 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
 
     render(ref device, ref renderer, ref scene)
     Swag.require(device.liveCount() == created)
+}
+
+// Creating a renderer bakes no environment. The first frame without one bakes the studio, once;
+// a renderer whose caller set an environment before its first frame never bakes the studio.
+#test
+{
+    var scene: Scene
+    place(ref scene, triangle(NoMaterial))
+
+    var device: RecordingDevice
+    var studio = expect Renderer.create(ref device)
+    Swag.require(studio.environment == null and studio.environments.count == 0)
+    render(ref device, ref studio, ref scene)
+    Swag.require(studio.environments.count == 1 and studio.environment == studio.environments[0].environment)
+    render(ref device, ref studio, ref scene)
+    Swag.require(studio.environments.count == 1)
+
+    var lit = expect Renderer.create(ref device)
+    expect lit.setEnvironment(Pixel.Image.create(8, 4, .RGBF32), {cubeSize: 16, specularSize: 16, sheenSize: 16})
+    let set = lit.environment
+    render(ref device, ref lit, ref scene)
+    Swag.require(lit.environments.count == 1 and lit.environment == set)
+}
+
+// Baked environments are kept under the directory the options name, under the temporary
+// directory by default, and nowhere when the disk cache is off; a test run keeps none by default.
+#test
+{
+    Swag.require(Renderer.environmentCacheDirectory({}).isEmpty())
+    Swag.require(Renderer.environmentCacheDirectory({cacheDirectory: "environments"}) == "environments")
+    Swag.require(Renderer.environmentCacheDirectory({cacheDirectory: "environments", diskCache: false}).isEmpty())
 }

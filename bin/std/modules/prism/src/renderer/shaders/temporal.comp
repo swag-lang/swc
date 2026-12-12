@@ -1,8 +1,13 @@
 // Accumulates a noisy screen-space signal over frames, at full resolution.
 //
-// The current signal, of full or half resolution, is upsampled to each texel by the depth-aware
-// weights of its nearest signal texels. The texel's previous coordinates come from the motion of
-// the G-buffer; the history there is kept when the linear depth the previous frame stored at that
+// The current signal, of full or half resolution, is upsampled to each texel from the three by
+// three signal texels around it, each weighted by a spatial kernel times its closeness in depth
+// and normal to the texel, which the guide of the signal's resolution holds: the kernel is the
+// bilinear tent for a plain upsample, so that a texel reads its four nearest signal texels, with
+// a small floor that lets a matching texel further away stand in where the nearest ones lie on
+// another surface; with FILTER it is a Gaussian of one signal texel, the edge-aware blur of the
+// signal fused into its accumulation. The texel's previous coordinates come from the motion of the
+// G-buffer; the history there is kept when the linear depth the previous frame stored at that
 // place matches the depth the point had then, and rectified: clamped to the box of the current
 // neighborhood (per channel), or clipped toward its mean within a few deviations (in YCoCg for
 // colors), so that it cannot keep what the scene no longer shows. The blend then keeps most of the
@@ -15,19 +20,24 @@ PRISM_PUSH_CONSTANTS
 {
     uint  view;              // Record of the view buffer.
     uint  depth;             // Depth of the G-buffer.
+    uint  normals;           // Normals of the G-buffer.
     uint  motion;            // Motion of the G-buffer: current minus previous texture coordinates.
     uint  current;           // Signal of this frame, sampled.
+    uint  guide;             // Guide of the signal's resolution.
     uint  history;           // Previous image of the history, sampled.
     uint  previousDepth;     // Linear depth of the previous frame, sampled.
     uint  destination;       // Storage view of the current image of the history.
     uint  scale;             // Full-resolution texels per signal texel along each axis: 1 or 2.
     uvec2 signalSize;        // Texels of the signal.
-    uint  historyValid;      // Whether the previous image holds the last frame's result.
-    uint  kind;              // 0: occlusion, clamped per channel; 1: colors, clipped in YCoCg.
+    uint  flags;             // HistoryValid, Colors and Filter bits.
     float blend;             // Weight of the current signal in a steady state.
     float depthTolerance;    // Relative depth difference past which the history is dropped.
     float clipGamma;         // Deviations of the neighborhood the history may stay from its mean.
 } pc;
+
+const uint HistoryValid = 1u;     // The previous image holds the last frame's result.
+const uint Colors       = 2u;     // Colors, clipped in YCoCg; occlusion otherwise, clamped per channel.
+const uint Filter       = 4u;     // The upsample also blurs the signal.
 
 vec3 toYCoCg(vec3 c)
 {
@@ -42,12 +52,25 @@ vec3 fromYCoCg(vec3 c)
 // Converts a signal to the space where its neighborhood is measured, and back.
 vec4 toSpace(vec4 value)
 {
-    return pc.kind == 1u ? vec4(toYCoCg(value.rgb), value.a) : value;
+    return (pc.flags & Colors) != 0u ? vec4(toYCoCg(value.rgb), value.a) : value;
 }
 
 vec4 fromSpace(vec4 value)
 {
-    return pc.kind == 1u ? vec4(fromYCoCg(value.rgb), value.a) : value;
+    return (pc.flags & Colors) != 0u ? vec4(fromYCoCg(value.rgb), value.a) : value;
+}
+
+// The signal texels and guides a workgroup of eight by eight texels reads, loaded once into
+// shared memory: at most ten by ten signal texels, those of full resolution around eight by
+// eight texels, with the guide as the linear depth and the decoded normal.
+const int Tile = 10;
+shared vec4 tileValues[Tile * Tile];
+shared vec4 tileGuides[Tile * Tile];
+
+// Returns the nearest signal texel of a texel at `position`, in signal texels.
+ivec2 nearestCell(vec2 position)
+{
+    return ivec2(floor(position + 0.5));
 }
 
 void main()
@@ -55,60 +78,78 @@ void main()
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     ScreenView view = SCREEN_VIEW(pc.view);
     vec2 size = view.viewport.xy;
+
+    // Load the tile of the workgroup, whose first texel is one before the nearest signal texel of
+    // its first full-resolution texel.
+    ivec2 offset     = signalOffset(view, pc.scale);
+    ivec2 signalLast = ivec2(pc.signalSize) - 1;
+    ivec2 groupFirst = ivec2(gl_WorkGroupID.xy) * 8;
+    ivec2 tileFirst  = nearestCell(vec2(groupFirst - offset) / float(pc.scale)) - 1;
+    for (uint i = gl_LocalInvocationIndex; i < uint(Tile * Tile); i += 64u)
+    {
+        ivec2 cell = clamp(tileFirst + ivec2(int(i) % Tile, int(i) / Tile), ivec2(0), signalLast);
+        SignalGuide guide = readGuide(pc.guide, cell);
+        tileValues[i] = fetchTexel(pc.current, cell, 0);
+        tileGuides[i] = vec4(guide.depth, guide.normal);
+    }
+
+    barrier();
     if (any(greaterThanEqual(p, ivec2(size))))
         return;
 
-    float d = fetchTexel(pc.depth, p, 0).x;
+    bool  colors = (pc.flags & Colors) != 0u;
+    float d      = fetchTexel(pc.depth, p, 0).x;
     if (d >= 1.0)
     {
-        imageStore(IMAGE_RGBA16F(pc.destination), p, pc.kind == 1u ? vec4(0.0) : vec4(0.0, 0.0, 0.0, 1.0));
+        imageStore(IMAGE_RGBA16F(pc.destination), p, colors ? vec4(0.0) : vec4(0.0, 0.0, 0.0, 1.0));
         return;
     }
 
-    uint  frame  = uint(view.camera.w);
-    int   scale  = int(pc.scale);
-    ivec2 offset = scale > 1 ? ivec2(frame & 1u, (frame >> 1) & 1u) : ivec2(0);
-    ivec2 last   = ivec2(size) - 1;
-    ivec2 signalLast = ivec2(pc.signalSize) - 1;
-    float depth  = linearDepth(view, d);
+    bool  filtered   = (pc.flags & Filter) != 0u;
+    float depth      = linearDepth(view, d);
+    vec3  normal     = readGBuffer(pc.normals, p).normal;
+    float depthSigma = filtered ? 0.05 : 0.02;
 
-    // Upsample: the four nearest signal texels, by bilinear weight times closeness in depth.
-    vec2  position = (vec2(p - offset)) / float(scale);
-    ivec2 base     = ivec2(floor(position));
-    vec2  f        = position - vec2(base);
+    // Upsample from the three by three signal texels around the texel, and measure the moments
+    // of the same neighborhood.
+    vec2  position = vec2(p - offset) / float(pc.scale);
+    ivec2 nearest  = nearestCell(position);
     vec4  current  = vec4(0.0);
+    vec4  plain    = vec4(0.0);
     float total    = 0.0;
-    for (int i = 0; i < 4; ++i)
-    {
-        ivec2 corner     = ivec2(i & 1, i >> 1);
-        ivec2 cell       = clamp(base + corner, ivec2(0), signalLast);
-        ivec2 source     = min(cell * scale + offset, last);
-        float cellDepth  = linearDepth(view, fetchTexel(pc.depth, source, 0).x);
-        vec2  bilinear   = mix(1.0 - f, f, vec2(corner));
-        float weight     = bilinear.x * bilinear.y * exp(-abs(cellDepth - depth) / (0.02 * depth)) + 1e-6;
-        current += fetchTexel(pc.current, cell, 0) * weight;
-        total   += weight;
-    }
-
-    current /= total;
-
-    // Moments of the current neighborhood, three by three signal texels.
-    ivec2 nearest = clamp(ivec2(round(position)), ivec2(0), signalLast);
-    vec4  m1      = vec4(0.0);
-    vec4  m2      = vec4(0.0);
-    vec4  low     = vec4(1e30);
-    vec4  high    = vec4(-1e30);
+    float spatialTotal = 0.0;
+    vec4  m1   = vec4(0.0);
+    vec4  m2   = vec4(0.0);
+    vec4  low  = vec4(1e30);
+    vec4  high = vec4(-1e30);
     for (int y = -1; y <= 1; ++y)
     {
         for (int x = -1; x <= 1; ++x)
         {
-            vec4 value = toSpace(fetchTexel(pc.current, clamp(nearest + ivec2(x, y), ivec2(0), signalLast), 0));
-            m1 += value;
-            m2 += value * value;
-            low  = min(low, value);
-            high = max(high, value);
+            ivec2 cell  = nearest + ivec2(x, y);
+            ivec2 local = cell - tileFirst;
+            int   index = local.y * Tile + local.x;
+            vec4  value = tileValues[index];
+            vec4  moved = toSpace(value);
+            m1  += moved;
+            m2  += moved * moved;
+            low  = min(low, moved);
+            high = max(high, moved);
+
+            vec2  delta   = vec2(clamp(cell, ivec2(0), signalLast)) - position;
+            vec2  tent    = max(1.0 - abs(delta), vec2(0.0));
+            float spatial = filtered ? exp(-0.5 * dot(delta, delta)) : tent.x * tent.y + 0.01;
+            vec4  other   = tileGuides[index];
+            float weight  = other.x > 0.0 ? spatial * geometricSimilarity(depth, normal, other.x, other.yzw, depthSigma, 8.0) : 0.0;
+            current      += value * weight;
+            total        += weight;
+            plain        += value * spatial;
+            spatialTotal += spatial;
         }
     }
+
+    // Where no neighbor lies on this surface, the spatial weights alone.
+    current = total > 1e-4 * spatialTotal ? current / total : plain / spatialTotal;
 
     vec4 mean      = m1 / 9.0;
     vec4 deviation = sqrt(max(m2 / 9.0 - mean * mean, vec4(0.0)));
@@ -119,7 +160,7 @@ void main()
     vec2  previous = uv - motion;
     float alpha    = 1.0;
     vec4  result   = current;
-    if (pc.historyValid != 0u && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
+    if ((pc.flags & HistoryValid) != 0u && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
     {
         vec3  world    = worldPosition(view, uv, d);
         float expected = previousDepth(view, world);
@@ -127,7 +168,7 @@ void main()
         if (abs(stored - expected) <= pc.depthTolerance * expected)
         {
             vec4 history = toSpace(sampleTexture(pc.history, view.samplers.y, previous, 0.0));
-            if (pc.kind == 1u)
+            if (colors)
             {
                 // Clip toward the mean, within the box of the deviations.
                 vec4 extent = max(deviation * pc.clipGamma, vec4(1e-4));

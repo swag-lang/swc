@@ -43,6 +43,7 @@ func meanRed(image: Pixel.Image)->f64
     let gpu: IDevice = device
 
     var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     expect renderer.setEnvironment(uniformEnvironment(1))
     with ref renderer.settings
     {
@@ -98,6 +99,7 @@ func meanRed(image: Pixel.Image)->f64
     let gpu: IDevice = device
 
     var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     with ref renderer.settings
     {
         .mode        = .PathTraced
@@ -151,6 +153,7 @@ func meanRed(image: Pixel.Image)->f64
     let gpu: IDevice = device
 
     var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     with ref renderer.settings
     {
         .mode        = .PathTraced

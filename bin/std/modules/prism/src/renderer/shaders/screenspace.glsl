@@ -145,6 +145,59 @@ GBufferSample readGBuffer(uint normalsIndex, ivec2 p)
     return result;
 }
 
+// Returns the offset, within its block of `scale` by `scale` pixels, of the pixel a texel of a
+// reduced-resolution signal stands for this frame: a half-resolution signal takes each frame
+// another pixel of its two by two block.
+ivec2 signalOffset(ScreenView view, uint scale)
+{
+    uint frame = uint(view.camera.w);
+    return scale > 1u ? ivec2(frame & 1u, (frame >> 1) & 1u) : ivec2(0);
+}
+
+// Returns the pixel texel `cell` of a signal of `scale` stands for, with `offset` from `signalOffset`.
+ivec2 signalPixel(ScreenView view, ivec2 cell, uint scale, ivec2 offset)
+{
+    return min(cell * int(scale) + offset, ivec2(view.viewport.xy) - 1);
+}
+
+// Returns the world position seen at texture coordinates `uv` at positive view depth `depth`.
+vec3 worldFromLinearDepth(ScreenView view, vec2 uv, float depth)
+{
+    vec2 ndc = uv * 2.0 - 1.0 - view.jitter.xy;
+    return (view.inverseView * vec4(ndc * depth / view.projection.xy, -depth, 1.0)).xyz;
+}
+
+// One texel of a signal guide, written by `guide.comp` at the resolution of a signal: the linear
+// depth, the normal and the roughness of the pixel the signal texel stands for, so that the
+// passes that compare signal texels read one texel each instead of the depth and the normals of
+// the G-buffer. A depth of zero marks the sky.
+struct SignalGuide
+{
+    float depth;
+    vec3  normal;
+    float roughness;
+};
+
+SignalGuide readGuide(uint guideIndex, ivec2 cell)
+{
+    vec4 texel = fetchTexel(guideIndex, cell, 0);
+    SignalGuide result;
+    result.depth     = texel.x;
+    result.normal    = decodeOctahedral(texel.yz);
+    result.roughness = texel.w;
+    return result;
+}
+
+// Returns how alike two surfaces are, from 0 to 1, by their linear depths and normals: the
+// depth term halves, about, at a relative difference `depthSigma`, the normal term is the cosine
+// to the power `normalPower`.
+float geometricSimilarity(float depth, vec3 normal, float otherDepth, vec3 otherNormal, float depthSigma, float normalPower)
+{
+    float depthTerm  = exp(-abs(otherDepth - depth) / (depthSigma * depth));
+    float normalTerm = pow(max(dot(normal, otherNormal), 0.0), normalPower);
+    return depthTerm * normalTerm;
+}
+
 // A hash of a texel and a frame to a number from 0 to 1, after Jimenez's interleaved gradient
 // noise, which spreads its error to high frequencies that a small blur and accumulation remove.
 float interleavedGradientNoise(vec2 p, uint frame)

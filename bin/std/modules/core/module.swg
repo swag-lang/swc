@@ -7,7 +7,7 @@ diagnostics, input, and access to the host environment.
 The APIs are grouped into focused namespaces such as [[Core.Math]], [[Core.File]],
 [[Core.Path]], [[Core.Time]], [[Core.Threading]], [[Core.Sync]],
 [[Core.Serialization]], [[Core.Globalization]], [[Core.Scc]], [[Core.Crypto]], and
-[[Core.Reflection]]. Frequently used value types, including [[Core.Array]], [[Core.HashTable]],
+[[Core.FileStore]], [[Core.Reflection]]. Frequently used value types, including [[Core.Array]], [[Core.HashTable]],
 [[Core.OrderedMap]], [[Core.OrderedSet]],
 [[Core.Deque]], [[Core.PriorityQueue]], and [[Core.String]], live directly in `Core`.
 
@@ -194,6 +194,21 @@ try reader.initialize("film.scc")
 var videoWindow: [256 * 1024] u8
 discard try reader.readChunkRange(movieId, 20 * 1024 * 1024, videoWindow)
 discard try reader.readChunk(subtitlesId)
+```
+
+## Search a stable file collection
+
+[[Core.FileStore]] keeps SCC items under permanent GUID paths and indexes their display names,
+tags, GUID-linked virtual folders, typed properties, and direct dependencies. Its Core-owned catalogue
+answers exact queries from memory after opening; use `Catalog.refreshItem` after an item edit or
+`Catalog.refresh` to reconcile external changes.
+
+```swag
+using Core
+
+var catalog = try FileStore.Catalog.open("assets")
+let matchingItems = catalog.searchTag("texture")
+let missingTargets = catalog.missingTargets()
 ```
 */
 #static if #os == Swag.TargetOs.Windows

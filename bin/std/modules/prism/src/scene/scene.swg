@@ -9,6 +9,11 @@ using Core, Core.Math
 // draws. Indices between arrays are validated by importers, so a renderer can trust them. A
 // material reads a [[Prism.Texture]], which pairs an image with a [[Prism.Sampler]], so one image
 // can be read through several samplers and uploaded once.
+//
+// An importer asked for [[Prism.ImportOptions.textureCompression]] keeps, beside the decoded image
+// of a universal texture, its blocks in that format, and the blocks of a texture stored as BC, ASTC
+// or ETC2 blocks; a [[Prism.Renderer]] uploads them where the device samples them, and the decoded
+// image elsewhere.
 struct Scene
 {
     public
@@ -20,6 +25,7 @@ struct Scene
         textures:          Array!{Texture}         // Images read through samplers, referenced by materials.
         samplers:          Array!{Sampler}         // Filtering and wrapping modes of textures.
         images:            Array!{Pixel.Image}     // Decoded texture images; one that could not be read is empty.
+        compressedImages:  Array!{CompressedImage}     // GPU blocks of `images`, indexed like them, when the importer kept them; empty otherwise.
         lights:            Array!{Light}           // Punctual lights placed by nodes.
         cameras:           Array!{Camera}          // Cameras placed by nodes.
         skins:             Array!{Skin}            // Joint hierarchies that deform skinned meshes.

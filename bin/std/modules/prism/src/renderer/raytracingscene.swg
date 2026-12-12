@@ -52,7 +52,7 @@ struct RayTracingScenePass
 
 impl IRenderPass for RayTracingScenePass
 {
-    mtd impl record(_: *const RenderGraph, commands: *CommandList)
+    mtd impl record(_: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         let scene = unwrap .scene
         if .bottoms

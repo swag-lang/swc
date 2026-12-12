@@ -10,6 +10,8 @@ public enum CompressedTextureFormat
     BC3          // Four-by-four DXT5 blocks with interpolated alpha.
     BC4          // Four-by-four unsigned single-channel blocks.
     BC5          // Four-by-four unsigned two-channel blocks.
+    BC6HUnsigned // Four-by-four 16-byte HDR RGB blocks of unsigned half floats.
+    BC6HSigned   // Four-by-four 16-byte HDR RGB blocks of signed half floats.
     BC7          // Four-by-four mode-coded RGBA blocks.
     ASTC4x4      // Four-by-four 16-byte ASTC LDR blocks.
     ETC2RGB      // Four-by-four 8-byte ETC2 RGB blocks, which include ETC1 blocks.
@@ -25,7 +27,7 @@ public struct CompressedTextureSource
 {
     public readonly
     {
-        format:     CompressedTextureFormat = .BC3     // Block encoding used by the owned payload; BC4 and BC5 decode to grayscale and RG color, the other formats to RGBA.
+        format:     CompressedTextureFormat = .BC3     // Block encoding used by the owned payload; BC4 and BC5 decode to grayscale and RG color, BC6H to RGB half floats, the other formats to RGBA.
         width:      s32           // Subresource width in texels.
         height:     s32           // Subresource height in texels.
         level:      u32           // Zero-based mip level in the source container.
@@ -47,7 +49,7 @@ private func compressedBlockSize(format: CompressedTextureFormat)->u64
     switch #complete format
     {
     case .BC1, .BC4, .ETC2RGB:                       return 8
-    case .BC2, .BC3, .BC5, .BC7, .ASTC4x4, .ETC2RGBA: return 16
+    case .BC2, .BC3, .BC5, .BC6HUnsigned, .BC6HSigned, .BC7, .ASTC4x4, .ETC2RGBA: return 16
     }
 }
 
@@ -106,6 +108,114 @@ impl CompressedTextureSource
     // The view remains valid while this source stays alive and unchanged.
     mtd const data()->[..] const u8 => .blocks.toSlice()
 
+    // Reports whether the first row of blocks holds the top of the image, as GPU APIs that place
+    // texture coordinate zero at the top expect. Otherwise it holds the bottom, as [[Pixel.Image]]
+    // rows do.
+    mtd const isTopDown()->bool => .sourceTopDown
+
+    // Puts the first row of blocks at the top of the image, as GPU APIs that place texture
+    // coordinate zero at the top expect, and returns `true`; returns `false` and keeps the blocks
+    // when they cannot be turned. BC1 to BC5 blocks turn when the height is a multiple of four;
+    // BC6H, BC7, ASTC, and ETC2 blocks never turn, and keep the orientation of their container.
+    // [[Pixel.CompressedTextureSource.decode]] reads either orientation.
+    mtd turnTopDown()->bool
+    {
+        if .sourceTopDown
+        {
+            return true
+        }
+
+        if not .canFlipRows()
+        {
+            return false
+        }
+
+        .flipRows()
+        .sourceTopDown = true
+        return true
+    }
+
+    // Reports whether the block rows can be reversed in place.
+    private mtd const canFlipRows()->bool
+    {
+        switch #complete .format
+        {
+        case .BC1, .BC2, .BC3, .BC4, .BC5:
+            return .height % 4 == 0
+        case .BC6HUnsigned, .BC6HSigned, .BC7, .ASTC4x4, .ETC2RGB, .ETC2RGBA:
+            return false
+        }
+    }
+
+    // Reverses the order of the block rows and the texel rows inside each block.
+    private mtd flipRows()
+    {
+        let columns   = (cast(u64, .width) + 3) / 4
+        let rows      = cast(u64, .height) / 4
+        let blockSize = compressedBlockSize(.format)
+        let bytes     = .blocks.storage()
+        for row in 0 until rows / 2
+        {
+            let opposite = rows - row - 1
+            for column in columns
+            {
+                let first  = (row * columns + column) * blockSize
+                let second = (opposite * columns + column) * blockSize
+                for byte in blockSize
+                {
+                    let offset = cast(u64, byte)
+                    let value  = bytes[first + offset]
+                    bytes[first + offset]  = bytes[second + offset]
+                    bytes[second + offset] = value
+                }
+            }
+        }
+
+        for block in 0 until columns * rows
+        {
+            let address = bytes + block * blockSize
+            if .format == .BC1
+            {
+                flipBcColorRows(address)
+                continue
+            }
+
+            if .format == .BC2
+            {
+                // BC2 stores four 16-bit rows of explicit four-bit alpha before the
+                // BC1-style color block. Reverse both row groups within the block.
+                for byte in 0 until 2
+                {
+                    let first = address[byte]
+                    address[byte]     = address[6 + byte]
+                    address[6 + byte] = first
+                    let second = address[2 + byte]
+                    address[2 + byte] = address[4 + byte]
+                    address[4 + byte] = second
+                }
+
+                flipBcColorRows(address + 8)
+                continue
+            }
+
+            if .format == .BC4
+            {
+                flipBcChannelRows(address)
+                continue
+            }
+
+            if .format == .BC5
+            {
+                flipBcChannelRows(address)
+                flipBcChannelRows(address + 8)
+                continue
+            }
+
+            flipBcChannelRows(address)
+            flipBcColorRows(address + 8)
+        }
+    }
+
     internal mtd const retainedCapacity()->u64 => .blocks.capacity
 
     internal mtd initialize(format: CompressedTextureFormat, frame: ImageFrameInfo, isSrgb, hasAlpha: bool, alphaMode: AlphaMode, sourceTopDown: bool, data: [..] const u8) fail
@@ -129,89 +239,22 @@ impl CompressedTextureSource
         .blocks.add(data)
 
         // The CPU decoder returns bottom-up pixels. Convert complete block rows so direct GPU
-        // upload has the same orientation; partial final block rows require CPU decoding. BC7,
+        // upload has the same orientation; partial final block rows require CPU decoding. BC6H, BC7,
         // ASTC, and ETC2 blocks cannot reverse their rows in place, so they keep the source
         // orientation for the CPU decoder.
-        let flippable = .format != .BC7 and .format != .ASTC4x4 and .format != .ETC2RGB and .format != .ETC2RGBA
-        if sourceTopDown and .height % 4 == 0 and flippable
+        .sourceTopDown = sourceTopDown
+        if sourceTopDown and .canFlipRows()
         {
-            let columns   = (cast(u64, .width) + 3) / 4
-            let rows      = cast(u64, .height) / 4
-            let blockSize = compressedBlockSize(.format)
-            let bytes     = .blocks.storage()
-            for row in 0 until rows / 2
-            {
-                let opposite = rows - row - 1
-                for column in columns
-                {
-                    let first  = (row * columns + column) * blockSize
-                    let second = (opposite * columns + column) * blockSize
-                    for byte in blockSize
-                    {
-                        let offset = cast(u64, byte)
-                        let value  = bytes[first + offset]
-                        bytes[first + offset]  = bytes[second + offset]
-                        bytes[second + offset] = value
-                    }
-                }
-            }
-
-            for block in 0 until columns * rows
-            {
-                let address = bytes + block * blockSize
-                if .format == .BC1
-                {
-                    flipBcColorRows(address)
-                    continue
-                }
-
-                if .format == .BC2
-                {
-                    // BC2 stores four 16-bit rows of explicit four-bit alpha before the
-                    // BC1-style color block. Reverse both row groups within the block.
-                    for byte in 0 until 2
-                    {
-                        let first = address[byte]
-                        address[byte]     = address[6 + byte]
-                        address[6 + byte] = first
-                        let second = address[2 + byte]
-                        address[2 + byte] = address[4 + byte]
-                        address[4 + byte] = second
-                    }
-
-                    flipBcColorRows(address + 8)
-                    continue
-                }
-
-                if .format == .BC4
-                {
-                    flipBcChannelRows(address)
-                    continue
-                }
-
-                if .format == .BC5
-                {
-                    flipBcChannelRows(address)
-                    flipBcChannelRows(address + 8)
-                    continue
-                }
-
-                flipBcChannelRows(address)
-                flipBcColorRows(address + 8)
-            }
-
+            .flipRows()
             .sourceTopDown = false
-        }
-        else
-        {
-            .sourceTopDown = sourceTopDown
         }
     }
 
-    // Decodes the owned blocks into an RGBA8 image.
+    // Decodes the owned blocks into an RGBA8 image, or an RGBF16 image for BC6H.
     //
     // BC4 replicates its unsigned red-channel samples to RGB and sets alpha to 255.
     // BC5 preserves unsigned red and green samples, sets blue to 0, and sets alpha to 255.
+    // BC6H decodes its HDR color samples to RGB half floats; unsigned blocks have no negative values.
     // BC7 decodes its mode-coded color and alpha samples to RGBA.
     // ASTC4x4 decodes LDR blocks as the LDR profile defines for UNORM8 output, ignoring an sRGB
     // label. Illegal blocks, HDR endpoint modes, and HDR void-extent blocks decode to opaque magenta.
@@ -219,23 +262,25 @@ impl CompressedTextureSource
     // samples of its EAC alpha block.
     mtd const decode()->Image fail
     {
-        var image: #returntype
-        image.init(.width, .height, .RGBA8, .alphaMode)
-        image.allocPixels()
         var format: TextureBlocks.Format
         switch #complete .format
         {
-        case .BC1:      format = .BC1
-        case .BC2:      format = .BC2
-        case .BC3:      format = .BC3
-        case .BC4:      format = .BC4
-        case .BC5:      format = .BC5
-        case .BC7:      format = .BC7
+        case .BC1:          format = .BC1
+        case .BC2:          format = .BC2
+        case .BC3:          format = .BC3
+        case .BC4:          format = .BC4
+        case .BC5:          format = .BC5
+        case .BC6HUnsigned: format = .BC6HUnsigned
+        case .BC6HSigned:   format = .BC6HSigned
+        case .BC7:          format = .BC7
         case .ASTC4x4:  format = .ASTC4x4
         case .ETC2RGB:  format = .ETC2RGB
         case .ETC2RGBA: format = .ETC2RGBA
         }
 
+        var image: #returntype
+        image.init(.width, .height, TextureBlocks.decodedFormat(format), .alphaMode)
+        image.allocPixels()
         try TextureBlocks.decode(ref image, .blocks.toSlice(), format, .sourceTopDown)
         if .format == .BC1 and not .hasAlpha
         {
@@ -250,13 +295,15 @@ impl CompressedTextureSource
         return image
     }
 
-    // Creates a renderer-owned texture, uploading BC1, BC2, or BC3 directly when the backend supports it.
+    // Creates a renderer-owned texture, uploading the blocks directly when the backend supports
+    // their format.
     //
     // Backends without the optional compressed-texture capability decode the blocks to an image
-    // and use [[Pixel.IRenderer.addImage]]. ASTC and ETC2 sources always use that fallback.
-    // BC4/BC5/BC7, sRGB-labelled, premultiplied, top-down, and
-    // opaque RGB BC1 sources also use that fallback to preserve the current [[Pixel.Texture]] sampling
-    // and alpha contract. The returned texture belongs to `renderer`; this source remains owned by the caller.
+    // and use [[Pixel.IRenderer.addImage]]. The OpenGL renderer uploads BC1 to BC7 blocks directly,
+    // top-down or bottom-up, where the driver supports them; a BC6H texture reads as RGB half
+    // floats. ASTC, ETC2, sRGB-labelled, premultiplied, and opaque RGB BC1 sources use the
+    // fallback to preserve the current [[Pixel.Texture]] sampling and alpha contract. The returned
+    // texture belongs to `renderer`; this source remains owned by the caller.
     mtd upload(renderer: IRenderer)->Texture fail
     {
         if renderer is ICompressedTextureRenderer as compressedRenderer

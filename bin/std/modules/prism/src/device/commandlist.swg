@@ -82,6 +82,16 @@ struct Command
 // A list is tracked unless [[Prism.CommandList.declareExplicit]] was called: the device then moves
 // the resources the commands use into the states they need. An explicit list moves them itself
 // with [[Prism.CommandList.barrier]], and the device inserts nothing; see [[Prism.ResourceState]].
+//
+// One pass can span several consecutive explicit lists of one submission, so that parallel jobs
+// record and translate the parts of a pass of many draws. The list holding a part that another
+// list continues declares [[Prism.CommandList.declareSuspended]], the list continuing it
+// [[Prism.CommandList.declareResumed]]; a middle part declares both. Each part begins with the
+// same begin command and ends with [[Prism.CommandList.endPass]], and the device runs the parts as
+// one pass: the begin clears once, a multisampled target resolves once at the end, and the draws
+// keep their order. Nothing but state changes comes between the parts: a suspended list records no
+// barrier, dispatch, copy, timestamp or other pass after the part it suspends, and a resumed list
+// none before the part it resumes.
 struct CommandList
 {
     commands:    Array!{Command}
@@ -89,6 +99,9 @@ struct CommandList
     barrierData: Array!{Barrier}         // Barriers of the `Barrier` commands, which give their range.
     viewData:    Array!{TextureView}     // Color images of the texture passes that draw into several, which give their range.
     explicit:    bool     // Whether the recorder states every barrier.
+    resumed:     bool     // Whether the first pass of the list continues the last pass of the previous list.
+    suspended:   bool     // Whether the next list continues the last pass of the list.
+    builds:      u32      // Acceleration structure builds and updates, which a backend checks in list order with the barriers.
 }
 
 impl CommandList
@@ -103,7 +116,10 @@ impl CommandList
         .data.clear()
         .barrierData.clear()
         .viewData.clear()
-        .explicit = false
+        .explicit  = false
+        .resumed   = false
+        .suspended = false
+        .builds    = 0
     }
 
     // Declares that the list states every barrier its commands need, so the device adds none.
@@ -114,6 +130,28 @@ impl CommandList
 
     // Reports whether the list states its own barriers.
     mtd const isExplicit()->bool => .explicit
+
+    // Declares that the first pass of the list continues the last pass of the previous list of the
+    // submission, which declared [[Prism.CommandList.declareSuspended]]. The list is explicit, and
+    // its first pass begins with the same command as the pass it continues.
+    mtd declareResumed()
+    {
+        .resumed = true
+    }
+
+    // Declares that the next list of the submission, which declared
+    // [[Prism.CommandList.declareResumed]], continues the last pass of the list. The list is
+    // explicit.
+    mtd declareSuspended()
+    {
+        .suspended = true
+    }
+
+    // Reports whether the first pass of the list continues a pass of the previous list.
+    mtd const isResumed()->bool => .resumed
+
+    // Reports whether the next list continues the last pass of the list.
+    mtd const isSuspended()->bool => .suspended
 
     // Returns the barriers of a `Barrier` command.
     #[Swag.NoDoc]
@@ -366,6 +404,7 @@ impl CommandList
     mtd buildAccelerationStructure(structure: AccelerationStructureHandle, instanceCount: u32 = 0)
     {
         .commands.add(Command{kind: .BuildAccelerationStructure, structure: structure, count: instanceCount})
+        .builds += 1
     }
 
     // Refits `structure`, created with `allowUpdate` and built once, to the new content of the
@@ -375,6 +414,7 @@ impl CommandList
     mtd updateAccelerationStructure(structure: AccelerationStructureHandle, instanceCount: u32 = 0)
     {
         .commands.add(Command{kind: .BuildAccelerationStructure, structure: structure, count: instanceCount, keep: true})
+        .builds += 1
     }
 
     // Clears `count` queries of `pool` from `first` before they are written again.

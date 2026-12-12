@@ -38,6 +38,7 @@ func redCube()->Prism.Scene
 
     let scene    = redCube()
     var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
     var world: Prism.RenderWorld
     world.extract(ref scene)
@@ -61,6 +62,7 @@ func redCube()->Prism.Scene
 func frontColor(gpu: Prism.IDevice, scene: *const Prism.Scene)->Pixel.Color fail
 {
     var renderer = try Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = false
     try renderer.upload(scene)
     var world: Prism.RenderWorld
     world.extract(scene)

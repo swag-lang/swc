@@ -532,7 +532,7 @@ impl RenderGraph
         Swag.assert(history.resources[0] == 0, "a history is declared twice in one frame")
         history.lastUsed = .frame
         let id = cast(u32, index) + 1
-        .resources.add(GraphResourceEntry{name: name, kind: .Texture, textureDesc: desc, history: id, written: true, needed: true, discardFirst: true})
+        .resources.add(GraphResourceEntry{name: name, kind: .Texture, textureDesc: desc, history: id, needed: true, discardFirst: true})
         .resources.add(GraphResourceEntry{name: name, kind: .Texture, textureDesc: desc, history: id, previous: true, written: true, discardFirst: not history.valid})
         history.resources = [cast(u32, .resources.count) - 1, cast(u32, .resources.count)]
         return {{history.resources[0]}, {history.resources[1]}}
@@ -1546,13 +1546,15 @@ private impl RenderGraph
     // Swaps the images of the histories whose current image a live pass wrote this frame.
     mtd swapHistories()
     {
-        for ref history in .histories where history.resources[0]
+        for ref history in .histories
         {
-            let current = .resources[history.resources[0] - 1]
-            if current.lastPass
+            // Keep the allocation across short gaps, but motion and depth only
+            // reproject to the immediately preceding frame.
+            let id = history.resources[0]
+            history.valid = id != 0 and .resources[id - 1].written
+            if history.valid
             {
                 history.current = 1 - history.current
-                history.valid   = true
             }
         }
     }

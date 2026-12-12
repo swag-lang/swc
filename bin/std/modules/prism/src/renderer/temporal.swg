@@ -10,23 +10,30 @@ using Core, Core.Math
 // that alternates between cameras makes every frame a cut, and the temporal passes start over.
 // [[TemporalState.begin]] records the view of the current frame before its passes are declared,
 // and [[TemporalState.finish]] keeps it, with the instance transforms of the world drawn, for the
-// next one. A frame is valid, that is it follows a frame of the same size, only after a finished
-// frame; the passes read their histories only then.
+// next one. A frame is valid, that is it follows a frame of the same render size, only after a
+// finished frame; the passes at the render size read their histories only then. The temporal
+// upscaler keeps its history at the output size, which outlives a change of the render size: it
+// reads it when the frame follows a finished frame of the same output size (`outputValid`), and
+// the view of the previous frame is kept for it across such a change.
 //
 // Instance transforms are kept by slot, with the generation of the slot: an instance added in a
 // slot freed since the previous frame did not move from where the old one was.
 struct TemporalState
 {
     frameIndex:             u64            // Frames begun so far, this one included.
-    width:                  u32
+    width:                  u32            // Render size of this frame.
     height:                 u32
+    outputWidth:            u32            // Size the frame is upscaled to.
+    outputHeight:           u32
+    jitterPhases:           u32 = JitterPhases     // Frames of this frame's jitter sequence before it repeats.
     jitter:                 Vector2        // Offset of this frame's projection, in clip units.
     previousJitter:         Vector2
     viewProjection:         Matrix4x4      // World to clip of this frame, without jitter.
     previousViewProjection: Matrix4x4      // World to clip of the previous frame, without jitter.
     exposure:               f32 = 1
     previousExposure:       f32 = 1
-    valid:                  bool           // Whether the previous frame was finished and had this size.
+    valid:                  bool           // Whether the previous frame was finished and had this render size.
+    outputValid:            bool           // Whether the previous frame was finished and had this output size.
     finished:               bool           // Whether the last frame begun was finished.
     previousTransforms:     Array!{Matrix4x4}     // Transform of each instance slot in the previous frame.
     previousGenerations:    Array!{u32}           // Generation of each slot in the previous frame, zero for none.
@@ -34,8 +41,11 @@ struct TemporalState
 
 impl TemporalState
 {
-    // Frames of the jitter sequence before it repeats.
+    // Frames of the jitter sequence before it repeats, at the output size.
     const JitterPhases = 8_u32
+
+    // Most frames of a jitter sequence, however far a frame is upscaled.
+    const MaxJitterPhases = 64_u32
 
     // Returns element `index` of the Halton sequence of base `base`: the digits of `index` in that
     // base mirrored around the radix point, from 0 to 1.
@@ -55,14 +65,24 @@ impl TemporalState
         return result
     }
 
-    // Returns the sub-pixel offset of frame `frame`, in clip units for an image of `width` by
-    // `height` pixels: the Halton points of bases 2 and 3 from index 1, centered on the pixel.
-    //
-    // The eight phases cover the pixel evenly, which is what an accumulation over a few frames
-    // converges with.
-    func jitterOf(frame: u64, width, height: u32)->Vector2
+    // Returns the phases of the jitter sequence of a frame rendered at `width` by `height` and
+    // upscaled to `outputWidth` by `outputHeight`: eight per output pixel, as FSR 2 advises, so
+    // that every output pixel receives samples near its center as often as without upscaling.
+    func jitterPhasesOf(width, height, outputWidth, outputHeight: u32)->u32
     {
-        let index = cast(u32, frame % JitterPhases) + 1
+        let ratio = cast(f32, outputWidth) * outputHeight / Math.max(cast(f32, width) * height, 1)
+        return Math.clamp(cast(u32, Math.ceil(JitterPhases * Math.max(ratio, 1))), JitterPhases, MaxJitterPhases)
+    }
+
+    // Returns the sub-pixel offset of frame `frame` of a sequence of `phases` frames, in clip
+    // units for an image of `width` by `height` pixels: the Halton points of bases 2 and 3 from
+    // index 1, centered on the pixel.
+    //
+    // The phases cover the pixel evenly, which is what an accumulation over a few frames converges
+    // with.
+    func jitterOf(frame: u64, width, height: u32, phases: u32 = JitterPhases)->Vector2
+    {
+        let index = cast(u32, frame % phases) + 1
         let pixel = Vector2{halton(index, 2) - 0.5, halton(index, 3) - 0.5}
         return {pixel.x * 2 / width, pixel.y * 2 / height}
     }
@@ -77,12 +97,14 @@ impl TemporalState
         return projection.multiplied(shift)
     }
 
-    // Starts a frame of `width` by `height` pixels seen through `viewProjection`, without jitter,
-    // and returns the transform its passes draw with: jittered when `jitter` is set.
-    mtd begin(viewProjection: Matrix4x4, width, height: u32, exposure: f32, jitter: bool)->Matrix4x4
+    // Starts a frame of `width` by `height` pixels upscaled to `outputWidth` by `outputHeight`,
+    // seen through `viewProjection`, without jitter, and returns the transform its passes draw
+    // with: jittered when `jitter` is set.
+    mtd begin(viewProjection: Matrix4x4, width, height, outputWidth, outputHeight: u32, exposure: f32, jitter: bool)->Matrix4x4
     {
-        .valid = .finished and .width == width and .height == height
-        if .valid
+        .valid       = .finished and .width == width and .height == height
+        .outputValid = .finished and .outputWidth == outputWidth and .outputHeight == outputHeight
+        if .finished
         {
             .previousViewProjection = .viewProjection
             .previousJitter         = .jitter
@@ -100,9 +122,12 @@ impl TemporalState
         .finished       = false
         .width          = width
         .height         = height
+        .outputWidth    = outputWidth
+        .outputHeight   = outputHeight
         .viewProjection = viewProjection
         .exposure       = exposure
-        .jitter         = jitter ? jitterOf(.frameIndex, width, height) : Vector2{}
+        .jitterPhases   = jitterPhasesOf(width, height, outputWidth, outputHeight)
+        .jitter         = jitter ? jitterOf(.frameIndex, width, height, .jitterPhases) : Vector2{}
         return jittered(viewProjection, .jitter)
     }
 
@@ -141,7 +166,8 @@ impl TemporalState
     // Forgets the previous frame, as after a cut: the next frame starts every history over.
     mtd reset()
     {
-        .finished = false
-        .valid    = false
+        .finished    = false
+        .valid       = false
+        .outputValid = false
     }
 }

@@ -296,8 +296,7 @@ impl ModelView
         defer #fail Memory.delete(grid)
         let debug = Memory.new!{Prism.DebugDraw.Overlay}()
         defer #fail Memory.delete(debug)
-        debug.addEmitter(grid)
-        let overlays: [1] Prism.IRenderOverlay = [debug]
+        let overlays: [2] Prism.IRenderOverlay = [debug, grid]
         view.setOverlays(overlays)
 
         with let result = Wnd.create!{ModelView}(host.contentParent(), "scope.model")

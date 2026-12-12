@@ -24,6 +24,7 @@
 #include "Compiler/Sema/Helpers/SemaRuntime.h"
 #include "Compiler/Sema/Symbol/IdentifierManager.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
+#include "Compiler/Sema/Symbol/Symbol.Struct.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
 #include "Compiler/Sema/Type/TypeGen.h"
 #include "Main/Command/CommandLine.h"
@@ -550,6 +551,11 @@ namespace
     {
         if (!codeGen.hasLifecycle(typeRef, CodeGen::LifecycleKind::Drop))
             return Result::Continue;
+
+        // A defer or capture can keep a local observable until after the transfer.
+        // If lowering must leave a live source, it needs a complete moved-from value.
+        if (SymbolStruct::typeRequiresExplicitInitialization(codeGen.sema(), typeRef))
+            return SemaError::raiseTypeArgumentError(codeGen.sema(), DiagnosticId::sema_err_move_source_no_default, codeGen.node(exprRef).codeRef(), typeRef);
 
         // A reference place, such as a '#move' parameter, names the object it points to: the
         // returned value was read through it, so that object is what moved.

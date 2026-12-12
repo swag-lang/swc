@@ -245,7 +245,9 @@ propose language declarations where they can express facts that the compiler can
 - Evidence: a move-return from a non-defaultable field copied ownership into the result without
   resetting the field, so JIT and native runs both counted two drops. Move-returns from fields,
   indexed elements, pointees and globals now require a moved-from default, as moves through
-  `#move` parameters do. The whole-local return still transfers its only drop to the result.
+  `#move` parameters do. Lowering also rejects the move when a closure or defer still observes
+  storage that cannot be reset. A whole local with no observer transfers its only drop to the
+  result.
 - Proposed contract: a consuming move transfers ownership and leaves the source uninitialized,
   unavailable to reads or drop until assigned a complete replacement. It does not construct a
   new empty owner behind the caller's back. Use the existing definite-initialization and borrow

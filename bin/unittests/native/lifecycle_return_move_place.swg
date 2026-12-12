@@ -220,3 +220,24 @@ func takeWholeLocal(drops: *u32)->LocalOwner
 
     Swag.require(drops == 1)
 }
+
+#[Swag.NoInline]
+func takeObservedPlace(observed: *s32)->WidePlace
+{
+    var place = WidePlace{value: 12}
+    defer { deref observed = place.value }
+    return #move place
+}
+
+#test
+{
+    resetPlaceCounters()
+    var observed = -1
+    scope
+    {
+        let taken = takeObservedPlace(ref observed)
+        Swag.require(taken.value == 12 and observed == 0)
+        Swag.require(PlaceDrops == 0)
+    }
+    Swag.require(PlaceCopies == 0 and PlaceDrops == 1)
+}

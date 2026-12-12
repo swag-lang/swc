@@ -1010,6 +1010,32 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   with weights divided by luminance (Karis 2014). Post-processing and the output pass read the
   anti-aliased texture (`bindColor`). It needs the G-buffer's motion, so it runs with the
   screen-space passes.
+- Decision: transparent surfaces get a reactive mask, not motion, for the anti-aliasing
+  (2026-12-12). The G-buffer holds the opaque surfaces alone, so the pixels of a transparent
+  surface follow the surface behind it, and where the clipping box is wide (fine detail behind
+  it) a moving transparent surface leaves a trail. A frame with transparent draws and
+  anti-aliasing copies the resolved scene color before the transparent pass (`opaque scene copy`,
+  `shaders/opaquecopy.comp`); the anti-aliasing takes the largest change of the three by three
+  neighborhood between that copy and the final color, in tone-mapped color (`x / (1 + x)`), times
+  `AntiAliasingSettings.transparencyResponse` (4), as the reactive mask of the pixel (the automatic
+  reactive mask of FidelityFX Super Resolution 2), keeps it as graph history "anti-aliasing
+  reactive mask", and raises the weight of the current frame toward one by the larger of the mask
+  now and the mask the previous frame left at the reprojected place: where the surface is, and
+  where it was. Motion of the transparent surfaces would need a second motion target written by
+  the transparent pass, and would still not say which of two layers a pixel follows; the mask
+  costs one full-resolution copy, only in frames that draw transparent surfaces.
+- Decision: a camera cut is told from the depth history (2026-12-12). From the second frame, one
+  workgroup (`camera cut`, `shaders/cut.comp`) tests sixteen by sixteen pixels spread over the
+  frame: each static surface it finds (whose G-buffer motion is the camera's within a pixel) is
+  reprojected into the previous frame, and the linear depth stored there is compared with the depth
+  the point had then, within `temporal.depthTolerance`; a point behind the previous camera or
+  farther off misses, one that reprojects off screen is not counted (an ordinary turn uncovers
+  those). More than half of at least 16 counted points missing makes the frame a cut, and the one
+  texel it writes makes the temporal passes of occlusion, reflections and diffuse light and the
+  anti-aliasing drop their histories. The per-pixel depth test of the temporal passes already drops
+  most of a cut; the flag also drops the pixels whose depth happens to match, and gives the
+  anti-aliasing, which has no per-pixel depth test (its jittered edges would fail one), a cut at
+  all instead of the clipping alone.
 - Progress: on lavapipe under the validation layer (no message), `integration/screenspace.swg`
   checks that the occlusion darkens the inner corner of a floor and a wall (debug view: visibility
   0.77 at the corner against 0.99 on the open floor) and the lit corner (189 to 121 of 255 in red)
@@ -1059,6 +1085,79 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   29.94 to 29.94 dB, Rel. 0.1405 to 0.1406, indirect rel. 0.445 to 0.444, indirect energy 0.870 to
   0.867. The master build reproduces the earlier table exactly; the screen-space change is
   neutral in quality.
+- Progress: one temporal pass for the three signals (one G-buffer read and one reprojection test
+  per pixel, each signal's tile in shared memory, the three histories written by one dispatch of
+  128 bytes of push constants), 2026-12-12, measured against the three passes in the same build and
+  run (two renderers alternating frames, 640x360, a room of four boxes, 120 paired frames after 8 of
+  warm-up, a machine at a load of 12 to 16 on four cores): the median ratio of the merged pass to
+  the sum of the three is 1.03 (quartiles 0.87 and 1.24; medians 79.6 and 75.1 ms). Separate runs
+  of the master build and the merged build at 320x180 ranged 8.6 to 15.0 ms for the three passes
+  and 12.6 to 15.8 ms for the merged one. On lavapipe the shared reads are a small part of passes
+  whose nine guided taps and clipping run per signal anyway, so the merge does not win and was not
+  kept: the three passes stay, each with the camera cut. It may win on a GPU, where the G-buffer
+  reads are memory traffic; it needs a GPU timing, as does the other route, accumulation at the
+  signal resolution with the upsample moved into the shading.
+- Progress: on lavapipe under the validation layer (no message), 2026-12-12: a smoky transparent
+  box (black, alpha 0.7) resting 12 frames over white bars three pixels apart, then moving 0.35 m
+  per frame, leaves a trail where it rested without the reactive mask (linear red 0.620 against
+  0.706 where no box passed) and none with it (0.706); where it arrives it shows as the same box at
+  rest does (0.103 and 0.103), where the mask of the pixel alone, without the neighborhood, kept
+  the bars' history inside the box (0.134; 0.128 without a mask). After twelve frames of a grey
+  wall, a camera that jumps through it to a fine black and white checker further away, which
+  reprojects onto the wall, shows the checker at once with the cut (deviation of red 118 against
+  120 for a frame without history), where the clipping alone keeps the grey (deviation 32). The
+  graph tests check that the cut pass runs from the second frame and that the anti-aliasing reads
+  its flag, and that the opaque copy and the reactive mask exist only with transparent draws and a
+  positive response.
+  After the merge of master's anti-aliasing (the current frame read at its unjittered position,
+  the history of moving pixels dropped by depth), the same day: the box leaves a trail without the
+  mask (0.620 against 0.703) and none with it (0.708), and shows as at rest (0.103 and 0.103,
+  0.131 without the mask). The depth test of the moving pixels now drops the wall at the jump by
+  itself, so the cut test compares with a frame without history drawn with the same jitter
+  (equal, deviation 88), and adds a change of scene under a still camera, which moves no pixel:
+  there only the cut drops the wall (deviation 88, as without history; 32 with the cut flag
+  forced off). The cut pass costs 0.05 ms at 320x180 on lavapipe.
+- Progress: sharpness of the anti-aliasing, 2026-12-12, lavapipe: white bars six pixels apart,
+  standard deviation of linear red over the middle of the frame after 24 frames: 0.430 with one
+  sample, 0.396 with four, 0.399 resolved and still, 0.353 resolved while moving a third of a pixel
+  per frame (89 % of still). The Catmull-Rom fetch keeps a still frame as sharp as four samples and
+  softens a slowly moving one by a tenth; a sharpening pass would sharpen still frames past the
+  reference as well, for a loss the moving camera hides, so none is added. The measure is a test
+  (`integration/screenspace.swg`, moving contrast at least 80 % of still). It found a bias instead:
+  the weights divided by luminance darken the partly covered pixels of a bright edge, which
+  converge to 52 and 81 of 255 at a still edge of a glowing box where four samples give 120.
+  With master's anti-aliasing the resolved bars keep 0.378 still and 0.376 moving (99 %): reading
+  the current frame at the unjittered position costs a little of the still contrast and makes the
+  motion cost nothing, so the decision stands.
+- Decision: anti-aliasing stays off by default, and four samples per pixel stay the default
+  (2026-12-12), judged on the `sponza` fixture with probes and screen (`gi-run --frames 120`, `-gi`
+  and `-screen-space`, 640x360 against the cached 256-sample reference, lavapipe, a machine at a
+  load of 12 to 16), four samples against one sample with anti-aliasing (`prismbench -samples 1
+  -anti-aliasing true`):
+
+  | View | FLIP | SSIM | PSNR dB | Rel. | Energy | Indirect energy | Frame median ms |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | noon atrium, 4 samples | 0.0761 | 0.785 | 29.87 | 0.0967 | 1.024 | 1.030 | 2340 |
+  | noon atrium, TAA | 0.0757 | 0.785 | 30.10 | 0.0931 | 1.018 | 1.016 | 1450 |
+  | lamp atrium, 4 samples | 0.0601 | 0.865 | 29.91 | 0.1414 | 1.027 | 0.853 | 2009 |
+  | lamp atrium, TAA | 0.0594 | 0.866 | 30.23 | 0.1359 | 1.008 | 0.648 | 1298 |
+  | noon arcade, 4 samples | 0.1216 | 0.531 | 25.30 | 0.4800 | 0.824 | 0.789 | 1680 |
+  | noon arcade, TAA | 0.1208 | 0.538 | 25.39 | 0.5197 | 0.741 | 0.646 | 1100 |
+
+  The anti-aliasing wins on FLIP, SSIM and PSNR in the three views and costs about a third less
+  per frame (one sample, a depth copy instead of a prepass, then one pass), but it loses light: the
+  arcade's energy falls from 0.824 to 0.741 (0.858 with one sample and no anti-aliasing, so the
+  loss is the anti-aliasing's), its Rel. rises from 0.480 to 0.520, and the indirect energy of the
+  lamp atrium falls from 0.853 to 0.648 (the indirect light is the full frame less the direct one,
+  so a small loss of the full frame shows large there). A plain blend instead of the weights
+  divided by luminance recovers half of the arcade's loss (energy 0.783, Rel. 0.480, FLIP 0.1203;
+  lamp atrium FLIP 0.0594, indirect energy 0.681); the rest is likely the clipping of sub-pixel
+  highlights that one jittered sample shows in some frames only. A default that darkens the
+  reference views is not taken; the tests that compare frames need no change. The master build
+  and this one give the same four-sample frames (noon atrium FLIP 0.0761, lamp atrium 0.0601, every
+  score equal): the camera cut and the reactive mask leave the screen-space lighting as it was.
+  The traced reflections denoise through the shared temporal pass, so a camera cut resets
+  their accumulation as it resets occlusion, reflections and diffuse light.
 - Progress: the `sponza` fixture with the screen-space passes on (`gi-run --prism-option=-screen-space
   --prism-option=true`, occlusion, reflections and diffuse light at their defaults, five steady
   frames), 2026-12-11, lavapipe, 640x360 against the cached 256-sample reference, four views:
@@ -1089,10 +1188,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   whose stored grid coordinate is not its current one is fresh and gives no light until it updates.
   Each probe has an 8x8 octahedral irradiance map (`Rgba16Float`) and a 16x16 map of the mean and
   mean square distance (`Rg16Float`), with a one-texel border, in two atlases. A ray budget
-  (131072 rays of 128 per probe by default) updates the probes in turn, along a spherical Fibonacci
+  (131072 rays of 128 per probe by default) updates the probes by priority (below), along a spherical Fibonacci
   set turned by a random rotation each frame; 32 fixed rays per probe relocate it out of walls and
   classify it (inactive in open space or inside a wall: traced with its fixed rays only, never
-  read). Updates blend with a hysteresis that ramps as `min(h, 1 - 1/updates)`. Shading reads the
+  read). Updates blend with a hysteresis per frame and a ramp for new probes (below). Shading reads the
   eight probes of the cell of each cascade around the point moved toward the viewer and along the
   normal, weighted by a backface term, Chebyshev visibility with weights below 0.2 crushed, and
   trilinear weights, interpolated in the square root of irradiance; inner cascades fade into the
@@ -1403,34 +1502,271 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   afternoon gallery without them reads indirect energy 0.86 and indirect rel. 0.34 (0.35 with them,
   0.30 without the traced reflections); the rest is the hit shading, whose further bounce is the
   probes' diffuse irradiance.
-- Next: find why the screen's diffuse hits near a surface read darker than the probes predict along
-  them (the estimate's biased sample point, the previous frame's own deficit), with the ratio
-  estimator above as the probe; judge the bent-normal lookup over probes. Speed the cold
-  start of a probe, whose `1 - 1/updates` ramp averages the early updates that lack the further
-  bounces (the corridor test passes at 3.6 % of its 5 %), then run the 15 views; schedule the ray
-  budget by priority: a GPU pass that lists fresh probes, probes whose last update was far beyond
-  its noise, then the others in turn, and drives the trace and blends through that list (the
-  schedule is a round robin over every probe today, inactive ones included, which trace only
-  their 32 fixed rays yet take a slot of the budget); scale the hysteresis with the update period
-  of a probe, the default 0.97 per update being 0.995 per frame when a probe updates every sixth
-  frame.
+- Observation: why the screen's diffuse hits read darker than the probes, measured on noon and
+  afternoon arcade (`gi-run --frames 120`, `-gi` and `-screen-space`, 2026-12-12, lavapipe, before
+  the merge of the radiance cache; indirect energy / indirect rel.). Probes alone 0.897 / 0.578 and
+  0.827 / 0.624; probes and screen 0.789 / 0.554 and 0.723 / 0.597. Each part of the composition
+  ignored over probes alone: the screen's diffuse hits 0.813 and 0.738; the bent normal (probes read
+  along the normal) 0.797 / 0.562 and 0.738 / 0.600; the ambient visibility 0.806 and 0.736; the
+  screen reflections 0.819 / 0.574 and 0.752 / 0.614. With the ratio estimator of the observation
+  above (multiple-bounce visibility on it), the probes' estimate along each ray sampled where it was
+  (biased a third of a spacing along the ray) 0.747 and 0.696, at the ray's origin without the bias
+  0.753 and 0.698, at the hit itself (looking from just before it toward it) 0.754 and 0.698: the
+  sample point moves the result by less than 0.01, and the hits stay darker than the probes'
+  estimate at the very surface they hit. The Karis weights of the resolve, which a sample's own
+  luminance sets, are not it either (all weights one: 0.790 and 0.724). The hits read the previous
+  frame's lit scene; lit instead with the probes' light at the hit, the arcades reach 0.861 / 0.547
+  and 0.782 / 0.600. The deficit is in the light the hits read back: a shaded hit's light is mostly
+  the frame's own indirect light, which carries every darkening above (occlusion, bent normal,
+  reflections, the hits themselves) into the next frame. Bounding this feedback apart from a
+  possible excess of the probes' estimate at a hit was not measured.
+- Decision: over probes, the screen's diffuse hits are lit by the probes. The diffuse resolve
+  (`shaders/resolve.comp` with `SCREEN_PROBES`, the probe lookup reached through
+  `shaders/screenprobes.glsl` and `ScreenProbes` of `renderer/nearfield.swg`) reads, for each hit
+  of a ray, the probes' irradiance over pi at a point just before the hit, facing the hit, mixed
+  toward the previous frame's light by the probes' coverage there; the composition in
+  `material.glsl` is unchanged. Within the near field the screen says which directions nearby
+  geometry blocks, the probes how bright it is. The bent-normal lookup stays: reading the probes
+  along the normal raises the arcades' energy by 0.01 to 0.015 but raises their indirect rel. in
+  both (0.554 to 0.562, 0.597 to 0.600). The ratio estimator is not kept.
+- Progress: before the merge of master's radiance cache, with the change, `gi-run --frames 120`,
+  probes and screen, the fifteen views against probes alone (current hysteresis where measured,
+  the table of the near-field rule above otherwise; the probes-alone run was stopped after seven
+  views to free the machine), indirect rel. and indirect energy:
+
+  | Rig | Camera | Indirect rel. alone | Indirect rel. | Indirect energy alone | Indirect energy |
+  | --- | --- | --- | --- | --- | --- |
+  | noon | arcade | 0.578 | 0.547 | 0.897 | 0.861 |
+  | noon | gallery | 0.373 | 0.369 | 0.925 | 0.889 |
+  | noon | atrium | 0.221 | 0.191 | 1.113 | 1.062 |
+  | noon | floor | 0.440 | 0.400 | 1.143 | 1.100 |
+  | noon | court | 0.262 | 0.230 | 1.104 | 1.070 |
+  | afternoon | arcade | 0.624 | 0.600 | 0.827 | 0.782 |
+  | afternoon | gallery | 0.359 | 0.331 | 1.162 | 1.116 |
+  | afternoon | atrium | 0.124 (old) | 0.113 | 1.047 (old) | 1.020 |
+  | afternoon | floor | 0.237 (old) | 0.219 | 0.942 (old) | 0.885 |
+  | afternoon | court | 0.209 (old) | 0.221 | 0.947 (old) | 0.896 |
+  | lamp | arcade | 0.451 (old) | 0.438 | 0.912 (old) | 0.888 |
+  | lamp | gallery | 0.416 (old) | 0.424 | 0.714 (old) | 0.680 |
+  | lamp | atrium | 0.497 (old) | 0.443 | 0.851 (old) | 0.855 |
+  | lamp | floor | 0.391 (old) | 0.335 | 0.812 (old) | 0.827 |
+  | lamp | court | 0.471 (old) | 0.453 | 0.686 (old) | 0.667 |
+
+  The arcades reach 0.861 and 0.782 (goal 0.85 and 0.75; 0.789 and 0.723 before); indirect rel. is
+  below the probes alone in all seven views measured against the current probes and in thirteen
+  of fifteen counting the older table (afternoon court and lamp gallery are the two left, which
+  were afternoon floor and lamp gallery before). On lavapipe under the validation layer, the
+  functional suite (281) and the Vulkan integration suite (98) pass; the corridor of
+  `integration/probeocclusion.swg` keeps its floor within 3.6 % of the probes alone with the
+  screen-space diffuse light (0.1506 against 0.1563). These were measured on the branch before the
+  merge of master's radiance cache and probe lookup (whose irradiance lookup now biases along the
+  normal only; the resolve starts its lookup 1.6 biases before the hit so that the point read
+  stays 0.6 of a bias in front of it, as before): the merged tree compiles its resolve to SPIR-V
+  but could not be built or scored here, as the prebuilt compiler predates master's `pixel`
+  module, and the 15-view table was not re-run on it.
+- Decision: the traced reflections resolve at the resolution of their rays and the shared temporal
+  denoiser upsamples them, as the screen-space signals do. The resolve reads the guide of the rays'
+  resolution (`ScreenSpaceLighting.guide`: the screen-space passes' own when they declared it, else
+  declared for the traced reflections after their trace) instead of the G-buffer, and rough lobes
+  reuse more rays: `samples` for a mirror, twelve at roughness one, the last four further away.
+  The shared denoiser receives the ray resolution and its scale, so its guided three by three
+  upsample replaces the full-resolution resolve; the composition pass is unchanged. (The
+  measurements below were taken with the traced reflections' own accumulation, which upsampled
+  the same way from a shared tile, before master moved them to the shared denoiser.)
+- Decision: the Karis weights of the traced resolve give way to a bound of the brightest ray: by
+  sixteen times the weighted mean luminance of the other rays, but never below the second brightest
+  ray nor below sixteen times the white of the exposure. Only an isolated ray far above white is
+  bounded, so lobes that mix sunlit and shaded hits keep their mean. On the six arcade and gallery
+  views (120 frames) a bound of four times the others alone cost noon arcade indirect rel. 0.477 to
+  0.511 and energy 0.80 to 0.70, and lamp arcade 0.364 to 0.406; eight times with four times white
+  still cost noon arcade 0.477 to 0.485; sixteen and sixteen stay within 0.002 of no bound at all
+  (noon arcade 0.479, noon gallery 0.346 against 0.343). The afternoon gallery, which lost energy
+  to the Karis weights (0.90 to 0.81 in the table above), now reads indirect energy 0.98 and
+  indirect rel. 0.290 with the traced reflections (`screenRoughness` 0 and 0.6) against 1.11 and
+  0.321 without, FLIP 0.134 against 0.143; the lamp arcade keeps its gain, indirect rel. 0.433
+  without against 0.364 with, energy 0.86 against 0.94 (120 frames, current master).
+- Decision: `screenRoughness` stays 0.4. On the six arcade and gallery views, 0, 0.4 and 0.6 differ
+  by at most 0.002 in indirect rel. and 0.0005 in FLIP: Sponza's surfaces are rough enough that the
+  screen-space hits hardly ever cover a traced lobe, and 0.4 keeps the screen's exact hits where a
+  glossier scene has them. `prismbench -screen-roughness` overrides it.
+- Decision: hits keep the probes' irradiance for their diffuse part and the probes' radiance
+  toward the mirror direction for their specular part (the optional radiance-cache shading is not
+  needed: the second glossy bounce already reads the probes' radiance).
+- Progress: cost at 320x180 on lavapipe under the validation layer, the last of twelve frames
+  (`integration/tracedreflections.swg`), before then after: trace 1.6 then 1.0 ms, resolve 17.3
+  then 1.4 ms, accumulation 4.2 then 3.5 ms, the three passes 23.1 then 5.9 ms (a quarter); the
+  mirror image of the slab reads 247 red against 66 green (246 and 63 before), the floor away from
+  it 48. After the merge with the shared denoiser: trace 1.0 ms, resolve 1.3 ms, shared denoiser
+  3.5 ms, composition 0.7 ms, 6.5 ms in all; the frame's GPU median 24.3 ms without the traced
+  reflections, 32.2 ms with them. `functional/tracedreflections.swg` checks that half resolution
+  shares the screen-space guide and that full resolution declares the full-resolution guide between
+  the trace and the resolve.
+- Progress: Sponza with the probe volume and the screen-space lighting, without then with the traced
+  reflections, 2026-12-12, lavapipe, 640x360 against the cached 256-sample reference,
+  `--frames 60`. The fifteen-view table was not re-run (benchmark budget of the campaign); the three
+  views below are the campaign's reference views; frame times are medians on a machine shared by
+  four agents. FLIP, SSIM and indirect rel. improve in all three, rel. is equal; the afternoon
+  arcade's indirect energy falls from 0.96 to 0.88 while its indirect rel. falls from 0.615 to
+  0.558, the lamp atrium's rises from 0.84 to 0.90.
+
+  | Rig | Camera | FLIP | SSIM | Rel. | Indirect rel. | Indirect energy | Frame ms |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | noon | arcade | 0.107 to 0.093 | 0.539 to 0.563 | 0.46 to 0.39 | 0.527 to 0.446 | 0.76 to 0.76 | 1136 to 1269 |
+  | afternoon | arcade | 0.027 to 0.026 | 0.831 to 0.837 | 0.53 to 0.48 | 0.615 to 0.558 | 0.96 to 0.88 | 1187 to 1015 |
+  | lamp | atrium | 0.060 to 0.059 | 0.866 to 0.869 | 0.14 to 0.14 | 0.433 to 0.415 | 0.84 to 0.90 | 1381 to 1465 |
+
+- Decision: traced reflections stay off by default for now, and turn on by default together with
+  the probe volume where ray queries exist. The numbers allow it: no scored view is worse, and the
+  three passes cost a quarter of what they did. But the hits' further bounces are the probes',
+  which are off by default too, and the setting makes every upload build the traced scene; on its
+  own, without the probes, the traced lobes would fall back to the environment and are not judged.
+- Decision: the probes a frame updates are scheduled on the GPU. A schedule pass of one workgroup
+  (`lighting/shaders/probeschedule.comp`, before the trace) lists them in a buffer by three sweeps
+  over every probe in turn, within the ray budget: the fresh probes (entered the volume, or woke up
+  and were never blended there), then those whose last irradiance update lay at least twice beyond
+  its noise (`ProbeVolume.ChangePriority`, the excess the blend now keeps in the probe data), then
+  every other probe. A probe that traces every ray costs the rays per probe; an inactive probe
+  traces its 32 fixed rays only and costs those, not a slot. The first probe the budget no longer
+  covers ends the schedule and becomes the cursor of its sweep, each sweep keeping its own, so a
+  flood of fresh probes (a moving camera) does not skip the turn of the others. The pass writes the
+  arguments of the indirect dispatches of the trace (twice: the probes that trace every ray, then
+  the fixed-ray ones), the relocation and the two blends; ray results are packed by slot, so the
+  ray buffer holds the budget. The probe data grew to three texels: the frame of the last blend, the
+  frames since the one before, and the last excess. After the merge with master's pending state,
+  the fresh sweep also lists pending probes (moved, or woken from their fixed rays, waiting for a
+  complete ray set), and master's update count, which restarts whenever a probe leaves the active
+  state, replaces the branch's separate blend count. `ProbeVolume.scheduled` is the CPU
+  statement of the rule.
+- Decision: the hysteresis is per frame. `GlobalIlluminationSettings.hysteresis` (now 0.995) is
+  raised to the frames since the probe's previous blend, 0.970 for a probe updated every sixth
+  frame, so the history lasts as long whatever the budget and the priority give a probe; a volume
+  updated whole each frame keeps 0.995 per update. A light change is handled by the lighting edit
+  below, not by the noise estimate.
+- Decision: the cold start weighs a new probe's irradiance updates by the cube of their rank
+  (`min(h, 1 - 4 / (updates + 3))`) rather than equally: the early updates read probes that do not
+  hold the further bounces yet, and the plain mean kept them, a bias decaying as one over the
+  updates; with weights of power a it decays as one over the updates to the a + 1. A model of the
+  bounce iteration (an update brings `e + rho * stored`) after 12 updates: rho 0.5, mean 0.84 of
+  the converged light, linear weights 0.92, squares 0.96, cubes 0.97; rho 0.7, 0.64, 0.76, 0.82,
+  0.86. The price is noise while the ramp lasts, four times as many blends before it reaches the
+  hysteresis. The distance blend keeps the mean.
+- Progress: `functional/probevolume.swg` checks the rule (each probe once per round, fresh then
+  changed probes first whatever the turn, a flood of fresh probes leaving the other cursors in
+  place, inactive probes costing their fixed rays: seven slots of 64 rays serve three active and
+  eight inactive probes). `integration/globalillumination.swg` checks the GPU pass on lavapipe
+  under the validation layer against that statement, frame by frame, from the probe data and
+  cursors the previous frame left: 512 fresh probes served once each over eight frames of 64
+  slots, then more probes than slots per frame once the yard's inactive probes are known, and the
+  plane of probes entering the volume as the camera moves by one probe served first. The sun-move
+  test reaches nine tenths of the change after 9 frames (14 before) and stays within 2.9 % of it
+  (1.3 % before, the ramp's noise; the test asks 10 %). The corridor of
+  `integration/probeocclusion.swg` after twelve frames: probes 0.168 (0.156 before), with the
+  screen's diffuse light 0.162 (0.151), so 3.7 % of its 5 % (3.6 % before); with linear weights
+  4.6 %, squares 4.9 %.
+- Observation: the corridor's gap is the screen's lag, not the probes' cold start. Over 128 frames
+  the probes alone read 0.154, 0.168, 0.165, 0.188 at frames 6, 12, 24, 48 and 0.168 on average
+  over frames 64 to 128 (master: 0.147, 0.156, 0.162, 0.198, mean 0.168): the probes now hold
+  their settled light by frame 12 (93 % before). The screen's value, 3.7 % below the probes at
+  frame 12, is 3.6 % above them at frame 48. The floor's 3x3 block swings by up to 9 % of its mean
+  between frames once settled (8 % on master), the noise of 32 random rays per update read by few
+  probes; that, not the ramp, sets the margin. Prism's path tracer reads 0.147 on the same floor:
+  the probes are 14 % bright there, the interpolation of probes that stand above a floor lit from
+  a ceiling (and see more of it).
+- Observation: the lamp rig's bias is mostly the square-root interpolation of irradiance and the
+  missing glossy bounces, not Prism's traced scene. `prismbench -path-traced n` traces a rig's
+  full frames with Prism's path tracer (n paths per pixel per bracket) and keeps the direct frames
+  rasterized; `run.py` now reports `ratio` and `direct_ratio`. Lamp atrium: Prism's path tracer at
+  8 paths per pixel holds 0.990 of the reference's full energy, so the traced scene, materials and
+  point light agree with Mitsuba; the raster direct light holds 1.050 of the reference's direct
+  light (its split then reads the traced frame's indirect as 0.52, a measurement artifact of the
+  direct shadows, std.prism.022), and the probe frame's full energy is 1.021. Interpolating the
+  irradiance linearly instead of in its square root raises the lamp's indirect energy from 0.798
+  to 0.857 (atrium) and 0.850 to 0.987 (arcade): the Jensen gap of the square root is largest
+  where a point light makes neighboring probes differ most. It is not the fix: indirect rel rises
+  (0.480 to 0.489, 0.448 to 0.474), and under the sun the square root is what keeps the sunlit
+  probes from leaking into the arcades (noon arcade indirect energy 0.868 to 1.357, indirect rel
+  0.576 to 0.714; afternoon after noon 0.870 to 1.128, 0.664 to 0.772). The glossy bounces add
+  about five points (lamp atrium 0.87 to 0.92 with the traced reflections, above). The Chebyshev
+  weights and the octahedral resolution normalize their weights and lose no energy by
+  construction; the point light's falloff and shadow at hit points are those of the path tracer
+  (`tracePunctual`, `traceAny`), which matches the reference.
+- Progress: Sponza with the probes alone (`gi-run --frames 120 --prism-option=-gi --prism-option=true`),
+  2026-12-12, lavapipe, 640x360 against the cached 256-sample reference, master (b50d9162 and
+  later) then this change; the afternoon arcade "after noon" view renders 120 noon frames first
+  (`-before-sun 0.309017 0.951057 0 -before-frames 120`), then the frames given:
+
+  | View | FLIP | Indirect rel. | Indirect energy |
+  | --- | --- | --- | --- |
+  | noon arcade | 0.126 to 0.111 | 0.578 to 0.576 | 0.897 to 0.868 |
+  | afternoon arcade, 30 frames after noon | 0.034 to 0.031 | 0.649 to 0.682 | 1.110 to 0.955 |
+  | afternoon arcade, 120 frames after noon | 0.030 to 0.029 | 0.655 to 0.664 | 0.887 to 0.870 |
+  | lamp atrium | 0.062 to 0.062 | 0.484 to 0.480 | 0.811 to 0.798 |
+  | lamp arcade | 0.051 to 0.054 | 0.433 to 0.448 | 0.919 to 0.850 |
+
+  After the sun moves, the arcade holds 0.955 of the reference's indirect energy 30 frames later
+  where master still held the noon excess (1.110). Lamp arcade without the changed sweep reads
+  0.901 / 0.451, with the plain mean ramp 0.874 / 0.436: both parts move it by about the noise of
+  one run. The fifteen-view table was not re-run: the run was stopped after thirteen views to
+  spare the shared machine (lamp floor and court missing). Against the probes-alone table above
+  (before the variance-guided hysteresis), FLIP / indirect rel. / indirect energy: noon gallery
+  0.094 to 0.109 / 0.411 to 0.475 / 0.836 to 0.764, noon atrium 0.082 to 0.081 / 0.223 to 0.213 /
+  1.121 to 1.103, noon floor 0.078 to 0.077 / 0.449 to 0.445 / 1.134 to 1.134, noon court 0.043
+  to 0.042 / 0.282 to 0.271 / 1.136 to 1.117, afternoon gallery 0.170 to 0.147 / 0.381 to 0.336 /
+  1.064 to 1.148, afternoon atrium 0.035 to 0.036 / 0.124 to 0.127 / 1.047 to 1.047, afternoon
+  floor 0.038 to 0.041 / 0.237 to 0.223 / 0.942 to 0.940, afternoon court 0.062 to 0.062 / 0.209
+  to 0.208 / 0.947 to 0.939, lamp gallery 0.040 to 0.040 / 0.416 to 0.424 / 0.714 to 0.697.
+- Decision: an edit of the lighting (master's hash of the lights and environment) stamps its frame
+  in the volume constants, and each probe blends the plain mean of its updates since the edit,
+  never below a hysteresis of 0.3, so an animated light keeps master's 0.3. The excess of an update
+  over its noise now only orders the schedule's changed sweep and no longer lowers the hysteresis.
+  On the merged tree, `integration/globalillumination.swg`'s sun move reached nine tenths of the
+  change after 35 frames (master 022ac559: 37): the light arrived within two frames but swung by up
+  to 12 % of the change once settled. Master's relighting window (0.3 for every blend for two
+  rounds of the budget) left every probe as noisy as one update, which 0.97 per update then
+  averages out over some 200 frames; and the variance-guided hysteresis fired on 20 to 40 % of a
+  settled scene's active probes at any frame (half of 32 random rays is a coarse estimate of the
+  noise). Without the window: 71 frames (spikes of 20 %); the window as a restarted cube ramp: 35;
+  without the variance-guided hysteresis: 28, spread 1 %; with the plain mean: 8, spread 2 %.
+- Decision: a probe that moved but stays inside geometry or far from any surface stays inactive;
+  only a probe that shading would read becomes pending (master made every moved probe pending).
+  Relocation reads the fixed rays alone, so the full rays of a pending probe bought nothing, and a
+  probe deep in a wall or the ground steps out over several traces: in the yard, 64 to 128 probes
+  stayed pending for dozens of frames, each taking a full slot of the fresh sweep, which starved the
+  other sweeps under a small budget. The sun-move test then reaches nine tenths after 3 frames,
+  spread 2.4 % of the change.
+- Next: score the probe-lit diffuse hits on the merged tree (noon arcade, afternoon arcade, lamp
+  atrium) once a compiler builds it, and the fifteen views against probes alone on one build;
+  bound the feedback of the lit scene into the hits apart from the probes' estimate at a hit (a
+  hit lit by the current frame's direct light plus the probes' light needs the hit's albedo, which
+  the G-buffer does not keep); keep the sunlit hits' direct light, which the probes blur (lamp
+  gallery and afternoon court are the views left above the probes alone); the screen reflections
+  now cost the arcades the most (0.03 of energy each). Shorten the screen's
+  temporal lag from a cold start, which sets the corridor test's margin now that the probes hold
+  their settled light by frame 12. Probes: an interpolation that keeps the leak control of the
+  square root without its Jensen loss where a point light makes neighbors differ (interpolate
+  linearly among the probes the visibility test trusts, or correct the square root's mean by the
+  spread of the eight values); lower the noise of an update (more random rays, or the fixed rays
+  in the irradiance with their own weight), which the faster ramp exposes; place the probes of a
+  floor at its height, or weigh them by the height of the point, where they now read 14 % bright
+  in the corridor; time the schedule pass on a GPU and split it across workgroups for volumes of
+  many probes (one workgroup walks every probe three times); prioritize inactive probes that wake
+  up; then the 15 views.
   Traced reflections: continue the screen-space rays that leave the screen or pass behind a surface
   in the traced scene from where they stopped, instead of tracing a second ray and classifying it;
-  resolve at the ray resolution and upsample in the accumulation, which halves the full-resolution
-  work; give rough lobes more reused rays (or a ray per pixel at full resolution) as their variance
-  needs; choose `screenRoughness` on Sponza; shade hits with the probes' radiance cache rather than
-  their irradiance when a second glossy bounce matters; replace the Karis weights of the resolve by
-  a firefly clamp that keeps the mean (a bound relative to the neighborhood, or tone mapping and its
-  inverse), which the sunlit views ask for.
-  Screen-space: run the temporal passes of occlusion, reflections and diffuse light as one pass
-  over three histories (one G-buffer read, one reprojection test), or at the signal resolution with
-  the depth- and normal-aware upsample moved into the shading; time the passes on a GPU, where
-  the shared tiles should pay, and on an idle machine for a firm ratio; give transparent surfaces
-  motion (or a reactive mask) for the anti-aliasing, and a sharpening pass after it if the
-  Catmull-Rom fetch proves soft; tell the anti-aliasing of a cut (camera jump) by the depth history
-  rather than by clipping alone; turn anti-aliasing on by default with single sampling once it is
-  judged against MSAA on Sponza. Render the pinned 1280x720, 1024-sample reference
-  once on a workstation and keep its cache, and time the passes on a GPU.
+  find why the traced lobes of the sunlit arcades read darker than the reference (noon arcade
+  indirect energy 0.76 with or without them), with the hit shading's further bounce as the probe;
+  turn them on by default with the probe volume; re-run the fifteen views once the campaign's
+  benchmark budget allows.
+  Screen-space: time the passes on a GPU, where the shared tiles should pay, and on an idle machine
+  for a firm ratio; there, measure again one temporal pass over the three histories (one G-buffer
+  read, one reprojection test), which did not win on lavapipe, against accumulation at the signal
+  resolution with the upsample moved into the shading. Find the light the anti-aliasing loses on
+  Sponza (the weights divided by luminance, half of it in the arcade, and the clipping of sub-pixel
+  highlights), also the bias of those weights at bright edges, then judge it against four samples
+  again for the default, with the anti-aliasing of master since 2026-12-12 (the current frame
+  read at its unjittered position, moving pixels rejected by depth), which the table above
+  predates.
+  Render the pinned 1280x720, 1024-sample reference once on a workstation and keep its cache.
 - Done when: in Sponza, moving the sun changes the bounced light in the galleries within a few
   frames, at interactive frame times on a mid-range GPU, and the image stays close to the path-
   traced reference.
@@ -2752,10 +3088,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   clipped the sky and the sunlit floor nearly white and flattened the contrast between sun and
   shade: one global exposure over a histogram average cannot hold a sunlit court and shaded
   arcades at once.
-- Next: add local tone mapping (exposure fusion of a few exposures through a Laplacian pyramid, or
-  a bilateral grid) before the AgX curve, and a color grading lookup table after it. Keep the
-  exposure compensation fixed while judging the noon and afternoon Sponza views; preserve highlight
-  detail and shadow contrast without halos along the arches.
+- Next: compare local strengths on the noon and afternoon Sponza views with exposure compensation
+  fixed; tune the bilateral radius and luminance range to preserve highlight and shadow detail
+  without halos, then measure the pass on GPU. Add a color grading lookup table after AgX once the
+  local operator meets that image and frame-time budget.
 - Done when: the noon atrium keeps detail in the sky, the sunlit floor and the arcades in one
   frame without manual compensation, and the local operator does not halo along the arches.
 - Related: std.prism.023, std.prism.031

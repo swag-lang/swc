@@ -1366,7 +1366,7 @@ private impl View
         let valueColor  = fadeColor(row.disabled ? colors.popupItem_DisabledText : (hot ? colors.popupItem_HotRightText : colors.popupItem_RightText), opacity)
         let markerColor = fadeColor(row.disabled ? colors.popupItem_DisabledSubmenuMarker : (hot ? colors.popupItem_HotSubmenuMarker : colors.popupItem_SubmenuMarker), opacity)
 
-        // The leading column holds the glyph of a link or the check of the value in force, so the
+        // The leading column holds the glyph of a link or the radio button of a choice, so the
         // wording of every row of a page starts at the same place. A page with neither starts its
         // words at the row's own edge.
         let leadX  = rect.x + metrics.optionSheet_RowPadding
@@ -1378,11 +1378,16 @@ private impl View
             icon.sizeX, icon.sizeY = iconSz
             icon.paint(painter, leadX, opticalTop(.font(), center, iconSz), row.critical ? textColor : valueColor)
         }
-        else if row.kind == .Choice and row.checked
+        else if row.kind == .Choice
         {
-            let mark  = Math.Rectangle{leadX, opticalTop(.font(), center, iconSz), iconSz, iconSz}
-            let color = row.disabled ? colors.popupItem_DisabledMarker : colors.optionSheet_Marker
-            theme.drawSubRect(painter, mark, ref rects.btnCheck_CheckedMark, fadeColor(color, opacity))
+            let mark = Math.Rectangle{leadX, opticalTop(.font(), center, iconSz), iconSz, iconSz}
+            let ring = row.disabled ? colors.btnCheck_DisabledBorder : (row.checked ? colors.optionSheet_Marker : colors.btnCheck_Border)
+            theme.drawSubRect(painter, mark, ref rects.btnRadio_NormalBorder, fadeColor(ring, opacity))
+            if row.checked
+            {
+                let dot = row.disabled ? colors.popupItem_DisabledMarker : colors.optionSheet_Marker
+                theme.drawSubRect(painter, mark, ref rects.btnRadio_CheckedMark, fadeColor(dot, opacity))
+            }
         }
 
         // The trailing end says what the row holds and where it leads.
@@ -1394,7 +1399,7 @@ private impl View
             right -= chevron.sizeX
             chevron.paint(painter, right, opticalTop(.font(), center, chevron.sizeY), markerColor)
             right -= metrics.menuPopup_IconTextMargin * 0.5
-            right = .drawValue(painter, row, right, rect, valueColor)
+            right = .drawTrailingText(painter, row.value, right, rect, .textFormat(valueColor, .Right))
 
         case .Choice where row.icon.isValid():
             var icon = row.icon
@@ -1415,6 +1420,20 @@ private impl View
 
         default:
             break
+        }
+
+        if not row.shortcut.isEmpty()
+        {
+            let shortcutColor = row.disabled ? colors.popupItem_DisabledText : (hot ? colors.popupItem_HotRightText : colors.popupItem_RightText)
+            var format = .textFormat(fadeColor(shortcutColor, opacity), .Right)
+            format.font = theme.createDefaultFontFamilyFs(metrics.menuPopup_ShortcutSize)
+            let line = row.detail.isEmpty() ? rect : Math.Rectangle{rect.x, rect.y + 2, rect.width, rect.height * 0.5}
+            if row.kind == .Toggle or row.icon.isValid() and row.kind == .Choice
+            {
+                right -= metrics.menuPopup_IconTextMargin
+            }
+
+            right = .drawTrailingText(painter, row.shortcut, right, line, format)
         }
 
         // The wording fills what is left between the two ends.
@@ -1466,18 +1485,17 @@ private impl View
         }
     }
 
-    // Writes the current value of `row` right-aligned before `right`, and returns where it starts.
-    mtd drawValue(painter: *Painter, row: *const Row, right: f32, rect: Math.Rectangle, color: Color)->f32
+    // Writes trailing text before `right`, and returns where it starts.
+    mtd drawTrailingText(painter: *Painter, text: RichString, right: f32, rect: Math.Rectangle, format: RichStringFormat)->f32
     {
-        if row.value.isEmpty()
+        if text.isEmpty()
         {
             return right
         }
 
         // Measured the way it is drawn, at the density of the surface, so a value that fits is
         // never shortened by the rounding of a second measure.
-        var value  = row.value
-        let format = .textFormat(color, .Right)
+        var value = text
         value.compute()
         Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, ref value, format, .deviceScale())
         let width = Math.min(Math.ceil(value.boundRect.width) + 1, .themeMetrics().optionSheet_ValueMaxWidth)
@@ -1559,7 +1577,7 @@ private impl View
 
 // Scales the alpha of `color` by `opacity`.
 
-// Reports whether a row of `page` uses the leading column: the check of a choice, or the glyph of a link.
+// Reports whether a row of `page` uses the leading column for a radio button or a glyph.
 private func pageNeedsLead(page: *const Page)->bool
 {
     for row in page.rows

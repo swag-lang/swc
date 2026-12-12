@@ -284,7 +284,7 @@ impl Renderer
                 .post = try PostProcess.create(.device)
             }
 
-            try .post.prepare(.device, width, height, .settings.bloom)
+            try .post.prepare(.device, width, height, .settings.bloom, .settings.autoExposure)
         }
 
         var recorders: Array!{IRenderPass}
@@ -332,6 +332,11 @@ impl Renderer
             if outputPass.exposure.isValid()
             {
                 .read(output, outputPass.exposure)
+            }
+
+            if outputPass.localExposure.isValid()
+            {
+                .read(output, outputPass.localExposure)
             }
 
             .write(output, display)

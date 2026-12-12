@@ -18,6 +18,14 @@ struct HistogramConstants
     range:  Vector4     // Lowest log2 luminance, range in stops, base weight and center/highlight weight.
 }
 
+// Push constants of `shaders/exposure.local.comp`.
+struct LocalExposureConstants
+{
+    tables:     [4] u32     // Local exposure buffer, source texture and sampler entries.
+    sizes:      [4] s32     // Source size, then local map size.
+    parameters: Vector4     // Local map spacing in source pixels, then bilateral range strength.
+}
+
 // Push constants of `shaders/exposure.resolve.comp`.
 struct ExposureConstants
 {
@@ -52,30 +60,38 @@ struct BloomLevel
 // textures yet; filters read texels and interpolate themselves.
 struct PostProcess
 {
-    sourcePipeline:    PipelineHandle     // Halves the scene color into `source`.
-    bloomPipeline:     PipelineHandle
-    histogramPipeline: PipelineHandle
-    resolvePipeline:   PipelineHandle
-    sampler:           SamplerHandle      // Nearest sampler the compute shaders fetch through.
-    samplerEntry:      Descriptor
-    source:            TextureHandle      // Half-resolution scene color.
-    sourceEntry:       Descriptor
-    chain:             BufferHandle       // Downsampled levels from 1, then upsampled levels from 0.
-    chainEntry:        Descriptor
-    chainTexels:       u64                // Texels `chain` holds.
-    levels:            Array!{BloomLevel}
-    upsampled:         Array!{u32}        // First texel of each upsampled level, from 0 to the one before the last.
-    histogram:         BufferHandle       // 64 bin counts, cleared by the resolve.
-    histogramEntry:    Descriptor
-    exposure:          BufferHandle       // EV100 and the factor on exposed radiance.
-    exposureEntry:     Descriptor
-    metering:          bool               // Whether the previous frame metered its exposure.
-    clock:             Time.Stopwatch     // Time since the previous metered frame.
+    sourcePipeline:     PipelineHandle     // Halves the scene color into `source`.
+    bloomPipeline:      PipelineHandle
+    histogramPipeline:  PipelineHandle
+    localPipeline:      PipelineHandle
+    resolvePipeline:    PipelineHandle
+    sampler:            SamplerHandle     // Nearest sampler the compute shaders fetch through.
+    samplerEntry:       Descriptor
+    source:             TextureHandle     // Half-resolution scene color.
+    sourceEntry:        Descriptor
+    chain:              BufferHandle     // Downsampled levels from 1, then upsampled levels from 0.
+    chainEntry:         Descriptor
+    chainTexels:        u64     // Texels `chain` holds.
+    levels:             Array!{BloomLevel}
+    upsampled:          Array!{u32}      // First texel of each upsampled level, from 0 to the one before the last.
+    histogram:          BufferHandle     // 64 bin counts, cleared by the resolve.
+    histogramEntry:     Descriptor
+    exposure:           BufferHandle     // EV100, exposure scale and the global log-luminance average.
+    exposureEntry:      Descriptor
+    localExposure:      BufferHandle     // Edge-preserving local log luminance.
+    localExposureEntry: Descriptor
+    localSourceWidth:   u32
+    localSourceHeight:  u32
+    localWidth:         u32
+    localHeight:        u32
+    metering:           bool     // Whether the previous frame metered its exposure.
+    clock:              Time.Stopwatch     // Time since the previous metered frame.
 
     // Recorders of the current frame's passes.
     sourcePass:   PostSourcePass
     bloomPass:    BloomPass
     exposurePass: ExposurePass
+    localPass:    LocalExposurePass
 }
 
 impl PostProcess
@@ -83,6 +99,7 @@ impl PostProcess
     const SourceShader     = #include("shaders/postsource.frag")
     const BloomShader      = #include("shaders/bloom.comp")
     const HistogramShader  = #include("shaders/exposure.histogram.comp")
+    const LocalShader      = #include("shaders/exposure.local.comp")
     const ResolveShader    = #include("shaders/exposure.resolve.comp")
     const FullScreenShader = #include("shaders/fullscreen.vert")
 
@@ -93,10 +110,11 @@ impl PostProcess
     const HistogramBins = 64_u32
 
     // Metered range of exposed luminance, in stops: 2^-16 to 2^16.
-    const MinLog2   = -16.0_f32
-    const RangeLog2 = 32.0_f32
+    const MinLog2               = -16.0_f32
+    const RangeLog2             = 32.0_f32
     const HistogramWeightBase   = 16.0_f32
     const HistogramWeightAccent = 8.0_f32
+    const LocalMapStep          = 8_u32
 
     // Reports whether `device` runs the passes: compute and storage buffers.
     func isSupported(device: IDevice)->bool
@@ -124,6 +142,8 @@ impl PostProcess
                                                                  pushConstantBytes: cast(u32, #sizeof(BloomConstants))})
         result.histogramPipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, HistogramShader)},
                                                                      pushConstantBytes: cast(u32, #sizeof(HistogramConstants))})
+        result.localPipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, LocalShader)},
+                                                                 pushConstantBytes: cast(u32, #sizeof(LocalExposureConstants))})
         result.resolvePipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, ResolveShader)},
                                                                    pushConstantBytes: cast(u32, #sizeof(ExposureConstants))})
 
@@ -153,16 +173,18 @@ impl PostProcess
         device.destroyPipeline(.sourcePipeline)
         device.destroyPipeline(.bloomPipeline)
         device.destroyPipeline(.histogramPipeline)
+        device.destroyPipeline(.localPipeline)
         device.destroyPipeline(.resolvePipeline)
-        .samplerEntry   = {}
-        .histogramEntry = {}
-        .exposureEntry  = {}
-        .sampler        = {}
-        .histogram      = {}
-        .exposure       = {}
-        .sourcePipeline = {}
-        .bloomPipeline  = {}
+        .samplerEntry      = {}
+        .histogramEntry    = {}
+        .exposureEntry     = {}
+        .sampler           = {}
+        .histogram         = {}
+        .exposure          = {}
+        .sourcePipeline    = {}
+        .bloomPipeline     = {}
         .histogramPipeline = {}
+        .localPipeline     = {}
         .resolvePipeline   = {}
     }
 
@@ -177,7 +199,7 @@ impl PostProcess
         var texels = 0_u32
         while levels.count < wanted and level.width > 1 and level.height > 1
         {
-            level = {level.width / 2, level.height / 2, texels}
+            level  = {level.width / 2, level.height / 2, texels}
             texels += level.width * level.height
             levels.add(level)
         }
@@ -185,11 +207,14 @@ impl PostProcess
 
     // Makes the post source, and the bloom chain when `bloom` asks for one, match a scene color
     // of `width` by `height`.
-    mtd prepare(device: IDevice, width, height: u32, bloom: BloomSettings) fail
+    mtd prepare(device: IDevice, width, height: u32, bloom: BloomSettings, autoExposure: AutoExposure) fail
     {
         let sourceWidth  = Math.max(width / 2, 1)
         let sourceHeight = Math.max(height / 2, 1)
-        if not .source.isValid() or .levels.isEmpty() or .levels[0].width != sourceWidth or .levels[0].height != sourceHeight
+        if not .source.isValid() or
+           .levels.isEmpty() or
+           .levels[0].width != sourceWidth or
+           .levels[0].height != sourceHeight
         {
             .releaseFrameSize(device)
             .source      = try device.createTexture({width: sourceWidth, height: sourceHeight, format: .Rgba16Float, mipmaps: false, renderable: true}, [])
@@ -219,6 +244,22 @@ impl PostProcess
             .chain       = try device.createBuffer(BufferDesc{size: texels * #sizeof(Vector4), usage: .Storage | .CopySource}, [])
             .chainEntry  = try device.createBufferDescriptor(.chain, 0, 0)
             .chainTexels = texels
+        }
+
+        if autoExposure.enabled and autoExposure.localStrength > 0 and not .localExposure.isValid()
+        {
+            let localWidth  = Math.max((sourceWidth + LocalMapStep - 1) / LocalMapStep, 1)
+            let localHeight = Math.max((sourceHeight + LocalMapStep - 1) / LocalMapStep, 1)
+            let cells       = cast(u64, localWidth) * localHeight
+            let buffer      = try device.createBuffer(BufferDesc{size: cells * #sizeof(Vector4), usage: .Storage}, [])
+            defer #fail device.destroyBuffer(buffer)
+            let descriptor = try device.createBufferDescriptor(buffer, 0, 0)
+            .localExposure      = buffer
+            .localExposureEntry = descriptor
+            .localSourceWidth   = sourceWidth
+            .localSourceHeight  = sourceHeight
+            .localWidth         = localWidth
+            .localHeight        = localHeight
         }
     }
 
@@ -256,18 +297,18 @@ impl PostProcess
             graph.write(blurred, chain)
             recorders.add(ref .bloomPass)
 
-            output.bloom = chain
-            output.uniforms.bloomLevels = cast(s32, .levels.count)
+            output.bloom                 = chain
+            output.uniforms.bloomLevels  = cast(s32, .levels.count)
             output.uniforms.resources[0] = .chainEntry.index
             output.uniforms.resources[1] = .upsampled[0]
-            output.uniforms.post = {settings.bloom.intensity, cast(f32, .levels[0].width), cast(f32, .levels[0].height), 0}
+            output.uniforms.post         = {settings.bloom.intensity, cast(f32, .levels[0].width), cast(f32, .levels[0].height), 0}
         }
 
         if metering
         {
             let histogram = graph.importBuffer("exposure histogram", .histogram)
             let state     = graph.importBuffer("exposure", .exposure)
-            let level = .levels[0]
+            let level     = .levels[0]
             .exposurePass = {histogramPipeline: .histogramPipeline, resolvePipeline: .resolvePipeline, histogram: histogram}
             .exposurePass.counting.tables = [.histogramEntry.index, .sourceEntry.index, .samplerEntry.index, 0]
             .exposurePass.counting.size   = [cast(s32, level.width), cast(s32, level.height), 0, 0]
@@ -278,6 +319,25 @@ impl PostProcess
             graph.write(metered, histogram)
             graph.write(metered, state)
             recorders.add(ref .exposurePass)
+
+            if settings.autoExposure.localStrength > 0 and .localExposure.isValid()
+            {
+                let local = graph.importBuffer("local exposure", .localExposure)
+                .localPass = {pipeline: .localPipeline,
+                              tables: [.localExposureEntry.index, .sourceEntry.index, .samplerEntry.index],
+                              sizes: [cast(s32, .localSourceWidth), cast(s32, .localSourceHeight), cast(s32, .localWidth), cast(s32, .localHeight)],
+                              parameters: {cast(f32, LocalMapStep), 2, 0, 0}}
+                let mapped = graph.addPass("local exposure", .Compute)
+                graph.read(mapped, source)
+                graph.write(mapped, local)
+                recorders.add(ref .localPass)
+
+                output.localExposure         = local
+                output.uniforms.resources[3] = .localExposureEntry.index
+                output.uniforms.localGrid    = [cast(s32, .localWidth), cast(s32, .localHeight)]
+                output.uniforms.local        = {Math.clamp(settings.autoExposure.localStrength, 0, 1),
+                                                cast(f32, .localSourceWidth), cast(f32, .localSourceHeight), cast(f32, LocalMapStep)}
+            }
 
             output.exposure = state
             output.uniforms.resources[2] = .exposureEntry.index
@@ -322,8 +382,8 @@ impl PostProcess
             let count  = cast(f32, bins[index])
             let weight = Math.clamp(seen + count, low, high) - Math.clamp(seen, low, high)
             sumWeight += weight
-            sumLog += weight * (MinLog2 + (cast(f32, index) - 0.5) / 63 * RangeLog2)
-            seen += count
+            sumLog    += weight * (MinLog2 + (cast(f32, index) - 0.5) / 63 * RangeLog2)
+            seen      += count
         }
 
         let average = sumWeight > 0 ? sumLog / sumWeight : MinLog2
@@ -346,23 +406,23 @@ impl PostProcess
     // half a base sample, so the histogram keeps useful integer precision without float atomics.
     func histogramWeight(x, y, width, height: u32, luminance: f32)->u32
     {
-        let centeredX = (cast(f32, x) + 0.5) / cast(f32, width) * 2 - 1
-        let centeredY = (cast(f32, y) + 0.5) / cast(f32, height) * 2 - 1
+        let centeredX     = (cast(f32, x) + 0.5) / cast(f32, width) * 2 - 1
+        let centeredY     = (cast(f32, y) + 0.5) / cast(f32, height) * 2 - 1
         let radialSquared = (centeredX * centeredX + centeredY * centeredY) * 0.5
-        let centerT = Math.clamp((radialSquared - 0.0225) / 0.70, 0, 1)
-        let center = 1 - centerT * centerT * (3 - 2 * centerT)
+        let centerT       = Math.clamp((radialSquared - 0.0225) / 0.70, 0, 1)
+        let center        = 1 - centerT * centerT * (3 - 2 * centerT)
 
         var highlight = 0.0_f32
         if luminance > 0
         {
-            let logLuminance = Math.log2(luminance)
+            let logLuminance   = Math.log2(luminance)
             let highlightStart = Math.log2(0.18_f32)
             let highlightRange = Math.log2(4.0_f32) - highlightStart
-            let highlightT = Math.clamp((logLuminance - highlightStart) / highlightRange, 0, 1)
+            let highlightT     = Math.clamp((logLuminance - highlightStart) / highlightRange, 0, 1)
             highlight = highlightT * highlightT * (3 - 2 * highlightT)
         }
 
-        let centerWeight = cast(u32, center * HistogramWeightAccent + 0.5)
+        let centerWeight    = cast(u32, center * HistogramWeightAccent + 0.5)
         let highlightWeight = cast(u32, highlight * HistogramWeightAccent + 0.5)
         return cast(u32, HistogramWeightBase) + centerWeight + highlightWeight
     }
@@ -376,11 +436,19 @@ private impl PostProcess
         device.destroyTexture(.source)
         device.destroyDescriptor(.chainEntry)
         device.destroyBuffer(.chain)
-        .sourceEntry = {}
-        .source      = {}
-        .chainEntry  = {}
-        .chain       = {}
-        .chainTexels = 0
+        device.destroyDescriptor(.localExposureEntry)
+        device.destroyBuffer(.localExposure)
+        .sourceEntry        = {}
+        .source             = {}
+        .chainEntry         = {}
+        .chain              = {}
+        .chainTexels        = 0
+        .localExposureEntry = {}
+        .localExposure      = {}
+        .localSourceWidth   = 0
+        .localSourceHeight  = 0
+        .localWidth         = 0
+        .localHeight        = 0
         .levels.clear()
     }
 
@@ -396,7 +464,7 @@ private impl PostProcess
         result.range  = {MinLog2, RangeLog2, settings.exposure.scale, auto.compensation}
         result.limits = {auto.minEv100, auto.maxEv100, adaptation(seconds, auto.adaptationSpeed), auto.lowPercentile}
         result.extra  = {auto.highPercentile, 0, 0, 0}
-        .metering = true
+        .metering     = true
         return result
     }
 }
@@ -426,9 +494,9 @@ struct BloomPass
 {
     pipeline:  PipelineHandle
     chain:     GraphResource
-    tables:    [3] u32                  // Chain buffer, source texture and sampler entries.
+    tables:    [3] u32     // Chain buffer, source texture and sampler entries.
     levels:    [..] const BloomLevel = []
-    upsampled: [..] const u32 = []      // First texel of each upsampled level.
+    upsampled: [..] const u32        = []     // First texel of each upsampled level.
 }
 
 impl IRenderPass for BloomPass
@@ -502,5 +570,29 @@ impl IRenderPass for ExposurePass
         commands.setPipeline(.resolvePipeline)
         commands.setPushConstants(.resolving)
         commands.dispatch(1)
+    }
+}
+
+// Builds a low-resolution bilateral log-luminance map for local exposure compensation.
+struct LocalExposurePass
+{
+    pipeline:   PipelineHandle
+    tables:     [3] u32
+    sizes:      [4] s32
+    parameters: Vector4
+}
+
+impl IRenderPass for LocalExposurePass
+{
+    mtd impl record(_: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        var constants: LocalExposureConstants
+        constants.tables     = [.tables[0], .tables[1], .tables[2], 0]
+        constants.sizes      = .sizes
+        constants.parameters = .parameters
+
+        commands.setPipeline(.pipeline)
+        commands.setPushConstants(constants)
+        commands.dispatch((cast(u32, .sizes[2]) + 7) / 8, (cast(u32, .sizes[3]) + 7) / 8)
     }
 }

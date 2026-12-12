@@ -87,9 +87,12 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 
     var mode: OptionSheet.Page
     rows[0].buildLink(ref mode)
-    Swag.require(mode.rows.count == 9 and mode.rows[0].checked)
-    Swag.require(mode.rows[1].label.text.startsWith(strings.ui_AmbientOcclusion))
-    Swag.require(mode.rows[1].disabled == not view.canShowRenderView(.AmbientOcclusion))
+    Swag.require(mode.rows.count == 10 and mode.rows[0].checked)
+    Swag.require(mode.rows[1].label.text == strings.ui_NeutralLighting and not mode.rows[1].checked)
+    Swag.require(mode.rows[1].shortcut.text == Input.formatKeyShortcut(.None, .D0))
+    Swag.require(mode.rows[2].label.text == strings.ui_AmbientOcclusion)
+    Swag.require(mode.rows[2].shortcut.text == Input.formatKeyShortcut(.None, .D2))
+    Swag.require(mode.rows[2].disabled == not view.canShowRenderView(.AmbientOcclusion))
 
     var light: OptionSheet.Page
     rows[1].buildLink(ref light)
@@ -104,6 +107,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     rows[2].buildLink(ref display)
     Swag.require(display.rows.count == 2 and display.rows[0].kind == .Toggle)
     Swag.require(display.rows[0].label.text == strings.ui_FrameRate and display.rows[0].checked)
+    Swag.require(display.rows[0].shortcut.text == Input.formatKeyShortcut(.None, .F))
     Swag.require(display.rows[1].label.text == strings.ui_Grid)
     var grid: OptionSheet.Page
     display.rows[1].buildLink(ref grid)
@@ -168,16 +172,18 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 
         Swag.require(sheet.activateRow(labels.ui_FrameRate) and Viewers.Model.g_ViewerSettings.frameRateVisible)
         sheet.back()
+        Swag.require(sheet.activateRow(labels.ui_RenderMode))
+        sheet.afterChoice = .Stay
+        Swag.require(sheet.activateRow(labels.ui_NeutralLighting) and view.showsNeutralLighting())
+        Swag.require(sheet.page.rows[1].checked and not sheet.page.rows[0].checked)
         if view.canShowRenderView(.AmbientOcclusion)
         {
-            Swag.require(sheet.activateRow(labels.ui_RenderMode))
-            let label = String.from(sheet.page.rows[1].label.text)
-            sheet.afterChoice = .Stay
-            Swag.require(sheet.activateRow(label) and view.renderView() == .AmbientOcclusion)
-            sheet.afterChoice = .Back
-            sheet.back()
+            Swag.require(sheet.activateRow(labels.ui_AmbientOcclusion) and view.renderView() == .AmbientOcclusion)
+            Swag.require(not view.showsNeutralLighting())
         }
 
+        sheet.afterChoice = .Back
+        sheet.back()
         Swag.require(sheet.activateRow(labels.ui_Performance))
         Swag.require(sheet.activateRow(labels.ui_RenderEngine))
         if view.canPathTrace()
@@ -239,6 +245,12 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     Swag.require(not Viewers.Model.g_ViewerSettings.frameRateVisible)
     host.keyPress(.F)
     Swag.require(Viewers.Model.g_ViewerSettings.frameRateVisible)
+
+    host.keyPress(.D0)
+    Swag.require(view.showsNeutralLighting())
+    Swag.require(Viewers.Model.renderSettings(false, .Raster, view.renderView()).neutralLighting)
+    host.keyPress(.D1)
+    Swag.require(not view.showsNeutralLighting())
 
     if not view.canShowRenderView(.AmbientOcclusion)
     {

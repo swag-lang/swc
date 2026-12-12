@@ -882,7 +882,8 @@ impl Renderer
             try .setEnvironment(Environment.studioImage(), StudioOptions)
         }
 
-        if .settings.mode == .PathTraced and .rayScene.uploaded
+        let neutral = .settings.neutralLighting
+        if not neutral and .settings.mode == .PathTraced and .rayScene.uploaded
         {
             try .renderPathTraced(world, camera, target, background)
             return
@@ -917,7 +918,8 @@ impl Renderer
         frame.cameraPosition        = {eye.x, eye.y, eye.z, 1}
         frame.lightDirection        = {toLight.x, toLight.y, toLight.z, 0}
         frame.lightColor            = {.settings.headlight, .settings.headlight, .settings.headlight, 1}
-        frame.exposure              = {.settings.exposure.scale, 0, 0, 0}
+        let exposure = neutral ? 1_f32 : .settings.exposure.scale
+        frame.exposure              = {exposure, neutral ? 1_f32 : 0_f32, 0, 0}
         with unwrap .environment
         {
             .intensity = me.settings.environmentIntensity
@@ -929,9 +931,13 @@ impl Renderer
         // Screen-space lighting (std.prism.023) needs the previous frame, and a jitter when asked.
         // The temporal upscaler reads its G-buffer, and resolves the jitter in place of the
         // anti-aliasing.
-        try .prepareGlobalIllumination(eye)
-        let probeDebug        = .globalIllumination.active ? .settings.globalIllumination.debugView : ProbeDebugView.None
-        let screenSpace       = .settings.screenSpace.enabled and ScreenSpaceLighting.supports(.device.features())
+        if not neutral
+        {
+            try .prepareGlobalIllumination(eye)
+        }
+
+        let probeDebug        = not neutral and .globalIllumination.active ? .settings.globalIllumination.debugView : ProbeDebugView.None
+        let screenSpace       = not neutral and .settings.screenSpace.enabled and ScreenSpaceLighting.supports(.device.features())
         let temporalUpscaling = upscaling and screenSpace and probeDebug == .None and .settings.resolution.upscaling == .Temporal
         let antiAliasing      = screenSpace and probeDebug == .None and .settings.screenSpace.antiAliasing.enabled and not temporalUpscaling
         .screenSpaceFrame = screenSpace
@@ -981,7 +987,7 @@ impl Renderer
         // A world with punctual lights is lit by them alone; the headlight stands in for them in
         // a world without any.
         var shadowViews = 0_u64
-        if .lighting
+        if .lighting and not neutral
         {
             let lights = profiler.beginJob("lights")
             shadowViews = try .prepareLights(world, camera, aspect, width, height, lights)
@@ -995,7 +1001,7 @@ impl Renderer
         var contactDirection = Vector3{}
         var contactDirectionalSlot = Swag.U32.Max
         var contactBrightness = -1_f32
-        if .lighting and .settings.contactShadows.enabled
+        if .lighting and not neutral and .settings.contactShadows.enabled
         {
             for gpuIndex, slot in .lightGrid.directional
             {
@@ -1022,8 +1028,8 @@ impl Renderer
 
         // The traced scene of the frame, for the emissive lighting and the probes.
         let tracing  = profiler.beginJob("traced scene")
-        let emissive = try .prepareEmissiveLighting(world, frame, toLight, width, height)
-        let traces   = try .prepareProbeTracing(world, frame, toLight, emissive)
+        let emissive = not neutral and try .prepareEmissiveLighting(world, frame, toLight, width, height)
+        let traces   = not neutral and try .prepareProbeTracing(world, frame, toLight, emissive)
         let reflects = screenSpace and try .prepareReflectionTracing(world, frame, toLight, emissive or traces, width, height)
         profiler.endJob(tracing)
         if emissive
@@ -1031,7 +1037,7 @@ impl Renderer
             frame.emissiveLighting = [.emissiveLighting.entries[4].index, width, 0, 0]
         }
 
-        .postProcessing = (.settings.bloom.intensity > 0 or .settings.autoExposure.enabled) and PostProcess.isSupported(.device)
+        .postProcessing = not neutral and (.settings.bloom.intensity > 0 or .settings.autoExposure.enabled) and PostProcess.isSupported(.device)
         if .postProcessing
         {
             if not .post.isCreated()
@@ -1039,10 +1045,10 @@ impl Renderer
                 .post = try PostProcess.create(.device)
             }
 
-            try .post.prepare(.device, outputWidth, outputHeight, .settings.bloom)
+            try .post.prepare(.device, outputWidth, outputHeight, .settings.bloom, .settings.autoExposure)
         }
 
-        let transmits = .needsTransmission()
+        let transmits = not neutral and .needsTransmission()
         if transmits
         {
             try .prepareTransmissionCopy(width, height)
@@ -1089,7 +1095,7 @@ impl Renderer
                 .eye                   = eye
                 .nearPlane             = range.nearPlane
                 .farPlane              = range.farPlane
-                .exposure              = me.settings.exposure.scale
+                .exposure              = exposure
                 .width                 = width
                 .height                = height
                 .outputWidth           = outputWidth
@@ -1223,6 +1229,7 @@ impl Renderer
             if screenSpace
             {
                 let screenSettings = me.globalIllumination.active ? nearFieldSettings(me.settings.screenSpace, me.settings.globalIllumination.probeSpacing) : me.settings.screenSpace
+                me.screenSpace.probes = probes.irradiance.isValid() ? ScreenProbes{me.globalIllumination.probeVolumeIndex(), me.globalIllumination.probeDataIndex(), probes} : ScreenProbes{}
                 forwardPass.screenLighting = me.screenSpace.declare(ref me.graph, screenSettings, gbuffer, width, height, me.temporal.valid)
                 if contactDirectionalSlot != Swag.U32.Max
                 {
@@ -1336,6 +1343,13 @@ impl Renderer
                 transparentPass.transmission = copy
             }
 
+            // The anti-aliasing tells the pixels the transparent draws change from a copy of the
+            // opaque scene (std.prism.023).
+            if antiAliasing and me.transparentKeys.count and me.settings.screenSpace.antiAliasing.transparencyResponse > 0
+            {
+                recorders.add(me.screenSpace.declareOpaqueCopy(graph, sceneColor, width, height))
+            }
+
             if me.transparentKeys.count
             {
                 transparentPass.color = sceneColor
@@ -1422,6 +1436,11 @@ impl Renderer
             if outputPass.exposure.isValid()
             {
                 .read(output, outputPass.exposure)
+            }
+
+            if outputPass.localExposure.isValid()
+            {
+                .read(output, outputPass.localExposure)
             }
 
             .write(output, display)

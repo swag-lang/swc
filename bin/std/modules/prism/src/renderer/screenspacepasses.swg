@@ -70,7 +70,7 @@ struct ScreenBinding
 struct ScreenDispatch
 {
     pipeline:     PipelineHandle
-    constants:    [20] u32
+    constants:    [24] u32
     bindings:     [12] ScreenBinding
     bindingCount: u32
     groupsX:      u32
@@ -80,7 +80,7 @@ struct ScreenDispatch
 impl ScreenDispatch
 {
     // Bytes of push constants of every screen-space compute pipeline.
-    const PushConstantBytes = 80_u32
+    const PushConstantBytes = 96_u32
 
     // Returns a dispatch of `pipeline` over `width` by `height` texels, with the push constants
     // `constants`, in groups of eight by eight.

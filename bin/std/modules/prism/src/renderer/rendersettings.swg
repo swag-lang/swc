@@ -79,6 +79,7 @@ struct AutoExposure
         minEv100:        f32 = -4            // Darkest exposure value: scenes darker than it render darker.
         maxEv100:        f32 = 16            // Brightest exposure value: scenes brighter than it render brighter.
         compensation:    f32                 // Stops added to the metered exposure; positive brightens.
+        localStrength:   f32 = 0.25          // Share of the local/global exposure difference applied before tone mapping, from 0 (off) to 1 (full).
         lowPercentile:   f32 = 0.1           // Share of the darkest pixels left out of the average.
         highPercentile:  f32 = 0.9           // Share of pixels, from the darkest, beyond which the brightest are left out.
         adaptationSpeed: f32 = 2             // Rate at which the exposure follows a change, per second; zero adapts at once.
@@ -226,6 +227,7 @@ struct RenderSettings
         environmentIntensity: f32 = 1                     // Scale of the environment's radiance, linear.
         environmentRotation:  Angle                       // Counter-clockwise turn of the environment about +Y, seen from above.
         headlight:            f32                         // Irradiance of the headlight on a surface facing it; zero for none.
+        neutralLighting:      bool                        // Inspects base colors with a bright, shadow-free camera light, independent of the scene and exposure.
         shadows:              ShadowSettings              // Shadows of the scene's punctual lights.
         globalIllumination:   GlobalIlluminationSettings  // Diffuse indirect light from ray-traced probe volumes.
         screenSpace:          ScreenSpaceSettings         // Ambient occlusion, reflections and diffuse light from the screen (std.prism.023).

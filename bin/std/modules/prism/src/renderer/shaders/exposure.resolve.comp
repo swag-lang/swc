@@ -13,7 +13,7 @@ PRISM_PUSH_CONSTANTS
 };
 
 PRISM_BUFFER(Histogram) { uint bins[]; } PRISM_BUFFER_INSTANCE(histograms);
-PRISM_BUFFER(ExposureState) { vec4 state; } PRISM_BUFFER_INSTANCE(exposureStates);    // EV100, factor on exposed radiance.
+PRISM_BUFFER(ExposureState) { vec4 state; } PRISM_BUFFER_INSTANCE(exposureStates);    // EV100, factor on exposed radiance, global log average.
 
 shared uint counts[64];
 
@@ -32,6 +32,7 @@ void main()
 
     vec4 state = prismBuffer(exposureStates, tables.y).state;
     float ev   = state.x;
+    float average = state.z;
     if (total > 0.0)
     {
         float low  = total * limits.w;
@@ -50,11 +51,11 @@ void main()
 
         // The histogram holds exposed luminance: remove the manual scale, then the saturation
         // based EV100 of the average, log2(L * 100 / 12.5).
-        float average = sumWeight > 0.0 ? sumLog / sumWeight : range.x;
+        average = sumWeight > 0.0 ? sumLog / sumWeight : range.x;
         float target  = clamp(average - log2(range.z) + 3.0, limits.x, limits.y) - range.w;
         ev = tables.z != 0u ? target : ev + (target - ev) * limits.z;
     }
 
     float scale = 1.0 / (1.2 * exp2(ev));
-    prismBuffer(exposureStates, tables.y).state = vec4(ev, scale / range.z, 0.0, 0.0);
+    prismBuffer(exposureStates, tables.y).state = vec4(ev, scale / range.z, average, 0.0);
 }

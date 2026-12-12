@@ -29,8 +29,10 @@ try frame.save("model.png")
 ```
 
 [[Prism.Scene.load]] picks an importer from the file content, then from its extension. glTF 2.0
-(`.gltf`, `.glb`) is built in; [[Prism.Scene.registerImporter]] adds a format the same way
-`std/pixel` adds an image codec.
+(`.gltf`, `.glb`) and Wavefront OBJ (`.obj`) are built in. OBJ imports polygon geometry, normals,
+texture coordinates and MTL color and scalar properties from libraries beside the document; it
+skips texture maps, object and group names, and smoothing groups. [[Prism.Scene.registerImporter]]
+adds a format the same way `std/pixel` adds an image codec.
 
 ## Animate a scene
 
@@ -60,9 +62,10 @@ them instead of baking them again ([[Prism.RendererOptions]]). Its materials fol
 too, from the metallic-roughness core to every ratified `KHR_materials_*` extension, and each
 combination of features compiles its own shaders on first use.
 
-Coordinates follow glTF: right-handed, Y up, distances in meters. Colors in materials are
-linear. A [[Prism.View]] owns its graphics context and must be used from one thread at a time.
-Importers and backends report malformed input and driver failures through `fail`.
+glTF coordinates are right-handed, Y up, and measured in meters. OBJ leaves axes and units to the
+exporter, so its coordinates are preserved as authored. Colors in materials are linear. A
+[[Prism.View]] owns its graphics context and must be used from one thread at a time. Importers and
+backends report malformed input and driver failures through `fail`.
 */
 
 #import("core")

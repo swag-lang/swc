@@ -121,8 +121,13 @@ internal impl ShadowAtlas
     }
 
     // Counts the tiles of `size` this atlas can still allocate, including splits of larger squares.
-    mtd const hasRoom(size, count: u32)->bool
+    mtd const capacity(size, limit: u32)->u32
     {
+        if size == 0
+        {
+            return 0
+        }
+
         var available = 0_u64
         var side = .size
         for ref level in .free
@@ -134,15 +139,15 @@ internal impl ShadowAtlas
 
             let ratio = cast(u64, side / size)
             available += level.count * ratio * ratio
-            if available >= count
+            if available >= limit
             {
-                return true
+                return limit
             }
 
             side /= 2
         }
 
-        return false
+        return cast(u32, available)
     }
 }
 
@@ -306,11 +311,22 @@ internal impl ShadowMaps
             .followCascadeEye(eye, sliceReach(near, firstSplit, slope))
             for light, slot in grid.directional
             {
-                .planCascades(grid, settings, casters, cast(u32, slot), light, eye, cascades, near, far, slope)
+                // Plan the splits for the tiles actually available. The final
+                // tile must reach the far plane even in a crowded atlas.
+                let count = .allocator.capacity(settings.cascadeSize, cascades)
+                if count == 0
+                {
+                    break
+                }
+
+                .planCascades(grid, settings, casters, cast(u32, slot), light, eye, count, near, far, slope)
             }
         }
 
-        .planLocalLights(grid, settings)
+        if settings.localViews and not grid.locals.isEmpty()
+        {
+            .planLocalLights(grid, settings)
+        }
     }
 
     // Culls `world` against the views whose tiles need drawing.
@@ -392,11 +408,11 @@ private impl ShadowMaps
 {
     // The sample footprint and receiver bias need real depth beyond a split or cube-face edge.
     // Reserve room for the center's snap and the comparison sampler's bilinear footprint too.
-    func guardBand(settings: ShadowSettings, size: u32, directional: bool = false)->f32
+    func guardBand(settings: ShadowSettings, size: u32, sized: bool, directional: bool = false)->f32
     {
         // A directional filter can span eight texels to cover a projected screen pixel.
         let taps   = directional ? Math.max(settings.filterRadius, 8) : settings.filterRadius
-        let filter = settings.softShadows ? Math.max(taps, settings.maxPenumbra) : taps
+        let filter = sized and settings.softShadows ? Math.max(taps, settings.maxPenumbra) : taps
         return Math.min(Math.ceil(filter + Math.abs(settings.normalOffset) + 2), cast(f32, size) * 0.25)
     }
 
@@ -525,7 +541,7 @@ private impl ShadowMaps
             let last = cascade + 1 == cascades
             // The final window must cover a far frustum corner in every orientation.
             let reach = last ? split * Math.sqrt(1 + slope) : sliceReach(coveredNear, split, slope)
-            let guard = guardBand(settings, tile.size, true)
+            let guard = guardBand(settings, tile.size, words[19] != 0, true)
             let coversScene = sceneReach <= reach
             let radius = Math.ceil(Math.min(reach, sceneReach) * 16) / 16 * tile.size / (tile.size - 2 * guard)
             let texel = 2 * radius / tile.size
@@ -616,6 +632,10 @@ private impl ShadowMaps
             grid.gpuLights[light].words[11] = first
             grid.gpuLights[light].words[14] = views
             budget -= views
+            if budget == 0
+            {
+                break
+            }
         }
     }
 
@@ -625,7 +645,7 @@ private impl ShadowMaps
     {
         var tiles: [6] AtlasTile
         var side = size
-        while not .allocator.hasRoom(side, views)
+        while .allocator.capacity(side, views) < views
         {
             if side <= Math.max(settings.localMinSize, 1)
             {
@@ -641,23 +661,27 @@ private impl ShadowMaps
         }
 
         let reach = light.reach(grid.cutoff)
-        let near  = Math.max(reach * 0.002, 0.01)
+        let near  = Math.min(Math.max(reach * 0.002, 0.01), reach * 0.5)
+        // Reserve the filter footprint in texels, not a fixed angular margin.
+        // Punctual lights never need the much wider soft-shadow search.
+        let guard = guardBand(settings, side, light.shadowRadius() > 0)
+        let tanHalf = side / (side - 2 * guard)
         if light.kind == .Spot
         {
-            let cosOuter   = Math.clamp(-light.spotOffset / light.spotScale, 0.05, 1)
-            let fov        = Math.min(2 * Math.acos(cosOuter) + 0.02, 3)
+            let cosOuter   = Math.clamp(-light.spotOffset / light.spotScale, 0.001, 1)
+            let cone       = Math.sqrt(Math.max(1 - cosOuter * cosOuter, 1e-6)) / cosOuter
+            let fov        = 2 * Math.atan(cone * tanHalf)
             let up         = Math.abs(light.direction.y) < 0.99 ? Vector3{0, 1, 0} : Vector3{1, 0, 0}
             let view       = Matrix4x4.createLookAt(light.position, light.position + light.direction, up)
             let projection = Matrix4x4.createPerspective(fov, 1, near, reach)
             let tile       = tiles[0]
-            .addView(grid, settings, view.multiplied(projection), tile, 2 * Math.tan(fov / 2) / tile.size, true, depthToDistance(projection, true))
+            .addView(grid, settings, view.multiplied(projection), tile, 2 * cone * tanHalf / tile.size, true, depthToDistance(projection, true))
             return true
         }
 
         // Cube faces in the order +X, -X, +Y, -Y, +Z, -Z, around the center of the light.
         let directions: [6] Vector3 = [{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}]
         let ups: [6] Vector3        = [{0, 1, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}]
-        let tanHalf = side / (side - 2 * guardBand(settings, side))
         let projection = Matrix4x4.createPerspective(2 * Math.atan(tanHalf), 1, near, reach)
         let toDistance = depthToDistance(projection, true)
         for face in 6

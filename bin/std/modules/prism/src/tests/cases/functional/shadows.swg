@@ -428,3 +428,46 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     maps.plan(ref grid, settings, Bounds{min: {-30, -1, -30}, max: {30, 8, 30}})
     Swag.require(grid.header.shadowAtlas.w == 0)
 }
+
+// A single available tile must cover the whole requested range, even when
+// the preset asks for four cascades and the scene extends beyond them.
+#test
+{
+    var world: RenderWorld
+    discard world.addLight(Light{kind: .Directional, intensity: 3}, Matrix4x4.createIdentity())
+    var grid: LightGrid
+    let view = gridView()
+    grid.build(ref world, view)
+    var maps: ShadowMaps
+    maps.atlasSize = 512
+    let settings = ShadowSettings{cascadeCount: 4, cascadeSize: 512, cascadeDistance: 40}
+    maps.plan(ref grid, settings, Bounds{min: {-100, -100, -100}, max: {100, 100, 100}})
+    Swag.require(maps.viewCount == 1 and grid.header.cascadeSplits[0] == 40)
+    let corner = view.view.inverted().transformPoint({grid.tanX * 40, grid.tanY * 40, -40})
+    let clip = maps.views[0].viewProjection.transformPoint(corner)
+    Swag.require(Math.abs(clip.x) < 1 and Math.abs(clip.y) < 1)
+}
+
+// The edge of a spot cone must have enough valid texels around it to
+// filter a penumbra. A punctual spot keeps the extra resolution.
+#test
+{
+    var spans: [2] f32
+    for i in 2
+    {
+        var world: RenderWorld
+        let spot = Light{kind: .Spot, intensity: 20, range: 6, radius: i == 0 ? 0 : 0.2}
+        discard world.addLight(spot, Matrix4x4.createIdentity())
+        var grid: LightGrid
+        grid.build(ref world, gridView())
+        var maps: ShadowMaps
+        maps.atlasSize = 512
+        let settings = ShadowSettings{localMinSize: 128, localMaxSize: 128, maxPenumbra: 16}
+        maps.plan(ref grid, settings, Bounds{min: {-10, -10, -10}, max: {10, 10, 10}})
+        Swag.require(maps.viewCount == 1)
+        let edge = maps.views[0].viewProjection.transformPoint({1, 0, -1})
+        spans[i] = Math.abs(edge.x) * 64
+    }
+
+    Swag.require(spans[0] > spans[1] and spans[0] <= 63 and spans[1] <= 48)
+}

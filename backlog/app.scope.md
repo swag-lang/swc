@@ -145,3 +145,36 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 - Done when: a disconnected local volume leaves a recoverable scene cell, reconnecting or
   choosing a replacement restores that cell, and rejected private paths remain unrecorded.
 - Related: app.scope.viewers.003, app.scope.viewers.005
+
+### app.scope.026 — Pin read-only folder places independently of recent history
+
+- Evidence: Home exposes a small set of system folders and recently explored folders. Explorer
+  accepts typed paths, but a folder cannot be explicitly pinned as a durable Scope place.
+- Next: add a pin and unpin action for the current folder and store only paths the user explicitly
+  pins. Keep unavailable places visible and let the existing Explorer report access failures when
+  the user opens them; do not enumerate volumes or probe pinned paths during startup.
+- Done when: pinned places survive restart, can be removed from Scope, open through the existing
+  read-only Explorer, and remain visible while their location is unavailable.
+
+### app.scope.027 — Report failed read-only desktop file actions
+
+- Evidence: Scope delegates Open, Open With and Reveal to `Env` actions, whose Boolean result is
+  currently ignored by `ViewerWindow.runFileAction`.
+- Next: preserve and report an unsuccessful generic desktop action in Scope with a localized,
+  actionable message. Keep platform calls behind `Env`; do not add shell extensions, native
+  context-menu APIs, file associations or file mutation operations.
+- Done when: unsupported or failed Open, Open With and Reveal actions are visible to the user on
+  each supported host, and successful actions remain quiet.
+- Related: platform.portability.015
+
+### app.scope.028 — Compose Explorer filters across file facts
+
+- Evidence: Explorer now supports selecting several file kinds together, alongside its bounded
+  filename query. The same field now accepts `ext:`, `size:` and `modified:` criteria. They
+  compose with each other and the filename and kind filters; the whole query can be cleared from
+  its header chip.
+- Next: expose each active file-fact criterion as its own removable chip while preserving the name
+  query and the other criteria. Keep the recursive search scope as a separate choice.
+- Done when: users can clear each criterion independently, the visible count and empty state
+  reflect the combined result, and changing filters never opens or changes a file.
+- Related: app.scope.024

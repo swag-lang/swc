@@ -257,6 +257,55 @@ impl ViewerWindow
         }
     }
 
+    mtd isFolderPinned(location: string)->bool
+    {
+        for pinned in .pinnedFolders where Path.equals(deref pinned, location)
+        {
+            return true
+        }
+
+        return false
+    }
+
+    mtd togglePinnedFolder(location: string)
+    {
+        for pinned, index in .pinnedFolders where Path.equals(deref pinned, location)
+        {
+            .pinnedFolders.removeAtOrdered(index)
+            catch .saveState()
+            .home.refresh()
+            return
+        }
+
+        if .pinnedFolders.count >= PinnedFolderCount
+        {
+            Toast.create(me).show(Format.toString(appStrings().explore_PinnedFolderLimit, PinnedFolderCount), tone: .Failure)
+            return
+        }
+
+        var absolute = catch Path.absolute(location) { return; }
+        Path.normalize(ref absolute)
+        if not .privacy.mayRemember(absolute)
+        {
+            return
+        }
+
+        .pinnedFolders.insertAt(0, #move absolute)
+        catch .saveState()
+        .home.refresh()
+    }
+
+    mtd unpinFolder(location: string)
+    {
+        for pinned, index in .pinnedFolders where Path.equals(deref pinned, location)
+        {
+            .pinnedFolders.removeAtOrdered(index)
+            catch .saveState()
+            .home.refresh()
+            return
+        }
+    }
+
     // Puts the file's folder at the head of the bounded folder history.
     mtd rememberFolder(fileName: string)
     {
@@ -391,15 +440,43 @@ impl ViewerWindow
             return
         }
 
+        let texts = appStrings()
         switch chosen
         {
         case TabCommands.OpenItem:                                        .workspace?.openDocument(fileName, newTab: true)
-        case ViewerCommands.Locate, ViewerCommands.RevealArchive:         Env.showInFileExplorer(fileName)
-        case ViewerCommands.OpenDefault, ViewerCommands.OpenSystemFolder: Env.openFile(fileName)
-        case ViewerCommands.OpenWith:                                     Env.openFileWith(fileName)
+        case ViewerCommands.Locate, ViewerCommands.RevealArchive:
+            if not Env.showInFileExplorer(fileName)
+            {
+                .reportFileActionFailure(texts.ui_MenuLocate)
+            }
+
+        case ViewerCommands.OpenDefault:
+            if not Env.openFile(fileName)
+            {
+                .reportFileActionFailure(texts.ui_MenuOpenDefault)
+            }
+
+        case ViewerCommands.OpenSystemFolder:
+            if not Env.openFile(fileName)
+            {
+                .reportFileActionFailure(texts.explore_OpenSystemFolder)
+            }
+
+        case ViewerCommands.OpenWith:
+            if not Env.openFileWith(fileName)
+            {
+                .reportFileActionFailure(texts.ui_MenuOpenWith)
+            }
+
         case ViewerCommands.CopyPath, ViewerCommands.CopyLocation:        Clipboard.setString(fileName)
         case ViewerCommands.CopyName:                                     Clipboard.setString(Path.fileName(fileName) orelse fileName)
         }
+    }
+
+    private mtd reportFileActionFailure(action: string)
+    {
+        let message = Format.toString(appStrings().explore_ActionFailed, action)
+        Toast.create(me).show(String.from(message), tone: .Failure)
     }
 
     // Drops one file from the history, keeping the rest of it in order.

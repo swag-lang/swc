@@ -229,6 +229,8 @@ struct Explorer
     shownColumns:        Array!{u32}     // The `ExplorerColumn` of each header column, in order.
     columnWidths:        [10] f32        // What each column was last given, kept while it is hidden.
     kindFilter:          ExplorerKindFilter
+    additionalKindFilters: u32                 // Other file kinds included with `kindFilter`.
+    filterCriteriaValid: bool = true
     artworkSource:       ExplorerArtworkSource = .Online
     thumbnailCrop:       Image.SmartCropMode   = .Attention
     showTileCaption:     bool                  = true
@@ -582,6 +584,7 @@ impl Explorer
             .setForm(.Transparent)
             .setIcon(me.theme().icon(.Search, themeRowIconSize(me.themeMetrics())))
             .setPlaceholder(appStrings().ui_FilterFiles)
+            .toolTip = appStrings().explore_FilterSyntax
             .hide()
             .sigTextChanged += func|view = me|(_)
             {
@@ -713,6 +716,7 @@ impl Explorer
         }
 
         page.addCommand(ViewerCommands.Refresh, .window)
+        page.addCommand(ViewerCommands.PinFolder, .window)
     }
 
     // Reports whether the page lists files in columns the reader can choose. The listing of an
@@ -778,9 +782,20 @@ impl Explorer
     }
 
     // Writes the chosen kind on its menu so the active filter stays visible.
-    mtd filterKindName()->string
+    mtd filterKindName()->String
     {
         let text = appStrings()
+        var count = Swag.countOnes(.additionalKindFilters)
+        if .kindFilter != .All
+        {
+            count += 1
+        }
+
+        if count > 1
+        {
+            return String.from(Format.toString(text.explore_FilterCount, count))
+        }
+
         switch .kindFilter
         {
         case .Videos:    return text.explore_FilterVideos
@@ -796,14 +811,88 @@ impl Explorer
 
     mtd setKindFilter(filter: ExplorerKindFilter)
     {
-        if .kindFilter == filter
+        if filter == .All
         {
-            return
+            if not .hasKindFilter()
+            {
+                return
+            }
+
+            .kindFilter = .All
+            .additionalKindFilters = 0
+        }
+        else if .isKindFilterEnabled(filter)
+        {
+            let bit = .kindFilterBit(filter)
+            if .kindFilter == filter
+            {
+                .kindFilter = .All
+                for candidate in ExplorerKindFilterValues where candidate != .All and
+                    (.additionalKindFilters & .kindFilterBit(candidate)) != 0
+                {
+                    .kindFilter = candidate
+                    .additionalKindFilters &= ~.kindFilterBit(candidate)
+                    break
+                }
+            }
+            else
+            {
+                .additionalKindFilters &= ~bit
+            }
+        }
+        else if .kindFilter == .All
+        {
+            .kindFilter = filter
+        }
+        else
+        {
+            .additionalKindFilters |= .kindFilterBit(filter)
         }
 
-        .kindFilter = filter
         .refreshQuietMenus()
         .fill()
+    }
+
+    mtd kindFilterBit(filter: ExplorerKindFilter)->u32 => 1_u32 << (cast(u32, filter) - 1)
+
+    mtd isKindFilterEnabled(filter: ExplorerKindFilter)->bool =>
+        filter == .All ? not .hasKindFilter() : .kindFilter == filter or (.additionalKindFilters & .kindFilterBit(filter)) != 0
+
+    mtd hasKindFilter()->bool => .kindFilter != .All or .additionalKindFilters != 0
+
+    private mtd matchesFileKind(index: u64, filter: ExplorerKindFilter)->bool
+    {
+        let entry = ref .entries[index]
+        if filter == .Folders
+        {
+            return entry.directory
+        }
+
+        if entry.directory
+        {
+            return false
+        }
+
+        var pluginIndex: u64
+        let lookup = entry.fileStoreId.isNull() ? entry.path.toString() : entry.name.toString()
+        if not .window.index.namePlugin(lookup, ref pluginIndex)
+        {
+            return false
+        }
+
+        let key   = .window.index.plugins[pluginIndex].key
+        let glyph = .theme().fileGlyph(entry.name, false, 16).index
+        switch filter
+        {
+        case .Videos:    return glyph == cast(s32, ThemeIcons.FileVideo)
+        case .Images:    return glyph == cast(s32, ThemeIcons.FileImage)
+        case .Audio:     return glyph == cast(s32, ThemeIcons.FileAudio)
+        case .Subtitles: return key == "subtitle"
+        case .Archives:  return glyph == cast(s32, ThemeIcons.FileArchive)
+        case .Documents: return glyph == cast(s32, ThemeIcons.FileCode) or
+                                (glyph == cast(s32, ThemeIcons.File) and key != "binary")
+        default:         return false
+        }
     }
 
     // Sorts the published entries by index so selection, active jobs and cached tiles keep their identity.
@@ -1231,6 +1320,7 @@ impl Explorer
         .failure.retranslate()
         .showMediaInfo()
         .filter.setPlaceholder(text.ui_FilterFiles)
+        .filter.toolTip = text.explore_FilterSyntax
         .address.breadcrumb.toolTip = text.cmd_EditLocation
         .kindChip.toolTip  = text.explore_ClearFilter
         .queryChip.toolTip = text.explore_ClearFilter
@@ -2143,17 +2233,17 @@ impl Explorer
             return .forcedBoard
         }
 
-        if .kindFilter == .Videos
+        if .kindFilter == .Videos and .additionalKindFilters == 0
         {
             return .Posters
         }
 
-        if .kindFilter == .Images
+        if .kindFilter == .Images and .additionalKindFilters == 0
         {
             return .Grid
         }
 
-        if .kindFilter == .Audio
+        if .kindFilter == .Audio and .additionalKindFilters == 0
         {
             return .Covers
         }
@@ -2289,12 +2379,13 @@ impl Explorer
     private mtd matchesKind(index: u64)->bool
     {
         let entry = ref .entries[index]
-        if .kindFilter == .All
+        if not .hasKindFilter()
         {
             return true
         }
 
-        if .kindFilter == .Folders
+        let foldersOnly = .kindFilter == .Folders and .additionalKindFilters == 0
+        if foldersOnly
         {
             return entry.directory
         }
@@ -2304,39 +2395,21 @@ impl Explorer
             return true
         }
 
-        var pluginIndex: u64
-        let lookup = entry.fileStoreId.isNull() ? entry.path.toString() : entry.name.toString()
-        if not .window.index.namePlugin(lookup, ref pluginIndex)
+        if .kindFilter != .All and .matchesFileKind(index, .kindFilter)
         {
-            return false
-        }
-
-        let key   = .window.index.plugins[pluginIndex].key
-        let glyph = .theme().fileGlyph(entry.name, false, 16).index
-        switch .kindFilter
-        {
-        case .Videos:
-            return glyph == cast(s32, ThemeIcons.FileVideo)
-
-        case .Images:
-            return glyph == cast(s32, ThemeIcons.FileImage)
-
-        case .Audio:
-            return glyph == cast(s32, ThemeIcons.FileAudio)
-
-        case .Subtitles:
-            return key == "subtitle"
-
-        case .Archives:
-            return glyph == cast(s32, ThemeIcons.FileArchive)
-
-        case .Documents:
-            return glyph == cast(s32, ThemeIcons.FileCode) or
-                   (glyph == cast(s32, ThemeIcons.File) and key != "binary")
-
-        default:
             return true
         }
+
+        for filter in ExplorerKindFilterValues where filter != .All and
+            filter != .kindFilter and (.additionalKindFilters & .kindFilterBit(filter)) != 0
+        {
+            if .matchesFileKind(index, filter)
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     mtd emptyListingMessage()->string
@@ -2347,7 +2420,12 @@ impl Explorer
         }
 
         let texts = appStrings()
-        return .filter.text().count or .kindFilter != .All ? texts.explore_NoMatches : texts.explore_Empty
+        if not .filterCriteriaValid
+        {
+            return texts.explore_FilterSyntaxError
+        }
+
+        return .filter.text().count or .hasKindFilter() ? texts.explore_NoMatches : texts.explore_Empty
     }
 
     mtd fill()
@@ -2355,21 +2433,23 @@ impl Explorer
         .grid.hovered = Swag.U64.Max
         .shown.clear()
         .list.clear()
-        let query   = .filter.text()
-        let options = Viewer.SearchOptions{matchCase: .window.searchMatchCaseOption,
-                                           wholeWord: .window.searchWholeWordOption,
-                                           regularExpression: .window.searchRegexOption}
-        var regex:   ViewerRegexSearch
-        var literal: Text.NameMatcher
-        if query.count
+        let query     = .filter.text()
+        let criteria  = parseExplorerFilterCriteria(query)
+        let nameQuery = criteria.name.toString()
+        let options   = Viewer.SearchOptions{matchCase: .window.searchMatchCaseOption,
+                                             wholeWord: .window.searchWholeWordOption,
+                                             regularExpression: .window.searchRegexOption}
+        var regex:    ViewerRegexSearch
+        var literal:  Text.NameMatcher
+        if nameQuery.count
         {
             if options.regularExpression
             {
-                regex.prepare(query, options)
+                regex.prepare(nameQuery, options)
             }
             else
             {
-                literal = assume Viewer.createNameMatcher(query, options)
+                literal = assume Viewer.createNameMatcher(nameQuery, options)
             }
         }
 
@@ -2387,9 +2467,14 @@ impl Explorer
                 continue
             }
 
+            if not criteria.matches(ref .entries[index])
+            {
+                continue
+            }
+
             let name = .entries[index].fileStoreId.isNull() ?
                        .entries[index].name.toString() : .entries[index].fileStoreText.toString()
-            if query.count and not (options.regularExpression ? regex.nextMatch(name).found : not literal.findAll(name).isEmpty())
+            if nameQuery.count and not (options.regularExpression ? regex.nextMatch(name).found : not literal.findAll(name).isEmpty())
             {
                 continue
             }
@@ -2397,8 +2482,13 @@ impl Explorer
             .shown.add(index)
         }
 
-        .nameFilterStatus = regex.status
-        let filterError = viewerRegexSearchError(.nameFilterStatus)
+        .nameFilterStatus    = regex.status
+        .filterCriteriaValid = criteria.valid
+        var filterError = viewerRegexSearchError(.nameFilterStatus)
+        if not criteria.valid
+        {
+            filterError = appStrings().explore_FilterSyntaxError
+        }
         if filterError
         {
             .shown.clear()
@@ -2452,7 +2542,7 @@ impl Explorer
         }
 
         // A filter says how much of the folder it leaves.
-        if (query.count or .kindFilter != .All) and .shown.count != .entries.count
+        if (query.count or .hasKindFilter()) and .shown.count != .entries.count
         {
             count = Format.toString(appStrings().explore_OfItems, .shown.count, .entries.count)
         }
@@ -2486,7 +2576,7 @@ impl Explorer
         if .window.isExploring() and .window.searchBox.text() == query
         {
             discard .window.searchBox.revalidate()
-            .window.searchBox.toolTip = filterError orelse appStrings().ui_FilterFiles
+            .window.searchBox.toolTip = filterError orelse appStrings().explore_FilterSyntax
         }
 
         .list.setVirtualCount(cast(u32, .shown.count))

@@ -134,11 +134,12 @@ are separate product capabilities.
   copies the exact byte size and available UTC timestamps for the opened file or the filesystem
   item selected in Explorer's information sheet. The size and last modification fields can also
   be selected in the sheet with the pointer or arrow keys and copied as exact bytes or UTC time.
-- Next: extend individual selection to other facts and link viewer properties and warnings to
-  the described content.
-- Done when: facts can be selected and copied with exact sizes and dates, detection explains its
-  evidence separately from decoding, hashing can be cancelled, and viewer properties can link
-  to source content.
+- Next: extend the selected Explorer item's read-only facts with its available item kind, link
+  status and access state. Keep filesystem facts distinct from facts decoded from file content,
+  and link viewer properties and warnings to the content they describe.
+- Done when: selected-item facts can be inspected and copied without changing the item, unknown
+  and unavailable facts are explicit, detection explains its evidence separately from decoding,
+  hashing can be cancelled, and viewer properties link to source content.
 - Related: app.scope.image.003
 
 ### app.scope.viewers.007 — Expose a semantic model for custom-painted viewers

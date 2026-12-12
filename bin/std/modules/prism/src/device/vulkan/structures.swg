@@ -239,7 +239,9 @@ impl VulkanEncoder
         let device    = .device
         let structure = try device.structure(command.structure)
         let update    = command.keep
-        if update and (not structure.allowUpdate or not structure.built)
+
+        // An explicit list had its builds checked and marked before its translation.
+        if not .explicit and update and (not structure.allowUpdate or not structure.built)
         {
             fail Errors.BadParameterError{"an update names an acceleration structure that was not created with allowUpdate, or never built"}
         }
@@ -297,7 +299,10 @@ impl VulkanEncoder
         info.scratchData.deviceAddress = structure.scratchAddress
         let ranges: [1] maybe *const VkAccelerationStructureBuildRangeInfoKHR = [input.ranges.buffer]
         device.vkd.vkCmdBuildAccelerationStructuresKHR!(.commands, 1, ref info, ranges.buffer)
-        structure.built = true
+        if not .explicit
+        {
+            structure.built = true
+        }
 
         // A tracked list makes the build visible to every later trace and build.
         if not .explicit

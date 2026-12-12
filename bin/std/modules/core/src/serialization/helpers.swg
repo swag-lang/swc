@@ -630,7 +630,7 @@ private func wireFieldKey(name: maybe string, attributes: maybe [..] const Swag.
             continue
         }
 
-        if attribute.type.fullname != keyType.fullname
+        if attribute.type != keyType and attribute.type.fullname != keyType.fullname
         {
             continue
         }

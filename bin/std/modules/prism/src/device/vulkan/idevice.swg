@@ -245,11 +245,15 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"a 3D texture cannot be renderable: passes draw into 2D images"}
         }
 
-        let sliceBytes = cast(u64, desc.width) * desc.height * desc.format.bytesPerTexel()
-        let faceBytes  = sliceBytes * slices
-        if pixels.count and pixels.count != faceBytes * faces
+        let compressed = desc.format.isCompressed()
+        if compressed and (desc.renderable or volume)
         {
-            fail Errors.BadParameterError{"texture pixels do not match the texture size"}
+            fail Errors.BadParameterError{"a block-compressed texture is only sampled: it cannot be renderable or 3D"}
+        }
+
+        if compressed and not .caps.samplesFormat(desc.format)
+        {
+            fail Swag.SystemError{"the Vulkan device does not sample textures of this block format"}
         }
 
         var fullChain = 1_u32
@@ -259,9 +263,28 @@ impl IDevice for VulkanDevice
         }
 
         let levels = desc.levels ? Math.min(desc.levels, fullChain) : (desc.mipmaps ? fullChain : 1)
-        var usage  = VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT |
-                     .VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-                     .VK_IMAGE_USAGE_TRANSFER_DST_BIT
+
+        // Texel formats give the first level of each image, block formats every level.
+        let faceBytes = desc.format.byteCount(desc.width, desc.height) * slices
+        var allBytes  = faceBytes * faces
+        if compressed
+        {
+            allBytes = 0
+            for level in levels
+            {
+                allBytes += desc.format.byteCount(Math.max(desc.width >> level, 1), Math.max(desc.height >> level, 1)) * faces
+            }
+        }
+
+        if pixels.count and pixels.count != allBytes
+        {
+            fail Errors.BadParameterError{"texture pixels do not match the texture size"}
+        }
+        var usage  = VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT | .VK_IMAGE_USAGE_TRANSFER_DST_BIT
+        if not compressed
+        {
+            usage |= .VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+        }
         if desc.renderable
         {
             usage |= depth ? .VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
@@ -300,7 +323,21 @@ impl IDevice for VulkanDevice
         var image  = try .createImage(info, viewType, aspect)
         defer #fail .destroyImage(ref image)
 
-        if pixels.count
+        if pixels.count and compressed
+        {
+            try .settleImage(ref image, .CopyDest)
+            var offset = 0_u64
+            for level in levels
+            {
+                let levelBytes = desc.format.byteCount(Math.max(desc.width >> level, 1), Math.max(desc.height >> level, 1))
+                for face in faces
+                {
+                    try .stageImage(ref image, level, face, pixels[offset until offset + levelBytes])
+                    offset += levelBytes
+                }
+            }
+        }
+        else if pixels.count
         {
             try .settleImage(ref image, .CopyDest)
             for face in faces
@@ -357,7 +394,7 @@ impl IDevice for VulkanDevice
     mtd impl writeTexture(view: TextureView, pixels: [..] const u8) fail
     {
         let (texture, width, height) = try .textureView(view)
-        if pixels.count != cast(u64, width) * cast(u64, height) * texture.format.bytesPerTexel()
+        if pixels.count != texture.format.byteCount(width, height)
         {
             fail Errors.BadParameterError{"texture pixels do not match the size of the level"}
         }
@@ -383,6 +420,11 @@ impl IDevice for VulkanDevice
     mtd impl readTexture(view: TextureView)->Pixel.Image fail
     {
         let (texture, width, height) = try .textureView(view)
+        if texture.format.isCompressed()
+        {
+            fail Errors.BadParameterError{"a block-compressed texture cannot be read back"}
+        }
+
         let bytes  = cast(u64, width) * height * texture.format.bytesPerTexel()
         let image  = ref texture.image
         let layer  = arrayLayer(texture.dimension, view)
@@ -912,23 +954,106 @@ impl IDevice for VulkanDevice
 
     mtd impl submit(desc: SubmitDesc)->SubmitTicket fail
     {
-        try .flushUploads()
-        let queueIndex = .kindQueue[cast(u32, desc.queue)]
-        var buffers: Array!{VkCommandBuffer}
-        defer #fail
+        // The parts of a split pass run as one pass: a suspended list is followed by the list that
+        // resumes it, within the submission.
+        for list, index in desc.lists
         {
-            for buffer in buffers
+            let resumable = index + 1 < desc.lists.count and desc.lists[index + 1].isResumed()
+            if list.isSuspended() != resumable
             {
-                .queues[queueIndex].idle.add(buffer)
+                fail Errors.BadParameterError{"a suspended command list is not followed by a resumed one in its submission"}
+            }
+
+            if list.isResumed() and not index
+            {
+                fail Errors.BadParameterError{"a resumed command list starts its submission"}
             }
         }
 
-        for list in desc.lists
+        try .flushUploads()
+        let queueIndex = .kindQueue[cast(u32, desc.queue)]
+        let queue      = ref .queues[queueIndex]
+        var buffers: Array!{VkCommandBuffer}
+        var lanes:   Array!{u32}
+        defer #fail
         {
-            buffers.add(try .encode(list, queueIndex))
+            for buffer, index in buffers where buffer != cast(VkCommandBuffer, 0)
+            {
+                .recycle(queue, buffer, lanes[index])
+            }
         }
 
-        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits)
+        // Explicit lists read and write no record while they are translated, so several of them
+        // translate in parallel, each into a command buffer of its own lane, once they hold enough
+        // commands to pay for the jobs. A tracked list moves the record as it goes, so a
+        // submission that holds one translates in order.
+        var inParallel = desc.lists.count > 1
+        var commands   = 0_u64
+        for list in desc.lists
+        {
+            inParallel = inParallel and list.isExplicit()
+            commands += list.commands.count
+        }
+
+        inParallel = inParallel and commands >= .parallelCommands
+
+        if not inParallel
+        {
+            for list in desc.lists
+            {
+                buffers.add(try .beginCommands(queue))
+                lanes.add(0)
+                var encoder = .encoder(list, queueIndex, buffers.back())
+                if encoder.explicit
+                {
+                    try .recordList(list)
+                }
+
+                try encoder.run()
+                .addCounts(encoder.counts)
+            }
+        }
+        else
+        {
+            // Each job resets and begins the command buffer of its own lane: on some drivers,
+            // resetting a buffer that held a large list costs as much as a part of its translation.
+            try .createLanes(queue, cast(u32, desc.lists.count))
+            for list, index in desc.lists
+            {
+                try .recordList(list)
+                lanes.add(cast(u32, index))
+            }
+
+            buffers.resize(desc.lists.count)
+
+            var counts: Array!{VulkanDeviceStats}
+            counts.resize(desc.lists.count)
+            .encodeJobs.reset()
+            let device = me
+            for list, index in desc.lists
+            {
+                let commands = ref buffers[index]
+                let counted  = ref counts[index]
+                let lane     = cast(u32, index)
+                discard .encodeJobs.add(func|device, queue, lane, list, queueIndex, commands, counted|(_) fail
+                {
+                    deref commands = try device.beginCommands(queue, lane)
+                    var encoder = device.encoder(list, queueIndex, deref commands)
+                    try encoder.run()
+                    deref counted = encoder.counts
+                })
+            }
+
+            try .encodeJobs.run()
+            for counted in counts
+            {
+                .addCounts(counted)
+            }
+
+            .counters.parallelLists += desc.lists.count
+        }
+
+        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits, lanes.toSlice())
         .collect(false)
         return {desc.queue, value}
     }

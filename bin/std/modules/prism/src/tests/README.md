@@ -117,3 +117,11 @@ reference triangles within quantization.
 
 The SunglassesKhronos mesh carries no logo; the Khronos marks of that model are in its textures,
 which are not included.
+
+## FlightHelmet BasisLZ texture
+
+`ktx2/flighthelmet-lenses-basecolor.ktx2` is a copy of the Pixel test fixture of the same name:
+the 64x64-and-smaller mip levels of the ETC1S base color texture of the lenses material of the
+Khronos [FlightHelmet glTF-KTX-BasisU](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/FlightHelmet/glTF-KTX-BasisU)
+sample, level data and BasisLZ codebooks copied byte for byte, with the KTX2 header, level index
+and image descriptors rewritten for the levels kept. FlightHelmet is CC0-1.0 (Gary Hsu, 2018).

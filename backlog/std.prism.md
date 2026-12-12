@@ -83,16 +83,39 @@ modern engine that the first slice must not prevent; they are not part of that s
   (Release, lavapipe), `import_us` goes from 4 312 523 to 712 263 - 908 181 on NodePerformanceTest;
   Sponza (about 0.68 s), ABeautifulGame (about 1.1 s) and FlightHelmet (0.5 - 0.8 s) do not change
   beyond noise. `gltf.scaling.swg` imports 512 and 2 048 generated objects and bounds the
-  reservations the import makes (7 and 6 measured; it fails at once without the fix). What remains
-  on NodePerformanceTest is the generic JSON decoder (81% of the import instructions under
-  callgrind, about 22 MB/s: per-value error frames, a hash lookup per field, byte-wise stream
-  reads) and per-vertex accessor reads in `importPrimitive` (13%).
+  reservations the import makes (7 and 6 measured; it fails at once without the fix). The
+  generic JSON decoder then took 81% of the import instructions; it now reads objects from one
+  index built over the document and resolves struct fields by plan index (std.core.065), which
+  halves the instructions of the decode. `importPrimitive` copies tightly packed float attributes
+  in one block and strided ones per element (`AccessorData.appendVectors`), and reads indices with
+  the component switch out of the loop, checking only the largest index against the vertex count
+  (`appendIndices`); `gltf.accessors.swg` covers interleaved, packed and out-of-range cases. Best
+  of five `import_us` with `prismbench <scene> o.png 16 16 1` (Release, lavapipe), before and
+  after, in two interleaved runs on a loaded four-core machine: NodePerformanceTest 395 908 and
+  441 638 against 238 975 and 252 619; ABeautifulGame (954 296 and 978 587 against 1 004 334 and
+  911 289) and Sponza (569 339 and 591 903 against 603 767 and 592 516) do not change beyond
+  noise, image decoding dominating them. The importer now finds where every image is, then
+  reads and decodes each one as a job of a `Threading.TaskGraph` (`ImageDecodes`,
+  `src/import/gltf/imagedecodes.swg`), largest first, while materials, meshes, nodes and
+  animations import on the calling thread. A job reads its external file itself and frees the
+  encoded bytes once decoded; the file size counts against `maxInputBytes` before any job
+  starts, and the failure of the lowest image index is reported whatever order the jobs ran in
+  (`gltf.images.swg`). Registered image decoders are therefore called concurrently. The 132
+  images of the four scenes below hash the same as a lone `Pixel.Image.decode` of each file.
+  Best and median of five alternating `import_us` with `prismbench <scene> o.png 16 16 1`
+  (Release, lavapipe, four cores, load average under 2), before and after: Sponza 576 521 /
+  645 674 against 207 755 / 215 010; ABeautifulGame 937 980 / 1 091 006 against 381 457 /
+  741 446; FlightHelmet 534 568 / 605 250 against 200 138 / 226 586; FlightHelmet KTX2
+  311 986 / 352 608 against 160 030 / 329 830. Under a load average of 8 the gain shrinks
+  (best of seven: 524 180 against 319 266, 847 291 against 643 727, 516 209 against 213 091,
+  338 049 against 230 342). Decoding the images one after another takes 498, 1 040, 524 and
+  333 ms of one core; the decoders themselves and the page faults that parallel decoding
+  doubles are std.pixel.image.082.
 - Next: accept a cancellation flag in `ImportOptions`, checked between buffers, images and meshes;
-  read `KHR_animation_pointer` with std.prism.025; copy tightly packed float accessors in bulk in
-  `importPrimitive` instead of decoding each vertex.
+  read `KHR_animation_pointer` with std.prism.025.
 - Done when: a cancelled import fails promptly, and every scene of the benchmark ladder whose
   extensions have decoders imports.
-- Related: std.prism.013, std.prism.024, std.prism.025, app.scope.model.001, app.scope.model.005
+- Related: std.prism.013, std.prism.024, std.prism.025, std.pixel.image.082, app.scope.model.001, app.scope.model.005
 
 ### std.prism.008 — Render deterministically without a GPU for tests
 
@@ -198,6 +221,76 @@ modern engine that the first slice must not prevent; they are not part of that s
   command buffer from a command pool per worker. The device state the encoder mutates must first
   become per job: transient memory and descriptor pools per worker, and the resource state record
   updated by explicit barriers in list order before or after the parallel part.
+- Outcome (parallel translation): when every list of a submission is explicit and together they
+  hold at least 1024 commands, `VulkanDevice.submit` first moves the resource state record
+  through their barriers in list order (`recordList`, which also counts `stateMismatches` and
+  checks acceleration structure updates), then translates each list as a job of a device-owned
+  `Threading.TaskGraph` into a command buffer of its own lane, a command pool per list index of a
+  queue. Translating an explicit list now reads and writes no record; mipmap blits take their
+  states from the `CopyDest` contract. What jobs still share (transient chunks, legacy descriptor
+  pools, pipeline variants, pass views) sits behind one device mutex, taken only on a miss or a
+  legacy set. Counters merge after the jobs join; `stats().parallelLists` counts lists translated
+  in parallel. Smaller submissions and those with a tracked list translate in order, as before.
+  Guarded in `tests/cases/integration/encoding.swg`: four explicit lists that each sample the
+  target of the list before translate in parallel with no state mismatch, and a renderer frame
+  forced parallel records the same draws, set writes and push constants as in order.
+- Evidence (parallel translation): Release `prismbench`, 640x360, lavapipe, 4 shared cores at a
+  load average of 10 to 12 from other sessions. NodePerformanceTest `submit` median 57 to 75 ms
+  in order against 44 to 56 ms in parallel across alternating runs; Sponza and DamagedHelmet stay
+  under the threshold (0.25 to 0.3 ms and 0.08 to 0.12 ms, noise). Images are bit-identical.
+  The gain is bounded by the largest list: the shadow and forward passes of NodePerformanceTest
+  each hold about 10 000 draws in one list.
+- Outcome (split passes): a pass of many draws is recorded and translated as several parts.
+  `RenderGraph.splitPass` declares the item count of a pass, and `IRenderPass.record` receives
+  the range of items (`GraphItems`) its list records: the whole pass, or one part. The graph
+  splits a declared pass into `items / itemsPerList` parts (`RenderSettings.drawsPerList`, 2048
+  by default, zero for whole passes), gives each part its own list and job, the barriers before
+  the pass and its opening timestamp to the first part, and those after it to the last. The
+  shadow, depth prepass, G-buffer, forward (the environment is its last item) and transparent
+  passes are split. The device contract gains `CommandList.declareSuspended` and
+  `declareResumed`: consecutive explicit lists of one submission that run as one pass, each part
+  beginning it with the same command and nothing but state changes between parts. Vulkan maps
+  them to `VK_RENDERING_SUSPENDING_BIT` and `VK_RENDERING_RESUMING_BIT` of dynamic rendering, so
+  the clear and the multisample resolve happen once and a tiled GPU keeps the pass on chip;
+  Direct3D 12 has the same suspending and resuming render pass flags. This was chosen over
+  secondary command buffers because it keeps one primary command buffer per list, the unit the
+  device already translates in parallel. `submit` checks the sequence, the encoder fails a
+  barrier, dispatch, copy, timestamp or pass between parts, and only the last command buffer of
+  a submission ends with the host barrier. Each parallel job now resets and begins its own
+  command buffer (resetting a lavapipe buffer of 10 000 draws cost up to tens of ms on the
+  submitting thread), and `recordList` reads only the barrier data of a list without builds.
+  With it, the renderer uploads only the range of draw records that changed since the last frame
+  (`ElementArray.writeAt`), and the forward and transparent passes bind the light textures with
+  `LightGrid.bindTextures`, without the `LightConstants` push that every draw's
+  `ForwardConstants` overrides.
+  Guards: `tests/cases/functional/commandlist.parallel.swg` (part ranges, suspended and resumed
+  lists, barriers in the first and last part, draws in order) and
+  `tests/cases/integration/encoding.swg` (a pass split in four on a 4x multisampled target gives
+  the pixels of the whole pass in order and in parallel; invalid sequences are refused; a lit
+  frame with blended surfaces split into parts of seven draws is bit-identical to the whole
+  frame, same draws, at least 24 more lists, no validation message).
+- Evidence (split passes): Release `prismbench <scene> out.png 640 360 10`, lavapipe, 4 cores
+  shared at a load average of 3 to 20 (the machine rebooted mid-campaign), builds alternated
+  run by run. NodePerformanceTest `submit` in the quietest runs: 27 to 32 ms before, 20 to 24 ms
+  with the device changes alone (`drawsPerList` zero), 19 to 21 ms split; medians over six runs
+  are dominated by load (32 to 45 ms before, 34 to 53 ms after). Instrumented translation of one
+  frame: the longest job falls from 22 to 43 ms (the shadow list, 40 000 commands) to 12 to 20 ms
+  (parts of 10 000), but the wall time of the jobs stays 30 to 50 ms, close to their summed time
+  over the cores the other sessions leave: on this machine translation is bound by free cores,
+  and the split pays where more are idle. Serial translation of the same frame takes 55 to 83 ms.
+  `draw table upload` falls from 1.7 ms to 0.22 ms (Sponza 0.07 ms to 0.001 ms). Sponza
+  `submit` moves from 0.24 to 0.33 ms while the upload it no longer flushes disappears (their sum
+  is unchanged); DamagedHelmet is unchanged at 0.07 ms. Images are bit-identical on the three
+  scenes. Lavapipe frame times are within noise.
+- Validation layer: layers up to at least 1.4.304 (1.3.275 here) report the list after a part
+  that both resumes and suspends as `VUID-VkSubmitInfo2-commandBuffer-06192`, because their
+  `vkQueueSubmit2` path marks the suspension before checking the resumption (their main branch
+  fixed the order). The device drops that one message; `submit` checks the rule itself. Remove
+  the filter once the installed layer carries the fix.
+- Lead: a steady frame of the encoding test grid with a sun and blended cubes counts one
+  `stateMismatches`, split or not; the plain grid counts none. Find the barrier.
+- Next: measure on an idle machine with more cores, where the largest list, not the core count,
+  bounds translation; then cut the cost per translated command (about 1 us on lavapipe).
 - Related: std.prism.009, std.prism.012, std.prism.015
 
 ### std.prism.015 — Render from an extracted render world
@@ -485,10 +578,37 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Cost: baking on lavapipe (4 shared cores), each step submitted and waited for: Cannon_Exterior
   (1024 by 512, 256-texel cubes) loads in 5 ms, uploads and draws its radiance cube with mips in
   35 ms, prefilters its specular cube in 1.1 s (2.5 to 2.75 s with the former 1024 samples), its
-  sheen cube in 55 ms and its harmonics in 3 ms. Opening a `Prism.Renderer` costs the baker's
-  BRDF table (256 texels, 512 samples, about 200 ms) and the studio (generated in 2 ms, prefiltered
-  in 0.26 s, 0.6 s before), even when the caller sets another environment before the first frame.
-  On a GPU each of these is a few milliseconds; the numbers order the work, not its absolute cost.
+  sheen cube in 55 ms and its harmonics in 3 ms; the BRDF table (256 texels, 512 samples) takes
+  about 200 ms and the studio 0.26 s. On a GPU each of these is a few milliseconds; the numbers
+  order the work, not its absolute cost.
+- Decision: baked environments and the BRDF table are cached on disk
+  (`Prism.EnvironmentBakerOptions.cacheDirectory`, `src/lighting/environmentcache.swg`), one
+  versioned file per result: a header (magic, version, kind, key, payload size and xxHash64), then
+  the radiance, specular and sheen cubes in their format (16-bit floats by default) and the
+  harmonics. The key hashes the image, the options, the device identity
+  (`Prism.DeviceFeatures.identity`: vendor, device, driver version) and the filter shader sources,
+  so another driver or shader never reads a stale result; a file of another version or key, or a
+  damaged one, is baked again and replaced through a temporary file renamed over it. A cached
+  environment costs a file read and an upload on the renderer's thread, bit-identical to the bake
+  (Vulkan tests compare every texel). `Prism.RendererOptions` puts the cache under
+  `swag-prism/environments` in the temporary directory, beside the device's SPIR-V and pipeline
+  caches; a test run keeps none unless it names a directory. The renderer bakes the studio at the
+  first frame without an environment, not in `Renderer.create`. Measured on lavapipe with
+  DamagedHelmet at 640 by 360 under Cannon_Exterior (`prismbench -environment`, quiet machine,
+  three runs each): device open and renderer 0.25 s, environment 1.05 to 1.3 s before; 0.23 to
+  0.27 s and 0.87 to 1.09 s on a cold cache; 0.11 s and 0.05 s once cached. `Renderer.create`
+  alone: about 125 ms before (the BRDF table and the studio submitted, not waited for), 115 ms
+  cold, 3.5 ms cached; a first frame lit by the studio 0.28 s cold (the bake, then reading it
+  back for the file) and 34 ms cached. A cold bake now waits for the GPU to read the result back:
+  the cost the old path hid behind other work.
+- Decision: the sheen filter draws half vectors from the Charlie lobe truncated at 45 degrees,
+  the only ones that reflect the normal above the horizon (sampled whole, all but 2% of the
+  samples were wasted at a sheen roughness of a third), and reads the radiance one level finer
+  than the footprint. Against the converged integral for a 7-degree sun of radiance 40 (levels 1
+  to 3 of a 32-texel cube): 8192 samples err by 26/4.9/2.8% before and 0.47/0.28/0.23% now; the
+  default 64 samples by 59/40/36% before and 24/26/26% now, the noise of the samples on the sun
+  (16% with 128, 9% with 256). CompareSheen goes from FLIP 0.0149 to 0.0145 against the Sample
+  Viewer; SheenChair, SheenWoodLeatherSofa and ToyCar move within 0.0002.
 - Progress: `Prism.ToneMapper.Agx` adds AgX (Sobotka's base transform, Wrensch's polynomial fit
   of its sigmoid, default look), with a Vulkan test that a gray ramp from -8 to +3 stops maps
   monotonically and that colors match a CPU reference. `Prism.RenderSettings.autoExposure`
@@ -499,13 +619,12 @@ modern engine that the first slice must not prevent; they are not part of that s
   so nothing goes back to the CPU. Off by default: manual exposure stays the reference. A Vulkan
   test checks the stored EV100 against a CPU meter of the same histogram for a uniform and a
   split image, within 0.001 EV.
-- Next: cache baked environments on disk in a versioned container (specular, sheen and radiance
-  cubes as 16-bit floats, harmonics), keyed by the hash of the image, the options, the device name
-  and the filter shader sources, written once after a bake and read on the renderer's thread so that
-  a known environment costs an upload; cache the BRDF table the same way (it depends only on its
-  options and shaders); bake the studio lazily, at the first frame that has no environment, so that
-  `Renderer.create` and a caller that sets its own environment never pay for it; apply the finer
-  footprint to the sheen cube. Resolve the scene color with
+- Next: bound the environment cache on disk (each Cannon_Exterior file is 9.4 MB, the studio
+  2.4 MB; files of an older key stay until removed): evict the least recently used files past a
+  size budget. Read the cubes back without converting them to 32-bit images (a raw readback in the
+  device contract) and write the file off the renderer's thread, so that a cold bake costs no more
+  than before. Raise the sheen samples, or spend them by level as the specular filter does, once
+  measured on fabric scenes (64 samples still err by a quarter on a small sun). Resolve the scene color with
   tone-mapped weights (or a custom resolve) so bright edges do not alias, which a box resolve of HDR
   values does. Extract the sun of an HDR environment into a directional light instead of clamping
   radiance beyond the 16-bit float range (which would also remove the sun aliasing above), and
@@ -1073,8 +1192,32 @@ modern engine that the first slice must not prevent; they are not part of that s
   gathered once, rANS decoded in registers and SIMD for its tables and zigzag decoding. `decode` takes
   `Limits` on faces, points and bytes, and `Draco.GltfDecoder` implements
   `Gltf.IPrimitiveDecoder` for `KHR_draco_mesh_compression`, which the glTF importer uses
-  unless another decoder is registered. Missing: BC7, ASTC and ETC2 upload through the device
-  contract.
+  unless another decoder is registered. The device contract takes block formats:
+  `TextureFormat` has BC1 to BC7 (BC6H unsigned and signed), ASTC 4x4 and ETC2 (RGB and RGBA)
+  with their sRGB variants, `DeviceFeatures` says which of the three families (BC, ASTC, ETC2) the device samples and
+  `preferredTextureCompression` picks BC7, then ASTC, then ETC2. `createTexture` takes every
+  level of a compressed texture, largest first, and `writeTexture` takes whole blocks; compressed
+  textures are never renderable, 3D or read back. The Vulkan device enables the BC, ASTC LDR and
+  ETC2 features and reports one only when both encodings can be sampled, filtered and copied
+  into. `ImportOptions.textureCompression` makes the glTF importer keep, next to the RGBA8 image,
+  the transcoded block chain of each KTX2 image (`Scene.compressedImages`), and the stored chain
+  of a KTX2 or DDS texture of BC, ASTC or ETC2 blocks, turned top-down by
+  `Pixel.CompressedTextureSource.turnTopDown`; `Renderer.upload` uploads that chain when the
+  device samples its format, else the RGBA8 image. A color read needs an sRGB variant, so BC4,
+  BC5 and BC6H blocks go up only for data reads, and BC4 reads as red on the GPU and as gray when
+  decoded, so its blocks go up only for images every material reads through its red channel.
+  Pixel extracts BC6H blocks from DDS and KTX2 and decodes them to RGB half floats. HDR
+  environment panoramas are still baked from decoded images.
+  A recording test checks the contract, the import of the FlightHelmet lenses KTX2 to each target
+  and the fallback; an integration test (`integration/compressedtextures.swg`) draws each format
+  the device samples and compares it with the CPU decode: the transcoded lenses texture within 1,
+  BC1 to BC5 within 2 (BC3 alpha, BC4 and BC5 interpolation rounds differently across decoders),
+  BC6H exactly. It passes on lavapipe (Mesa 25.2, Linux) for BC7 and BC1 to BC6H under the
+  validation layer; lavapipe has no ASTC or ETC2, which still wait for a GPU.
+  Pixel's OpenGL renderer uploads BC1 to BC7 blocks directly, BC6H included as RGB half floats:
+  blocks that cannot turn bottom-up go up top-down, and the base shader flips their vertical
+  texture coordinate while readback reverses their rows. It keeps decoding ETC2 and ASTC on the
+  CPU.
 - Next: speed up the meshopt attribute codec with the byte-shuffle group
   decode of the reference SIMD path through `Math.Simd`. Then load through background I/O jobs
   of the task graph (std.core.064) whose priority comes from screen coverage and distance,
@@ -1489,8 +1632,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   DamagedHelmet `submit` 0.13 to 0.08 ms. Frames are bit-identical on the three scenes.
 - Remaining encoding cost: about 1 us per recorded Vulkan command on lavapipe (a push, a draw and,
   per mesh, a vertex and an index bind), on one thread: parallel translation (std.prism.014). The
-  draw table is rewritten whole every frame; an open world uploads only the instances that moved,
-  and later builds the draw list on the GPU (std.prism.012). Every pipeline switch still writes a
+  draw table uploads only the range of records that changed since the last frame; an open world
+  later builds the draw list on the GPU (std.prism.012). Every pipeline switch still writes a
   set-1 set for the per-pass bindings, since each pipeline has its own set layout: sharing one
   layout between pipelines with the same bindings removes those writes.
 - Next: write the lighting passes against this contract (std.prism.023). Move the forward,

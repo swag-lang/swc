@@ -149,7 +149,7 @@ internal struct OverlayRecorder
 
 internal impl IRenderPass for OverlayRecorder
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         if not .color.isValid()
         {

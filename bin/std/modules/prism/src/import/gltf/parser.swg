@@ -133,6 +133,7 @@ struct Parser
     indexCount:        u64
     instanceCount:     u64
     sceneNodes:        Array!{u32}               // Index in the scene of each document node, or `Missing` when not imported.
+    imageDecodes:      ImageDecodes              // Image decoding jobs, running while the rest of the document imports.
 }
 
 impl Parser
@@ -148,7 +149,7 @@ impl Parser
 
         result.samplers = try .importSamplers()
         try .selectImageSources()
-        result.images    = try .importImages()
+        try .startImages()
         result.textures  = try .importTextures()
         result.materials = try .importMaterials()
         result.lights    = try .importLights()
@@ -163,6 +164,7 @@ impl Parser
         try .importNodes(ref result)
         result.skins      = try .importSkins(ref result)
         result.animations = try .importAnimations(ref result)
+        result.images     = try .imageDecodes.finish(ref result.compressedImages)
         return result
     }
 
@@ -207,6 +209,23 @@ impl Parser
         }
     }
 
+    // Returns the full name of the file next to the document that `uri`, read by `element`, names.
+    mtd filePath(uri: string, element: string)->String fail
+    {
+        let path = try percentDecode(uri)
+        if not isLocalFile(path)
+        {
+            fail unsupportedError("glTF % refers to \"%\", which is not a file next to the document", element, uri)
+        }
+
+        if not .baseDirectory
+        {
+            fail unsupportedError("glTF % refers to the external file \"%\", but the document has no directory", element, uri)
+        }
+
+        return Path.combine(.baseDirectory, path)
+    }
+
     // Returns the bytes `uri` names: a base64 data URI or a file next to the document.
     mtd loadUri(uri: string, element: string)->[..] const u8 fail
     {
@@ -240,18 +259,7 @@ impl Parser
         }
         else
         {
-            let path = try percentDecode(uri)
-            if not isLocalFile(path)
-            {
-                fail unsupportedError("glTF % refers to \"%\", which is not a file next to the document", element, uri)
-            }
-
-            if not .baseDirectory
-            {
-                fail unsupportedError("glTF % refers to the external file \"%\", but the document has no directory", element, uri)
-            }
-
-            let fullName = Path.combine(.baseDirectory, path)
+            let fullName = try .filePath(uri, element)
             bytes = catch File.readAllBytes(fullName, remaining) as e
             {
                 if e is Errors.OverflowError
@@ -700,9 +708,10 @@ impl Parser
         }
     }
 
-    mtd importImages()->Array!{Pixel.Image} fail
+    // Finds the bytes of every image, then starts reading and decoding them as jobs of
+    // `imageDecodes`.
+    mtd startImages() fail
     {
-        var result: #returntype
         with var imageOptions: Pixel.DecodeOptions
         {
             .maxInputBytes   = me.options.maxInputBytes
@@ -710,16 +719,37 @@ impl Parser
             .maxDecodedBytes = me.options.maxImageBytes
         }
 
+        .imageDecodes.setup(.document.images.count, imageOptions, me.options.textureCompression)
         for image, index in .document.images
         {
             if .imageDecodings[index] == .Skipped
             {
-                result.add({})
                 continue
             }
 
-            var bytes: [..] const u8 = ""
-            if not image.uri.isEmpty()
+            // An image file is read by its decoding job; its size counts against the input
+            // limit before any job starts.
+            var bytes:    [..] const u8 = ""
+            var file:     String
+            var fileSize: u64
+            if not image.uri.isEmpty() and not Utf8.startsWith(image.uri, "data:")
+            {
+                let element = Format.toString("image %", index)
+                file = try .filePath(image.uri, element)
+                let info = catch File.info(file) as e
+                {
+                    fail invalidError("glTF % cannot read \"%\": %", element, image.uri, Errors.message(e))
+                }
+
+                if info.size > .options.maxInputBytes - .loadedBytes
+                {
+                    fail limitError("glTF input exceeds the limit of % bytes", .options.maxInputBytes)
+                }
+
+                .loadedBytes += info.size
+                fileSize = info.size
+            }
+            else if not image.uri.isEmpty()
             {
                 bytes = try .loadUri(image.uri, Format.toString("image %", index))
             }
@@ -737,27 +767,16 @@ impl Parser
                 fail invalidError("glTF image % has neither a URI nor a buffer view", index)
             }
 
-            var decoded: Pixel.Image
+            var decoder: maybe IImageDecoder
             if .imageDecodings[index] == .Decoder
             {
-                let decoder = unwrap DecoderRegistry.imageDecoder(ImageExtensionNames[.imageExtensions[index]])
-                decoded = catch decoder.decodeImage(bytes, image.mimeType, imageOptions) as e
-                {
-                    fail invalidError("glTF image % cannot be decoded: %", index, Errors.message(e))
-                }
-            }
-            else
-            {
-                decoded = catch Pixel.Image.decode(bytes, imageOptions) as e
-                {
-                    fail invalidError("glTF image % cannot be decoded: %", index, Errors.message(e))
-                }
+                decoder = unwrap DecoderRegistry.imageDecoder(ImageExtensionNames[.imageExtensions[index]])
             }
 
-            result.add(#move decoded)
+            .imageDecodes.assign(index, image.uri, bytes, file, fileSize, decoder, image.mimeType)
         }
 
-        return result
+        .imageDecodes.start()
     }
 
     mtd importTextures()->Array!{Texture} fail
@@ -1176,11 +1195,7 @@ impl Parser
             fail limitError("glTF scene exceeds the limit of % vertices", .options.maxVertices)
         }
 
-        result.positions.reserve(vertexCount)
-        for vertex in vertexCount
-        {
-            result.positions.add(positions.vector3(vertex))
-        }
+        positions.appendVectors(ref result.positions)
 
         // Returns the elements of the attribute `accessor`, checked against the vertex count.
         func attribute(parser: *Parser, accessor: u32, name, expected: string, components: u32, allowed: Encoding, vertexCount: u64, user: string)->AccessorData fail
@@ -1202,11 +1217,7 @@ impl Parser
         if attributes.normal != Missing
         {
             let normals = try attribute(me, attributes.normal, "NORMAL", "float VEC3", 3, .Float | quantizedSigned, vertexCount, user)
-            result.normals.reserve(vertexCount)
-            for vertex in vertexCount
-            {
-                result.normals.add(normals.vector3(vertex))
-            }
+            normals.appendVectors(ref result.normals)
         }
 
         if attributes.tangent != Missing
@@ -1214,11 +1225,10 @@ impl Parser
             let tangents = try attribute(me, attributes.tangent, "TANGENT", "float VEC4", 4, .Float | quantizedSigned, vertexCount, user)
 
             // Only the sign of W matters: a negative W gives -1, any other 1.
-            result.tangents.reserve(vertexCount)
-            for vertex in vertexCount
+            tangents.appendVectors(ref result.tangents)
+            for ref tangent in result.tangents
             {
-                let sign: f32 = tangents.float(vertex, 3) < 0 ? -1 : 1
-                result.tangents.add({tangents.float(vertex, 0), tangents.float(vertex, 1), tangents.float(vertex, 2), sign})
+                tangent.w = tangent.w < 0 ? -1 : 1
             }
         }
 
@@ -1235,12 +1245,7 @@ impl Parser
             let name      = Format.toString("TEXCOORD_%", set)
             let texCoords = try attribute(me, accessor, name, "float or normalized VEC2", 2, texCoordEncodings, vertexCount, user)
             result.texCoordSets.resize(set + 1)
-            let target = ref result.texCoordSets[set]
-            target.reserve(vertexCount)
-            for vertex in vertexCount
-            {
-                target.add(texCoords.vector2(vertex))
-            }
+            texCoords.appendVectors(ref result.texCoordSets[set])
         }
 
         if attributes.color0 != Missing
@@ -1257,11 +1262,17 @@ impl Parser
                 fail invalidError("glTF % has % COLOR_0 values for % positions", user, colors.count, vertexCount)
             }
 
-            result.colors.reserve(vertexCount)
-            for vertex in vertexCount
+            if colors.components == 4
             {
-                let alpha = colors.components == 4 ? colors.float(vertex, 3) : 1
-                result.colors.add({colors.float(vertex, 0), colors.float(vertex, 1), colors.float(vertex, 2), alpha})
+                colors.appendVectors(ref result.colors)
+            }
+            else
+            {
+                result.colors.reserve(vertexCount)
+                for vertex in vertexCount
+                {
+                    result.colors.add({colors.float(vertex, 0), colors.float(vertex, 1), colors.float(vertex, 2), 1})
+                }
             }
         }
 
@@ -1290,16 +1301,12 @@ impl Parser
         }
 
         try .countIndices(indices.count, user)
-        result.indices.reserve(indices.count)
-        for element in indices.count
+        if indices.appendIndices(ref result.indices) >= vertexCount
         {
-            let index = indices.index(element)
-            if index >= vertexCount
+            for index in result.indices where index >= vertexCount
             {
                 fail invalidError("glTF accessor % holds the index % beyond the % vertices of %", primitive.indices, index, vertexCount, user)
             }
-
-            result.indices.add(index)
         }
 
         return result
@@ -1658,4 +1665,88 @@ private func vector4(values: Array!{f32}, fallback: Vector4, user, property: str
     case 4:  return {values[0], values[1], values[2], values[3]}
     default: fail invalidError("glTF % % needs 4 numbers", user, property)
     }
+}
+
+// Returns the GPU blocks of the KTX2 or DDS image `bytes`: every level, largest first, first row
+// at the top. Universal KTX2 textures are transcoded to `compression`; textures stored as blocks
+// keep theirs. The result has no levels when `compression` is `None`, or when the image is not one
+// 2D texture of a block format the device contract knows.
+func blockImage(bytes: [..] const u8, compression: TextureCompression, options: Pixel.DecodeOptions)->CompressedImage
+{
+    const Ktx2Identifier: [12] u8 = [0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]
+    const DdsIdentifier:  [4] u8  = [0x44, 0x44, 0x53, 0x20]
+    var result: #returntype
+    if compression == .None or bytes.count < 12
+    {
+        return result
+    }
+
+    var name = "image.ktx2"
+    if Memory.compare(bytes.buffer, DdsIdentifier.buffer, 4) == 0
+    {
+        name = "image.dds"
+    }
+    else if Memory.compare(bytes.buffer, Ktx2Identifier.buffer, 12) != 0
+    {
+        return result
+    }
+
+    var readOptions = options
+    switch compression
+    {
+    case .Bc7:     readOptions.transcodeTarget = .BC7
+    case .Astc4x4: readOptions.transcodeTarget = .ASTC4x4
+    default:       readOptions.transcodeTarget = .ETC2
+    }
+
+    let reader = catch Pixel.ImageReader.decode(name, bytes, readOptions) { return {}; }
+    var blocks: Array!{u8}
+    var format = TextureFormat.Bc7
+    for frame, level in reader.info.frames
+    {
+        // Only the levels of one 2D image, each half the size of the one before.
+        let width  = Math.max(cast(u32, reader.info.frames[0].width) >> cast(u32, level), 1)
+        let height = Math.max(cast(u32, reader.info.frames[0].height) >> cast(u32, level), 1)
+        if frame.level != level or frame.layer or frame.face or frame.depthSlice or cast(u32, frame.width) != width or cast(u32, frame.height) != height
+        {
+            return {}
+        }
+
+        var source = catch reader.readCompressedTexture(cast(u32, level)) { return {}; }
+        var levelFormat: TextureFormat
+        switch #complete source.format
+        {
+        case .BC1:      levelFormat = .Bc1
+        case .BC2:      levelFormat = .Bc2
+        case .BC3:      levelFormat = .Bc3
+        case .BC4:      levelFormat = .Bc4
+        case .BC5:      levelFormat = .Bc5
+        case .BC6HUnsigned: levelFormat = .Bc6hUfloat
+        case .BC6HSigned:   levelFormat = .Bc6hSfloat
+        case .BC7:      levelFormat = .Bc7
+        case .ASTC4x4:  levelFormat = .Astc4x4
+        case .ETC2RGB:  levelFormat = .Etc2Rgb
+        case .ETC2RGBA: levelFormat = .Etc2Rgba
+        }
+
+        if not source.turnTopDown() or (level and levelFormat != format)
+        {
+            return {}
+        }
+
+        format = levelFormat
+        blocks.add(source.data())
+    }
+
+    if not blocks.count
+    {
+        return {}
+    }
+
+    result.format = format
+    result.width  = cast(u32, reader.info.frames[0].width)
+    result.height = cast(u32, reader.info.frames[0].height)
+    result.levels = cast(u32, reader.info.frames.count)
+    result.blocks = #move blocks
+    return result
 }

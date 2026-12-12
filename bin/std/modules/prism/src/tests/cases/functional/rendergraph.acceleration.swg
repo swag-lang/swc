@@ -13,7 +13,7 @@ struct TracingPass
 
 impl IRenderPass for TracingPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         if .structure.isValid()
         {

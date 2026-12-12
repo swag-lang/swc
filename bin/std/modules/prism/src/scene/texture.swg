@@ -56,3 +56,20 @@ struct Texture
         sampler: u32 = NoSampler     // Index in [[Prism.Scene.samplers]], or `NoSampler` for the defaults.
     }
 }
+
+// The block-compressed copy of a scene image, as [[Prism.Scene.compressedImages]] holds it.
+//
+// `blocks` holds every level, largest first, each a row of blocks per four rows of texels, first
+// row at the top. The format is the linear one; a renderer reads it through its sRGB variant
+// where a material reads the image as a color. `levels` is zero when the image has no copy.
+struct CompressedImage
+{
+    public
+    {
+        format: TextureFormat = .Bc7     // Block-compressed format of `blocks`, linear.
+        width:  u32                      // Width of the first level, in texels.
+        height: u32                      // Height of the first level, in texels.
+        levels: u32                      // Mip levels in `blocks`, or zero.
+        blocks: Array!{u8}               // The blocks of every level.
+    }
+}

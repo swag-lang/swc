@@ -22,6 +22,17 @@ Keeping the recorder portable costs one linear translation per list. It buys rec
 the device and tests that read the recorded commands. If the translation ever shows in a profile, a backend can encode while the
 list records, behind the same recording methods.
 
+A pass of many draws spans several consecutive explicit lists of one submission, so that its
+recording and its translation spread over the workers instead of bounding the frame by its
+largest pass. The lists declare [[Prism.CommandList.declareSuspended]] and
+[[Prism.CommandList.declareResumed]]; each part begins the pass with the same command and ends it,
+and nothing but state changes comes between the parts. The device runs them as one pass: Vulkan
+begins the parts with `VK_RENDERING_SUSPENDING_BIT` and `VK_RENDERING_RESUMING_BIT` (dynamic
+rendering of Vulkan 1.3), so the clear and the multisample resolve happen once and a tiled GPU
+keeps the pass on chip; Direct3D 12 maps them to the suspending and resuming flags of its render
+passes. The render graph splits a pass declared with `RenderGraph.splitPass` into parts of at
+least `RenderSettings.drawsPerList` draws.
+
 Each submission returns a [[Prism.SubmitTicket]], a point on the queue's timeline. The CPU polls
 it with [[Prism.IDevice.isComplete]] or blocks on it with [[Prism.IDevice.wait]], and later
 submissions on other queues name it in their waits. [[Prism.FrameRing]] keeps a bounded number
@@ -224,6 +235,7 @@ the creation of its pipeline with the compiler log. The integration tests tagged
 | `MemoryKind` | device-local, host-visible, host-cached | default, upload, readback heaps |
 | `bufferAddress` | `vkGetBufferDeviceAddress` | `GetGPUVirtualAddress` |
 | pipelines | `VkPipeline` with dynamic rendering, `VkPipelineCache` | pipeline state object, one root signature |
+| suspended and resumed lists | `VK_RENDERING_SUSPENDING_BIT`, `VK_RENDERING_RESUMING_BIT` | `D3D12_RENDER_PASS_FLAG_SUSPENDING_PASS`, `D3D12_RENDER_PASS_FLAG_RESUMING_PASS` |
 | `beginDepthPass`, `PassRegion` | `vkCmdBeginRendering` with a depth attachment only, render area, viewport and scissor on the region | depth-only render pass, viewport and scissor on the region |
 | `SamplerDesc.compare` | `compareEnable`, `VK_COMPARE_OP_LESS_OR_EQUAL` | comparison filter, `D3D12_COMPARISON_FUNC_LESS_EQUAL` |
 | `dispatch`, `dispatchIndirect` | `vkCmdDispatch`, `vkCmdDispatchIndirect` | `Dispatch`, `ExecuteIndirect` |

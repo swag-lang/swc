@@ -11,6 +11,10 @@ internal const MaxPushConstantBytes = 128_u32
 // Largest bindless table, whatever the driver allows: the descriptor pool holds every entry.
 internal const MaxTableEntries = 16384_u32
 
+// Commands a submission of explicit lists holds at least before its lists translate as parallel
+// jobs: below, starting the jobs costs more than they save.
+internal const ParallelEncodeCommands = 1024_u64
+
 // Name of the Khronos validation layer.
 private const ValidationLayerName = "VK_LAYER_KHRONOS_validation"
 
@@ -46,6 +50,7 @@ struct VulkanDeviceStats
         setBinds:           u64     // `vkCmdBindDescriptorSets` calls of legacy sets.
         setWrites:          u64     // Legacy descriptor sets allocated and written.
         pushConstantWrites: u64     // `vkCmdPushConstants` calls.
+        parallelLists:      u64     // Lists translated as parallel jobs, each in its own command pool.
     }
 }
 
@@ -65,9 +70,12 @@ struct VulkanDeviceStats
 //
 // Memory comes from a sub-allocator of 64 MiB blocks. Each submission records each list into its
 // own command buffer, recording a command only for a state that changes, and signals the timeline
-// semaphore of its queue; tickets are timeline values. Explicit lists translate their barriers to synchronization2 barriers and nothing
-// else; tracked lists get the barriers the device derives from its record of resource states,
-// and leave every resource they touched in its resting state.
+// semaphore of its queue; tickets are timeline values. Explicit lists translate their barriers to
+// synchronization2 barriers and nothing else; tracked lists get the barriers the device derives
+// from its record of resource states, and leave every resource they touched in its resting state.
+// When a submission holds several lists and every one is explicit, the device first moves its
+// record through their barriers in list order, then translates the lists as parallel jobs of a
+// [[Core.Threading.TaskGraph]], each into a command buffer of its own command pool.
 struct VulkanDevice
 {
     loader:           Loader
@@ -83,6 +91,7 @@ struct VulkanDevice
     kindQueue:        [3] u32     // Queue index of each queue kind.
     caps:             DeviceFeatures
     name:             String
+    identity:         String
     counters:         VulkanDeviceStats
     options:          VulkanDeviceOptions
     cacheDirectory:   String
@@ -92,6 +101,7 @@ struct VulkanDevice
     deviceAddress:    bool
     storageImages:    bool       // Storage images in the tables: `storageTextures`.
     rayQuery:         bool       // Acceleration structures and ray queries: `rayQuery`.
+    blockFormats:     [3] bool   // Sampled BC, ASTC 4x4 and ETC2 textures: `bcTextures`, `astcTextures`, `etc2Textures`.
     scratchAlignment: u64        // Alignment of the scratch memory of acceleration structure builds.
     prelude:          String     // Version line and prelude inserted in every stage, for the features of the device.
 
@@ -134,6 +144,11 @@ struct VulkanDevice
     descriptorPools: Array!{VulkanDescriptorPool}
     garbage:         Array!{VulkanGarbage}
     readback:        VulkanChunk     // Host buffer of readTarget and readTexture.
+
+    // Parallel translation of the lists of one submission.
+    encodeJobs:       Threading.TaskGraph
+    encodeLock:       Swag.Mutex     // Guards what jobs share: chunks, descriptor pools, variants, pass views.
+    parallelCommands: u64            // Commands a submission holds at least to translate in parallel.
 }
 
 impl VulkanDevice
@@ -150,8 +165,9 @@ impl VulkanDevice
         let result = cast(*VulkanDevice, Memory.alloc(#sizeof(VulkanDevice), alignment: #alignof(VulkanDevice)))
         Memory.clear(result, #sizeof(VulkanDevice))
         defer #fail VulkanDevice.close(result)
-        result.options        = options
-        result.cacheDirectory = options.cacheDirectory.count ? String.from(options.cacheDirectory) : Path.combine(Env.getSpecialDirectory(.Temp), "swag-prism")
+        result.options          = options
+        result.parallelCommands = ParallelEncodeCommands
+        result.cacheDirectory   = options.cacheDirectory.count ? String.from(options.cacheDirectory) : Path.combine(Env.getSpecialDirectory(.Temp), "swag-prism")
         if options.compileShaders
         {
             catch result.loadCompiler()
@@ -209,6 +225,20 @@ private func onValidationMessage(severity: VkDebugUtilsMessageSeverityFlagBitsEX
                                  data: maybe *const VkDebugUtilsMessengerCallbackDataEXT,
                                  user: maybe *void)->VkBool32
 {
+    // Validation layers up to 1.4.304 at least report the list after a middle part of a split pass
+    // as resuming no suspended pass: in their vkQueueSubmit2 path, a command buffer that resumes
+    // and suspends ends their tracking unsuspended. [[VulkanDevice.submit]] checks that rule
+    // itself, so that report alone is dropped.
+    let id = data ? data.pMessageIdName : null
+    if id
+    {
+        let name = cast(string, cast(const cstring, id))
+        if name == "VUID-VkSubmitInfo2-commandBuffer-06192" or name == "VUID-VkSubmitInfo2KHR-commandBuffer-06192"
+        {
+            return VK_FALSE
+        }
+    }
+
     if severity & (.VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | .VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
     {
         let device = cast(*VulkanDevice, unwrap user)
@@ -371,7 +401,8 @@ internal impl VulkanDevice
         .vki.vkGetPhysicalDeviceProperties(.physical, ref properties)
         .limits = properties.limits
         .timestampPeriod = cast(f64, properties.limits.timestampPeriod)
-        .name   = Format.toString("Vulkan %.% (%)", apiVersionMajor(properties.apiVersion), apiVersionMinor(properties.apiVersion), toString(properties.deviceName))
+        .name     = Format.toString("Vulkan %.% (%)", apiVersionMajor(properties.apiVersion), apiVersionMinor(properties.apiVersion), toString(properties.deviceName))
+        .identity = Format.toString("Vulkan %:%:% %", properties.vendorID, properties.deviceID, properties.driverVersion, toString(properties.deviceName))
 
         var familyCount: u32
         .vki.vkGetPhysicalDeviceQueueFamilyProperties(.physical, ref familyCount, null)
@@ -492,6 +523,29 @@ internal impl VulkanDevice
         features.features.fragmentStoresAndAtomics          = supported.fragmentStoresAndAtomics
         features.features.vertexPipelineStoresAndAtomics    = supported.vertexPipelineStoresAndAtomics
         features.features.shaderStorageImageExtendedFormats = .storageImages ? VK_TRUE : VK_FALSE
+        features.features.textureCompressionBC              = supported.textureCompressionBC
+        features.features.textureCompressionASTC_LDR        = supported.textureCompressionASTC_LDR
+        features.features.textureCompressionETC2            = supported.textureCompressionETC2
+
+        // A block family counts when its feature is on and each of its formats samples with
+        // filtering; the shorter families repeat their last format.
+        let blockFeatures: [3] VkBool32 = [supported.textureCompressionBC, supported.textureCompressionASTC_LDR, supported.textureCompressionETC2]
+        let blockFormats: [3, 12] TextureFormat = [[.Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4, .Bc5, .Bc6hUfloat, .Bc6hSfloat, .Bc7, .Bc7Srgb],
+                                                   [.Astc4x4, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb, .Astc4x4Srgb],
+                                                   [.Etc2Rgb, .Etc2RgbSrgb, .Etc2Rgba, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb, .Etc2RgbaSrgb]]
+        for family in 3
+        {
+            var usable = blockFeatures[family] != 0
+            for format in blockFormats[family]
+            {
+                var formatProperties: VkFormatProperties
+                .vki.vkGetPhysicalDeviceFormatProperties(.physical, vulkanFormat(format), ref formatProperties)
+                let wanted = VkFormatFeatureFlagBits.VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | .VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | .VK_FORMAT_FEATURE_TRANSFER_DST_BIT
+                usable = usable and (formatProperties.optimalTilingFeatures & wanted) == wanted
+            }
+
+            .blockFormats[family] = usable
+        }
         .maxAnisotropy = supported.samplerAnisotropy ? properties.limits.maxSamplerAnisotropy : 1
 
         var enabled: [4] maybe [*] const u8 = [VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME.buffer,
@@ -624,6 +678,7 @@ internal impl VulkanDevice
         with ref .caps
         {
             .name                              = me.name
+            .identity                          = me.identity
             .compute                           = true
             .storageBuffers                    = true
             .indirect                          = true
@@ -643,6 +698,9 @@ internal impl VulkanDevice
             .rayQuery                          = me.rayQuery
             .maxBindlessStorageTextures        = me.storageImages ? me.tableSize : 0
             .maxBindlessAccelerationStructures = me.rayQuery ? me.tableSize : 0
+            .bcTextures                        = me.blockFormats[0]
+            .astcTextures                      = me.blockFormats[1]
+            .etc2Textures                      = me.blockFormats[2]
         }
     }
 
@@ -724,6 +782,11 @@ internal impl VulkanDevice
         for queue in .queues
         {
             .vkd.vkDestroyCommandPool(.device, queue.pool, null)
+            for lane in queue.lanes
+            {
+                .vkd.vkDestroyCommandPool(.device, lane.pool, null)
+            }
+
             .vkd.vkDestroySemaphore(.device, queue.timeline, null)
         }
 

@@ -435,10 +435,13 @@ backends are the supported architecture. Refresh measurements before using them 
   an inner branch and its alignment padding; the OGL path changes the size of its stack frame.
   The normalized `pre-emit` trace of `msdfCoverage4` matched in the first two four-worker builds.
   A separate single-worker build with `--seed 1` did exhibit the previously reported stack
-  addressing difference in that function.
-- Next: collect Micro traces of the GIF and OGL functions at the input to the optimizer and the
-  first differing pass. Trace `msdfCoverage4` across one and four workers as a separate sample.
-  Recheck the reported debug line-table variation with `--debug`.
+  addressing difference in that function. Two more four-worker builds emitted 3518 and 3515 bytes
+  for `msdfCoverage4` and identical GIF traces. `createShader` already differed at
+  `pre-stack-adjust-normalize`: the stack allocation was 0x180 or 0x1C0 bytes and the first local
+  offset was 0x48 or 0x80 even though the input instruction counts matched.
+- Next: trace `createShader`'s locals and frame layout before Micro optimization. Compare the
+  GIF and `msdfCoverage4` traces at the first differing pass when they vary. Recheck the
+  reported debug line-table variation with `--debug`.
 - Done when: repeated parallel `gui` rebuilds produce byte-identical artifacts under both
   compiler executables.
 - Related: compiler.build.003, compiler.build.030.

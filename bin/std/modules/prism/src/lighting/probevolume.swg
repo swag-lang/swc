@@ -35,7 +35,7 @@ struct GlobalIlluminationSettings
         raysPerProbe: u32            = 128             // Rays a probe traces when it updates, from 64 to 256, a multiple of 32.
         rayBudget:    u32            = 131072          // Rays traced per frame, across the cascades; probes update in turn when it does not cover them all.
         hysteresis:   f32            = 0.97            // Fraction of the previous irradiance kept by an update within the noise of its rays, from zero to below one; the update after one far beyond it keeps down to 0.3.
-        bias:         f32            = 0.3             // Distance a shaded point moves off its surface toward the viewer before it reads the probes, as a fraction of the spacing.
+        bias:         f32            = 0.3             // Normal offset for probe visibility, as a fraction of the finest spacing.
         intensity:    f32            = 1               // Scale of the indirect light, one for physically consistent light.
         debugView:    ProbeDebugView                   // What a debug view shows.
     }
@@ -313,7 +313,8 @@ internal enum ProbeState
 {
     Fresh        // Never updated at its grid coordinate: it gives no light.
     Active       // Traced and read.
-    Inactive     // In open space, with no surface near enough to read it, or stuck inside a wall: traced with its fixed rays only, never read.
+    Inactive     // Traces fixed rays only, for classification.
+    Pending      // Needs a full ray set at its current origin before shading may read it.
 }
 
 // What the fixed rays of a probe found, as relocation and classification read it.

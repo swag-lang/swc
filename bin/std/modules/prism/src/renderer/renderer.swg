@@ -1254,7 +1254,7 @@ impl Renderer
             var lit = sceneColor
             if antiAliasing
             {
-                lit = me.screenSpace.declareAntiAliasing(graph, me.settings.screenSpace.antiAliasing, sceneColor, targetDesc.width, targetDesc.height, me.temporal.valid)
+                lit = me.screenSpace.declareAntiAliasing(graph, me.settings.screenSpace, sceneColor, targetDesc.width, targetDesc.height, me.temporal.valid)
                 recorders.add(ref me.screenSpace.antiAliasing)
             }
 

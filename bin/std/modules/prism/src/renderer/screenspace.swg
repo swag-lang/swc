@@ -131,6 +131,8 @@ struct ScreenResolveConstants
     samples:     u32
     raySize:     [2] u32
     spread:      f32
+    previousDepth: u32
+    depthTolerance: f32
 }
 
 // Push constants of `shaders/taa.comp`.
@@ -145,6 +147,8 @@ struct ScreenAntiAliasingConstants
     historyValid: u32
     blend:        f32
     clipGamma:    f32
+    previousDepth: u32
+    depthTolerance: f32
 }
 
 // What the screen-space passes of a frame leave for the shading, as resources of its graph;
@@ -246,7 +250,7 @@ struct ScreenSpaceLighting
     antiAliasing:         ScreenDispatch             // Temporal anti-aliasing of the lit scene color.
     gbuffer:              GraphResource              // G-buffer of the frame.
     lit:                  GraphResource              // Current image of the lit history.
-    history:              {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
+    history:              {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource, depth: GraphResource}
     guides:               [2] GraphResource          // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
 }
 
@@ -483,7 +487,7 @@ impl ScreenSpaceLighting
             result.diffuse = .declareTraced(graph, settings, "indirect diffuse", 1, trace, traced.resolution, traced.samples, hzb, layout.levels, width, height, lit.previous, linearDepth.previous, true)
         }
 
-        .history = {result.occlusion, result.reflections, result.diffuse}
+        .history = {result.occlusion, result.reflections, result.diffuse, linearDepth.previous}
         return result
     }
 
@@ -502,14 +506,15 @@ impl ScreenSpaceLighting
     // after every pass that draws it, and returns the anti-aliased image that post-processing and
     // the output read; its recorder is `.antiAliasing`. `historyValid` says whether the previous
     // frame was drawn the same way.
-    mtd declareAntiAliasing(graph: *RenderGraph, settings: AntiAliasingSettings, sceneColor: GraphResource, width, height: u32, historyValid: bool)->GraphResource
+    mtd declareAntiAliasing(graph: *RenderGraph, settings: ScreenSpaceSettings, sceneColor: GraphResource, width, height: u32, historyValid: bool)->GraphResource
     {
         let history   = graph.createHistory("anti-aliased scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        let valid     = historyValid and graph.isHistoryValid(history.previous)
+        let valid     = historyValid and graph.isHistoryValid(history.previous) and graph.isHistoryValid(.history.depth)
         let constants = ScreenAntiAliasingConstants{view: .viewDescriptor.index,
                                                     historyValid: valid ? 1 : 0,
-                                                    blend: Math.clamp(settings.blend, 0.01, 1),
-                                                    clipGamma: settings.clipGamma}
+                                                    blend: Math.clamp(settings.antiAliasing.blend, 0.01, 1),
+                                                    clipGamma: settings.antiAliasing.clipGamma,
+                                                    depthTolerance: settings.temporal.depthTolerance}
         .antiAliasing = ScreenDispatch.of(.antiAliasingPipeline, constants, width, height)
         .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.color), sceneColor, .Color, 0)
         .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.depth), .gbuffer, .Depth)
@@ -521,7 +526,9 @@ impl ScreenSpaceLighting
         if valid
         {
             .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.history), history.previous, .Texture)
+            .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.previousDepth), .history.depth, .Texture)
             graph.read(pass, history.previous)
+            graph.read(pass, .history.depth)
         }
 
         graph.write(pass, history.current)
@@ -745,18 +752,21 @@ private impl ScreenSpaceLighting
                                                scale: size.scale,
                                                raySize: [size.width, size.height],
                                                samples: Math.clamp(samples, 1, 8),
-                                               spread: diffuse ? 2 : 1}
+                                               spread: diffuse ? 2 : 1,
+                                               depthTolerance: settings.temporal.depthTolerance}
         var resolve = ScreenDispatch.of(.resolvePipelines[variant], constants, size.width, size.height)
         resolve.bind(#offsetof(ScreenResolveConstants.guide), guide, .Texture)
         resolve.bind(#offsetof(ScreenResolveConstants.motion), .gbuffer, .Color, 1)
         resolve.bind(#offsetof(ScreenResolveConstants.rays), rays, .Texture)
         resolve.bind(#offsetof(ScreenResolveConstants.lit), lit, .Texture)
+        resolve.bind(#offsetof(ScreenResolveConstants.previousDepth), previousDepth, .Texture)
         resolve.bind(#offsetof(ScreenResolveConstants.destination), resolved, .Storage)
         let resolving = graph.addPass(diffuse ? "diffuse resolve" : "reflection resolve", .Compute)
         graph.read(resolving, .gbuffer)
         graph.read(resolving, guide)
         graph.read(resolving, rays)
         graph.read(resolving, lit)
+        graph.read(resolving, previousDepth)
         graph.write(resolving, resolved)
         .dispatches.add(resolve)
 

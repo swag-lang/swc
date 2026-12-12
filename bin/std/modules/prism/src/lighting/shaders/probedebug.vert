@@ -26,7 +26,7 @@ void main()
     uint  cascade = probe / probesPerCascade();
     ivec3 grid    = probeGridOf(probe);
     bool  hidden  = cascade > 0u && probeInCascade(cascade - 1u, grid * 2);
-    if (hidden || !probeIsCurrent(probe, grid) || probeState(probe) == ProbeStateFresh)
+    if (hidden || !probeIsCurrent(probe, grid) || probeState(probe) == ProbeStatePending)
     {
         gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
         debugNormal = vec3(0.0, 1.0, 0.0);

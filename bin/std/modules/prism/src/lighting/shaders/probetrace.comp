@@ -77,7 +77,7 @@ void main()
             // there every surface the probes light: sampling them again at the hit would count
             // their light twice. Past the volumes, the environment around the normal stands in for
             // the light of the probes.
-            vec4 probes     = sampleProbeIrradiance(s.position, s.normal, -direction);
+            vec4 probes     = sampleProbeIrradiance(s.position, s.normal);
             vec3 irradiance = probeDirectIrradiance(s) + probes.rgb * probes.a + traceEnvironmentRadiance(s.normal) * TracePi * (1.0 - probes.a);
             result = vec4(s.emission + probeOutgoing(s, irradiance), hit.t);
         }

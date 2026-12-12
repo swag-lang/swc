@@ -630,10 +630,11 @@ private func pushReady(sched: *Scheduler, index: u32, node: *WorkNode)
 // on any other thread.
 private func homeShard(sched: *Scheduler)->u32
 {
+    // Before the pool starts there is no list at all; `popWork` finds nothing whatever the index.
     let workers = sched.workers
     if not workers
     {
-        return sched.shardCount - 1
+        return 0
     }
 
     let context = cast(u64, Swag.getContext())

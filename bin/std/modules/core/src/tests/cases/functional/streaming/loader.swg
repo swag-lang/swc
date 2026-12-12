@@ -291,3 +291,60 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     loader.release(range)
     loader.release(missing)
 }
+
+// Batches of two queues sharing a file source thread each return to the queue they came with.
+#test
+{
+    let path = CoreTests.makeFilesystemTestPath("streaming-queues")
+    defer catch File.delete(path)
+    expect File.writeAllBytes(path, "0123456789")
+    var files = Streaming.FileSource.create(1)
+    var bytes: [16] u8
+    var reads: [16] Streaming.Read
+    var queues: [2] Streaming.CompletionQueue
+    for owner in 2
+    {
+        var batch: Array!{*Streaming.Read}
+        for i in 8
+        {
+            with reads[owner * 8 + i]
+            {
+                .resource    = String.from(path)
+                .offset      = i
+                .size        = 1
+                .outputSize  = 1
+                .destination = bytes[owner * 8 + i to owner * 8 + i]
+            }
+
+            batch.add(ref reads[owner * 8 + i])
+        }
+
+        let source: Streaming.ISource = ref files
+        source.submit(batch.toSlice(), ref queues[owner])
+    }
+
+    let first  = ref queues[0]
+    let second = ref queues[1]
+    Swag.helpUntil(func|first, second|()->bool
+    {
+        var count = 0_u64
+        for queue in [first, second]
+        {
+            queue.mutex.lock()
+            count += queue.reads.count
+            queue.mutex.unlock()
+        }
+
+        return count == 16
+    })
+    Swag.helpUntil(func|first, second|()->bool => first.active.load() == 0 and second.active.load() == 0)
+
+    for owner in 2
+    {
+        Swag.require(queues[owner].reads.count == 8)
+        for read in queues[owner].reads
+        {
+            Swag.require(not read.failed and read >= ref reads[owner * 8] and read <= ref reads[owner * 8 + 7])
+        }
+    }
+}

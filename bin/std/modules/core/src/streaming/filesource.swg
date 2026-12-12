@@ -28,11 +28,19 @@ struct FileLane
 {
     executor:    Executor
     work:        Work
-    mutex:       Mutex
-    pending:     Array!{*Read}
-    completions: maybe *CompletionQueue
-    running:     bool
-    files:       Array!{FileLaneFile}
+    mutex:   Mutex
+    pending: Array!{FileLaneRead}
+    running: bool
+    files:   Array!{FileLaneFile}
+}
+
+// A read waiting on a [[Core.Streaming.FileLane]], with the queue that receives it: batches of
+// several owners, such as several pack sources, can share a lane.
+#[Swag.NoDoc]
+struct FileLaneRead
+{
+    read:        *Read
+    completions: *CompletionQueue
 }
 
 #[Swag.NoDoc]
@@ -99,8 +107,10 @@ private impl FileLane
         {
             .mutex.lock()
             defer .mutex.unlock()
-            .pending.add(reads)
-            .completions = completions
+            for read in reads
+            {
+                .pending.add(FileLaneRead{read, completions})
+            }
             if .running
             {
                 return
@@ -115,13 +125,13 @@ private impl FileLane
         .work.submit(func|lane|() { lane.drain() }, .Background, ref .executor)
     }
 
-    // Reads until the queue is empty, pushing each pass as one batch of completions.
+    // Reads until the queue is empty, pushing each pass as one batch of completions per run of
+    // reads bound for the same queue.
     mtd drain()
     {
         for
         {
-            var reads: Array!{*Read}
-            var completions: *CompletionQueue
+            var pending: Array!{FileLaneRead}
             scope
             {
                 .mutex.lock()
@@ -132,16 +142,21 @@ private impl FileLane
                     return
                 }
 
-                reads = #move .pending
-                completions = unwrap .completions
+                pending = #move .pending
             }
 
-            for read in reads
+            var batch: Array!{*Read}
+            for i in pending.count
             {
-                .perform(read)
+                let entry = pending[i]
+                .perform(entry.read)
+                batch.add(entry.read)
+                if i + 1 == pending.count or pending[i + 1].completions != entry.completions
+                {
+                    entry.completions.push(batch.toSlice())
+                    batch.clear()
+                }
             }
-
-            completions.push(reads.toSlice())
         }
     }
 

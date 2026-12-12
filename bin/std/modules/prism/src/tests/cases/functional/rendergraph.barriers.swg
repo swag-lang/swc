@@ -12,7 +12,7 @@ struct BarrierPass
 
 impl IRenderPass for BarrierPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         if .draws
         {
@@ -208,7 +208,7 @@ struct TextureDrawPass
 
 impl IRenderPass for TextureDrawPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         commands.beginTexturePass({graph.texture(.resource)}, {})
         commands.endPass()

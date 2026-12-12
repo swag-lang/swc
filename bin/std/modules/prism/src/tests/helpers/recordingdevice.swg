@@ -104,12 +104,14 @@ struct RecordedStructure
 // One command list submitted to a [[RecordingDevice]].
 struct RecordedSubmission
 {
-    commands: Array!{Prism.Command}       // Recorded commands, without the barriers and queries.
-    uniforms: Array!{u8}                  // Uniform data the commands point into.
-    barriers: Array!{RecordedBarrier}     // Recorded barriers, in order.
-    queries:  Array!{RecordedQuery}       // Recorded query commands, in order.
-    explicit: bool                        // Whether the list stated its own barriers.
-    queue:    Prism.QueueKind             // Queue the list ran on.
+    commands:  Array!{Prism.Command}       // Recorded commands, without the barriers and queries.
+    uniforms:  Array!{u8}                  // Uniform data the commands point into.
+    barriers:  Array!{RecordedBarrier}     // Recorded barriers, in order.
+    queries:   Array!{RecordedQuery}       // Recorded query commands, in order.
+    explicit:  bool                        // Whether the list stated its own barriers.
+    resumed:   bool                        // Whether its first pass continues a pass of the list before.
+    suspended: bool                        // Whether the list after continues its last pass.
+    queue:     Prism.QueueKind             // Queue the list ran on.
 }
 
 // One barrier of a [[RecordedSubmission]].
@@ -555,7 +557,8 @@ impl RecordingDevice
         }
 
         Swag.require(not pass.isValid(), "a list ends inside a pass")
-        .submissions.add(RecordedSubmission{commands: .commands, uniforms: .uniforms, barriers: #move barriers, queries: #move recorded, explicit: explicit, queue: queue})
+        .submissions.add(RecordedSubmission{commands: .commands, uniforms: .uniforms, barriers: #move barriers, queries: #move recorded, explicit: explicit,
+                                            resumed: list.isResumed(), suspended: list.isSuspended(), queue: queue})
     }
 
     // Makes a buffer read by an acceleration structure build meet its state; ignores no buffer.
@@ -985,8 +988,12 @@ impl Prism.IDevice for RecordingDevice
             batch.waits.add(wait)
         }
 
-        for list in desc.lists
+        for list, index in desc.lists
         {
+            let resumable = index + 1 < desc.lists.count and desc.lists[index + 1].isResumed()
+            Swag.require(list.isSuspended() == resumable, "a suspended list is not followed by a resumed one in its submission")
+            Swag.require(not list.isResumed() or index > 0, "a resumed list starts its submission")
+            Swag.require(list.isExplicit() or (not list.isResumed() and not list.isSuspended()), "a list that suspends or resumes a pass is not explicit")
             .record(list, desc.queue)
         }
 

@@ -12,7 +12,7 @@ struct LoggedPass
 
 impl IRenderPass for LoggedPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         .recorded = true
         commands.beginPass(graph.target(.resource), {0, 0, 0, 0})
@@ -79,7 +79,7 @@ struct NotedPass
 
 impl IRenderPass for NotedPass
 {
-    mtd impl record(_: *const RenderGraph, _: *CommandList)
+    mtd impl record(_: *const RenderGraph, _: *CommandList, _: GraphItems)
     {
         .recorded = true
     }

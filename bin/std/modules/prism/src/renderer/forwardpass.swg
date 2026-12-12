@@ -205,13 +205,19 @@ struct DepthPrepass
     color:    GraphResource      // Scene color whose depth it writes.
 }
 
+impl DepthPrepass
+{
+    // Returns the items of the pass: its draws.
+    mtd const itemCount()->u32 => cast(u32, .renderer.drawKeys.count)
+}
+
 impl IRenderPass for DepthPrepass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
         commands.beginPass(graph.target(.color), {0, 0, 0, 0})
         commands.setUniforms(ForwardPass.FrameBinding, .frame)
-        recordDraws(.renderer, .world, .renderer.drawKeys.toSlice(), .Depth, commands)
+        recordDraws(.renderer, .world, .renderer.drawKeys.toSlice()[items.first until items.first + items.count], .Depth, commands)
         commands.endPass()
     }
 }
@@ -223,7 +229,8 @@ impl IRenderPass for DepthPrepass
 // depth test for equality and no depth write, so each visible sample is shaded once, its
 // coverage, masks included, already decided. Every covered sample gets pre-exposed linear
 // radiance with an alpha of one; uncovered samples keep zero, which the output pass reads as
-// coverage.
+// coverage. Its items are the draws, then the environment behind them when the settings ask for
+// it, so a pass of many draws splits into parts recorded in parallel.
 //
 // The surface is evaluated by the functions of `shaders/material.glsl`, which take the
 // interpolated surface attributes and return radiance and do not depend on the pass: the
@@ -263,32 +270,47 @@ impl ForwardPass
                                   LightGrid.SamplerNames[0], LightGrid.SamplerNames[1], LightGrid.SamplerNames[2]]
 
     // Binds what every shading draw of a pass reads: frame constants, the environment and the
-    // lights.
+    // light textures. Each draw pushes the indices of the light data and of the probes in its
+    // [[ForwardConstants]].
     func bindFrame(renderer: *const Renderer, frame: FrameUniforms, commands: *CommandList)
     {
         commands.setUniforms(FrameBinding, frame)
         renderer.baker.bind(commands, unwrap renderer.environment, EnvironmentUnit, EnvironmentBinding)
         if renderer.lighting
         {
-            let probes = ref renderer.globalIllumination
-            renderer.lightGrid.bind(commands, ShadowAtlasUnit, probes.probeVolumeIndex(), probes.probeDataIndex())
+            renderer.lightGrid.bindTextures(commands, ShadowAtlasUnit)
         }
+    }
+}
+
+impl ForwardPass
+{
+    // Returns the items of the pass: its draws, then the environment when it is drawn.
+    mtd const itemCount()->u32
+    {
+        let background = .renderer.settings.background == .Environment ? 1_u32 : 0_u32
+        return cast(u32, .renderer.drawKeys.count) + background
     }
 }
 
 impl IRenderPass for ForwardPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
         let renderer = .renderer
         var frame    = .frame
         frame.screenTextures = .screenLighting.textures(graph)
         commands.resumePass(graph.target(.color))
         ForwardPass.bindFrame(renderer, frame, commands)
-        recordDraws(renderer, .world, renderer.drawKeys.toSlice(), .Opaque, commands)
 
-        // The environment fills the samples no surface covers, at the far plane.
-        if renderer.settings.background == .Environment
+        let keys  = renderer.drawKeys.toSlice()
+        let end   = items.first + items.count
+        let draws = cast(u32, keys.count)
+        recordDraws(renderer, .world, keys[Math.min(items.first, draws) until Math.min(end, draws)], .Opaque, commands)
+
+        // The environment fills the samples no surface covers, at the far plane: the item after
+        // the draws.
+        if end > draws
         {
             commands.setPipeline(renderer.backgroundPipeline)
             commands.draw(3)

@@ -11,7 +11,7 @@ struct HistoryPass
 
 impl IRenderPass for HistoryPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         if .output.isValid()
         {

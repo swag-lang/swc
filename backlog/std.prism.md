@@ -1162,8 +1162,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   A recording test checks the contract, the import of the FlightHelmet lenses KTX2 to each target
   and the fallback; an integration test (`integration/compressedtextures.swg`) draws each format
   the device samples and compares it with the CPU decode within 1, and has not yet run on a GPU.
-  Pixel's OpenGL renderer keeps decoding ETC2 and ASTC on the CPU: its textures are bottom-up and
-  KTX2 blocks are top-down.
+  Pixel's OpenGL renderer uploads BC1 to BC7 blocks directly, BC6H included as RGB half floats:
+  blocks that cannot turn bottom-up go up top-down, and the base shader flips their vertical
+  texture coordinate while readback reverses their rows. It keeps decoding ETC2 and ASTC on the
+  CPU.
 - Next: speed up the meshopt attribute codec with the byte-shuffle group
   decode of the reference SIMD path through `Math.Simd`. Then load through background I/O jobs
   of the task graph (std.core.064) whose priority comes from screen coverage and distance,

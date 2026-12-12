@@ -171,6 +171,11 @@ struct RenderOgl
         // three: keeping the other two here is what lets it travel as an ordinary texture.
         chromaPlanes: HashTable!{TextureHandle, ChromaPlanes}
 
+        // Textures that store their top row first, as the compressed blocks of a top-down
+        // container do when they cannot be reversed in place. Drawing one flips its vertical
+        // texture coordinate, and reading it back reverses its rows.
+        topDownTextures: HashSet!{TextureHandle}
+
         // The program a planar texture displaced, restored as soon as one stops being drawn.
         planarPrevShader: maybe *ShaderBase
 
@@ -186,6 +191,7 @@ struct RenderOgl
         paintTexturePixelBounds: Vector4                             // Last texture-0 inclusive texel bounds.
         paintTextureW:           f32                                 // Last texture-0 width.
         paintTextureH:           f32                                 // Last texture-0 height.
+        paintTextureFlipY:       f32                                 // Last texture-0 vertical flip, 1 for a top-down texture.
         paintUVMode:             UVMode            = .Fill           // Last texture-0 UV mode.
         paintInterpolation:      InterpolationMode = .Pixel          // Last texture-0 interpolation.
         textureSamplers:         [6]GLuint                           // Brush filters plus bitmap/MSDF font filters.
@@ -926,6 +932,7 @@ impl RenderOgl
         .stackClipMaskOn.clear()
 
         .chromaPlanes.clear()
+        .topDownTextures.clear()
         .gradientTextureCapacity = 0
         .gradientUploadValid     = false
         .curShader               = null
@@ -2018,14 +2025,14 @@ impl RenderOgl
         return result
     }
 
-    // Uploads supported BC1 through BC5 and BC7 sources directly, leaving unsupported color, alpha,
-    // and orientation policies to CompressedTextureSource.upload's decoded-image fallback.
+    // Uploads supported BC1 through BC7 sources directly, leaving unsupported color and alpha
+    // policies to CompressedTextureSource.upload's decoded-image fallback. Top-down blocks go up
+    // as they are, and the texture is drawn and read back with its rows reversed.
     internal mtd addCompressedImageImpl(source: *const CompressedTextureSource)->Texture
     {
         if source.isSrgb or
            source.alphaMode != .Straight or
            (source.format == .BC1 and not source.hasAlpha) or
-           source.sourceTopDown or
            source.width <= 0 or
            source.height <= 0
         {
@@ -2089,8 +2096,16 @@ impl RenderOgl
 
             internalFormat = GL_COMPRESSED_RGBA_BPTC_UNORM
 
-        // BC6H, ASTC and ETC2 have no upload path yet; the caller decodes them.
-        case .BC6HUnsigned, .BC6HSigned, .ASTC4x4, .ETC2RGB, .ETC2RGBA:
+        case .BC6HUnsigned, .BC6HSigned:
+            if not bptc
+            {
+                return {}
+            }
+
+            internalFormat = source.format == .BC6HUnsigned ? GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT : GL_COMPRESSED_RGB_BPTC_SIGNED_FLOAT
+
+        // ASTC and ETC2 have no upload path yet; the caller decodes them.
+        case .ASTC4x4, .ETC2RGB, .ETC2RGBA:
             return {}
         }
 
@@ -2137,8 +2152,15 @@ impl RenderOgl
             return {}
         }
 
+        // The texture reads as the image the blocks decode to: RGB half floats for BC6H.
+        let pixelFormat = source.format == .BC6HUnsigned or source.format == .BC6HSigned ? PixelFormat.RGBF16 : .RGBA8
+        if source.sourceTopDown
+        {
+            .topDownTextures.add(cast(TextureHandle, textureID))
+        }
+
         var result: #returntype
-        result.attach(cast(TextureHandle, textureID), .RGBA8, source.width, source.height, .generation)
+        result.attach(cast(TextureHandle, textureID), pixelFormat, source.width, source.height, .generation)
         return result
     }
 
@@ -2319,6 +2341,23 @@ impl RenderOgl
         {
             result.clear()
         }
+        else if .topDownTextures.contains(texture.handle)
+        {
+            // Rows follow the Pixel convention, bottom row first, whatever the storage order.
+            let pitch = cast(u64, texture.width) * pixelFormat.bitsPerPixel() / 8
+            let rows  = cast(u64, texture.height)
+            var swap: Array!{u8}
+            swap.resize(pitch)
+            let bytes = result.storage()
+            for row in 0 until rows / 2
+            {
+                let top    = bytes + row * pitch
+                let bottom = bytes + (rows - row - 1) * pitch
+                Memory.copy(swap.storage(), top, pitch)
+                Memory.copy(top, bottom, pitch)
+                Memory.copy(bottom, swap.storage(), pitch)
+            }
+        }
 
         return result
     }
@@ -2413,6 +2452,7 @@ impl RenderOgl
             .chromaPlanes.remove(texture.handle)
         }
 
+        .topDownTextures.remove(texture.handle)
         var id: GLuint = cast(GLuint, texture.handle)
         glDeleteTextures(1, ref id)
         texture.clear()
@@ -2859,6 +2899,7 @@ impl RenderOgl
             .paintInterpolation = .Pixel
             .paintTextureW      = 0
             .paintTextureH      = 0
+            .paintTextureFlipY  = 0
             if .planarPrevShader
             {
                 .setShader(.planarPrevShader)
@@ -2935,6 +2976,8 @@ impl RenderOgl
 
             glUniform1f(cast(GLint, curShader.interpolationMode), interpol)
             glUniform1f(cast(GLint, curShader.paintType), cast(GLfloat, cast(u32, params.type)))
+            .paintTextureFlipY = textureCurrent and .topDownTextures.contains(params.texture.handle) ? 1 : 0
+            glUniform1f(cast(GLint, curShader.textureFlipY), .paintTextureFlipY)
             .setActiveTexture(GL_TEXTURE0)
 
             switch #complete params.type
@@ -3467,6 +3510,7 @@ impl RenderOgl
 
         glUniform1f(cast(GLint, shader.interpolationMode), interpolation)
         glUniform1f(cast(GLint, shader.paintType), cast(GLfloat, cast(u32, .paintType0)))
+        glUniform1f(cast(GLint, shader.textureFlipY), .paintTextureFlipY)
         glUniform1i(cast(GLint, shader.gradientCount), 0)
         if .paintType0 == .Texture
         {
@@ -3799,6 +3843,7 @@ impl RenderOgl
         base.boundRect              = cast(ShaderParamHandle, glGetUniformLocation(progID, ("boundRect").buffer))
         base.textureRect            = cast(ShaderParamHandle, glGetUniformLocation(progID, ("textureRect").buffer))
         base.texturePixelBounds     = cast(ShaderParamHandle, glGetUniformLocation(progID, ("texturePixelBounds").buffer))
+        base.textureFlipY           = cast(ShaderParamHandle, glGetUniformLocation(progID, ("textureFlipY").buffer))
         base.uvMode                 = cast(ShaderParamHandle, glGetUniformLocation(progID, ("uvMode").buffer))
         base.interpolationMode      = cast(ShaderParamHandle, glGetUniformLocation(progID, ("interpolationMode").buffer))
         base.copyMode               = cast(ShaderParamHandle, glGetUniformLocation(progID, ("copyMode").buffer))

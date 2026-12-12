@@ -112,6 +112,7 @@ impl IRenderer for RenderOgl
             // The last native context is about to go away. Planar chroma names belong to it,
             // and a later context may reuse those names for unrelated textures.
             .chromaPlanes.clear()
+            .topDownTextures.clear()
             .gradientTextureCapacity = 0
             .gradientUploadValid     = false
         }

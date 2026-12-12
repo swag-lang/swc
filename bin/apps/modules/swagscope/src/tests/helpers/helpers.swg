@@ -240,6 +240,34 @@ func completeTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
     Swag.require(false, "text statistics did not settle")
 }
 
+// Opens a member after cancelled previews have returned their reservations.
+func openArchiveMember(host: *Testing.HeadlessHost, explorer: *Explorer, index: u64)
+{
+    explorer.grid.select(index)
+    explorer.activate(index)
+    for 16
+    {
+        let waitingForPreviews = explorer.pendingOpen != Swag.U64.Max
+        var pending            = waitingForPreviews
+        for preview in explorer.previews where preview.started and
+                                             (preview.opening or
+                                              (waitingForPreviews and preview.generation != explorer.generation and not preview.archivePath.isEmpty()))
+        {
+            preview.task.wait()
+            pending = true
+        }
+
+        if not pending
+        {
+            return
+        }
+
+        host.pump()
+    }
+
+    Swag.require(false, "archive member opening did not settle")
+}
+
 // Completes file classification, then the selected viewer's own loading, and lets the activity mark go.
 func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {

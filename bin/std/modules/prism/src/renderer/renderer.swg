@@ -306,7 +306,8 @@ impl Renderer
     //
     // Missing normals are computed from the faces, and missing tangents from the faces and the
     // first texture coordinates. Only the images that materials use are copied, each with its
-    // full mip chain. The scene is not retained: draw it with a [[Prism.RenderWorld]] extracted
+    // full mip chain, or with the levels of its [[Prism.Scene.compressedImages]] blocks when the
+    // device samples their format. The scene is not retained: draw it with a [[Prism.RenderWorld]] extracted
     // from the same scene.
     mtd upload(scene: *const Scene) fail
     {
@@ -345,8 +346,32 @@ impl Renderer
 
         .colorTextures.resize(scene.images.count)
         .dataTextures.resize(scene.images.count)
+        let features = .device.features()
         for image, index in scene.images where (colorUse[index] or dataUse[index]) and image.width > 0
         {
+            // Blocks the importer transcoded go up as they are where the device samples them.
+            if index < scene.compressedImages.count
+            {
+                let compressed = ref scene.compressedImages[index]
+                if compressed.levels and features.samplesFormat(compressed.format)
+                {
+                    var desc = TextureDesc{width: compressed.width, height: compressed.height, format: compressed.format, levels: compressed.levels}
+                    if colorUse[index]
+                    {
+                        desc.format = compressed.format.srgbVariant()
+                        .colorTextures[index] = try .device.createTexture(desc, compressed.blocks.toSlice())
+                    }
+
+                    if dataUse[index]
+                    {
+                        desc.format = compressed.format
+                        .dataTextures[index] = try .device.createTexture(desc, compressed.blocks.toSlice())
+                    }
+
+                    continue
+                }
+            }
+
             var pixels = image.convertedTo(.RGBA8)
             pixels.flip()
             var desc = TextureDesc{width: cast(u32, pixels.width), height: cast(u32, pixels.height)}

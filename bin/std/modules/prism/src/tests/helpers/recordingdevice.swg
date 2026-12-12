@@ -74,7 +74,8 @@ struct RecordingDevice
                                             maxBindlessSamplers: 64, maxBindlessBuffers: 1024,
                                             storageTextures: true, rayQuery: true, volumeTextures: true, arrayTextures: true,
                                             sampledDepth: true, maxColorImages: 4, maxBindlessStorageTextures: 1024,
-                                            maxBindlessAccelerationStructures: 16}
+                                            maxBindlessAccelerationStructures: 16, bc7Textures: true,
+                                            astcTextures: true, etc2Textures: true}
     cullModes:      Array!{Prism.CullMode}        // Cull mode of each created pipeline, in creation order.
     pipelines:      Array!{RecordedPipeline}      // Every created pipeline, in creation order.
     textures:       Array!{RecordedTexture}       // Every created texture, in creation order.
@@ -503,7 +504,7 @@ impl RecordingDevice
             case .CopyBufferToTexture:
                 Swag.require(.owns(command.buffer.id, .Buffer), "a copy names an unknown buffer")
                 let (width, height) = .viewSize({command.texture, command.level, command.face, command.layer})
-                let bytes = cast(u64, width) * height * .texture(command.texture.id).format.bytesPerTexel()
+                let bytes = .texture(command.texture.id).format.byteCount(width, height)
                 Swag.require(command.offset + bytes <= .bufferDescs[command.buffer.id - 1].size, "a copy to a texture reads past its buffer")
                 .use(explicit, command.buffer.id, .Color, .CopySource, "a copy reads a buffer in another state")
                 .use(explicit, command.texture.id, .Color, .CopyDest, "a copy writes a texture in another state")
@@ -1023,7 +1024,8 @@ impl Prism.IDevice for RecordingDevice
     {
         if (desc.dimension == .Texture3D and not .featureSet.volumeTextures) or
            (desc.dimension == .Array2D and not .featureSet.arrayTextures) or
-           (desc.storage and not .featureSet.storageTextures)
+           (desc.storage and not .featureSet.storageTextures) or
+           not .featureSet.samplesFormat(desc.format)
         {
             fail Swag.SystemError{"the recording device lacks a feature of the texture"}
         }
@@ -1034,8 +1036,7 @@ impl Prism.IDevice for RecordingDevice
         Swag.require(desc.dimension == .Array2D or desc.layers == 1, "a texture that is not an array has layers")
         Swag.require(not desc.storage or desc.format.supportsStorage(), "a storage texture has a format shaders cannot store")
         Swag.require(desc.dimension != .Cube or desc.width == desc.height, "a cube has faces that are not square")
-        Swag.require(pixels.count == 0 or pixels.count == cast(u64, desc.width) * desc.height * desc.format.bytesPerTexel() * images,
-                     "texture pixels do not match the size")
+        Swag.require(not desc.format.isCompressed() or (not desc.renderable and desc.dimension != .Texture3D), "a block-compressed texture is renderable or 3D")
 
         // Levels are recorded resolved, as the device allocates them.
         var full = 1_u32
@@ -1046,6 +1047,19 @@ impl Prism.IDevice for RecordingDevice
 
         var resolved = desc
         resolved.levels = desc.levels ? Math.min(desc.levels, full) : (desc.mipmaps ? full : 1)
+
+        // Texel formats give the first level of each image, block formats every level.
+        var expected = desc.format.byteCount(desc.width, desc.height) * images
+        if desc.format.isCompressed()
+        {
+            expected = 0
+            for level in resolved.levels
+            {
+                expected += desc.format.byteCount(Math.max(desc.width >> level, 1), Math.max(desc.height >> level, 1)) * images
+            }
+        }
+
+        Swag.require(pixels.count == 0 or pixels.count == expected, "texture pixels do not match the size")
         let id = .add(.Texture)
         .textures.add(RecordedTexture{id, resolved})
         return {id}
@@ -1054,12 +1068,17 @@ impl Prism.IDevice for RecordingDevice
     mtd impl writeTexture(view: Prism.TextureView, pixels: [..] const u8) fail
     {
         let (width, height) = .viewSize(view)
-        Swag.require(pixels.count == cast(u64, width) * height * .texture(view.texture.id).format.bytesPerTexel(), "written pixels do not match the level")
+        Swag.require(pixels.count == .texture(view.texture.id).format.byteCount(width, height), "written pixels do not match the level")
         .writes.add(view)
     }
 
     mtd impl readTexture(view: Prism.TextureView)->Pixel.Image fail
     {
+        if .texture(view.texture.id).format.isCompressed()
+        {
+            fail Errors.BadParameterError{"a block-compressed texture cannot be read back"}
+        }
+
         let (width, height) = .viewSize(view)
         return Pixel.Image.create(cast(s32, width), cast(s32, height), .RGBAF32)
     }

@@ -245,11 +245,15 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"a 3D texture cannot be renderable: passes draw into 2D images"}
         }
 
-        let sliceBytes = cast(u64, desc.width) * desc.height * desc.format.bytesPerTexel()
-        let faceBytes  = sliceBytes * slices
-        if pixels.count and pixels.count != faceBytes * faces
+        let compressed = desc.format.isCompressed()
+        if compressed and (desc.renderable or volume)
         {
-            fail Errors.BadParameterError{"texture pixels do not match the texture size"}
+            fail Errors.BadParameterError{"a block-compressed texture is only sampled: it cannot be renderable or 3D"}
+        }
+
+        if compressed and not .caps.samplesFormat(desc.format)
+        {
+            fail Swag.SystemError{"the Vulkan device does not sample textures of this block format"}
         }
 
         var fullChain = 1_u32
@@ -259,9 +263,28 @@ impl IDevice for VulkanDevice
         }
 
         let levels = desc.levels ? Math.min(desc.levels, fullChain) : (desc.mipmaps ? fullChain : 1)
-        var usage  = VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT |
-                     .VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-                     .VK_IMAGE_USAGE_TRANSFER_DST_BIT
+
+        // Texel formats give the first level of each image, block formats every level.
+        let faceBytes = desc.format.byteCount(desc.width, desc.height) * slices
+        var allBytes  = faceBytes * faces
+        if compressed
+        {
+            allBytes = 0
+            for level in levels
+            {
+                allBytes += desc.format.byteCount(Math.max(desc.width >> level, 1), Math.max(desc.height >> level, 1)) * faces
+            }
+        }
+
+        if pixels.count and pixels.count != allBytes
+        {
+            fail Errors.BadParameterError{"texture pixels do not match the texture size"}
+        }
+        var usage  = VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT | .VK_IMAGE_USAGE_TRANSFER_DST_BIT
+        if not compressed
+        {
+            usage |= .VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+        }
         if desc.renderable
         {
             usage |= depth ? .VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
@@ -300,7 +323,21 @@ impl IDevice for VulkanDevice
         var image  = try .createImage(info, viewType, aspect)
         defer #fail .destroyImage(ref image)
 
-        if pixels.count
+        if pixels.count and compressed
+        {
+            try .settleImage(ref image, .CopyDest)
+            var offset = 0_u64
+            for level in levels
+            {
+                let levelBytes = desc.format.byteCount(Math.max(desc.width >> level, 1), Math.max(desc.height >> level, 1))
+                for face in faces
+                {
+                    try .stageImage(ref image, level, face, pixels[offset until offset + levelBytes])
+                    offset += levelBytes
+                }
+            }
+        }
+        else if pixels.count
         {
             try .settleImage(ref image, .CopyDest)
             for face in faces
@@ -357,7 +394,7 @@ impl IDevice for VulkanDevice
     mtd impl writeTexture(view: TextureView, pixels: [..] const u8) fail
     {
         let (texture, width, height) = try .textureView(view)
-        if pixels.count != cast(u64, width) * cast(u64, height) * texture.format.bytesPerTexel()
+        if pixels.count != texture.format.byteCount(width, height)
         {
             fail Errors.BadParameterError{"texture pixels do not match the size of the level"}
         }
@@ -383,6 +420,11 @@ impl IDevice for VulkanDevice
     mtd impl readTexture(view: TextureView)->Pixel.Image fail
     {
         let (texture, width, height) = try .textureView(view)
+        if texture.format.isCompressed()
+        {
+            fail Errors.BadParameterError{"a block-compressed texture cannot be read back"}
+        }
+
         let bytes  = cast(u64, width) * height * texture.format.bytesPerTexel()
         let image  = ref texture.image
         let layer  = arrayLayer(texture.dimension, view)

@@ -1085,10 +1085,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   whose stored grid coordinate is not its current one is fresh and gives no light until it updates.
   Each probe has an 8x8 octahedral irradiance map (`Rgba16Float`) and a 16x16 map of the mean and
   mean square distance (`Rg16Float`), with a one-texel border, in two atlases. A ray budget
-  (131072 rays of 128 per probe by default) updates the probes in turn, along a spherical Fibonacci
+  (131072 rays of 128 per probe by default) updates the probes by priority (below), along a spherical Fibonacci
   set turned by a random rotation each frame; 32 fixed rays per probe relocate it out of walls and
   classify it (inactive in open space or inside a wall: traced with its fixed rays only, never
-  read). Updates blend with a hysteresis that ramps as `min(h, 1 - 1/updates)`. Shading reads the
+  read). Updates blend with a hysteresis per frame and a ramp for new probes (below). Shading reads the
   eight probes of the cell of each cascade around the point moved toward the viewer and along the
   normal, weighted by a backface term, Chebyshev visibility with weights below 0.2 crushed, and
   trilinear weights, interpolated in the square root of irradiance; inner cascades fade into the
@@ -1401,17 +1401,112 @@ modern engine that the first slice must not prevent; they are not part of that s
   afternoon gallery without them reads indirect energy 0.86 and indirect rel. 0.34 (0.35 with them,
   0.30 without the traced reflections); the rest is the hit shading, whose further bounce is the
   probes' diffuse irradiance.
+- Decision: the probes a frame updates are scheduled on the GPU. A schedule pass of one workgroup
+  (`lighting/shaders/probeschedule.comp`, before the trace) lists them in a buffer by three sweeps
+  over every probe in turn, within the ray budget: the fresh probes (entered the volume, or woke up
+  and were never blended there), then those whose last irradiance update lay at least twice beyond
+  its noise (`ProbeVolume.ChangePriority`, the excess the blend now keeps in the probe data), then
+  every other probe. A probe that traces every ray costs the rays per probe; an inactive probe
+  traces its 32 fixed rays only and costs those, not a slot. The first probe the budget no longer
+  covers ends the schedule and becomes the cursor of its sweep, each sweep keeping its own, so a
+  flood of fresh probes (a moving camera) does not skip the turn of the others. The pass writes the
+  arguments of the indirect dispatches of the trace (twice: the probes that trace every ray, then
+  the fixed-ray ones), the relocation and the two blends; ray results are packed by slot, so the
+  ray buffer holds the budget. The probe data grew to three texels: the frame of the last blend, the
+  frames since the one before, the last excess, and the blends at the place (the traces count apart,
+  so a probe traced inactive no longer ramps as if blended). `ProbeVolume.scheduled` is the CPU
+  statement of the rule.
+- Decision: the hysteresis is per frame. `GlobalIlluminationSettings.hysteresis` (now 0.995) is
+  raised to the frames since the probe's previous blend, 0.970 for a probe updated every sixth
+  frame, so the history lasts as long whatever the budget and the priority give a probe; a volume
+  updated whole each frame keeps 0.995 per update. The variance-guided floor of 0.3 stays per
+  update.
+- Decision: the cold start weighs a new probe's irradiance updates by the cube of their rank
+  (`min(h, 1 - 4 / (blends + 3))`) rather than equally: the early updates read probes that do not
+  hold the further bounces yet, and the plain mean kept them, a bias decaying as one over the
+  updates; with weights of power a it decays as one over the updates to the a + 1. A model of the
+  bounce iteration (an update brings `e + rho * stored`) after 12 updates: rho 0.5, mean 0.84 of
+  the converged light, linear weights 0.92, squares 0.96, cubes 0.97; rho 0.7, 0.64, 0.76, 0.82,
+  0.86. The price is noise while the ramp lasts, four times as many blends before it reaches the
+  hysteresis. The distance blend keeps the mean.
+- Progress: `functional/probevolume.swg` checks the rule (each probe once per round, fresh then
+  changed probes first whatever the turn, a flood of fresh probes leaving the other cursors in
+  place, inactive probes costing their fixed rays: seven slots of 64 rays serve three active and
+  eight inactive probes). `integration/globalillumination.swg` checks the GPU pass on lavapipe
+  under the validation layer against that statement, frame by frame, from the probe data and
+  cursors the previous frame left: 512 fresh probes served once each over eight frames of 64
+  slots, then more probes than slots per frame once the yard's inactive probes are known, and the
+  plane of probes entering the volume as the camera moves by one probe served first. The sun-move
+  test reaches nine tenths of the change after 9 frames (14 before) and stays within 2.9 % of it
+  (1.3 % before, the ramp's noise; the test asks 10 %). The corridor of
+  `integration/probeocclusion.swg` after twelve frames: probes 0.168 (0.156 before), with the
+  screen's diffuse light 0.162 (0.151), so 3.7 % of its 5 % (3.6 % before); with linear weights
+  4.6 %, squares 4.9 %.
+- Observation: the corridor's gap is the screen's lag, not the probes' cold start. Over 128 frames
+  the probes alone read 0.154, 0.168, 0.165, 0.188 at frames 6, 12, 24, 48 and 0.168 on average
+  over frames 64 to 128 (master: 0.147, 0.156, 0.162, 0.198, mean 0.168): the probes now hold
+  their settled light by frame 12 (93 % before). The screen's value, 3.7 % below the probes at
+  frame 12, is 3.6 % above them at frame 48. The floor's 3x3 block swings by up to 9 % of its mean
+  between frames once settled (8 % on master), the noise of 32 random rays per update read by few
+  probes; that, not the ramp, sets the margin. Prism's path tracer reads 0.147 on the same floor:
+  the probes are 14 % bright there, the interpolation of probes that stand above a floor lit from
+  a ceiling (and see more of it).
+- Observation: the lamp rig's bias is mostly the square-root interpolation of irradiance and the
+  missing glossy bounces, not Prism's traced scene. `prismbench -path-traced n` traces a rig's
+  full frames with Prism's path tracer (n paths per pixel per bracket) and keeps the direct frames
+  rasterized; `run.py` now reports `ratio` and `direct_ratio`. Lamp atrium: Prism's path tracer at
+  8 paths per pixel holds 0.990 of the reference's full energy, so the traced scene, materials and
+  point light agree with Mitsuba; the raster direct light holds 1.050 of the reference's direct
+  light (its split then reads the traced frame's indirect as 0.52, a measurement artifact of the
+  direct shadows, std.prism.022), and the probe frame's full energy is 1.021. Interpolating the
+  irradiance linearly instead of in its square root raises the lamp's indirect energy from 0.798
+  to 0.857 (atrium) and 0.850 to 0.987 (arcade): the Jensen gap of the square root is largest
+  where a point light makes neighboring probes differ most. It is not the fix: indirect rel rises
+  (0.480 to 0.489, 0.448 to 0.474), and under the sun the square root is what keeps the sunlit
+  probes from leaking into the arcades (noon arcade indirect energy 0.868 to 1.357, indirect rel
+  0.576 to 0.714; afternoon after noon 0.870 to 1.128, 0.664 to 0.772). The glossy bounces add
+  about five points (lamp atrium 0.87 to 0.92 with the traced reflections, above). The Chebyshev
+  weights and the octahedral resolution normalize their weights and lose no energy by
+  construction; the point light's falloff and shadow at hit points are those of the path tracer
+  (`tracePunctual`, `traceAny`), which matches the reference.
+- Progress: Sponza with the probes alone (`gi-run --frames 120 --prism-option=-gi --prism-option=true`),
+  2026-12-12, lavapipe, 640x360 against the cached 256-sample reference, master (b50d9162 and
+  later) then this change; the afternoon arcade "after noon" view renders 120 noon frames first
+  (`-before-sun 0.309017 0.951057 0 -before-frames 120`), then the frames given:
+
+  | View | FLIP | Indirect rel. | Indirect energy |
+  | --- | --- | --- | --- |
+  | noon arcade | 0.126 to 0.111 | 0.578 to 0.576 | 0.897 to 0.868 |
+  | afternoon arcade, 30 frames after noon | 0.034 to 0.031 | 0.649 to 0.682 | 1.110 to 0.955 |
+  | afternoon arcade, 120 frames after noon | 0.030 to 0.029 | 0.655 to 0.664 | 0.887 to 0.870 |
+  | lamp atrium | 0.062 to 0.062 | 0.484 to 0.480 | 0.811 to 0.798 |
+  | lamp arcade | 0.051 to 0.054 | 0.433 to 0.448 | 0.919 to 0.850 |
+
+  After the sun moves, the arcade holds 0.955 of the reference's indirect energy 30 frames later
+  where master still held the noon excess (1.110). Lamp arcade without the changed sweep reads
+  0.901 / 0.451, with the plain mean ramp 0.874 / 0.436: both parts move it by about the noise of
+  one run. The fifteen-view table was not re-run: the run was stopped after thirteen views to
+  spare the shared machine (lamp floor and court missing). Against the probes-alone table above
+  (before the variance-guided hysteresis), FLIP / indirect rel. / indirect energy: noon gallery
+  0.094 to 0.109 / 0.411 to 0.475 / 0.836 to 0.764, noon atrium 0.082 to 0.081 / 0.223 to 0.213 /
+  1.121 to 1.103, noon floor 0.078 to 0.077 / 0.449 to 0.445 / 1.134 to 1.134, noon court 0.043
+  to 0.042 / 0.282 to 0.271 / 1.136 to 1.117, afternoon gallery 0.170 to 0.147 / 0.381 to 0.336 /
+  1.064 to 1.148, afternoon atrium 0.035 to 0.036 / 0.124 to 0.127 / 1.047 to 1.047, afternoon
+  floor 0.038 to 0.041 / 0.237 to 0.223 / 0.942 to 0.940, afternoon court 0.062 to 0.062 / 0.209
+  to 0.208 / 0.947 to 0.939, lamp gallery 0.040 to 0.040 / 0.416 to 0.424 / 0.714 to 0.697.
 - Next: find why the screen's diffuse hits near a surface read darker than the probes predict along
   them (the estimate's biased sample point, the previous frame's own deficit), with the ratio
-  estimator above as the probe; judge the bent-normal lookup over probes. Speed the cold
-  start of a probe, whose `1 - 1/updates` ramp averages the early updates that lack the further
-  bounces (the corridor test passes at 3.6 % of its 5 %), then run the 15 views; schedule the ray
-  budget by priority: a GPU pass that lists fresh probes, probes whose last update was far beyond
-  its noise, then the others in turn, and drives the trace and blends through that list (the
-  schedule is a round robin over every probe today, inactive ones included, which trace only
-  their 32 fixed rays yet take a slot of the budget); scale the hysteresis with the update period
-  of a probe, the default 0.97 per update being 0.995 per frame when a probe updates every sixth
-  frame.
+  estimator above as the probe; judge the bent-normal lookup over probes; shorten the screen's
+  temporal lag from a cold start, which sets the corridor test's margin now that the probes hold
+  their settled light by frame 12. Probes: an interpolation that keeps the leak control of the
+  square root without its Jensen loss where a point light makes neighbors differ (interpolate
+  linearly among the probes the visibility test trusts, or correct the square root's mean by the
+  spread of the eight values); lower the noise of an update (more random rays, or the fixed rays
+  in the irradiance with their own weight), which the faster ramp exposes; place the probes of a
+  floor at its height, or weigh them by the height of the point, where they now read 14 % bright
+  in the corridor; time the schedule pass on a GPU and split it across workgroups for volumes of
+  many probes (one workgroup walks every probe three times); prioritize inactive probes that wake
+  up; then the 15 views.
   Traced reflections: continue the screen-space rays that leave the screen or pass behind a surface
   in the traced scene from where they stopped, instead of tracing a second ray and classifying it;
   resolve at the ray resolution and upsample in the accumulation, which halves the full-resolution

@@ -65,12 +65,6 @@ float lanczos2(float x)
     return 2.0 * sin(px) * sin(px * 0.5) / (px * px);
 }
 
-// The separable Lanczos-2 weight of a texel `offset` texels away.
-float lanczos2(vec2 offset)
-{
-    return lanczos2(offset.x) * lanczos2(offset.y);
-}
-
 #ifdef SPATIAL
 
 void main()
@@ -86,6 +80,9 @@ void main()
     vec2  position   = (vec2(p) + 0.5) / outSize * vec2(renderSize);
     ivec2 base       = ivec2(floor(position - 0.5));
 
+    vec2  offset = vec2(base) + 0.5 - position;
+    vec4  kernelX = vec4(lanczos2(offset.x - 1.0), lanczos2(offset.x), lanczos2(offset.x + 1.0), lanczos2(offset.x + 2.0));
+    vec4  kernelY = vec4(lanczos2(offset.y - 1.0), lanczos2(offset.y), lanczos2(offset.y + 1.0), lanczos2(offset.y + 2.0));
     vec4 sum    = vec4(0.0);
     float total = 0.0;
     vec4 low    = vec4(1e30);
@@ -96,8 +93,7 @@ void main()
         {
             ivec2 q      = base + ivec2(x, y);
             vec4  value  = fetchTexel(pc.color, clamp(q, ivec2(0), last), 0);
-            vec2  offset = vec2(q) + 0.5 - position;
-            float weight = lanczos2(offset);
+            float weight = kernelX[x + 1] * kernelY[y + 1];
             sum   += value * weight;
             total += weight;
             if (x >= 0 && x <= 1 && y >= 0 && y <= 1)
@@ -197,6 +193,11 @@ void main()
     vec2  jittered = uv + view.jitter.xy * 0.5;
     vec2  position = jittered * renderSize;
     ivec2 center   = ivec2(floor(position));
+    vec2  centerOffset = vec2(center) + 0.5 - position;
+
+    // The filter is separable. Each weight on one axis is used by all three taps on the other.
+    vec3 kernelX = vec3(lanczos2(centerOffset.x - 1.0), lanczos2(centerOffset.x), lanczos2(centerOffset.x + 1.0));
+    vec3 kernelY = vec3(lanczos2(centerOffset.y - 1.0), lanczos2(centerOffset.y), lanczos2(centerOffset.y + 1.0));
 
     // The render neighborhood: its reconstruction, its moments in YCoCg and coverage and their
     // bounds, the bounds of the four nearest texels, and its nearest surface.
@@ -208,7 +209,6 @@ void main()
     vec4  high     = vec4(-1e30);
     vec4  nearLow  = vec4(1e30);
     vec4  nearHigh = vec4(-1e30);
-    float closestOffset = 1e30;
     float lumas[9];
     ivec2 closest  = clamp(center, ivec2(0), last);
     float nearest  = 2.0;
@@ -219,8 +219,8 @@ void main()
             ivec2 q      = center + ivec2(x, y);
             ivec2 texel  = clamp(q, ivec2(0), last);
             vec4  value  = fetchTexel(pc.color, texel, 0);
-            vec2  offset = vec2(q) + 0.5 - position;
-            float weight = lanczos2(offset);
+            vec2  offset = centerOffset + vec2(x, y);
+            float weight = kernelX[x + 1] * kernelY[y + 1];
             sum   += value * weight;
             total += weight;
             if (abs(offset.x) < 1.0 && abs(offset.y) < 1.0)
@@ -229,7 +229,6 @@ void main()
                 nearHigh = max(nearHigh, value);
             }
 
-            closestOffset = min(closestOffset, dot(offset, offset));
             lumas[(y + 1) * 3 + x + 1] = lockLuma(value.rgb);
 
             vec4 ycocg = toYCoCg(value);
@@ -285,7 +284,7 @@ void main()
     // How close the nearest render sample came to this texel center, in output texels: one sample
     // on the center is a full frame of evidence, one a third of a texel away about half of it.
     float scale      = outSize.x / renderSize.x;
-    float confidence = exp(-7.0 * closestOffset * scale * scale);
+    float confidence = exp(-7.0 * dot(centerOffset, centerOffset) * scale * scale);
 
     ivec2 centerTexel = clamp(center, ivec2(0), last);
     float centerDepth = fetchTexel(pc.depth, centerTexel, 0).x;
@@ -310,7 +309,7 @@ void main()
 
     // The sample of that texel locks the output texel it lands in: its history is kept unclipped
     // while the lock lasts, about one jitter sequence after the feature was last seen there.
-    vec2 sampleOffset = (vec2(center) + 0.5 - position) * outSize / renderSize;
+    vec2 sampleOffset = centerOffset * outSize / renderSize;
     bool locks        = thin && !uncovered && all(lessThan(abs(sampleOffset), vec2(0.5)));
 
     vec4  result   = current;

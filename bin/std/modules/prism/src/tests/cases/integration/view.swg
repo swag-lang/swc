@@ -180,3 +180,49 @@ func differentPixels(a, b: Pixel.Image)->u32
     let back = expect view.render(camera, 16, 16, {0, 0, 0, 1})
     Swag.require(differentPixels(studio, back) == 0)
 }
+
+// Reusing the renderer for many frames keeps the screen-space descriptor tables bounded.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    // The local Vulkan SDK may omit the optional Khronos validation layer. This long-run test
+    // checks bounded descriptor reuse directly and does not rely on validation messages.
+    let device = expect VulkanDevice.open()
+    defer VulkanDevice.close(device)
+    let gpu: IDevice = device
+
+    var scene = triangleScene()
+    var renderer = expect Renderer.create(gpu)
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+
+    let overlay = Memory.new!{DebugDraw.Overlay}()
+    let grid = Memory.new!{DebugDraw.Grid}()
+    let drawn: IRenderOverlay = overlay
+    let drawnGrid: IRenderOverlay = grid
+    defer
+    {
+        drawn.release(gpu)
+        drawnGrid.release(gpu)
+        Memory.delete(overlay)
+        Memory.delete(grid)
+    }
+    var settings: DebugDraw.GridSettings
+    settings.visible = true
+    grid.set(settings)
+    let frame = overlay.begin()
+    var writer = frame.writer()
+    writer.line({-1, 0, 0}, {1, 0, 0}, {1, 0, 0, 1}, 2)
+    overlay.publish()
+    let overlays: [2] IRenderOverlay = [drawn, drawnGrid]
+
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    for 1000
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    }
+}

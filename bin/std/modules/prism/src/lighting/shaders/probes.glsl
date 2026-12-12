@@ -193,6 +193,7 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, out float 
 
     vec3 sum = vec3(0.0);
     float weightSum = 0.0;
+    float eligible = 0.0;
     coverage = 0.0;
     for (uint corner = 0u; corner < 8u; corner++)
     {
@@ -201,8 +202,19 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, out float 
         if (!probeInCascade(cascade, grid))
             continue;
 
+        vec3 trilinear = mix(1.0 - alpha, alpha, vec3(offset));
+        float influence = trilinear.x * trilinear.y * trilinear.z;
+        if (influence <= 0.0)
+            continue;
+
         uint index = probeIndexAt(cascade, grid);
-        if (!probeIsCurrent(index, grid) || probeState(index) != ProbeStateActive)
+        uint state = probeIsCurrent(index, grid) ? probeState(index) : ProbeStateFresh;
+        // A cell classified as empty or inside geometry has no missing irradiance to fill.
+        // Fresh and pending probes still take their share as their lighting settles.
+        if (state == ProbeStateInactive)
+            continue;
+        eligible += influence;
+        if (state != ProbeStateActive)
             continue;
 
         vec3  probe        = probePosition(index, grid);
@@ -232,11 +244,10 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, out float 
         if (weight < crush)
             weight *= weight * weight / (crush * crush);
 
-        vec3 trilinear = mix(1.0 - alpha, alpha, vec3(offset));
         // A newly scrolled tile contributes gradually instead of replacing its coarser
         // neighbor as soon as its first sample is available.
         float warmup = min(float(probeUpdates(index)) / 2.0, 1.0);
-        float covered = trilinear.x * trilinear.y * trilinear.z * warmup;
+        float covered = influence * warmup;
         coverage += covered;
         weight *= covered;
 
@@ -251,6 +262,8 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, out float 
         coverage = 0.0;
         return vec3(0.0);
     }
+    // At a cell's edge, smoothly drop the last contribution as its influence vanishes.
+    coverage /= max(eligible, 0.125);
     vec3 result = sum / weightSum;
     return result * result;
 }

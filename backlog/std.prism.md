@@ -2559,7 +2559,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.033 — Expose and tone map high-contrast frames like a camera
 
-- Evidence: a 1280x720 render of Sponza's noon atrium with the metered exposure (2026-12-12)
+- Evidence: a 1280x720 render of Sponza's noon atrium with the metered exposure
   clipped the sky and the sunlit floor nearly white and flattened the contrast between sun and
   shade: one global exposure over a histogram average cannot hold a sunlit court and shaded
   arcades at once.

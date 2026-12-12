@@ -168,8 +168,8 @@ internal struct ShadowRequest
 //
 // [[ShadowMaps.plan]] gives views to the lights of a built [[Prism.LightGrid]] and writes them into
 // it, so the shaders find each light's views. Directional lights get nested windows in light
-// space, centered on the eye and snapped to whole texels. Shading fades from a finer window to
-// its neighbor over their overlap. A turn in place leaves the windows and their overlap fixed.
+// space, snapped to whole texels and anchored while the eye stays near the center. Shading fades
+// from a finer window to its neighbor over their overlap, fixed through small camera movements.
 // The depth range reaches back to the scene's casters. Point and
 // spot lights get perspective views by importance. [[ShadowMaps.cull]] then culls the world
 // against every view with the frustum culling of the main view, as parallel jobs.
@@ -183,6 +183,8 @@ internal struct ShadowMaps
     viewCount: u64
     requests:  Array!{ShadowRequest}
     jobs:      Threading.TaskGraph
+    cascadeEye: Vector3
+    cascadeEyePlaced: bool
 }
 
 internal impl ShadowMaps
@@ -202,6 +204,13 @@ internal impl ShadowMaps
         device.destroyTexture(.atlas)
         .atlas     = {}
         .atlasSize = 0
+        .resetCascadeEye()
+    }
+
+    // Starts the cascade placement again for a new scene.
+    mtd resetCascadeEye()
+    {
+        .cascadeEyePlaced = false
     }
 
     // Creates the atlas of `settings` on `device`, again when its size changed.
@@ -228,9 +237,19 @@ internal impl ShadowMaps
         let soft = settings.softShadows ? Math.max(settings.maxPenumbra, 1) : 0
         grid.header.shadowAtlas = {1.0 / .atlasSize, cast(f32, .atlasSize), settings.filterRadius, soft}
 
-        for light, slot in grid.directional
+        if not grid.directional.isEmpty() and settings.cascadeCount and not casters.isEmpty()
         {
-            .planCascades(grid, settings, casters, cast(u32, slot), light)
+            let cascades = Math.min(settings.cascadeCount, 4)
+            let near = grid.view.nearPlane
+            let far = settings.cascadeDistance > near ? Math.min(settings.cascadeDistance, grid.view.farPlane) : grid.view.farPlane
+            let slope = grid.tanX * grid.tanX + grid.tanY * grid.tanY
+            let eye = grid.view.view.inverted().transformPoint({})
+            let firstSplit = cascadeSplit(near, far, 1.0 / cascades, settings.cascadeSplit)
+            .followCascadeEye(eye, sliceReach(near, firstSplit, slope))
+            for light, slot in grid.directional
+            {
+                .planCascades(grid, settings, casters, cast(u32, slot), light, eye, cascades, near, far, slope)
+            }
         }
 
         .planLocalLights(grid, settings)
@@ -378,19 +397,41 @@ private impl ShadowMaps
         grid.shadowViews.add(record)
     }
 
-    // Plans the cascades of the directional light `light`, `slot` among the directional lights.
-    mtd planCascades(grid: *LightGrid, settings: ShadowSettings, casters: Bounds, slot, light: u32)
+    // A practical split blends logarithmic and uniform depths.
+    func cascadeSplit(near, far, fraction, blend: f32)->f32
     {
-        if casters.isEmpty() or settings.cascadeCount == 0
-        {
-            return
-        }
+        return Math.lerp(near + (far - near) * fraction, near * Math.pow(far / near, fraction), blend)
+    }
 
-        let cascades  = Math.min(settings.cascadeCount, 4)
-        let near      = grid.view.nearPlane
-        let far       = settings.cascadeDistance > near ? Math.min(settings.cascadeDistance, grid.view.farPlane) : grid.view.farPlane
-        let toWorld   = grid.view.view.inverted()
-        let slope     = grid.tanX * grid.tanX + grid.tanY * grid.tanY
+    // Footprint budget from the bounding sphere of a view slice.
+    func sliceReach(near, far, slope: f32)->f32
+    {
+        let along = Math.clamp((near + far) * (1 + slope) * 0.5, near, far)
+        return Math.max(Math.sqrt(far * far * slope + (far - along) * (far - along)),
+                        Math.sqrt(near * near * slope + (along - near) * (along - near)))
+    }
+
+    // Hold the overlap in world space while the eye is well inside the finest window.
+    // Outside that allowance, move only as far as required to keep the eye inside.
+    mtd followCascadeEye(eye: Vector3, reach: f32)
+    {
+        let offset = eye - .cascadeEye
+        let distance = offset.length()
+        let allowance = reach * 0.35
+        if not .cascadeEyePlaced or distance > reach
+        {
+            .cascadeEye = eye
+            .cascadeEyePlaced = true
+        }
+        else if distance > allowance
+        {
+            .cascadeEye = eye - offset * (allowance / distance)
+        }
+    }
+
+    // Plans the cascades of the directional light `light`, `slot` among the directional lights.
+    mtd planCascades(grid: *LightGrid, settings: ShadowSettings, casters: Bounds, slot, light: u32, cameraEye: Vector3, cascades: u32, near, far, slope: f32)
+    {
         let words     = grid.gpuLights[light].words
         let direction = Vector3{cast #bit (f32, words[4]), cast #bit (f32, words[5]), cast #bit (f32, words[6])}
         let up        = Math.abs(direction.y) < 0.99 ? Vector3{0, 1, 0} : Vector3{1, 0, 0}
@@ -403,16 +444,16 @@ private impl ShadowMaps
         let sceneCenter = scene.center()
         let sceneSize   = scene.size()
         let sceneReach  = Math.max(Math.max(sceneSize.x, sceneSize.y) * 0.5, 0.001)
-        let eye         = rotation.transformPoint(toWorld.transformPoint({}))
+        let eye         = rotation.transformPoint(cameraEye)
+        let anchor      = rotation.transformPoint(.cascadeEye)
 
         var count = 0_u32
         var start = near
         var coveredNear = near
         for cascade in cascades
         {
-            // Practical split: a blend of the logarithmic and the uniform split depths.
             let t      = cast(f32, cascade + 1) / cascades
-            let split  = Math.lerp(near + (far - near) * t, near * Math.pow(far / near, t), settings.cascadeSplit)
+            let split  = cascadeSplit(near, far, t, settings.cascadeSplit)
             let tile   = .allocator.allocate(settings.cascadeSize)
             if tile.size == 0
             {
@@ -421,20 +462,17 @@ private impl ShadowMaps
 
             // Use the practical split's bounding sphere as the footprint budget. The transition
             // itself is evaluated in light space, inside the filter guard.
-            let along = Math.clamp((coveredNear + split) * (1 + slope) * 0.5, coveredNear, split)
-            let sliceReach = Math.max(Math.sqrt(split * split * slope + (split - along) * (split - along)),
-                                      Math.sqrt(coveredNear * coveredNear * slope + (along - coveredNear) * (along - coveredNear)))
             let last = cascade + 1 == cascades
             // The final window must cover a far frustum corner in every orientation.
-            let reach = last ? split * Math.sqrt(1 + slope) : sliceReach
+            let reach = last ? split * Math.sqrt(1 + slope) : sliceReach(coveredNear, split, slope)
             let guard = guardBand(settings, tile.size, true)
             let coversScene = sceneReach <= reach
             let radius = Math.ceil(Math.min(reach, sceneReach) * 16) / 16 * tile.size / (tile.size - 2 * guard)
             let texel = 2 * radius / tile.size
 
-            // The nested windows follow the eye in light space. A camera turn leaves the maps
-            // and the blend at a world point unchanged. Translation slides them by whole texels.
-            let center = coversScene ? sceneCenter : eye
+            // The final window follows the eye to cover the far corners. Local windows share
+            // the steadier anchor and keep their overlap on the same receivers.
+            let center = coversScene ? sceneCenter : (last ? eye : anchor)
             let offset = Vector3{-Math.round(center.x / texel) * texel, -Math.round(center.y / texel) * texel, 0}
             let view   = rotation.multiplied(Matrix4x4.createTranslation(offset))
             let margin = Math.max(0.01, texel * (Math.abs(settings.normalOffset) + 1))

@@ -521,6 +521,7 @@ impl Renderer
     // Releases the GPU copy of the uploaded scene.
     mtd release()
     {
+        .shadows.resetCascadeEye()
         if .imageStreaming
         {
             .imageStreaming.clear()

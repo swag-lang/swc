@@ -164,6 +164,8 @@ struct ScreenLightingInputs
     occlusion:   GraphResource     // World bent normal and ambient visibility.
     reflections: GraphResource     // Reflected light and the share of the lobe its hits cover.
     diffuse:     GraphResource     // Diffuse light and the share of the hemisphere its hits cover.
+    contactShadows: GraphResource  // Visibility for one selected scene directional light.
+    contactLightSlot: u32          // Directional-light slot represented by `contactShadows`.
     sampler:     u32               // Clamped linear sampler that reads them, in the sampler table.
 }
 
@@ -174,7 +176,7 @@ impl ScreenLightingInputs
     mtd const textures(graph: *const RenderGraph)->[4] u32
     {
         var result: [4] u32
-        if not .occlusion.isValid() and not .reflections.isValid() and not .diffuse.isValid()
+        if not .occlusion.isValid() and not .reflections.isValid() and not .diffuse.isValid() and not .contactShadows.isValid()
         {
             return result
         }
@@ -195,6 +197,19 @@ impl ScreenLightingInputs
         }
 
         result[3] = .sampler
+        return result
+    }
+
+    // Returns the contact-shadow texture descriptor and its directional-light slot.
+    mtd const contactTexture(graph: *const RenderGraph)->[4] u32
+    {
+        var result: [4] u32
+        if .contactShadows.isValid()
+        {
+            result[0] = graph.textureDescriptor(.contactShadows).index
+            result[1] = .contactLightSlot
+        }
+
         return result
     }
 }

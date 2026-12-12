@@ -892,11 +892,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   replace the isotropic lobe of anisotropic surfaces under area lights with an anisotropic LTC;
   add textured rect lights (prefiltered emission image) for screens and windows. Where the device
   has ray queries, trace the sun's shadow through the shared traced scene (std.prism.023), with
-  the penumbra of its 0.53 degree disk and no cascade seams, and add screen-space contact shadows
-  for the detail the shadow maps miss. Trace the shadows of area lights the same way where PCSS
-  only approximates their penumbra. Without ray queries, replace the sun's cascades by virtual
-  shadow maps (a sparse page table of 16K by 16K texels, pages drawn when the view first needs
-  them and cached while nothing moves).
+  the penumbra of its 0.53 degree disk and no cascade seams; measure and tune the screen-space
+  contact-shadow pass against the lighting-tier and Sponza scenes. Trace the shadows of area lights
+  the same way where PCSS only approximates their penumbra. Without ray queries, replace the sun's
+  cascades by virtual shadow maps (a sparse page table of 16K by 16K texels, pages drawn when the
+  view first needs them and cached while nothing moves).
 - Done when: every lighting-tier scene and Sponza under a sun render their shadows on Vulkan
   without acne or swimming as the camera moves, and a scene with ten thousand point lights stays
   within frame budget with the clusters built on the GPU.

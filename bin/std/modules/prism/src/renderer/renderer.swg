@@ -126,10 +126,12 @@ private struct CookChoices
 // A frame culls the instances of the world against the view frustum, splits the kept draws into
 // opaque and transparent ones, sorts the opaque draws by pipeline and material and the
 // transparent ones back to front, then runs a graph of passes: one per shadow view, drawing the
-// opaque and masked casters culled against it into the shadow atlas, a depth prepass of the opaque
-// and masked draws, the forward pass that shades them (and draws the environment behind them when
-// asked), scene overlays, a copy of the opaque scene for transmission, the transparent pass,
-// bloom and metered exposure when [[Prism.RenderSettings]] asks for them, and the output pass
+// opaque and masked casters culled against it into the shadow atlas, a G-buffer where screen-space
+// lighting or contact shadows are supported, the depth prepass when needed, the screen-space
+// lighting and contact-shadow passes, the forward pass that shades the opaque draws (and draws the
+// environment behind them when asked), scene overlays, a copy of the opaque scene for transmission,
+// the transparent pass, bloom and metered exposure when [[Prism.RenderSettings]] asks for them,
+// and the output pass
 // that tone maps the linear, pre-exposed scene color with [[Prism.RenderSettings.toneMapper]],
 // encodes it as sRGB and composites it over the background. Screen overlays draw over the result.
 //
@@ -201,6 +203,7 @@ struct Renderer
     frameProfiler:      FrameProfiler            // Measures the jobs and passes of each frame.
     temporal:           TemporalState            // The previous frame, for the screen-space passes.
     screenSpace:        ScreenSpaceLighting      // Screen-space lighting, where the device runs it.
+    contactShadows:     ScreenContactShadows     // Screen-space contact shadows of one scene directional light.
     screenSpaceFrame:   bool                     // Whether the current frame runs the screen-space passes.
     tracedReflections:  TracedReflections        // Reflections traced through `rayStructures`, beside the screen-space ones.
     cookCache:          maybe *Cook.Cache        // Where cooked results are kept; null when nothing is.
@@ -397,6 +400,7 @@ impl Renderer
         .graph.release(.device)
         .screenSpace.release(.device)
         .upscaler.release(.device)
+        .contactShadows.release(.device)
         .tracedReflections.release(.device)
         .pipelines.release(.device)
         .device.destroyPipeline(.toneMapPipeline)
@@ -957,6 +961,30 @@ impl Renderer
             }
         }
 
+        var contactDirection = Vector3{}
+        var contactDirectionalSlot = Swag.U32.Max
+        var contactBrightness = -1_f32
+        if .lighting and .settings.contactShadows.enabled
+        {
+            for gpuIndex, slot in .lightGrid.directional
+            {
+                let light = .lightGrid.gpuLights[gpuIndex]
+                let brightness = cast #bit (f32, light.words[8]) + cast #bit (f32, light.words[9]) + cast #bit (f32, light.words[10])
+                if brightness > contactBrightness
+                {
+                    let travel = Vector3{cast #bit (f32, light.words[4]), cast #bit (f32, light.words[5]), cast #bit (f32, light.words[6])}
+                    contactDirection = travel * -1
+                    contactDirectionalSlot = cast(u32, slot)
+                    contactBrightness = brightness
+                }
+            }
+
+            if screenSpace and contactDirectionalSlot != Swag.U32.Max
+            {
+                try .contactShadows.prepare(.device)
+            }
+        }
+
         let sorting = profiler.beginJob("sort")
         .sortPassDraws(shadowViews)
         profiler.endJob(sorting)
@@ -1165,6 +1193,12 @@ impl Renderer
             {
                 let screenSettings = me.globalIllumination.active ? nearFieldSettings(me.settings.screenSpace, me.settings.globalIllumination.probeSpacing) : me.settings.screenSpace
                 forwardPass.screenLighting = me.screenSpace.declare(ref me.graph, screenSettings, gbuffer, width, height, me.temporal.valid)
+                if contactDirectionalSlot != Swag.U32.Max
+                {
+                    forwardPass.screenLighting.contactLightSlot = contactDirectionalSlot
+                    forwardPass.screenLighting.contactShadows = me.contactShadows.declare(ref me.graph, gbuffer, me.settings.contactShadows, contactDirection, me.screenSpace.viewDescriptor.index, width, height, ref me.screenSpace.dispatches)
+                }
+
                 for ref dispatch in me.screenSpace.dispatches
                 {
                     recorders.add(dispatch)
@@ -1225,6 +1259,11 @@ impl Renderer
                 if .diffuse.isValid()
                 {
                     graph.read(shaded, .diffuse)
+                }
+
+                if .contactShadows.isValid()
+                {
+                    graph.read(shaded, .contactShadows)
                 }
             }
 

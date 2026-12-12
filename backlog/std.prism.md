@@ -1260,29 +1260,43 @@ modern engine that the first slice must not prevent; they are not part of that s
   | Per-texel test (before) | 2.99 / 2.39 | 1.48 / 0.84 | 0.96 / 0.66 | 0.90 / 0.76 | 0.87 / 0.66 |
   | Probe test, own noise, 1.5 to 3, 0.5 | 3.37 / 2.83 | 2.02 / 1.53 | 1.08 / 0.73 | 0.82 / 0.68 | 0.69 / 0.69 |
   | Probe test, own noise, 1.25 to 2, 0.3 | | | 0.78 / 0.65 | | 0.64 / 0.68 |
-  | Probe test lasting two updates (kept) | | | 0.97 / 0.69 | | 0.72 / 0.68 |
+  | Probe test lasting two updates | | | 0.97 / 0.69 | | 0.72 / 0.68 |
+  | Probe test of the previous update, 1.25 to 2 | | | 1.12 / 0.65 | | 0.90 / 0.66 |
+  | Probe test of the previous update, 1 to 1.5 (kept) | | | 1.11 / 0.65 | | 0.89 / 0.65 |
 
   The per-texel test was already quick on Sponza, whose noisy probes passed it at most updates:
-  it converged by noise, and flickered (below). Every probe-wide variant keeps sinking after 30
-  frames, which the per-texel test does not: an update whose rays all missed a small bright
-  source (a sun patch) has halves that agree, so a small noise, and lies far below the history;
-  judged against its own noise, it reads as a change and pulls the probe dark. Requiring the
-  change to last two updates halves that drift (0.64 to 0.72 at 120 frames) without removing it.
+  it converged by noise, and flickered (below). The probe-wide variants that weigh an update by
+  what that update itself shows kept sinking after 30 frames: an update whose rays all missed a
+  small bright source (a sun patch) has halves that agree, so a small noise, and lies far below
+  the history; it read as a change and pulled the probe dark. Requiring the change to last two
+  updates halved that drift (0.64 to 0.72) without removing it. A weight chosen from the sample it
+  weighs biases the mean of a skewed signal either way (the per-texel test, which caught bright
+  outliers more than dark ones, likely biased it bright); a weight chosen from the previous update
+  alone does not. With it the arcade reaches 0.89 after 120 frames, about nine tenths of the way
+  from the noon state after 30, and its indirect rel. matches the per-texel test (0.65 against
+  0.66). From a cold start, 120 frames, indirect energy / indirect rel., per-texel test to the
+  kept rule: noon arcade 0.87 / 0.565 to 0.90 / 0.578, afternoon arcade 0.77 / 0.669 to 0.83 /
+  0.624, lamp atrium 0.85 / 0.497 to 0.81 / 0.484. A cold start converges more slowly than with the
+  per-texel test, which took most noisy early updates fast: the corridor of
+  `integration/probeocclusion.swg` reads 0.156 on its floor after twelve frames, against 0.178.
 - Decision: a variance-guided hysteresis for irradiance. The blend sums, over the whole probe, the
   luminance difference between the update and the stored irradiance, and half the difference
   between the irradiance of the update's even and odd rays, which has the spread of the update's
-  noise. Within that noise (a ratio up to 1.25) the probe keeps its hysteresis; beyond it the
-  hysteresis falls linearly to at most 0.3 at a ratio of 2, the noise floored at 2 % of the
-  larger luminance; and only by what the previous update of the probe found as well, kept in the
-  alpha channel of its irradiance texels, so a change must last two updates. The per-texel test
-  is gone. Tried and dropped: a per-probe noise taken from past changes (the settling of a new
-  probe left it too high, and a light change six updates later went undetected), and the larger
-  of the update's noise and a stored mean of it (the sun test of four frames failed). The default
-  hysteresis stays 0.97 and the distance blend keeps the ramp alone.
+  noise, the noise floored at 2 % of the larger luminance. Each update keeps how far beyond its
+  noise it lies, from zero at a ratio of one to one at 1.5, in the alpha channel of its irradiance
+  texels, and the next update of the probe takes a hysteresis that falls by that much toward 0.3:
+  the update that finds a change never sets its own weight, so the mean stays unbiased, at the
+  cost of one update of delay. The per-texel test is gone. Tried and dropped: a per-probe noise
+  taken from past changes (the settling of a new probe left it too high, and a light change six
+  updates later went undetected), the larger of the update's noise and a stored mean of it (the
+  sun test of four frames failed), the update's own test (dark drift above), and thresholds of
+  1.25 and 2 (the corridor test of the screen's diffuse light failed, 7.6 % against 5 %, on probes
+  slower to converge from a cold start). The default hysteresis stays 0.97 and the distance blend
+  keeps the ramp alone.
 - Progress: `integration/globalillumination.swg` moves the sun with the ray budget updating each
   probe every sixth frame and reads the red bounce on the ground over a 7x7 block (one pixel moved
   by whole codes of the 8-bit target): it reaches nine tenths of its new value after 14 frames,
-  against 91 before, and then stays within 1.4 % of the change over 30 frames, against 8.8 %
+  against 91 before, and then stays within 1.3 % of the change over 30 frames, against 8.8 %
   before (the per-texel test flickered); the test requires 30 frames and 10 %. The older sun test,
   every probe each frame, still settles within four frames.
 - Decision: the second pipeline of the probe debug pass is explained, and it is ours, in the
@@ -1301,10 +1315,9 @@ modern engine that the first slice must not prevent; they are not part of that s
   grow back toward the spacing. Take the near field from the spacing of the cascade that covers
   each pixel rather than the finest (coarser cascades, farther away, are now under-occluded), and
   judge the bent-normal lookup over probes. Trace glossy reflections
-  for the rough and missed lobes, which the lamp rig's remaining bias points to; remove the dark
-  drift of the probe-wide change test on Sponza (judge an update against the noise its history
-  predicts rather than its own, or compare each half of the update with the history and require
-  both to move the same way), then run the 15 views; schedule the ray
+  for the rough and missed lobes, which the lamp rig's remaining bias points to; speed the cold
+  start of a probe, whose `1 - 1/updates` ramp averages the early updates that lack the further
+  bounces (the corridor test passes at 3.6 % of its 5 %), then run the 15 views; schedule the ray
   budget by priority: a GPU pass that lists fresh probes, probes whose last update was far beyond
   its noise, then the others in turn, and drives the trace and blends through that list (the
   schedule is a round robin over every probe today, inactive ones included, which trace only

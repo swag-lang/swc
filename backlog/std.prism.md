@@ -1618,6 +1618,56 @@ modern engine that the first slice must not prevent; they are not part of that s
   lavapipe frame of this scene costs 0.4 to 0.7 s on the CPU, so time to full detail here is
   counted in frames: on a GPU it is the data-ready time plus two frames. The header round trip
   costs one of them (the level requests are issued by the frame that sees the header).
+- Stage 2 (done): priorities from the frame and a GPU memory budget
+  (`src/renderer/imageresidency.swg`). After culling and sorting, a frame job ("image demand")
+  measures each streamed image its camera draws read: the most screen pixels one unit of its
+  texture coordinates covers (log2, from the nearest point of each draw's world box, the
+  largest axis scale of the instance, and the texture units per local unit of the primitive's
+  coordinate set, computed once at upload from triangle and UV areas, times the slot's
+  `KHR_texture_transform` scale), and the share of the screen the boxes cover. The next pump turns
+  it into priorities: a level of side `s` is needed as much as `demand + coverage + log2(caller
+  priority) - log2(s)`, so near, large images and magnified levels come first and an image no
+  draw read ranks below every visible one (`setImagePriority` now scales the demand; zero still
+  pauses). Each pump then plans, within `Renderer.setImageMemoryBudget` (1 GiB by default):
+  tails, whole images (PNG, JPEG) and failed images are fixed; the finer levels of every image
+  are taken most needed first while they fit, a resident level counting one level more needed
+  so that levels do not trade places on a small change of view, and an image whose next level
+  does not fit takes no finer one. Requests follow the plan: levels down to the target are
+  requested, finer ones cancelled, priorities refreshed when the demand moved by a quarter level,
+  and an image that waits for nothing releases its header and reads it again (its recorded size)
+  when it needs a level later. Raises are made most urgent first within the upload budget; a
+  finer level goes up only where the budget holds it once the levels beyond their plan are
+  dropped, and the frame drops exactly what its raises and any overrun need, the least needed
+  level first (ties: the least recently raised), never a tail, each image in one reallocation
+  with `copyTextureLevels` toward a smaller texture (`Renderer.lowerResidency`). Byte counts use
+  the delivered format, or before the tail the one expected from the KTX2 `vkFormat`
+  (`Pixel.Ktx2Levels.vkFormat`, new) and the device's compression. `ImageStreamingStats` gained
+  `settled`, `visible`, `visibleSettled`, `evicted` and `resident`. Tests: a headless one checks
+  the measured demand against the projection, the ranking of a visible and an unseen image and
+  the priority factor; another drives two textures under a budget of both tails and one level
+  zero through three camera moves (recording device: resident bytes within the budget after
+  every frame, the visible one complete, the other at its tail, one level dropped per move, the
+  header read again); a Vulkan test on lavapipe repeats the moves and reads every level of both
+  textures after each drop and re-raise, with the frame showing the finest resident level and no
+  validation message.
+- Stage 5 (done): `DirtyRecords` (`src/renderer/deformation.swg`) marks changed records of an
+  `ElementArray` and writes each run of consecutive marked records once, or the whole array when
+  it grows. The forward material table and the traced material array (`RayScene.retexture` marks,
+  `RayScene.writeMaterials` writes once per pump) write only the records a residency change
+  touched; a test checks the runs, and the streaming tests that no write after the upload reaches
+  the default material's record in either table.
+- Measured (prismbench `-load Streamed -memoryBudget <MiB> -orbitFrames <n>`, 640x480 on
+  lavapipe, 4 cores shared with a load average near 12, so times are indicative): FlightHelmet
+  KTX2 BasisU (15 streamed images, 71.3 MB resident unlimited) reaches full detail at frame 3 as
+  in stage 1 (3.4 to 4.6 s here against 3.4 to 8.0 s for the stage 1 build run alternately);
+  under 24 MiB it holds at most 24.9 MB, reads 15.7 of 31.6 MB and settles at frame 5, under
+  12 MiB 12.3 MB, 9.1 MB read. Every image stays visible while the camera turns around the helmet,
+  so nothing is evicted. Sponza with its textures written as RGBA8 KTX2 with full chains at half
+  resolution (69 images, 91 MB of files; at full resolution the files pass the importer's 256 MiB
+  input limit, below), seen from inside the atrium and turned through 24 frames: unlimited, 95.1
+  MB resident and 99.5 MB read; under 24 MiB, at most 25.08 MB (budget 25.17 MB) over every frame,
+  12 levels evicted and read again as the walls come into view, 42.6 MB read; the 65 visible
+  images hold their planned levels at frame 3 in both.
 - Stage 3 (done): `ImportOptions.deferMeshBuffers` leaves the geometry of primitives stored in
   buffer files, or in the binary chunk of a GLB read by `Scene.load`, in its file: the primitive
   keeps its material and the box of its position accessor, and `Primitive.deferred`
@@ -1735,22 +1785,36 @@ modern engine that the first slice must not prevent; they are not part of that s
     source, or `IOSQE_ASYNC` above a size measured on a real NVMe device, spreads them.
   - Platform sources (DirectStorage, Velocity, PS5) when those targets exist.
 - Next, in stages that can proceed in parallel:
-  2. Priorities from the frame: screen coverage and distance per streamed texture, computed by
-     the culling jobs from the render world, written into the loader each frame through
-     `setImagePriority`; later a GPU feedback buffer of the level each texture was sampled at.
-     With them, the GPU budget and eviction (drop the finest level of the lowest priority
-     texture, never its tail), which stage 1 does not have yet.
-  3. Generated levels of detail, coarsest first (decision above), streamed with the cooked
-     container; mesh priorities from the frame as in stage 2; GLB bytes given in memory through
-     a `MemorySource`, and `Scene.load` reading only the JSON chunk of a GLB when deferring
-     instead of the whole file.
+  2b. GPU feedback: the demand measured from boxes assumes the texture spans its primitive's
+     coordinates evenly and that every visible draw shows its nearest point; a feedback buffer
+     gives the level each texture was actually sampled at. Design: the forward and G-buffer
+     shaders write, for a dithered subset of pixels (one in 8x8, rotating each frame), the
+     texture-table index of each streamed slot they sample and the level `textureQueryLod` gives,
+     as an `atomicMin` into a storage buffer indexed by streamed image (finest level wanted),
+     cleared at the start of the frame and read back two frames later through the frame ring;
+     the demand of an image is then the finer of the measured one and the sampled one, so the
+     box measure keeps working for frames whose feedback is not back yet and on devices without
+     storage writes from fragment shaders. Needs a streamed-image index in the material record
+     (one per slot) and a readback ring; the plan and eviction above do not change. Also make
+     the measure a part of the culling jobs once scenes reach thousands of streamed draws (it is
+     one pass over the camera's kept draws now), and keep the candidates for eviction in a heap
+     instead of a scan per dropped level.
+  3. Generated levels of detail, coarsest first (decision under stage 3), streamed with the
+     cooked container; mesh priorities from the frame: the image demand job of stage 2 already
+     walks the camera's kept draws with their world boxes, so it can also give each streamed
+     primitive its screen coverage, set on its range and compose requests (today every mesh has
+     the caller's priority and arrives in upload order); GLB bytes given in memory through a
+     `MemorySource`, and `Scene.load` reading only the JSON chunk of a GLB when deferring instead
+     of the whole file.
   4. The cooked container (writer, reader as an `ISource`, chunked Zstandard) and the migration
-     of the environment cache into it; PNG and JPEG then cook once into it and stream by level.
-  5. Write only the material records that changed (dirty ranges) instead of the whole table;
-     the traced scene already swaps its entries (`RayScene.retexture`) but rewrites its whole
-     material array.
+     of the environment cache into it; PNG and JPEG then cook once into it and stream by level
+     (until then they arrive whole and count against the budget as fixed bytes).
   6. Batched OS I/O: the Windows I/O ring, the staging arena and direct I/O listed under
      "Stage 6 remaining"; platform sources (DirectStorage, Velocity, PS5) when those targets exist.
+  Import: `ImportOptions.maxInputBytes` (256 MiB) counts the size of image files even when
+  `deferImageFiles` leaves them to the renderer, so a streamed scene cannot hold more texture
+  data than an import reads; count deferred files against a limit of their own (or none: the
+  renderer's budget bounds what is resident).
 - Draco: deferred primitives decode on loader workers (stage 3); the synchronous import still
   decodes them one after another on the importing thread.
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears

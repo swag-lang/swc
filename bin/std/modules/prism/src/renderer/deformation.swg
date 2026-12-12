@@ -57,6 +57,76 @@ impl ElementArray
     }
 }
 
+// The records of an [[ElementArray]] that changed since it was last written, so that a change
+// to a few records writes those records, not the whole array. A record is a run of elements of
+// a fixed size; marks are kept as record indices and merged into runs when written.
+struct DirtyRecords
+{
+    indices: Array!{u32}     // Records marked since the last write, in any order, maybe twice.
+    whole:   bool            // Whether every record is written, as after a change of count.
+}
+
+impl DirtyRecords
+{
+    // Marks record `index` as changed.
+    mtd mark(index: u64)
+    {
+        if not .whole
+        {
+            .indices.add(cast(u32, index))
+        }
+    }
+
+    // Marks every record as changed.
+    mtd markAll()
+    {
+        .whole = true
+        .indices.clear()
+    }
+
+    // Reports whether no record changed.
+    mtd const isClean()->bool => not .whole and .indices.isEmpty()
+
+    // Writes the changed records of `elements`, each `stride` elements long, to `array`: every
+    // run of consecutive marked records in one write, or the whole array when it was marked
+    // whole or does not hold `elements` yet. Clears the marks.
+    mtd write(device: IDevice, array: *ElementArray, elements: [..] const Vector4, stride: u64) fail
+    {
+        if .isClean()
+        {
+            return
+        }
+
+        if .whole or elements.count > array.count
+        {
+            try array.write(device, elements)
+            .whole = false
+            .indices.clear()
+            return
+        }
+
+        Slice.sort(.indices.toSlice())
+        var index = 0_u64
+        while index < .indices.count
+        {
+            // A run ends at the first record past the next one; repeated marks stay in the run.
+            let first = .indices[index]
+            var last  = first
+            while index < .indices.count and .indices[index] <= last + 1
+            {
+                last = .indices[index]
+                index += 1
+            }
+
+            let start = cast(u64, first) * stride
+            let count = (cast(u64, last) - first + 1) * stride
+            try array.writeAt(device, start, Swag.makeSlice(elements.buffer + start, count))
+        }
+
+        .indices.clear()
+    }
+}
+
 // One vertex's four strongest joints and their weights, as the deformed pipeline reads them.
 struct SkinVertex
 {

@@ -19,6 +19,7 @@ struct Ktx2Levels
         width:        u32     // Width of level zero, in texels.
         height:       u32     // Height of level zero, in texels.
         levelCount:   u32     // Levels in the file.
+        vkFormat:     u32     // Vulkan format of the stored texels; zero for Basis Universal data.
         metadataSize: u64     // Bytes from the start of the file that every level decode reads.
     }
 
@@ -73,6 +74,7 @@ impl Ktx2Levels
         result.width      = Ktx2.readU32(bytes + 20)
         result.height     = Math.max(Ktx2.readU32(bytes + 24), 1_u32)
         result.levelCount = Math.max(Ktx2.readU32(bytes + 40), 1_u32)
+        result.vkFormat   = Ktx2.readU32(bytes + 12)
         if not result.width or result.levelCount > 32
         {
             fail InvalidFormatError{"KTX2 dimensions or level count are invalid"}

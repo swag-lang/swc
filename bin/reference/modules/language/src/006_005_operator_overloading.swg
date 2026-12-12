@@ -22,6 +22,11 @@ no dedicated write operator matches — and 'opIndex' for plain value reads. Dec
 overload returning '*const T' so read-only receivers get a read-only element address.
 'opIndexPtr' is never evaluated at compile time.
 
+A container can declare mutable and 'const' forms of 'opSlice'. Slicing a mutable
+receiver prefers the mutable form when both are available. A read-only receiver
+selects the 'const' form. Return a read-only slice from that form when it borrows
+storage owned by the receiver.
+
 A literal suffix stays a string ('opSetLiteral'), because the set of suffixes is open-ended
 and chosen by the user rather than by the language.
 

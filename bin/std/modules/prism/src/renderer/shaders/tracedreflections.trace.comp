@@ -113,6 +113,10 @@ void main()
     else if (s.front || (traceMaterialFlags(s.material) & TraceMaterialDoubleSided) != 0u)
         radiance = reflectedDirectLight(s, -l) + reflectedIndirectLight(s, -l);
 
+    // Let reflected hits improve the persistent cache used by the probe and reflection bounces.
+    if (passParams.w != 0xffffffffu && any(greaterThan(radiance, vec3(0.0))))
+        radianceCacheUpdate(passParams.w, radianceCacheCell(s.position), radiance);
+
     // Whether the screen shows the hit, as its tracer would find it.
     if (covered)
     {

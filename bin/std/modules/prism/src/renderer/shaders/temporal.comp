@@ -1,12 +1,12 @@
 // Accumulates a noisy screen-space signal over frames, at full resolution.
 //
 // The current signal, of full or half resolution, is upsampled to each texel from the three by
-// three signal texels around it, each weighted by a spatial kernel times its closeness in depth
-// and normal to the texel, which the guide of the signal's resolution holds: the kernel is the
-// bilinear tent for a plain upsample, so that a texel reads its four nearest signal texels, with
-// a small floor that lets a matching texel further away stand in where the nearest ones lie on
-// another surface; with FILTER it is a Gaussian of one signal texel, the edge-aware blur of the
-// signal fused into its accumulation. The texel's previous coordinates come from the motion of the
+// three signal texels around it, each weighted by a spatial kernel times its closeness in depth,
+// normal and, for traced signals, hit distance to the texel. The guide of the signal's resolution
+// holds its depth and normal: the kernel is the bilinear tent for a plain upsample, so that a texel
+// reads its four nearest signal texels, with a small floor that lets a matching texel further away
+// stand in where the nearest ones lie on another surface; with FILTER it is a Gaussian of one
+// signal texel, the edge-aware blur of the signal fused into its accumulation. The texel's previous coordinates come from the motion of the
 // G-buffer; the history there is kept when the linear depth the previous frame stored at that
 // place matches the depth the point had then, and rectified: clamped to the box of the current
 // neighborhood (per channel), or clipped toward its mean within a few deviations (in YCoCg for
@@ -27,8 +27,11 @@ PRISM_PUSH_CONSTANTS
     uint  history;           // Previous image of the history, sampled.
     uint  previousDepth;     // Linear depth of the previous frame, sampled.
     uint  destination;       // Storage view of the current image of the history.
+    uint  previousLength;    // Accepted history samples at the reprojected pixel.
+    uint  historyLengthOutput; // Storage view of the current history length.
     uint  scale;             // Full-resolution texels per signal texel along each axis: 1 or 2.
     uvec2 signalSize;        // Texels of the signal.
+    uint  hitDistance;       // Mean world-space distance to the signal's accepted hits, or zero.
     uint  flags;             // HistoryValid, Colors and Filter bits.
     float blend;             // Weight of the current signal in a steady state.
     float depthTolerance;    // Relative depth difference past which the history is dropped.
@@ -38,6 +41,8 @@ PRISM_PUSH_CONSTANTS
 const uint HistoryValid = 1u;     // The previous image holds the last frame's result.
 const uint Colors       = 2u;     // Colors, clipped in YCoCg; occlusion otherwise, clamped per channel.
 const uint Filter       = 4u;     // The upsample also blurs the signal.
+const uint HitDistance  = 8u;     // The spatial upsample is guided by ray hit distance.
+const uint MaxHistoryLength = 32u;
 
 vec3 toYCoCg(vec3 c)
 {
@@ -66,6 +71,17 @@ vec4 fromSpace(vec4 value)
 const int Tile = 10;
 shared vec4 tileValues[Tile * Tile];
 shared vec4 tileGuides[Tile * Tile];
+shared float tileHitDistances[Tile * Tile];
+
+float hitDistanceSupport(float center, float other)
+{
+    if ((center > 0.0) != (other > 0.0))
+        return 0.0;
+    if (center <= 0.0)
+        return 1.0;
+    float scale = max(min(center, other) * 0.1, 0.05);
+    return exp(-abs(center - other) / scale);
+}
 
 // Returns the nearest signal texel of a texel at `position`, in signal texels.
 ivec2 nearestCell(vec2 position)
@@ -91,6 +107,7 @@ void main()
         SignalGuide guide = readGuide(pc.guide, cell);
         tileValues[i] = fetchTexel(pc.current, cell, 0);
         tileGuides[i] = vec4(guide.depth, guide.normal);
+        tileHitDistances[i] = (pc.flags & HitDistance) != 0u ? fetchTexel(pc.hitDistance, cell, 0).x : 0.0;
     }
 
     barrier();
@@ -102,6 +119,7 @@ void main()
     if (d >= 1.0)
     {
         imageStore(IMAGE_RGBA16F(pc.destination), p, colors ? vec4(0.0) : vec4(0.0, 0.0, 0.0, 1.0));
+        imageStore(IMAGE_R32F(pc.historyLengthOutput), p, vec4(0.0));
         return;
     }
 
@@ -122,6 +140,10 @@ void main()
     vec4  m2   = vec4(0.0);
     vec4  low  = vec4(1e30);
     vec4  high = vec4(-1e30);
+    float momentTotal = 0.0;
+    ivec2 centerLocal = clamp(nearest, tileFirst, tileFirst + ivec2(Tile - 1)) - tileFirst;
+    int centerIndex = centerLocal.y * Tile + centerLocal.x;
+    float centerHitDistance = tileHitDistances[centerIndex];
     for (int y = -1; y <= 1; ++y)
     {
         for (int x = -1; x <= 1; ++x)
@@ -131,14 +153,19 @@ void main()
             int   index = local.y * Tile + local.x;
             vec4  value = tileValues[index];
             vec4  moved = toSpace(value);
-            m1  += moved;
-            m2  += moved * moved;
-            low  = min(low, moved);
-            high = max(high, moved);
+            float distanceWeight = (pc.flags & HitDistance) != 0u ? hitDistanceSupport(centerHitDistance, tileHitDistances[index]) : 1.0;
+            m1 += moved * distanceWeight;
+            m2 += moved * moved * distanceWeight;
+            momentTotal += distanceWeight;
+            if (distanceWeight > 0.0)
+            {
+                low = min(low, moved);
+                high = max(high, moved);
+            }
 
             vec2  delta   = vec2(clamp(cell, ivec2(0), signalLast)) - position;
             vec2  tent    = max(1.0 - abs(delta), vec2(0.0));
-            float spatial = filtered ? exp(-0.5 * dot(delta, delta)) : tent.x * tent.y + 0.01;
+            float spatial = (filtered ? exp(-0.5 * dot(delta, delta)) : tent.x * tent.y + 0.01) * distanceWeight;
             vec4  other   = tileGuides[index];
             float weight  = other.x > 0.0 ? spatial * geometricSimilarity(depth, normal, other.x, other.yzw, depthSigma, 8.0) : 0.0;
             current      += value * weight;
@@ -149,16 +176,18 @@ void main()
     }
 
     // Where no neighbor lies on this surface, the spatial weights alone.
-    current = total > 1e-4 * spatialTotal ? current / total : plain / spatialTotal;
+    current = total > 1e-4 * spatialTotal ? current / total : (spatialTotal > 1e-4 ? plain / spatialTotal : tileValues[centerIndex]);
+    float confidence = clamp(total / max(spatialTotal, 1e-4), 0.1, 1.0);
 
-    vec4 mean      = m1 / 9.0;
-    vec4 deviation = sqrt(max(m2 / 9.0 - mean * mean, vec4(0.0)));
+    vec4 mean      = m1 / max(momentTotal, 1.0);
+    vec4 deviation = sqrt(max(m2 / max(momentTotal, 1.0) - mean * mean, vec4(0.0)));
 
     // Reproject and test the history.
     vec2  uv       = texelCenter(p, size);
     vec2  motion   = fetchTexel(pc.motion, p, 0).xy;
     vec2  previous = previousRasterUV(view, uv, motion);
     float alpha    = 1.0;
+    uint historyLength = 1u;
     vec4  result   = current;
     if ((pc.flags & HistoryValid) != 0u && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
     {
@@ -167,6 +196,8 @@ void main()
         float stored   = sampleTexture(pc.previousDepth, view.samplers.x, previous, 0.0).x;
         if (abs(stored - expected) <= pc.depthTolerance * expected)
         {
+            float previousCount = sampleTexture(pc.previousLength, view.samplers.x, previous, 0.0).x;
+            historyLength = min(uint(max(round(previousCount), 0.0)) + 1u, MaxHistoryLength);
             vec4 history = toSpace(sampleTexture(pc.history, view.samplers.y, previous, 0.0));
             if (colors)
             {
@@ -184,10 +215,11 @@ void main()
 
             // Fast motion keeps less history, which hides the blur of resampling.
             float speed = length(motion * size);
-            alpha  = clamp(max(pc.blend, speed * 0.02), 0.0, 1.0);
+            alpha  = clamp(max(max(pc.blend, 1.0 / (float(historyLength) * confidence)), speed * 0.02), 0.0, 1.0);
             result = fromSpace(mix(history, toSpace(current), alpha));
         }
     }
 
     imageStore(IMAGE_RGBA16F(pc.destination), p, result);
+    imageStore(IMAGE_R32F(pc.historyLengthOutput), p, vec4(float(historyLength)));
 }

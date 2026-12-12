@@ -1,0 +1,73 @@
+// Short screen-space depth rays approximate the near-field shadow a shadow map can miss.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uint  view;
+    uint  depth;
+    uint  destination;
+    uint  reserved;
+    uvec2 size;
+    uint  scale;
+    uint  samples;
+    float directionX;
+    float directionY;
+    float directionZ;
+    float maxDistance;
+    float thickness;
+    float strength;
+} pc;
+
+void main()
+{
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(uvec2(cell), pc.size)))
+        return;
+
+    ScreenView view = SCREEN_VIEW(pc.view);
+    ivec2 fullSize = ivec2(view.viewport.xy);
+    ivec2 p = min(cell * int(pc.scale), fullSize - 1);
+    float depth = fetchTexel(pc.depth, p, 0).x;
+    if (depth >= 1.0)
+    {
+        imageStore(IMAGE_RGBA16F(pc.destination), cell, vec4(1.0));
+        return;
+    }
+
+    vec2 uv = texelCenter(p, view.viewport.xy);
+    vec3 origin = viewPosition(view, uv, depth);
+    vec3 towardLight = normalize(mat3(view.view) * vec3(pc.directionX, pc.directionY, pc.directionZ));
+
+    // Offset from the surface so the first sample cannot mistake its own depth for a blocker.
+    origin += towardLight * pc.thickness * 2.0;
+    float visibility = 1.0;
+    for (uint step = 0u; step < pc.samples; ++step)
+    {
+        float distance = pc.maxDistance * (float(step) + 1.0) / float(pc.samples);
+        vec3 ray = origin + towardLight * distance;
+        float rayDepth = -ray.z;
+        if (rayDepth <= 0.0)
+            break;
+
+        vec2 ndc = ray.xy * view.projection.xy / rayDepth + view.jitter.xy;
+        vec2 rayUv = ndc * 0.5 + 0.5;
+        if (any(lessThan(rayUv, vec2(0.0))) || any(greaterThanEqual(rayUv, vec2(1.0))))
+            break;
+
+        ivec2 q = ivec2(rayUv * view.viewport.xy);
+        float sceneDepth = fetchTexel(pc.depth, q, 0).x;
+        if (sceneDepth >= 1.0)
+            continue;
+
+        float blockerDepth = linearDepth(view, sceneDepth);
+        float separation = rayDepth - blockerDepth;
+        if (separation > pc.thickness)
+        {
+            visibility = 1.0 - pc.strength;
+            break;
+        }
+    }
+
+    imageStore(IMAGE_RGBA16F(pc.destination), cell, vec4(visibility, visibility, visibility, 1.0));
+}

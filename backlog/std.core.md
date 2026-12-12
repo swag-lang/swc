@@ -321,18 +321,6 @@ acting on an entry that proposes a boundary change.
   and keyed streaming tests pass in JIT and native modes, and the keyed bulk path has no material
   performance regression.
 
-### std.core.058 — Let the zero-timeout `waitFor` test wait on time, not on a yield count
-
-- Evidence: the third test of `tests/cases/functional/thread/thread.waitfor.swg` polls
-  `thread.waitFor` with a zero timeout at most 10,000 times, with a `Thread.yield` between polls,
-  and requires the empty thread to have finished by then. On a 4 vCPU Linux host busy with two
-  compiler builds, one `tools/linux-tests.py std --build-cfg release` run failed there
-  ("finished", line 75); the next run of the same compiler passed 11/11 stages.
-- Next: bound the polling loop by elapsed time (a few seconds) instead of a yield count, keeping the
-  zero-timeout call as the one under test.
-- Done when: the test keeps checking that a zero-timeout `waitFor` reports a finished thread, and
-  it no longer depends on how many yields the scheduler grants under load.
-
 ### std.core.060 — Expose Unicode normalization and text boundaries
 
 - Evidence: `Core.Utf8` searches by byte, rune or simple case folding. It has no normalization
@@ -516,14 +504,3 @@ acting on an entry that proposes a boundary change.
   fallback draws, a second machine reads the shared tier and cooks nothing, and a tool cooks a
   whole scene ahead of time.
 - Related: std.core.064, std.prism.019, std.prism.024
-
-### std.core.068 — Slice a const array
-
-- Evidence: `Array` and `StaticArray` reached through a `*const` cannot be sliced with
-  `a[i until j]` ("not indexable"), so read-only callers go through `toSlice()`. Adding a
-  `mtd const opSlice` beside the mutable one is refused as "already defined", although
-  `opIndexPtr` and `opCast` accept the same const overload.
-- Next: decide whether the compiler should accept a const `opSlice` overload as it does the other
-  operators, or whether the single `opSlice` should serve both; then add the const form to both
-  arrays and make the diagnostic name the receiver's constness.
-- Done when: slicing a `*const Array` compiles and returns a const slice.

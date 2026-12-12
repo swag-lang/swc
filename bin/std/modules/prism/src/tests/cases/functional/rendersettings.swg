@@ -11,5 +11,7 @@
         Swag.require(settings.globalIllumination.enabled and settings.globalIllumination.rayBudget > 0)
         Swag.require(settings.screenSpace.enabled and settings.screenSpace.diffuse.enabled)
         Swag.require(settings.screenSpace.occlusion.enabled == (quality != .Low))
+        Swag.require(settings.bloom.intensity == 0.025 and settings.autoExposure.enabled)
+        Swag.require(settings.contactShadows.enabled == (quality != .Low))
     }
 }

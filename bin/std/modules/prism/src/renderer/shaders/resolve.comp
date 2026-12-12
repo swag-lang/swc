@@ -30,6 +30,7 @@ PRISM_PUSH_CONSTANTS
     float spread;        // Ray texels between the reused rays.
     uint  previousDepth; // Depth of the previous image of the lit scene.
     float depthTolerance;
+    uint  hitDistance;   // Storage view of the weighted mean distance to the accepted hits.
 } pc;
 
 const float MinAlpha = 0.005;
@@ -48,6 +49,7 @@ void main()
     if (surface.depth <= 0.0)
     {
         imageStore(IMAGE_RGBA16F(pc.destination), cell, vec4(0.0));
+        imageStore(IMAGE_R32F(pc.hitDistance), cell, vec4(0.0));
         return;
     }
 
@@ -76,6 +78,7 @@ void main()
 
     vec3  radiance  = vec3(0.0);
     float hitWeight = 0.0;     // Weights of the hits, tamed.
+    float hitDistance = 0.0;   // Weighted distances of the accepted hits.
     float covered   = 0.0;     // Weights of the hits.
     float total     = 0.0;     // Weights of every ray.
     for (uint k = 0u; k < pc.samples; ++k)
@@ -139,6 +142,7 @@ void main()
         float tame      = 1.0 / (1.0 + luminance);
         radiance  += light * weight * fade * tame;
         hitWeight += weight * fade * tame;
+        hitDistance += length(hitPosition - position) * weight * fade * tame;
         covered   += weight * fade;
     }
 
@@ -147,4 +151,5 @@ void main()
         result = vec4(radiance / hitWeight, clamp(covered / total, 0.0, 1.0));
 
     imageStore(IMAGE_RGBA16F(pc.destination), cell, result);
+    imageStore(IMAGE_R32F(pc.hitDistance), cell, vec4(hitWeight > 0.0 ? hitDistance / hitWeight : 0.0));
 }

@@ -75,6 +75,7 @@ struct ScreenTemporalConstants
     historyLengthOutput: u32
     scale:          u32
     signalSize:     [2] u32
+    hitDistance:    u32
     flags:          ScreenTemporalFlags
     blend:          f32
     depthTolerance: f32
@@ -97,6 +98,24 @@ func temporalHistoryBlend(blend: f32, length: u32, confidence: f32)->f32
     return Math.clamp(Math.max(blend, 1 / samples), 0, 1)
 }
 
+// Returns the spatial support between two traced samples with similar hit distances.
+func temporalHitDistanceSupport(center, other: f32)->f32
+{
+    let centerHit = center > 0
+    if centerHit != (other > 0)
+    {
+        return 0
+    }
+
+    if not centerHit
+    {
+        return 1
+    }
+
+    let scale = Math.max(Math.min(center, other) * 0.1, 0.05)
+    return Math.exp(-Math.abs(center - other) / scale)
+}
+
 // What a temporal pass accumulates, and how, as `shaders/temporal.comp` reads its flags.
 #[Swag.EnumFlags]
 enum ScreenTemporalFlags: u32
@@ -105,6 +124,7 @@ enum ScreenTemporalFlags: u32
     HistoryValid = 1     // The previous image of the history holds the last frame's result.
     Colors       = 2     // Light and its coverage, clipped in YCoCg; occlusion otherwise, clamped per channel.
     Filter       = 4     // The upsample also blurs the signal, in place of a blur pass.
+    HitDistance  = 8     // The spatial upsample keeps samples with similar ray hit distances.
 }
 
 // Push constants of `shaders/trace.comp`.
@@ -139,6 +159,7 @@ struct ScreenResolveConstants
     spread:      f32
     previousDepth: u32
     depthTolerance: f32
+    hitDistance: u32
 }
 
 // Push constants of `shaders/taa.comp`.
@@ -457,16 +478,21 @@ impl ScreenSpaceLighting
 
     // Declares the shared temporal denoiser for `signal`, at full resolution, and returns its
     // history image. A separate depth history rejects samples from a different surface.
-    mtd declareTemporal(graph: *RenderGraph, settings: ScreenSpaceSettings, name, lengthName: string, signal: GraphResource, size: {width: u32, height: u32, scale: u32}, width, height: u32, flags: ScreenTemporalFlags, previousDepth: GraphResource, depthValid: bool, dispatches: *Array!{ScreenDispatch})->GraphResource
+    mtd declareTemporal(graph: *RenderGraph, settings: ScreenSpaceSettings, name, lengthName: string, signal, hitDistance: GraphResource, size: {width: u32, height: u32, scale: u32}, width, height: u32, flags: ScreenTemporalFlags, previousDepth: GraphResource, depthValid: bool, dispatches: *Array!{ScreenDispatch})->GraphResource
     {
         let guide   = .guide(graph, size, dispatches)
         let history = graph.createHistory(name, {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
         let length  = graph.createHistory(lengthName, {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
         let valid   = depthValid and graph.isHistoryValid(history.previous) and graph.isHistoryValid(length.previous)
+        var temporalFlags = flags
+        if hitDistance.isValid()
+        {
+            temporalFlags |= .HitDistance
+        }
         let constants = ScreenTemporalConstants{view: .viewDescriptor.index,
                                                 scale: size.scale,
                                                 signalSize: [size.width, size.height],
-                                                flags: valid ? flags | .HistoryValid : flags,
+                                                flags: valid ? temporalFlags | .HistoryValid : temporalFlags,
                                                 blend: settings.temporal.blend,
                                                 depthTolerance: settings.temporal.depthTolerance,
                                                 clipGamma: settings.temporal.clipGamma}
@@ -476,12 +502,20 @@ impl ScreenSpaceLighting
         dispatch.bind(#offsetof(ScreenTemporalConstants.motion), .gbuffer, .Color, 1)
         dispatch.bind(#offsetof(ScreenTemporalConstants.current), signal, .Texture)
         dispatch.bind(#offsetof(ScreenTemporalConstants.guide), guide, .Texture)
+        if hitDistance.isValid()
+        {
+            dispatch.bind(#offsetof(ScreenTemporalConstants.hitDistance), hitDistance, .Texture)
+        }
         dispatch.bind(#offsetof(ScreenTemporalConstants.destination), history.current, .Storage)
         dispatch.bind(#offsetof(ScreenTemporalConstants.historyLengthOutput), length.current, .Storage)
         let pass = graph.addPass(name, .Compute)
         .readGBuffer(graph, pass)
         graph.read(pass, signal)
         graph.read(pass, guide)
+        if hitDistance.isValid()
+        {
+            graph.read(pass, hitDistance)
+        }
         if valid
         {
             dispatch.bind(#offsetof(ScreenTemporalConstants.history), history.previous, .Texture)
@@ -725,7 +759,7 @@ private impl ScreenSpaceLighting
         graph.write(pass, raw)
         .dispatches.add(dispatch)
 
-        return .declareTemporal(graph, settings, "ambient occlusion history", "ambient occlusion history length", raw, size, width, height, .Filter, previousDepth, depthValid, ref .dispatches)
+        return .declareTemporal(graph, settings, "ambient occlusion history", "ambient occlusion history length", raw, {}, size, width, height, .Filter, previousDepth, depthValid, ref .dispatches)
     }
 
     // Declares a traced signal: the rays, their resolve at the same resolution, then the accumulation,
@@ -752,6 +786,7 @@ private impl ScreenSpaceLighting
 
         let guide     = .guide(graph, size, ref .dispatches)
         let resolved  = graph.createTexture(diffuse ? "diffuse resolve" : "reflection resolve", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let hitDistance = graph.createTexture(diffuse ? "diffuse hit distance" : "reflection hit distance", {width: size.width, height: size.height, format: .R32Float, mipmaps: false, storage: true})
         let constants = ScreenResolveConstants{view: .viewDescriptor.index,
                                                scale: size.scale,
                                                raySize: [size.width, size.height],
@@ -765,6 +800,7 @@ private impl ScreenSpaceLighting
         resolve.bind(#offsetof(ScreenResolveConstants.lit), lit, .Texture)
         resolve.bind(#offsetof(ScreenResolveConstants.previousDepth), previousDepth, .Texture)
         resolve.bind(#offsetof(ScreenResolveConstants.destination), resolved, .Storage)
+        resolve.bind(#offsetof(ScreenResolveConstants.hitDistance), hitDistance, .Storage)
         let resolving = graph.addPass(diffuse ? "diffuse resolve" : "reflection resolve", .Compute)
         graph.read(resolving, .gbuffer)
         graph.read(resolving, guide)
@@ -772,6 +808,7 @@ private impl ScreenSpaceLighting
         graph.read(resolving, lit)
         graph.read(resolving, previousDepth)
         graph.write(resolving, resolved)
+        graph.write(resolving, hitDistance)
         .dispatches.add(resolve)
 
         // The shared temporal pass blurs diffuse light as it upsamples it, removing the separate
@@ -782,6 +819,6 @@ private impl ScreenSpaceLighting
             flags |= .Filter
         }
 
-        return .declareTemporal(graph, settings, name, lengthName, resolved, size, width, height, flags, previousDepth, true, ref .dispatches)
+        return .declareTemporal(graph, settings, name, lengthName, resolved, hitDistance, size, width, height, flags, previousDepth, true, ref .dispatches)
     }
 }

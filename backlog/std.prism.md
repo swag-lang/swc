@@ -2674,17 +2674,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   traced reflections now use it too, followed by their own composition pass. The temporal pass
   tracks per-pixel history length and adapts its blend to the depth/normal support of the current
   neighborhood, while keeping reflection coverage in its own alpha channel. Diffuse now uses the
-  same edge-aware upsample filter. On lavapipe Sponza noon arcade at 640x360, 32 spp and 120
-  steady frames, this change moves indirect relative error from 1.057 to 1.058; frame median moves
-  from 590 ms to 633 ms and first-frame time from 7.56 s to 1.78 s. The image scores are within
-  the path tracer's 0.225 reference noise, and the steady-frame cost did not improve in this run.
-  This is one CPU Vulkan view, not a mid-range GPU measurement. The shared denoiser still lacks a
-  hit-distance kernel, persistent confidence, mean-preserving anti-firefly handling, and a
-  variance-guided spatial pass.
-- Next: demodulate diffuse and specular, guide a shared spatial kernel by hit distance, add
-  persistent confidence, mean-preserving anti-firefly handling and a variance-guided spatial pass,
-  then feed screen and traced signals through that denoiser. Add traced shadows and traced ambient
-  occlusion after validating Sponza scores and total pass cost across views.
+  same edge-aware upsample filter. The shared spatial filter now receives R32F hit-distance
+  sidecars from screen and traced resolves and rejects neighbors with different hit distances.
+  On lavapipe Sponza noon arcade at 640x360, 32 spp and 120 steady frames with traced reflections,
+  FLIP changes from 0.17794 to 0.17786, indirect relative error from 0.799 to 0.802, and frame
+  median from 712 ms to 685 ms; the path tracer's reference noise is 0.225. The comparison reports
+  no regressions under its configured thresholds. This is one CPU Vulkan view, not a mid-range GPU
+  measurement. The shared denoiser still lacks persistent confidence, mean-preserving anti-firefly
+  handling and a variance-guided spatial pass.
+- Next: demodulate diffuse and specular, add persistent confidence, mean-preserving anti-firefly
+  handling and a variance-guided spatial pass, then feed screen and traced signals through that
+  denoiser. Add traced shadows and traced ambient occlusion after validating Sponza scores and total
+  pass cost across views.
 - Done when: the screen and traced signals share one denoiser, Sponza's scores are no worse than
   with the separate filters, and the passes cost less in total.
 - Related: std.prism.023, std.prism.031

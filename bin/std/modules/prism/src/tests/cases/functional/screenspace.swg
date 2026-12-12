@@ -15,6 +15,10 @@ using Core, Core.Math
     Swag.require(temporalHistoryBlend(0.1, 4, 1) == 0.25)
     Swag.require(temporalHistoryBlend(0.1, 4, 0.5) == 0.5)
     Swag.require(temporalHistoryBlend(0.1, 32, 1) == 0.1)
+    Swag.require(temporalHitDistanceSupport(0, 0) == 1)
+    Swag.require(temporalHitDistanceSupport(0, 4) == 0)
+    Swag.require(temporalHitDistanceSupport(4, 4) == 1)
+    Swag.require(temporalHitDistanceSupport(1, 2) < 0.001)
 }
 
 // Returns the world to clip transform of a camera at `eye` looking at the origin.

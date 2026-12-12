@@ -86,13 +86,13 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
         return Swag.U64.Max
     }
 
-    Swag.require(indexOf(order, "ambient occlusion history") < indexOf(order, "traced reflection trace"))
+    Swag.require(indexOf(order, "screen-space temporal") < indexOf(order, "traced reflection trace"))
     Swag.require(indexOf(order, "traced reflection trace") < indexOf(order, "traced reflection resolve"))
     Swag.require(indexOf(order, "traced reflection resolve") < indexOf(order, "traced reflections"))
     Swag.require(indexOf(order, "traced reflections") < indexOf(order, "forward"))
 
     renderTracedCube(ref device, ref renderer, 2)
-    Swag.require(tracedPasses(ref renderer, "reflections") == 1)
+    Swag.require(tracedPasses(ref renderer, "screen-space temporal") == 1)
     Swag.require(tracedPasses(ref renderer, "traced reflections") == 1)
     Swag.require(renderer.graph.historyCount() == 5)
 }

@@ -1,0 +1,78 @@
+// Tells a camera cut from the depth history: whether the surfaces this frame shows are, for the
+// most part, not the surfaces the previous frame showed where they reproject.
+//
+// One workgroup tests a grid of sixteen by sixteen pixels spread over the frame. Each static
+// surface it finds (whose motion in the G-buffer is the camera's alone) is reprojected into the
+// previous frame, and the linear depth that frame stored there is compared with the depth the
+// point had then. A point behind the previous camera, or whose stored depth differs by more than
+// the tolerance, misses; a point that reprojects off screen is not counted, since an ordinary
+// camera motion uncovers such points. The frame is a cut when more than half of the counted
+// points miss: the temporal passes and the anti-aliasing then drop every history, instead of
+// relying on the per-pixel tests and on the clipping, which keep history that happens to match.
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uint  view;              // Record of the view buffer.
+    uint  depth;             // Depth of the G-buffer.
+    uint  motion;            // Motion of the G-buffer: current minus previous texture coordinates.
+    uint  previousDepth;     // Linear depth of the previous frame, sampled.
+    uint  destination;       // Storage view of the cut flag: one texel, one for a cut.
+    float depthTolerance;    // Relative depth difference past which a point misses.
+} pc;
+
+// Fewest counted points that can make a cut.
+const uint MinimumCounted = 16u;
+
+shared uint counted;
+shared uint missed;
+
+void main()
+{
+    if (gl_LocalInvocationIndex == 0u)
+    {
+        counted = 0u;
+        missed  = 0u;
+    }
+
+    barrier();
+
+    ScreenView view = SCREEN_VIEW(pc.view);
+    vec2  size = view.viewport.xy;
+    ivec2 p    = min(ivec2((vec2(gl_LocalInvocationID.xy) + 0.5) / 16.0 * size), ivec2(size) - 1);
+    float d    = fetchTexel(pc.depth, p, 0).x;
+    if (d < 1.0)
+    {
+        vec2 uv    = texelCenter(p, size);
+        vec3 world = worldPosition(view, uv, d);
+        vec4 clip  = view.previousViewProjection * vec4(world, 1.0);
+        if (clip.w <= 0.0)
+        {
+            atomicAdd(counted, 1u);
+            atomicAdd(missed, 1u);
+        }
+        else
+        {
+            // Without this frame's jitter, as the G-buffer stores motion.
+            vec2 previous = clip.xy / clip.w * 0.5 + 0.5;
+            vec2 camera   = uv - view.jitter.xy * 0.5 - previous;
+            vec2 motion   = fetchTexel(pc.motion, p, 0).xy;
+            bool still    = length((motion - camera) * size) < 1.0;
+            if (still && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
+            {
+                float stored = sampleTexture(pc.previousDepth, view.samplers.x, previous, 0.0).x;
+                atomicAdd(counted, 1u);
+                if (abs(stored - clip.w) > pc.depthTolerance * clip.w)
+                    atomicAdd(missed, 1u);
+            }
+        }
+    }
+
+    barrier();
+    if (gl_LocalInvocationIndex == 0u)
+    {
+        bool cut = counted >= MinimumCounted && missed * 2u > counted;
+        imageStore(IMAGE_R32F(pc.destination), ivec2(0), vec4(cut ? 1.0 : 0.0));
+    }
+}

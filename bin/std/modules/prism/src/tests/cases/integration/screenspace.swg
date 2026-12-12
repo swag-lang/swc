@@ -315,13 +315,13 @@ func renderFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const P
     camera.pitch       = Angle.fromDegrees(25)
     camera.sceneRadius = 5
 
-    const Names: [14] string = ["g-buffer", "hierarchical depth", "half-resolution signal guide", "ambient occlusion", "ambient occlusion history",
-                                "reflection trace", "reflection resolve", "reflections", "diffuse trace", "diffuse resolve", "diffuse blur",
-                                "indirect diffuse", "lit scene copy", "forward"]
+    const Names: [13] string = ["g-buffer", "hierarchical depth", "half-resolution signal guide", "camera cut", "ambient occlusion",
+                                "reflection trace", "reflection resolve", "diffuse trace", "diffuse resolve", "diffuse blur",
+                                "screen-space temporal", "lit scene copy", "forward"]
     const WarmUp = 8
     const Frames = 48
     var gpuMs: [2] f64
-    var best:  [14] f64
+    var best:  [13] f64
     for enabled in 2
     {
         var renderer = expect Prism.Renderer.create(gpu)
@@ -571,4 +571,190 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
 
     Console.printf("depth copy: % pixels differ from the depth prepass\n", different)
     Swag.require(different == 0, "the copied depth keeps every fragment the prepass keeps")
+}
+
+// Returns the mean and the standard deviation of the red of the pixels of `image` from
+// `low` to `high`, excluded.
+func redMoments(image: Pixel.Image, low, high: {x: s32, y: s32})->{mean: f32, deviation: f32}
+{
+    var sum     = 0_f32
+    var squares = 0_f32
+    var count   = 0_f32
+    for y in low.y until high.y
+    {
+        for x in low.x until high.x
+        {
+            let red = cast(f32, image.pixelColor(x, y).r)
+            sum     += red
+            squares += red * red
+            count   += 1
+        }
+    }
+
+    let mean = sum / count
+    return {mean, Math.sqrt(Math.max(squares / count - mean * mean, 0))}
+}
+
+// Returns the mean linear red, from 0 to 1, of the five by five pixels around `at` of an sRGB
+// image, which compares an aliased image with an anti-aliased one by the light they show.
+func meanLinearRed(image: Pixel.Image, at: {x: s32, y: s32})->f32
+{
+    var total = 0_f32
+    for dy in 5
+    {
+        for dx in 5
+        {
+            let c = cast(f32, image.pixelColor(at.x + cast(s32, dx) - 2, at.y + cast(s32, dy) - 2).r) / 255
+            total += c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
+        }
+    }
+
+    return total / 25
+}
+
+// A smoky transparent box that moves over fine white bars leaves no trail with temporal
+// anti-aliasing: its pixels follow the bars behind it, whose wide neighborhood would keep its
+// history, so the reactive mask of the transparent draws gives the current frame the weight where
+// it is and where it was. The reference is the box resting where it arrives for all the frames:
+// without the mask, where the moving box rested shows darker than there.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, unlit: true})
+    scene.materials.add(Prism.Material{baseColor: {0, 0, 0, 0.7}, unlit: true, alphaMode: .Blend})
+    var bars: Array!{ScreenTestBox}
+    for i in 40
+    {
+        let x = -3 + cast(f32, i) * 0.15
+        bars.add({{x, -2, -0.1}, {x + 0.075, 2, 0}})
+    }
+
+    let smoke: [1] ScreenTestBox = [{{-0.3, -0.3, 0.3}, {0.3, 0.3, 0.5}}]
+    addBoxes(ref scene, bars.toSlice(), 0)
+    addBoxes(ref scene, smoke, 1)
+
+    var camera: Prism.OrbitCamera
+    camera.distance    = 4
+    camera.sceneRadius = 4
+
+    // The box rests at -1.2 for twelve frames, then moves 0.35 per frame to +0.2, without the
+    // reactive mask, then with it; the reference rests at +0.2.
+    var images: [3] Pixel.Image
+    for variant in 3
+    {
+        var renderer = antiAliasingRenderer(gpu, ref scene, true)
+        renderer.settings.screenSpace.antiAliasing.transparencyResponse = variant == 1 ? 0 : 4
+        var world: Prism.RenderWorld
+        world.extract(ref scene)
+        let moving = world.instanceOf(1)
+        let target = expect gpu.createTarget({width: 96, height: 64})
+        defer gpu.destroyTarget(target)
+        for frame in 16
+        {
+            var x = frame < 12 ? -1.2 : -1.2 + cast(f32, frame - 11) * 0.35
+            if variant == 0
+            {
+                x = 0.2
+            }
+
+            world.setTransform(moving, Matrix4x4.createTranslation({x, 0, 0}))
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        images[variant] = expect gpu.readTarget(target)
+    }
+
+    let rested  = pixelOf(camera, {-1.3, 0, 0.5}, 96, 64)
+    let arrived = pixelOf(camera, {0.2, 0, 0.5}, 96, 64)
+    var trail: [3] f32
+    var box:   [3] f32
+    for i in 3
+    {
+        trail[i] = meanLinearRed(images[i], rested)
+        box[i]   = meanLinearRed(images[i], arrived)
+    }
+
+    Console.printf("anti-aliasing of a transparent box: where it rested % against %, % with the mask; where it is % against %, % with the mask\n", trail[1], trail[0], trail[2], box[1], box[0], box[2])
+    Swag.require(trail[0] > 0.3, "the bars show where the box rested")
+    Swag.require(trail[1] < trail[0] * 0.95, "without the mask, the box leaves a trail")
+    Swag.require(Math.abs(trail[2] - trail[0]) <= trail[0] * 0.03, "with the mask, no trail where the box rested")
+    Swag.require(Math.abs(box[2] - box[0]) <= box[0] * 0.1, "the box shows where it is")
+}
+
+// A camera cut drops the history of the anti-aliasing at once: after twelve frames of a grey
+// wall, the camera jumps through it to a fine checker further away, which reprojects onto the
+// wall in the previous frame. The depth history tells the cut, and the first frame after it shows
+// the checker at full contrast, where the clipping alone keeps the grey wherever the checker's
+// neighborhood spans it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {0.4, 0.4, 0.4, 1}, unlit: true})
+    scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, unlit: true})
+    scene.materials.add(Prism.Material{baseColor: {0, 0, 0, 1}, unlit: true})
+    let wall: [1] ScreenTestBox = [{{-8, -8, -4.1}, {8, 8, -4}}]
+    let back: [1] ScreenTestBox = [{{-8, -8, -10.3}, {8, 8, -10.2}}]
+    var cells: Array!{ScreenTestBox}
+    for j in 30
+    {
+        for i in 44 where (i + j) % 2 == 0
+        {
+            let x = -3.3 + cast(f32, i) * 0.15
+            let y = -2.25 + cast(f32, j) * 0.15
+            cells.add({{x, y, -10.2}, {x + 0.15, y + 0.15, -10.1}})
+        }
+    }
+
+    addBoxes(ref scene, wall, 0)
+    addBoxes(ref scene, cells.toSlice(), 1)
+    addBoxes(ref scene, back, 2)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+
+    var before: Prism.OrbitCamera
+    before.target      = {0, 0, -10}
+    before.distance    = 10
+    before.sceneRadius = 12
+    var after = before
+    after.distance = 4
+
+    var images: [2] Pixel.Image
+    for variant in 2
+    {
+        var renderer = antiAliasingRenderer(gpu, ref scene, variant == 1)
+        let target   = expect gpu.createTarget({width: 96, height: 64})
+        defer gpu.destroyTarget(target)
+        for variant == 1 ? 12 : 0
+        {
+            expect renderer.render(ref world, before, target, {0, 0, 0, 1})
+        }
+
+        expect renderer.render(ref world, after, target, {0, 0, 0, 1})
+        images[variant] = expect gpu.readTarget(target)
+    }
+
+    let reference = redMoments(images[0], {24, 16}, {72, 48})
+    let cut       = redMoments(images[1], {24, 16}, {72, 48})
+    Console.printf("camera cut: checker red % (deviation %) without history, % (deviation %) after the cut\n", reference.mean, reference.deviation, cut.mean, cut.deviation)
+    Swag.require(reference.deviation > 80, "the checker shows")
+    Swag.require(cut.deviation >= reference.deviation * 0.9, "the frame after the cut keeps nothing of the wall")
+    Swag.require(Math.abs(cut.mean - reference.mean) <= 20, "the frame after the cut shows the checker")
 }

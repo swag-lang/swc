@@ -71,34 +71,65 @@ struct ScreenBilateralConstants
     normalPower: f32
 }
 
-// Push constants of `shaders/temporal.comp`.
+// Push constants of `shaders/temporal.comp`: the shared inputs, then those of each signal, in
+// the order of [[ScreenTemporalSignal]].
 struct ScreenTemporalConstants
 {
     view:           u32
     depth:          u32
     normals:        u32
     motion:         u32
-    current:        u32
-    guide:          u32
-    history:        u32
     previousDepth:  u32
-    destination:    u32
-    scale:          u32
-    signalSize:     [2] u32
-    flags:          ScreenTemporalFlags
+    cut:            u32
+    current:        [3] u32
+    guide:          [3] u32
+    history:        [3] u32
+    destination:    [3] u32
+    signals:        u32                     // Eight bits of [[ScreenTemporalFlags]] per signal.
+    flags:          ScreenTemporalPassFlags
     blend:          f32
     depthTolerance: f32
     clipGamma:      f32
 }
 
-// What a temporal pass accumulates, and how, as `shaders/temporal.comp` reads its flags.
+// The signals the temporal pass accumulates, each into its history, by their index in
+// [[ScreenTemporalConstants]].
+enum ScreenTemporalSignal: u32
+{
+    Occlusion
+    Reflections
+    Diffuse
+}
+
+// What the temporal pass does with one signal, as `shaders/temporal.comp` reads its eight bits.
 #[Swag.EnumFlags]
 enum ScreenTemporalFlags: u32
 {
     None         = 0
-    HistoryValid = 1     // The previous image of the history holds the last frame's result.
-    Colors       = 2     // Light and its coverage, clipped in YCoCg; occlusion otherwise, clamped per channel.
-    Filter       = 4     // The upsample also blurs the signal, in place of a blur pass.
+    Present      = 1      // The frame computes the signal.
+    HistoryValid = 2      // The previous image of the history holds the last frame's result.
+    Colors       = 4      // Light and its coverage, clipped in YCoCg; occlusion otherwise, clamped per channel.
+    Filter       = 8      // The upsample also blurs the signal, in place of a blur pass.
+    HalfScale    = 16     // The signal has half the resolution of the frame.
+}
+
+// What the temporal pass shares between its signals, as `shaders/temporal.comp` reads its flags.
+#[Swag.EnumFlags]
+enum ScreenTemporalPassFlags: u32
+{
+    None      = 0
+    CutTested = 1     // The cut flag of the frame is bound, and a cut drops every history.
+}
+
+// Push constants of `shaders/cut.comp`.
+struct ScreenCutConstants
+{
+    view:           u32
+    depth:          u32
+    motion:         u32
+    previousDepth:  u32
+    destination:    u32
+    depthTolerance: f32
 }
 
 // Push constants of `shaders/trace.comp`.
@@ -145,6 +176,40 @@ struct ScreenAntiAliasingConstants
     historyValid: u32
     blend:        f32
     clipGamma:    f32
+    cut:          u32     // Cut flag of the frame, sampled, when `cutTested`.
+    cutTested:    u32
+    opaque:       u32     // Copy of the scene color before the transparent pass.
+    reactive:     u32     // Previous reactive mask, sampled.
+    reactiveOut:  u32     // Storage view of this frame's reactive mask.
+    flags:        ScreenAntiAliasingFlags
+    response:     f32
+}
+
+// What the anti-aliasing knows of the transparent draws, as `shaders/taa.comp` reads its flags.
+#[Swag.EnumFlags]
+enum ScreenAntiAliasingFlags: u32
+{
+    None             = 0
+    Reactive         = 1     // The frame has transparent draws: the opaque copy and the reactive mask are bound.
+    PreviousReactive = 2     // The previous reactive mask is bound.
+}
+
+// Push constants of `shaders/opaquecopy.comp`.
+struct ScreenOpaqueCopyConstants
+{
+    color:       u32
+    destination: u32
+    size:        [2] u32
+}
+
+// One signal of a frame that the temporal pass accumulates into its history.
+struct ScreenTemporalInput
+{
+    signal:   GraphResource            // Signal of this frame, at its resolution; invalid when the frame does not compute it.
+    guide:    GraphResource            // Guide of the signal's resolution.
+    current:  GraphResource            // Current image of the history, which the pass writes.
+    previous: GraphResource            // Previous image of the history, read when it is valid.
+    flags:    ScreenTemporalFlags
 }
 
 // What the screen-space passes of a frame leave for the shading, as resources of its graph;
@@ -204,17 +269,19 @@ impl ScreenLightingInputs
 //   depth that the next frame's temporal passes compare against;
 // - a guide of each signal resolution in use: the depth, normal and roughness of the pixel each
 //   signal texel stands for, which every later pass compares texels with;
-// - the ambient occlusion (GTAO), at half or full resolution, then a temporal accumulation into
-//   its history at full resolution, whose edge-aware upsample also blurs it;
+// - from the second frame, the test of a camera cut against the depth history, one workgroup;
+// - the ambient occlusion (GTAO), at half or full resolution;
 // - the reflections: rays drawn from the GGX distribution of visible normals and traced through
-//   the hierarchical depth, a resolve at the resolution of the rays that reuses the rays of
-//   neighbors with the ratio estimator and reads the light of the previous frame at the hits, then
-//   a temporal accumulation that upsamples it, with clipping in YCoCg;
-// - the diffuse light, when asked: the same tracer and resolve with cosine-distributed rays, a
-//   bilateral blur at the resolution of the rays, and the temporal accumulation.
+//   the hierarchical depth, then a resolve at the resolution of the rays that reuses the rays of
+//   neighbors with the ratio estimator and reads the light of the previous frame at the hits;
+// - the diffuse light, when asked: the same tracer and resolve with cosine-distributed rays, and a
+//   bilateral blur at the resolution of the rays;
+// - one temporal pass that accumulates the three signals into their histories at full resolution:
+//   it reads the G-buffer and tests the reprojection once per pixel, upsamples each signal (the
+//   upsample of the occlusion also blurs it), and clips the light in YCoCg.
 //
-// Only the temporal passes work at full resolution: everything before them runs at the
-// resolution of its signal, and their upsample, weighted by depth and normal, restores the edges.
+// Only the temporal pass works at full resolution: everything before it runs at the resolution
+// of its signal, and its upsample, weighted by depth and normal, restores the edges.
 //
 // After the transparent pass, the lit scene color is copied, with its mips, into the history the
 // next frame's resolves read; a debug view can replace the displayed image after the output pass.
@@ -227,6 +294,8 @@ struct ScreenSpaceLighting
     gtaoPipeline:         PipelineHandle
     bilateralPipeline:    PipelineHandle
     temporalPipeline:     PipelineHandle
+    cutPipeline:          PipelineHandle
+    opaqueCopyPipeline:   PipelineHandle
     guidePipeline:        PipelineHandle
     tracePipelines:       [2] PipelineHandle         // Reflections, then diffuse light.
     resolvePipelines:     [2] PipelineHandle
@@ -244,7 +313,11 @@ struct ScreenSpaceLighting
     debugPass:            ScreenDebugPass
     depthCopy:            ScreenDepthCopyPass        // Depth of the G-buffer into a single-sampled scene color.
     antiAliasing:         ScreenDispatch             // Temporal anti-aliasing of the lit scene color.
+    opaqueCopy:           ScreenDispatch             // Copy of the scene color before the transparent pass, for the anti-aliasing.
+    opaque:               GraphResource              // That copy; invalid when the frame has no transparent draw.
     gbuffer:              GraphResource              // G-buffer of the frame.
+    cut:                  GraphResource              // Camera cut flag of the frame; invalid when the frame does not test it.
+    temporalInputs:       [3] ScreenTemporalInput    // Signals of the temporal pass, by [[ScreenTemporalSignal]].
     lit:                  GraphResource              // Current image of the lit history.
     history:              {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
     guides:               [2] GraphResource          // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
@@ -270,6 +343,8 @@ impl ScreenSpaceLighting
     private const GtaoSource      = #include("shaders/gtao.comp")
     private const BilateralSource = #include("shaders/bilateral.comp")
     private const TemporalSource  = #include("shaders/temporal.comp")
+    private const CutSource       = #include("shaders/cut.comp")
+    private const OpaqueSource    = #include("shaders/opaquecopy.comp")
     private const GuideSource     = #include("shaders/guide.comp")
     private const TaaSource       = #include("shaders/taa.comp")
     private const TraceSource     = #include("shaders/trace.comp")
@@ -319,6 +394,8 @@ impl ScreenSpaceLighting
         .gtaoPipeline        = try compute(device, cast(string, GtaoSource))
         .bilateralPipeline   = try compute(device, cast(string, BilateralSource))
         .temporalPipeline    = try compute(device, cast(string, TemporalSource))
+        .cutPipeline         = try compute(device, cast(string, CutSource))
+        .opaqueCopyPipeline  = try compute(device, cast(string, OpaqueSource))
         .guidePipeline       = try compute(device, cast(string, GuideSource))
         .antiAliasingPipeline = try compute(device, cast(string, TaaSource))
         .tracePipelines[0]   = try compute(device, cast(string, TraceSource))
@@ -361,6 +438,8 @@ impl ScreenSpaceLighting
         device.destroyPipeline(.gtaoPipeline)
         device.destroyPipeline(.bilateralPipeline)
         device.destroyPipeline(.temporalPipeline)
+        device.destroyPipeline(.cutPipeline)
+        device.destroyPipeline(.opaqueCopyPipeline)
         device.destroyPipeline(.guidePipeline)
         device.destroyPipeline(.antiAliasingPipeline)
         for i in 2
@@ -413,8 +492,11 @@ impl ScreenSpaceLighting
     mtd declare(graph: *RenderGraph, settings: ScreenSpaceSettings, gbuffer: GraphResource, width, height: u32, historyValid: bool)->ScreenLightingInputs
     {
         .dispatches.clear()
-        .gbuffer = gbuffer
-        .guides  = [{}, {}]
+        .gbuffer        = gbuffer
+        .guides         = [{}, {}]
+        .cut            = {}
+        .opaque         = {}
+        .temporalInputs = [{}, {}, {}]
         let view = .viewDescriptor.index
         var result = ScreenLightingInputs{sampler: .linear.index}
 
@@ -464,24 +546,32 @@ impl ScreenSpaceLighting
             .dispatches.add(dispatch)
         }
 
+        // A camera cut, told from the depth history, drops every history of the frame.
+        if depthValid
+        {
+            .declareCut(graph, settings, linearDepth.previous)
+        }
+
         if settings.occlusion.enabled
         {
-            result.occlusion = .declareOcclusion(graph, settings, width, height, linearDepth.previous, depthValid)
+            result.occlusion = .declareOcclusion(graph, settings, width, height, depthValid)
         }
 
         if litValid and settings.reflections.enabled
         {
             let traced = settings.reflections
             let trace  = ScreenTraceConstants{view: view, iterations: traced.iterations, maxRoughness: traced.maxRoughness, thickness: traced.thickness, distance: traced.distance}
-            result.reflections = .declareTraced(graph, settings, "reflections", 0, trace, traced.resolution, traced.samples, hzb, layout.levels, width, height, lit.previous, linearDepth.previous, false)
+            result.reflections = .declareTraced(graph, "reflections", .Reflections, trace, traced.resolution, traced.samples, hzb, layout.levels, width, height, lit.previous)
         }
 
         if litValid and settings.diffuse.enabled
         {
             let traced = settings.diffuse
             let trace  = ScreenTraceConstants{view: view, iterations: traced.iterations, maxRoughness: 1, thickness: traced.thickness, distance: traced.distance}
-            result.diffuse = .declareTraced(graph, settings, "indirect diffuse", 1, trace, traced.resolution, traced.samples, hzb, layout.levels, width, height, lit.previous, linearDepth.previous, true)
+            result.diffuse = .declareTraced(graph, "indirect diffuse", .Diffuse, trace, traced.resolution, traced.samples, hzb, layout.levels, width, height, lit.previous)
         }
+
+        .declareTemporalPass(graph, settings, width, height, linearDepth.previous, depthValid)
 
         .history = {result.occlusion, result.reflections, result.diffuse}
         return result
@@ -504,12 +594,30 @@ impl ScreenSpaceLighting
     // frame was drawn the same way.
     mtd declareAntiAliasing(graph: *RenderGraph, settings: AntiAliasingSettings, sceneColor: GraphResource, width, height: u32, historyValid: bool)->GraphResource
     {
-        let history   = graph.createHistory("anti-aliased scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        let valid     = historyValid and graph.isHistoryValid(history.previous)
+        let history = graph.createHistory("anti-aliased scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let valid   = historyValid and graph.isHistoryValid(history.previous)
+
+        // The reactive mask of the transparent draws, kept for the next frame.
+        let reactive = .opaque.isValid() and settings.transparencyResponse > 0
+        var mask: {current: GraphResource, previous: GraphResource}
+        var flags = ScreenAntiAliasingFlags.None
+        if reactive
+        {
+            mask  = graph.createHistory("anti-aliasing reactive mask", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
+            flags = .Reactive
+            if valid and graph.isHistoryValid(mask.previous)
+            {
+                flags |= .PreviousReactive
+            }
+        }
+
         let constants = ScreenAntiAliasingConstants{view: .viewDescriptor.index,
                                                     historyValid: valid ? 1 : 0,
                                                     blend: Math.clamp(settings.blend, 0.01, 1),
-                                                    clipGamma: settings.clipGamma}
+                                                    clipGamma: settings.clipGamma,
+                                                    cutTested: .cut.isValid() ? 1 : 0,
+                                                    flags: flags,
+                                                    response: settings.transparencyResponse}
         .antiAliasing = ScreenDispatch.of(.antiAliasingPipeline, constants, width, height)
         .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.color), sceneColor, .Color, 0)
         .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.depth), .gbuffer, .Depth)
@@ -524,8 +632,43 @@ impl ScreenSpaceLighting
             graph.read(pass, history.previous)
         }
 
+        if .cut.isValid()
+        {
+            .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.cut), .cut, .Texture)
+            graph.read(pass, .cut)
+        }
+
+        if reactive
+        {
+            .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.opaque), .opaque, .Texture)
+            .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.reactiveOut), mask.current, .Storage)
+            graph.read(pass, .opaque)
+            if flags.has(.PreviousReactive)
+            {
+                .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.reactive), mask.previous, .Texture)
+                graph.read(pass, mask.previous)
+            }
+
+            graph.write(pass, mask.current)
+        }
+
         graph.write(pass, history.current)
         return history.current
+    }
+
+    // Declares the copy of `sceneColor`, a target declared with descriptors, that the
+    // anti-aliasing compares with to tell the pixels the transparent draws change, before the
+    // transparent pass; returns the recorder to add.
+    mtd declareOpaqueCopy(graph: *RenderGraph, sceneColor: GraphResource, width, height: u32)->*ScreenDispatch
+    {
+        .opaque = graph.createTexture("opaque scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        .opaqueCopy = ScreenDispatch.of(.opaqueCopyPipeline, ScreenOpaqueCopyConstants{size: [width, height]}, width, height)
+        .opaqueCopy.bind(#offsetof(ScreenOpaqueCopyConstants.color), sceneColor, .Color, 0)
+        .opaqueCopy.bind(#offsetof(ScreenOpaqueCopyConstants.destination), .opaque, .Storage)
+        let pass = graph.addPass("opaque scene copy", .Compute)
+        graph.read(pass, sceneColor)
+        graph.write(pass, .opaque)
+        return ref .opaqueCopy
     }
 
     // Declares the copy of the lit scene color into the history the next frame's resolves read,
@@ -651,48 +794,115 @@ private impl ScreenSpaceLighting
         return result
     }
 
-    // Declares the temporal accumulation of `signal` into the history `name`, at full resolution,
-    // and returns its current image. `flags` says what the signal is, and whether the upsample
-    // blurs it; the pass adds whether the history is valid.
-    mtd declareTemporal(graph: *RenderGraph, settings: ScreenSpaceSettings, name: string, signal: GraphResource, size: {width: u32, height: u32, scale: u32}, width, height: u32, flags: ScreenTemporalFlags, previousDepth: GraphResource, depthValid: bool)->GraphResource
+    // Adds `signal` to the signals the temporal pass accumulates, as `which`, into the history
+    // `name` at full resolution, and returns the current image of the history. `flags` says what
+    // the signal is, and whether the upsample blurs it; the history's validity is added here.
+    mtd addTemporal(graph: *RenderGraph, name: string, which: ScreenTemporalSignal, signal: GraphResource, size: {width: u32, height: u32, scale: u32}, width, height: u32, flags: ScreenTemporalFlags, depthValid: bool)->GraphResource
     {
-        let guide     = .guide(graph, size)
-        let history   = graph.createHistory(name, {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        let valid     = depthValid and graph.isHistoryValid(history.previous)
-        let constants = ScreenTemporalConstants{view: .viewDescriptor.index,
-                                                scale: size.scale,
-                                                signalSize: [size.width, size.height],
-                                                flags: valid ? flags | .HistoryValid : flags,
+        let history = graph.createHistory(name, {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        var bits    = flags | .Present
+        if depthValid and graph.isHistoryValid(history.previous)
+        {
+            bits |= .HistoryValid
+        }
+
+        if size.scale == 2
+        {
+            bits |= .HalfScale
+        }
+
+        .temporalInputs[cast(u32, which)] = {signal, .guide(graph, size), history.current, history.previous, bits}
+        return history.current
+    }
+
+    // Declares the temporal pass, which accumulates every signal of the frame into its history,
+    // once the passes that write the signals are declared. The previous linear depth is read when
+    // a history is valid, the cut flag when the frame tests it.
+    mtd declareTemporalPass(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32, previousDepth: GraphResource, depthValid: bool)
+    {
+        var constants = ScreenTemporalConstants{view: .viewDescriptor.index,
                                                 blend: settings.temporal.blend,
                                                 depthTolerance: settings.temporal.depthTolerance,
                                                 clipGamma: settings.temporal.clipGamma}
+        var present = false
+        var valid   = false
+        for input, i in .temporalInputs where input.signal.isValid()
+        {
+            constants.signals |= cast(u32, input.flags) << cast(u32, 8 * i)
+            present = true
+            valid   = valid or input.flags.has(.HistoryValid)
+        }
+
+        if not present
+        {
+            return
+        }
+
+        if .cut.isValid()
+        {
+            constants.flags = .CutTested
+        }
+
         var dispatch = ScreenDispatch.of(.temporalPipeline, constants, width, height)
         dispatch.bind(#offsetof(ScreenTemporalConstants.depth), .gbuffer, .Depth)
         dispatch.bind(#offsetof(ScreenTemporalConstants.normals), .gbuffer, .Color, 0)
         dispatch.bind(#offsetof(ScreenTemporalConstants.motion), .gbuffer, .Color, 1)
-        dispatch.bind(#offsetof(ScreenTemporalConstants.current), signal, .Texture)
-        dispatch.bind(#offsetof(ScreenTemporalConstants.guide), guide, .Texture)
-        dispatch.bind(#offsetof(ScreenTemporalConstants.destination), history.current, .Storage)
-        let pass = graph.addPass(name, .Compute)
+        let pass = graph.addPass("screen-space temporal", .Compute)
         .readGBuffer(graph, pass)
-        graph.read(pass, signal)
-        graph.read(pass, guide)
         if valid
         {
-            dispatch.bind(#offsetof(ScreenTemporalConstants.history), history.previous, .Texture)
+            Swag.assert(depthValid)
             dispatch.bind(#offsetof(ScreenTemporalConstants.previousDepth), previousDepth, .Texture)
-            graph.read(pass, history.previous)
             graph.read(pass, previousDepth)
         }
 
-        graph.write(pass, history.current)
+        if .cut.isValid()
+        {
+            dispatch.bind(#offsetof(ScreenTemporalConstants.cut), .cut, .Texture)
+            graph.read(pass, .cut)
+        }
+
+        for input, i in .temporalInputs where input.signal.isValid()
+        {
+            let word = cast(u64, i) * 4
+            dispatch.bind(#offsetof(ScreenTemporalConstants.current) + word, input.signal, .Texture)
+            dispatch.bind(#offsetof(ScreenTemporalConstants.guide) + word, input.guide, .Texture)
+            dispatch.bind(#offsetof(ScreenTemporalConstants.destination) + word, input.current, .Storage)
+            graph.read(pass, input.signal)
+            graph.read(pass, input.guide)
+            if input.flags.has(.HistoryValid)
+            {
+                dispatch.bind(#offsetof(ScreenTemporalConstants.history) + word, input.previous, .Texture)
+                graph.read(pass, input.previous)
+            }
+
+            graph.write(pass, input.current)
+        }
+
         .dispatches.add(dispatch)
-        return history.current
     }
 
-    // Declares the ambient occlusion: horizon search, then the accumulation, whose upsample
-    // blurs it.
-    mtd declareOcclusion(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32, previousDepth: GraphResource, depthValid: bool)->GraphResource
+    // Declares the test of a camera cut against the previous frame's linear depth, which writes
+    // the cut flag of the frame (`.cut`) that the temporal pass and the anti-aliasing read.
+    mtd declareCut(graph: *RenderGraph, settings: ScreenSpaceSettings, previousDepth: GraphResource)
+    {
+        .cut = graph.createTexture("camera cut", {width: 1, height: 1, format: .R32Float, mipmaps: false, storage: true})
+        let constants = ScreenCutConstants{view: .viewDescriptor.index, depthTolerance: settings.temporal.depthTolerance}
+        var dispatch  = ScreenDispatch.of(.cutPipeline, constants, 1, 1)
+        dispatch.bind(#offsetof(ScreenCutConstants.depth), .gbuffer, .Depth)
+        dispatch.bind(#offsetof(ScreenCutConstants.motion), .gbuffer, .Color, 1)
+        dispatch.bind(#offsetof(ScreenCutConstants.previousDepth), previousDepth, .Texture)
+        dispatch.bind(#offsetof(ScreenCutConstants.destination), .cut, .Storage)
+        let pass = graph.addPass("camera cut", .Compute)
+        .readGBuffer(graph, pass)
+        graph.read(pass, previousDepth)
+        graph.write(pass, .cut)
+        .dispatches.add(dispatch)
+    }
+
+    // Declares the ambient occlusion: horizon search, then its place in the temporal pass, whose
+    // upsample blurs it.
+    mtd declareOcclusion(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32, depthValid: bool)->GraphResource
     {
         let size = signalSize(settings.occlusion.resolution, width, height)
         let raw  = graph.createTexture("ambient occlusion", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
@@ -714,14 +924,16 @@ private impl ScreenSpaceLighting
         graph.write(pass, raw)
         .dispatches.add(dispatch)
 
-        return .declareTemporal(graph, settings, "ambient occlusion history", raw, size, width, height, .Filter, previousDepth, depthValid)
+        return .addTemporal(graph, "ambient occlusion history", .Occlusion, raw, size, width, height, .Filter, depthValid)
     }
 
-    // Declares a traced signal: the rays, their resolve at the same resolution, for diffuse light
-    // a blur, then the accumulation, which upsamples it. `variant` is zero for reflections, one for
-    // diffuse light.
-    mtd declareTraced(graph: *RenderGraph, settings: ScreenSpaceSettings, name: string, variant: u32, trace: ScreenTraceConstants, resolution: ScreenSpaceResolution, samples: u32, hzb: GraphResource, levels, width, height: u32, lit, previousDepth: GraphResource, diffuse: bool)->GraphResource
+    // Declares a traced signal, reflections or diffuse light: the rays, their resolve at the same
+    // resolution, for diffuse light a blur, then its place in the temporal pass, which upsamples
+    // it into the history `name`.
+    mtd declareTraced(graph: *RenderGraph, name: string, which: ScreenTemporalSignal, trace: ScreenTraceConstants, resolution: ScreenSpaceResolution, samples: u32, hzb: GraphResource, levels, width, height: u32, lit: GraphResource)->GraphResource
     {
+        let diffuse = which == .Diffuse
+        let variant = diffuse ? 1 : 0
         let size = signalSize(resolution, width, height)
         let rays = graph.createTexture(diffuse ? "diffuse rays" : "reflection rays", {width: size.width, height: size.height, format: .Rgba32Float, mipmaps: false, storage: true})
         var traceConstants = trace
@@ -768,6 +980,6 @@ private impl ScreenSpaceLighting
             signal = .declareBlur(graph, "diffuse blur", resolved, size, 2 / size.scale, 0.05, 8)
         }
 
-        return .declareTemporal(graph, settings, name, signal, size, width, height, .Colors, previousDepth, true)
+        return .addTemporal(graph, name, which, signal, size, width, height, .Colors, true)
     }
 }

@@ -55,6 +55,8 @@ struct ViewerSettings
     logVisible: bool
     #[Properties.Category("Performance"), Properties.Name("Render Quality"), Properties.Description("Trades frame rate for anti-aliasing, screen-space effects and shadow detail.")]
     quality: Prism.RenderQuality = .High
+    #[Properties.Category("Performance"), Properties.Name("Render Diagnostics")]
+    renderDebugView: Prism.ProbeDebugView
 }
 
 // A setting of the model viewer that is on or off: a toggle in the options and a command of the
@@ -225,6 +227,21 @@ private const RotationStep = 15_f32
 // Minor cells along the side of a major cell the stepper offers.
 private const MajorSteps: [?] u32 = [2, 4, 5, 8, 10, 16, 20, 25, 50, 100]
 private const RenderQualities: [?] Prism.RenderQuality = [.Low, .Medium, .High, .UltraHigh]
+private const RenderDebugViews: [?] Prism.ProbeDebugView = [.None, .ProbeState, .Probes, .IrradianceAtlas, .VisibilityAtlas, .InstanceBvh]
+
+private func renderDebugLabel(view: Prism.ProbeDebugView)->string
+{
+    let strings = texts()
+    switch view
+    {
+    case .None:            return strings.ui_Off
+    case .ProbeState:      return strings.ui_ProbeState
+    case .Probes:          return strings.ui_ProbeLight
+    case .IrradianceAtlas: return strings.ui_ProbeIrradianceAtlas
+    case .VisibilityAtlas: return strings.ui_ProbeVisibilityAtlas
+    case .InstanceBvh:     return strings.ui_InstanceBvh
+    }
+}
 
 // Returns the localized label of a quality preset.
 private func qualityLabel(quality: Prism.RenderQuality)->string
@@ -250,6 +267,11 @@ private func renderSettings(hasSceneLights: bool)->Prism.RenderSettings
     // for a lit scene, including the input to both indirect-lighting passes.
     result.environmentIntensity = hasSceneLights ? 0 : 1
     result.environmentRotation = Angle.fromDegrees(g_ViewerSettings.environmentRotation)
+    if g_ViewerSettings.debugDisplayVisible
+    {
+        result.globalIllumination.debugView = g_ViewerSettings.renderDebugView
+    }
+
     return result
 }
 
@@ -722,6 +744,43 @@ impl ModelView
                            func|view = me, quality|() { view.setQuality(quality) })
         }
         .addSwitchRows(page, .Performance)
+        page.addLink(strings.ui_RenderDiagnostics,
+                     renderDebugLabel(g_ViewerSettings.renderDebugView),
+                     func|view = me|(opened) { view.describeRenderDiagnostics(opened) })
+    }
+
+    mtd describeRenderDiagnostics(page: *OptionSheet.Page)
+    {
+        let strings = texts()
+        for mode in RenderDebugViews
+        {
+            var detail: maybe string
+            if mode == .ProbeState
+            {
+                detail = strings.ui_ProbeStateLegend
+            }
+            else if mode == .InstanceBvh
+            {
+                detail = strings.ui_InstanceBvhLegend
+            }
+
+            page.addChoice(renderDebugLabel(mode),
+                           g_ViewerSettings.renderDebugView == mode,
+                           func|view = me, mode|() { view.setRenderDebugView(mode) },
+                           detail: detail)
+        }
+    }
+
+    mtd setRenderDebugView(mode: Prism.ProbeDebugView)
+    {
+        g_ViewerSettings.renderDebugView = mode
+        if mode != .None
+        {
+            g_ViewerSettings.debugDisplayVisible = true
+        }
+
+        .gridChanged()
+        catch .app().saveState()
     }
 
     // Chooses a Prism render-quality preset and draws the scene again.

@@ -1187,13 +1187,6 @@ impl Renderer
             .splitPass(shaded, forwardPass.itemCount())
             recorders.add(ref forwardPass)
 
-            // The debug view of the probe volume the settings ask for (std.prism.023).
-            if probes.irradiance.isValid()
-            {
-                let debugView = me.settings.globalIllumination.debugView
-                try me.globalIllumination.debug.declare(me.device, graph, ref recorders, ref me.globalIllumination, probes, debugView, sceneColor, frame.viewProjection, me.settings.exposure.scale)
-            }
-
             // Overlays declare their passes over the opaque scene, before anything is recorded.
             var overlayGraph = OverlayGraph{graph: graph, color: sceneColor,
                                             recorders: ref me.overlayRecorders, screen: ref me.overlayScreen}
@@ -1249,6 +1242,13 @@ impl Renderer
                 let litCopy = me.screenSpace.declareLitCopy(ref me.graph, me.copyPipeline, sceneColor)
                 litCopy.uniforms = copyPass.uniforms
                 recorders.add(litCopy)
+            }
+
+            // Keep the inspection geometry out of the lit history sampled by diffuse and reflection rays.
+            if probes.irradiance.isValid()
+            {
+                let debugView = me.settings.globalIllumination.debugView
+                try me.globalIllumination.debug.declare(me.device, graph, ref recorders, ref me.globalIllumination, probes, debugView, sceneColor, frame.viewProjection, me.settings.exposure.scale, ref me.rayScene)
             }
 
             // Temporal anti-aliasing resolves the jitter of the lit scene, before post-processing.

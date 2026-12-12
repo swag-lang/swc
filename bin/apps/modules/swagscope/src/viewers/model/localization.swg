@@ -33,6 +33,14 @@ struct Texts
     ui_QualityHigh:                string = "High"
     ui_QualityUltraHigh:           string = "Ultra High"
     ui_QualitySummary:             string = "% · %"
+    ui_RenderDiagnostics:          string = "Render Diagnostics"
+    ui_ProbeState:                 string = "Probe State"
+    ui_ProbeStateLegend:           string = "Blue fresh, orange warming up, green ready, red inactive"
+    ui_ProbeLight:                 string = "Probe Lighting"
+    ui_ProbeIrradianceAtlas:       string = "Probe Irradiance Atlas"
+    ui_ProbeVisibilityAtlas:       string = "Probe Distance Atlas"
+    ui_InstanceBvh:                string = "Software Instance BVH"
+    ui_InstanceBvhLegend:          string = "Blue branches, green leaves"
     ui_Off:                        string = "Off"             // Summary of a page whose drawings are all hidden.
     ui_SwitchesOn:                 string = "% on"            // Summary of a page: how many of its drawings are shown.
     cmd_ShowEnvironmentBackground: string = "Show Environment Background"

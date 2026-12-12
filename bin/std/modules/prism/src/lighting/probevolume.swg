@@ -9,6 +9,8 @@ enum ProbeDebugView
     Probes              // A sphere at each probe, shaded with the irradiance it stores.
     IrradianceAtlas     // The irradiance atlas of every cascade, over the frame.
     VisibilityAtlas     // The mean distance of the visibility atlas of every cascade, over the frame.
+    ProbeState          // Spheres colored by the availability of their irradiance.
+    InstanceBvh         // The world-space bounds of the software instance hierarchy.
 }
 
 // How a [[Prism.Renderer]] lights a scene with ray-traced global illumination.
@@ -40,6 +42,7 @@ struct GlobalIlluminationSettings
         bias:         f32            = 0.3             // Normal offset for probe visibility, as a fraction of the finest spacing.
         intensity:    f32            = 1               // Scale of the indirect light, one for physically consistent light.
         debugView:    ProbeDebugView                   // What a debug view shows.
+        useRadianceCache: bool                          // Enables the experimental world-space bounce cache.
     }
 }
 

@@ -13,7 +13,7 @@ const uint RadianceCacheSamples  = 4096u;
 const uint RadianceCacheProbeLimit = 16u;
 const float RadianceCacheScale   = 256.0;
 
-PRISM_BUFFER(RadianceCacheEntries) { uvec4 texels[]; } PRISM_BUFFER_INSTANCE(radianceCacheBuffers);
+PRISM_BUFFER(RadianceCacheEntries) { coherent uvec4 texels[]; } PRISM_BUFFER_INSTANCE(radianceCacheBuffers);
 
 ivec3 radianceCacheCell(vec3 position)
 {
@@ -91,24 +91,18 @@ void radianceCacheUpdate(uint table, ivec3 cell, vec3 radiance)
                 radianceCacheAccumulate(table, addressIndex + 1u, radiance);
                 memoryBarrierBuffer();
                 atomicExchange(prismBuffer(radianceCacheBuffers, table).texels[addressIndex].w, RadianceCacheReady);
-                state = RadianceCacheReady;
+                return;
             }
-            else
-            {
-                state = previous;
-            }
+
+            state = previous;
         }
 
-        // Wait for the thread that claimed an empty slot to publish its cell before deciding
-        // whether this is the same cell or a hash collision. Skipping a locked slot could create
-        // duplicate entries for one cell, which would split its sample count and mean.
-        while (state == RadianceCacheLocked)
-        {
-            memoryBarrierBuffer();
-            state = atomicAdd(prismBuffer(radianceCacheBuffers, table).texels[addressIndex].w, 0u);
-        }
+        // The owner can be a lane in the same subgroup. Drop this contended sample so no lane
+        // waits for the owner and no second entry can claim the unpublished cell.
+        if (state == RadianceCacheLocked)
+            return;
 
-        while (state == RadianceCacheReady && all(equal(ivec3(prismBuffer(radianceCacheBuffers, table).texels[addressIndex].xyz), cell)))
+        if (state == RadianceCacheReady && all(equal(ivec3(prismBuffer(radianceCacheBuffers, table).texels[addressIndex].xyz), cell)))
         {
             uint previous = atomicCompSwap(prismBuffer(radianceCacheBuffers, table).texels[addressIndex].w, RadianceCacheReady, RadianceCacheLocked);
             if (previous == RadianceCacheReady)
@@ -116,15 +110,8 @@ void radianceCacheUpdate(uint table, ivec3 cell, vec3 radiance)
                 radianceCacheAccumulate(table, addressIndex + 1u, radiance);
                 memoryBarrierBuffer();
                 atomicExchange(prismBuffer(radianceCacheBuffers, table).texels[addressIndex].w, RadianceCacheReady);
-                return;
             }
-
-            state = previous;
-            while (state == RadianceCacheLocked)
-            {
-                memoryBarrierBuffer();
-                state = atomicAdd(prismBuffer(radianceCacheBuffers, table).texels[addressIndex].w, 0u);
-            }
+            return;
         }
     }
 }

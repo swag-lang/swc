@@ -81,7 +81,7 @@ void main()
             vec4 probes     = sampleProbeIrradiance(s.position, s.normal);
             vec3 fallback   = probes.rgb * probes.a + traceEnvironmentRadiance(s.normal) * TracePi * (1.0 - probes.a);
             vec3 cached;
-            vec3 indirect   = radianceCacheLookup(probePushCache, radianceCacheCell(s.position), cached) ? cached * TracePi : fallback;
+            vec3 indirect   = probePushCache != 0u && radianceCacheLookup(probePushCache, radianceCacheCell(s.position), cached) ? cached * TracePi : fallback;
             vec3 irradiance = probeDirectIrradiance(s) + indirect;
             result = vec4(s.emission + probeOutgoing(s, irradiance), hit.t);
         }

@@ -14,6 +14,8 @@ struct RenderViewState
 {
     solarEnvironment:   maybe *Environment
     solarHour:          f32
+    solarAtmosphere:    SolarAtmosphere
+    solarColor:         Vector3
     solarSun:           RenderLight
     histories:          RenderGraphHistories
     upscaler:           Upscaler              // Upscale and sharpening of the frame to the output size (std.prism.034).

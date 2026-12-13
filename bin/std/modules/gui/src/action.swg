@@ -3,8 +3,9 @@ public struct ActionContext
 {
     public
     {
-        wnd: maybe *Wnd     // Window receiving the command, when available.
-        id:  WndId          // Command identifier.
+        wnd:      maybe *Wnd     // Window receiving the command, when available.
+        id:       WndId          // Command identifier.
+        argument: string = ""    // Optional value supplied for execution, borrowed for the call.
     }
 }
 

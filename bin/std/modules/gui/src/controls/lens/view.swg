@@ -304,14 +304,7 @@ impl IWnd for View
             let picture = .pictureAt(pos)
             if picture.row != Swag.U64.Max
             {
-                let section = .rows[picture.row].section
-                let run     = picture.index < section.pictures.count ? section.pictures[picture.index].run : section.linkRun
-                .close()
-                if run
-                {
-                    run()
-                }
-
+                .runPicture(.rows[picture.row].section, picture.index)
                 break
             }
 
@@ -926,7 +919,7 @@ impl View
         let generated = .shortcutSourceRows()
         for section in generated.sections
         {
-            for ref entry in section!.entries where not entry.bindId.isEmpty() and entry.run
+            for ref entry in section!.entries where not entry.bindId.isEmpty() and (entry.run or entry.commandId())
             {
                 var existing: maybe *ShortcutCommand
                 for ref command in commands where command.id == entry.bindId
@@ -981,7 +974,7 @@ impl View
         var replacesDefault = false
         for section in generated.sections
         {
-            for ref entry in section!.entries where not entry.bindId.isEmpty() and entry.run
+            for ref entry in section!.entries where not entry.bindId.isEmpty() and (entry.run or entry.commandId())
             {
                 let binding = shortcutOverride(overrides, entry.bindId)
                 if not binding
@@ -993,7 +986,14 @@ impl View
                 {
                     if not entry.disabled
                     {
-                        entry.run()
+                        if entry.run
+                        {
+                            entry.run()
+                        }
+                        else if let receiver = entry.target orelse .ownerOrParent()
+                        {
+                            receiver.sendCommandEvent(entry.commandId(), entry.argument)
+                        }
                     }
 
                     return true
@@ -1085,6 +1085,33 @@ impl View
         return .rows[.chosen].section
     }
 
+    private mtd runPicture(section: *Section, index: u64)
+    {
+        if index < section.pictures.count
+        {
+            let picture: Picture = section.pictures[index]
+            let owner = .ownerOrParent()
+            .close()
+            if picture.run
+            {
+                picture.run()
+            }
+            else if picture.id and owner
+            {
+                owner.postCommandEvent(picture.id, picture.argument)
+            }
+
+            return
+        }
+
+        let run = section.linkRun
+        .close()
+        if run
+        {
+            run()
+        }
+    }
+
     // Closes the lens and runs the chosen row, as Enter does.
     //
     // Nothing runs when no row is chosen or the chosen row is disabled. With `keepOpen`, as
@@ -1096,13 +1123,7 @@ impl View
         let strip = .chosenStrip()
         if strip
         {
-            let run = .chosenPicture < strip.pictures.count ? strip.pictures[.chosenPicture].run : strip.linkRun
-            .close()
-            if run
-            {
-                run()
-            }
-
+            .runPicture(strip, .chosenPicture)
             return
         }
 
@@ -1112,12 +1133,14 @@ impl View
             return
         }
 
-        let run   = entry.run
-        let id    = entry.id
-        let owner = .ownerOrParent()
-        if id
+        let run      = entry.run
+        let id       = entry.commandId()
+        let command  = String.from(id orelse "")
+        let argument = entry.argument
+        let target   = entry.target orelse .ownerOrParent()
+        if entry.id and not entry.target and argument.isEmpty()
         {
-            .remember(id)
+            .remember(command)
         }
 
         if not keepOpen
@@ -1127,9 +1150,9 @@ impl View
             {
                 run()
             }
-            else if id and owner
+            else if id and target
             {
-                owner.postCommandEvent(id)
+                target.postCommandEvent(command, argument)
             }
 
             return
@@ -1139,9 +1162,9 @@ impl View
         {
             run()
         }
-        else if id and owner
+        else if id and target
         {
-            owner.sendCommandEvent(id)
+            target.sendCommandEvent(command, argument)
         }
 
         let chosen  = .chosen

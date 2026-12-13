@@ -1498,7 +1498,7 @@ private impl Panel
     internal mtd describeLens(entries: *Viewer.LensEntries)
     {
         // `:` and an ordinal address a page in Paged mode or a chapter in Flow mode.
-        if entries.results.prefix == .Line
+        if entries.prefix == .Line
         {
             let typed = Latin1.trim(entries.query.toString())
             for c in typed where not Latin1.isDigit(c)

@@ -3,24 +3,32 @@
 
 using Core, Gui
 
-// The rows one viewer adds to the lens of its window, under its own name.
+// Collects the active viewer's GUI commands and contextual lens entries.
 //
-// The window is the document and keeps no toolbar, so every command a viewer offers — a button of
-// its floating bar, a choice of one of its menus, its options — is also a row of the lens. The
-// host builds one for each query and hands it to the viewer's [[Viewer.LensSource]]; a row joins
-// the answer only when the query names it or names the viewer, so a viewer describes every
-// command it has and the lens keeps what was asked for.
+// The host calls the viewer's [[Viewer.LensSource]] to resolve a command by name or present rows
+// under the viewer's name. Give a command a stable identifier so invocation can resolve it without
+// opening the lens. For presentation, a row is shown when the query matches its title or viewer.
 struct LensEntries
 {
     public
     {
-        results: *Lens.Results     // Answer the rows join, holding the query they answer.
-        label:   String            // Section the rows stand under: the name of the viewer.
+        label: String              // Section the rows stand under: the name of the viewer.
+
+        readonly
+        {
+            prefix: Lens.Prefix    // Search category, or Actions when resolving a named command.
+            collectingShortcuts: bool    // Whether to include actions normally shown after a query.
+        }
 
         // What the reader typed, without its prefix: the query of `results`.
         readonly query: String
     }
 
+    results:       maybe *Lens.Results
+    commandTarget: maybe *Wnd
+    requestedId:   WndId = ""
+    resolvedIcon:  ThemeIcons
+    resolved:      Lens.Entry
     theme:        *Theme
     section:      maybe *Lens.Section
     labelAnswers: bool     // Whether the query names the viewer, which brings every row.
@@ -38,21 +46,107 @@ impl LensEntries
         return LensEntries{results: results,
                            label: label,
                            query: results.query,
+                           prefix: results.prefix,
+                           collectingShortcuts: results.collectingShortcuts,
                            theme: theme,
                            labelAnswers: Lens.match(results.folded, label).matched}
     }
 
-    // Adds a row titled `title` with the shared action `icon`, running `run` after the lens closes.
+    // Evaluates a named action without a lens or a search query.
+    internal func resolve(id: WndId, theme: *Theme)->LensEntries
+    {
+        return LensEntries{requestedId: id, theme: theme, prefix: .Action, collectingShortcuts: true}
+    }
+
+    internal mtd commandState(id: WndId)->CommandStateEvent
+    {
+        if let target = .resolved.target
+        {
+            return target.sendComputeCommandStateEvent(id)
+        }
+
+        var state = CommandStateEvent{id: id}
+        if not .resolved.run
+        {
+            return state
+        }
+
+        state.updatedFields |= .Name | .Icon | .Disabled
+        state.name          = .resolved.title
+        state.icon          = .theme.icon(.resolvedIcon, .theme.metrics.menuPopup_IconSize)
+        state.disabled      = .resolved.disabled
+        if .resolved.checked or .resolved.checkable
+        {
+            state.updatedFields.add(.Checked)
+            state.checked = .resolved.checked
+        }
+
+        if not .resolved.detail.isEmpty()
+        {
+            if .resolved.monoDetail
+            {
+                state.updatedFields.add(.Shortcut)
+                state.shortcut = .resolved.detail
+            }
+            else if .resolved.disabled
+            {
+                state.updatedFields.add(.Reason)
+                state.reason = .resolved.detail
+            }
+        }
+
+        state.accepted = true
+        return state
+    }
+
+    internal mtd runCommand(id: WndId)->bool
+    {
+        if let target = .resolved.target
+        {
+            target.sendCommandEvent(id)
+            return true
+        }
+
+        if not .resolved.run
+        {
+            return false
+        }
+
+        if not .resolved.disabled
+        {
+            .resolved.run()
+        }
+
+        return true
+    }
+
+    // Adds a row titled `title` with the shared action `icon` and the command implementation `run`.
     //
     // `shortcut` names the key that runs the same command, written at the end of the row; a
     // `checked` row is the choice or the setting in force, and a `disabled` one shows faint and
     // cannot be chosen. Returns `null` when the query answers neither the row nor the viewer.
-    // A stable `bindId` exposes the action for user key bindings and `defaultKey` records its chord.
+    // A stable `bindId` identifies the GUI command and `defaultKey` records its chord.
     // Set `answered` when the viewer has already resolved the query, as for a typed position.
     #[Swag.Discardable]
     mtd add(title: string, icon: ThemeIcons, run: func||(), checked = false, disabled = false, shortcut: string = "", defaultKey: KeyShortcut = {}, bindId: WndId = "", answered = false)->maybe *Lens.Entry
     {
-        let entry = .matchEntry(title, answered)
+        var entry: maybe *Lens.Entry
+        if .requestedId.count
+        {
+            if bindId != .requestedId or .resolved.run or .resolved.target
+            {
+                return null
+            }
+
+            .resolvedIcon = icon
+            entry = ref .resolved
+            entry.title = title
+        }
+        else
+        {
+            entry = .matchEntry(title, answered)
+        }
+
         if not entry
         {
             return null
@@ -61,11 +155,20 @@ impl LensEntries
         with entry
         {
             .glyph      = me.theme.icon(icon, me.theme.metrics.menuPopup_IconSize)
-            .run        = run
+            if bindId.count and me.commandTarget
+            {
+                .target = me.commandTarget
+            }
+            else
+            {
+                .run = run
+            }
+
             .checked    = checked
             .disabled   = disabled
             .bindId     = bindId
-            .defaultKey = defaultKey
+            .defaultKey.key = defaultKey.key
+            .defaultKey.modifiers = defaultKey.modifiers
             if defaultKey.key == .OemPlus
             {
                 .alternateDefaultKey = {modifiers: defaultKey.modifiers, key: .Add}
@@ -85,6 +188,16 @@ impl LensEntries
     // Presents a viewer command with the same state and routing as a command on a menu or button.
     internal mtd addCommand(id: WndId, target: *Wnd)
     {
+        if .requestedId.count
+        {
+            if id == .requestedId and not .resolved.run and not .resolved.target
+            {
+                .resolved.target = target
+            }
+
+            return
+        }
+
         let state = target.sendComputeCommandStateEvent(id)
         if state.hidden
         {
@@ -100,7 +213,11 @@ impl LensEntries
         if let entry = .matchEntry(title, answered: false)
         {
             entry.glyph = state.icon
-            entry.run = func|target, id|() { target.sendCommandEvent(id) }
+            entry.target = target
+            if not .commandTarget
+            {
+                entry.run = func|target, id|() { target.sendCommandEvent(id) }
+            }
             entry.checked = state.checked
             entry.checkable = state.updatedFields.has(.Checked)
             entry.disabled = state.disabled
@@ -119,7 +236,8 @@ impl LensEntries
     private mtd matchEntry(title: string, answered: bool)->maybe *Lens.Entry
     {
         // The row takes the answer of its title along, so the lens does not match it again.
-        var found = Lens.match(.results.folded, title)
+        let results = unwrap .results
+        var found = Lens.match(results.folded, title)
         if not answered and not .labelAnswers and not found.matched
         {
             return null
@@ -127,7 +245,7 @@ impl LensEntries
 
         if not .section
         {
-            .section = .results.addSection(.label)
+            .section = results.addSection(.label)
         }
 
         return .section.addEntry(title, #move found)

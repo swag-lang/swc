@@ -1811,7 +1811,7 @@ impl Panel
         let ready   = .playButton.isEnabled()
 
         // `:` and an instant, or a displacement in seconds, go there.
-        if entries.results.prefix == .Line
+        if entries.prefix == .Line
         {
             let target = ready ? Viewer.parseTimeAddress(entries.query.toString(), cast(f64, .elapsed), cast(f64, .duration)) : -1
             if target >= 0

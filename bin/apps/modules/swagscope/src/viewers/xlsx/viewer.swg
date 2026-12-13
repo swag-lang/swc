@@ -806,7 +806,7 @@ private impl Panel
 
     mtd describeLens(entries: *Viewer.LensEntries)
     {
-        if entries.results.prefix == .Line
+        if entries.prefix == .Line
         {
             let query  = entries.query.toString()
             let target = catch .cellDestination(query)
@@ -879,12 +879,12 @@ private impl Panel
         {
             if .grid.hasSelection and .workbook.sheets[.sheet].noteAt(.grid.selected)
             {
-                entries.add(texts().ui_ReadNote, .File, func|view = me|() { view.grid?.showSelectedNote() })
+                entries.add(texts().ui_ReadNote, .File, func|view = me|() { view.grid?.showSelectedNote() }, bindId: "scope.xlsx.readNote")
             }
 
             if .grid.selectedFormulaCell()
             {
-                entries.add(texts().ui_InspectFormula, .File, func|view = me|() { view.grid?.showSelectedFormula() })
+                entries.add(texts().ui_InspectFormula, .File, func|view = me|() { view.grid?.showSelectedFormula() }, bindId: "scope.xlsx.inspectFormula")
             }
 
             if .grid.hasSelection and .workbook.sheets[.sheet].hyperlinkAt(.grid.selected)

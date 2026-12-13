@@ -193,7 +193,10 @@ immediately, and coalesce elapsed-time updates independently of painting.
   missing frames and an export already in progress.
   Video Inspect Frame shares its no-frame disabled state across the named action and popup.
   Image Previous and Next actions follow the same host-navigation availability state as their buttons.
-- Next: connect remaining compact-menu operations and their applicability to named actions.
+- Named viewer actions can resolve their state and execute through the active window's GUI
+  command route. Some viewers still implement default keys and compact menus directly. Workbook
+  pivot choices and several viewer-specific search destinations still need command arguments.
+- Next: migrate the remaining direct routes and add arguments for workbook and viewer destinations.
 - Done when: every non-pointer-only action can be found and invoked by name, and the lens,
   compact controls, menus, and key handlers share its applicability and presentation.
 - Related: app.scope.hexa.016

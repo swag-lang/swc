@@ -1363,7 +1363,7 @@ impl Panel
         let count   = .track!.cueCount()
 
         // `:` and an instant goes to the cue on screen then; a whole number is also a cue.
-        if entries.results.prefix == .Line
+        if entries.prefix == .Line
         {
             let query  = entries.query.toString()
             let now    = .currentCue < count ? .track.cueStartTime(.currentCue) : 0

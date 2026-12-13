@@ -1430,6 +1430,33 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     Swag.require(path == window.createPath.text())
 }
 
+// An inactivity timeout is the same command in the lens, in the picker and by identifier.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = testSetupMainWindow(ref host)
+    defer host.shutdown()
+    let id = VaultCommands.IdleTimeouts[3]
+    if window.autoUnmount.onIdle
+    {
+        window.sendCommandEvent(VaultCommands.UnmountOnIdle)
+    }
+    Swag.require(window.sendComputeCommandStateEvent(id).disabled)
+    let previous = window.autoUnmount.idleMinutes
+    window.sendCommandEvent(id)
+    Swag.require(window.autoUnmount.idleMinutes == previous)
+
+    window.sendCommandEvent(VaultCommands.UnmountOnIdle)
+    Swag.require(not window.sendComputeCommandStateEvent(id).disabled)
+    window.sendCommandEvent(id)
+    Swag.require(window.autoUnmount.idleMinutes == MainWindow.IdleChoices[3])
+    let state = window.sendComputeCommandStateEvent(id)
+    window.lens.open(Format.toString(">%", state.name))
+    let row = unwrap window.lens.chosenEntry()
+    Swag.require(row.commandId() == id and row.checked)
+    window.lens.close()
+}
+
 // Opening a protected vault unfolds its access form. The picker remembers its folder during the run.
 #test
 {

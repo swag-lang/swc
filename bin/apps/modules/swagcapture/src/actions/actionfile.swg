@@ -14,6 +14,7 @@ impl ActionFile
     newCmdId("Print")
     newCmdId("SaveAsLinkedImage")
     newCmdId("OpenImage")
+    newCmdId("OpenRecent")
     newCmdId("UpdateLinkedImage")
     newCmdId("CancelCutExport")
     newCmdId("UnlinkImage")
@@ -144,6 +145,12 @@ impl IActionUI for ActionFile
             evt.name = appStrings().act_OpenImage
             evt.icon = main.theme().icon(.OpenFile)
 
+        case .OpenRecent:
+            evt.updatedFields |= .Name | .Icon | .Disabled
+            evt.name          = appStrings().lens_Recent
+            evt.icon          = main.theme().icon(.OpenFile)
+            evt.disabled      = main.recentWnd == null or main.recentWnd.recentView.items.isEmpty()
+
         case .UpdateLinkedImage:
             evt.updatedFields |= .Name | .LongName | .Disabled | .Icon
             evt.name          = appStrings().act_UpdateLinkedImage
@@ -260,6 +267,10 @@ impl IActionUI for ActionFile
 
         case .OpenImage:
             main.openImage()
+            return true
+
+        case .OpenRecent:
+            main.openRecentFile(cxt.argument)
             return true
 
         case .CancelCutExport:

@@ -259,9 +259,13 @@ impl IWnd for RecentView
 
         if evt.kind == .Pressed and .hotItem != Swag.U64.Max
         {
-            if evt.button == .Left or evt.button == .Right
+            if evt.button == .Left
             {
-                .requestSelect(.hotItem, evt.button == .Right, evt.surfacePos)
+                .sendCommandEvent(ActionFile.OpenRecent, .items[.hotItem]!.file)
+            }
+            else if evt.button == .Right
+            {
+                .requestSelect(.hotItem, contextMenu: true, pos: evt.surfacePos)
             }
         }
     }

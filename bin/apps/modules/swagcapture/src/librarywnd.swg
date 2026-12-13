@@ -132,12 +132,6 @@ struct LibraryWnd
     folderCounts: Array!{LibraryFolderCount}
     updatingTabs: bool
 
-    // The folders the lens offered last, which its rows open.
-    lensFolders: Array!{String}
-
-    // The applications and the tags the lens offered last, which its rows narrow the page to.
-    lensNames: Array!{String}
-
     // The applications and the tags the filter sheet offers, which its choices narrow the page to.
     applicationChoices: Array!{String}
     tagChoices:         Array!{String}
@@ -414,6 +408,7 @@ impl LibraryWnd
     {
         .registerAction!{ActionLibSort}()
         .registerAction!{ActionLibFilter}()
+        .registerAction!{ActionLibFolder}()
         .registerAction!{ActionLibSel}()
         .registerAction!{ActionLibTrash}()
         .registerAction!{ActionLibView}()
@@ -777,12 +772,10 @@ impl LibraryWnd
             return
         }
 
-        // A copy: opening the folder lists the tabs again, which replaces the paths.
         let index = .folderTabs.selectedIndex
         if index < .tabFolders.count
         {
-            let folder: String = .tabFolders[index]
-            .navigateFolder(folder)
+            .sendCommandEvent(ActionLibFolder.Open, .tabFolders[index])
         }
     }
 
@@ -823,7 +816,7 @@ impl LibraryWnd
                 .sigPressed += func|libWnd = me, name|(_)
                 {
                     let chosen = Utf8.compare(libWnd.tagFilter.toSlice(), name, .Latin1NoCase) == 0
-                    libWnd.setTagFilter(chosen ? "" : name)
+                    libWnd.sendCommandEvent(ActionLibFilter.Tag, chosen ? "" : name)
                 }
             }
         }
@@ -906,31 +899,16 @@ impl LibraryWnd
     // the page already.
     mtd showFolderMenu(btn: *IconButton)
     {
-        let folderIcon = .commandFolderIcon()
-        with let menu  = MenuCtrl.createPopup(me, owner: me)
+        with let menu = MenuCtrl.createPopup(me, owner: me)
         {
-            .addItem(appStrings().act_OpenLibraryFolder, "capture.library.root", icon: folderIcon)
+            .addItem(ActionLibFolder.Root)
             .addSeparator()
-            .addItem(appStrings().act_BrowseFolder, "capture.library.browse", icon: .theme().icon(.ExploreFolder))
-            .addItem(appStrings().act_ChooseLibraryFolder, "capture.library.choose", icon: folderIcon)
-            .addItem(appStrings().act_UseDefaultLibrary, "capture.library.default", icon: .theme().icon(.Undo))
+            .addItems([ActionLibFolder.Browse, ActionLibFolder.Choose, ActionLibFolder.UseDefault])
             .addSeparator()
             .addItem(ActionLibTrash.Empty)
         }
 
-        let result = menu.doModal(btn, autoDestroy: true)
-        if not result
-        {
-            return
-        }
-
-        switch result
-        {
-        case "capture.library.root":    .navigateFolder(Library.getFolder())
-        case "capture.library.browse":  .chooseFolder(false)
-        case "capture.library.choose":  .chooseFolder(true)
-        case "capture.library.default": .setLibraryFolder("")
-        }
+        discard menu.doModal(btn, autoDestroy: true)
     }
 
     // Switches between the normal library and the recycle bin: both are just folders, so
@@ -1711,7 +1689,6 @@ impl LibraryWnd
         .describeFolderCommands(results, query)
         .describeFolders(results, query)
         .describeDates(results, query)
-        .lensNames.clear()
         .describeNamed(results, query, texts.act_Application, ref .sidebarApplications, application: true)
         .describeNamed(results, query, texts.act_Tags, ref .sidebarTags, application: false)
     }
@@ -1759,7 +1736,8 @@ impl LibraryWnd
             with let entry = filter.addEntry(state.name)
             {
                 .checked = state.updatedFields.has(.Checked) and state.checked
-                .run     = func|libWnd = me, id|() { libWnd.sendCommandEvent(id) }
+                .id      = id
+                .target  = me
             }
         }
     }
@@ -1796,7 +1774,8 @@ impl LibraryWnd
             {
                 .disabled = state.updatedFields.has(.Disabled) and state.disabled
                 .critical = state.updatedFields.has(.RenderingHint) and state.renderingHint.has(.Critical)
-                .run      = func|libWnd = me, id|() { libWnd.sendCommandEvent(id) }
+                .id       = id
+                .target   = me
                 if state.updatedFields.has(.Shortcut)
                 {
                     .detail     = state.shortcut
@@ -1810,23 +1789,6 @@ impl LibraryWnd
                     .glyph = state.icon
                 }
             }
-        }
-    }
-
-    // Adds one action the query names under `family`, with its glyph and optional key.
-    func describeAction(results: *Lens.Results, query: string, family: string, title: string, glyph: Icon, action: func||(), shortcut: string = "")
-    {
-        if not Lens.match(query, title).matched
-        {
-            return
-        }
-
-        with let entry = sectionOf(results, family).addEntry(title)
-        {
-            .glyph      = glyph
-            .detail     = shortcut
-            .monoDetail = true
-            .run        = action
         }
     }
 
@@ -1888,7 +1850,8 @@ impl LibraryWnd
             let id = RatingCommandIds[stars]
             .detail     = me.keyShortcutName(id)
             .monoDetail = true
-            .run        = func|libWnd = me, id|() { libWnd.sendCommandEvent(id) }
+            .id         = id
+            .target     = me
         }
 
         return entry
@@ -1897,35 +1860,27 @@ impl LibraryWnd
     // Adds the commands of the folder menu the query names.
     mtd describeFolderCommands(results: *Lens.Results, query: string)
     {
-        let texts  = appStrings()
-        let family = texts.ui_BarFolders
-        describeAction(results, query, family, texts.act_OpenLibraryFolder, .commandFolderIcon(), func|libWnd = me|() { libWnd.navigateFolder(Library.getFolder()) })
-        describeAction(results, query, family, texts.act_BrowseFolder, .theme().icon(.ExploreFolder), func|libWnd = me|() { libWnd.chooseFolder(false) })
-        describeAction(results, query, family, texts.act_ChooseLibraryFolder, .commandFolderIcon(), func|libWnd = me|() { libWnd.chooseFolder(true) })
-        describeAction(results, query, family, texts.act_UseDefaultLibrary, .theme().icon(.Undo), func|libWnd = me|() { libWnd.setLibraryFolder("") })
-        .describeCommands(results, query, family, FolderIds)
+        .describeCommands(results, query, appStrings().ui_BarFolders, FolderIds)
     }
 
     // Adds the folders the query names: the library, its sub-folders and those of the folder
     // shown, the recycle bin among them.
     mtd describeFolders(results: *Lens.Results, query: string)
     {
-        // The paths live on the page until the lens asks again, so a row chosen after the lens
-        // closed still names its folder.
-        .lensFolders.clear()
-        .lensFolders.add(Library.getFolder())
-        for folder in .tabFolders where not .lensFolders.contains(deref folder)
+        var folders: Array!{String}
+        folders.add(Library.getFolder())
+        for folder in .tabFolders where not folders.contains(deref folder)
         {
-            .lensFolders.add(deref folder)
+            folders.add(deref folder)
         }
 
         let dirs = catch Directory.enumerateDirectories(.currentFolder()) orelse {}
-        for d in dirs where not .lensFolders.contains(d.fullName)
+        for d in dirs where not folders.contains(d.fullName)
         {
-            .lensFolders.add(d.fullName)
+            folders.add(d.fullName)
         }
 
-        for entryFolder, index in .lensFolders
+        for entryFolder in folders
         {
             let folder       = deref entryFolder
             var name: String = Path.fileName(folder) orelse folder.toString()
@@ -1946,11 +1901,9 @@ impl LibraryWnd
             with let entry = sectionOf(results, appStrings().ui_BarFolders).addEntry(name)
             {
                 .glyph = me.theme().icon(.Folder)
-                .run   = func|libWnd = me, index|()
-                {
-                    let path: String = libWnd.lensFolders[index]
-                    libWnd.navigateFolder(path)
-                }
+                .id       = ActionLibFolder.Open
+                .target   = me
+                .argument = folder
 
                 if folder == me.currentFolder()
                 {
@@ -1970,7 +1923,8 @@ impl LibraryWnd
             with let entry = sectionOf(results, family).addEntry(all)
             {
                 .glyph = me.main.icon(.Calendar)
-                .run   = func|libWnd = me|() { libWnd.applyDateFilter({}) }
+                .id     = ActionLibFilter.Date
+                .target = me
                 if me.view.filterYear == 0
                 {
                     .detail = LensCheck
@@ -1989,7 +1943,9 @@ impl LibraryWnd
             with let entry = sectionOf(results, family).addEntry(label)
             {
                 .lead = Format.toString("%", filter.count)
-                .run  = func|libWnd = me, filter|() { libWnd.applyDateFilter(filter) }
+                .id       = ActionLibFilter.Date
+                .target   = me
+                .argument = libraryDateArgument(filter)
                 if filter.year == me.view.filterYear and
                    filter.month == me.view.filterMonth and
                    filter.day == me.view.filterDay
@@ -2001,9 +1957,6 @@ impl LibraryWnd
     }
 
     // Adds the applications or the tags the query names; choosing one narrows the library to it.
-    //
-    // A row runs after a load may have replaced the sidebar lists, so it keeps its name in
-    // `lensNames`, which lives until the lens asks again, and finds it there by index.
     mtd describeNamed(results: *Lens.Results, query: string, family: string, values: *Array!{LibraryNamedFilter}, application: bool)
     {
         for value in deref values
@@ -2014,19 +1967,12 @@ impl LibraryWnd
                 continue
             }
 
-            let index = .lensNames.count
-            .lensNames.add(value.name)
             with let entry = sectionOf(results, family).addEntry(name)
             {
-                .lead = Format.toString("%", value.count)
-                if application
-                {
-                    .run = func|libWnd = me, index|() { libWnd.setApplicationFilter(String.from(libWnd.lensNames[index])) }
-                }
-                else
-                {
-                    .run = func|libWnd = me, index|() { libWnd.setTagFilter(String.from(libWnd.lensNames[index])) }
-                }
+                .lead     = Format.toString("%", value.count)
+                .id       = application ? ActionLibFilter.Application : ActionLibFilter.Tag
+                .target   = me
+                .argument = value.name
 
                 let active = application ? me.applicationFilter.toString() : me.tagFilter.toString()
                 if Utf8.compare(value.name.toSlice(), active, .Latin1NoCase) == 0
@@ -2090,12 +2036,12 @@ impl LibraryWnd
                      application,
                      func|libWnd = me|(choices)
                      {
-                         choices.addChoice(appStrings().act_AllApplications, libWnd.applicationFilter.isEmpty(), func|libWnd|() { libWnd.setApplicationFilter("") })
+                         choices.addChoice(appStrings().act_AllApplications, libWnd.applicationFilter.isEmpty(), func|libWnd|() { libWnd.sendCommandEvent(ActionLibFilter.Application) })
                          libWnd.applicationChoices = libWnd.currentFilterNames(applications: true)
                          for one, index in libWnd.applicationChoices
                          {
                              let on = Utf8.compare(one.toSlice(), libWnd.applicationFilter, .Latin1NoCase) == 0
-                             choices.addChoice(one.toString(), on, func|libWnd, index|() { libWnd.setApplicationFilter(String.from(libWnd.applicationChoices[index])) })
+                             choices.addChoice(one.toString(), on, func|libWnd, index|() { libWnd.sendCommandEvent(ActionLibFilter.Application, libWnd.applicationChoices[index]) })
                          }
                      },
                      icon: .theme().icon(.OpenExternal))
@@ -2105,12 +2051,12 @@ impl LibraryWnd
                      tag,
                      func|libWnd = me|(choices)
                      {
-                         choices.addChoice(appStrings().act_AllTags, libWnd.tagFilter.isEmpty(), func|libWnd|() { libWnd.setTagFilter("") })
+                         choices.addChoice(appStrings().act_AllTags, libWnd.tagFilter.isEmpty(), func|libWnd|() { libWnd.sendCommandEvent(ActionLibFilter.Tag) })
                          libWnd.tagChoices = libWnd.currentFilterNames(applications: false)
                          for one, index in libWnd.tagChoices
                          {
                              let on = Utf8.compare(one.toSlice(), libWnd.tagFilter, .Latin1NoCase) == 0
-                             choices.addChoice(one.toString(), on, func|libWnd, index|() { libWnd.setTagFilter(String.from(libWnd.tagChoices[index])) })
+                             choices.addChoice(one.toString(), on, func|libWnd, index|() { libWnd.sendCommandEvent(ActionLibFilter.Tag, libWnd.tagChoices[index]) })
                          }
                      },
                      icon: .theme().icon(.Edit))
@@ -2184,7 +2130,8 @@ const ContentFilterIds = [ActionLibFilter.AllItems, ActionLibFilter.Captures, Ac
 const RatingFilterIds  = [ActionLibFilter.RatingAny, ActionLibFilter.Rating1, ActionLibFilter.Rating2, ActionLibFilter.Rating3, ActionLibFilter.Rating4, ActionLibFilter.Rating5]
 const LinkFilterIds    = [ActionLibFilter.UpToDateLinkedImage, ActionLibFilter.UnSavedLinkedImage, ActionLibFilter.LinkedImage, ActionLibFilter.UnLinkedImage]
 const OverlayIds       = [ActionLibSort.Invert, ActionLibView.Ratings, ActionLibView.LinkMarkers]
-const FolderIds        = [ActionLibTrash.Toggle, ActionLibTrash.Empty]
+const FolderIds        = [ActionLibFolder.Root, ActionLibFolder.Browse, ActionLibFolder.Choose, ActionLibFolder.UseDefault,
+                          ActionLibTrash.Toggle, ActionLibTrash.Empty]
 
 // The mark of the choice in force, at the end of its row of the lens.
 const LensCheck = "✓"

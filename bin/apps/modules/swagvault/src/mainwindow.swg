@@ -1376,7 +1376,7 @@ impl IWnd for MainWindow
 
     mtd impl onCommandEvent(evt: *CommandEvent)
     {
-        evt.accepted = .runCommand(evt.id)
+        evt.accepted = .runCommand(evt.id, evt.argument)
     }
 
     mtd impl onDestroyEvent(evt: *DestroyEvent)

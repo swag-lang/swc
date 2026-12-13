@@ -3251,8 +3251,10 @@ impl Wnd
         .sendEvent(ref evt)
     }
 
-    // Queues the command `cmdId` from this window for the next frame; a `null` identifier posts nothing.
-    mtd postCommandEvent(cmdId: maybe WndId)
+    // Queues `cmdId` and a copy of `argument` from this window for the next frame.
+    //
+    // A `null` identifier posts nothing.
+    mtd postCommandEvent(cmdId: maybe WndId, argument: string = "")
     {
         if cmdId == null
         {
@@ -3261,8 +3263,9 @@ impl Wnd
 
         let safeCmdId = cmdId orelse ""
         let evt       = Event.create!{CommandEvent}()
-        evt.id     = safeCmdId
-        evt.source = me
+        evt.id       = safeCmdId
+        evt.source   = me
+        evt.argument = argument
         .postEvent(evt)
     }
 
@@ -3359,10 +3362,10 @@ impl Wnd
         return evtState
     }
 
-    // Sends the command `cmdId` to this window, unless its computed state disables it.
+    // Sends `cmdId` and `argument` to this window when its computed state permits execution.
     //
     // A `null` identifier sends nothing.
-    mtd sendCommandEvent(cmdId: maybe WndId)
+    mtd sendCommandEvent(cmdId: maybe WndId, argument: string = "")
     {
         if cmdId == null
         {
@@ -3378,8 +3381,7 @@ impl Wnd
 
         if not evtState.updatedFields.has(.Disabled) or not evtState.disabled
         {
-            var evtc = CommandEvent{}
-            evtc.id = safeCmdId
+            var evtc = CommandEvent{id: safeCmdId, argument: argument}
             .sendEvent(ref evtc)
         }
     }
@@ -3413,7 +3415,7 @@ impl Wnd
 
     private mtd executeAction(evt: *CommandEvent)->bool
     {
-        var cxt = ActionContext{me, evt.id orelse ""}
+        let cxt = ActionContext{me, evt.id orelse "", evt.argument}
 
         for act in .actions
         {

@@ -243,11 +243,11 @@ impl VaultRow
     {
         if .window.isMounted(.path)
         {
-            .window.chooseVault(.path)
+            .window.sendCommandEvent(VaultCommands.SelectVault, .path)
         }
         else
         {
-            .window.queueAutomaticMount(.path)
+            .window.sendCommandEvent(VaultCommands.OpenFile, .path)
         }
     }
 }
@@ -343,7 +343,7 @@ impl IWnd for VaultRow
     {
         if evt.kind == .Pressed and evt.button == .Right and not .path.isEmpty()
         {
-            .window.chooseVault(.path)
+            .window.sendCommandEvent(VaultCommands.SelectVault, .path)
             .window.showVaultMenu(evt.surfacePos)
             return
         }

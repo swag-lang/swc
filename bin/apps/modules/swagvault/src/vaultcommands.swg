@@ -9,6 +9,7 @@ namespace VaultCommands
     const Lens             = "vault.lens"
     const NewVault         = "vault.new"
     const OpenFile         = "vault.openFile"
+    const SelectVault      = "vault.select"
     const Vaults           = "vault.vaults"
     const Options          = "vault.options"
     const Mount            = "vault.mount"
@@ -27,6 +28,7 @@ namespace VaultCommands
     const UnmountOnLock    = "vault.unmountOnLock"
     const UnmountOnSuspend = "vault.unmountOnSuspend"
     const UnmountOnIdle    = "vault.unmountOnIdle"
+    const IdleTimeouts     = ["vault.idle.5", "vault.idle.15", "vault.idle.30", "vault.idle.60"]
     const ShowWindow       = "vault.showWindow"
     const UnmountAll       = "vault.unmountAll"
     const Quit             = "vault.quit"
@@ -81,6 +83,7 @@ impl MainWindow
 
             .addCommands(func()->string => appStrings().lens_Privacy, [VaultCommands.PrivacyMode, VaultCommands.UnmountOnLock, VaultCommands.UnmountOnSuspend,
                                                                        VaultCommands.UnmountOnIdle])
+            .addCommands(func()->string => appStrings().ui_UnmountOnIdle, VaultCommands.IdleTimeouts, inMenu: false)
         }
 
         .appearanceButton.addToLens(.lens)
@@ -131,7 +134,8 @@ impl MainWindow
                 .monoDetail = true
                 .checked    = me.chosenPath == path
                 .glyph      = me.theme().fileGlyph(path, false, me.themeMetrics().menuPopup_IconSize)
-                .run        = func|window = me, path|() { window.chooseVault(path) }
+                .id         = VaultCommands.SelectVault
+                .argument   = path
             }
         }
     }
@@ -234,6 +238,11 @@ impl MainWindow
             name     = texts.ui_OpenFile
             icon     = .OpenFile
             disabled = (not .canOpenVaultFile() or .resident.batch)
+
+        case VaultCommands.SelectVault:
+            name     = texts.lens_Vaults
+            icon     = .Folder
+            disabled = not .canOpenVaultFile() or .resident.batch
 
         case VaultCommands.Vaults:
             name   = texts.ui_VaultsTitle
@@ -363,7 +372,22 @@ impl MainWindow
             checked = .autoUnmount.onIdle
 
         default:
-            return false
+            for id, index in VaultCommands.IdleTimeouts where evt.id == id
+            {
+                name     = Format.toString(texts.ui_Minutes, IdleChoices[index])
+                icon     = .HourGlass
+                disabled = not .autoUnmount.onIdle
+                toggle   = true
+                checked  = .optionsPage.timeoutIndex == index
+                evt.updatedFields.add(.RenderingHint)
+                evt.renderingHint = .ExclusiveGroup
+                break
+            }
+
+            if name.isEmpty()
+            {
+                return false
+            }
         }
 
         evt.name = name
@@ -394,7 +418,7 @@ impl MainWindow
     }
 
     // Runs one command of the window, and reports whether it was one.
-    mtd runCommand(id: WndId)->bool
+    mtd runCommand(id: WndId, argument: string = "")->bool
     {
         switch id
         {
@@ -406,7 +430,25 @@ impl MainWindow
         case VaultCommands.SessionStartup:   .resident.setSessionStartup(not .resident.settings.startWithSession)
         case VaultCommands.Lens:             .lens.open()
         case VaultCommands.NewVault:         .showPage(.Create)
-        case VaultCommands.OpenFile:         .openVaultFile()
+        case VaultCommands.OpenFile:
+            if .canOpenVaultFile() and not .resident.batch
+            {
+                if argument.count
+                {
+                    .queueAutomaticMount(argument)
+                }
+                else
+                {
+                    .openVaultFile()
+                }
+            }
+
+        case VaultCommands.SelectVault:
+            if .canOpenVaultFile() and not .resident.batch and .findVault(argument)
+            {
+                .chooseVault(argument)
+            }
+
         case VaultCommands.Vaults:           .goBack()
         case VaultCommands.Options:          .showPage(.Options)
         case VaultCommands.InstallWinFsp:    .startDriverInstall()
@@ -426,7 +468,19 @@ impl MainWindow
         case VaultCommands.UnmountOnLock:    .unmountOnLock.toggle()
         case VaultCommands.UnmountOnSuspend: .unmountOnSuspend.toggle()
         case VaultCommands.UnmountOnIdle:    .unmountOnIdle.toggle()
-        default: return false
+        default:
+            for timeout, index in VaultCommands.IdleTimeouts where id == timeout
+            {
+                if .autoUnmount.onIdle
+                {
+                    .optionsPage.setTimeout(cast(u32, index))
+                    .readAutoUnmountControls()
+                }
+
+                return true
+            }
+
+            return false
         }
 
         return true

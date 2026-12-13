@@ -618,7 +618,7 @@ private impl Panel
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         // `:` and a page number go to that page.
-        if entries.results.prefix == .Line
+        if entries.prefix == .Line
         {
             let typed = Latin1.trim(entries.query.toString())
             let page  = catch StrConv.toU64(typed) { return; }

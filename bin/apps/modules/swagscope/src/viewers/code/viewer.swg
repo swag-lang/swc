@@ -833,7 +833,7 @@ impl Panel
         entries.add(appStrings().cmd_ZoomMenu, .ZoomLevels, func|view = me|() { view.showZoomMenu() }, bindId: "scope.code.zoomMenu")
 
         // A typed language name offers to color the source as that language instead.
-        if entries.query.count or entries.results.collectingShortcuts
+        if entries.query.count or entries.collectingShortcuts
         {
             entries.add(Format.toString(texts().ui_HighlightAs, "Swag"), .FileCode, func|view = me|() { view.highlightAs(.C, swag: true) }, checked: .languageName == "Swag", bindId: "scope.code.language.Swag")
             for language in SourceLanguage
@@ -854,7 +854,7 @@ impl Panel
         entries.add(texts().ui_Blanks, .Whitespace, func|view = me|() { view.toggleBlanks() }, checked: .blanks, bindId: "scope.code.blanks")
 
         // The tab stops answer a query, as the languages do, rather than fill the empty lens.
-        for width in Viewer.TabWidths where entries.query.count or entries.results.collectingShortcuts
+        for width in Viewer.TabWidths where entries.query.count or entries.collectingShortcuts
         {
             entries.add(Viewer.tabWidthRowText(texts().ui_TabWidth, width), .Whitespace, func|view = me, width|() { view.setTabWidth(width) }, checked: .tabWidth == width, bindId: Format.toString("scope.code.tabWidth.%", width))
         }

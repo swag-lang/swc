@@ -214,3 +214,58 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
         }
     }
 }
+
+// The encoded blocks sample in the correct orientation on Vulkan, including partial edge blocks.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Width  = 9
+    const Height = 7
+    var image  = Pixel.Image.create(Width, Height, .RGBA8)
+    let pixels = image.pixels.storage()
+    for y in Height
+    {
+        for x in Width
+        {
+            let at    = (y * Width + x) * 4
+            let alpha = y >= 3 ? 255_u8 : 0_u8
+            let red   = cast(u8, 24 + 20 * x + (alpha & 1))
+            pixels[at]     = red
+            pixels[at + 1] = red
+            pixels[at + 2] = red
+            pixels[at + 3] = alpha
+        }
+    }
+
+    var encoder = VulkanBc7Encoder{validation: true}
+    let blocks  = encoder.tryEncode(image)
+    Swag.require(blocks.count == TextureFormat.Bc7.byteCount(Width, Height))
+    let gpu: IDevice = unwrap encoder.device
+    let texture      = expect gpu.createTexture({width: Width, height: Height, format: .Bc7, mipmaps: false}, blocks.toSlice())
+    defer gpu.destroyTexture(texture)
+    let output = expect gpu.createTexture({width: Width, height: Height, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
+    defer gpu.destroyTexture(output)
+    let samplers: [1] string = ["image"]
+    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, FetchFragment}, samplers: samplers, cullMode: .None, depthTest: false})
+    defer gpu.destroyPipeline(pipeline)
+
+    var commands: CommandList
+    commands.beginTexturePass({output}, {})
+    commands.setPipeline(pipeline)
+    commands.setTexture(0, texture)
+    commands.draw(3)
+    commands.endPass()
+    expect gpu.submit(ref commands)
+    let actual = (expect gpu.readTexture({output})).convertedTo(.RGBA8)
+    for y in Height
+    {
+        for x in Width
+        {
+            let a = actual.pixelColor(x, y)
+            let e = image.pixelColor(x, y)
+            Swag.require(Math.abs(cast(s32, a.r) - e.r) <= 5 and a.a == e.a)
+        }
+    }
+
+    Swag.require(encoder.device.stats().validationMessages == 0)
+}

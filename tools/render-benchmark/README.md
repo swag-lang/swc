@@ -346,6 +346,10 @@ With `-gi` as well, each streamed primitive is traced by the probes through its 
 error `-gi-proxy-error` sets as a fraction of the finest probe spacing; the line reports `proxies`,
 `proxy_bytes`, `traced_triangles`, `traced_bytes`, the batched `traced_updates` with their CPU time
 `traced_update_us`, and `proxies_traced_us`, when the probes traced every primitive.
+For a cold texture comparison, use a fresh `-cache-directory` with `-load Streamed` and
+`-vulkan-bc7 true`. The prototype encodes BC7 base levels in mode 6 on a separate Vulkan
+cooking device. The CPU encodes the remaining levels and handles any Vulkan fallback.
+An existing CPU pack is reused first, and successful Vulkan results have a separate cache key.
 `-mesh-memory-budget` sets the MiB the streamed geometry may hold and the line reports
 `mesh_peak_resident` over the orbit with `mesh_evicted` and `mesh_released`; `-mesh-fade`
 (seconds, or frames with `-mesh-fade-frames true`) sets the crossfade between levels;

@@ -124,6 +124,11 @@ internal impl ImageStreaming
 
         // Vulkan formats 131 to 184 are the BC, ETC2, EAC and ASTC block formats.
         let stored = image.levels.vkFormat
+        if stored == TextureCook.VkFormatBc4
+        {
+            return .Bc4
+        }
+
         if stored >= 131 and stored <= 184
         {
             return .Bc7
